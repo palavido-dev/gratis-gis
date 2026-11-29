@@ -9,8 +9,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ### Added
 
 - The production compose file can now start a hosted install in multi mode. Setting `APP_DATABASE_URL` in `.env.prod` replaces the table owner login that the API, worker, script runner and point cloud worker use as `DATABASE_URL` (it is empty by default, so self-hosted installs are unchanged). The script runner now also receives `SYSTEM_DATABASE_URL` and `DB_SYSTEM_POOL_MAX`; without them it stopped at boot in multi mode. The header of `create-db-roles.sh` no longer tells you not to use the app login.
-- The public area endpoint behind What's Here can no longer be used to fill the database. The table holds no organization, so it counted against nobody's storage. It now stops taking new shapes past a row and size ceiling (`AOI_MAX_ROWS`, default 50,000, and `AOI_MAX_BYTES`, default 512 MiB), drops shapes nobody read back after six hours instead of a week, and allows one address 1,000 registrations a day. Reading an area also no longer writes to the row on every layer, only on the first read and about once an hour after.
 - The public area endpoint behind What's Here can no longer be used to fill the database. The table holds no organization, so it counted against nobody's storage. It now stops taking new shapes past a row and size ceiling (`AOI_MAX_ROWS`, default 50,000, and `AOI_MAX_BYTES`, default 512 MiB), drops shapes nobody read back after six hours instead of a week, and allows one address 1,000 registrations and 16 MiB of shapes a day. Reading an area also no longer writes to the row on every layer, only on the first read and about once an hour after.
+- On an install serving more than one organization, an organization can no longer queue analysis jobs without limit. Derived layers (hillshade, contours, viewshed and the rest), imagery mosaics, point cloud builds and imagery outline preparation now stop at the same waiting limit as imports (200 per organization, `JOB_QUEUE_MAX_PER_ORG`) with a plain message. The operator usage view now also counts an organization's analysis jobs. Self-hosted installs in the default mode are unchanged.
 - On an install serving more than one organization, point cloud and other analysis jobs now take turns between organizations and count against the same running limit (`maxConcurrentJobs`) as imports and offline package builds. An organization at its limit no longer takes one of the places the job picker looks at each round, so a crowd of such organizations cannot hide the ones that can run. Self-hosted installs in the default mode are unchanged. The queues for ArcGIS Online imports, tile pyramid builds and notification email are not on the fair queue yet.
 - Row-level security on the organization tables, for the hosted service
   (`GRATIS_TENANCY=multi`). Each database connection is stamped with
@@ -27,6 +27,22 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   Self-hosted installs are not changed: they keep one login, and
   production and staging stay on the owner login until the hosted
   switch. The test suites run with the lock on.
+- Row-level security on the four core tables, for the hosted service
+  (`GRATIS_TENANCY=multi`): items, groups, users and organizations.
+  An organization sees its own items, groups and users, plus other
+  organizations' public items that are not in the trash. Another
+  organization's public groups stay hidden on a hosted install. A connection that was never stamped sees none of them, public
+  or not. An organization reads and changes only its own row. Public
+  pages that show another organization's name, landing page or an item's
+  owner now read those through three narrow database functions that
+  return only public fields. Storage key lookups run as system work so
+  they keep their index. The bulk import writer, which opens its own
+  connection, is now stamped with the organization it imports for. The
+  test suite's tripwire also checks the organization id inside a whole
+  compound key. Self-hosted installs are not changed: they connect as
+  the table owner, which the lock does not apply to. With this, 29
+  tables are locked; the child tables and feature rows stay outside the
+  lock by earlier decision.
 - On an install serving more than one organization, one organization's burst of background work no longer holds up the others. The operator interface's `maxConcurrentJobs` on an org's entitlement now takes effect: imports and offline package builds count together, script runs and search index builds count together, and an org at its limit waits while the others carry on (leaving it out means no limit; 0 holds the org's jobs). Organizations still take turns, so an org that queues 100 imports does not push another org's one import behind them. An org may have at most 200 jobs waiting in a queue (`JOB_QUEUE_MAX_PER_ORG`); beyond that new imports, offline package builds and script runs are refused with a clear message. No organization can hold more than half of the print render, report render or GeoParquet export slots at once, so the rest stay free for others. The operator usage view (`GET /operator/v1/orgs/:id/usage`) lists each queue's waiting and running counts. `scripts/load/fair-queue.mjs` checks it against a scratch database. Self-hosted installs in the default mode are unchanged.
 - On an install serving more than one organization, the operator interface can set `historyRetentionDays` on an org's entitlement (7 or more). Each night, earlier versions of features that were replaced before that many days ago are deleted, and the org's storage count goes down with them. The version that was current at the cutoff, the latest version and every create row (who made the feature and when) are always kept. Leaving it out keeps all history, as before.
 - On an install serving more than one organization, org admins now get an email when storage reaches 80, 95 and 100 percent of the limit (once per crossing), and the admin home shows a storage bar for orgs that have a limit. A layer import refused because storage is full now says so in the reader's language. Merging point cloud tiles, building a mosaic and retrying a pyramid build check for room before the job is queued.
@@ -417,6 +433,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Analysis jobs (hillshade, contours, mosaics, point cloud merges, the
   outline tool and the others) refuse a source file whose key names an
   organization other than that of the item the job runs on.
+- On an install serving more than one organization, one visitor can no longer use up the signed-out report slot for everyone. The What's Here PDF for a public map now has two render slots instead of one, and no organization may hold more than one of them, so a bot on one organization's public map leaves the other organizations' public maps able to print. Self-hosted installs in the default mode keep one slot.
 - An anonymous unpaged feature read (`/api/public/items/:id/layers/:layer/features`
   or `/geojson` with no `limit` or `cursor`) now stops at 64 MiB or 60
   seconds. Under the limit nothing changes. Over it, the request is
@@ -435,6 +452,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   a truncated 200.
   `GRATIS_FEATURE_QUERY_PAGE=required` now also applies to the public
   routes, which kept streaming whole layers.
+- A mistyped `GRATIS_TENANCY` no longer turns tenant isolation off without a word. The API, worker, script runner and point cloud worker now stop at startup when it holds anything other than `single` or `multi` (unset still means `single`), and when a hosted-only setting (`CLOUD_BASE_DOMAIN`, `SYSTEM_DATABASE_URL`, `OPERATOR_API_TOKEN_SHA256`) is set while the mode is `single`. The message names what to fix. A self-hosted install that sets none of these is unaffected.
 - The offline recovery bundle reader (`infra/field-bundle/read-recovery.mjs`)
   now treats a bundle as untrusted. It refuses compression methods
   other than store and deflate, encrypted and ZIP64 entries, payloads
@@ -524,6 +542,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Deleting a feature attachment no longer answers 404 after the row was
   already deleted, when the stored file's key names another organization.
   The file is left in storage and a warning is logged.
+- On an install serving more than one organization, picking the next queued job now looks only at organizations that have a job waiting, instead of every active organization, so the cost of each poll follows the size of the queue rather than the number of organizations. Which job is picked and the turn order are unchanged.
 - The limit of open import uploads per person, and the open uploads
   counted in the free disk space check, work on MinIO and Silo. Those
   stores list no open uploads for a folder prefix, so the count was
@@ -600,6 +619,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   marked failed and a new build can be queued.
 - The What's Here PDF covered only the first 30 layers of a map and left
   the rest out without saying so. It now covers up to 200 (#796).
+- A crafted organization archive with a damaged ZIP64 block now fails with the normal "zip directory is damaged" message instead of a raw range error, and can no longer have a size read from the next entry's bytes.
+- A check on pull requests that migration folder names are real, unique timestamps and that a new migration sorts after every migration already on `main`, so a fresh install runs them in the order production did.
 - An app built on a map now draws exactly the map's layers. A layer removed
   from the map no longer stays on the app's map. The app's Layers list
   still feeds charts and tables, and marks any layer that is not on the

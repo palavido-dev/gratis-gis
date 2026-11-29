@@ -21,6 +21,7 @@ import { DataLayerFeaturesService } from '../data-layer/features.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { inCallerOrgOrNotFound } from '../common/org-not-found.js';
 import { hasCapability } from '../auth/capabilities.js';
+import { assertAnalysisQueueRoom } from '../common/queue-limits.js';
 import { assertServerHeavyTier } from './analysis-tiers.js';
 import { assertGridBudget } from './grid-estimate.js';
 import {
@@ -133,6 +134,7 @@ export class AnalysisService {
     params: HillshadeParams,
   ) {
     this.assertServerTier();
+    await assertAnalysisQueueRoom(this.prisma, user.orgId);
     if (!hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException(
         'Deriving layers requires the contributor or admin role.',
@@ -232,6 +234,7 @@ export class AnalysisService {
     params: { resolution: number },
   ) {
     this.assertServerTier();
+    await assertAnalysisQueueRoom(this.prisma, user.orgId);
     if (!hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException(
         'Deriving layers requires the contributor or admin role.',
@@ -319,6 +322,7 @@ export class AnalysisService {
     },
   ) {
     this.assertServerTier();
+    await assertAnalysisQueueRoom(this.prisma, user.orgId);
     if (!hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException(
         'Deriving layers requires the contributor or admin role.',
@@ -419,6 +423,7 @@ export class AnalysisService {
     params: { intervalM?: number },
   ) {
     this.assertServerTier();
+    await assertAnalysisQueueRoom(this.prisma, user.orgId);
     if (!hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException(
         'Deriving layers requires the contributor or admin role.',
@@ -497,6 +502,7 @@ export class AnalysisService {
    */
   async createSteepnessJob(user: AuthUser, sourceItemId: string) {
     this.assertServerTier();
+    await assertAnalysisQueueRoom(this.prisma, user.orgId);
     if (!hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException(
         'Deriving layers requires the contributor or admin role.',
@@ -563,6 +569,7 @@ export class AnalysisService {
     params: { resolution: number },
   ) {
     this.assertServerTier();
+    await assertAnalysisQueueRoom(this.prisma, user.orgId);
     if (!hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException(
         'Deriving layers requires the contributor or admin role.',
@@ -642,6 +649,7 @@ export class AnalysisService {
     params: { rasterItemId: string },
   ) {
     this.assertServerTier();
+    await assertAnalysisQueueRoom(this.prisma, user.orgId);
     if (!hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException(
         'Deriving layers requires the contributor or admin role.',
@@ -799,6 +807,7 @@ export class AnalysisService {
     },
   ) {
     this.assertServerTier();
+    await assertAnalysisQueueRoom(this.prisma, user.orgId);
     if (!hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException(
         'Deriving layers requires the contributor or admin role.',

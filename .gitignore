@@ -144,6 +144,7 @@ docs/marketing/
 !/scripts/raw-sql-baseline.json
 !/scripts/check-storage-keys.mjs
 !/scripts/check-storage-keys.allow
+!/scripts/check-migration-names.mjs
 
 # Internal security review documents.  These contain exploitable
 # vulnerability details and MUST NOT be committed.  The committable

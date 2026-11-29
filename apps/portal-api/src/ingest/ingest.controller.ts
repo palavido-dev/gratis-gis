@@ -842,7 +842,7 @@ export class IngestController {
             itemId,
             layer.id,
           );
-          const writer = new CopyWriter(databaseUrl);
+          const writer = new CopyWriter(databaseUrl, { orgId: user.orgId });
           let copyClosed = false;
           try {
             await writer.begin();

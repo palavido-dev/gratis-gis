@@ -8,6 +8,10 @@ import type { Writable } from 'node:stream';
 
 import { type Observation } from '@gratis-gis/engine';
 
+import { isMultiTenant } from '../common/tenancy.js';
+import { runAsOrg } from '../common/tenant-context.js';
+import { TenantPool } from '../common/tenant-pool.js';
+
 /** Advisory lock buckets per scope for the append de-dupe. A power of
  *  two so the bucket is a bit mask of the entity hash. */
 export const APPEND_LOCK_BUCKETS = 64;
@@ -68,16 +72,36 @@ export class CopyWriter {
     { resolve: (lines: string) => void; reject: (err: Error) => void }
   >();
 
-  constructor(databaseUrl: string) {
+  /** The org this writer works for. Set in multi mode only. */
+  private readonly orgId: string | undefined;
+
+  /**
+   * `options.orgId` is the org the import is for. In multi mode it is
+   * required: this writer's own connection reads the layer's item row
+   * (the append lock), and the item table is locked per org, so the
+   * connection must carry the org's stamp (the same one the API's pool
+   * writes). In single mode it is ignored and the pool is a plain one,
+   * as before.
+   */
+  constructor(databaseUrl: string, options: { orgId?: string } = {}) {
     // Single-use pool sized to one connection. The worker's
     // job-lifecycle owns this writer and we don't need
     // concurrency. min=0 so the connection closes cleanly when
     // the pool ends.
-    this.pool = new Pool({
+    const config = {
       connectionString: databaseUrl,
       max: 1,
       min: 0,
-    });
+    };
+    if (isMultiTenant()) {
+      if (!options.orgId) {
+        throw new Error('CopyWriter needs the org id in multi mode: its connection must be stamped.');
+      }
+      this.orgId = options.orgId;
+      this.pool = new TenantPool(config);
+    } else {
+      this.pool = new Pool(config);
+    }
     // An idle client that loses its connection emits on the pool. An
     // 'error' event with no listener is thrown as an uncaught
     // exception, and the worker process has no handler for that.
@@ -101,7 +125,13 @@ export class CopyWriter {
    *  COPY stream yet, leaving room for statements that must share
    *  the transaction (see `deleteScope`). Pair with `beginCopy()`. */
   async begin(): Promise<void> {
-    this.client = await this.pool.connect();
+    // The checkout reads the tenant context, so ask for it inside the
+    // org's context: the stamp then names this writer's org whatever
+    // context the caller happens to be in.
+    const orgId = this.orgId;
+    this.client = orgId
+      ? await runAsOrg(orgId, () => this.pool.connect())
+      : await this.pool.connect();
     // pg-pool drops its own error listener while a client is checked
     // out, and this one is held for the whole import. Without a
     // listener a Postgres restart or a terminated backend mid-COPY
@@ -420,10 +450,17 @@ export class CopyWriter {
       );
     }
     if (itemId) {
-      await this.client.query(
+      const locked = await this.client.query(
         'SELECT 1 FROM item WHERE id = $1::uuid FOR UPDATE',
         [itemId],
       );
+      // The row is the org's own, so it is always visible to a stamped
+      // connection. Seeing none means the lock was not taken (an
+      // unstamped connection reads no item under the row-level lock);
+      // going on would run the append without it.
+      if (this.orgId && locked.rowCount === 0) {
+        throw new Error('CopyWriter could not lock the layer item for the append.');
+      }
     }
     // One advisory lock per entity bucket, not per entity. Postgres
     // keeps advisory locks in the shared lock table, which holds about

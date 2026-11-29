@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { assertQueueRoom, maxQueuedPerOrg } from './queue-limits.js';
+import { assertAnalysisQueueRoom, assertQueueRoom, maxQueuedPerOrg } from './queue-limits.js';
 import { resetTenancyModeForTests } from './tenancy.js';
 
 describe('queue length limit', () => {
@@ -41,5 +41,27 @@ describe('queue length limit', () => {
     await expect(assertQueueRoom(async () => 5, 'script runs')).rejects.toMatchObject({
       status: 429,
     });
+  });
+
+  it('counts only the calling organization\'s queued analysis jobs', async () => {
+    process.env.GRATIS_TENANCY = 'multi';
+    process.env.JOB_QUEUE_MAX_PER_ORG = '3';
+    resetTenancyModeForTests();
+    const count = jest.fn(async () => 3);
+    await expect(assertAnalysisQueueRoom({ analysisJob: { count } }, 'org-1')).rejects.toMatchObject({
+      status: 429,
+      message: expect.stringContaining('3 analysis jobs waiting'),
+    });
+    expect(count).toHaveBeenCalledWith({ where: { orgId: 'org-1', state: 'queued' } });
+    count.mockResolvedValue(2);
+    await expect(assertAnalysisQueueRoom({ analysisJob: { count } }, 'org-1')).resolves.toBeUndefined();
+  });
+
+  it('does not count analysis jobs with one organization', async () => {
+    delete process.env.GRATIS_TENANCY;
+    resetTenancyModeForTests();
+    const count = jest.fn(async () => 100_000);
+    await assertAnalysisQueueRoom({ analysisJob: { count } }, 'org-1');
+    expect(count).not.toHaveBeenCalled();
   });
 });

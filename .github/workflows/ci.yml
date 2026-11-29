@@ -95,6 +95,21 @@ jobs:
       - name: Prisma batching guard
         run: node scripts/check-prisma-batching.mjs --self-test
 
+      # Prisma runs migrations in name order. Names must be real
+      # timestamps, unique, and a new migration must sort after every
+      # one already on the base branch, or a fresh install runs them in
+      # a different order than production did.
+      - name: Migration names
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          node scripts/check-migration-names.mjs --self-test
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_REF"
+            node scripts/check-migration-names.mjs --base FETCH_HEAD
+          fi
+
       - name: Typecheck
         run: pnpm typecheck
 

@@ -84,6 +84,23 @@ describe('scopeOf', () => {
     expect(scopeOf({ AND: [{ orgId: { equals: B } }] }, item, A).wrongOrg).toBe(B);
     expect(scopeOf({ orgId: A }, item, A).wrongOrg).toBeNull();
   });
+
+  // The org id inside a whole compound key is held to the same rule as a flat one.
+  it('names a wrong org id inside a compound key', () => {
+    const r = scopeOf({ orgId_title: { orgId: B, title: 't' } }, item, A);
+    expect(r.wrongOrg).toBe(B);
+    expect(r.scoped).toBe(true);
+    expect(scopeOf({ orgId_title: { orgId: { in: [A, B] }, title: 't' } }, item, A).wrongOrg).toBe(B);
+    expect(scopeOf({ orgId_title: { orgId: A, title: 't' } }, item, A).wrongOrg).toBeNull();
+    expect(scopeOf({ orgId_title: { orgId: { in: [A] }, title: 't' } }, item, A).wrongOrg).toBeNull();
+  });
+
+  it('reports an org filter it cannot read inside a compound key', () => {
+    expect(scopeOf({ orgId_title: { orgId: { not: A }, title: 't' } }, item, A).unreadableOrg).toBe(
+      true,
+    );
+    expect(scopeOf({ orgId_title: { orgId: A, title: 't' } }, item, A).unreadableOrg).toBe(false);
+  });
 });
 
 describe('inspectQuery', () => {
@@ -101,6 +118,12 @@ describe('inspectQuery', () => {
       /cannot read/,
     );
     expect(inspectQuery(item, 'findMany', { where: { title: 't' } }, org)).toMatch(/no org id/);
+    expect(
+      inspectQuery(item, 'findFirst', { where: { orgId_title: { orgId: B, title: 't' } } }, org),
+    ).toMatch(/names org/);
+    expect(
+      inspectQuery(item, 'findFirst', { where: { orgId_title: { orgId: { not: A }, title: 't' } } }, org),
+    ).toMatch(/cannot read/);
     expect(inspectQuery(item, 'create', { data: { orgId: B } }, org)).toMatch(/writes org/);
     expect(inspectQuery(item, 'createMany', { data: [{ orgId: A }, { orgId: B }] }, org)).toMatch(
       /writes org/,

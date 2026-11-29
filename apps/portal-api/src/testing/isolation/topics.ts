@@ -301,6 +301,64 @@ export const TOPICS: Topic[] = [
     },
   },
   {
+    // The lock hides another org's users and organization row. A public
+    // item still names its owner and its org to anyone who may read the
+    // item, and a public page that loses those names fails quietly.
+    name: "a public item still names its owner and its org to a signed-out reader and to another org",
+    modes: BOTH,
+    async run({ app, fx, hosts }) {
+      const p: string[] = [];
+      const id = fx.A.items['data_layer:public'];
+      const owner = fx.A.users.admin.username;
+      if (!id) return verdict(['seed has no public data layer for org A']);
+      // Routed by address, B's admin is at B's address, where `?org=A` is refused.
+      const readers: Array<[string, { token: string } | null]> = [
+        ['signed out', null],
+        ...(hosts ? [] : ([["B's admin", fx.B.users.admin]] as Array<[string, { token: string }]>)),
+        ["A's admin", fx.A.users.admin],
+      ];
+      for (const [label, who] of readers) {
+        const one = await api(app.baseUrl, who, 'GET', `/api/public/items/${id}?org=${fx.A.slug}`);
+        const o = (one.body as { owner?: { username?: string } } | undefined)?.owner;
+        if (one.status !== 200 || o?.username !== owner) {
+          p.push(`${label}: /public/items/:id owner: ${short(one)}`);
+        }
+        const baseId = fx.A.items['basemap:public'];
+        const list = await api(app.baseUrl, who, 'GET', `/api/public/items?org=${fx.A.slug}&type=basemap`);
+        const rows = (list.body as Array<{ id: string; owner?: { username?: string } }> | undefined) ?? [];
+        const row = Array.isArray(rows) ? rows.find((r) => r.id === baseId) : undefined;
+        if (list.status !== 200 || !row || row.owner?.username !== owner) {
+          p.push(`${label}: /public/items list owner: ${short(list)}`);
+        }
+        const rec = await api(app.baseUrl, who, 'GET', `/api/public/ogc/records/${id}`);
+        if (rec.status !== 200 || !rec.text.includes(owner)) {
+          p.push(`${label}: record names no owner: ${short(rec)}`);
+        }
+        const cite = await api(app.baseUrl, who, 'GET', `/api/public/ogc/citation/${id}.bib`);
+        if (cite.status !== 200 || !cite.text.includes(owner)) {
+          p.push(`${label}: citation names no author: ${short(cite)}`);
+        }
+        const ld = await api(app.baseUrl, who, 'GET', `/api/public/ogc/citation/${id}.jsonld`);
+        if (ld.status !== 200 || !ld.text.includes('"publisher"')) {
+          p.push(`${label}: citation names no publisher: ${short(ld)}`);
+        }
+        const aard = await api(app.baseUrl, who, 'GET', `/api/public/ogc/aardvark/${id}.json`);
+        if (aard.status !== 200 || !aard.text.includes('schema_provider_s') || aard.text.includes('"GratisGIS"')) {
+          p.push(`${label}: aardvark provider is not the org: ${short(aard)}`);
+        }
+      }
+      // The signed-in read of another org's public item names the owner too.
+      if (!hosts) {
+        const signed = await api(app.baseUrl, fx.B.users.admin, 'GET', `/api/items/${id}`);
+        const so = (signed.body as { owner?: { username?: string } } | undefined)?.owner;
+        if (signed.status !== 200 || so?.username !== owner) {
+          p.push(`B's admin: /items/:id owner: ${short(signed)}`);
+        }
+      }
+      return verdict(p);
+    },
+  },
+  {
     name: "AGO connections: the operator's stay private until shared, and each org owns its own",
     modes: ['multi'],
     async run({ app, fx }) {
@@ -1403,7 +1461,7 @@ function ownOrgListTopics(): Topic[] {
       },
     },
     {
-      name: "org B's group lists never hold org A's public group, which stays readable by its link",
+      name: "org B never sees org A's public group in hosted mode, by list or by link",
       modes: BOTH,
       async run({ app, fx, mode }) {
         const p: string[] = [];
@@ -1425,8 +1483,9 @@ function ownOrgListTopics(): Topic[] {
             p.push("single mode: B's group list no longer shows A's public group");
           if (!list.text.includes(B.groupId)) p.push("control: B's group list misses B's own group");
           const direct = await api(app.baseUrl, B.users.admin, 'GET', `/api/groups/${groupId}`);
-          if (direct.status !== 200)
-            p.push(`B reading A's public group by id: expected 200, got ${short(direct)}`);
+          const wantDirect = mode === 'multi' ? 404 : 200;
+          if (direct.status !== wantDirect)
+            p.push(`B reading A's public group by id: expected ${wantDirect}, got ${short(direct)}`);
           const priv = await api(app.baseUrl, B.users.admin, 'GET', `/api/groups/${A.groupId}`);
           if (priv.status !== 404)
             p.push(`B reading A's non-public group by id: expected 404, got ${short(priv)}`);

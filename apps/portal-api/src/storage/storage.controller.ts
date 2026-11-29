@@ -45,6 +45,7 @@ import {
 } from './key-ownership.js';
 import { contentDisposition } from '../common/content-disposition.js';
 import { ORG_SEGMENT, isLowerUuid, orgOwner, parseKeyOfKind } from './object-keys.js';
+import { runAsSystem } from '../common/tenant-context.js';
 
 // Kinds the browser may request a presigned PUT for. `map-icon` is
 // deliberately absent (its upload path sanitizes server-side and
@@ -266,8 +267,12 @@ export class StorageController {
         },
       });
       if (!att) throw new NotFoundException('Attachment not found');
+      // The parent item is a locked table: an attachment of another
+      // org's private item has no visible parent.
+      const parentRow = att.item as { orgId: string } | null;
+      if (!parentRow) throw new NotFoundException('Attachment not found');
       filename = att.fileName || key;
-      ownerOrg = att.item.orgId;
+      ownerOrg = parentRow.orgId;
       // #224: attachments are binaries (site photos); honour the
       // download tier the same way CSV / GeoParquet exports do.
       // Anonymous callers are only allowed if the parent is
@@ -433,7 +438,14 @@ export async function findItemIdOwningKey(
   prisma: { $queryRaw: <T>(q: Prisma.Sql) => Promise<T> },
   storageKey: string,
 ): Promise<string | null> {
-  const rows = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+  // System work: under the row-level lock the item table carries a
+  // policy, and a containment search on data_json cannot use its index
+  // through a policy (those operators are not leakproof): about 1,400
+  // times slower on a large table. The answer is only an id. Every
+  // caller reads the item back as the caller before it serves a byte,
+  // so an item the caller may not see still gives "not found".
+  const rows = await runAsSystem('storage-key-owner', async () =>
+    await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
     SELECT id FROM "item"
     WHERE deleted_at IS NULL
       AND (
@@ -443,7 +455,8 @@ export async function findItemIdOwningKey(
         OR data_json @> jsonb_build_object('cogStorageKey', ${storageKey}::text)
       )
     ORDER BY created_at ASC
-    LIMIT 1`);
+    LIMIT 1`),
+  );
   return rows[0]?.id ?? null;
 }
 

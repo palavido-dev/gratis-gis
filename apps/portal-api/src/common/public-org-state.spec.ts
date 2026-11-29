@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { orgQueryRaw } from '../testing/org-lookup-fake.js';
 import { resolvePublicOrg } from './public-org.js';
 import { resetTenancyModeForTests } from './tenancy.js';
 
 function prismaWith(state: string) {
+  const org = { id: 'o1', slug: 'acme', state };
   return {
     organization: {
-      findFirst: jest.fn(async () => ({ id: 'o1', slug: 'acme', state })),
+      findFirst: jest.fn(async () => org),
     },
+    // Multi mode reads the org through a database function.
+    $queryRaw: orgQueryRaw(() => org),
   } as never;
 }
 

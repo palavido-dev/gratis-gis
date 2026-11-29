@@ -38,6 +38,7 @@ import {
 } from '../storage/key-ownership.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { assertServerHeavyTier } from '../analysis/analysis-tiers.js';
+import { assertAnalysisQueueRoom } from '../common/queue-limits.js';
 import {
   MOSAIC_MAX_SOURCES,
   estimateMosaic,
@@ -1008,6 +1009,7 @@ export class TileLayerService {
       );
     }
     // The mosaic COG is about as big as its sources; refuse before
+    await assertAnalysisQueueRoom(this.prisma, item.orgId);
     // queueing when the org's storage limit cannot hold it.
     await this.storage.assertRoom(item.orgId, totalBytes);
     const prev = isTileLayerData(item.data) ? item.data : null;

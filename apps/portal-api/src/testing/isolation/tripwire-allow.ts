@@ -15,7 +15,7 @@ export type TripwireAllow = {
 };
 
 const PUBLIC_CATALOG =
-  "A signed-in caller reading another org's public catalog, feed or page (`?org=` or a host naming the org). The context is the caller's org, the filter names the page's org. The rule for public reads on `item` is step 6 of the revised plan; until then these keep the caller's stamp, so step 5 must not lock `item`.";
+  "A signed-in caller reading another org's public catalog, feed or page (`?org=` or a host naming the org). The context is the caller's org, the filter names the page's org. The item table's own policy limits such a read to the caller's org plus other orgs' public items (step 6), so an open filter here cannot reach a private row.";
 
 const row = (model: string, operation: string, file: string, reason: string): TripwireAllow => ({
   model,
@@ -35,8 +35,6 @@ export const TRIPWIRE_ALLOW: TripwireAllow[] = [
   row('Item', 'findMany', 'public/ogc/styles.controller.ts', PUBLIC_CATALOG),
   row('Item', 'findMany', 'public/stac/stac.controller.ts', PUBLIC_CATALOG),
   row('Item', 'findMany', 'featureserver/featureserver-access.service.ts', PUBLIC_CATALOG),
-
-
 
   row(
     'AgoOauthConnection',

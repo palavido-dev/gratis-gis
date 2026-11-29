@@ -12,7 +12,7 @@ import { PrismaClient } from '@prisma/client';
 import { Pool, type PoolClient } from 'pg';
 
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
-import { nextQueuedJobSql, type JobQueue } from './fair-queue.js';
+import { nextQueuedJobSql, orgJobCounts, type JobQueue } from './fair-queue.js';
 import { resetTenancyModeForTests } from './tenancy.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
@@ -459,6 +459,30 @@ d('job queues take turns between organizations', () => {
       resetTenancyModeForTests();
       expect(await claim('import_job')).toBeUndefined();
       expect(await claim('analysis_job')).toBeUndefined();
+    } finally {
+      c.release();
+    }
+  });
+
+  it('the operator usage view counts analysis jobs, with a cancelling one as running', async () => {
+    const c = await pool.connect();
+    try {
+      await c.query(`SET session_replication_role = replica`);
+      await c.query(`DELETE FROM analysis_job`);
+      const a = await newOrg(c, 2);
+      await insertJob(c, 'analysis_job', { org: a, status: 'running', createdMinutesAgo: 9, startedMinutesAgo: 9 });
+      await insertJob(c, 'analysis_job', { org: a, status: 'queued', createdMinutesAgo: 5 });
+      await insertJob(c, 'analysis_job', { org: a, status: 'queued', createdMinutesAgo: 4 });
+      await c.query(`UPDATE analysis_job SET state = 'cancel_requested' WHERE org_id = $1 AND state = 'running'`, [a]);
+      const counts = await orgJobCounts(
+        { $queryRaw: (async (q: { text: string; values: unknown[] }) => (await c.query(q.text, q.values)).rows) as never },
+        a,
+      );
+      expect(counts.find((r) => r.queue === 'analysis_job')).toEqual({
+        queue: 'analysis_job',
+        queued: 2,
+        running: 1,
+      });
     } finally {
       c.release();
     }

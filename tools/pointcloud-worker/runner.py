@@ -4000,27 +4000,39 @@ HANDLERS = {
 }
 
 
-def tenancy_mismatch_warning() -> str | None:
-    """A warning when the worker looks like it serves many orgs but is not
-    told so. SYSTEM_DATABASE_URL is set only on the hosted service; without
-    GRATIS_TENANCY=multi the worker claims jobs oldest first, so one org's
-    jobs are not shared out fairly and the org job caps do not apply."""
-    if os.environ.get("SYSTEM_DATABASE_URL", "").strip() and (
-        os.environ.get("GRATIS_TENANCY", "").strip().lower() != "multi"
-    ):
+def tenancy_config_error() -> str | None:
+    """A reason this worker must not start, or None.
+
+    The same rules as portal-api's tenancy.ts: GRATIS_TENANCY is unset,
+    "single" or "multi" (a typo like "mutli" would otherwise run the worker
+    without per-org turns and caps), and the hosted-only settings
+    (SYSTEM_DATABASE_URL, CLOUD_BASE_DOMAIN) are not set while the mode is
+    single, which usually means this service missed GRATIS_TENANCY=multi.
+    """
+    raw = os.environ.get("GRATIS_TENANCY", "")
+    mode = raw.strip().lower()
+    if mode not in ("", "single", "multi"):
+        return f'GRATIS_TENANCY is "{raw}". It must be "single" or "multi", or left unset.'
+    if mode == "multi":
+        return None
+    stray = [
+        k for k in ("SYSTEM_DATABASE_URL", "CLOUD_BASE_DOMAIN")
+        if os.environ.get(k, "").strip()
+    ]
+    if stray:
         return (
-            "WARNING: SYSTEM_DATABASE_URL is set but GRATIS_TENANCY is not 'multi'. "
-            "Analysis jobs are claimed oldest first: orgs do not take turns and "
-            "max_concurrent_jobs is not applied. Set GRATIS_TENANCY=multi to match portal-api."
+            f"{', '.join(stray)} set but GRATIS_TENANCY is not 'multi'. "
+            "Set GRATIS_TENANCY=multi to match portal-api, or remove them."
         )
     return None
 
 
 def main() -> None:
     log(f"pointcloud-worker starting (poll every {POLL_SECONDS}s)")
-    warning = tenancy_mismatch_warning()
-    if warning:
-        log(warning)
+    problem = tenancy_config_error()
+    if problem:
+        log(f"refusing to start: {problem}")
+        sys.exit(1)
     while True:
         try:
             conn = db_connect()

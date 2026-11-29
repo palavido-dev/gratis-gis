@@ -1474,7 +1474,7 @@ export class ArchiveImportService {
           where: { id: journal.id },
           data: { created: journal.state as never },
         });
-        const writer = new CopyWriter(databaseUrl);
+        const writer = new CopyWriter(databaseUrl, { orgId });
         let closed = false;
         let loaded = 0;
         try {
