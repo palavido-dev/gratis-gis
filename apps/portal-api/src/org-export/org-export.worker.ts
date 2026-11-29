@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -203,6 +203,7 @@ export class OrgExportWorker implements OnModuleInit {
     const root = process.env.ORG_EXPORT_WORK_DIR || tmpdir();
     const stateDir = join(root, `org-archive-${job.id}`);
     const zipPath = join(stateDir, 'archive.zip');
+    await mkdir(stateDir, { recursive: true, mode: 0o700 });
     const timer = setInterval(() => {
       this.exports.heartbeat(job.id).catch((err) => {
         this.log.warn(`Archive ${job.id} heartbeat failed: ${msg(err)}`);

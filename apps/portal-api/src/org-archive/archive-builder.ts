@@ -88,7 +88,7 @@ export interface ArchiveSource {
   attachments(itemId: string): AsyncIterable<ArchiveAttachmentRow[]>;
   commentThreads(itemId: string): Promise<ArchiveCommentThread[]>;
   submissions(itemId: string): AsyncIterable<ArchiveSubmissionRow[]>;
-  apiKeys(): Promise<ArchiveApiKeyRow[]>;
+  keyListing(): Promise<ArchiveApiKeyRow[]>;
   mapIcons(): Promise<ArchiveMapIconRow[]>;
   auditEvents(): AsyncIterable<ArchiveAuditRow[]>;
   /** Keys the storage ledger lists for this org, of the kinds an archive carries. */
@@ -144,8 +144,8 @@ async function writeText(
 ): Promise<ArchiveEntryInfo> {
   const buf = typeof text === 'string' ? Buffer.from(text, 'utf8') : text;
   const abs = join(stateDir, ...rel.split('/'));
-  mkdirSync(join(abs, '..'), { recursive: true });
-  writeFileSync(abs, buf);
+  mkdirSync(join(abs, '..'), { recursive: true, mode: 0o700 });
+  writeFileSync(abs, buf, { mode: 0o600 });
   return { path: rel, size: buf.length, sha256: sha256Hex(buf) };
 }
 
@@ -412,13 +412,13 @@ export async function buildArchive(args: BuildArchiveArgs): Promise<BuildArchive
   // ---- organization-level files ----
   const users = await source.users();
   const groups = await source.groups();
-  const apiKeys = await source.apiKeys();
+  const keyListing = await source.keyListing();
   const mapIcons = await source.mapIcons();
   const orgFiles: ArchiveEntryInfo[] = [];
   orgFiles.push(await writeText(stateDir, 'org.json', JSON.stringify(org)));
   orgFiles.push(await writeText(stateDir, 'users.json', JSON.stringify(users)));
   orgFiles.push(await writeText(stateDir, 'groups.json', JSON.stringify(groups)));
-  orgFiles.push(await writeText(stateDir, 'api-keys.json', JSON.stringify(apiKeys)));
+  orgFiles.push(await writeText(stateDir, 'api-keys.json', JSON.stringify(keyListing)));
   orgFiles.push(await writeText(stateDir, 'map-icons.json', JSON.stringify(mapIcons)));
   const audit = new LineFile(join(stateDir, 'audit.jsonl'), 'audit.jsonl');
   let auditCount = 0;
@@ -545,7 +545,7 @@ export async function buildArchive(args: BuildArchiveArgs): Promise<BuildArchive
       shares: records.reduce((c, r) => c + r.counts.shares, 0),
       commentThreads: records.reduce((c, r) => c + r.counts.threads, 0),
       comments: records.reduce((c, r) => c + r.counts.comments, 0),
-      apiKeys: apiKeys.length,
+      apiKeys: keyListing.length,
       formSubmissions: records.reduce((c, r) => c + r.counts.submissions, 0),
       auditEvents: auditCount,
       mapIcons: mapIcons.length,

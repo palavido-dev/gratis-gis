@@ -702,7 +702,11 @@ export class ArchiveImportService {
         throw new ArchiveError('The manifest names an unsafe object path.', 'unsafe');
       const kind = keyKind(obj.key);
       const local = join(workDir, `object-${n}`);
-      await pipeline(await l.reader.stream(obj.entry), createWriteStream(local));
+      await rm(local, { force: true });
+      await pipeline(
+        await l.reader.stream(obj.entry),
+        createWriteStream(local, { flags: 'wx', mode: 0o600 }),
+      );
       try {
         const fh = await open(local, 'r');
         const head = Buffer.alloc(512);

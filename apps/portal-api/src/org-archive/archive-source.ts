@@ -257,7 +257,7 @@ export function createArchiveSource(
       }
     },
 
-    async apiKeys() {
+    async keyListing() {
       const rows = await prisma.apiKey.findMany({
         where: { user: { orgId } },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
