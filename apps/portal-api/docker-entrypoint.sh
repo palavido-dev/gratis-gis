@@ -71,11 +71,15 @@ else
   # A new Postgres base image can change the C library's sort rules
   # under existing text indexes (#748). Rebuild them before anything
   # reads through them. A no-op when the databases are current.
+  #
+  # MIGRATE_DATABASE_URL, when set, is the owner login for the steps
+  # that change tables. Unset, they use DATABASE_URL as before.
+  MIGRATE_URL="${MIGRATE_DATABASE_URL:-$DATABASE_URL}"
   status database-check
-  step node /app/dist/collation-refresh.main.js
+  DATABASE_URL="$MIGRATE_URL" step node /app/dist/collation-refresh.main.js
   status database-update
-  echo "[entrypoint] applying prisma migrations against $(echo "$DATABASE_URL" | sed -E 's#://[^@]+@#://***@#')"
-  step /app/node_modules/.bin/prisma migrate deploy --schema=/app/prisma/schema.prisma
+  echo "[entrypoint] applying prisma migrations against $(echo "$MIGRATE_URL" | sed -E 's#://[^@]+@#://***@#')"
+  DATABASE_URL="$MIGRATE_URL" step /app/node_modules/.bin/prisma migrate deploy --schema=/app/prisma/schema.prisma
 fi
 
 status app-starting

@@ -942,6 +942,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   }),
 
   // ---------------------------------------------------------------- public, signed out
+  'POST /api/public/org-finder': skip('no-tenant-data', 'answers only on the shared address app.<base>, with one reply whether or not the email matches; see src/org-finder/org-finder.spec.ts'),
   'GET /api/public/landing': pubList(),
   'GET /api/public/catalog.json': pubList(),
   'GET /api/public/embed-origins': pubList(),

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import { notFound } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import type { ItemType } from '@gratis-gis/shared-types';
 import { authOptions } from '@/lib/auth';
@@ -8,6 +10,8 @@ import { serializeJsonLd } from '@/lib/json-ld';
 import { isSessionStale } from '@/lib/session-state';
 import { loadWhatsNewEntries } from '@/lib/whats-new';
 import { PublicLanding } from './public-landing';
+import { OrgFinder } from './org-finder';
+import { classifyHost, hostRoutingOn } from '@/lib/tenant-host';
 import { forwardedForHeader } from '@/lib/api';
 import { GG_VERSION } from '@/lib/version';
 import { IS_PUBLIC_TEST_INSTANCE } from '@/lib/seo';
@@ -88,6 +92,16 @@ export default async function HomePage(
   }
 ) {
   const searchParams = await props.searchParams;
+  // Routed by address: the shared address (`app.` or the bare base
+  // domain) offers to find an organization, an org's own address shows
+  // that org, and any other address is not found.
+  if (hostRoutingOn()) {
+    const kind = classifyHost((await headers()).get('x-forwarded-host'));
+    if (kind.kind === 'base' || (kind.kind === 'reserved' && kind.label === 'app')) {
+      return <OrgFinder />;
+    }
+    if (kind.kind !== 'tenant') notFound();
+  }
   const session = await getServerSession(authOptions);
 
   // #274: / always shows the public landing now, including for
@@ -155,6 +169,10 @@ async function loadLandingData(orgSlug: string | undefined): Promise<
     process.env.PORTAL_API_URL ??
     process.env.NEXT_PUBLIC_PORTAL_API_URL ??
     'http://localhost:4000';
+  // Routed by address, an address with no org behind it is a 404, not
+  // a made-up landing page.
+  const routed = hostRoutingOn();
+  let unknownAddress = false;
   try {
     const url = withOrgQuery(`${base.replace(/\/$/, '')}/api/public/landing`, orgSlug);
     const res = await fetch(url, {
@@ -165,11 +183,16 @@ async function loadLandingData(orgSlug: string | undefined): Promise<
       // this visitor and not every visitor at once.
       headers: await forwardedForHeader(),
     });
+    if (routed && res.status === 404) {
+      unknownAddress = true;
+      throw new Error('no organization at this address');
+    }
     if (!res.ok) throw new Error(`landing fetch ${res.status}`);
     return (await res.json()) as React.ComponentProps<
       typeof PublicLanding
     >['data'];
   } catch {
+    if (unknownAddress) notFound();
     return {
       org: {
         slug: 'gratisgis',

@@ -14,6 +14,7 @@
 // applied run over an unchanged bucket changes nothing.
 import { ConfigService } from '@nestjs/config';
 
+import { isMultiTenant } from '../common/tenancy.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageLedgerService } from './storage-ledger.service.js';
@@ -55,6 +56,9 @@ async function main(): Promise<void> {
     const summary = await runAsSystem('script:storage-usage-backfill', () =>
       reconcile.reconcile({
         dryRun: !apply,
+        // Only before the switch: once organizations are kept apart, a row an
+        // org wrote later must not claim a file that has no owner.
+        wide: !isMultiTenant(),
         ...(startAfter ? { startAfter } : {}),
         ...(maxPages !== undefined ? { maxPages } : {}),
         log: (line) => console.log(`[usage-backfill] ${line}`),
@@ -74,6 +78,13 @@ async function main(): Promise<void> {
       }
     }
     console.log(JSON.stringify(summary, null, 2));
+    console.log(
+      summary.unattributed === 0
+        ? '[usage-backfill] every stored object has a known owner.'
+        : `[usage-backfill] ${summary.unattributed} stored objects have no known owner. ` +
+            'In several-organizations mode they would be refused (nothing is deleted). ' +
+            'Review unattributedSample above before switching GRATIS_TENANCY to multi.',
+    );
     if (!apply) console.log('[usage-backfill] dry run: nothing was written. Add --apply to write.');
   } finally {
     await prisma.$disconnect();

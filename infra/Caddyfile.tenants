@@ -1,0 +1,144 @@
+# Caddy config for an install that gives each organization its own
+# address, `<slug>.{$CLOUD_BASE_DOMAIN}`. Used instead of the stock
+# Caddyfile by setting CADDYFILE=Caddyfile.tenants in .env.prod. With
+# CADDYFILE unset the stock single-address Caddyfile is used and
+# nothing here applies.
+#
+# Hosts:
+#   <slug>.{$CLOUD_BASE_DOMAIN}  the organization: web app, /api, public pages
+#   app.{$CLOUD_BASE_DOMAIN}     "find my organization" (no tenant data)
+#   auth.{$CLOUD_BASE_DOMAIN}    Keycloak, shared
+#   {$CLOUD_BASE_DOMAIN}         redirects to app.
+#
+# The wildcard certificate comes from a DNS challenge, so there is no
+# per-host issuance and no rate limit to hit as organizations are added.
+# That needs a Caddy build that includes the plugin for your DNS
+# provider (the stock image does not). Set the provider in the `tls`
+# snippet below and put its token in .env.prod.
+#
+# X-Forwarded-Host is the only place portal-api and the web app read
+# the organization's address from, so this file sets it from the
+# request's own host on every proxied request. Caddy replaces a value a
+# client sent when it is not behind a trusted proxy (the default; do
+# not add `trusted_proxies`), and each reverse_proxy below sets it
+# again on purpose so that stays true if the global options change.
+
+{
+    email {$ACME_EMAIL}
+}
+
+(tenant_tls) {
+    tls {
+        # Replace with your DNS provider, for example:
+        #   dns cloudflare {env.DNS_API_TOKEN}
+        dns {$CLOUD_DNS_PROVIDER} {env.DNS_API_TOKEN}
+    }
+}
+
+(tenant_headers) {
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options SAMEORIGIN
+        Referrer-Policy strict-origin-when-cross-origin
+        # Each address is its own site; no includeSubDomains, so one
+        # organization's pinning never covers another's address.
+        Strict-Transport-Security "max-age=63072000"
+        Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=(), midi=(), magnetometer=(), accelerometer=(), gyroscope=()"
+        Cross-Origin-Opener-Policy same-origin
+        -Server
+    }
+}
+
+{$CLOUD_BASE_DOMAIN} {
+    import tenant_tls
+    redir https://app.{$CLOUD_BASE_DOMAIN}{uri} 302
+}
+
+auth.{$CLOUD_BASE_DOMAIN} {
+    import tenant_tls
+    import tenant_headers
+    encode gzip zstd
+
+    @adminApi path /admin /admin/* /metrics
+    @masterRealm path /realms/master /realms/master/*
+    handle @adminApi {
+        respond 404
+    }
+    handle @masterRealm {
+        respond 404
+    }
+    reverse_proxy keycloak:8080
+}
+
+# app.<base> and every organization address. The API and the web app
+# decide, from X-Forwarded-Host, which of the two a request is for.
+*.{$CLOUD_BASE_DOMAIN} {
+    import tenant_tls
+    import tenant_headers
+    encode gzip zstd
+
+    request_body {
+        max_size 51GiB
+    }
+
+    @metrics path /metrics /metrics/*
+    handle @metrics {
+        respond 404
+    }
+    # The control plane reaches the operator interface on the private
+    # network only.
+    handle /api/operator/* {
+        respond 404
+    }
+
+    handle /api/auth/* {
+        reverse_proxy portal-web:3000 {
+            header_up X-Forwarded-Host {http.request.host}
+        }
+    }
+    handle /api/portal/* {
+        reverse_proxy portal-web:3000 {
+            header_up X-Forwarded-Host {http.request.host}
+        }
+    }
+    @geocode path /api/geocode /api/geocode/*
+    handle @geocode {
+        reverse_proxy portal-web:3000 {
+            header_up X-Forwarded-Host {http.request.host}
+        }
+    }
+    handle /api/locale {
+        reverse_proxy portal-web:3000 {
+            header_up X-Forwarded-Host {http.request.host}
+        }
+    }
+    handle /api/* {
+        reverse_proxy {
+            dynamic a {
+                name portal-api
+                port 4000
+                refresh 30s
+            }
+            lb_policy round_robin
+            header_up X-Forwarded-Host {http.request.host}
+        }
+    }
+    handle /health {
+        reverse_proxy {
+            dynamic a {
+                name portal-api
+                port 4000
+                refresh 30s
+            }
+            lb_policy round_robin
+        }
+    }
+    handle {
+        reverse_proxy portal-web:3000 {
+            header_up X-Forwarded-Host {http.request.host}
+        }
+    }
+
+    @nextStatic path /_next/static/*
+    header @nextStatic Cache-Control "public, max-age=31536000, immutable"
+}

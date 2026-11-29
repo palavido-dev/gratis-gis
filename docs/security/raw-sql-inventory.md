@@ -16,11 +16,11 @@ builds on it.
 
 ## Totals
 
-**289 sites** in 62 files. The guard counts the same 289.
+**291 sites** in 62 files. The guard counts the same 291.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 227 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 229 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 39 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
@@ -265,13 +265,13 @@ the statement they set up.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `admin/diagnostics.service.ts:68` | prisma | `bundle` | none (SELECT 1) | none | **system** | Health probe inside the org admin diagnostics bundle. Returns ok or error only. |
 | 2 | `admin/housekeeping-schedule.service.ts:294` | prisma | `runOnce` | none (advisory lock) | constant lock key | **system** | Housekeeping cron, leader only. |
-| 3 | `admin/housekeeping.service.ts:629` | prisma | `largeItems` | item, user | `user.orgId` | **org-scoped** | `WHERE i.org_id = ${orgId}`. HousekeepingController `large-items`, org admin. |
-| 4 | `admin/housekeeping.service.ts:776` | prisma | `largestTables` | pg_class, pg_namespace (catalog) | none | **system** | Install-wide. `OperatorOrgGuard` (operator org only). |
-| 5 | `admin/housekeeping.service.ts:848` | prisma | `largestDataLayers` | observation (L845); pg_inherits, pg_stat_user_tables (L860) | none in SQL; rows filtered by `item.orgId === orgId` in code | **system** | Install-wide top 50 scopes, then filtered to the caller org in code. `OperatorOrgGuard`. In multi mode a small org can see an empty list (correctness, not a leak). |
-| 6 | `admin/housekeeping.service.ts:863` | prisma | `largestDataLayers` | observation (L845); pg_inherits, pg_stat_user_tables (L860) | none in SQL; rows filtered by `item.orgId === orgId` in code | **system** | Install-wide top 50 scopes, then filtered to the caller org in code. `OperatorOrgGuard`. In multi mode a small org can see an empty list (correctness, not a leak). |
-| 7 | `admin/housekeeping.service.ts:976` | prisma | `queryDatabaseSize` | none (pg_database_size) | none | **system** | Storage metrics, `OperatorOrgGuard`. |
-| 8 | `admin/housekeeping.service.ts:1041` | prisma | `expiringShares` | item_share, item, user, group | `user.orgId` | **org-scoped** | `WHERE i.org_id = ${orgId}`. HousekeepingController `expiring-shares`. |
-| 9 | `admin/housekeeping.service.ts:1388` | prisma | `referencedStorageKeys` | item, item_data_snapshot, analysis_job, others | none | **system** | Orphan object sweep, install-wide on purpose. Returns a key set, never rows to a user. |
+| 3 | `admin/housekeeping.service.ts:620` | prisma | `largeItems` | item, user | `user.orgId` | **org-scoped** | `WHERE i.org_id = ${orgId}`. HousekeepingController `large-items`, org admin. |
+| 4 | `admin/housekeeping.service.ts:767` | prisma | `largestTables` | pg_class, pg_namespace (catalog) | none | **system** | Install-wide. `OperatorOrgGuard` (operator org only). |
+| 5 | `admin/housekeeping.service.ts:839` | prisma | `largestDataLayers` | observation (L845); pg_inherits, pg_stat_user_tables (L860) | none in SQL; rows filtered by `item.orgId === orgId` in code | **system** | Install-wide top 50 scopes, then filtered to the caller org in code. `OperatorOrgGuard`. In multi mode a small org can see an empty list (correctness, not a leak). |
+| 6 | `admin/housekeeping.service.ts:854` | prisma | `largestDataLayers` | observation (L845); pg_inherits, pg_stat_user_tables (L860) | none in SQL; rows filtered by `item.orgId === orgId` in code | **system** | Install-wide top 50 scopes, then filtered to the caller org in code. `OperatorOrgGuard`. In multi mode a small org can see an empty list (correctness, not a leak). |
+| 7 | `admin/housekeeping.service.ts:967` | prisma | `queryDatabaseSize` | none (pg_database_size) | none | **system** | Storage metrics, `OperatorOrgGuard`. |
+| 8 | `admin/housekeeping.service.ts:1032` | prisma | `expiringShares` | item_share, item, user, group | `user.orgId` | **org-scoped** | `WHERE i.org_id = ${orgId}`. HousekeepingController `expiring-shares`. |
+| 9 | `admin/housekeeping.service.ts:1379` | prisma | `referencedStorageKeys` | item, item_data_snapshot, analysis_job, others | none | **system** | Orphan object sweep, install-wide on purpose. Returns a key set, never rows to a user. |
 | 10 | `admin/readiness.service.ts:91` | prisma | `pingDatabase` | none (SELECT 1) | none | **system** | Readiness probe. |
 | 11 | `admin/resource-quota.service.ts:38` | prisma | `reserve` | none (advisory lock, L38); storage_reservation, import_job (L42) | none: deletes stale holds of every org | **system** | Cross-org cleanup on purpose, but it runs inside a user request (upload or import reservation). Returns nothing to the user. Needs `runAsSystem` under RB-06. |
 | 12 | `admin/resource-quota.service.ts:42` | prisma | `reserve` | none (advisory lock, L38); storage_reservation, import_job (L42) | none: deletes stale holds of every org | **system** | Cross-org cleanup on purpose, but it runs inside a user request (upload or import reservation). Returns nothing to the user. Needs `runAsSystem` under RB-06. |
@@ -417,7 +417,7 @@ the statement they set up.
 | 152 | `featureserver/featureserver-query.service.ts:328` | prisma | `distinct` | feature_oid, observation | as row 137 | **item-scoped** | As row 137. |
 | 153 | `featureserver/featureserver-query.service.ts:332` | raw | `distinct` | none (column alias) | none | **system** | ORDER BY of the fixed `d<n>` aliases. |
 | 154 | `featureserver/featureserver-query.service.ts:333` | prisma | `distinct` | feature_oid, observation | as row 137 | **item-scoped** | As row 137. |
-| 155 | `feedback/feedback.service.ts:116` | prisma | `submit` | none (advisory lock) | hash of the client IP | **system** | Anonymous feedback rate limit lock. Reads no table. |
+| 155 | `feedback/feedback.service.ts:117` | prisma | `submit` | none (advisory lock) | hash of the client IP | **system** | Anonymous feedback rate limit lock. Reads no table. |
 | 156 | `forms/forms.service.ts:403` | prisma | `reconcileFormMirrors` | form_submission, item, observation | none (sweep); joins require `l.org_id = f.org_id` | **system** | Leader-only cron. Each repair then goes through assertMirrorTarget (CH-FORM). |
 | 157 | `geocoding/geocoder-indexes.ts:45` | prisma | `dropGeocoderIndexes` | pg_indexes (catalog); DROP INDEX | `itemId` prefix | **item-scoped** | ItemsService.tearDownItemBackingStorage: user purge (items.get + canAdmin) or TrashPurgeService (system). |
 | 158 | `geocoding/geocoder-indexes.ts:54` | prisma | `dropGeocoderIndexes` | pg_indexes (catalog); DROP INDEX | `itemId` prefix | **item-scoped** | ItemsService.tearDownItemBackingStorage: user purge (items.get + canAdmin) or TrashPurgeService (system). |
@@ -487,11 +487,11 @@ the statement they set up.
 | 221 | `postgis-live/postgis-table-preview.ts:49` | pg | `listGeometryTablesPreview` | external database catalog and counts | none | **external** | Called from probe (canEdit on the service item). |
 | 222 | `public/ogc/records-core.ts:113` | prisma | `queryPublicRecords` | item | list scope from `publicListScope` (`?org=`) | **item-scoped** | Public OGC records bbox filter. Only public, live items, and only the named organization's when the list is held to one (the same limit the outer query has). |
 | 223 | `public/public.controller.ts:1370` | prisma | `publicItemsFor` | item | ids from `item.findMany({ orgId, access: public })` | **item-scoped** | Public landing. Reads `template` only for rows already filtered to public items of the org. |
-| 224 | `scripts/script-runner.worker.ts:161` | prisma | `pruneOldRuns` | script_run | none (retention) | **system** | Script runner worker. |
-| 225 | `scripts/script-runner.worker.ts:181` | prisma | `claimOne` | script_run | none (queue claim) | **system** | Script runner worker. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
+| 224 | `scripts/script-runner.worker.ts:163` | prisma | `pruneOldRuns` | script_run | none (retention) | **system** | Script runner worker. |
+| 225 | `scripts/script-runner.worker.ts:183` | prisma | `claimOne` | script_run | none (queue claim) | **system** | Script runner worker. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
 | 226 | `scripts/script-schedule.service.ts:159` | prisma | `reconcile` | item (scripts) | none (all script items) | **system** | Schedule reconciler, install-wide. |
-| 227 | `storage/feature-usage.ts:57` | prisma | `measureLayer` | observation | `data_layer:` scope of one layer, built from an item id and layer key the server read | **item-scoped** | Live feature count of one layer through the scope index. Called by the import job after a bulk write and by the nightly pass; returns a number only. |
-| 228 | `storage/feature-usage.ts:68` | prisma | `measureLayer` | observation | same scope | **item-scoped** | Count of every stored version of the layer's features, to size the edit history. A number only. |
+| 227 | `storage/feature-usage.ts:68` | prisma | `measureLayer` | observation | `data_layer:` scope of one layer, built from an item id and layer key the server read | **item-scoped** | Live feature count of one layer through the scope index. Called by the import job after a bulk write and by the nightly pass; returns a number only. |
+| 228 | `storage/feature-usage.ts:57` | prisma | `measureLayer` | observation | same scope | **item-scoped** | Count of every stored version of the layer's features, to size the edit history. A number only. |
 | 229 | `storage/feature-usage.ts:71` | prisma | `measureLayer` | layer_storage_usage | item id and layer key | **item-scoped** | Previous sample for the same layer. |
 | 230 | `storage/feature-usage.ts:85` | prisma | `measureLayer` | observation | same scope | **item-scoped** | Average row size over at most 2000 rows of the layer (`LIMIT` bound as a parameter). |
 | 231 | `storage/feature-usage.ts:93` | prisma | `measureLayer` | layer_storage_usage (INSERT ... ON CONFLICT DO UPDATE) | item id, layer key, the item's org | **item-scoped** | Stores the measure under the item's own org. |
@@ -532,11 +532,13 @@ the statement they set up.
 | 266 | `storage/storage-quota.service.ts:278` | prisma | `lockAndRead` | org_storage_usage (INSERT ... ON CONFLICT DO NOTHING) | org id | **org-scoped** | Makes sure the org's totals row exists before it is locked. |
 | 267 | `storage/storage-quota.service.ts:281` | prisma | `lockAndRead` | org_storage_usage (FOR UPDATE) | org id | **org-scoped** | Locks the org's totals row: every limit decision for one org runs one after another. |
 | 268 | `storage/storage-quota.service.ts:284` | prisma | `lockAndRead` | org_storage_hold | org id, optionally excluding one key | **org-scoped** | Sum of the org's other holds, expired ones included until the sweep settles them. |
-| 269 | `storage/storage-usage-reconcile.service.ts:427` | prisma | `findMissing` | storage_object | org id from the reconcile | **system** | Count of the org's live rows older than the walk. |
-| 270 | `storage/storage-usage-reconcile.service.ts:477` | prisma | `loadSmallReferenceMaps` | item, group, user, organization | none (URL pattern bound as a parameter) | **system** | Reconcile: which org owns each older public image key. Read once per run; nothing is returned to a user. |
-| 271 | `storage/storage-usage-reconcile.service.ts:517` | prisma | `attribute` | storage_object | keys listed from the bucket | **system** | Reconcile: owner of an older key from a deleted ledger row. |
-| 272 | `storage/storage-usage-reconcile.service.ts:520` | prisma | `attribute` | feature_attachment, item | keys listed from the bucket | **system** | Reconcile: owner of an older attachment key, served by feature_attachment_storage_key_idx. |
-| 273 | `storage/storage-usage-reconcile.service.ts:534` | prisma | `attribute` | item | keys listed from the bucket | **system** | Reconcile: owner of an older file key, one containment probe per key (item_data_gin, storage_ref index). |
+| 269 | `storage/storage-usage-reconcile.service.ts:475` | prisma | `findMissing` | storage_object | org id from the reconcile | **system** | Count of the org's live rows older than the walk. |
+| 270 | `storage/storage-usage-reconcile.service.ts:590` | prisma | `loadSmallReferenceMaps` | item, group, user, organization | none (URL pattern bound as a parameter) | **system** | Reconcile: which org owns each older public image key. Read once per run; nothing is returned to a user. |
+| 271 | `storage/storage-usage-reconcile.service.ts:630` | prisma | `attribute` | storage_object | keys listed from the bucket | **system** | Reconcile: owner of an older key from a deleted ledger row. |
+| 272 | `storage/storage-usage-reconcile.service.ts:633` | prisma | `attribute` | feature_attachment, item | keys listed from the bucket | **system** | Reconcile: owner of an older attachment key, served by feature_attachment_storage_key_idx. |
+| 273 | `storage/storage-usage-reconcile.service.ts:647` | prisma | `attribute` | item | keys listed from the bucket | **system** | Reconcile: owner of an older file key, one containment probe per key (item_data_gin, storage_ref index). |
+| 258a | `storage/storage-usage-reconcile.service.ts:540` | prisma | `loadWideMap` | item, item_data_snapshot, analysis_job, form_submission | keys listed from the bucket | **system** | Reconcile: owner of an older key that only appears inside item JSON, a data snapshot, a form response or an unfinished job's params. One regexp scan per run, only in the first fill and an explicit backfill; nothing is returned to a user. |
+| 258b | `storage/storage-usage-reconcile.service.ts:476` | prisma | `loadWideMap` | none | none (constant statement) | **system** | Raises the statement timeout for that one transaction (`SET LOCAL`). |
 | 274 | `storage/storage.controller.ts:436` | prisma | `findItemIdOwningKey` | item | storage key from the URL | **item-scoped** | StorageController download: the returned id is then checked with ItemsService.get + canRead (signed in) or `access = public` (anonymous) before any bytes are sent. |
 | 275 | `tile-layer/pyramid.worker.ts:169` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
 | 276 | `tile-layer/pyramid.worker.ts:185` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
