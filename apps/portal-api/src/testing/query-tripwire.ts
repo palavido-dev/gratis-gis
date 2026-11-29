@@ -28,8 +28,10 @@ export type TableInfo = {
   /** SQL table name from @@map, or the snake-cased model name. */
   table: string;
   hasOrgId: boolean;
-  /** Fields that name one row: @id, @unique and the parts of @@unique/@@id. */
+  /** Single fields that name one row: a lone @id or @unique. */
   keys: Set<string>;
+  /** Compound keys (@@unique, @@id): all fields of a group must be present. */
+  groups: string[][];
 };
 
 export type Violation = {
@@ -49,6 +51,7 @@ export function parseSchema(text: string): TableInfo[] {
   for (const m of text.matchAll(/^model (\w+) \{([\s\S]*?)^\}/gm)) {
     const [, model, body] = m as unknown as [string, string, string];
     const keys = new Set<string>();
+    const groups: string[][] = [];
     let hasOrgId = false;
     for (const line of body.split('\n')) {
       const t = line.trim();
@@ -59,7 +62,12 @@ export function parseSchema(text: string): TableInfo[] {
       if (/@id\b|@unique\b/.test(t)) keys.add(field);
     }
     for (const g of body.matchAll(/@@(?:unique|id)\(\s*\[([^\]]*)\]/g)) {
-      for (const f of (g[1] ?? '').split(',')) keys.add(f.trim());
+      const parts = (g[1] ?? '')
+        .split(',')
+        .map((f) => f.trim())
+        .filter(Boolean);
+      if (parts.length === 1) keys.add(parts[0]!);
+      else if (parts.length > 1) groups.push(parts);
     }
     const map = /@@map\("(\w+)"\)/.exec(body)?.[1];
     out.push({
@@ -68,6 +76,7 @@ export function parseSchema(text: string): TableInfo[] {
       table: map ?? snake(model),
       hasOrgId,
       keys,
+      groups,
     });
   }
   return out;
@@ -94,8 +103,9 @@ export function scopeOf(
   where: unknown,
   table: TableInfo,
   orgId: string,
-): { scoped: boolean; wrongOrg: string | null } {
+): { scoped: boolean; wrongOrg: string | null; unreadableOrg: boolean } {
   let wrongOrg: string | null = null;
+  let unreadableOrg = false;
   const walk = (w: unknown, depth: number): boolean => {
     if (!isObj(w) || depth > 4) return false;
     let scoped = false;
@@ -110,27 +120,38 @@ export function scopeOf(
         // A negation never limits to one org or one row.
       } else if (k === 'orgId' || k === 'org_id') {
         const named = orgIdsNamed(v);
-        if (named) {
+        if (named && named.length > 0) {
           const bad = named.find((o) => o !== orgId);
           if (bad !== undefined) wrongOrg = bad;
+          scoped = true;
+        } else if (v !== undefined && v !== null) {
+          // `not`, `notIn`, `gt`, `contains`: reads other orgs, or cannot be told.
+          unreadableOrg = true;
         }
-        if (v !== undefined && v !== null) scoped = true;
       } else if (table.keys.has(k) && v !== undefined && v !== null) {
         scoped = true;
       } else if (isObj(v)) {
         // A compound key (`itemId_layerIndex: {...}`) or a relation
         // filter (`item: { orgId }`).
-        if (/_/.test(k) && !k.startsWith('_') && Object.values(v).every((x) => x !== undefined)) {
+        if (
+          table.groups.some(
+            (g) => g.join('_') === k && g.every((f) => v[f] !== undefined && v[f] !== null),
+          )
+        ) {
           scoped = true;
         } else if (walk(v, depth + 1)) {
           scoped = true;
         }
       }
     }
+    // A compound key counts only when every field of it is present.
+    for (const g of table.groups) {
+      if (g.every((f) => w[f] !== undefined && w[f] !== null)) scoped = true;
+    }
     return scoped;
   };
   const scoped = walk(where, 0);
-  return { scoped, wrongOrg };
+  return { scoped, wrongOrg, unreadableOrg };
 }
 
 const WHERE_OPS = new Set([
@@ -159,7 +180,8 @@ export function inspectQuery(
   if (ctx?.kind !== 'org') return null;
   const a = isObj(args) ? args : {};
   if (WHERE_OPS.has(operation)) {
-    const { scoped, wrongOrg } = scopeOf(a.where, table, ctx.orgId);
+    const { scoped, wrongOrg, unreadableOrg } = scopeOf(a.where, table, ctx.orgId);
+    if (unreadableOrg) return 'org filter the tripwire cannot read (only equals or in count)';
     if (wrongOrg !== null) return `names org ${wrongOrg}, the context is ${ctx.orgId}`;
     if (!scoped) return 'no org id and no key in where';
     return null;

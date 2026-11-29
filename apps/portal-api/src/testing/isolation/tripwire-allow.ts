@@ -50,7 +50,15 @@ export const TRIPWIRE_ALLOW: TripwireAllow[] = [
 
   row('OfflinePackage', 'findMany', 'offline-package.service.ts', PARENT_KEY),
   row('ScriptRun', 'findMany', 'scripts/scripts.service.ts', PARENT_KEY),
+  row('FormSubmission', 'findMany', 'forms/forms.service.ts', PARENT_KEY),
+  row('FormSubmission', 'count', 'forms/forms.service.ts', PARENT_KEY),
 
+  row(
+    'AgoOauthConnection',
+    'findFirst',
+    'import-ago/connections.service.ts',
+    "Duplicate check for the operator's own connections, which have a null org id by design (W2-6, #899).",
+  ),
   row(
     'AgoOauthConnection',
     'findMany',

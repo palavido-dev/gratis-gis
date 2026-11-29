@@ -41,7 +41,8 @@ describe('parseSchema', () => {
       ['Plain', false, 'plain', 'plain'],
       ['Organization', false, 'organization', 'organization'],
     ]);
-    expect([...item.keys].sort()).toEqual(['id', 'orgId', 'slug', 'title']);
+    expect([...item.keys].sort()).toEqual(['id', 'slug']);
+    expect(item.groups).toEqual([['orgId', 'title']]);
   });
 });
 
@@ -56,12 +57,25 @@ describe('scopeOf', () => {
     ['OR where one branch is open', { OR: [{ id: '1' }, { type: 'map' }] }, false],
     ['a relation holding the org id', { owner: { orgId: A } }, true],
     ['a compound key', { orgId_title: { orgId: A, title: 't' } }, true],
+    ['every field of a compound key, flat', { orgId: B, title: 't' }, true],
+    ['one part of a compound key (title)', { title: 't' }, false],
+    ['a compound key with the org part missing', { orgId_title: { title: 't' } }, false],
+    ['org id not the context org', { orgId: { not: A } }, false],
+    ['org id notIn', { orgId: { notIn: [A] } }, false],
+    ['org id contains', { orgId: { contains: 'a' } }, false],
+    ['org id in the context org', { orgId: { in: [A] } }, true],
     ['only a filter', { type: 'map', deletedAt: null }, false],
     ['an undefined org id', { orgId: undefined }, false],
     ['NOT only', { NOT: { orgId: B } }, false],
     ['no where', undefined, false],
   ])('%s', (_label, where, want) => {
     expect(scopeOf(where, item, A).scoped).toBe(want);
+  });
+
+  it('reports an org filter it cannot read', () => {
+    expect(scopeOf({ orgId: { not: A } }, item, A).unreadableOrg).toBe(true);
+    expect(scopeOf({ orgId: { in: [A] } }, item, A).unreadableOrg).toBe(false);
+    expect(scopeOf({ orgId: A }, item, A).unreadableOrg).toBe(false);
   });
 
   it('names a wrong org id', () => {
@@ -83,6 +97,10 @@ describe('inspectQuery', () => {
     expect(inspectQuery(item, 'findMany', { where: { type: 'map' } }, org)).toMatch(/no org id/);
     expect(inspectQuery(item, 'count', undefined, org)).toMatch(/no org id/);
     expect(inspectQuery(item, 'findMany', { where: { orgId: B } }, org)).toMatch(/names org/);
+    expect(inspectQuery(item, 'findMany', { where: { orgId: { not: A } } }, org)).toMatch(
+      /cannot read/,
+    );
+    expect(inspectQuery(item, 'findMany', { where: { title: 't' } }, org)).toMatch(/no org id/);
     expect(inspectQuery(item, 'create', { data: { orgId: B } }, org)).toMatch(/writes org/);
     expect(inspectQuery(item, 'createMany', { data: [{ orgId: A }, { orgId: B }] }, org)).toMatch(
       /writes org/,
