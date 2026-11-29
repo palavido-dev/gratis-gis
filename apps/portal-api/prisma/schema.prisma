@@ -279,6 +279,7 @@ model Organization {
   items                 Item[]
   agoOauthConnections   AgoOauthConnection[]
   orgExports            OrgExport[]
+  orgImports            OrgImport[]
   notificationTemplates NotificationTemplate[]
   /// Opt-in AI provider. No row means AI is off.
   aiProvider            OrgAiProvider?
@@ -2372,6 +2373,31 @@ enum OrgExportScope {
 /// A partial unique index in the migration allows at most one
 /// queued-or-building row per (org, requester, scope); Prisma has no
 /// syntax for partial indexes, so it is not represented below.
+/// One run of the organization archive importer (RB-20). It is written
+/// before the import writes anything, lists what the run created, and is
+/// marked complete at the end. A run that is still `running` with a stale
+/// heartbeat was killed: the next import of the same archive removes what
+/// it left, so a rerun never duplicates. A `complete` row stops the same
+/// archive being imported into the same org twice by accident.
+model OrgImport {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId       String    @map("org_id") @db.Uuid
+  /// SHA-256 over the archive's creation time, source org and the
+  /// checksums of every file in it.
+  sourceHash  String    @map("source_hash")
+  state       String    @default("running")
+  /// The ids, keys and layer scopes this run created.
+  created     Json      @default("{}")
+  startedAt   DateTime  @default(now()) @map("started_at")
+  heartbeatAt DateTime  @default(now()) @map("heartbeat_at")
+  finishedAt  DateTime? @map("finished_at")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, sourceHash], map: "org_import_org_hash_idx")
+  @@map("org_import")
+}
+
 model OrgExport {
   id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId       String          @map("org_id") @db.Uuid

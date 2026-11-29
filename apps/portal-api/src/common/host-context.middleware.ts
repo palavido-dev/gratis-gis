@@ -70,8 +70,8 @@ export class HostOrgResolver {
     }
     const missAt = this.misses.get(slug);
     if (missAt !== undefined && now - missAt < HOST_MISS_MS) return null;
-    const row = await runAsSystem('host-resolve', () =>
-      this.prisma.organization.findFirst({
+    const row = await runAsSystem('host-resolve', async () =>
+      await this.prisma.organization.findFirst({
         where: { slug },
         select: { id: true, slug: true, state: true },
       }),

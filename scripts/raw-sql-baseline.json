@@ -196,6 +196,11 @@
       "pg": 6,
       "raw": 0
     },
+    "apps/portal-api/src/maintenance/feature-audit.service.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/maintenance/partition-maintenance.service.ts": {
       "prisma": 1,
       "pg": 0,
@@ -223,6 +228,11 @@
     },
     "apps/portal-api/src/offline-package/offline-package.service.ts": {
       "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/org-archive/archive-importer.ts": {
+      "prisma": 2,
       "pg": 0,
       "raw": 0
     },

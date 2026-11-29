@@ -43,6 +43,7 @@ import { TileLayerModule } from './tile-layer/tile-layer.module.js';
 import { PointCloudModule } from './point-cloud/point-cloud.module.js';
 import { AnalysisModule } from './analysis/analysis.module.js';
 import { OfflinePackageModule } from './offline-package/offline-package.module.js';
+import { OrgArchiveModule } from './org-archive/org-archive.module.js';
 import { OrgExportModule } from './org-export/org-export.module.js';
 import { FormsModule } from './forms/forms.module.js';
 import { FieldQueueModule } from './field-queue/field-queue.module.js';
@@ -116,6 +117,7 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     AnalysisModule,
     OfflinePackageModule,
     OrgExportModule,
+    OrgArchiveModule,
     FormsModule,
     FieldQueueModule,
     EngineModule,

@@ -35,6 +35,22 @@ function adapterPgPoolClass(): unknown {
   return (fromAdapter('pg') as { Pool: unknown }).Pool;
 }
 
+/**
+ * Throw when `$transaction` gets an array in `multi` mode. Prisma holds
+ * the array form (and every findUnique) for one tick and runs the batch
+ * on the first caller's connection, so one request's queries can run
+ * under another request's organization. The CI guards ban the form in
+ * source; this refuses it at run time, where a type or a variable the
+ * text check cannot see would slip through. `single` mode is unchanged.
+ */
+export function assertNotArrayTransaction(first: unknown): void {
+  if (Array.isArray(first) && isMultiTenant()) {
+    throw new Error(
+      'The array form of $transaction is not allowed when GRATIS_TENANCY=multi: Prisma batches it across requests. Use $transaction(async (tx) => { ... }).',
+    );
+  }
+}
+
 /** Connection counts of the pool behind Prisma, for /metrics. */
 export interface DbPoolStats {
   /** Open connections, idle or checked out. */
@@ -99,6 +115,18 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     });
     this.pgPool = pool;
     this.poolMax = poolMax;
+    // Same signature and overloads as Prisma's own method, with the
+    // array form refused in multi mode. Patched on the instance so the
+    // type stays Prisma's.
+    const transaction = this.$transaction.bind(this) as (...args: unknown[]) => unknown;
+    Object.defineProperty(this, '$transaction', {
+      configurable: true,
+      writable: true,
+      value: (...args: unknown[]) => {
+        assertNotArrayTransaction(args[0]);
+        return transaction(...args);
+      },
+    });
   }
 
   /** Counters only; reading them does not touch the database. */
