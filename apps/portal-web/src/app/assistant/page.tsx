@@ -21,7 +21,11 @@ export default async function BuildPage() {
   // opens the address directly gets a short notice, not a composer
   // that can only fail.
   const [status, me] = await Promise.all([
-    apiFetch<{ configured?: boolean }>('/api/ai/status').catch(() => null),
+    apiFetch<{
+      configured?: boolean;
+      buildDisabled?: boolean;
+      buildDisabledReason?: 'env' | 'public-testing';
+    }>('/api/ai/status').catch(() => null),
     apiFetch<{ orgRole?: string }>('/api/users/me').catch(() => null),
   ]);
   if (status?.configured !== true) {
@@ -51,7 +55,16 @@ export default async function BuildPage() {
         {t('buildPage.intro', undefined, locale)}
       </p>
       <div className="mt-8">
-        <BuildComposer />
+        <BuildComposer
+          off={
+            status.buildDisabled === true
+              ? {
+                  isAdmin: me?.orgRole === 'admin',
+                  reason: status.buildDisabledReason ?? null,
+                }
+              : null
+          }
+        />
       </div>
       <div className="mt-12 border-t border-border pt-10">
         <LayerAsk />

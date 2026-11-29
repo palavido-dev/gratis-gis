@@ -208,6 +208,20 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Fixed
 
+- The Build page now says up front when AI build is turned off, instead
+  of showing an enabled button that fails with a 403 after you type a
+  description. The text box and buttons are disabled and a notice
+  explains it. Admins also see why (the `PORTAL_AI_DISABLE_BUILD` flag,
+  or the public-testing default) and how to turn it on. Ask a layer
+  stays usable. (#875)
+- Admin, AI assistant lists each AI feature as on or off, with the
+  reason: no provider, the build flag, the public-testing default, or
+  the daily limit. (#875)
+- When an AI provider refuses a call, the server log now records its
+  error type and message (never the key), and admins see the provider's
+  status and message in the page, so a rejected setting is visible
+  without reading logs. (#875)
+
 - The app designer names layers by their title instead of an internal
   key such as `lyr_jg79qfks`, in the Layers panel and in every widget's
   layer list. A name the author typed still wins. (#838)

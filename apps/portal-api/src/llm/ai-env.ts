@@ -41,9 +41,20 @@ export function isAiConfigLocked(): boolean {
  * AI surface on a shared demo).
  */
 export function isAiBuildDisabled(): boolean {
-  if (envFlagExplicitOff('PORTAL_AI_DISABLE_BUILD')) return false;
-  if (envFlagOn('PORTAL_AI_DISABLE_BUILD')) return true;
-  return isAdminTierLocked();
+  return aiBuildDisabledReason() !== null;
+}
+
+/**
+ * Why build is off, for the admin page and the assistant notice.
+ * `env` is PORTAL_AI_DISABLE_BUILD set on; `public-testing` is the
+ * default under admin-tier hardening. Null when build is allowed.
+ */
+export type AiBuildDisabledReason = 'env' | 'public-testing';
+
+export function aiBuildDisabledReason(): AiBuildDisabledReason | null {
+  if (envFlagExplicitOff('PORTAL_AI_DISABLE_BUILD')) return null;
+  if (envFlagOn('PORTAL_AI_DISABLE_BUILD')) return 'env';
+  return isAdminTierLocked() ? 'public-testing' : null;
 }
 
 /**

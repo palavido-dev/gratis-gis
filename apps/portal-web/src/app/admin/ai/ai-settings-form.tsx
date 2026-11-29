@@ -22,6 +22,14 @@ export interface AiSettings {
   /** Public-testing lock: UI save/clear refuse; change host env instead. */
   configLocked?: boolean;
   buildDisabled?: boolean;
+  /** Each AI feature, on or off, and why (#875). */
+  features?: AiFeatureState[];
+}
+
+export interface AiFeatureState {
+  id: 'build' | 'draft' | 'ask';
+  enabled: boolean;
+  reason: 'no-provider' | 'env-flag' | 'public-testing' | 'daily-cap' | null;
 }
 
 const MODEL_HINTS: Record<AiProviderId, string> = {
@@ -67,6 +75,21 @@ export function AiSettingsForm({ initial }: { initial: AiSettings }) {
       ] satisfies Array<{ id: AiProviderId; label: string }>,
     [t],
   );
+
+  const featureLabel = (id: AiFeatureState['id']) =>
+    id === 'build'
+      ? t('adminAi.featureBuild')
+      : id === 'draft'
+        ? t('adminAi.featureDraft')
+        : t('adminAi.featureAsk');
+  const reasonLabel = (reason: NonNullable<AiFeatureState['reason']>) =>
+    reason === 'no-provider'
+      ? t('adminAi.reasonNoProvider')
+      : reason === 'env-flag'
+        ? t('adminAi.reasonEnvFlag')
+        : reason === 'public-testing'
+          ? t('adminAi.reasonPublicTesting')
+          : t('adminAi.reasonDailyCap');
 
   const hint = MODEL_HINTS[provider];
   const locked = Boolean(settings.configLocked);
@@ -181,6 +204,32 @@ export function AiSettingsForm({ initial }: { initial: AiSettings }) {
         <p className="mb-4 rounded-md border border-warn/30 bg-warn/5 px-3 py-2 text-xs text-ink-1">
           {t('adminAi.configLockedNotice')}
         </p>
+      ) : null}
+      {settings.features && settings.features.length > 0 ? (
+        <section className="mb-5" aria-label={t('adminAi.featuresHeading')}>
+          <h3 className="mb-1.5 text-xs font-medium text-ink-0">
+            {t('adminAi.featuresHeading')}
+          </h3>
+          <ul className="divide-y divide-border rounded-md border border-border text-xs">
+            {settings.features.map((f) => (
+              <li key={f.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 py-2">
+                <span className="w-44 shrink-0 text-ink-0">{featureLabel(f.id)}</span>
+                <span
+                  className={
+                    f.enabled
+                      ? 'rounded-full bg-success/15 px-1.5 py-0.5 text-2xs uppercase tracking-wide text-success'
+                      : 'rounded-full bg-warn/15 px-1.5 py-0.5 text-2xs uppercase tracking-wide text-warn'
+                  }
+                >
+                  {f.enabled ? t('adminAi.featureOn') : t('adminAi.featureOff')}
+                </span>
+                {f.reason ? (
+                  <span className="min-w-0 flex-1 text-muted">{reasonLabel(f.reason)}</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
 
       <label className="mb-3 block text-xs text-muted">
