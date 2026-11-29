@@ -912,7 +912,7 @@ export class IngestController {
         // import used to leave it stale. Before the bbox read, which
         // re-reads the item, same order as the worker.
         await this.dataLayerTables.stampFeatureCounts(itemId);
-        const fresh = await this.prisma.item.findUnique({
+        const fresh = await this.prisma.item.findFirst({
           where: { id: itemId },
           select: { data: true },
         });

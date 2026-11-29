@@ -109,7 +109,7 @@ export class SearchIndexJobsService {
     `;
     const id = rows[0]?.id;
     if (!id) return null;
-    return this.prisma.searchIndexBuild.findUnique({ where: { id } });
+    return this.prisma.searchIndexBuild.findFirst({ where: { id } });
   }
 
   /**

@@ -134,7 +134,7 @@ export class FeedbackAdminController {
    */
   @Get(':id/screenshot')
   async screenshot(@Param('id') id: string, @Res() res: Response) {
-    const row = await this.prisma.feedback.findUnique({
+    const row = await this.prisma.feedback.findFirst({
       where: { id },
       select: { screenshotKey: true },
     });
@@ -165,7 +165,7 @@ export class FeedbackAdminController {
     @Param('id') id: string,
     @Body() dto: UpdateFeedbackDto,
   ) {
-    const existing = await this.prisma.feedback.findUnique({
+    const existing = await this.prisma.feedback.findFirst({
       where: { id },
       select: { id: true },
     });
@@ -193,7 +193,7 @@ export class FeedbackAdminController {
    */
   @Delete(':id')
   async remove(@Param('id') id: string) {
-    const row = await this.prisma.feedback.findUnique({
+    const row = await this.prisma.feedback.findFirst({
       where: { id },
       select: { id: true, screenshotKey: true },
     });

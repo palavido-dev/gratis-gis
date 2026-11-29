@@ -20,7 +20,7 @@ describe('ScriptsService.getRun', () => {
   };
 
   function setup(canSee: boolean) {
-    const findUnique = jest.fn(async (args: { select?: unknown }) =>
+    const findFirst = jest.fn(async (args: { select?: unknown }) =>
       args.select ? { scriptId: full.scriptId } : full,
     );
     const items = {
@@ -30,18 +30,18 @@ describe('ScriptsService.getRun', () => {
       }),
     };
     const svc = new ScriptsService(
-      { scriptRun: { findUnique } } as never,
+      { scriptRun: { findFirst } } as never,
       items as never,
       {} as never,
     );
-    return { svc, findUnique };
+    return { svc, findFirst };
   }
 
   it('reads only the script id until the caller is known to see the script', async () => {
-    const { svc, findUnique } = setup(false);
+    const { svc, findFirst } = setup(false);
     await expect(svc.getRun({ id: 'u1' } as never, 'r1')).rejects.toThrow('Run not found.');
-    expect(findUnique).toHaveBeenCalledTimes(1);
-    expect(findUnique.mock.calls[0]![0]).toEqual({
+    expect(findFirst).toHaveBeenCalledTimes(1);
+    expect(findFirst.mock.calls[0]![0]).toEqual({
       where: { id: 'r1' },
       select: { scriptId: true },
     });

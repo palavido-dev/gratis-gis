@@ -236,7 +236,7 @@ export class MapIconsController {
     @CurrentUser() user: AuthUser,
     @Param('id', new UuidPathPipe('Map icon not found.')) id: string,
   ): Promise<{ ok: true }> {
-    const row = await this.prisma.mapIconUpload.findUnique({
+    const row = await this.prisma.mapIconUpload.findFirst({
       where: { id },
     });
     if (!row || row.orgId !== user.orgId) {

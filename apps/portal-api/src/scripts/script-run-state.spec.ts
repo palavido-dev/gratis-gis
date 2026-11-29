@@ -29,7 +29,7 @@ function fakeRuns(initial: Row) {
   return {
     row,
     scriptRun: {
-      findUnique: jest.fn(async () => ({ ...row })),
+      findFirst: jest.fn(async () => ({ ...row })),
       update: jest.fn(async () => {
         throw new Error('unconditional update used');
       }),
@@ -60,7 +60,7 @@ describe('ScriptsService.cancelRun', () => {
   it('does not relabel a run that finished between the read and the write', async () => {
     const db = fakeRuns({ id: 'r', scriptId: 's', state: 'running' });
     // The read sees `running`; the run finishes before the write.
-    db.scriptRun.findUnique.mockImplementationOnce(async () => {
+    db.scriptRun.findFirst.mockImplementationOnce(async () => {
       const snapshot = { ...db.row };
       db.row.state = 'done';
       return snapshot;
@@ -72,7 +72,7 @@ describe('ScriptsService.cancelRun', () => {
 
   it('asks a run claimed between the read and the write to stop, instead of calling it cancelled', async () => {
     const db = fakeRuns({ id: 'r', scriptId: 's', state: 'queued' });
-    db.scriptRun.findUnique.mockImplementationOnce(async () => {
+    db.scriptRun.findFirst.mockImplementationOnce(async () => {
       const snapshot = { ...db.row };
       db.row.state = 'running';
       return snapshot;
@@ -177,7 +177,7 @@ describe('ScriptRunnerWorker run time limit', () => {
 
   function limitFor(data: unknown) {
     const w = new ScriptRunnerWorker(
-      { item: { findUnique: async () => ({ data }) } } as never,
+      { item: { findFirst: async () => ({ data }) } } as never,
       {} as never,
     );
     return (w as unknown as {

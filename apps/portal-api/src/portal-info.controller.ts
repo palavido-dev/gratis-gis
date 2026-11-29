@@ -85,7 +85,7 @@ export class PortalInfoController {
     const fallback = textEnv(process.env.PORTAL_NAME, 'GratisGIS Portal');
     if (isMultiTenant() && !callerOrgId) return fallback;
     const org = isMultiTenant()
-      ? await this.prisma.organization.findUnique({
+      ? await this.prisma.organization.findFirst({
           where: { id: callerOrgId as string },
           select: { name: true, landingTitle: true },
         })

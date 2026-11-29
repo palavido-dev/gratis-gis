@@ -87,7 +87,7 @@ export class NotificationsService {
   ): Promise<void> {
     if (!this.enabled) return;
     try {
-      const user = await this.prisma.user.findUnique({
+      const user = await this.prisma.user.findFirst({
         where: { id: userId },
         select: { id: true, email: true },
       });
@@ -215,7 +215,7 @@ export class NotificationsService {
       // Rows to the sender's own address (their ordinary
       // notifications) do not count against it.
       const limit = addressHourlyLimit();
-      const sender = await this.prisma.user.findUnique({
+      const sender = await this.prisma.user.findFirst({
         where: { id: actingUserId },
         select: { email: true },
       });

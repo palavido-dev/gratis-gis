@@ -40,9 +40,9 @@ function cafes(n: number) {
 function makeService(opts: { elements?: unknown[]; previousEntities?: string[] } = {}) {
   const cache = new Map<string, { scope: string; featureCount: number; expiresAt: Date }>();
   const prisma = {
-    organization: { findUnique: jest.fn(async () => null) },
+    organization: { findFirst: jest.fn(async () => null) },
     osmQueryCache: {
-      findUnique: jest.fn(async ({ where }: { where: { hash: string } }) => cache.get(where.hash) ?? null),
+      findFirst: jest.fn(async ({ where }: { where: { hash: string } }) => cache.get(where.hash) ?? null),
       upsert: jest.fn(async ({ where, create }: { where: { hash: string }; create: { scope: string; featureCount: number; expiresAt: Date } }) => {
         cache.set(where.hash, create);
       }),

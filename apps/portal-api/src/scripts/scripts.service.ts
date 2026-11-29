@@ -313,7 +313,7 @@ export class ScriptsService {
   async getRun(user: AuthUser, runId: string): Promise<ScriptRunDetail> {
     // Only the script id first: the run's log and source are read once
     // the caller is known to see the script.
-    const head = await this.prisma.scriptRun.findUnique({
+    const head = await this.prisma.scriptRun.findFirst({
       where: { id: runId },
       select: { scriptId: true },
     });
@@ -323,7 +323,7 @@ export class ScriptsService {
     // missing run.
     const item = await runNotFoundIfHidden(() => this.items.get(user, head.scriptId));
     if (!item) throw new NotFoundException('Run not found.');
-    const row = await this.prisma.scriptRun.findUnique({ where: { id: runId } });
+    const row = await this.prisma.scriptRun.findFirst({ where: { id: runId } });
     if (!row) throw new NotFoundException('Run not found.');
     return {
       ...toSummary(row),
@@ -339,7 +339,7 @@ export class ScriptsService {
    * claimed can be cancelled outright, since there is nothing to tell.
    */
   async cancelRun(user: AuthUser, runId: string): Promise<{ state: string }> {
-    const row = await this.prisma.scriptRun.findUnique({
+    const row = await this.prisma.scriptRun.findFirst({
       where: { id: runId },
       select: { id: true, scriptId: true, state: true },
     });
@@ -373,7 +373,7 @@ export class ScriptsService {
         // 400 here would be noise.
         return { state };
       }
-      const fresh = await this.prisma.scriptRun.findUnique({
+      const fresh = await this.prisma.scriptRun.findFirst({
         where: { id: row.id },
         select: { state: true },
       });

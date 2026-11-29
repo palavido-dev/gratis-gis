@@ -88,7 +88,7 @@ export class AdminBrandingController {
 
   @Get()
   async get(@CurrentUser() user: AuthUser) {
-    const org = await this.prisma.organization.findUnique({
+    const org = await this.prisma.organization.findFirst({
       where: { id: user.orgId },
       select: {
         id: true,

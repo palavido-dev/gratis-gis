@@ -282,7 +282,7 @@ export class NotificationsWorker {
     });
     if (claimed.count === 0) return;
 
-    const row = await this.prisma.notification.findUnique({ where: { id } });
+    const row = await this.prisma.notification.findFirst({ where: { id } });
     if (!row) return;
 
     // Phase 1: only email is wired. Other channels would dispatch
@@ -297,7 +297,7 @@ export class NotificationsWorker {
       ReturnType<typeof renderNotification>
     > | null;
     try {
-      const recipient = await this.prisma.user.findUnique({
+      const recipient = await this.prisma.user.findFirst({
         where: { id: row.userId },
         select: { orgId: true },
       });

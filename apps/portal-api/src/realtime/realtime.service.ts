@@ -354,7 +354,7 @@ export class RealtimeService {
 
   private async resolveDisplay(user: AuthUser): Promise<string> {
     const row = await this.prisma.user
-      .findUnique({
+      .findFirst({
         where: { id: user.id },
         select: { fullName: true, username: true },
       })

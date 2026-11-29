@@ -60,7 +60,7 @@ export class WhatsHereReportService {
   async pdf(user: AuthUser | null, body: unknown): Promise<{ pdf: Buffer; fileName: string }> {
     const req = parseReportRequest(body);
     const areaId = (await this.areas.touch(req.areaId))!;
-    const row = await this.prisma.areaOfInterest.findUnique({
+    const row = await this.prisma.areaOfInterest.findFirst({
       where: { id: areaId },
       select: { squareMeters: true },
     });

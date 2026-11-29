@@ -36,7 +36,7 @@ function makeService(world: StubWorld): OnboardingService {
       ),
     },
     organization: {
-      findUniqueOrThrow: jest.fn(async () => ({
+      findFirstOrThrow: jest.fn(async () => ({
         onboarding: world.onboarding,
       })),
       update: jest.fn(async (args: { data: { onboarding: unknown } }) => {

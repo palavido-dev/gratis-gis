@@ -48,7 +48,7 @@ function fakePrisma() {
   const sql: string[] = [];
   const prisma = {
     featureOidScope: {
-      findUnique: jest.fn(async ({ where }: { where: { scope: string } }) =>
+      findFirst: jest.fn(async ({ where }: { where: { scope: string } }) =>
         marked.has(where.scope) ? { scope: where.scope } : null,
       ),
     },
@@ -73,7 +73,7 @@ function fakePrisma() {
           return 0;
         }),
         featureOidScope: {
-          findUnique: jest.fn(async ({ where }: { where: { scope: string } }) =>
+          findFirst: jest.fn(async ({ where }: { where: { scope: string } }) =>
             marked.has(where.scope) ? { scope: where.scope } : null,
           ),
           upsert: jest.fn(async ({ where }: { where: { scope: string } }) => {

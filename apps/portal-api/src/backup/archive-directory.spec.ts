@@ -105,7 +105,7 @@ describe('backup runs keep their own archive folder', () => {
       },
       backupRun: {
         findMany: jest.fn(async () => runs),
-        findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+        findFirst: jest.fn(async ({ where }: { where: { id: string } }) =>
           runs.find((r) => r.id === where.id) ?? null,
         ),
         delete: remove,

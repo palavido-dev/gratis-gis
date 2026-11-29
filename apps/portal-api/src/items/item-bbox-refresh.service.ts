@@ -252,7 +252,7 @@ export class ItemBboxRefreshService implements OnApplicationShutdown {
    * old extent cannot lie strictly inside the shrunken one.
    */
   private async apply(itemId: string, work: PendingWork): Promise<void> {
-    const row = await this.prisma.item.findUnique({
+    const row = await this.prisma.item.findFirst({
       where: { id: itemId },
       select: { bbox: true },
     });
@@ -357,7 +357,7 @@ export class ItemBboxRefreshService implements OnApplicationShutdown {
         select: { id: true, orgId: true, access: true },
       });
     } else {
-      const seed = await this.prisma.item.findUnique({
+      const seed = await this.prisma.item.findFirst({
         where: { id: seedId },
         select: ITEM_FOR_BBOX,
       });
