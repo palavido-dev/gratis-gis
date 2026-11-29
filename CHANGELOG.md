@@ -10,7 +10,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 - Row-level security on the organization tables, for the hosted service
   (`GRATIS_TENANCY=multi`). Each database connection is stamped with
-  the organization it is serving, and 24 tables hand back only that
+  the organization it is serving, and 25 tables hand back only that
   organization's rows, so a query that forgets its organization filter
   returns nothing from another organization. Work with no single
   organization (sign-in lookups, job claims, scheduled and offline
