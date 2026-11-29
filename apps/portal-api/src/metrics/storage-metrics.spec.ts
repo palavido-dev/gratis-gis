@@ -16,7 +16,7 @@ function prismaWith(settings: Record<string, unknown>): PrismaService {
       get: (_t, prop) =>
         prop === 'systemSetting'
           ? {
-              findUnique: async ({ where }: { where: { key: string } }) =>
+              findFirst: async ({ where }: { where: { key: string } }) =>
                 where.key in settings ? { key: where.key, value: settings[where.key] } : null,
             }
           : any,

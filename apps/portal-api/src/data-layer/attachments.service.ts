@@ -81,7 +81,7 @@ export class DataLayerAttachmentsService {
 
   /** The org an item's stored objects belong to. */
   private async itemOwner(itemId: string): Promise<{ orgId: string }> {
-    const item = await this.prisma.item.findUnique({
+    const item = await this.prisma.item.findFirst({
       where: { id: itemId },
       select: { orgId: true },
     });

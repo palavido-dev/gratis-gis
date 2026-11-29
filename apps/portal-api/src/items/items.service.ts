@@ -4079,7 +4079,7 @@ export class ItemsService {
     const ownerOrg =
       orgId ??
       (
-        await this.prisma.item.findUnique({ where: { id: itemId }, select: { orgId: true } })
+        await this.prisma.item.findFirst({ where: { id: itemId }, select: { orgId: true } })
       )?.orgId;
     const owner = ownerOrg ? orgOwner(ownerOrg) : null;
     if (itemType === 'geocoding_service') {

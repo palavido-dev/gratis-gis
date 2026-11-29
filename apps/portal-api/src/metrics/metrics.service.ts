@@ -398,8 +398,8 @@ type StorageReconcileSnapshot = {
 async function readStorageReconcile(prisma: PrismaService): Promise<StorageReconcileSnapshot | null> {
   try {
     const [row, marker] = await Promise.all([
-      prisma.systemSetting.findUnique({ where: { key: 'storage_usage.last_reconcile' } }),
-      prisma.systemSetting.findUnique({ where: { key: LEDGER_FILLED_SETTING } }),
+      prisma.systemSetting.findFirst({ where: { key: 'storage_usage.last_reconcile' } }),
+      prisma.systemSetting.findFirst({ where: { key: LEDGER_FILLED_SETTING } }),
     ]);
     const v = row?.value as
       | { finishedAt?: string; unattributed?: number; orgs?: Array<{ drift?: number }> }

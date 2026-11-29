@@ -39,7 +39,7 @@ function prismaWith(opts: { grants?: Record<string, string>; referenced?: boolea
     },
     $queryRaw: jest.fn(async () => [{ found: opts.referenced ?? false }]),
     // The org an item's objects belong to (purge and attachments look it up).
-    item: { findUnique: jest.fn(async () => ({ orgId: 'o1' })) },
+    item: { findFirst: jest.fn(async () => ({ orgId: 'o1' })) },
   };
 }
 

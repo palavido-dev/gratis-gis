@@ -110,7 +110,7 @@ describe('attachment scope', () => {
         findMany: jest.fn(async () => [{ key: 'feature-attachment/abc' }]),
       },
       // The org the item's objects belong to.
-      item: { findUnique: jest.fn(async () => ({ orgId: 'o' })) },
+      item: { findFirst: jest.fn(async () => ({ orgId: 'o' })) },
     };
     const svc = new DataLayerAttachmentsService(
       prisma as never,
@@ -141,7 +141,7 @@ describe('attachment scope', () => {
     const newKey = `feature-attachment/o/${org}/0f8fad5b-d9cb-469f-a165-70867728950e`;
     const prisma = {
       storageUploadGrant: { findMany: jest.fn(async () => [{ key: newKey }]) },
-      item: { findUnique: jest.fn(async () => ({ orgId: org })) },
+      item: { findFirst: jest.fn(async () => ({ orgId: org })) },
     };
     const svc = new DataLayerAttachmentsService(
       prisma as never,

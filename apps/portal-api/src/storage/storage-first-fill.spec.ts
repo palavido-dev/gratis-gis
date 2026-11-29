@@ -45,7 +45,7 @@ function build(opts: {
       ? undefined
       : ({ shouldRun: () => opts.leader } as unknown as LeaderElectionService);
   const settings = {
-    findUnique: jest.fn(async () =>
+    findFirst: jest.fn(async () =>
       opts.cursor ? { key: FIRST_FILL_CURSOR_SETTING, value: { after: opts.cursor } } : null,
     ),
     deleteMany: jest.fn(async () => ({ count: 0 })),

@@ -182,7 +182,7 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
   }
 
   private async readCursor(setting: string): Promise<string | undefined> {
-    const row = await this.prisma.systemSetting.findUnique({ where: { key: setting } });
+    const row = await this.prisma.systemSetting.findFirst({ where: { key: setting } });
     const after = (row?.value as { after?: unknown } | undefined)?.after;
     return typeof after === 'string' && after.length > 0 ? after : undefined;
   }
@@ -392,7 +392,7 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
 
   /** The last saved summary, for the operator page and metrics. */
   async lastSummary(): Promise<ReconcileSummary | null> {
-    const row = await this.prisma.systemSetting.findUnique({
+    const row = await this.prisma.systemSetting.findFirst({
       where: { key: LAST_RECONCILE_SETTING },
     });
     return (row?.value as ReconcileSummary | undefined) ?? null;

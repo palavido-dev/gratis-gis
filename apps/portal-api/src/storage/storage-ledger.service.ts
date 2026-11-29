@@ -163,7 +163,7 @@ export class StorageLedgerService {
       return this.filled ?? true;
     this.filledCheckedAt = now;
     try {
-      const row = await this.prisma.systemSetting.findUnique({
+      const row = await this.prisma.systemSetting.findFirst({
         where: { key: LEDGER_FILLED_SETTING },
       });
       this.filled = row !== null;

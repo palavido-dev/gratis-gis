@@ -46,7 +46,7 @@ async function main(): Promise<void> {
     if (flag('--restart')) {
       await prisma.systemSetting.deleteMany({ where: { key: BACKFILL_CURSOR_SETTING } });
     }
-    const saved = await prisma.systemSetting.findUnique({
+    const saved = await prisma.systemSetting.findFirst({
       where: { key: BACKFILL_CURSOR_SETTING },
     });
     const startAfter = (saved?.value as { after?: string } | undefined)?.after;
