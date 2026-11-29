@@ -421,6 +421,11 @@ Keycloak's realm import will fail re-import on a duplicate user.
 For a clean reseed, drop the database (`pnpm infra:reset`) and
 re-run.
 
+**`pnpm install` warns about a missing `arrow2csv` bin**: the
+warning comes from the `apache-arrow` dependency and is harmless.
+Install and dev both work, so you can ignore it. Run `pnpm install`
+to see the exact text on your machine.
+
 
 ## 10. What lives where
 
