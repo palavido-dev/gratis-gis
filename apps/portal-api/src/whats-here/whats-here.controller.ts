@@ -9,6 +9,7 @@ import { Public } from '../auth/public.decorator.js';
 import { contentDisposition } from '../common/content-disposition.js';
 import { reportFileName } from '../reports/reports.service.js';
 import { WhatsHereReportService } from './whats-here-report.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 @ApiTags('whats-here')
 @Controller('whats-here')
@@ -28,6 +29,7 @@ export class WhatsHereController {
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @HttpCode(200)
   @Post('report')
+  @AllowWhenReadOnly()
   async report(
     @Req() req: Request & { user?: AuthUser },
     @Body() body: unknown,

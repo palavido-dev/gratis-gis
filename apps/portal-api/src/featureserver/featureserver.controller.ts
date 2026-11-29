@@ -34,6 +34,7 @@ import { param, parseEsriQuery, srDoc, type RawParams } from './esri-query-param
 import { FeatureServerEditService, MAX_EDITS, deleteList, type LayerEdits } from './featureserver-edit.service.js';
 import { FeatureServerAccessService, type ResolvedService, type StoredLayer } from './featureserver-access.service.js';
 import { FeatureServerQueryService, type Extent } from './featureserver-query.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 /**
  * The caller. A token that did not check out answers Esri's "invalid
@@ -201,6 +202,7 @@ export class FeatureServerController {
   @Throttle({ default: { ttl: 60_000, limit: 1200 } })
   @Post('services/:service/FeatureServer/:layer/query')
   @HttpCode(200)
+  @AllowWhenReadOnly()
   async queryPost(
     @Req() req: Request,
     @Param('service') name: string,
