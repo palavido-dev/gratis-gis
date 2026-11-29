@@ -134,6 +134,26 @@ d(
       }
     });
 
+    // The public branch of item: open it to every stamp (drop the
+    // gate, then the whole filter) and the behaviour check must say so.
+    lockIt('lock: the behaviour check catches an item policy that opens too far', async () => {
+      const original =
+        "org_id = (SELECT gg_org_id()) OR (access = 'public' AND deleted_at IS NULL AND (SELECT gg_ctx()) <> 'none')";
+      for (const open of [
+        "org_id = (SELECT gg_org_id()) OR (access = 'public' AND deleted_at IS NULL)",
+        'true',
+        "org_id = (SELECT gg_org_id()) OR access IN ('public', 'org')",
+      ]) {
+        await state.pool.query(`ALTER POLICY item_read ON item USING (${open})`);
+        try {
+          const problems = await behaviourProblems(state.pool, state.lock!, state.fx);
+          expect(problems.some((p) => p.startsWith('item: '))).toBe(true);
+        } finally {
+          await state.pool.query(`ALTER POLICY item_read ON item USING (${original})`);
+        }
+      }
+    });
+
     // Proof the behaviour check can fail: open one policy, expect a
     // finding on that table, put the policy back.
     lockIt('lock: the behaviour check catches a planted open policy', async () => {

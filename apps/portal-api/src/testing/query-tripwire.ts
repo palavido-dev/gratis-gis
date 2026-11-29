@@ -139,6 +139,20 @@ export function scopeOf(
           )
         ) {
           scoped = true;
+          // The org id inside a whole compound key is checked like a
+          // flat one: `orgId_type_channel: { orgId: B, ... }` read from
+          // org A's context is org B's row (#902 review).
+          for (const f of ['orgId', 'org_id']) {
+            const inner = v[f];
+            if (inner === undefined || inner === null) continue;
+            const named = orgIdsNamed(inner);
+            if (named && named.length > 0) {
+              const bad = named.find((o) => o !== orgId);
+              if (bad !== undefined) wrongOrg = bad;
+            } else {
+              unreadableOrg = true;
+            }
+          }
         } else if (walk(v, depth + 1)) {
           scoped = true;
         }

@@ -313,6 +313,19 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     'group member',
   );
 
+  // A public group too. Another org may read it by its id (by design),
+  // which the lock check on the group table relies on.
+  must(
+    await api(baseUrl, admin, 'POST', '/api/groups', {
+      title: 'Open crew',
+      // No marker: a public group is public by design, in single mode
+      // to every org of the install.
+      description: 'open crew',
+      access: 'public',
+    }),
+    'public group',
+  );
+
   // One item of every type at each access level. The data layer goes
   // first so the map can point at it.
   const order = ['data_layer', ...ITEM_TYPES.filter((t) => t !== 'data_layer')];

@@ -131,28 +131,6 @@ CREATE OR REPLACE FUNCTION gg_scope_item_id(scope text) RETURNS uuid
 `;
 
 /**
- * item: read own org, live public items, or the guest slot. Write own
- * org. The public branch also needs some stamp (any ctx but 'none'),
- * so a connection nobody stamped sees no rows at all, public or not.
- */
-export const ITEM_POLICY_SQL = `
-ALTER TABLE item ENABLE ROW LEVEL SECURITY;
-CREATE POLICY item_read ON item FOR SELECT
-  USING (
-    org_id = (SELECT gg_org_id())
-    OR ((SELECT gg_ctx()) <> 'none' AND access = 'public' AND deleted_at IS NULL)
-    OR gg_guest_can_read_item(id)
-  );
-CREATE POLICY item_insert ON item FOR INSERT
-  WITH CHECK (org_id = (SELECT gg_org_id()));
-CREATE POLICY item_update ON item FOR UPDATE
-  USING (org_id = (SELECT gg_org_id()))
-  WITH CHECK (org_id = (SELECT gg_org_id()));
-CREATE POLICY item_delete ON item FOR DELETE
-  USING (org_id = (SELECT gg_org_id()));
-`;
-
-/**
  * observation, writes only: every read is allowed (reads keep their
  * indexes), but a row can only be written, changed or deleted in a
  * layer whose item belongs to the stamped org. No new column: the
@@ -205,12 +183,14 @@ GRANT EXECUTE ON FUNCTION gg_org_id(), gg_ctx(), gg_user_id(),
 `;
 }
 
-/** Functions, grants and the three example policies. Run as the owner. */
+/**
+ * Functions, grants and the observation example policies. Run as the
+ * owner. The item policy is the real one, from the step 6 migration.
+ */
 export async function applyPoolTestPolicies(owner: Pool, roles: PoolTestRoleSet): Promise<void> {
-  // The migration already holds the three helper functions and the
-  // import_job policy; this adds the guest and scope helpers only.
+  // The migrations already hold the three helper functions and the real
+  // policies, item's among them; this adds the guest and scope helpers only.
   await owner.query(HELPER_FUNCTIONS_SQL);
   await owner.query(grantsSql(roles));
-  await owner.query(ITEM_POLICY_SQL);
   await owner.query(OBSERVATION_WRITES_ONLY_SQL);
 }

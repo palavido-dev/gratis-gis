@@ -247,14 +247,15 @@ d('operator interface, multi mode', () => {
 
       // The owner can sign in the way a token from the realm would.
       const sync = app.app.get(AuthSyncService);
-      const principal = await sync.upsertFromClaims({
+      // As the token guard calls it: sign-in is system work.
+      const principal = await runAsSystem('auth-sync', () => sync.upsertFromClaims({
         sub: users[0].id,
         preferred_username: body.ownerEmail,
         email: body.ownerEmail,
         name: 'Olivia Owner',
         org: body.slug,
         org_role: 'admin',
-      } as never);
+      } as never));
       expect(principal.orgId).toBe(org.id);
     });
 

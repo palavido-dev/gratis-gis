@@ -51,6 +51,16 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/common/public-credits.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/common/public-org.ts": {
+      "prisma": 2,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/common/tenant-pool.ts": {
       "prisma": 0,
       "pg": 1,

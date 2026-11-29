@@ -125,11 +125,47 @@ d('lock catalog check', () => {
     }
   });
 
+  it('a public branch with no stamp gate is flagged', async () => {
+    await owner.query(
+      "ALTER POLICY item_read ON item USING (org_id = (SELECT gg_org_id()) OR (access = 'public' AND deleted_at IS NULL))",
+    );
+    try {
+      const problems = await catalogProblems(owner);
+      expect(problems.some((p) => p.startsWith('item.item_read: a public branch without the gg_ctx() gate'))).toBe(true);
+    } finally {
+      await owner.query(
+        "ALTER POLICY item_read ON item USING (org_id = (SELECT gg_org_id()) OR (access = 'public' AND deleted_at IS NULL AND (SELECT gg_ctx()) <> 'none'))",
+      );
+    }
+  });
+
+  it('switching the lock off on the organization table is flagged', async () => {
+    await owner.query('ALTER TABLE organization DISABLE ROW LEVEL SECURITY');
+    try {
+      const problems = await catalogProblems(owner);
+      expect(problems.some((p) => p.startsWith('organization: must be locked by its own id'))).toBe(true);
+    } finally {
+      await owner.query('ALTER TABLE organization ENABLE ROW LEVEL SECURITY');
+    }
+  });
+
+  it('an owner-rights function that is not listed is flagged', async () => {
+    await owner.query(
+      'CREATE FUNCTION planted_definer() RETURNS int LANGUAGE sql SECURITY DEFINER AS $$ SELECT count(*)::int FROM "user" $$',
+    );
+    try {
+      const problems = await catalogProblems(owner);
+      expect(problems.some((p) => p.startsWith('function planted_definer'))).toBe(true);
+    } finally {
+      await owner.query('DROP FUNCTION planted_definer()');
+    }
+  });
+
   it('a table listed as not locked that is gone is flagged', async () => {
     await owner.query('ALTER TABLE user_capability_override RENAME TO renamed_away');
     try {
       const problems = await catalogProblems(owner);
-      expect(problems.some((p) => p.startsWith('user_capability_override: listed as not locked but the table does not exist'))).toBe(true);
+      expect(problems.some((p) => p.startsWith('user_capability_override: listed here but the table does not exist'))).toBe(true);
       expect(problems.some((p) => p.startsWith('renamed_away: not locked and not in NOT_LOCKED'))).toBe(true);
     } finally {
       await owner.query('ALTER TABLE renamed_away RENAME TO user_capability_override');

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { NotFoundException } from '@nestjs/common';
 
+import { orgQueryRaw } from '../testing/org-lookup-fake.js';
 import { ownOrgListScope, publicListScope, scopedWhere } from './list-scope.js';
 import { resetTenancyModeForTests } from './tenancy.js';
 
@@ -8,7 +9,14 @@ const ORG_A = '1a000000-0000-4000-8000-00000000000a';
 
 function prismaWith(org: { id?: string; slug?: string; name?: string; state?: string } | null) {
   const findFirst = jest.fn(async () => org);
-  return { prisma: { organization: { findFirst } } as never, findFirst };
+  // Multi mode reads the org through a database function; both ways
+  // count as one lookup.
+  const raw = orgQueryRaw(() => org);
+  const queryRaw = jest.fn(async (q: never) => {
+    findFirst();
+    return raw(q);
+  });
+  return { prisma: { organization: { findFirst }, $queryRaw: queryRaw } as never, findFirst };
 }
 
 describe('list scope', () => {
@@ -72,7 +80,8 @@ describe('list scope', () => {
         setMode(mode);
         const org = { id: ORG_A, slug: 'a', name: 'Org A' };
         const { prisma } = prismaWith(org);
-        await expect(publicListScope(prisma, { slug: 'a' })).resolves.toEqual({
+        // Multi mode returns the public fields of the org, a superset of these.
+        await expect(publicListScope(prisma, { slug: 'a' })).resolves.toMatchObject({
           org,
           scope: { orgId: ORG_A },
           slug: 'a',

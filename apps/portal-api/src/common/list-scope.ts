@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { NotFoundException } from '@nestjs/common';
-import type { Organization, Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { resolvePublicOrg } from './public-org.js';
+import { publicOrgById, resolvePublicOrg, type PublicOrg } from './public-org.js';
 import { currentHost } from './tenant-host.js';
 import { isMultiTenant } from './tenancy.js';
 import { isUuidShape } from './uuid-shape.js';
@@ -64,7 +64,7 @@ export type PublicListLookup = {
 
 export type PublicListScope = {
   /** The organization named, when the request named one by slug. */
-  org: Organization | null;
+  org: PublicOrg | null;
   /** The limit to add to the list's `where`. */
   scope: ItemListScope;
   /** The slug to carry into the links a list or feed writes. */
@@ -83,7 +83,7 @@ export type PublicListScope = {
  *   organization".
  */
 export async function publicListScope(
-  prisma: Pick<PrismaService, 'organization'>,
+  prisma: Pick<PrismaService, 'organization' | '$queryRaw'>,
   lookup: PublicListLookup,
 ): Promise<PublicListScope> {
   const slug = typeof lookup.slug === 'string' ? lookup.slug.trim() : '';
@@ -108,10 +108,7 @@ export async function publicListScope(
     if (isMultiTenant()) {
       // The slug path above refuses an org whose state hides public
       // pages; an id must not be a way around that.
-      const row = await prisma.organization.findFirst({
-        where: { id: lookup.orgId },
-        select: { state: true },
-      });
+      const row = await publicOrgById(prisma, lookup.orgId);
       if (row && !orgStateAllows(normalizeOrgState(row.state), 'public')) {
         throw publicOrgNotFound(undefined);
       }
