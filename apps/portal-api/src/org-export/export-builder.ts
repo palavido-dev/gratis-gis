@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createReadStream, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { createReadStream, fstatSync, mkdirSync, openSync, readdirSync, unlinkSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 
@@ -577,7 +577,9 @@ export async function buildExport(args: BuildArgs): Promise<{ report: ExportRepo
     mkdirSync(args.workDir, { recursive: true });
     for (const rel of walk(args.workDir)) {
       const abs = join(args.workDir, ...rel.split('/'));
-      await zip.addStream(rel, createReadStream(abs), { size: statSync(abs).size });
+      // Size the open descriptor, not the path, so the file cannot change in between.
+      const fd = openSync(abs, 'r');
+      await zip.addStream(rel, createReadStream(abs, { fd }), { size: fstatSync(fd).size });
       unlinkSync(abs);
     }
 

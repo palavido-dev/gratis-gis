@@ -603,10 +603,12 @@ export class StorageService implements OnModuleInit {
       throw new TypeError('Export keys need a lowercase org UUID');
     }
     await this.ensureReady();
-    const { open, stat } = await import('node:fs/promises');
-    const size = (await stat(localPath)).size;
+    const { open } = await import('node:fs/promises');
     const key = `org-export/o/${orgId}/${randomUUID()}`;
+    // Open first and size the open handle, so the file cannot change
+    // between the size check and the reads.
     const handle = await open(localPath, 'r');
+    const size = (await handle.stat()).size;
     let uploadId: string | null = null;
     try {
       const created = await this.client.send(
