@@ -44,7 +44,9 @@ export class PrintReadCredentialService {
     cfg: ConfigService,
   ) {
     // The same secret and default StorageService signs upload handles
-    // with, under a label of its own.
+    // with, under a label of its own. Esri tokens moved to
+    // GRATIS_SIGNING_SECRET (esri-signing-secret.ts); this credential
+    // lasts one minute and reads only named items, so it stayed here.
     this.key = deriveServerSigningKey(
       cfg.get<string>('MINIO_SECRET_KEY', 'devpassword'),
       PRINT_READ_KEY_LABEL,
@@ -58,6 +60,16 @@ export class PrintReadCredentialService {
       { uid: userId, ids, exp: now + PRINT_READ_TTL_MS },
       this.key,
     );
+  }
+
+  /**
+   * The user a credential was minted for, when its signature is good
+   * and it has not expired; null otherwise. No database read, so the
+   * request limits can use it before sign-in. Says nothing about
+   * whether the request is allowed: `resolve` decides that.
+   */
+  signedUserId(token: string): string | null {
+    return verifyPrintReadCredential(token, this.key)?.uid ?? null;
   }
 
   /**

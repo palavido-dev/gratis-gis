@@ -2,7 +2,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 
 import { HealthController } from './health.controller.js';
 import { PortalInfoController } from './portal-info.controller.js';
@@ -23,11 +23,13 @@ import { ImportAgoModule } from './import-ago/import-ago.module.js';
 import { MapIconsModule } from './map-icons/map-icons.module.js';
 import { FeaturesModule } from './features/features.module.js';
 import { MaintenanceModule } from './maintenance/maintenance.module.js';
+import { FeatureServerModule } from './featureserver/featureserver.module.js';
 import { AdminModule } from './admin/admin.module.js';
 import { DataLayerFeaturesModule } from './data-layer/features.module.js';
 import { ExpressionsModule } from './expressions/expressions.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { WhatsHereModule } from './whats-here/whats-here.module.js';
+import { GeocoderModule } from './geocoder/geocoder.module.js';
 import { OgcModule } from './ogc/ogc.module.js';
 import { PublicModule } from './public/public.module.js';
 import { BackupModule } from './backup/backup.module.js';
@@ -52,6 +54,8 @@ import { LeaderElectionModule } from './cron/leader-election.module.js';
 import { MetricsModule } from './metrics/metrics.module.js';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
 import { TenantContextInterceptor } from './common/tenant-context.interceptor.js';
+import { PrivateCacheInterceptor } from './common/private-cache.interceptor.js';
+import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-throttler.guard.js';
 
 @Module({
   imports: [
@@ -87,11 +91,13 @@ import { TenantContextInterceptor } from './common/tenant-context.interceptor.js
     MapIconsModule,
     FeaturesModule,
     MaintenanceModule,
+    FeatureServerModule,
     AdminModule,
     DataLayerFeaturesModule,
     ExpressionsModule,
     ReportsModule,
     WhatsHereModule,
+    GeocoderModule,
     PublicModule,
     OgcModule,
     BackupModule,
@@ -124,12 +130,19 @@ import { TenantContextInterceptor } from './common/tenant-context.interceptor.js
     // anonymous flood gets bounced without paying the cost of token
     // validation.  APP_GUARDs run in declaration order, so list the
     // throttler first.
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // With one organization it is the stock ThrottlerGuard; see
+    // common/tenant-throttler.guard.ts for many.
+    { provide: APP_GUARD, useClass: AddressThrottlerGuard },
     // Global auth guard; opt out per-route with @Public()
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    // Per person and per organization limits, after sign-in. Only on
+    // an install that serves many organizations; skipped otherwise.
+    { provide: APP_GUARD, useClass: OrgThrottlerGuard },
     // Which org each request is for (common/tenant-context.ts).
     // Interceptors run after the guards, so req.user is set by then.
     { provide: APP_INTERCEPTOR, useClass: TenantContextInterceptor },
+    // Signed-in answers are private to shared caches (many orgs only).
+    { provide: APP_INTERCEPTOR, useClass: PrivateCacheInterceptor },
   ],
 })
 export class AppModule {}

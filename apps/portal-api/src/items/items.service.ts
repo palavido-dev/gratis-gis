@@ -158,6 +158,8 @@ import {
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { DerivedLayersService } from '../derived-layers/derived-layers.service.js';
 import { assertCurrentDataLayerVersion } from '../features/legacy-feature-tables.js';
+import { ownOrgListScope } from '../common/list-scope.js';
+import { assertPrintTemplateData } from '../print/print-paper.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { isUuidShape } from '../common/uuid-shape.js';
 import {
@@ -196,6 +198,7 @@ import {
   stampScriptProvenance,
 } from '../scripts/script-provenance.js';
 import { dropGeocoderIndexes } from '../geocoding/geocoder-indexes.js';
+import { forgetItemOids } from '../featureserver/feature-oid.js';
 
 // Optional fields use `| undefined` explicitly so class-validator DTOs
 // (which leave unset keys present-as-undefined) can satisfy these types
@@ -1050,7 +1053,20 @@ export class ItemsService {
       // The org / public / shared predicate and the type list are a
       // coarse pre-filter: visibleWhere still decides access below. A
       // whole-world box used to collect ids from every org and bind
-      // them all back into the page query and the count.
+      // them all back into the page query and the count. When the
+      // list is held to the caller's org (common/list-scope.ts), the
+      // pre-filter is too, so it never reads another org's rows; and a
+      // list of the caller's own items needs only those.
+      const listScope = ownOrgListScope(user);
+      const reachable = listScope
+        ? opts.mine
+          ? Prisma.sql`"owner_id" = ${user.id}::uuid`
+          : Prisma.sql`"org_id" = ${listScope.orgId}::uuid`
+        : Prisma.sql`(
+            "org_id" = ${user.orgId}::uuid
+            OR "access" = 'public'
+            OR EXISTS (SELECT 1 FROM "item_share" s WHERE s."item_id" = "item"."id")
+          )`;
       const ids = await this.prisma.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM "item"
         WHERE "bbox_geom" IS NOT NULL
@@ -1059,11 +1075,7 @@ export class ItemsService {
             'map', 'data-layer', 'arcgis-service',
             'wms-service', 'wfs-service', 'geo-boundary'
           )
-          AND (
-            "org_id" = ${user.orgId}::uuid
-            OR "access" = 'public'
-            OR EXISTS (SELECT 1 FROM "item_share" s WHERE s."item_id" = "item"."id")
-          )
+          AND ${reachable}
           AND (${inArea})
       `;
       const idSet = ids.map((r) => r.id);
@@ -1848,6 +1860,7 @@ export class ItemsService {
     if (input.type === 'report_template') {
       resolvedData = reportTemplateDataOrThrow(resolvedData ?? {}) as unknown as Prisma.InputJsonValue;
     }
+    if (input.type === 'print_template') assertPrintTemplateData(resolvedData);
 
     // For form items (#281c), auto-materialize a paired data_layer
     // unless the form already declares a linkedLayerId. This is the
@@ -2370,6 +2383,64 @@ export class ItemsService {
       user,
       { ...input, data: data as Prisma.InputJsonValue },
       { ...opts, checkedReferenceIds: refs.filter((ref) => !hidden.has(ref)) },
+    );
+    return {
+      ...created,
+      omittedItemIds,
+      warnings: omittedItemIds.map(
+        (ref) => `A reference to item ${ref} was left out: the item was not found.`,
+      ),
+    };
+  }
+
+  /**
+   * "Save as template" for an app (#839). Anyone who can read an app
+   * and create items can save its blueprint as a private app_template.
+   *
+   * The template is a new item, so every reference in it is new and
+   * would be checked like any create. An app keeps references that were
+   * valid when they were saved, and the item may have been deleted or
+   * unshared since; refusing the whole template for that left the author
+   * with no way forward but finding the id by hand. As Save as does for
+   * maps, references the caller cannot read are left out and their ids
+   * returned, with nothing more about those items.
+   *
+   * `data` carries the builder's live state, so unsaved changes go into
+   * the template. Without it the template is the app as last saved.
+   */
+  async saveAppAsTemplate(
+    user: AuthUser,
+    id: string,
+    input: { title: string; data?: unknown },
+  ) {
+    const source = await this.get(user, id);
+    if (source.type !== 'web_app') {
+      throw new BadRequestException('Only apps can be saved as a template.');
+    }
+    const base = input.data !== undefined ? input.data : source.data;
+    if (!base || typeof base !== 'object' || Array.isArray(base)) {
+      throw new BadRequestException('App data must be an object.');
+    }
+    const refs = referencedItemIds({ type: 'app_template', data: base });
+    const hidden =
+      refs.length > 0 ? await this.unreadableItemIds(user, refs) : new Set<string>();
+    const omittedItemIds = refs.filter((ref) => hidden.has(ref));
+    const data =
+      omittedItemIds.length > 0 ? withoutReferences(base, new Set(omittedItemIds)) : base;
+    const created = await this.create(
+      user,
+      {
+        type: 'app_template',
+        title: input.title,
+        description: `Saved from ${source.title}`,
+        tags: ['user-saved'],
+        data: data as Prisma.InputJsonValue,
+        access: 'private',
+      },
+      {
+        clientKeys: true,
+        checkedReferenceIds: refs.filter((ref) => !hidden.has(ref)),
+      },
     );
     return {
       ...created,
@@ -3210,6 +3281,9 @@ export class ItemsService {
     }
     if (nextData !== undefined && item.type === 'report_template') {
       nextData = reportTemplateDataOrThrow(nextData) as unknown as Prisma.InputJsonValue;
+    }
+    if (nextData !== undefined && item.type === 'print_template') {
+      assertPrintTemplateData(nextData);
     }
     if (nextData !== undefined && item.type === 'map') {
       nextData = (await this.resolveMapExpressionSources(
@@ -4052,6 +4126,8 @@ export class ItemsService {
               DELETE FROM observation
               WHERE scope LIKE ${`data_layer:${itemId}:%`}
             `;
+            // Their FeatureServer ObjectIDs go with them.
+            await forgetItemOids(tx, itemId);
           },
           { maxWait: 10_000, timeout: PURGE_TX_TIMEOUT_MS },
         );
