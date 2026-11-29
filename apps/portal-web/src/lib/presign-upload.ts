@@ -16,6 +16,7 @@
  * than the bare global.
  */
 import { parseApiError } from '@/lib/api-error';
+import { isStorageFullResponse } from '@/lib/storage-limit';
 
 /** Mirrors `PresignResult` in portal-api's storage.service.ts. */
 export interface PresignResponse {
@@ -61,11 +62,14 @@ export const PRESIGN_UPLOAD_ENDPOINT = '/api/portal/storage/presign-upload';
  */
 export class PresignUploadError extends Error {
   readonly status: number;
+  /** The organization's storage limit refused it (413 `storage_limit_reached`). */
+  readonly storageFull: boolean;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, storageFull = false) {
     super(message);
     this.name = 'PresignUploadError';
     this.status = status;
+    this.storageFull = storageFull;
   }
 
   /** Transient by the same rule the batch uploader applies to the PUT. */
@@ -92,10 +96,36 @@ export async function presignUpload({
     body: JSON.stringify({ kind, contentType, sizeBytes }),
   });
   if (!res.ok) {
+    // Read a copy first: the body can only be read once and the
+    // sentence below needs it too.
+    const storageFull = isStorageFullResponse(
+      res.status,
+      await res
+        .clone()
+        .text()
+        .catch(() => ''),
+    );
     throw new PresignUploadError(
       await parseApiError(res, 'Could not start upload'),
       res.status,
+      storageFull,
     );
   }
   return (await res.json()) as PresignResponse;
+}
+
+/**
+ * The sentence to show for a failed presign. A refusal because the
+ * organization's storage is full reads in the viewer's language; any
+ * other failure keeps the server's own sentence.
+ */
+export function presignErrorText(
+  err: unknown,
+  t: (key: string) => string,
+  fallback: string,
+): string {
+  if (err instanceof PresignUploadError && err.storageFull) {
+    return t('storageLimit.uploadRefused');
+  }
+  return err instanceof Error ? err.message : fallback;
 }
