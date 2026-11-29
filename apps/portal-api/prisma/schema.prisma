@@ -277,6 +277,7 @@ model Organization {
   users                 User[]
   groups                Group[]
   items                 Item[]
+  orgExports            OrgExport[]
   notificationTemplates NotificationTemplate[]
   /// Opt-in AI provider. No row means AI is off.
   aiProvider            OrgAiProvider?
@@ -2173,6 +2174,59 @@ model OfflinePackage {
   /// Serves "the current package for this area".
   @@index([itemId, areaId, status], map: "offline_package_item_area_status_idx")
   @@map("offline_package")
+}
+
+enum OrgExportStatus {
+  queued
+  building
+  ready
+  failed
+  expired
+}
+
+enum OrgExportScope {
+  org
+  user
+}
+
+/// A data export job (#869): one zip of an org's data (or of one
+/// user's own items) in common GIS formats. Built by portal-worker.
+///
+/// A partial unique index in the migration allows at most one
+/// queued-or-building row per (org, requester, scope); Prisma has no
+/// syntax for partial indexes, so it is not represented below.
+model OrgExport {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId       String          @map("org_id") @db.Uuid
+  requestedBy String          @map("requested_by") @db.Uuid
+  scope       OrgExportScope
+  /// Layer formats the requester picked: geojson, shapefile, gdb,
+  /// geopackage, csv.
+  formats     String[]
+  status      OrgExportStatus @default(queued)
+
+  progressDone  Int     @default(0) @map("progress_done")
+  progressTotal Int     @default(0) @map("progress_total")
+  progressNote  String? @map("progress_note")
+
+  /// Object-storage key of the finished zip. Null until it is ready,
+  /// and again after it expires.
+  storageKey   String? @map("storage_key")
+  sizeBytes    BigInt? @map("size_bytes")
+  errorMessage String? @map("error_message")
+
+  createdAt       DateTime  @default(now()) @map("created_at")
+  startedAt       DateTime? @map("started_at")
+  finishedAt      DateTime? @map("finished_at")
+  lastHeartbeatAt DateTime? @map("last_heartbeat_at")
+  expiresAt       DateTime? @map("expires_at")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt], map: "org_export_status_created_idx")
+  @@index([orgId, startedAt], map: "org_export_org_id_started_at_idx")
+  @@index([orgId, createdAt], map: "org_export_org_id_created_idx")
+  @@map("org_export")
 }
 
 /// One step of setting up a new org through the operator interface.

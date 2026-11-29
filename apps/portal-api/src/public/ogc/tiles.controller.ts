@@ -35,6 +35,7 @@ import {
   PUBLIC_TIER_SELECT,
   publicTierGeoLimit,
 } from '../public-geo-limit.js';
+import { TileThrottle } from '../../common/tile-throttle.js';
 
 /**
  * OGC API - Tiles Part 1 Core for the publicly-shared data layers.
@@ -311,6 +312,7 @@ export class OgcTilesController {
    * (z,x,y); we swap accordingly.
    */
   @Public()
+  @TileThrottle()
   @Get(
     'collections/:collectionId/tiles/:tmsId/:tileMatrix/:tileRow/:tileCol',
   )
