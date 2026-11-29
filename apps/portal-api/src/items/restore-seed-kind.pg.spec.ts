@@ -80,7 +80,7 @@ d('restoring a trashed starter after a replacement exists', () => {
     const s = service as unknown as Record<string, unknown>;
     s.prisma = prisma;
     s.sharing = { canAdmin: () => true };
-    s.get = (_u: AuthUser, id: string) => prisma.item.findUniqueOrThrow({ where: { id } });
+    s.get = (_u: AuthUser, id: string) => prisma.item.findFirstOrThrow({ where: { id } });
   });
 
   afterAll(async () => {
@@ -96,7 +96,7 @@ d('restoring a trashed starter after a replacement exists', () => {
     const out = await service.restore(user, OLD);
     expect(out?.deletedAt).toBeNull();
     expect(out?.seedKind).toBeNull();
-    const fresh = await prisma.item.findUniqueOrThrow({ where: { id: NEW } });
+    const fresh = await prisma.item.findFirstOrThrow({ where: { id: NEW } });
     expect(fresh.seedKind).toBe('sidebar');
   });
 

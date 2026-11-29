@@ -78,7 +78,7 @@ export class EsriTokenService {
     const claims = verifyEsriToken(token, this.key);
     if (!claims) throw new UnauthorizedException('Invalid token.');
     if ('kid' in claims) return this.apiKeys.resolveId(claims.kid);
-    const row = await this.prisma.user.findUnique({
+    const row = await this.prisma.user.findFirst({
       where: { id: claims.uid },
       select: { deletedAt: true, disabledAt: true, autoDisableAt: true, orgRole: true },
     });
@@ -109,7 +109,7 @@ export class EsriTokenService {
       return this.refuse();
     }
     if (!this.namesUser(username, user)) this.refuse();
-    const row = await this.prisma.apiKey.findUnique({
+    const row = await this.prisma.apiKey.findFirst({
       where: { tokenHash: hashApiKey(apiKey) },
       select: { id: true, expiresAt: true },
     });

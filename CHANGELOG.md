@@ -8,6 +8,18 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- A new check in CI (`pnpm check:prisma-batching`) fails when the API
+  code uses `findUnique`, `findUniqueOrThrow` or the array form of
+  `$transaction`. Prisma holds those calls for one tick and runs them
+  together, which can run one request's query on another request's
+  database connection. Use `findFirst` and `$transaction(async (tx) => ...)`.
+
+### Changed
+
+- Internal: every `findUnique` lookup in the API is now `findFirst`
+  and the three array-form transactions use the callback form. Results
+  are the same.
+
 - A monthly release schedule: a new version on the second Tuesday of
   each month at 9:00 AM Pacific, starting 2027-01-12, with patch
   releases in between only for security, data loss or blocking bugs.

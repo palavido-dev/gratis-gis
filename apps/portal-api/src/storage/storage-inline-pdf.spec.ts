@@ -13,7 +13,7 @@ function harness(contentType: string) {
   const prisma = {
     $queryRaw: jest.fn(async () => [{ id: 'item-1' }]),
     item: {
-      findUnique: jest.fn(async () => ({
+      findFirst: jest.fn(async () => ({
         id: 'item-1',
         type: 'file',
         data: { fileName: 'plan.pdf' },

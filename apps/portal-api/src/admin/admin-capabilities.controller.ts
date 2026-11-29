@@ -85,7 +85,7 @@ export class AdminCapabilitiesController {
     if (!kcUser?.username) {
       throw new NotFoundException('User not found.');
     }
-    const user = await this.prisma.user.findUnique({
+    const user = await this.prisma.user.findFirst({
       where: { username: kcUser.username },
       select: { id: true, orgId: true, orgRole: true, isProtected: true },
     });

@@ -122,11 +122,11 @@ export class UsersController {
   @Get('me')
   async me(@CurrentUser() user: AuthUser) {
     const [row, org, operatorOrg] = await Promise.all([
-      this.prisma.user.findUnique({
+      this.prisma.user.findFirst({
         where: { id: user.id },
         select: { avatarUrl: true, fullName: true },
       }),
-      this.prisma.organization.findUnique({
+      this.prisma.organization.findFirst({
         where: { id: user.orgId },
         select: { name: true, slug: true },
       }),
@@ -331,7 +331,7 @@ export class UsersController {
       });
     }
 
-    return this.prisma.user.findUnique({
+    return this.prisma.user.findFirst({
       where: { id: user.id },
       select: {
         id: true,

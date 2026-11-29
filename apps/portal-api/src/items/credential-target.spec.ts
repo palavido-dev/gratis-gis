@@ -53,12 +53,12 @@ function makeService(opts: { hasCredential: boolean; data: Record<string, unknow
   };
   const prisma = {
     item: {
-      findUnique: jest.fn(async () => row),
+      findFirst: jest.fn(async () => row),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...row, ...data })),
     },
     itemShare: { findMany: jest.fn(async () => row.shares) },
     itemCredential: {
-      findUnique: jest.fn(async () => (opts.hasCredential ? { itemId: ID } : null)),
+      findFirst: jest.fn(async () => (opts.hasCredential ? { itemId: ID } : null)),
     },
     // update() writes under the item row lock (lockItemRow), which
     // reads the stored data and updated_at as epoch ms.

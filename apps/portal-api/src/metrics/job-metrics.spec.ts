@@ -30,7 +30,7 @@ describe('JobMetricsReader', () => {
 
   it('caches a snapshot and shares one query between concurrent reads', async () => {
     let now = 0;
-    const db = prisma(async () => [0, [{ t: 'script', bucket: 'queued', n: 1, oldest: 1 }]]);
+    const db = prisma(async () => [{ t: 'script', bucket: 'queued', n: 1, oldest: 1 }]);
     const reader = new JobMetricsReader(db as never, 15_000, () => now);
     await Promise.all([reader.read(), reader.read()]);
     await reader.read();
@@ -45,7 +45,7 @@ describe('JobMetricsReader', () => {
     let fail = false;
     const db = prisma(async () => {
       if (fail) throw new Error('boom');
-      return [0, [{ t: 'import', bucket: 'queued', n: 5, oldest: 1 }]];
+      return [{ t: 'import', bucket: 'queued', n: 5, oldest: 1 }];
     });
     const reader = new JobMetricsReader(db as never, 10, () => now);
     expect((await reader.read())!.queued.import).toBe(5);

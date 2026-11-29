@@ -283,7 +283,7 @@ export class StorageController {
       // rows but scanned and detoasted every item on each download.
       const ownerId = await findItemIdOwningKey(this.prisma, storageKey);
       const item = ownerId
-        ? await this.prisma.item.findUnique({
+        ? await this.prisma.item.findFirst({
             where: { id: ownerId },
             select: { id: true, type: true, data: true, access: true },
           })

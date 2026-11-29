@@ -257,7 +257,7 @@ export class DataLayerFeaturesService {
     itemId: string,
     layerId: string,
   ): Promise<number> {
-    const row = await this.prisma.item.findUnique({
+    const row = await this.prisma.item.findFirst({
       where: { id: itemId },
       select: { data: true },
     });
@@ -379,7 +379,7 @@ export class DataLayerFeaturesService {
     layerId: string,
   ): Promise<{ schema: LayerSchema; stamps: Record<string, number> | null }> {
     const empty = { schema: { fields: [], pickLists: {} }, stamps: null };
-    const item = await this.prisma.item.findUnique({
+    const item = await this.prisma.item.findFirst({
       where: { id: itemId },
       select: { data: true, ownerId: true, updatedAt: true },
     });
@@ -1933,7 +1933,7 @@ export class DataLayerFeaturesService {
     };
     try {
       for (let attempt = 0; attempt < 5; attempt++) {
-        const row = await this.prisma.item.findUnique({
+        const row = await this.prisma.item.findFirst({
           where: { id: args.itemId },
           select: { data: true, updatedAt: true },
         });
@@ -1989,7 +1989,7 @@ export class DataLayerFeaturesService {
     }
 
     for (let attempt = 0; attempt < 5; attempt++) {
-      const row = await this.prisma.item.findUnique({
+      const row = await this.prisma.item.findFirst({
         where: { id: args.itemId },
         select: { data: true, updatedAt: true, type: true },
       });
@@ -2175,7 +2175,7 @@ export class DataLayerFeaturesService {
     // per-row loop below uses them.
     let sqlValues: Map<string, unknown> | null = null;
     if (usesDataAccess(ast)) {
-      const item = await this.prisma.item.findUnique({
+      const item = await this.prisma.item.findFirst({
         where: { id: args.itemId },
         include: { shares: true },
       });

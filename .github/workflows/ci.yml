@@ -84,6 +84,12 @@ jobs:
       - name: Raw SQL inventory guard
         run: node scripts/check-raw-sql.mjs --self-test
 
+      # Prisma batches findUnique and the array form of $transaction
+      # across requests, which breaks per-connection org checks. Both
+      # are banned in portal-api; use findFirst and the callback form.
+      - name: Prisma batching guard
+        run: node scripts/check-prisma-batching.mjs --self-test
+
       - name: Typecheck
         run: pnpm typecheck
 

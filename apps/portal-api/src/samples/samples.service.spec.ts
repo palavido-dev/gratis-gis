@@ -147,7 +147,7 @@ function allExistingRows(): FakeRow[] {
 
 interface FakeDeps {
   prisma: {
-    item: { findMany: jest.Mock; findUnique: jest.Mock };
+    item: { findMany: jest.Mock; findFirst: jest.Mock };
   };
   items: { create: jest.Mock; update: jest.Mock };
   features: { listFeatures: jest.Mock; insertFeatures: jest.Mock };
@@ -159,7 +159,7 @@ function makeDeps(existing: FakeRow[]): FakeDeps {
     prisma: {
       item: {
         findMany: jest.fn().mockResolvedValue(existing),
-        findUnique: jest
+        findFirst: jest
           .fn()
           .mockResolvedValue({ data: syncedPairedLayerData() }),
       },

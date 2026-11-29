@@ -51,7 +51,7 @@ describe('notifyAddress hourly budget', () => {
     const count = jest.fn(async () => alreadySent);
     const prisma = {
       notification: { create, count },
-      user: { findUnique: jest.fn(async () => ({ email: 'owner@example.org' })) },
+      user: { findFirst: jest.fn(async () => ({ email: 'owner@example.org' })) },
     };
     const svc = new NotificationsService(
       prisma as unknown as PrismaService,

@@ -70,7 +70,7 @@ export class AiConfigService {
       configLocked: isAiConfigLocked(),
       buildDisabled: isAiBuildDisabled(),
     };
-    const row = await this.prisma.orgAiProvider.findUnique({
+    const row = await this.prisma.orgAiProvider.findFirst({
       where: { orgId },
     });
     if (!row) return { ...EMPTY_AI_CONFIG, ...flags };
@@ -95,7 +95,7 @@ export class AiConfigService {
    * Callers treat null as "not configured" and make no request.
    */
   async loadUsable(orgId: string): Promise<StoredAiSecret | null> {
-    const row = await this.prisma.orgAiProvider.findUnique({
+    const row = await this.prisma.orgAiProvider.findFirst({
       where: { orgId },
     });
     if (!row || !isAiProviderId(row.provider)) return null;
@@ -176,7 +176,7 @@ export class AiConfigService {
       );
     }
 
-    const existing = await this.prisma.orgAiProvider.findUnique({
+    const existing = await this.prisma.orgAiProvider.findFirst({
       where: { orgId },
     });
     const pasted = (input.apiKey ?? '').trim();

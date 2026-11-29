@@ -46,7 +46,7 @@ export class AgoConnectionsService {
   }
 
   async getById(id: string): Promise<AgoConnectionDto> {
-    const row = await this.prisma.agoOauthConnection.findUnique({
+    const row = await this.prisma.agoOauthConnection.findFirst({
       where: { id },
     });
     if (!row) throw new NotFoundException(`AGO connection ${id} not found.`);
@@ -60,7 +60,7 @@ export class AgoConnectionsService {
    * the load-bearing read.
    */
   async getByHost(host: string): Promise<AgoConnectionDto | null> {
-    const row = await this.prisma.agoOauthConnection.findUnique({
+    const row = await this.prisma.agoOauthConnection.findFirst({
       where: { orgHost: host },
     });
     return row ? toDto(row) : null;
@@ -113,7 +113,7 @@ export class AgoConnectionsService {
     id: string,
     patch: { displayName?: string; clientId?: string },
   ): Promise<AgoConnectionDto> {
-    const existing = await this.prisma.agoOauthConnection.findUnique({
+    const existing = await this.prisma.agoOauthConnection.findFirst({
       where: { id },
     });
     if (!existing) {

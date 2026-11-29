@@ -1145,7 +1145,7 @@ export class DataLayerEngine {
     if (!isMultiTenant() || currentTenant()?.kind !== 'anonymous') return undefined;
     if (!isUuidShape(itemId)) return undefined;
     if (this.itemOrgs.has(itemId)) return this.itemOrgs.get(itemId) ?? undefined;
-    const row = await this.prisma.item.findUnique({
+    const row = await this.prisma.item.findFirst({
       where: { id: itemId },
       select: { orgId: true },
     });

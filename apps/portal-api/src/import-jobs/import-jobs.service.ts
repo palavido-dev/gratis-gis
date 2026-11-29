@@ -137,7 +137,7 @@ export class ImportJobsService {
    *  can't leak data across orgs. */
   async get(user: AuthUser, jobId: string): Promise<ImportJob> {
     return inCallerOrgOrNotFound(
-      await this.prisma.importJob.findUnique({ where: { id: jobId } }),
+      await this.prisma.importJob.findFirst({ where: { id: jobId } }),
       user,
       `Import job ${jobId} not found.`,
     );
@@ -303,7 +303,7 @@ export class ImportJobsService {
   /** Test the running-job's row to see whether the user clicked
    *  cancel. Worker calls between batches. */
   async isCancelled(jobId: string): Promise<boolean> {
-    const row = await this.prisma.importJob.findUnique({
+    const row = await this.prisma.importJob.findFirst({
       where: { id: jobId },
       select: { status: true },
     });

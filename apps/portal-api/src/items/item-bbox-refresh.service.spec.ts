@@ -53,7 +53,7 @@ function pick(row: Row, select: Record<string, boolean> | undefined): Record<str
  */
 function makeWorld(rows: Row[], refs: Record<string, string[]>) {
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const findUnique = jest.fn(
+  const findFirst = jest.fn(
     async (args: { where: { id: string }; select?: Record<string, boolean> }) => {
       const row = byId.get(args.where.id);
       return row ? pick(row, args.select) : null;
@@ -115,13 +115,13 @@ function makeWorld(rows: Row[], refs: Record<string, string[]>) {
   });
   const aggregateBbox = jest.fn(async (): Promise<Bbox | null> => FROM_ENGINE);
   const service = new ItemBboxRefreshService(
-    { item: { findUnique, findMany }, $queryRaw, $executeRaw } as unknown as PrismaService,
+    { item: { findFirst, findMany }, $queryRaw, $executeRaw } as unknown as PrismaService,
     { aggregateBbox } as unknown as DataLayerTablesService,
   );
   const bboxOf = (id: string) => byId.get(id)?.bbox;
   const updatesFor = (id: string) =>
     update.mock.calls.filter((c) => c[0].where.id === id).length;
-  return { service, findUnique, findMany, update, $queryRaw, aggregateBbox, bboxOf, updatesFor };
+  return { service, findFirst, findMany, update, $queryRaw, aggregateBbox, bboxOf, updatesFor };
 }
 
 function standardRows(layerBbox: unknown = [0, 0, 10, 10]): Row[] {
@@ -181,8 +181,8 @@ describe('ItemBboxRefreshService: choosing the path', () => {
     expect(w.bboxOf(EDITOR)).toEqual([0, -4, 20, 10]);
     // Only the bbox column is read to decide the path; the seed's
     // data_json is never loaded on the arithmetic path.
-    expect(w.findUnique).toHaveBeenCalledTimes(1);
-    expect(w.findUnique.mock.calls[0]![0].select).toEqual({ bbox: true });
+    expect(w.findFirst).toHaveBeenCalledTimes(1);
+    expect(w.findFirst.mock.calls[0]![0].select).toEqual({ bbox: true });
   });
 
   it('an insert into a layer with no bbox yet falls back to the full recompute', async () => {
@@ -214,7 +214,7 @@ describe('ItemBboxRefreshService: choosing the path', () => {
       after: geometries,
     });
     expect(w.service.hasPending(LAYER)).toBe(false);
-    expect(w.findUnique).not.toHaveBeenCalled();
+    expect(w.findFirst).not.toHaveBeenCalled();
   });
 
   it('rows without geometry never touch the extent', () => {
@@ -222,7 +222,7 @@ describe('ItemBboxRefreshService: choosing the path', () => {
     w.service.noteFeatureWrite(LAYER, { kind: 'insert', geometries: [null, undefined] });
     w.service.noteFeatureWrite(LAYER, { kind: 'delete', geometries: [null] });
     expect(w.service.hasPending(LAYER)).toBe(false);
-    expect(w.findUnique).not.toHaveBeenCalled();
+    expect(w.findFirst).not.toHaveBeenCalled();
   });
 
   it('deleting a feature strictly inside the bbox is skipped', async () => {
@@ -230,7 +230,7 @@ describe('ItemBboxRefreshService: choosing the path', () => {
     w.service.noteFeatureWrite(LAYER, { kind: 'delete', geometries: [point(5, 5)] });
     await w.service.flushPending(LAYER);
 
-    expect(w.findUnique).toHaveBeenCalledTimes(1);
+    expect(w.findFirst).toHaveBeenCalledTimes(1);
     expect(w.aggregateBbox).not.toHaveBeenCalled();
     expect(w.update).not.toHaveBeenCalled();
   });
@@ -438,8 +438,8 @@ describe('ItemBboxRefreshService: writes', () => {
     const w = makeWorld(rows, STANDARD_REFS);
     // Another replica grows the row west after our read but before
     // our write: the union in SQL keeps both sides.
-    const realFind = w.findUnique.getMockImplementation()!;
-    w.findUnique.mockImplementationOnce(async (args) => {
+    const realFind = w.findFirst.getMockImplementation()!;
+    w.findFirst.mockImplementationOnce(async (args) => {
       const out = await realFind(args);
       rows[0]!.bbox = [-30, 0, 10, 10];
       return out;

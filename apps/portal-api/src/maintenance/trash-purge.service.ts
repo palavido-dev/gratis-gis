@@ -107,7 +107,7 @@ export class TrashPurgeService {
               WHERE id = ${it.id}::uuid AND deleted_at < ${cutoff}
               FOR UPDATE SKIP LOCKED`;
             if (claimed.length === 0) return false;
-            const row = await tx.item.findUnique({
+            const row = await tx.item.findFirst({
               where: { id: it.id },
               select: { type: true, data: true },
             });

@@ -124,7 +124,7 @@ d('form mirror repair query against Postgres', () => {
     const prisma = {
       $queryRaw: client.$queryRaw.bind(client),
       formSubmission: {
-        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+        findFirst: jest.fn(async ({ where }: { where: { id: string } }) => ({
           id: where.id,
           formId: form,
           orgId: randomUUID(),
@@ -135,7 +135,7 @@ d('form mirror repair query against Postgres', () => {
           capturedAt: new Date(),
         })),
       },
-      item: { findUnique: jest.fn(async () => ({ id: form, data: {} })) },
+      item: { findFirst: jest.fn(async () => ({ id: form, data: {} })) },
     };
     const leader = { shouldRun: () => true } as unknown as LeaderElectionService;
     const svc = new FormsService(
