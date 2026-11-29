@@ -36,6 +36,7 @@ import {
   readUpstreamText,
   UpstreamBodyTooLargeError,
 } from '../common/proxy-stream.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 /**
  * Inline service probe with optional ephemeral credential (#74).
@@ -86,6 +87,7 @@ export class ServiceProbeController {
   private readonly log = new Logger(ServiceProbeController.name);
 
   @Post()
+  @AllowWhenReadOnly()
   async probe(
     @CurrentUser() user: AuthUser,
     @Body() dto: ProbeRequestDto,

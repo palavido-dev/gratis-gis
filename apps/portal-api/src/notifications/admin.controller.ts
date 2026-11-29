@@ -56,6 +56,7 @@ import {
 import { SAMPLE_PAYLOADS } from './sample-payloads.js';
 import { KeycloakAdminService } from '../admin/keycloak-admin.service.js';
 import { textEnv } from '../common/env.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class SaveSmtpDto {
   @IsBoolean() enabled!: boolean;
@@ -720,6 +721,7 @@ export class NotificationsAdminController {
    */
   @Post('templates/preview')
   @HttpCode(200)
+  @AllowWhenReadOnly()
   async previewTemplate(
     @Body() dto: PreviewTemplateDto,
   ): Promise<{ subject: string; text: string; html: string }> {

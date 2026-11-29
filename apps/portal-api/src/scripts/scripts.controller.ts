@@ -15,6 +15,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { ScriptsService } from './scripts.service.js';
 import { isScriptsEnabled } from './scripts-config.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 /**
  * Run and inspect `script` items (#221).
@@ -59,6 +60,7 @@ export class ScriptsController {
 
   @Post('runs/:runId/cancel')
   @HttpCode(200)
+  @AllowWhenReadOnly()
   async cancel(
     @CurrentUser() user: AuthUser,
     @Param('runId') runId: string,

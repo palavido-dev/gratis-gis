@@ -39,6 +39,7 @@ import {
 import { ItemsService } from '../items/items.service.js';
 import { CredentialService } from '../items/credential.service.js';
 import { assertCredentialKeyConfigured } from '../items/credential-cipher.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class TestConnectionDto {
   @IsString() @MinLength(1) @MaxLength(255) host!: string;
@@ -225,6 +226,7 @@ export class PostgisLiveController {
    */
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Post('test-connection')
+  @AllowWhenReadOnly()
   testConnection(@CurrentUser() user: AuthUser, @Body() dto: TestConnectionDto) {
     assertCanAuthorPostgis(user);
     return this.svc.testConnection(dto);
@@ -237,6 +239,7 @@ export class PostgisLiveController {
    */
   @Post(':serviceItemId/probe')
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @AllowWhenReadOnly()
   async probe(@CurrentUser() user: AuthUser, @Param('serviceItemId') serviceItemId: string) {
     assertUuid('serviceItemId', serviceItemId);
     // Same gate as create and test: a probe lists the whole schema
@@ -272,6 +275,7 @@ export class PostgisLiveController {
   // (print-read-credential.ts). A POST only because the query is in
   // the body; it reads and never writes.
   @PrintReadable({ method: 'POST', idParam: 'serviceItemId' })
+  @AllowWhenReadOnly()
   readFeatures(
     @CurrentUser() user: AuthUser,
     @Param('serviceItemId') serviceItemId: string,

@@ -30,11 +30,22 @@ export type ReplayOutcome =
  */
 const TRANSIENT_4XX = new Set([401, 408, 425, 429]);
 
+/**
+ * 403 codes that describe the org's state, not the request. A read-only
+ * or suspended org (RB-12) answers every write with one of these, and
+ * the same edit succeeds once the org is active again. The row stays
+ * on the device and is retried later; it is never parked or dropped.
+ * A device can be offline for weeks, so nothing here may discard it.
+ */
+const ORG_STATE_403_CODES = new Set(['org_read_only', 'org_suspended', 'org_unavailable']);
+
 export function replayOutcomeForStatus(
   status: number,
   op: 'insert' | 'update' | 'delete',
+  code?: string | null,
 ): ReplayOutcome {
   if (status >= 200 && status < 300) return 'done';
+  if (status === 403 && typeof code === 'string' && ORG_STATE_403_CODES.has(code)) return 'retry';
   // A delete whose target is already gone has nothing left to do:
   // a prior replay probably succeeded and lost its response.
   if (op === 'delete' && status === 404) return 'done';

@@ -19,6 +19,7 @@ import { ItemsService } from '../items/items.service.js';
 import { IngestStagingService } from '../ingest/ingest-staging.service.js';
 import { ImportJobsService } from './import-jobs.service.js';
 import type { DataLayerLayerShape } from '../data-layer/tables.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class CreateImportJobDto {
   @IsUUID() stagingId!: string;
@@ -165,6 +166,7 @@ export class ImportJobsController {
    */
   @Post('import-jobs/:jobId/cancel')
   @HttpCode(200)
+  @AllowWhenReadOnly()
   async cancelJob(
     @CurrentUser() user: AuthUser,
     @Param('jobId') jobId: string,

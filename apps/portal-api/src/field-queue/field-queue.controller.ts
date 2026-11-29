@@ -26,6 +26,7 @@ import {
   FieldQueueService,
   type ManifestEntry,
 } from './field-queue.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 /**
  * One queued record's metadata. The actual edit payload (attribute
@@ -97,6 +98,7 @@ export class FieldQueueController {
 
   @Post()
   @HttpCode(204)
+  @AllowWhenReadOnly()
   async post(
     @CurrentUser() user: AuthUser,
     @Body() body: PostManifestDto,
