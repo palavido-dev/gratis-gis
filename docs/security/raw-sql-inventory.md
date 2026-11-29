@@ -284,7 +284,7 @@ the statement they set up.
 | 19 | `cron/leader-election.service.ts:221` | pg | `tryAcquire` | none (pg_try_advisory_lock) | constant lock key | **system** | Own long-lived `pg.Client`, outside the Prisma pool. |
 | 20 | `cron/leader-election.service.ts:264` | pg | `reconcile` | none (SELECT 1 keepalive) | none | **system** | Same leader client. |
 | 21 | `cron/leader-election.service.ts:298` | pg | `teardownClient` | none (pg_advisory_unlock) | constant lock key | **system** | Same leader client. |
-| 22 | `data-layer/features.controller.ts:1716` | prisma | `assertGeometriesInsideLimit` | none (PostGIS on bound values) | none | **system** | Pure computation on request geometries and the caller geo limit. Reads no table. |
+| 22 | `data-layer/features.controller.ts:1717` | prisma | `assertGeometriesInsideLimit` | none (PostGIS on bound values) | none | **system** | Pure computation on request geometries and the caller geo limit. Reads no table. |
 | 23 | `data-layer/search-index-jobs.service.ts:104` | prisma | `claimNext` | search_index_build | none (queue claim) | **system** | Worker claim, `FOR UPDATE SKIP LOCKED`. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
 | 24 | `data-layer/search-index.service.ts:316` | prisma | `reconcileScope` | pg_indexes, pg_class, pg_index (catalog); DDL on observation | item id from `buildForOrg(job.orgId)` item list | **system** | Search index worker. Items come from `item.findMany({ orgId: job.orgId })`. Index DDL only, no rows returned. |
 | 25 | `data-layer/search-index.service.ts:331` | prisma | `reconcileScope` | pg_indexes, pg_class, pg_index (catalog); DDL on observation | item id from `buildForOrg(job.orgId)` item list | **system** | Search index worker. Items come from `item.findMany({ orgId: job.orgId })`. Index DDL only, no rows returned. |
@@ -522,15 +522,15 @@ the statement they set up.
 | 257 | `storage/storage-usage-reconcile.service.ts:520` | prisma | `attribute` | feature_attachment, item | keys listed from the bucket | **system** | Reconcile: owner of an older attachment key, served by feature_attachment_storage_key_idx. |
 | 258 | `storage/storage-usage-reconcile.service.ts:534` | prisma | `attribute` | item | keys listed from the bucket | **system** | Reconcile: owner of an older file key, one containment probe per key (item_data_gin, storage_ref index). |
 | 259 | `storage/storage.controller.ts:426` | prisma | `findItemIdOwningKey` | item | storage key from the URL | **item-scoped** | StorageController download: the returned id is then checked with ItemsService.get + canRead (signed in) or `access = public` (anonymous) before any bytes are sent. |
-| 260 | `tile-layer/pyramid.worker.ts:166` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
-| 261 | `tile-layer/pyramid.worker.ts:182` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
-| 262 | `tile-layer/pyramid.worker.ts:219` | prisma | `claimNext` | item | none (queue claim) | **system** | Pyramid worker. |
-| 263 | `tile-layer/pyramid.worker.ts:255` | prisma | `beatHeartbeat` | item | claimed item id | **system** | Pyramid worker. |
-| 264 | `tile-layer/pyramid.worker.ts:547` | prisma | `applyPatch` | item | claimed item id | **system** | Pyramid worker. |
-| 265 | `tile-layer/pyramid.worker.ts:555` | prisma | `applyPatch` | item | claimed item id | **system** | Pyramid worker. |
-| 266 | `tile-layer/pyramid.worker.ts:572` | prisma | `clearTilingError` | item | claimed item id | **system** | Pyramid worker. |
-| 267 | `tile-layer/pyramid.worker.ts:580` | prisma | `clearTilingError` | item | claimed item id | **system** | Pyramid worker. |
-| 268 | `tile-layer/pyramid.worker.ts:615` | prisma | `markFailed` | item | claimed item id | **system** | Pyramid worker. |
+| 260 | `tile-layer/pyramid.worker.ts:167` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
+| 261 | `tile-layer/pyramid.worker.ts:183` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
+| 262 | `tile-layer/pyramid.worker.ts:220` | prisma | `claimNext` | item | none (queue claim) | **system** | Pyramid worker. |
+| 263 | `tile-layer/pyramid.worker.ts:259` | prisma | `beatHeartbeat` | item | claimed item id | **system** | Pyramid worker. |
+| 264 | `tile-layer/pyramid.worker.ts:551` | prisma | `applyPatch` | item | claimed item id | **system** | Pyramid worker. |
+| 265 | `tile-layer/pyramid.worker.ts:559` | prisma | `applyPatch` | item | claimed item id | **system** | Pyramid worker. |
+| 266 | `tile-layer/pyramid.worker.ts:576` | prisma | `clearTilingError` | item | claimed item id | **system** | Pyramid worker. |
+| 267 | `tile-layer/pyramid.worker.ts:584` | prisma | `clearTilingError` | item | claimed item id | **system** | Pyramid worker. |
+| 268 | `tile-layer/pyramid.worker.ts:619` | prisma | `markFailed` | item | claimed item id | **system** | Pyramid worker. |
 | 269 | `tools/recipe-runner.service.ts:546` | prisma | `runSelectionInternal` | observation (through composed CTEs) | target and step source item ids from the recipe | **item-scoped** | items.get(target) + assertFullyReadableLayer on the target and on every step dependency (items.get + isFeatureReadLimited). |
 | 270 | `tools/recipe-runner.service.ts:1174` | prisma | `filterByCorridor` | none (PostGIS on bound values) | none | **system** | Pure computation on request features. Reads no table. |
 | 271 | `tools/recipe-runner.service.ts:1209` | prisma | `buildAnchorBuffers` | none (PostGIS on bound values) | none | **system** | Pure computation. Reads no table. |
