@@ -406,6 +406,16 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   a notification, no longer fails with a server error. A migration
   changes `notification_type_default.type` and `.channel` to the enum
   types the API reads them as.
+- Panning a busy map no longer runs into "Too Many Requests" (#868).
+  Map tile routes (vector tiles, tile layers and their range reads,
+  the elevation mosaic and the public and OGC tile routes) now each
+  allow 4000 requests a minute per address, set in one place, while
+  every other API route keeps 300. A tile the server still refuses is
+  asked for again a few seconds later, only that tile, instead of
+  staying blank. A plain "Too Many Requests" now reads "Too many
+  requests. Try again in N seconds."; the specific reasons the server
+  gives for other 429s (AI quota, imports running, script runs) are
+  shown as before.
 
 ## [1.7.0] - 2026-11-23
 

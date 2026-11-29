@@ -78,6 +78,9 @@ export async function parseApiErrorDetail(
     return { kind: 'none' };
   }
   const trimmed = body.trim();
+  if (res.status === 429 && isGenericThrottle(trimmed)) {
+    return { kind: 'message', text: rateLimitSentence(res.headers.get('retry-after')) };
+  }
   if (!trimmed) return { kind: 'none' };
   try {
     const parsed = JSON.parse(trimmed) as { message?: unknown };
@@ -95,6 +98,34 @@ export async function parseApiErrorDetail(
       ? { kind: 'body', text: trimmed }
       : { kind: 'none' };
   }
+}
+
+/**
+ * True for a 429 body that says nothing but Nest's own throttler text
+ * (or nothing at all). Every other 429 carries a reason worth showing
+ * (the AI quota, imports already running, script runs queued), with a
+ * code the caller may match on, so it is left alone (#868).
+ */
+export function isGenericThrottle(body: string): boolean {
+  if (!body) return true;
+  let message: unknown = body;
+  try {
+    const parsed = JSON.parse(body) as { message?: unknown; code?: unknown };
+    if (typeof parsed.code === 'string') return false;
+    message = parsed.message;
+  } catch {
+    // Not JSON: judge the text itself.
+  }
+  if (typeof message !== 'string') return false;
+  return /^(ThrottlerException:?\s*)?Too Many Requests\.?$/i.test(message.trim());
+}
+
+/** The sentence for a 429, with the wait when Retry-After gave one. */
+export function rateLimitSentence(retryAfter: string | null): string {
+  const seconds = retryAfter && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter) : 0;
+  return seconds > 0
+    ? `Too many requests. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`
+    : 'Too many requests. Wait a moment and try again.';
 }
 
 /**
@@ -154,6 +185,14 @@ export async function readApiFailure(res: Response): Promise<ApiFailure> {
     return { status, detail: null, code: null, requestId: requestIdHeader };
   }
   const trimmed = body.trim();
+  if (res.status === 429 && isGenericThrottle(trimmed)) {
+    return {
+      status,
+      detail: rateLimitSentence(res.headers.get('retry-after')),
+      code: 'rate-limited',
+      requestId: requestIdHeader,
+    };
+  }
   if (!trimmed || trimmed.startsWith('<') || /<html/i.test(trimmed)) {
     return { status, detail: null, code: null, requestId: requestIdHeader };
   }

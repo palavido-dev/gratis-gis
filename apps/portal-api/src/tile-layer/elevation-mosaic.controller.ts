@@ -22,6 +22,7 @@ import {
 import { parseStackParam } from './elevation-mosaic.compositor.js';
 import { ElevationMosaicService } from './elevation-mosaic.service.js';
 import { byteProxyCacheControl } from '../common/byte-proxy-cache.js';
+import { TileThrottle } from '../common/tile-throttle.js';
 
 /**
  * Elevation mosaic tile surface (#211).
@@ -45,6 +46,7 @@ export class ElevationMosaicController {
   constructor(private readonly mosaic: ElevationMosaicService) {}
 
   @Public()
+  @TileThrottle()
   @Get('elevation-mosaic/:z/:x/:y.png')
   async tile(
     @Req() req: Request,
