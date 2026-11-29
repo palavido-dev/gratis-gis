@@ -9,6 +9,12 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ### Added
 
 - Switching an existing install to the several-organizations mode (`GRATIS_TENANCY=multi`) now has a required check first: run `node dist/storage/storage-usage-backfill.main.js` as a dry run (then with `--apply`) and review the count of stored files that no organization could be found for, and the examples listed with it. The usage fill now finds the owner of older files that are named only by an item data snapshot, a form response, the parameters of an unfinished analysis job, or deep inside item JSON, so those files stay served to their own organization after the switch. Self-hosted installs in the default mode are unchanged. See docs/UPGRADING.md.
+- The AGO connections page shows which connections the operator
+  shared with other organizations and lets the operator share or
+  unshare one. An organization cannot edit or remove a connection
+  that is not its own. `docs/UPGRADING.md` says what happens to
+  existing connections when an install switches to many
+  organizations.
 - A suspended, provisioning or deleting org on a hosted install no longer shows its public data through an org id in a list link, the file download route or an elevation stack, and sends no email while it is read-only, suspended or being set up.
 - Export all of an organization's data to one zip (#869). An admin
   asks for it (or anyone, for their own items), picks the layer

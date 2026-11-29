@@ -231,7 +231,29 @@ When a rollback keeps failing, or you are unsure whether the schema
 moved, open an issue with the output of `./infra/doctor.sh` and the
 deploy log rather than experimenting on the production database.
 
-## Before switching an existing install to several organizations
+## 5. Switching an existing install to many organizations
+
+Setting `GRATIS_TENANCY=multi` on an install that already has data
+changes who can see what. Two things to check first: the AGO connections below, and the stored files in the last part of this section.
+
+- **AGO import connections.** Each connection now belongs to one
+  organization. Connections made before the switch have no owner, so
+  they become the operator's, and they are private to the operator
+  until it marks them shared. Every other organization's admins stop
+  seeing them. Before the switch, decide which connections should
+  stay. After it, the operator opens **Admin, Migrations, From AGO,
+  Connections**, edits each one to keep, and ticks "Let other
+  organizations use this connection". An organization can also add
+  its own connection for the same AGO portal.
+- A shared connection signs in through each organization's own
+  address. AGO accepts several redirect URIs on one app registration
+  (a list), but its documentation says nothing about wildcard
+  redirect URIs, so do not rely on one. List each organization's
+  callback address (`https://<address>/admin/migrations/from-ago/oauth-callback`)
+  on the AGO app, or have the organization register its own app and
+  connection.
+
+### Stored files: required dry run first
 
 Skip this for a standard single-organization install. It applies only
 when an install that already holds files is moved to
