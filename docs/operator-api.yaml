@@ -315,6 +315,7 @@ components:
         maxConcurrentJobs: { type: integer, nullable: true }
         maxUploadBytes: { type: integer, nullable: true }
         aiMonthlyRequests: { type: integer, nullable: true }
+        historyRetentionDays: { type: integer, nullable: true, minimum: 7, description: 'Earlier versions of features older than this many days are deleted nightly. null keeps all of them. The version that was current at the cutoff is always kept.' }
         features: { type: object }
     UpdateOrg:
       type: object

@@ -57,6 +57,8 @@ export class EntitlementDto {
   @IsOptional() @IsInt() @Min(0) @Max(1000) maxConcurrentJobs?: number | null;
   @IsOptional() @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) maxUploadBytes?: number | null;
   @IsOptional() @IsInt() @Min(0) @Max(100_000_000) aiMonthlyRequests?: number | null;
+  /** Days of edit history to keep, 7 or more. Null or left out keeps all of it. */
+  @IsOptional() @IsInt() @Min(7) @Max(36_500) historyRetentionDays?: number | null;
   @IsOptional() @IsObject() features?: Record<string, unknown>;
 }
 

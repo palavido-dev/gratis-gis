@@ -14,6 +14,8 @@ export interface Entitlement {
   maxConcurrentJobs: number | null;
   maxUploadBytes: number | null;
   aiMonthlyRequests: number | null;
+  /** Days of edit history kept. Null keeps all of it. */
+  historyRetentionDays: number | null;
   features: Record<string, unknown>;
   source: string;
   updatedAt: Date | null;
@@ -26,6 +28,7 @@ export const UNLIMITED: Readonly<Entitlement> = Object.freeze({
   maxConcurrentJobs: null,
   maxUploadBytes: null,
   aiMonthlyRequests: null,
+  historyRetentionDays: null,
   features: {},
   source: 'none',
   updatedAt: null,
@@ -42,6 +45,7 @@ export interface EntitlementInput {
   maxConcurrentJobs?: number | null;
   maxUploadBytes?: number | null;
   aiMonthlyRequests?: number | null;
+  historyRetentionDays?: number | null;
   features?: Record<string, unknown>;
   source?: string;
 }
@@ -101,6 +105,9 @@ export class EntitlementService {
       ...(input.aiMonthlyRequests !== undefined
         ? { aiMonthlyRequests: input.aiMonthlyRequests }
         : {}),
+      ...(input.historyRetentionDays !== undefined
+        ? { historyRetentionDays: input.historyRetentionDays }
+        : {}),
       ...(input.features !== undefined ? { features: input.features as object } : {}),
       ...(input.source !== undefined ? { source: input.source } : {}),
       updatedAt: new Date(),
@@ -121,6 +128,7 @@ export class EntitlementService {
     maxConcurrentJobs: number | null;
     maxUploadBytes: bigint | null;
     aiMonthlyRequests: number | null;
+    historyRetentionDays: number | null;
     features: unknown;
     source: string;
     updatedAt: Date;
@@ -132,6 +140,7 @@ export class EntitlementService {
       maxConcurrentJobs: row.maxConcurrentJobs,
       maxUploadBytes: row.maxUploadBytes === null ? null : Number(row.maxUploadBytes),
       aiMonthlyRequests: row.aiMonthlyRequests,
+      historyRetentionDays: row.historyRetentionDays,
       features: (row.features ?? {}) as Record<string, unknown>,
       source: row.source,
       updatedAt: row.updatedAt,

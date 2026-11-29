@@ -46,6 +46,7 @@ function entitlementBody(
     maxConcurrentJobs: e.maxConcurrentJobs,
     maxUploadBytes: e.maxUploadBytes,
     aiMonthlyRequests: e.aiMonthlyRequests,
+    historyRetentionDays: e.historyRetentionDays,
     features: e.features,
     source: e.source,
     updatedAt: e.updatedAt?.toISOString() ?? null,
@@ -142,6 +143,7 @@ export class OperatorController {
         maxConcurrentJobs: dto.maxConcurrentJobs ?? null,
         maxUploadBytes: dto.maxUploadBytes ?? null,
         aiMonthlyRequests: dto.aiMonthlyRequests ?? null,
+        historyRetentionDays: dto.historyRetentionDays ?? null,
         features: dto.features ?? {},
         source: 'operator',
       });
