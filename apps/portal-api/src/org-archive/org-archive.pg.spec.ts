@@ -1165,4 +1165,100 @@ d('org archive', () => {
     ).rows.map((r) => r.state);
     expect(states).toEqual(['complete', 'rolled_back']);
   });
+
+  it('writes uploaded file keys to the journal as they go up, so a kill during uploads can be cleaned up', async () => {
+    const forged = join(work, 'forged-uploads.zip');
+    await forge(archivePath, forged, (_files, manifest) => {
+      manifest.createdAt = '2026-02-02T00:00:00.000Z';
+    });
+    let uploads = 0;
+    let seenInJournal = -1;
+    const realUpload = fakeStorage.uploadLocalFile.bind(fakeStorage);
+    const spy = jest.spyOn(fakeStorage, 'uploadLocalFile').mockImplementation(async (...args) => {
+      uploads += 1;
+      if (uploads === 4) {
+        // Before the fourth file goes up, the first three are already in the journal.
+        const row = (
+          await dst.query(
+            `SELECT created FROM org_import WHERE state = 'running' ORDER BY started_at DESC LIMIT 1`,
+          )
+        ).rows[0];
+        seenInJournal = row.created.keys.length;
+      }
+      return realUpload(...args);
+    });
+    try {
+      await importer().run({
+        archivePath: forged,
+        apply: true,
+        allowRepeat: true,
+        uploadJournalEvery: 1,
+        log: () => undefined,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(uploads).toBeGreaterThanOrEqual(4);
+    expect(seenInJournal).toBeGreaterThanOrEqual(3);
+  });
+
+  it('lists a killed import of another archive, and removes it only with resume', async () => {
+    const other = join(work, 'forged-other.zip');
+    await forge(archivePath, other, (_files, manifest) => {
+      manifest.createdAt = '2026-03-03T00:00:00.000Z';
+    });
+    const third = join(work, 'forged-third.zip');
+    await forge(archivePath, third, (_files, manifest) => {
+      manifest.createdAt = '2026-04-04T00:00:00.000Z';
+    });
+    const before = await itemRows();
+    const r = await importer().run({
+      archivePath: other,
+      apply: true,
+      allowRepeat: true,
+      log: () => undefined,
+    });
+    const afterOther = await itemRows();
+    expect(afterOther.length).toBe(before.length + r.result!.created.items);
+    const killed = (
+      await dst.query(
+        `UPDATE org_import SET state = 'running', finished_at = NULL, heartbeat_at = now() - interval '1 hour'
+         WHERE id = (SELECT id FROM org_import ORDER BY started_at DESC LIMIT 1) RETURNING id`,
+      )
+    ).rows[0].id as string;
+
+    // A different archive: the dry run names the killed run, and applying without --resume leaves it.
+    const dry = await importer().run({ archivePath: third, apply: false, log: () => undefined });
+    expect(dry.warnings.join('\n')).toContain(killed);
+    expect(dry.warnings.join('\n')).toMatch(/--resume/);
+    const t = await importer().run({ archivePath: third, apply: true, log: () => undefined });
+    expect(t.warnings.join('\n')).toContain(killed);
+    expect(
+      (await dst.query('SELECT state FROM org_import WHERE id = $1', [killed])).rows[0].state,
+    ).toBe('running');
+    const afterThird = await itemRows();
+    expect(afterThird.length).toBe(afterOther.length + t.result!.created.items);
+
+    // With --resume the other run's leftovers are removed.
+    const fourth = join(work, 'forged-fourth.zip');
+    await forge(archivePath, fourth, (_files, manifest) => {
+      manifest.createdAt = '2026-05-05T00:00:00.000Z';
+    });
+    const f = await importer().run({
+      archivePath: fourth,
+      apply: true,
+      resume: true,
+      log: () => undefined,
+    });
+    expect(
+      (await dst.query('SELECT state FROM org_import WHERE id = $1', [killed])).rows[0].state,
+    ).toBe('rolled_back');
+    const afterFourth = await itemRows();
+    expect(afterFourth.length).toBe(
+      afterThird.length - r.result!.created.items + f.result!.created.items,
+    );
+    expect(
+      afterFourth.filter((id) => afterOther.includes(id) && !before.includes(id)),
+    ).toHaveLength(0);
+  });
 });

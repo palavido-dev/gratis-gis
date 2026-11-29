@@ -193,7 +193,9 @@ pnpm --filter portal-api operator org:import --archive acme.zip --apply         
 Options: `--into-org <id>` (needed unless the install has exactly one
 organization), `--json` (the report as JSON), `--work-dir <dir>` (scratch space
 for stored files, about the size of the largest one), `--again` (import an archive
-that this organization already took in; without it that is refused).
+that this organization already took in; without it that is refused), `--resume` (with
+`--apply`, also remove what a killed import of a different archive left in this
+organization).
 
 Without `--apply` the command checks the archive and prints what it would do,
 and writes nothing. It works on a single-org install, which is how a hosted
@@ -235,6 +237,10 @@ What it does, in order:
    not pick up in the middle of a layer. A run whose heartbeat is under five
    minutes old is taken to be alive and the command refuses. A finished import
    of the same archive into the same organization is refused unless `--again`.
+   Uploaded files are added to the journal as they go up (every 25 files), so a
+   kill during the uploads does not lose track of them. A killed import of a
+   different archive is not removed by this run. The dry run and the report name
+   it, and `--apply --resume` removes it.
 
 Two things are set by the importer, never taken from the archive:
 

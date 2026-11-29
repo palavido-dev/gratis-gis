@@ -91,6 +91,14 @@ export interface ImportOptions {
   log?: (message: string) => void;
   /** Import an archive again although this organization already took it in. */
   allowRepeat?: boolean;
+  /**
+   * Also remove what a killed import of ANY archive left in this
+   * organization, not only of this archive. Without it those are listed
+   * in the report and left alone.
+   */
+  resume?: boolean;
+  /** Test hook: how many uploads between journal updates. */
+  uploadJournalEvery?: number;
 }
 
 export interface ImportCounts {
@@ -170,6 +178,8 @@ interface IdMaps {
 /** An import with no heartbeat for this long is taken to have been killed. */
 const IMPORT_STALE_MS = 5 * 60 * 1000;
 const IMPORT_BEAT_MS = 30 * 1000;
+/** The journal is updated with uploaded keys after this many files. */
+const UPLOAD_JOURNAL_EVERY = 25;
 
 interface Created {
   userIds: string[];
@@ -657,6 +667,7 @@ export class ArchiveImportService {
         workDir,
         say,
         report,
+        Math.max(1, opts.uploadJournalEvery ?? UPLOAD_JOURNAL_EVERY),
       );
       report.result = outcome;
       return report;
@@ -718,23 +729,64 @@ export class ArchiveImportService {
         'target',
       );
     }
-    if (running.length === 0) return null;
-    if (!opts.apply) {
-      return 'An earlier import of this archive was interrupted. Applying this one removes what it left behind first.';
+    const notes: string[] = [];
+    if (running.length > 0) {
+      if (!opts.apply) {
+        notes.push(
+          'An earlier import of this archive was interrupted. Applying this one removes what it left behind first.',
+        );
+      } else {
+        for (const r of running) {
+          say('An earlier import of this archive was interrupted. Removing what it left behind.');
+          await this.cleanRun(orgId, r, say);
+        }
+      }
     }
-    for (const r of running) {
-      say('An earlier import of this archive was interrupted. Removing what it left behind.');
-      await this.rollback(orgId, normalizeCreated(r.created), say);
-      await runAsOrg(
-        orgId,
-        async () =>
-          await this.prisma.orgImport.update({
-            where: { id: r.id },
-            data: { state: 'rolled_back', finishedAt: new Date() },
-          }),
-      );
+    // Killed imports of other archives into this organization. They are not
+    // this archive's to remove unless the operator says so.
+    const others = await runAsOrg(
+      orgId,
+      async () =>
+        await this.prisma.orgImport.findMany({
+          where: {
+            orgId,
+            state: 'running',
+            sourceHash: { not: sourceHash },
+            heartbeatAt: { lt: new Date(Date.now() - IMPORT_STALE_MS) },
+          },
+          orderBy: { startedAt: 'asc' },
+        }),
+    );
+    if (others.length > 0) {
+      if (opts.apply && opts.resume) {
+        for (const r of others) {
+          say(`Removing what the interrupted import ${r.id} (another archive) left behind.`);
+          await this.cleanRun(orgId, r, say);
+        }
+      } else {
+        const list = others.map((r) => `${r.id} (started ${r.startedAt.toISOString()})`).join(', ');
+        notes.push(
+          `Interrupted import(s) of another archive left data in this organization: ${list}. Add --resume with --apply to remove what they left; without it they are left alone.`,
+        );
+      }
     }
-    return null;
+    return notes.length > 0 ? notes.join(' ') : null;
+  }
+
+  private async cleanRun(
+    orgId: string,
+    r: { id: string; created: unknown },
+    say: (m: string) => void,
+  ): Promise<void> {
+    await this.rollback(orgId, normalizeCreated(r.created), say);
+    await runAsOrg(
+      orgId,
+      async () =>
+        await this.prisma.orgImport.update({
+          where: { id: r.id },
+          data: { state: 'rolled_back', finishedAt: new Date() },
+        }),
+    );
   }
 
   private async apply(
@@ -746,6 +798,7 @@ export class ArchiveImportService {
     workDir: string,
     say: (m: string) => void,
     report: ImportReport,
+    journalEvery: number,
   ): Promise<{ created: ImportCounts; featuresLoaded: number }> {
     const created: Created = {
       userIds: [],
@@ -792,12 +845,16 @@ export class ArchiveImportService {
     beat.unref();
     try {
       const result = await runAsOrg(orgId, async () => {
-        const objects = await this.uploadObjects(l, maps, orgId, workDir, created, say);
-        journalState.keys = [...created.keys];
-        await this.prisma.orgImport.update({
-          where: { id: journal.id },
-          data: { created: journalState as never },
-        });
+        const saveKeys = async (force: boolean) => {
+          if (!force && created.keys.length % journalEvery !== 0) return;
+          journalState.keys = [...created.keys];
+          await this.prisma.orgImport.update({
+            where: { id: journal.id },
+            data: { created: journalState as never },
+          });
+        };
+        const objects = await this.uploadObjects(l, maps, orgId, workDir, created, say, saveKeys);
+        await saveKeys(true);
         const rw: Rewriter = { objects, ids: maps.ids };
         const counts = await this.writeRows(
           l,
@@ -850,6 +907,7 @@ export class ArchiveImportService {
     workDir: string,
     created: Created,
     say: (m: string) => void,
+    saveKeys: (force: boolean) => Promise<void>,
   ): Promise<Map<string, { key: string; url: string }>> {
     const out = new Map<string, { key: string; url: string }>();
     // Which item an attachment belongs to, so storage use is counted against it.
@@ -907,6 +965,11 @@ export class ArchiveImportService {
         }
         created.keys.push(res.key);
         out.set(obj.key, { key: res.key, url: res.publicUrl });
+        // The journal learns about uploaded files as they go, so a kill in
+        // the middle of the uploads does not leave files it cannot name. A
+        // kill within the last UPLOAD_JOURNAL_EVERY files can still orphan
+        // them; the storage orphan sweep removes those.
+        await saveKeys(false);
       } finally {
         await rm(local, { force: true });
       }
