@@ -4,6 +4,7 @@ import {
   GoneException,
   Injectable,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 
@@ -13,6 +14,29 @@ import { parseAreaInput, parseAreaId } from './area-input.js';
 
 /** Rows nobody has used for this long go on the next registration. */
 const UNUSED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * A row that was registered and never read back (never touched, never
+ * registered a second time) goes much sooner. A real screen reads its
+ * area within seconds of registering it, and a client whose row is gone
+ * gets a 410 and registers again, so waiting a week buys nothing.
+ */
+export const NEVER_READ_TTL_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Whole-table ceilings. The table has no org id, so nobody's storage
+ * limit counts it. These keep it from filling the shared database
+ * whatever a caller does. Past either one a new shape is refused with
+ * a 503; a shape already stored is still served. Override with
+ * AOI_MAX_ROWS and AOI_MAX_BYTES.
+ */
+export const DEFAULT_MAX_ROWS = 50_000;
+export const DEFAULT_MAX_BYTES = 512 * 1024 * 1024;
+
+function envLimit(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
 
 export interface ResolvedArea {
   /** Name for this area on the aggregate reads (`?area=`). */
@@ -100,6 +124,7 @@ export class AreaOfInterestService {
     validateGeoJson(resolved);
     const id = createHash('sha256').update(row.geojson).digest('hex').slice(0, 32);
     const squareMeters = Number(row.m2 ?? 0);
+    await this.assertRoom(id);
     await this.prisma.$executeRaw`
       INSERT INTO area_of_interest (id, geom, square_meters)
       VALUES (
@@ -112,19 +137,55 @@ export class AreaOfInterestService {
     // Prune here rather than adding a cron, the same way upload grants
     // are pruned on the next presign. Best effort: a failure leaves a
     // few stale rows for the next registration to clear.
-    void this.prisma.areaOfInterest
-      .deleteMany({
-        where: { lastUsedAt: { lt: new Date(Date.now() - UNUSED_TTL_MS) } },
-      })
-      .catch((e: unknown) =>
-        this.log.warn(`area_of_interest prune failed: ${String(e)}`),
-      );
+    void this.prune().catch((e: unknown) =>
+      this.log.warn(`area_of_interest prune failed: ${String(e)}`),
+    );
     return {
       id,
       geometry: resolved,
       squareMeters,
       bbox: [Number(row.w), Number(row.s), Number(row.e), Number(row.n)],
     };
+  }
+
+  /** Drop rows past their time. Returns how many went. */
+  async prune(): Promise<number> {
+    const now = Date.now();
+    return this.prisma.$executeRaw`
+      DELETE FROM area_of_interest
+      WHERE last_used_at < ${new Date(now - UNUSED_TTL_MS)}
+         OR (last_used_at = created_at
+             AND created_at < ${new Date(now - NEVER_READ_TTL_MS)})
+    `;
+  }
+
+  /**
+   * Refuse a new shape when the table is at its ceiling. A shape that
+   * is already stored costs nothing, so it always passes. When full,
+   * prune first: expired rows are the usual reason.
+   */
+  private async assertRoom(id: string): Promise<void> {
+    const maxRows = envLimit('AOI_MAX_ROWS', DEFAULT_MAX_ROWS);
+    const maxBytes = envLimit('AOI_MAX_BYTES', DEFAULT_MAX_BYTES);
+    const full = async () => {
+      const [r] = await this.prisma.$queryRaw<
+        Array<{ present: boolean; n: number; bytes: number }>
+      >`
+        SELECT EXISTS (SELECT 1 FROM area_of_interest WHERE id = ${id}) AS present,
+               count(*)::int AS n,
+               coalesce(sum(pg_column_size(geom)), 0)::float8 AS bytes
+        FROM area_of_interest
+      `;
+      if (r?.present) return false;
+      return (r?.n ?? 0) >= maxRows || (r?.bytes ?? 0) >= maxBytes;
+    };
+    if (!(await full())) return;
+    await this.prune();
+    if (!(await full())) return;
+    this.log.warn('area_of_interest is at its ceiling; refusing a new shape');
+    throw new ServiceUnavailableException(
+      'Areas cannot be saved right now. Try again in a few minutes.',
+    );
   }
 
   /**
@@ -138,11 +199,24 @@ export class AreaOfInterestService {
   async touch(raw: unknown): Promise<string | undefined> {
     const id = parseAreaId(raw);
     if (id === undefined) return undefined;
-    const { count } = await this.prisma.areaOfInterest.updateMany({
-      where: { id },
-      data: { lastUsedAt: new Date() },
-    });
-    if (count === 0) {
+    // Mark the row used only when that is news: the first read, or the
+    // last mark is over an hour old. Every layer of a What's Here
+    // screen reads the same area, and an indexed column cannot take a
+    // HOT update, so marking on each read would be a write per layer
+    // per pan. An hour is far inside both expiry windows.
+    const [hit] = await this.prisma.$queryRaw<Array<{ n: number }>>`
+      WITH hit AS (
+        SELECT id FROM area_of_interest WHERE id = ${id}
+      ), mark AS (
+        UPDATE area_of_interest SET last_used_at = now()
+        WHERE id = ${id}
+          AND (last_used_at = created_at
+               OR last_used_at < now() - interval '1 hour')
+        RETURNING id
+      )
+      SELECT count(*)::int AS n FROM hit
+    `;
+    if (!hit || hit.n === 0) {
       throw new GoneException('This area has expired. Pick it again.');
     }
     return id;
