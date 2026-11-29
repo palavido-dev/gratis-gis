@@ -81,14 +81,14 @@ export class ImportedInviteService {
   ) {}
 
   /**
-   * People of the org who are disabled and have no sign-in account.
+   * People of the org an import created who have not been invited yet.
    * `hasAccount` is true for a disabled person who does have one (an
    * admin turned them off): they are listed so the page can say why
    * they are not invitable, but are never enabled by an invite.
    */
   async list(orgId: string, max = 500): Promise<ImportedPerson[]> {
     const rows = await this.prisma.user.findMany({
-      where: { orgId, disabledAt: { not: null }, deletedAt: null },
+      where: { orgId, pendingInviteAt: { not: null }, deletedAt: null },
       orderBy: { username: 'asc' },
       take: Math.min(Math.max(1, max), 2000),
       select: { id: true, username: true, email: true, fullName: true, orgRole: true },
@@ -113,7 +113,7 @@ export class ImportedInviteService {
     opts: { sendSetupEmail?: boolean; actorUserId: string | null },
   ): Promise<ImportedInviteResult[]> {
     const rows = await this.prisma.user.findMany({
-      where: { orgId: org.id, disabledAt: { not: null }, deletedAt: null },
+      where: { orgId: org.id, pendingInviteAt: { not: null }, deletedAt: null },
       orderBy: { username: 'asc' },
       select: { id: true },
     });
@@ -152,7 +152,7 @@ export class ImportedInviteService {
             where: {
               orgId: org.id,
               deletedAt: null,
-              ...(valid ? { id: { in: valid } } : { disabledAt: { not: null } }),
+              ...(valid ? { id: { in: valid } } : { pendingInviteAt: { not: null } }),
             },
             orderBy: { username: 'asc' },
             take: IMPORTED_INVITE_MAX,
@@ -162,7 +162,7 @@ export class ImportedInviteService {
               email: true,
               fullName: true,
               orgRole: true,
-              disabledAt: true,
+              pendingInviteAt: true,
             },
           });
     if (requested && requested.length === 1 && people.length === 0) {
@@ -190,7 +190,7 @@ export class ImportedInviteService {
         });
       };
 
-      if (p.disabledAt === null) {
+      if (p.pendingInviteAt === null) {
         results.push({ ...base, outcome: 'nothing_to_do' });
         continue;
       }
@@ -204,6 +204,12 @@ export class ImportedInviteService {
       }
       try {
         if ((await this.kc.findUserIdByUsername(p.username)) !== null) {
+          // Already has an account: not waiting for an invite any more.
+          // Left disabled if an admin turned them off.
+          await this.prisma.user.updateMany({
+            where: { id: p.id, orgId: org.id },
+            data: { pendingInviteAt: null },
+          });
           done('has_account');
           continue;
         }
@@ -228,10 +234,11 @@ export class ImportedInviteService {
             this.log.warn(`Setup email failed for imported user ${p.id}`);
           }
         }
-        // Only now does the person come off disabled: the account exists.
+        // Only now does the person come off disabled and leave the
+        // waiting list: the account exists.
         await this.prisma.user.updateMany({
-          where: { id: p.id, orgId: org.id, disabledAt: { not: null } },
-          data: { disabledAt: null },
+          where: { id: p.id, orgId: org.id },
+          data: { disabledAt: null, pendingInviteAt: null },
         });
         done('invited', { emailSent });
       } catch (err) {

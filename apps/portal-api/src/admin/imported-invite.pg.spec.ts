@@ -9,6 +9,7 @@ import { runAsOrg } from '../common/tenant-context.js';
 import { api } from '../testing/isolation/seed.js';
 import { startSuite, stopSuite, type SuiteState } from '../testing/isolation/suite.js';
 import { ImportedInviteService } from './imported-invite.service.js';
+import { KeycloakSyncService } from './keycloak-sync.service.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
 const d = TEST_URL ? describe : describe.skip;
@@ -38,8 +39,8 @@ d('inviting imported people (many orgs)', () => {
     const username = `imp-${seq}-${process.pid}`;
     const email = over.email ?? `${username}@example.test`;
     await state.pool.query(
-      `INSERT INTO "user" (id, org_id, username, email, full_name, org_role, disabled_at)
-       VALUES ($1, $2, $3, $4, $5, $6, ${over.disabled === false ? 'NULL' : 'now()'})`,
+      `INSERT INTO "user" (id, org_id, username, email, full_name, org_role, disabled_at, pending_invite_at)
+       VALUES ($1, $2, $3, $4, $5, $6, ${over.disabled === false ? 'NULL, NULL' : 'now(), now()'})`,
       [id, orgId, username, email, `Imported Person ${seq}`, over.role ?? 'contributor'],
     );
     return { id, username, email };
@@ -63,6 +64,30 @@ d('inviting imported people (many orgs)', () => {
     expect(ids).toContain(a.id);
     expect(ids).not.toContain(b.id);
     expect((r.body as Body[]).every((p) => p.hasAccount === false)).toBe(true);
+  });
+
+  it('survives the Keycloak sync between the import and the invite', async () => {
+    const p = await imported(A().orgId);
+    // An ordinary local person the realm does not know: the control, so
+    // the test shows the sync's soft-delete pass really ran.
+    const ghost = await imported(A().orgId, { disabled: false });
+    const sync = state.app.app.get(KeycloakSyncService);
+    const r = await sync.reconcileAll();
+    expect(r.skipped).toBe(false);
+    const deleted = async (id: string) =>
+      (await state.pool.query('SELECT deleted_at FROM "user" WHERE id = $1', [id])).rows[0]
+        .deleted_at;
+    expect(await deleted(ghost.id)).not.toBeNull();
+    expect(await deleted(p.id)).toBeNull();
+
+    const list = await call('A', 'GET', '/api/admin/users/imported');
+    expect((list.body as Body[]).map((x) => x.id)).toContain(p.id);
+    const inv = await call('A', 'POST', `/api/admin/users/imported/${p.id}/invite`, {});
+    expect(inv.body).toMatchObject({ outcome: 'invited' });
+    expect((await row(p.id)).disabled_at).toBeNull();
+    // After the invite the person is a normal realm user: a later sync keeps them.
+    await sync.reconcileAll();
+    expect(await deleted(p.id)).toBeNull();
   });
 
   it('creates the account, sends the setup email, enables the person, and audits it', async () => {

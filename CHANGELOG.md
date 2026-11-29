@@ -18,7 +18,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   or whose address is taken by another account is left as they are.
   `operator org:import --apply --invite` does the same for everyone the
   import left waiting; add `--no-setup-email` for an org that signs in
-  through SSO. Each invite is recorded in the admin audit log.
+  through SSO. Each invite is recorded in the admin audit log. Imported
+  people are marked as waiting for an invite (new `user.pending_invite_at`
+  column), so the Keycloak sync no longer treats them as removed from the
+  realm.
 
 - The production compose file can now start a hosted install in multi mode. Setting `APP_DATABASE_URL` in `.env.prod` replaces the table owner login that the API, worker, script runner and point cloud worker use as `DATABASE_URL` (it is empty by default, so self-hosted installs are unchanged). The script runner now also receives `SYSTEM_DATABASE_URL` and `DB_SYSTEM_POOL_MAX`; without them it stopped at boot in multi mode. The header of `create-db-roles.sh` no longer tells you not to use the app login.
 - The public area endpoint behind What's Here can no longer be used to fill the database. The table holds no organization, so it counted against nobody's storage. It now stops taking new shapes past a row and size ceiling (`AOI_MAX_ROWS`, default 50,000, and `AOI_MAX_BYTES`, default 512 MiB), drops shapes nobody read back after six hours instead of a week, and allows one address 1,000 registrations and 16 MiB of shapes a day. Reading an area also no longer writes to the row on every layer, only on the first read and about once an hour after.
