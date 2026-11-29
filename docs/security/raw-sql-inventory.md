@@ -16,11 +16,11 @@ builds on it.
 
 ## Totals
 
-**275 sites** in 62 files. The guard counts the same 275.
+**277 sites** in 62 files. The guard counts the same 277.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 213 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 215 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 39 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
@@ -523,6 +523,8 @@ the statement they set up.
 | 257 | `storage/storage-usage-reconcile.service.ts:517` | prisma | `attribute` | storage_object | keys listed from the bucket | **system** | Reconcile: owner of an older key from a deleted ledger row. |
 | 258 | `storage/storage-usage-reconcile.service.ts:520` | prisma | `attribute` | feature_attachment, item | keys listed from the bucket | **system** | Reconcile: owner of an older attachment key, served by feature_attachment_storage_key_idx. |
 | 259 | `storage/storage-usage-reconcile.service.ts:534` | prisma | `attribute` | item | keys listed from the bucket | **system** | Reconcile: owner of an older file key, one containment probe per key (item_data_gin, storage_ref index). |
+| 258a | `storage/storage-usage-reconcile.service.ts:470` | prisma | `loadWideMap` | item, item_data_snapshot, analysis_job, form_submission | keys listed from the bucket | **system** | Reconcile: owner of an older key that only appears inside item JSON, a data snapshot, a form response or an unfinished job's params. One regexp scan per run, only in the first fill and an explicit backfill; nothing is returned to a user. |
+| 258b | `storage/storage-usage-reconcile.service.ts:469` | prisma | `loadWideMap` | none | none (constant statement) | **system** | Raises the statement timeout for that one transaction (`SET LOCAL`). |
 | 260 | `storage/storage.controller.ts:426` | prisma | `findItemIdOwningKey` | item | storage key from the URL | **item-scoped** | StorageController download: the returned id is then checked with ItemsService.get + canRead (signed in) or `access = public` (anonymous) before any bytes are sent. |
 | 261 | `tile-layer/pyramid.worker.ts:167` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
 | 262 | `tile-layer/pyramid.worker.ts:183` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
