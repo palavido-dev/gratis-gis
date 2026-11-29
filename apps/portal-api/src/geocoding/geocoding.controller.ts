@@ -13,6 +13,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { GeocodingService } from './geocoding.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 /**
  * Runtime geocoding endpoint for geocoding_service items (#74).
@@ -86,6 +87,7 @@ export class GeocodingController {
    * own); item-level authz fires when they actually save.
    */
   @Post('probe-arcgis')
+  @AllowWhenReadOnly()
   async probeArcgis(@Body() body: { url?: string }) {
     if (!body || typeof body.url !== 'string') {
       throw new BadRequestException('Body must include { url: string }.');

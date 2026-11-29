@@ -26,6 +26,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Public } from '../auth/public.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { PrintRenderService } from './print-render.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class RenderDto {
   @IsUUID() templateId!: string;
@@ -58,6 +59,7 @@ export class PrintRenderController {
   @Post('render')
   // Each render holds a Chromium session for up to 45 s.
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @AllowWhenReadOnly()
   async render(
     @CurrentUser() user: AuthUser,
     @Body() dto: RenderDto,
@@ -89,6 +91,7 @@ export class PrintRenderController {
   @Public()
   @Throttle({ default: { ttl: 60_000, limit: 60 } })
   @Post('consume-render-token')
+  @AllowWhenReadOnly()
   async consume(@Body() dto: ConsumeTokenDto) {
     const claims = await this.svc.consumeToken(dto.token);
     if (!claims) {
@@ -111,6 +114,7 @@ export class PrintRenderController {
   @Public()
   @Throttle({ default: { ttl: 60_000, limit: 60 } })
   @Post('internal/load-job')
+  @AllowWhenReadOnly()
   async loadJob(@Body() dto: ConsumeTokenDto) {
     const bundle = await this.svc.loadJobByToken(dto.token);
     if (!bundle) {

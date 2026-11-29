@@ -6234,4 +6234,12 @@ export const ptBR: Partial<CatalogShape> = {
     errSaveChange: 'Não foi possível salvar a alteração.',
   },
 
+  orgState: {
+    readOnlyBanner: 'Esta organização está somente leitura. Você pode ver e exportar seus dados, mas não alterá-los. Fale com o administrador para restabelecer a edição.',
+    suspendedTitle: 'Esta organização está suspensa',
+    suspendedBody: 'O acesso está pausado. Um administrador ainda pode exportar os dados da organização. Fale com seu provedor de serviço para restabelecer o acesso.',
+    trialBanner: 'Sua organização está em período de teste.',
+    exportData: 'Exportar dados',
+  },
+
 };

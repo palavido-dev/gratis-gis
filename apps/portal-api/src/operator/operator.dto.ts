@@ -38,6 +38,13 @@ export class UpdateOrgDto {
   @IsOptional() @Matches(LABEL) plan?: string;
   @IsOptional() @Matches(LABEL) region?: string;
   @IsOptional() @IsString() @MaxLength(120) externalRef?: string;
-  /** Only `trial` and `active`, and only between each other, for now. */
-  @IsOptional() @IsIn(['trial', 'active']) state?: 'trial' | 'active';
+  /**
+   * The state to move to (RB-12). Only the moves in org-state.ts are
+   * allowed; the answer is 409 `state_move_refused` for any other.
+   * Never `provisioning`: setup sets that and ends it.
+   */
+  @IsOptional() @IsIn(['trial', 'active', 'read_only', 'suspended', 'deleting'])
+  state?: 'trial' | 'active' | 'read_only' | 'suspended' | 'deleting';
+  /** A short note on why the state changes, kept on the org. */
+  @IsOptional() @IsString() @MaxLength(500) stateReason?: string;
 }

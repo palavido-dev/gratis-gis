@@ -648,15 +648,46 @@ describe('org creation and user moves by tenancy mode', () => {
       expect(prisma.user.findFirst).toHaveBeenCalledTimes(3);
     });
 
+    describe('org state at sign-in (RB-12)', () => {
+      const SIGN_IN: Array<[string, string, boolean]> = [
+        ['provisioning', 'admin', false],
+        ['trial', 'viewer', true],
+        ['active', 'viewer', true],
+        ['read_only', 'viewer', true],
+        ['suspended', 'admin', true],
+        ['suspended', 'contributor', false],
+        ['suspended', 'viewer', false],
+        ['deleting', 'admin', false],
+      ];
+      it.each(SIGN_IN)('%s org, %s: sign-in allowed is %s', async (state, role, allowed) => {
+        const prisma = prismaWithOrgs([{ ...ORG, state } as never], makeUserRow());
+        const result = svc(prisma).upsertFromClaims(makeClaims({ org_role: role as never }));
+        if (allowed) await expect(result).resolves.toEqual(expect.objectContaining({ orgId: 'org-1' }));
+        else {
+          await expect(result).rejects.toThrow(
+            state === 'provisioning' ? NOT_ATTACHED_MESSAGE : 'This organization is not available right now.',
+          );
+        }
+      });
+
+      it('writes nothing for a refused sign-in', async () => {
+        const prisma = prismaWithOrgs([{ ...ORG, state: 'suspended' } as never], makeUserRow());
+        await expect(
+          svc(prisma).upsertFromClaims(makeClaims({ org_role: 'viewer' })),
+        ).rejects.toThrow();
+        expect(prisma.user.upsert).not.toHaveBeenCalled();
+      });
+    });
+
     it('runs the org hook on the build path', async () => {
       const prisma = prismaWithOrgs([ORG], makeUserRow());
       const service = svc(prisma);
       const hook = jest.spyOn(
-        service as unknown as { assertOrgUsable: (o: unknown) => void },
+        service as unknown as { assertOrgUsable: (o: unknown, role: unknown) => void },
         'assertOrgUsable',
       );
       await service.upsertFromClaims(makeClaims());
-      expect(hook).toHaveBeenCalledWith(ORG);
+      expect(hook).toHaveBeenCalledWith(ORG, expect.any(String));
     });
   });
 
@@ -688,7 +719,7 @@ describe('org creation and user moves by tenancy mode', () => {
       const prisma = prismaWithOrgs([ORG], makeUserRow());
       const service = svc(prisma);
       const hook = jest.spyOn(
-        service as unknown as { assertOrgUsable: (o: unknown) => void },
+        service as unknown as { assertOrgUsable: (o: unknown, role: unknown) => void },
         'assertOrgUsable',
       );
       await service.upsertFromClaims(makeClaims());

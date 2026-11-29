@@ -19,6 +19,7 @@ import {
   ViewshedBodyDto,
   ZonalStatsBodyDto,
 } from './analysis.dto.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 /**
  * Server-side analysis surface (#184). One derive endpoint per
@@ -126,6 +127,7 @@ export class AnalysisController {
    */
   @Post('analysis-jobs/:jobId/cancel')
   @HttpCode(200)
+  @AllowWhenReadOnly()
   cancelJob(@CurrentUser() user: AuthUser, @Param('jobId') jobId: string) {
     return this.analysis.cancelJob(user, jobId);
   }

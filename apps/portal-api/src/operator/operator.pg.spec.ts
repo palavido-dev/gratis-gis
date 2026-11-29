@@ -780,13 +780,13 @@ d('operator interface, multi mode', () => {
       const r = await call(app, 'POST', '/orgs', { body: newOrg(), key: `patch-c-${n}-kkkkkkk` });
       const key = `patch-${n}-llllllll`;
       const p = await call(app, 'PATCH', `/orgs/${r.body.orgId}`, {
-        body: { name: 'Renamed', plan: 'pro', state: 'trial' },
+        body: { name: 'Renamed', plan: 'pro', state: 'read_only', stateReason: 'invoice overdue' },
         key,
       });
       expect(p.status).toBe(200);
-      expect(p.body).toMatchObject({ name: 'Renamed', plan: 'pro', state: 'trial' });
+      expect(p.body).toMatchObject({ name: 'Renamed', plan: 'pro', state: 'read_only' });
       const again = await call(app, 'PATCH', `/orgs/${r.body.orgId}`, {
-        body: { name: 'Renamed', plan: 'pro', state: 'trial' },
+        body: { name: 'Renamed', plan: 'pro', state: 'read_only', stateReason: 'invoice overdue' },
         key,
       });
       expect(again.body).toEqual(p.body);
@@ -800,8 +800,35 @@ d('operator interface, multi mode', () => {
       expect(audit[0].detail).toMatchObject({
         caller: 'control-plane',
         stateFrom: 'active',
-        stateTo: 'trial',
+        stateTo: 'read_only',
       });
+    });
+
+    it('moves an org through its lifecycle and refuses moves the lifecycle does not allow', async () => {
+      const r = await call(app, 'POST', '/orgs', { body: newOrg(), key: `patch-lc-${n}-aaaaaaa` });
+      const id = r.body.orgId as string;
+      let i = 0;
+      const patch = (state: string, reason?: string) =>
+        call(app, 'PATCH', `/orgs/${id}`, {
+          body: reason ? { state, stateReason: reason } : { state },
+          key: `patch-lc-${n}-${i++}-bbbbbbbb`,
+        });
+      // active to deleting is not a move.
+      const bad = await patch('deleting');
+      expect(bad.status).toBe(409);
+      expect(bad.body.error.code).toBe('state_move_refused');
+      expect((await patch('read_only', 'invoice overdue')).body.state).toBe('read_only');
+      expect((await patch('suspended')).body.state).toBe('suspended');
+      const row = (
+        await pool.query('select state, state_reason from organization where id = $1', [id])
+      ).rows[0];
+      expect(row.state).toBe('suspended');
+      expect((await patch('active')).body.state).toBe('active');
+      expect((await patch('suspended')).body.state).toBe('suspended');
+      expect((await patch('deleting')).body.state).toBe('deleting');
+      // deleting is final.
+      expect((await patch('active')).status).toBe(409);
+      await pool.query(`update organization set state = 'active' where id = $1`, [id]);
     });
 
     it('does not change a slug, an unknown state, or an org still being set up', async () => {

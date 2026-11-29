@@ -10,6 +10,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { parseIntEnv } from '../common/env.js';
 import { isMultiTenant } from '../common/tenancy.js';
+import { normalizeOrgState, orgStateAllows } from '../org-state/org-state.js';
 import type { KeycloakClaims } from './jwt.strategy.js';
 import {
   effectiveCapabilities,
@@ -142,6 +143,9 @@ export function isMasterAdminAccount(
  * caller that some other org exists.
  */
 export const NOT_ATTACHED_MESSAGE = 'This account is not attached to an organization.';
+
+/** Sign-in refused because the org's state does not allow it (RB-12). */
+export const ORG_UNUSABLE_MESSAGE = 'This organization is not available right now.';
 
 @Injectable()
 export class AuthSyncService {
@@ -422,7 +426,7 @@ export class AuthSyncService {
           create: { slug: orgSlug, name: initialOrgName(orgSlug) },
         }));
     }
-    if (multi) this.assertOrgUsable(org);
+    if (multi) this.assertOrgUsable(org, normalisedRole);
 
     // We key on `username` rather than Keycloak's `sub`. The local user.id is
     // our own stable identifier (possibly seeded or provisioned before the user
@@ -691,17 +695,21 @@ export class AuthSyncService {
   }
 
   /**
-   * Multi mode only: refuse a sign-in to an org that may not be used.
-   * Empty for now; the check for a suspended org goes here. Called on
-   * the uncached build path, so a cached principal keeps working until
-   * its entry expires or is invalidated.
+   * Multi mode only: refuse a sign-in to an org that may not be used
+   * (RB-12; the rules are the table in org-state/org-state.ts). Called
+   * on the uncached build path, so a cached principal is not stopped
+   * here; the global OrgStateGuard stops its requests.
    */
-  private assertOrgUsable(org: Organization): void {
-    // An org still being set up is not usable. Nobody signs in until
-    // provisioning has finished every step.
+  private assertOrgUsable(org: Organization, role: OrgRole): void {
+    // An org still being set up is not usable: nobody signs in until
+    // provisioning has finished every step. Same wording as before.
     if (org.state === 'provisioning') {
       throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
     }
+    if (orgStateAllows(normalizeOrgState(org.state), 'signin', { isAdmin: role === 'admin' })) {
+      return;
+    }
+    throw new UnauthorizedException(ORG_UNUSABLE_MESSAGE);
   }
 
   /**
