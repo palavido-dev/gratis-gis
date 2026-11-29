@@ -2,6 +2,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import type {
@@ -20,7 +21,12 @@ import {
   StorageService,
 } from '../storage/storage.service.js';
 import { DataLayerEngine } from '../engine/data-layer.js';
-import { isKeyOfKind, orgOwner, type ObjectOwner } from '../storage/object-keys.js';
+import {
+  isKeyOfKind,
+  ObjectKeyRefusedError,
+  orgOwner,
+  type ObjectOwner,
+} from '../storage/object-keys.js';
 import { visibleFeatureIds, type AttachmentAccess } from './attachments-access.js';
 
 /**
@@ -73,6 +79,8 @@ export const ATTACHMENT_BULK_FEATURE_ID_CAP = 500;
 
 @Injectable()
 export class DataLayerAttachmentsService {
+  private readonly log = new Logger(DataLayerAttachmentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
@@ -321,13 +329,23 @@ export class DataLayerAttachmentsService {
     if (isKeyOfKind(row.storageKey, 'feature-attachment')) {
       // Another row may share the key (registered before attach paths
       // checked ownership). Leave the object to it.
-      await deleteIfUnreferenced(
-        this.prisma,
-        this.storage,
-        row.storageKey,
-        await this.itemOwner(itemId),
-        { attachmentId: row.id },
-      );
+      try {
+        await deleteIfUnreferenced(
+          this.prisma,
+          this.storage,
+          row.storageKey,
+          await this.itemOwner(itemId),
+          { attachmentId: row.id },
+        );
+      } catch (err) {
+        // The row is already gone, so the delete succeeded. A key that
+        // names another organization is left in storage rather than
+        // turning a finished delete into a 404.
+        if (!(err instanceof ObjectKeyRefusedError)) throw err;
+        this.log.warn(
+          `Left attachment object ${row.storageKey} in storage: its key is not this organization's.`,
+        );
+      }
     }
   }
 }
