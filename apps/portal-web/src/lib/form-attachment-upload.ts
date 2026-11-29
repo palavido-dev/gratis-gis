@@ -51,12 +51,14 @@ export class AttachmentRefusedError extends Error {}
 
 /**
  * True when a failed upload may work later (no network, the server or
- * storage busy), so keeping the file for the queue drain makes sense.
+ * storage busy, the organization's storage full), so keeping the file for the queue drain makes sense.
  * False when the server refused the file itself; keeping it would only
  * fail again on every drain.
  */
 export function isRetryableUploadError(err: unknown): boolean {
-  if (err instanceof PresignUploadError) return err.retryable;
+  // Storage full is kept too: the photo is waiting for space, not
+  // refused for what it is, and the queue drain tries again later.
+  if (err instanceof PresignUploadError) return err.retryable || err.storageFull;
   if (err instanceof AttachmentRefusedError) return false;
   return true;
 }

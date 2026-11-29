@@ -30,6 +30,21 @@ export function isStorageFullResponse(status: number, body: string): boolean {
   }
 }
 
+/**
+ * True when a failed response is the storage limit refusal. Reads a
+ * copy of the body, so the caller can still read the original.
+ */
+export async function isStorageFullFetch(res: Response): Promise<boolean> {
+  if (res.status !== 413) return false;
+  return isStorageFullResponse(
+    res.status,
+    await res
+      .clone()
+      .text()
+      .catch(() => ''),
+  );
+}
+
 export type StorageTone = 'ok' | 'nearly' | 'full';
 
 export interface StorageBar {

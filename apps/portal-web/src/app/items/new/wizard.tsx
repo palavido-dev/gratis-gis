@@ -83,7 +83,7 @@ import type {
 import { ThumbnailDesigner } from '@/components/thumbnail-designer';
 import { parseApiError } from '@/lib/api-error';
 import { formatBytes } from '@/lib/format-bytes';
-import { presignUpload } from '@/lib/presign-upload';
+import { presignErrorText, presignUpload } from '@/lib/presign-upload';
 import type { ThumbnailDesign } from '@gratis-gis/shared-types';
 import {
   describeArcgisService,
@@ -2331,6 +2331,7 @@ function FileItemUploader({
   value: FileData | null;
   onChange: (next: FileData | null) => void;
 }) {
+  const t = useT();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -2371,7 +2372,7 @@ function FileItemUploader({
         uploadedAt: new Date().toISOString() as ISODateString,
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed');
+      setError(presignErrorText(err, t, 'Upload failed'));
     } finally {
       setBusy(false);
     }

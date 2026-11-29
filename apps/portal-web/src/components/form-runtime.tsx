@@ -51,6 +51,7 @@ import {
   isRetryableUploadError,
   uploadFormAttachment,
 } from '@/lib/form-attachment-upload';
+import { presignErrorText } from '@/lib/presign-upload';
 import { GeoPointMapPicker } from './form-inputs/geopoint-map-picker';
 import { SignatureInput } from './form-inputs/signature-input';
 import { useFormat } from '@/lib/i18n/format';
@@ -1519,11 +1520,7 @@ function PhotoInput({
                       onChange((prev: unknown) => [...normalizePhotoValue(prev), uploaded]);
                       return;
                     } catch (upErr) {
-                      setErr(
-                        upErr instanceof Error
-                          ? upErr.message
-                          : t('formRuntime.uploadFailedOffline'),
-                      );
+                      setErr(presignErrorText(upErr, t, t('formRuntime.uploadFailedOffline')));
                       // Refused for good: keeping it would fail again.
                       if (!isRetryableUploadError(upErr)) return;
                     }
@@ -1773,11 +1770,7 @@ function MediaCaptureInput({
                     onChange((prev: unknown) => [...asArray(prev), next]);
                     return;
                   } catch (upErr) {
-                    setErr(
-                      upErr instanceof Error
-                        ? upErr.message
-                        : t('formRuntime.uploadFailedOffline'),
-                    );
+                    setErr(presignErrorText(upErr, t, t('formRuntime.uploadFailedOffline')));
                     if (!isRetryableUploadError(upErr)) return;
                   }
                 }
@@ -2207,11 +2200,7 @@ function FileInput({
             next.push(uploaded);
             added = true;
           } catch (upErr) {
-            setErr(
-              upErr instanceof Error
-                ? upErr.message
-                : t('formRuntime.uploadFailedOffline'),
-            );
+            setErr(presignErrorText(upErr, t, t('formRuntime.uploadFailedOffline')));
             if (!isRetryableUploadError(upErr)) continue;
           }
         }

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /// <reference types="jest" />
+import { PresignUploadError } from './presign-upload';
 import {
+  AttachmentRefusedError,
   QUEUED_UPLOAD_REUSE_MS,
+  isRetryableUploadError,
   uploadPendingAttachmentsInResponse,
   uploadQueuedAttachments,
 } from './form-attachment-upload';
@@ -137,5 +140,21 @@ describe('uploadQueuedAttachments', () => {
     const sent = await uploadQueuedAttachments({ note: 'hi' }, persist);
     expect(sent).toEqual({ note: 'hi' });
     expect(persist).not.toHaveBeenCalled();
+  });
+});
+
+describe('isRetryableUploadError', () => {
+  it('keeps a photo queued while storage is full, so it is not lost', () => {
+    expect(isRetryableUploadError(new PresignUploadError('full', 413, true))).toBe(true);
+  });
+  it('still drops a file the server refused for what it is', () => {
+    expect(isRetryableUploadError(new PresignUploadError('too large', 400))).toBe(false);
+    expect(isRetryableUploadError(new PresignUploadError('too large', 413))).toBe(false);
+    expect(isRetryableUploadError(new AttachmentRefusedError('x'))).toBe(false);
+  });
+  it('retries a server error, a rate limit and a network failure', () => {
+    expect(isRetryableUploadError(new PresignUploadError('busy', 503))).toBe(true);
+    expect(isRetryableUploadError(new PresignUploadError('slow down', 429))).toBe(true);
+    expect(isRetryableUploadError(new TypeError('Failed to fetch'))).toBe(true);
   });
 });
