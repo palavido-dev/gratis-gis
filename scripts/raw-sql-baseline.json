@@ -282,7 +282,7 @@
       "raw": 0
     },
     "apps/portal-api/src/storage/storage-usage-reconcile.service.ts": {
-      "prisma": 5,
+      "prisma": 6,
       "pg": 0,
       "raw": 0
     },
