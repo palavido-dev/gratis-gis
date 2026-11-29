@@ -9,6 +9,10 @@ import { PrismaService } from '../prisma/prisma.service.js';
 /** Organization states a person may be pointed to. */
 const LISTED_STATES = ['active', 'trial'];
 
+/** One message per address in this time, whether or not it matched. */
+export const FINDER_COOLDOWN_MS = 15 * 60_000;
+const FINDER_COOLDOWN_MAX = 10_000;
+
 /**
  * "Find my organization". Someone who does not know their address
  * enters their email; if it belongs to accounts, one message lists the
@@ -20,6 +24,9 @@ const LISTED_STATES = ['active', 'trial'];
 export class OrgFinderService {
   private readonly log = new Logger(OrgFinderService.name);
 
+  /** Lower-cased email to the time of its last lookup (oldest first). */
+  private readonly recent = new Map<string, number>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly mail: EmailTransport,
@@ -27,11 +34,32 @@ export class OrgFinderService {
 
   /** Start the lookup and return at once. Never throws. */
   request(email: string): void {
+    if (!this.allow(email)) return;
     setImmediate(() => {
       this.run(email).catch((err: unknown) => {
         this.log.warn(`org finder failed: ${err instanceof Error ? err.message : String(err)}`);
       });
     });
+  }
+
+  /**
+   * At most one lookup per address per cooldown. Counted before the
+   * lookup, so the answer never depends on whether the email matched,
+   * and nobody can use this to mail a known person again and again.
+   */
+  private allow(email: string): boolean {
+    const key = email.trim().toLowerCase();
+    const now = Date.now();
+    const last = this.recent.get(key);
+    if (last !== undefined && now - last < FINDER_COOLDOWN_MS) return false;
+    this.recent.delete(key);
+    this.recent.set(key, now);
+    while (this.recent.size > FINDER_COOLDOWN_MAX) {
+      const oldest = this.recent.keys().next().value;
+      if (oldest === undefined) break;
+      this.recent.delete(oldest);
+    }
+    return true;
   }
 
   private async run(email: string): Promise<void> {

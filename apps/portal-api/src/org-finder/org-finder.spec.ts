@@ -66,6 +66,17 @@ describe('organization finder', () => {
     expect(off.send).not.toHaveBeenCalled();
   });
 
+  it('looks an address up once per cooldown, matched or not', async () => {
+    const { service, findMany } = build([{ org: { slug: 'acme', name: 'Acme' } }]);
+    service.request('Same@Example.org');
+    service.request(' same@example.org ');
+    await tick();
+    expect(findMany).toHaveBeenCalledTimes(1);
+    service.request('other@example.org');
+    await tick();
+    expect(findMany).toHaveBeenCalledTimes(2);
+  });
+
   it('is not there on an install with one organization', () => {
     delete process.env.CLOUD_BASE_DOMAIN;
     const { service } = build([]);

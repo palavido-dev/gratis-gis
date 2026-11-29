@@ -8,8 +8,15 @@ import { runAsSystem } from './tenant-context.js';
 
 /** How long a looked-up slug is believed. */
 export const HOST_CACHE_MS = 30_000;
-/** Bound on remembered slugs; the cache is cleared when it is reached. */
+/** Bound on remembered slugs; the least recently used goes first. */
 const HOST_CACHE_MAX = 5_000;
+/**
+ * Names that matched no org get their own small, short-lived memory. A
+ * wildcard certificate answers any label, so random names cost one
+ * lookup each; they must not push real orgs out of the main cache.
+ */
+export const HOST_MISS_MS = 5_000;
+const HOST_MISS_MAX = 1_000;
 
 export type HostOrg = { id: string; slug: string; state: string };
 
@@ -38,28 +45,56 @@ export function isHostExemptPath(path: string): boolean {
  */
 @Injectable()
 export class HostOrgResolver {
-  private readonly cache = new Map<string, { at: number; org: HostOrg | null }>();
+  private readonly cache = new Map<string, { at: number; org: HostOrg }>();
+  private readonly misses = new Map<string, number>();
 
   constructor(private readonly prisma: PrismaService) {}
 
   async resolve(slug: string): Promise<HostOrg | null> {
+    const now = Date.now();
     const hit = this.cache.get(slug);
-    if (hit && Date.now() - hit.at < HOST_CACHE_MS) return hit.org;
+    if (hit && now - hit.at < HOST_CACHE_MS) {
+      // Move to the newest end so a busy org is the last to go.
+      this.cache.delete(slug);
+      this.cache.set(slug, hit);
+      return hit.org;
+    }
+    const missAt = this.misses.get(slug);
+    if (missAt !== undefined && now - missAt < HOST_MISS_MS) return null;
     const row = await runAsSystem('host-resolve', () =>
       this.prisma.organization.findFirst({
         where: { slug },
         select: { id: true, slug: true, state: true },
       }),
     );
-    const org: HostOrg | null = row ? { id: row.id, slug: row.slug, state: row.state } : null;
-    if (this.cache.size >= HOST_CACHE_MAX) this.cache.clear();
+    if (!row) {
+      this.cache.delete(slug);
+      this.misses.delete(slug);
+      this.misses.set(slug, Date.now());
+      trim(this.misses, HOST_MISS_MAX);
+      return null;
+    }
+    const org: HostOrg = { id: row.id, slug: row.slug, state: row.state };
+    this.misses.delete(slug);
+    this.cache.delete(slug);
     this.cache.set(slug, { at: Date.now(), org });
+    trim(this.cache, HOST_CACHE_MAX);
     return org;
   }
 
   /** Forget everything (tests, and callers that just changed an org). */
   clear(): void {
     this.cache.clear();
+    this.misses.clear();
+  }
+}
+
+/** Drop the oldest entries of an insertion-ordered map down to `max`. */
+function trim(map: Map<string, unknown>, max: number): void {
+  while (map.size > max) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) return;
+    map.delete(oldest);
   }
 }
 

@@ -18,7 +18,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   Names that belong to no organization, and organizations still being
   set up, answer "not found". A shared address offers to email people
   the address of their organization. Installs with one organization
-  are not changed.
+  are not changed. The shared address mails each person at most one
+  list of addresses every 15 minutes.
 - Credential encryption key rotation for the VPS stack. Each stored
   credential now records which key encrypted it, the portal reads with
   both the current key and `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` during

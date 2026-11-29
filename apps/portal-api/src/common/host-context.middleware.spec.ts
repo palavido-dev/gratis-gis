@@ -140,4 +140,16 @@ describe('HostContextMiddleware', () => {
     await run(mw, at('acme.cloud.test'));
     expect(findFirst).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps real orgs when many made-up names are asked for', async () => {
+    const { resolver, findFirst } = setup(rows);
+    await resolver.resolve('acme');
+    for (let i = 0; i < 6_000; i++) await resolver.resolve(`nobody-${i}`);
+    findFirst.mockClear();
+    expect((await resolver.resolve('acme'))?.slug).toBe('acme');
+    expect(findFirst).not.toHaveBeenCalled();
+    // A made-up name is remembered for a few seconds only.
+    await resolver.resolve('nobody-5999');
+    expect(findFirst).not.toHaveBeenCalled();
+  });
 });
