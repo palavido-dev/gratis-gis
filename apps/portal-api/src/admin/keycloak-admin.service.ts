@@ -110,6 +110,7 @@ const KEYCLOAK_CALL_TIMEOUT_MS = 15_000;
 export class KeycloakAdminService implements OnApplicationBootstrap {
   private readonly logger = new Logger(KeycloakAdminService.name);
   private tokenCache: TokenCache | null = null;
+  private provisionerTokenCache: TokenCache | null = null;
 
   constructor(
     private readonly settings: SystemSettingsService,
@@ -257,22 +258,44 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
 
   /** Fetch and cache an admin access token via client_credentials grant. */
   private async getAccessToken(): Promise<string> {
-    if (!this.isConfigured()) {
+    return this.fetchToken(this.adminClientId, this.adminClientSecret, 'admin');
+  }
+
+  /**
+   * Token for the address-registration calls on the web client. Uses the
+   * narrow provisioning account when KEYCLOAK_PROVISIONER_CLIENT_ID and
+   * _SECRET are set (it can edit that one client and nothing else), and
+   * the API's own account otherwise.
+   */
+  private async getClientEditToken(): Promise<string> {
+    const id = process.env.KEYCLOAK_PROVISIONER_CLIENT_ID;
+    const secret = process.env.KEYCLOAK_PROVISIONER_CLIENT_SECRET;
+    if (id && secret) return this.fetchToken(id, secret, 'provisioner');
+    return this.getAccessToken();
+  }
+
+  private async fetchToken(
+    clientId: string | undefined,
+    clientSecret: string | undefined,
+    which: 'admin' | 'provisioner',
+  ): Promise<string> {
+    if (!clientId || !clientSecret) {
       throw new ServiceUnavailableException(
-        'Keycloak admin API is not configured (missing KEYCLOAK_ADMIN_CLIENT_ID / _SECRET)',
+        'Keycloak admin API is not configured (missing client id / secret)',
       );
     }
 
     const now = Date.now();
-    if (this.tokenCache && this.tokenCache.expiresAt > now) {
-      return this.tokenCache.accessToken;
+    const cache = which === 'admin' ? this.tokenCache : this.provisionerTokenCache;
+    if (cache && cache.expiresAt > now) {
+      return cache.accessToken;
     }
 
     const tokenUrl = `${this.keycloakUrl}/realms/${this.realm}/protocol/openid-connect/token`;
     const body = new URLSearchParams({
       grant_type: 'client_credentials',
-      client_id: this.adminClientId!,
-      client_secret: this.adminClientSecret!,
+      client_id: clientId,
+      client_secret: clientSecret,
     });
 
     let res: Response;
@@ -306,7 +329,9 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     };
     // Refresh 60s before expiry to avoid race-at-the-edge failures.
     const expiresAt = Date.now() + (json.expires_in - 60) * 1000;
-    this.tokenCache = { accessToken: json.access_token, expiresAt };
+    const fresh = { accessToken: json.access_token, expiresAt };
+    if (which === 'admin') this.tokenCache = fresh;
+    else this.provisionerTokenCache = fresh;
     return json.access_token;
   }
 
@@ -953,7 +978,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
 
   /** The addresses, of those given, that the web client does not yet list. */
   async webClientMissingHosts(origins: string[]): Promise<string[]> {
-    const token = await this.getAccessToken();
+    const token = await this.getClientEditToken();
     const headers = { authorization: `Bearer ${token}` };
     const clientId = process.env.KEYCLOAK_WEB_CLIENT_ID ?? 'portal-web';
     const listRes = await fetch(
@@ -992,7 +1017,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
 
   /** Like ensureWebClientHost for several addresses, in one read and one write. */
   async ensureWebClientHosts(origins: string[]): Promise<void> {
-    const token = await this.getAccessToken();
+    const token = await this.getClientEditToken();
     const headers = {
       authorization: `Bearer ${token}`,
       'content-type': 'application/json',
@@ -1034,7 +1059,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!putRes.ok) {
       await putRes.text();
       throw new BadGatewayException(
-        `Keycloak client update failed: ${putRes.status} (the admin service account needs manage-clients)`,
+        `Keycloak client update failed: ${putRes.status} (the provisioning account needs to edit the web client)`,
       );
     }
   }

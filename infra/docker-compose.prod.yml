@@ -236,6 +236,10 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"
       KC_METRICS_ENABLED: "true"
+      # Keycloak feature list; admin-api is already on by default. Add
+      # admin-fine-grained-authz to scope the narrow
+      # provisioning account (infra/keycloak/provisioner-account.py).
+      KC_FEATURES: ${KEYCLOAK_FEATURES:-admin-api}
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD must be set in .env.prod}
       # JVM ceiling + Agroal connection-pool hardening. The validation
@@ -647,6 +651,10 @@ services:
       GRATIS_TENANCY: ${GRATIS_TENANCY:-}
       GRATIS_TENANCY_STRICT: ${GRATIS_TENANCY_STRICT:-}
       OPERATOR_API_TOKEN_SHA256: ${OPERATOR_API_TOKEN_SHA256:-}
+      # Narrow Keycloak account used only to add an address to the web
+      # client. Unset, the API's own account is used instead.
+      KEYCLOAK_PROVISIONER_CLIENT_ID: ${KEYCLOAK_PROVISIONER_CLIENT_ID:-}
+      KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:-}
       CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
       KEYCLOAK_WEB_CLIENT_ID: ${KEYCLOAK_WEB_CLIENT_ID:-}
       OPERATOR_TENANT_SCHEME: ${OPERATOR_TENANT_SCHEME:-}

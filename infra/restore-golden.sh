@@ -721,6 +721,20 @@ json.dump({"redirectUris": nxt}, sys.stdout)
   else
     echo "WARN: could not update the user-profile schema." >&2
   fi
+  # --- narrow account for registering web app addresses ---
+  # Only when .env.prod carries KEYCLOAK_PROVISIONER_CLIENT_SECRET (and
+  # Keycloak runs with admin-fine-grained-authz in KEYCLOAK_FEATURES).
+  # Makes a second service account that can edit the web client and
+  # nothing else; portal-api-admin is left as it is. Idempotent.
+  if [[ -n "${KEYCLOAK_PROVISIONER_CLIENT_SECRET:-}" ]]; then
+    if KC_ADMIN_PASS="$KEYCLOAK_ADMIN_PASSWORD" \
+        PROVISIONER_SECRET="$KEYCLOAK_PROVISIONER_CLIENT_SECRET" \
+        python3 "$INFRA_DIR/keycloak/provisioner-account.py"; then
+      :
+    else
+      echo "WARN: could not set up the narrow web client account." >&2
+    fi
+  fi
   # The import may already have dropped them from the first admin.
   GG_ADMIN_ROW="$(KC get users -r gratis-gis -q username=admin -q exact=true \
       --fields id,attributes 2>/dev/null \

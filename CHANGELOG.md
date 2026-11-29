@@ -17,7 +17,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   point, and cannot be signed in to until the last step is done. Also
   adds an `operator` command for the same job, and
   `docs/operator-api.yaml`. Installs with one organization are
-  unchanged.
+  unchanged. The one step that needs to edit the web sign-in client
+  can use an optional second Keycloak account limited to that client
+  (`infra/keycloak/provisioner-account.py`); the API's own account
+  keeps its current rights.
 - A monthly release schedule: a new version on the second Tuesday of
   each month at 9:00 AM Pacific, starting 2027-01-12, with patch
   releases in between only for security, data loss or blocking bugs.
