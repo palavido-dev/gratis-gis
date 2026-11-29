@@ -16,14 +16,25 @@ export interface DbRoleFacts {
   role: string;
   superuser: boolean;
   bypassRls: boolean;
-  /** Number of tables in the public schema this role owns. */
+  /**
+   * Number of tables in the public schema this role owns, directly or
+   * through membership of the owner role. PostgreSQL skips row-level
+   * security for a member of the owner role, not only for the owner.
+   */
   ownedTables: number;
+  /** Member of a superuser role (even with INHERIT FALSE, it can SET ROLE to it). */
+  memberOfSuperuser: boolean;
+  /** Member of a role that has BYPASSRLS. */
+  memberOfBypassRls: boolean;
 }
 
 export interface QueryableDb {
   query(sql: string): Promise<{ rows: Array<Record<string, unknown>> }>;
 }
 
+// Membership is tested with pg_has_role(..., 'MEMBER'), which is true
+// for a granted role whether or not it is inherited, because a member
+// can SET ROLE to it. Comparing relowner to the login alone misses that.
 const FACTS_SQL = `
 SELECT r.rolname AS role,
        r.rolsuper AS superuser,
@@ -32,7 +43,13 @@ SELECT r.rolname AS role,
           FROM pg_class c
          WHERE c.relnamespace = 'public'::regnamespace
            AND c.relkind IN ('r', 'p')
-           AND c.relowner = r.oid) AS owned_tables
+           AND pg_has_role(r.oid, c.relowner, 'MEMBER')) AS owned_tables,
+       EXISTS (SELECT 1 FROM pg_roles s
+                WHERE s.oid <> r.oid AND s.rolsuper
+                  AND pg_has_role(r.oid, s.oid, 'MEMBER')) AS member_of_superuser,
+       EXISTS (SELECT 1 FROM pg_roles s
+                WHERE s.oid <> r.oid AND s.rolbypassrls
+                  AND pg_has_role(r.oid, s.oid, 'MEMBER')) AS member_of_bypass_rls
   FROM pg_roles r
  WHERE r.rolname = current_user`;
 
@@ -46,6 +63,8 @@ export async function readDbRoleFacts(db: QueryableDb): Promise<DbRoleFacts> {
     superuser: row.superuser === true,
     bypassRls: row.bypass_rls === true,
     ownedTables: Number(row.owned_tables ?? 0),
+    memberOfSuperuser: row.member_of_superuser === true,
+    memberOfBypassRls: row.member_of_bypass_rls === true,
   };
 }
 
@@ -53,12 +72,18 @@ export async function readDbRoleFacts(db: QueryableDb): Promise<DbRoleFacts> {
 export function dbRoleProblems(kind: DbRoleKind, facts: DbRoleFacts): string[] {
   const problems: string[] = [];
   if (facts.superuser) problems.push('it is a superuser, which skips every row-level check');
+  if (facts.memberOfSuperuser) {
+    problems.push('it is a member of a superuser role, and can SET ROLE to it');
+  }
   if (facts.ownedTables > 0) {
     problems.push(
-      `it owns ${facts.ownedTables} table(s), and table owners skip row-level security`,
+      `it owns, or is a member of the role that owns, ${facts.ownedTables} table(s), and table owners skip row-level security`,
     );
   }
   if (kind === 'app' && facts.bypassRls) problems.push('it has BYPASSRLS');
+  if (kind === 'app' && facts.memberOfBypassRls) {
+    problems.push('it is a member of a role that has BYPASSRLS');
+  }
   if (kind === 'system' && !facts.bypassRls) {
     problems.push('it lacks BYPASSRLS, so system work would see no rows once policies are on');
   }

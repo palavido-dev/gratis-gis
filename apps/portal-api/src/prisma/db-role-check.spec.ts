@@ -12,6 +12,8 @@ const facts = (over: Partial<DbRoleFacts> = {}): DbRoleFacts => ({
   superuser: false,
   bypassRls: false,
   ownedTables: 0,
+  memberOfSuperuser: false,
+  memberOfBypassRls: false,
   ...over,
 });
 
@@ -26,7 +28,7 @@ describe('dbRoleProblems', () => {
 
   it('refuses an app login that owns tables', () => {
     expect(dbRoleProblems('app', facts({ ownedTables: 42 }))).toEqual([
-      expect.stringMatching(/owns 42 table/),
+      expect.stringMatching(/42 table/),
     ]);
   });
 
@@ -43,6 +45,29 @@ describe('dbRoleProblems', () => {
 
   it('refuses a system login without BYPASSRLS', () => {
     expect(dbRoleProblems('system', facts())).toEqual([expect.stringMatching(/lacks BYPASSRLS/)]);
+  });
+
+  it('refuses a login that is a member of the owner role (owned tables through membership)', () => {
+    expect(dbRoleProblems('app', facts({ ownedTables: 30 }))).toEqual([
+      expect.stringMatching(/member of the role that owns/),
+    ]);
+    expect(dbRoleProblems('system', facts({ bypassRls: true, ownedTables: 30 }))).toHaveLength(1);
+  });
+
+  it('refuses a member of a superuser role, for either kind', () => {
+    expect(dbRoleProblems('app', facts({ memberOfSuperuser: true }))).toEqual([
+      expect.stringMatching(/member of a superuser role/),
+    ]);
+    expect(
+      dbRoleProblems('system', facts({ bypassRls: true, memberOfSuperuser: true })),
+    ).toHaveLength(1);
+  });
+
+  it('refuses an app login that is a member of a BYPASSRLS role, but not a system login', () => {
+    expect(dbRoleProblems('app', facts({ memberOfBypassRls: true }))).toHaveLength(1);
+    expect(dbRoleProblems('system', facts({ bypassRls: true, memberOfBypassRls: true }))).toEqual(
+      [],
+    );
   });
 
   it('lists every problem at once', () => {

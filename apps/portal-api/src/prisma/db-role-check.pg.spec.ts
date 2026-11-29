@@ -198,3 +198,132 @@ d('database role split', () => {
     });
   });
 });
+
+d('role bypasses and the script, with a table owner that is not a superuser', () => {
+  const suffix = randomBytes(4).toString('hex');
+  const db = `gg_own_${suffix}`;
+  const ownerRole = `gg_o_${suffix}`;
+  const appRole = `gg_a_${suffix}`;
+  const sysRole = `gg_s_${suffix}`;
+  const memberRole = `gg_m_${suffix}`;
+  const quietMemberRole = `gg_q_${suffix}`;
+  const superGroup = `gg_g_${suffix}`;
+  const superMemberRole = `gg_u_${suffix}`;
+  const pw = randomBytes(12).toString('hex');
+  let admin: Client;
+  let serverVersion = 0;
+
+  const asRole = (role: string): string => withLogin(TEST_URL!, db, role, pw);
+
+  function runScript(url: string) {
+    return spawnSync('bash', [join(__dirname, '../../../../infra/postgres/create-db-roles.sh')], {
+      env: {
+        ...process.env,
+        OWNER_DATABASE_URL: url,
+        APP_DB_PASSWORD: pw,
+        SYSTEM_DB_PASSWORD: pw,
+        APP_ROLE: appRole,
+        SYSTEM_ROLE: sysRole,
+      },
+      encoding: 'utf8',
+    });
+  }
+
+  beforeAll(async () => {
+    admin = new Client({ connectionString: TEST_URL });
+    await admin.connect();
+    serverVersion = Number(
+      (await admin.query('SHOW server_version_num')).rows[0].server_version_num,
+    );
+    await admin.query(`CREATE ROLE ${ownerRole} LOGIN PASSWORD '${pw}' NOSUPERUSER`);
+    await admin.query(`CREATE DATABASE ${db} OWNER ${ownerRole}`);
+    const owner = new Client({ connectionString: asRole(ownerRole) });
+    await owner.connect();
+    await owner.query('CREATE TABLE _prisma_migrations (id int)');
+    await owner.query('CREATE TABLE item (id int PRIMARY KEY)');
+    await owner.end();
+    const run = runScript(withLogin(TEST_URL!, db));
+    if (run.status !== 0) throw new Error(`create-db-roles.sh failed: ${run.stderr}`);
+    // Bypasses an operator could set up by accident.
+    await admin.query(`CREATE ROLE ${memberRole} LOGIN PASSWORD '${pw}' IN ROLE ${ownerRole}`);
+    await admin.query(`CREATE ROLE ${superGroup} NOLOGIN SUPERUSER`);
+    await admin.query(
+      `CREATE ROLE ${superMemberRole} LOGIN PASSWORD '${pw}' IN ROLE ${superGroup}`,
+    );
+    if (serverVersion >= 160000) {
+      await admin.query(`CREATE ROLE ${quietMemberRole} LOGIN PASSWORD '${pw}'`);
+      await admin.query(`GRANT ${ownerRole} TO ${quietMemberRole} WITH INHERIT FALSE`);
+    }
+  });
+
+  afterAll(async () => {
+    await admin.query(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`);
+    for (const r of [
+      superMemberRole,
+      superGroup,
+      quietMemberRole,
+      memberRole,
+      appRole,
+      sysRole,
+      ownerRole,
+    ]) {
+      await admin.query(`DROP ROLE IF EXISTS ${r}`);
+    }
+    await admin.end();
+  });
+
+  it('the script uses the table owner for default privileges, not the superuser who ran it', async () => {
+    const owner = new Client({ connectionString: asRole(ownerRole) });
+    await owner.connect();
+    await owner.query('CREATE TABLE later (id int)');
+    await owner.end();
+    const c = new Client({ connectionString: asRole(appRole) });
+    await c.connect();
+    try {
+      await c.query('INSERT INTO later (id) VALUES (1)');
+    } finally {
+      await c.end();
+    }
+  });
+
+  it('the script refuses to run as a login that is not a superuser', () => {
+    const run = runScript(asRole(ownerRole));
+    expect(run.status).not.toBe(0);
+    expect(`${run.stdout}${run.stderr}`).toMatch(/as a database superuser/);
+  });
+
+  it('the plain app and system logins pass here', async () => {
+    await expect(assertDbRoleForUrl('app', asRole(appRole))).resolves.toMatchObject({
+      ownedTables: 0,
+      memberOfSuperuser: false,
+    });
+    await expect(assertDbRoleForUrl('system', asRole(sysRole))).resolves.toMatchObject({
+      bypassRls: true,
+    });
+  });
+
+  it('a member of the owner role is refused as app and as system', async () => {
+    await expect(assertDbRoleForUrl('app', asRole(memberRole))).rejects.toThrow(
+      /member of the role that owns/,
+    );
+    await expect(assertDbRoleForUrl('system', asRole(memberRole))).rejects.toThrow(
+      /member of the role that owns/,
+    );
+  });
+
+  it('a member of the owner role with INHERIT FALSE is refused too', async () => {
+    if (serverVersion < 160000) return; // GRANT ... WITH INHERIT needs PostgreSQL 16
+    await expect(assertDbRoleForUrl('app', asRole(quietMemberRole))).rejects.toThrow(
+      /member of the role that owns/,
+    );
+  });
+
+  it('a member of a superuser role is refused as app and as system', async () => {
+    await expect(assertDbRoleForUrl('app', asRole(superMemberRole))).rejects.toThrow(
+      /member of a superuser role/,
+    );
+    await expect(assertDbRoleForUrl('system', asRole(superMemberRole))).rejects.toThrow(
+      /member of a superuser role/,
+    );
+  });
+});

@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Create the two restricted database logins used when one install
-# serves several organizations. Idempotent. Run it as the database
-# owner, never from a Prisma migration (roles belong to the whole
-# cluster and need passwords).
+# serves several organizations. Idempotent. Never run it from a Prisma
+# migration (roles belong to the whole cluster and need passwords).
 #
-#   OWNER_DATABASE_URL=postgresql://owner:pw@host:5432/gratisgis \
+# MUST run as a database SUPERUSER (in the production compose that is
+# POSTGRES_USER). Creating a login that bypasses row-level security
+# needs it, and the script stops with a clear message otherwise.
+#
+#   OWNER_DATABASE_URL=postgresql://superuser:pw@host:5432/gratisgis \
 #   APP_DB_PASSWORD=... SYSTEM_DB_PASSWORD=... \
 #   infra/postgres/create-db-roles.sh
 #
@@ -19,9 +22,21 @@
 #                     job claims, scheduled work, and offline jobs such
 #                     as credential rekeying (SYSTEM_DATABASE_URL).
 #
-# The owner stays the login for migrations and pg_dump
-# (MIGRATE_DATABASE_URL). Self-hosted installs do not run this script.
-# They keep using the owner for everything.
+# Neither login can create tables, indexes or partitions. The table
+# owner stays the login for migrations, pg_dump, backups and partition
+# maintenance (MIGRATE_DATABASE_URL). Self-hosted installs do not run
+# this script. They keep using the owner for everything.
+#
+# NOT YET SUPPORTED as the app's login: run-time DDL (search index,
+# feature tables, geocoder indexes), partition maintenance and in-app
+# backup and restore still need the owner login. Do not point
+# DATABASE_URL at gratisgis_app until the database lock work (RB-06
+# step 5) moves them.
+#
+# Default privileges are set for the role that owns the schema's
+# tables (the owner of _prisma_migrations, else the database owner),
+# not for whoever runs the script, so tables that later migrations
+# create are covered.
 #
 # Optional: DB_NAME (default: the database in OWNER_DATABASE_URL),
 # APP_ROLE and SYSTEM_ROLE (default gratisgis_app, gratisgis_system).
@@ -45,13 +60,26 @@ if [[ "$APP_ROLE" == "$SYSTEM_ROLE" ]]; then
   exit 1
 fi
 
-# libpq rejects Prisma's ?schema= parameter.
-conn="${OWNER_DATABASE_URL%%\?*}"
+# libpq rejects Prisma's ?schema= parameter. Remove only that one, so
+# sslmode and the rest still apply.
+conn="$(printf '%s' "$OWNER_DATABASE_URL" | sed -E 's/([?&])schema=[^&]*&/\1/; s/[?&]schema=[^&]*$//')"
 
 psql "$conn" -v ON_ERROR_STOP=1 -q \
   -v app="$APP_ROLE" -v sys="$SYSTEM_ROLE" \
   -v app_pw="$APP_DB_PASSWORD" -v sys_pw="$SYSTEM_DB_PASSWORD" <<'SQL'
-SELECT current_database() AS db, current_user AS owner \gset
+SELECT current_database() AS db,
+       coalesce(
+         (SELECT pg_get_userbyid(c.relowner) FROM pg_class c
+           WHERE c.relname = '_prisma_migrations' AND c.relnamespace = 'public'::regnamespace),
+         (SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database())
+       ) AS owner,
+       (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS is_super \gset
+
+\if :is_super
+\else
+  \echo 'FATAL: run create-db-roles.sh as a database superuser. A login that bypasses row-level security can only be created by one.'
+  DO $$ BEGIN RAISE EXCEPTION 'create-db-roles.sh needs a superuser login'; END $$;
+\endif
 
 -- Create each login once; always reset the password and attributes.
 SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app') AS app_new \gset
