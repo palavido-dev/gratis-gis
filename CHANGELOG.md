@@ -8,6 +8,12 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- Credential encryption key rotation for the VPS stack. Each stored
+  credential now records which key encrypted it, the portal reads with
+  both the current key and `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` during
+  a rotation, and `credential-rekey.main.js` re-encrypts stored
+  credentials one at a time (dry run by default, `--apply` to write,
+  safe to stop and run again). See `docs/operations/secret-rotation.md`.
 - A monthly release schedule: a new version on the second Tuesday of
   each month at 9:00 AM Pacific, starting 2027-01-12, with patch
   releases in between only for security, data loss or blocking bugs.

@@ -1,37 +1,72 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 
 /**
  * AES-256-GCM encryption for stored credentials (#36).
  *
- * Master key comes from CREDENTIAL_ENCRYPTION_KEY env var, base64-
- * encoded 32 bytes. The IV is per-row, 12 random bytes. The item id
- * is used as additional authenticated data (AAD) so a row can't be
- * moved between items without invalidating the GCM tag at decrypt
- * time.
+ * The current key comes from CREDENTIAL_ENCRYPTION_KEY, base64-encoded
+ * 32 bytes; every new write uses it. During a key rotation,
+ * CREDENTIAL_ENCRYPTION_KEY_PREVIOUS holds the retired key (or several,
+ * separated by commas), which is only ever used to decrypt. The IV is
+ * per-row, 12 random bytes. The caller's AAD (the item id, org id or
+ * setting key) is bound into the GCM tag so a row can't be moved to
+ * another owner without failing at decrypt time.
  *
- * Encrypted payload format on disk: base64(ciphertext || authTag).
- * The 16-byte tag is appended to the ciphertext so we have one
- * blob to store and the IV is the only sibling field. Decrypt
- * splits the trailing 16 bytes off the end.
+ * Stored payload format, in the existing TEXT columns:
+ *   v2.<keyId>.<base64(ciphertext || authTag)>   written from now on
+ *   <base64(ciphertext || authTag)>              written before rotation
+ * keyId is the first 16 hex characters of SHA-256(key): enough to pick
+ * the right key, and it reveals nothing about the key itself. '.' is not
+ * in the base64 alphabet, so the two formats cannot be confused. A row
+ * in the old format names no key, so decrypt tries each known key; the
+ * GCM tag makes a wrong key fail rather than return garbage.
+ *
+ * Rotation is done by `credential-rekey.main.ts`; see
+ * docs/operations/secret-rotation.md.
  */
 
 const KEY_LENGTH = 32; // AES-256
 const IV_LENGTH = 12;
 const TAG_LENGTH = 16;
+const PREFIX = 'v2';
 
-let cachedKey: Buffer | null = null;
+interface CredentialKey {
+  id: string;
+  key: Buffer;
+}
+
+interface KeyRing {
+  current: CredentialKey;
+  previous: CredentialKey[];
+}
+
+let cachedRing: KeyRing | null = null;
+
+/** Fingerprint used as the key id in stored payloads. */
+export function credentialKeyId(key: Buffer): string {
+  return createHash('sha256').update(key).digest('hex').slice(0, 16);
+}
+
+function decodeKey(raw: string, name: string): CredentialKey {
+  const text = raw.trim();
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(text)) {
+    throw new Error(`${name} must be base64-encoded.`);
+  }
+  const key = Buffer.from(text, 'base64');
+  if (key.length !== KEY_LENGTH) {
+    throw new Error(`${name} must decode to ${KEY_LENGTH} bytes (got ${key.length}).`);
+  }
+  return { id: credentialKeyId(key), key };
+}
 
 /**
- * Load the master encryption key from CREDENTIAL_ENCRYPTION_KEY.
- * Cached after the first read so we don't re-decode on every
- * encrypt / decrypt call. Throws synchronously if the env var is
- * missing or malformed -- a deployment without a key cannot store
- * credentials at all, and silently failing would let plaintext
- * leak the next time someone tries.
+ * Load the current key and any retired keys. Cached after the first
+ * read. Throws synchronously if a key is missing or malformed: a
+ * deployment without a key cannot store credentials at all, and a
+ * mistyped retired key would silently make rows unreadable.
  */
-function loadKey(): Buffer {
-  if (cachedKey) return cachedKey;
+function loadKeys(): KeyRing {
+  if (cachedRing) return cachedRing;
   const raw = process.env.CREDENTIAL_ENCRYPTION_KEY;
   if (!raw) {
     throw new Error(
@@ -39,93 +74,128 @@ function loadKey(): Buffer {
         "node -e \"console.log(require('crypto').randomBytes(32).toString('base64'))\"",
     );
   }
-  let key: Buffer;
-  try {
-    key = Buffer.from(raw, 'base64');
-  } catch {
-    throw new Error('CREDENTIAL_ENCRYPTION_KEY must be base64-encoded.');
+  const current = decodeKey(raw, 'CREDENTIAL_ENCRYPTION_KEY');
+  const previous: CredentialKey[] = [];
+  for (const part of (process.env.CREDENTIAL_ENCRYPTION_KEY_PREVIOUS ?? '').split(',')) {
+    if (part.trim() === '') continue;
+    const key = decodeKey(part, 'Each CREDENTIAL_ENCRYPTION_KEY_PREVIOUS entry');
+    // The current key listed again, or a retired key listed twice,
+    // changes nothing; skip it rather than refuse to start.
+    if (key.id === current.id || previous.some((p) => p.id === key.id)) continue;
+    previous.push(key);
   }
-  if (key.length !== KEY_LENGTH) {
-    throw new Error(
-      `CREDENTIAL_ENCRYPTION_KEY must decode to ${KEY_LENGTH} bytes (got ${key.length}).`,
-    );
-  }
-  cachedKey = key;
-  return key;
+  cachedRing = { current, previous };
+  return cachedRing;
 }
 
 /**
- * Throw (with the same message encrypt would) unless the master key is
- * set and valid. For callers that must know before they write anything
+ * Throw (with the same message encrypt would) unless the keys are set
+ * and valid. For callers that must know before they write anything
  * that a credential will be storable, so they do not leave a half-made
  * record behind when it is not.
  */
 export function assertCredentialKeyConfigured(): void {
-  loadKey();
+  loadKeys();
+}
+
+/** Id of the key new writes use. */
+export function currentCredentialKeyId(): string {
+  return loadKeys().current.id;
+}
+
+/** Ids of the retired keys this process can still decrypt with. */
+export function previousCredentialKeyIds(): string[] {
+  return loadKeys().previous.map((k) => k.id);
 }
 
 /**
- * Encrypt a plaintext string for storage. Returns the IV and the
- * combined ciphertext+tag, both base64-encoded so they can be
- * dropped straight into TEXT columns. `aad` is bound into the
- * GCM tag; pass the item id so a row can't silently move between
- * items at the SQL level.
+ * The key id a stored payload names, or null for a payload written
+ * before key ids were recorded.
+ */
+export function storedCredentialKeyId(ciphertext: string): string | null {
+  const parts = ciphertext.split('.');
+  return parts.length === 3 && parts[0] === PREFIX ? parts[1]! : null;
+}
+
+/** True when the payload is already encrypted with the current key. */
+export function isCurrentCredentialKey(ciphertext: string): boolean {
+  return storedCredentialKeyId(ciphertext) === currentCredentialKeyId();
+}
+
+/**
+ * Encrypt a plaintext string for storage with the current key. Returns
+ * the IV and the tagged payload, ready for TEXT columns. `aad` is bound
+ * into the GCM tag; pass the owner id so a row can't silently move
+ * between owners at the SQL level.
  */
 export function encryptCredential(
   plaintext: string,
   aad: string,
 ): { ciphertext: string; iv: string } {
-  const key = loadKey();
+  const { current } = loadKeys();
   const iv = randomBytes(IV_LENGTH);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const cipher = createCipheriv('aes-256-gcm', current.key, iv);
   cipher.setAAD(Buffer.from(aad, 'utf8'));
-  const enc = Buffer.concat([
-    cipher.update(plaintext, 'utf8'),
-    cipher.final(),
-  ]);
+  const enc = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return {
-    ciphertext: Buffer.concat([enc, tag]).toString('base64'),
+    ciphertext: `${PREFIX}.${current.id}.${Buffer.concat([enc, tag]).toString('base64')}`,
     iv: iv.toString('base64'),
   };
 }
 
+function decryptWith(key: Buffer, body: Buffer, ivBuf: Buffer, aad: string): string {
+  const ct = body.subarray(0, body.length - TAG_LENGTH);
+  const tag = body.subarray(body.length - TAG_LENGTH);
+  const decipher = createDecipheriv('aes-256-gcm', key, ivBuf);
+  decipher.setAAD(Buffer.from(aad, 'utf8'));
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+}
+
 /**
- * Decrypt a stored credential. Throws if the AAD (item id) does
- * not match what was encrypted, the key is wrong, or the payload
- * has been tampered with -- callers should treat any thrown
- * Error from this function as "credential unusable, behave as if
- * the item has no credential."
+ * Decrypt a stored credential with whichever known key wrote it.
+ * Throws if no known key matches, the AAD (owner id) does not match
+ * what was encrypted, or the payload has been tampered with. Callers
+ * should treat any thrown Error as "credential unusable, behave as if
+ * there is no credential."
  */
-export function decryptCredential(
-  ciphertext: string,
-  iv: string,
-  aad: string,
-): string {
-  const key = loadKey();
+export function decryptCredential(ciphertext: string, iv: string, aad: string): string {
+  const ring = loadKeys();
   const ivBuf = Buffer.from(iv, 'base64');
   if (ivBuf.length !== IV_LENGTH) {
     throw new Error(`IV must be ${IV_LENGTH} bytes after base64 decode.`);
   }
-  const combined = Buffer.from(ciphertext, 'base64');
-  if (combined.length <= TAG_LENGTH) {
+  const named = storedCredentialKeyId(ciphertext);
+  const body = Buffer.from(named === null ? ciphertext : ciphertext.split('.')[2]!, 'base64');
+  if (body.length <= TAG_LENGTH) {
     throw new Error('Ciphertext too short to contain a GCM tag.');
   }
-  const ct = combined.subarray(0, combined.length - TAG_LENGTH);
-  const tag = combined.subarray(combined.length - TAG_LENGTH);
-  const decipher = createDecipheriv('aes-256-gcm', key, ivBuf);
-  decipher.setAAD(Buffer.from(aad, 'utf8'));
-  decipher.setAuthTag(tag);
-  const plain = Buffer.concat([decipher.update(ct), decipher.final()]);
-  return plain.toString('utf8');
+  const keys = [ring.current, ...ring.previous];
+  if (named !== null) {
+    const match = keys.find((k) => k.id === named);
+    if (!match) {
+      throw new Error(`Credential was encrypted with key ${named}, which this install does not have.`);
+    }
+    return decryptWith(match.key, body, ivBuf, aad);
+  }
+  let lastError: unknown = null;
+  for (const k of keys) {
+    try {
+      return decryptWith(k.key, body, ivBuf, aad);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Credential could not be decrypted.');
 }
 
 /**
- * Test-only helper: clear the cached key. Lets test setup mutate
- * CREDENTIAL_ENCRYPTION_KEY between cases without restarting the
- * Node process. Not exported through the items service; only
- * called directly from test files.
+ * Test-only helper: clear the cached keys. Lets test setup change
+ * CREDENTIAL_ENCRYPTION_KEY(_PREVIOUS) between cases without restarting
+ * the Node process. Not exported through the items service; only
+ * called directly from test files and the rekey CLI.
  */
 export function _resetKeyCacheForTests(): void {
-  cachedKey = null;
+  cachedRing = null;
 }

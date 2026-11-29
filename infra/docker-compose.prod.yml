@@ -518,10 +518,12 @@ services:
       # Used for stored item credentials (#36) and the SMTP password
       # in admin Notifications. Generate with:
       #   openssl rand -base64 32
-      # If this is rotated after-the-fact, every encrypted row in
-      # item_credential and system_setting becomes unreadable -- treat
-      # it as effectively immutable once set.
+      # To change it, follow docs/operations/secret-rotation.md: the old
+      # key goes in CREDENTIAL_ENCRYPTION_KEY_PREVIOUS until the rekey
+      # has moved every stored credential to the new one. Replacing it
+      # without that makes every stored credential unreadable.
       CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?CREDENTIAL_ENCRYPTION_KEY must be set in .env.prod}
+      CREDENTIAL_ENCRYPTION_KEY_PREVIOUS: ${CREDENTIAL_ENCRYPTION_KEY_PREVIOUS:-}
       # Signs ArcGIS Pro and QGIS sign-in tokens. Only this service gets
       # it. Empty on purpose when an older .env.prod has no line yet:
       # the api then falls back to the MinIO secret and logs a warning,
@@ -845,6 +847,7 @@ services:
       KEYCLOAK_ADMIN_CLIENT_ID: ${KEYCLOAK_ADMIN_CLIENT_ID:-portal-api-admin}
       KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?KEYCLOAK_ADMIN_CLIENT_SECRET must be set in .env.prod}
       CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?CREDENTIAL_ENCRYPTION_KEY must be set in .env.prod}
+      CREDENTIAL_ENCRYPTION_KEY_PREVIOUS: ${CREDENTIAL_ENCRYPTION_KEY_PREVIOUS:-}
       MINIO_ENDPOINT: https://${STORAGE_DOMAIN:-storage.gratisgis.org}
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
