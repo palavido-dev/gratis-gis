@@ -701,7 +701,7 @@ export class PublicController {
         access: 'public',
         deletedAt: null,
       },
-      select: { id: true, data: true, ...PUBLIC_TIER_SELECT },
+      select: { id: true, orgId: true, data: true, ...PUBLIC_TIER_SELECT },
     });
     if (!item) throw new NotFoundException('Item not found');
     const layer = pickV3Layer(item.data, layerId);
@@ -727,7 +727,13 @@ export class PublicController {
     }
 
     const via = await this.resolvePublicVia(parsed.via);
-    const areaOfInterestId = await this.areas.touch(parsed.areaId);
+    // A What's Here area is locked to its org, and a signed-out reader
+    // is stamped as none, so the area reads run as the layer's org.
+    const inAreaOrg = <T,>(fn: () => Promise<T>): Promise<T> =>
+      parsed.areaId === undefined ? fn() : this.areas.within(item.orgId, fn);
+    const areaOfInterestId = await inAreaOrg(() =>
+      this.areas.touch(parsed.areaId, item.orgId),
+    );
 
     const opts: {
       groupBy?: string[];
@@ -760,7 +766,9 @@ export class PublicController {
     // likely to be hammered by a stranger's browser tabs.
     let result: Awaited<ReturnType<typeof this.v3.aggregateFeatures>>;
     try {
-      result = await this.v3.aggregateFeatures(itemId, layerId, opts);
+      result = await inAreaOrg(() =>
+        this.v3.aggregateFeatures(itemId, layerId, opts),
+      );
     } catch (e) {
       if (e instanceof TileCacheAbortedError) {
         if (!res.writableEnded) res.end();

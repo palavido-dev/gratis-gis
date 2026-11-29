@@ -30,7 +30,11 @@ const layerData = {
 };
 
 function setup() {
-  const areas = { touch: jest.fn(async (id: string) => id) };
+  const areas = {
+    touch: jest.fn(async (id: string) => id),
+    publicOrgOf: jest.fn(async () => undefined),
+    within: jest.fn(<T,>(_org: string | undefined, fn: () => T) => fn()),
+  };
   const prisma = {
     areaOfInterest: { findFirst: jest.fn(async () => ({ squareMeters: 40_468.564224 })) },
     item: {

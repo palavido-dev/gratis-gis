@@ -50,7 +50,6 @@ export const NOT_LOCKED: Record<string, string> = {
   feature_oid: 'ArcGIS object ids keyed by layer scope; child of item, deferred (decision 9)',
   featureserver_layer: 'FeatureServer layer ids; child of item, deferred (decision 9)',
   api_key: 'child of user, deferred (decision 9)',
-  area_of_interest: 'child of item, deferred (decision 9)',
   comment: 'child of comment_thread, deferred (decision 9)',
   comment_thread: 'child of item, deferred (decision 9)',
   feature_attachment: 'child of item, deferred (decision 9)',

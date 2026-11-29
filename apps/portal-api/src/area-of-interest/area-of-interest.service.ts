@@ -2,15 +2,26 @@
 import {
   BadRequestException,
   GoneException,
+  NotFoundException,
   Injectable,
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 
+import { Prisma } from '@prisma/client';
+
 import { validateGeoJson } from '../common/geometry-validation.js';
+import { currentHost } from '../common/tenant-host.js';
+import { isMultiTenant } from '../common/tenancy.js';
+import {
+  currentTenant,
+  runAsOrg,
+  runAsSystem,
+  tenantOrgId,
+} from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { parseAreaInput, parseAreaId } from './area-input.js';
+import { parseAreaInput, parseAreaId, parseAreaItemId } from './area-input.js';
 
 /** Rows nobody has used for this long go on the next registration. */
 const UNUSED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -24,14 +35,25 @@ const UNUSED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const NEVER_READ_TTL_MS = 6 * 60 * 60 * 1000;
 
 /**
- * Whole-table ceilings. The table has no org id, so nobody's storage
- * limit counts it. These keep it from filling the shared database
- * whatever a caller does. Past either one a new shape is refused with
+ * Whole-table ceilings. Every row of a many-org install is tagged with
+ * an org and held to that org's own ceilings below, but these stay as
+ * the backstop that keeps the table from filling the shared database
+ * whatever a caller does (and they are the only limit in single mode,
+ * where rows carry no org). Past either one a new shape is refused with
  * a 503; a shape already stored is still served. Override with
  * AOI_MAX_ROWS and AOI_MAX_BYTES.
  */
 export const DEFAULT_MAX_ROWS = 50_000;
 export const DEFAULT_MAX_BYTES = 512 * 1024 * 1024;
+
+/**
+ * Per-org ceilings (many-org mode). One org's public map, however it is
+ * hammered, can fill only its own share, so What's Here keeps working
+ * for every other org. A shape the org already holds always passes.
+ * Override with AOI_MAX_ROWS_PER_ORG and AOI_MAX_BYTES_PER_ORG.
+ */
+export const DEFAULT_MAX_ROWS_PER_ORG = 5_000;
+export const DEFAULT_MAX_BYTES_PER_ORG = 32 * 1024 * 1024;
 
 function envLimit(name: string, fallback: number): number {
   const n = Number(process.env[name]);
@@ -60,10 +82,16 @@ export interface ResolvedArea {
  * is true meters. The reads then name it by id.
  *
  * The id is a hash of the resolved geometry, so the same area is one
- * row however many people screen it. A row holds a shape and nothing
- * else: no feature data, no owner, no org. Registering one reveals
- * nothing, and a read that names one still runs under the caller's
- * own access to each layer.
+ * row however many people screen it. In many-org mode the org is part
+ * of the hash, so two orgs drawing the same shape hold two rows. A row
+ * holds a shape and the org it counts against, and nothing else: no
+ * feature data, no owner. Registering one reveals nothing, and a read
+ * that names one still runs under the caller's own access to each layer.
+ *
+ * Which org: a signed-in caller's own. An anonymous caller on an org's
+ * own address, that address's org. Otherwise the org of the public
+ * item the request names (`itemId`), which must be public and live.
+ * Single mode tags nothing.
  */
 @Injectable()
 export class AreaOfInterestService {
@@ -71,8 +99,49 @@ export class AreaOfInterestService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Run `fn` where this area's rows can be seen. A signed-in caller is
+   * already stamped as their org. An anonymous caller reading a public
+   * layer is not, and the area rows are locked to the org that owns
+   * them, so the read runs as that org (the layer's own). Without this
+   * a public What's Here would read no row and report zeros.
+   */
+  within<T>(layerOrgId: string | undefined, fn: () => T): T {
+    if (!isMultiTenant() || layerOrgId === undefined) return fn();
+    if (tenantOrgId(currentTenant()) !== undefined) return fn();
+    return runAsOrg(layerOrgId, fn);
+  }
+
+  /** The org of a public, live item, or undefined. Many-org mode only. */
+  async publicOrgOf(itemId: string | undefined): Promise<string | undefined> {
+    if (!isMultiTenant() || itemId === undefined) return undefined;
+    const item = await this.prisma.item.findFirst({
+      where: { id: itemId, access: 'public', deletedAt: null },
+      select: { orgId: true },
+    });
+    return item?.orgId;
+  }
+
+  /** The org a new shape counts against; null when rows carry none (single mode). */
+  private async orgForNewShape(itemId: string | undefined): Promise<string | null> {
+    if (!isMultiTenant()) return null;
+    const own = tenantOrgId(currentTenant());
+    if (own !== undefined) return own;
+    const host = currentHost();
+    if (host !== undefined) return host.orgId;
+    if (itemId === undefined) {
+      throw new BadRequestException(
+        'Send itemId: the id of the public map or app this area is for.',
+      );
+    }
+    const orgId = await this.publicOrgOf(itemId);
+    if (orgId === undefined) throw new NotFoundException('That map is not public.');
+    return orgId;
+  }
+
   async register(body: unknown): Promise<ResolvedArea> {
     const { geometry, distanceMeters } = parseAreaInput(body);
+    const orgId = await this.orgForNewShape(parseAreaItemId(body));
     validateGeoJson(geometry);
     const json = JSON.stringify(geometry);
     // ST_UnaryUnion merges picked parcels into one shape, so a
@@ -122,18 +191,29 @@ export class AreaOfInterestService {
     // held to the same limits as any geometry a caller sends. A buffer
     // can add vertices; this keeps the stored row inside the bound.
     validateGeoJson(resolved);
-    const id = createHash('sha256').update(row.geojson).digest('hex').slice(0, 32);
+    // The org is part of the hash, so one org cannot name (or keep
+    // alive) another org's row, and each org's copy counts for itself.
+    const id = createHash('sha256')
+      .update(orgId === null ? row.geojson : `${orgId}\n${row.geojson}`)
+      .digest('hex')
+      .slice(0, 32);
     const squareMeters = Number(row.m2 ?? 0);
-    await this.assertRoom(id);
-    await this.prisma.$executeRaw`
-      INSERT INTO area_of_interest (id, geom, square_meters)
-      VALUES (
-        ${id},
-        ST_SetSRID(ST_GeomFromGeoJSON(${row.geojson}::text), 4326),
-        ${squareMeters}
-      )
-      ON CONFLICT (id) DO UPDATE SET last_used_at = now()
-    `;
+    const geojson = row.geojson;
+    const store = async (): Promise<void> => {
+      await this.assertRoom(id, orgId);
+      await this.prisma.$executeRaw`
+        WITH g AS (
+          SELECT ST_SetSRID(ST_GeomFromGeoJSON(${geojson}::text), 4326) AS geom
+        )
+        INSERT INTO area_of_interest (id, org_id, geom, square_meters, bytes)
+        SELECT ${id}, ${orgId}::uuid, geom, ${squareMeters}, pg_column_size(geom)
+        FROM g
+        ON CONFLICT (id) DO UPDATE SET last_used_at = now()
+      `;
+    };
+    // An anonymous caller is not stamped as any org; the row is locked
+    // to the org it counts against, so write it as that org.
+    await (orgId === null ? store() : this.within(orgId, store));
     // Prune here rather than adding a cron, the same way upload grants
     // are pruned on the next presign. Best effort: a failure leaves a
     // few stale rows for the next registration to clear.
@@ -151,40 +231,84 @@ export class AreaOfInterestService {
   /** Drop rows past their time. Returns how many went. */
   async prune(): Promise<number> {
     const now = Date.now();
-    return this.prisma.$executeRaw`
+    // Expiry is install-wide work (it covers every org's rows, and
+    // rows from before the table carried an org), so it runs as system.
+    return runAsSystem('aoi-prune', () => this.prisma.$executeRaw`
       DELETE FROM area_of_interest
       WHERE last_used_at < ${new Date(now - UNUSED_TTL_MS)}
          OR (last_used_at = created_at
              AND created_at < ${new Date(now - NEVER_READ_TTL_MS)})
+    `);
+  }
+
+  /** Drop one org's expired rows, so its own ceiling frees up first. */
+  private async pruneOrg(orgId: string): Promise<void> {
+    const now = Date.now();
+    await this.prisma.$executeRaw`
+      DELETE FROM area_of_interest
+      WHERE org_id = ${orgId}::uuid
+        AND (last_used_at < ${new Date(now - UNUSED_TTL_MS)}
+             OR (last_used_at = created_at
+                 AND created_at < ${new Date(now - NEVER_READ_TTL_MS)}))
     `;
   }
 
   /**
-   * Refuse a new shape when the table is at its ceiling. A shape that
-   * is already stored costs nothing, so it always passes. When full,
-   * prune first: expired rows are the usual reason.
+   * Refuse a new shape when the table, or this org's share of it, is at
+   * its ceiling. A shape that is already stored costs nothing, so it
+   * always passes. When full, prune first: expired rows are the usual
+   * reason. The org check comes first, so an org that has filled its
+   * own share is told so, and is not blamed on the table.
    */
-  private async assertRoom(id: string): Promise<void> {
+  private async assertRoom(id: string, orgId: string | null): Promise<void> {
+    if (orgId !== null) await this.assertOrgRoom(id, orgId);
     const maxRows = envLimit('AOI_MAX_ROWS', DEFAULT_MAX_ROWS);
     const maxBytes = envLimit('AOI_MAX_BYTES', DEFAULT_MAX_BYTES);
-    const full = async () => {
-      const [r] = await this.prisma.$queryRaw<
-        Array<{ present: boolean; n: number; bytes: number }>
-      >`
-        SELECT EXISTS (SELECT 1 FROM area_of_interest WHERE id = ${id}) AS present,
-               count(*)::int AS n,
-               coalesce(sum(pg_column_size(geom)), 0)::float8 AS bytes
-        FROM area_of_interest
-      `;
-      if (r?.present) return false;
-      return (r?.n ?? 0) >= maxRows || (r?.bytes ?? 0) >= maxBytes;
-    };
+    // The whole table, every org: system work.
+    const full = () =>
+      runAsSystem('aoi-room', async () => {
+        const [r] = await this.prisma.$queryRaw<
+          Array<{ present: boolean; n: number; bytes: number }>
+        >`
+          SELECT EXISTS (SELECT 1 FROM area_of_interest WHERE id = ${id}) AS present,
+                 count(*)::int AS n,
+                 coalesce(sum(pg_column_size(geom)), 0)::float8 AS bytes
+          FROM area_of_interest
+        `;
+        if (r?.present) return false;
+        return (r?.n ?? 0) >= maxRows || (r?.bytes ?? 0) >= maxBytes;
+      });
     if (!(await full())) return;
     await this.prune();
     if (!(await full())) return;
     this.log.warn('area_of_interest is at its ceiling; refusing a new shape');
     throw new ServiceUnavailableException(
       'Areas cannot be saved right now. Try again in a few minutes.',
+    );
+  }
+
+  private async assertOrgRoom(id: string, orgId: string): Promise<void> {
+    const maxRows = envLimit('AOI_MAX_ROWS_PER_ORG', DEFAULT_MAX_ROWS_PER_ORG);
+    const maxBytes = envLimit('AOI_MAX_BYTES_PER_ORG', DEFAULT_MAX_BYTES_PER_ORG);
+    const full = async () => {
+      const [r] = await this.prisma.$queryRaw<
+        Array<{ present: boolean; n: number; bytes: number }>
+      >`
+        SELECT bool_or(id = ${id}) AS present,
+               count(*)::int AS n,
+               coalesce(sum(bytes), 0)::float8 AS bytes
+        FROM area_of_interest
+        WHERE org_id = ${orgId}::uuid
+      `;
+      if (r?.present) return false;
+      return (r?.n ?? 0) >= maxRows || (r?.bytes ?? 0) >= maxBytes;
+    };
+    if (!(await full())) return;
+    await this.pruneOrg(orgId);
+    if (!(await full())) return;
+    this.log.warn(`area_of_interest is at its ceiling for org ${orgId}; refusing a new shape`);
+    throw new ServiceUnavailableException(
+      'This organization has saved as many areas as it can for now. Try again in a few minutes.',
     );
   }
 
@@ -196,9 +320,17 @@ export class AreaOfInterestService {
    * answer. 410 tells the client to register the shape again, which
    * it can, because it still holds the shape.
    */
-  async touch(raw: unknown): Promise<string | undefined> {
+  async touch(raw: unknown, layerOrgId?: string): Promise<string | undefined> {
     const id = parseAreaId(raw);
     if (id === undefined) return undefined;
+    // Many-org mode: the area must belong to the org the caller is
+    // acting for (their own, or for a signed-out reader of a public
+    // layer, that layer's). Another org's id reads as expired.
+    const orgId = isMultiTenant()
+      ? (tenantOrgId(currentTenant()) ?? layerOrgId ?? null)
+      : undefined;
+    if (orgId === null) throw new GoneException('This area has expired. Pick it again.');
+    const orgMatch = orgId === undefined ? Prisma.empty : Prisma.sql`AND org_id = ${orgId}::uuid`;
     // Mark the row used only when that is news: the first read, or the
     // last mark is over an hour old. Every layer of a What's Here
     // screen reads the same area, and an indexed column cannot take a
@@ -206,10 +338,10 @@ export class AreaOfInterestService {
     // per pan. An hour is far inside both expiry windows.
     const [hit] = await this.prisma.$queryRaw<Array<{ n: number }>>`
       WITH hit AS (
-        SELECT id FROM area_of_interest WHERE id = ${id}
+        SELECT id FROM area_of_interest WHERE id = ${id} ${orgMatch}
       ), mark AS (
         UPDATE area_of_interest SET last_used_at = now()
-        WHERE id = ${id}
+        WHERE id = ${id} ${orgMatch}
           AND (last_used_at = created_at
                OR last_used_at < now() - interval '1 hour')
         RETURNING id

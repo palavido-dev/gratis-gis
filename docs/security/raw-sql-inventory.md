@@ -16,20 +16,20 @@ builds on it.
 
 ## Totals
 
-**298 sites** in 66 files. The guard counts the same 298.
+**304 sites** in 67 files. The guard counts the same 304.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 235 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 240 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 41 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 145 |
-| system | 120 |
+| system | 118 |
 | external | 9 |
-| org-scoped | 21 |
+| org-scoped | 25 |
 | user-scoped | 0 |
 | UNVERIFIED | 0 |
 | GAP | 0 |
@@ -278,11 +278,13 @@ the statement they set up.
 | 13 | `analysis/analysis-bridge.worker.ts:121` | prisma | `reclaimStaleJobs` | analysis_job | none (stale lease sweep) | **system** | Analysis bridge worker. |
 | 14 | `analysis/analysis-bridge.worker.ts:174` | prisma | `reclaimStaleJobs` | analysis_job | none (stale lease sweep) | **system** | Analysis bridge worker. |
 | 15 | `analysis/analysis-target-stamp.ts:70` | prisma | `stampAnalysisTargetFailed` | item | target item id from the analysis job row | **system** | Called by the analysis worker (job row) and by AnalysisService right after it created the target item for the caller. Writes a failure hint only. |
-| 16 | `area-of-interest/area-of-interest.service.ts:86` | prisma | `register` | none (PostGIS on bound values) | none | **system** | What's Here area resolve (#796): union, make valid, buffer the caller's own shape. Reads no table. Public endpoint; input size checked first. |
-| 17 | `area-of-interest/area-of-interest.service.ts:128` | prisma | `register` | area_of_interest (INSERT ... ON CONFLICT) | hash of the resolved shape | **system** | Stores a shape only, no org and no feature data. Shared across orgs by design: the row reveals nothing, and every read that names it runs under the caller's own layer access. |
-| 17a | `area-of-interest/area-of-interest.service.ts:154` | prisma | `prune` | area_of_interest (DELETE) | none (expiry by time) | **system** | Drops shapes unused for a week, or never read back after six hours. Touches only this table, which holds no org data. |
-| 17b | `area-of-interest/area-of-interest.service.ts:171` | prisma | `assertRoom` | area_of_interest (count and size, read only) | the hash of the shape being registered | **system** | Whole-table ceiling for the public endpoint. Reads only this table. |
-| 17c | `area-of-interest/area-of-interest.service.ts:207` | prisma | `touch` | area_of_interest (UPDATE of last_used_at) | the area id from the request, checked as 32 hex characters | **system** | Marks a shape used. Reveals nothing; the read that names it still runs under the caller's own layer access. |
+| 16 | `area-of-interest/area-of-interest.service.ts:155` | prisma | `register` | none (PostGIS on bound values) | none | **system** | What's Here area resolve (#796): union, make valid, buffer the caller's own shape. Reads no table. Public endpoint; input size checked first. |
+| 17 | `area-of-interest/area-of-interest.service.ts:204` | prisma | `register` | area_of_interest (INSERT ... ON CONFLICT) | hash of the org and the resolved shape; the org is the caller's, the host's, or the public item's | **org-scoped** | Stores a shape tagged with the org it counts against (many-org mode; none in single mode). Runs as that org, so the lock's `WITH CHECK` holds it to that org's rows. |
+| 17a | `area-of-interest/area-of-interest.service.ts:236` | prisma | `prune` | area_of_interest (DELETE) | none (expiry by time) | **system** | Drops shapes unused for a week, or never read back after six hours, for every org and for rows with no org. Runs as system. |
+| 17b | `area-of-interest/area-of-interest.service.ts:247` | prisma | `pruneOrg` | area_of_interest (DELETE) | the org id from the caller's context | **org-scoped** | The same expiry limited to one org, so an org at its own ceiling frees room first. |
+| 17c | `area-of-interest/area-of-interest.service.ts:270` | prisma | `assertRoom` | area_of_interest (count and size, read only) | the hash of the shape being registered | **system** | Whole-table backstop ceiling for the public endpoint. Counts every org's rows, so it runs as system and returns only a count. |
+| 17d | `area-of-interest/area-of-interest.service.ts:294` | prisma | `assertOrgRoom` | area_of_interest (count and size, read only) | the org id from the caller's context | **org-scoped** | Per-org ceiling: rows and bytes this org already holds. |
+| 17e | `area-of-interest/area-of-interest.service.ts:339` | prisma | `touch` | area_of_interest (UPDATE of last_used_at) | the area id from the request (32 hex characters), and the org of the caller or of the public layer | **org-scoped** | Marks a shape used, only when it belongs to the org the caller is acting for. Another org's id reads as expired. |
 | 18 | `backup/backup.service.ts:1804` | prisma | `appliedMigrations` | _prisma_migrations | none | **system** | Backup metadata. |
 | 19 | `cron/leader-election.service.ts:221` | pg | `tryAcquire` | none (pg_try_advisory_lock) | constant lock key | **system** | Own long-lived `pg.Client`, outside the Prisma pool. |
 | 20 | `cron/leader-election.service.ts:264` | pg | `reconcile` | none (SELECT 1 keepalive) | none | **system** | Same leader client. |
@@ -491,7 +493,7 @@ the statement they set up.
 | 221 | `postgis-live/postgis-table-preview.ts:41` | pg | `listGeometryTablesPreview` | external database catalog and counts | none | **external** | Called from probe (canEdit on the service item). |
 | 222 | `postgis-live/postgis-table-preview.ts:49` | pg | `listGeometryTablesPreview` | external database catalog and counts | none | **external** | Called from probe (canEdit on the service item). |
 | 223 | `public/ogc/records-core.ts:113` | prisma | `queryPublicRecords` | item | list scope from `publicListScope` (`?org=`) | **item-scoped** | Public OGC records bbox filter. Only public, live items, and only the named organization's when the list is held to one (the same limit the outer query has). |
-| 224 | `public/public.controller.ts:1370` | prisma | `publicItemsFor` | item | ids from `item.findMany({ orgId, access: public })` | **item-scoped** | Public landing. Reads `template` only for rows already filtered to public items of the org. |
+| 224 | `public/public.controller.ts:1378` | prisma | `publicItemsFor` | item | ids from `item.findMany({ orgId, access: public })` | **item-scoped** | Public landing. Reads `template` only for rows already filtered to public items of the org. |
 | 225 | `scripts/script-runner.worker.ts:163` | prisma | `pruneOldRuns` | script_run | none (retention) | **system** | Script runner worker. |
 | 226 | `scripts/script-runner.worker.ts:183` | prisma | `claimOne` | script_run | none (queue claim) | **system** | Script runner worker. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
 | 227 | `scripts/script-schedule.service.ts:159` | prisma | `reconcile` | item (scripts) | none (all script items) | **system** | Schedule reconciler, install-wide. |

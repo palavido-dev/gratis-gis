@@ -65,7 +65,19 @@ export class WhatsHereReportService {
     clientAddress?: string,
   ): Promise<{ pdf: Buffer; fileName: string }> {
     const req = parseReportRequest(body);
-    const areaId = (await this.areas.touch(req.areaId))!;
+    // An anonymous report reads an area locked to the org of the public
+    // layers on the map, so the whole run is for that org.
+    const areaOrg = user ? undefined : await this.areas.publicOrgOf(req.layers[0]?.itemId);
+    return this.areas.within(areaOrg, () => this.build(user, req, clientAddress, areaOrg));
+  }
+
+  private async build(
+    user: AuthUser | null,
+    req: ReturnType<typeof parseReportRequest>,
+    clientAddress: string | undefined,
+    areaOrg: string | undefined,
+  ): Promise<{ pdf: Buffer; fileName: string }> {
+    const areaId = (await this.areas.touch(req.areaId, areaOrg))!;
     const row = await this.prisma.areaOfInterest.findFirst({
       where: { id: areaId },
       select: { squareMeters: true },
