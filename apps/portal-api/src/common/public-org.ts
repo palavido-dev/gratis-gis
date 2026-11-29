@@ -46,7 +46,15 @@ export async function resolvePublicOrg(
     if (org && !orgStateAllows(normalizeOrgState(org.state), 'public')) return null;
     return org;
   }
-  if (slug.length > 0) return prisma.organization.findFirst({ where: { slug } });
+  if (slug.length > 0) {
+    const org = await prisma.organization.findFirst({ where: { slug } });
+    // Many-org installs: an org whose state refuses public pages
+    // (suspended, provisioning, deleting) reads as not found.
+    if (org && isMultiTenant() && !orgStateAllows(normalizeOrgState(org.state), 'public')) {
+      return null;
+    }
+    return org;
+  }
   if (isMultiTenant()) return null;
   return installOrg(prisma);
 }

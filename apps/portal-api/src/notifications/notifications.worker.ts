@@ -12,6 +12,8 @@ import { renderNotification, type RenderContext } from './templates.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { RunAsSystem, runAsOrg } from '../common/tenant-context.js';
 import { hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
+import { isMultiTenant } from '../common/tenancy.js';
+import { ORG_STATES, orgStateAllows } from '../org-state/org-state.js';
 
 /**
  * Drains the notification queue in batches. Runs on a 30-second
@@ -47,6 +49,9 @@ import { hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
  * at-least-once risk (see reclaimStaleSending).
  */
 const SENDING_RECLAIM_AFTER_MS = 15 * 60_000;
+
+/** The org states whose notifications are sent: the ones that run jobs. */
+const SENDING_ORG_STATES = ORG_STATES.filter((s) => orgStateAllows(s, 'job'));
 
 @Injectable()
 export class NotificationsWorker {
@@ -238,6 +243,14 @@ export class NotificationsWorker {
         status: NotificationStatus.queued,
         scheduledAt: { lte: new Date() },
         attempts: { lt: this.maxAttempts },
+        // Many-org installs: no email goes out for an org that is
+        // read-only, suspended, being set up or being deleted (RB-12).
+        // The row stays queued; the expiry sweep still applies to it.
+        ...(isMultiTenant()
+          ? {
+              user: { org: { state: { in: [...SENDING_ORG_STATES] } } },
+            }
+          : {}),
       },
       orderBy: { scheduledAt: 'asc' },
       take: this.batchSize,
