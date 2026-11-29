@@ -831,6 +831,64 @@ d('operator interface, multi mode', () => {
       await pool.query(`update organization set state = 'active' where id = $1`, [id]);
     });
 
+    it("sets an org's entitlement, reads its usage, and never lifts a limit by leaving the field out", async () => {
+      const r = await call(app, 'POST', '/orgs', { body: newOrg(), key: `ent-c-${n}-ppppppppp` });
+      const id = r.body.orgId as string;
+      let i = 0;
+      const put = (body: unknown) =>
+        call(app, 'PUT', `/orgs/${id}/entitlement`, { body, key: `ent-${n}-${i++}-qqqqqqqq` });
+      // The storage limit must be named, as a number or as null.
+      expect((await put({ planCode: 'team' })).status).toBe(400);
+      expect((await put({ storageBytesLimit: -5 })).status).toBe(400);
+      expect((await put({ storageBytesLimit: 'lots' })).status).toBe(400);
+      const ok = await put({
+        storageBytesLimit: 5_000_000_000,
+        planCode: 'team',
+        maxConcurrentJobs: 2,
+      });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toMatchObject({
+        orgId: id,
+        planCode: 'team',
+        storageBytesLimit: 5_000_000_000,
+        storageGracePct: 5,
+        maxConcurrentJobs: 2,
+        source: 'operator',
+      });
+      const usage = await call(app, 'GET', `/orgs/${id}/usage`);
+      expect(usage.status).toBe(200);
+      expect(usage.body).toMatchObject({
+        orgId: id,
+        entitlement: { storageBytesLimit: 5_000_000_000 },
+        storage: { usedBytes: 0, limitBytes: 5_000_000_000, percent: 0 },
+        events: [],
+      });
+      // A second put replaces the first: the fields left out are cleared.
+      const second = await put({ storageBytesLimit: null });
+      expect(second.body).toMatchObject({
+        storageBytesLimit: null,
+        planCode: null,
+        maxConcurrentJobs: null,
+      });
+      const audit = (
+        await pool.query(
+          `select detail from admin_audit_event where org_id = $1 and action = 'operator.org.entitlement'`,
+          [id],
+        )
+      ).rows;
+      expect(audit).toHaveLength(2);
+      expect(
+        (
+          await call(app, 'PUT', '/orgs/not-an-id/entitlement', {
+            body: { storageBytesLimit: 1 },
+            key: `ent-x-${n}-rrrrrrrr`,
+          })
+        ).status,
+      ).toBe(404);
+      expect((await call(app, 'GET', `/orgs/${randomUUID()}/usage`)).status).toBe(404);
+      expect((await call(app, 'GET', `/orgs/${id}/usage`, { token: null })).status).toBe(401);
+    });
+
     it('does not change a slug, an unknown state, or an org still being set up', async () => {
       const r = await call(app, 'POST', '/orgs', { body: newOrg(), key: `patch-d-${n}-mmmmmmm` });
       expect(

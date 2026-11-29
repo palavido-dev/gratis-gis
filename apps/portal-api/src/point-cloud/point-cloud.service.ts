@@ -329,6 +329,7 @@ export class PointCloudService {
         throw new BadRequestException(`The tile ${s.fileName} has not finished uploading.`);
       }
       s.sizeBytes = size;
+      await this.storage.settleUpload(s.storageKey, owner, size);
       // The tile is now part of the cloud: count it at the stored size.
       await this.storage.recordStoredSize(s.storageKey, owner, size, itemId);
     }

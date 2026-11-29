@@ -285,6 +285,9 @@ model Organization {
   /// Privileged admin actions. Not the feature observation log.
   adminAuditEvents      AdminAuditEvent[]
   storageReservations   StorageReservation[]
+  entitlement           OrgEntitlement?
+  storageHolds          OrgStorageHold[]
+  usageEvents           OrgUsageEvent[]
   formSubmissions       FormSubmission[]
   provisioningSteps     OrgProvisioning[]
 
@@ -463,6 +466,11 @@ model OrgStorageUsage {
   objects      BigInt    @default(0)
   featureBytes BigInt    @default(0) @map("feature_bytes")
   featureCount BigInt    @default(0) @map("feature_count")
+  /// Earlier versions of feature rows (edit history), estimated.
+  historyBytes   BigInt  @default(0) @map("history_bytes")
+  historyCount   BigInt  @default(0) @map("history_count")
+  /// Highest of 80, 95, 100 already announced for this org (0 = none).
+  thresholdLevel Int     @default(0) @map("threshold_level")
   /// Last reconcile of this org's objects, and what it had to fix.
   reconciledAt DateTime? @map("reconciled_at") @db.Timestamptz(6)
   driftBytes   BigInt    @default(0) @map("drift_bytes")
@@ -484,6 +492,9 @@ model LayerStorageUsage {
   avgRowBytes  Int       @default(0) @map("avg_row_bytes")
   sampledCount BigInt    @default(0) @map("sampled_count")
   estBytes     BigInt    @default(0) @map("est_bytes")
+  /// Earlier versions of the layer's rows, counted and estimated.
+  historyCount BigInt    @default(0) @map("history_count")
+  historyBytes BigInt    @default(0) @map("history_bytes")
   sampledAt    DateTime? @map("sampled_at") @db.Timestamptz(6)
   measuredAt   DateTime? @map("measured_at") @db.Timestamptz(6)
   /// Why the last measure failed, or null.
@@ -492,6 +503,59 @@ model LayerStorageUsage {
   @@id([itemId, layerKey])
   @@index([orgId, measuredAt], map: "layer_storage_usage_org_measured_idx")
   @@map("layer_storage_usage")
+}
+
+/// Limits for one organization (RB-13). No row means no limit. Numbers
+/// and a plan label only: prices and billing ids live in the control plane.
+model OrgEntitlement {
+  orgId             String   @id @map("org_id") @db.Uuid
+  planCode          String?  @map("plan_code")
+  /// Null means unlimited.
+  storageBytesLimit BigInt?  @map("storage_bytes_limit")
+  /// Extra room, in percent of the limit, for field photo attachments.
+  storageGracePct   Int      @default(5) @map("storage_grace_pct")
+  maxConcurrentJobs Int?     @map("max_concurrent_jobs")
+  maxUploadBytes    BigInt?  @map("max_upload_bytes")
+  aiMonthlyRequests Int?     @map("ai_monthly_requests")
+  features          Json     @default("{}")
+  source            String   @default("operator")
+  updatedAt         DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "org_entitlement_org_fkey")
+
+  @@map("org_entitlement")
+}
+
+/// Bytes promised to an upload that has started and not finished. Taken
+/// and released while holding the org's `org_storage_usage` row lock.
+model OrgStorageHold {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  key       String
+  bytes     BigInt
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "org_storage_hold_org_fkey")
+
+  @@unique([orgId, key], map: "org_storage_hold_org_key_idx")
+  @@index([expiresAt], map: "org_storage_hold_expires_idx")
+  @@map("org_storage_hold")
+}
+
+/// One row each time an org's storage crosses 80%, 95% or 100%.
+model OrgUsageEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId      String   @map("org_id") @db.Uuid
+  threshold  Int
+  usedBytes  BigInt   @map("used_bytes")
+  limitBytes BigInt   @map("limit_bytes")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "org_usage_event_org_fkey")
+
+  @@index([orgId, createdAt], map: "org_usage_event_org_created_idx")
+  @@map("org_usage_event")
 }
 
 model BackupFailureNotice {

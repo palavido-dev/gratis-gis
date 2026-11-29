@@ -1935,6 +1935,7 @@ export class ItemsService {
           user,
           itemDataStorageKeys(resolvedData),
         );
+        await this.settleNewKeys(itemDataStorageKeys(resolvedData), [], user.orgId);
       }
       // The creator owns the item, so the code it starts with is theirs.
       // Overwrites anything the client sent for the server-owned field.
@@ -3257,6 +3258,11 @@ export class ItemsService {
         itemDataStorageKeys(nextData),
         itemDataStorageKeys(item.data),
       );
+      await this.settleNewKeys(
+        itemDataStorageKeys(nextData),
+        itemDataStorageKeys(item.data),
+        item.orgId,
+      );
     }
     // A scheduled script runs with its owner's key. Record who wrote the
     // code so the scheduler can refuse code the owner did not write, and
@@ -4049,6 +4055,20 @@ export class ItemsService {
    * stored either way, and the daily reconcile records anything
    * missed here.
    */
+  /**
+   * Before an item is saved with uploads it did not name before, check
+   * each upload's real size against the org's storage limit. A refused
+   * upload is deleted and the save fails with the 413, so no item
+   * points at a file that is gone. Does nothing without a limit.
+   */
+  private async settleNewKeys(keys: string[], before: string[], orgId: string): Promise<void> {
+    const had = new Set(before);
+    await this.storage.settleUploads(
+      keys.filter((k) => !had.has(k)),
+      orgOwner(orgId),
+    );
+  }
+
   private async recordAttachedKeys(
     keys: string[],
     before: string[],

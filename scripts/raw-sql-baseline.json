@@ -272,7 +272,7 @@
       "raw": 0
     },
     "apps/portal-api/src/storage/feature-usage.ts": {
-      "prisma": 11,
+      "prisma": 12,
       "pg": 0,
       "raw": 0
     },
@@ -283,6 +283,11 @@
     },
     "apps/portal-api/src/storage/storage-ledger.service.ts": {
       "prisma": 15,
+      "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/storage/storage-quota.service.ts": {
+      "prisma": 13,
       "pg": 0,
       "raw": 0
     },

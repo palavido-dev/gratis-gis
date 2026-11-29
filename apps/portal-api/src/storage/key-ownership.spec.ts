@@ -217,7 +217,7 @@ describe('generic item writes (failures b and d)', () => {
       sharing: { canEdit: () => true },
       prisma: client,
       // New uploads an item names go into the usage ledger.
-      storage: { recordUploaded: jest.fn(async () => 10) },
+      storage: { recordUploaded: jest.fn(async () => 10), settleUploads: jest.fn(async () => undefined) },
     });
     return { svc, update };
   }
@@ -272,6 +272,7 @@ describe('feature attachments (failure c)', () => {
       headObjectSize: jest.fn(async () => 10),
       deleteObject: jest.fn(),
       recordStoredSize: jest.fn(async () => undefined),
+      settleUpload: jest.fn(async () => undefined),
     };
     const dataLayer = { listFeatures: jest.fn(async () => ({ features: [{}] })) };
     const svc = new DataLayerAttachmentsService(

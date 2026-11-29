@@ -916,6 +916,7 @@ export class TileLayerService {
         );
       }
       s.sizeBytes = size;
+      await this.storage.settleUpload(s.storageKey, owner, size);
       await this.storage.recordStoredSize(s.storageKey, owner, size, itemId);
     }
   }
