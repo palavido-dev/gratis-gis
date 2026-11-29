@@ -594,6 +594,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   marked failed and a new build can be queued.
 - The What's Here PDF covered only the first 30 layers of a map and left
   the rest out without saying so. It now covers up to 200 (#796).
+- A crafted organization archive with a damaged ZIP64 block now fails with the normal "zip directory is damaged" message instead of a raw range error, and can no longer have a size read from the next entry's bytes.
+- A check on pull requests that migration folder names are real, unique timestamps and that a new migration sorts after every migration already on `main`, so a fresh install runs them in the order production did.
 - An app built on a map now draws exactly the map's layers. A layer removed
   from the map no longer stays on the app's map. The app's Layers list
   still feeds charts and tables, and marks any layer that is not on the
