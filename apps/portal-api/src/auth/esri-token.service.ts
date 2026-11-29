@@ -2,6 +2,7 @@
 import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { deriveServerSigningKey } from '../storage/signing-key.js';
 import { AuthSyncService, type AuthUser } from './auth-sync.service.js';
@@ -173,7 +174,9 @@ export class EsriTokenService {
     // Straight from Keycloak's token endpoint over our own connection,
     // so the payload is trusted without checking its signature.
     try {
-      return await this.authSync.upsertFromClaims(claims);
+      // No caller yet: the sign-in resolves the org and the user, so it
+      // is system work, as in the token guard.
+      return await runAsSystem('auth-sync', () => this.authSync.upsertFromClaims(claims));
     } catch {
       return this.refuse();
     }

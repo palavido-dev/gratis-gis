@@ -3,6 +3,7 @@ import { BadRequestException, Injectable, ForbiddenException, NotFoundException 
 import type { GroupAccess, GroupRole } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isMultiTenant } from '../common/tenancy.js';
 import { ownOrgListScope, scopedWhere } from '../common/list-scope.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 
@@ -41,7 +42,7 @@ export class GroupsService {
   listVisible(user: AuthUser) {
     // Limited like every other list (common/list-scope.ts): where the
     // install requires it, only the caller's own org's groups. A public
-    // group of another org stays readable by its id (canSee).
+    // group of another org is hidden in hosted mode (canSee).
     return this.prisma.group.findMany({
       where: scopedWhere(
         {
@@ -231,7 +232,9 @@ export class GroupsService {
     // includes it; without this the detail page answered 404.
     if (user.groupIds.includes(group.id)) return true;
     if (user.orgRole === 'admin' && group.orgId === user.orgId) return true;
-    if (group.access === 'public') return true;
+    // A public group is open to every org only on a single-org install;
+    // a hosted install keeps another org's groups out of sight.
+    if (group.access === 'public' && (!isMultiTenant() || group.orgId === user.orgId)) return true;
     if (group.access === 'org' && group.orgId === user.orgId) return true;
     return false;
   }

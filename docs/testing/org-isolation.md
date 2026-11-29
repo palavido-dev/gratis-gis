@@ -65,9 +65,10 @@ more also fails, so the list only shrinks. The table list is read from
 `prisma/schema.prisma`, so a new table with an org id is covered when it
 is added. Queries in system and anonymous contexts are not checked.
 
-The entries today fall into three groups, which are the work still ahead
-for the lock: public catalogs read by a signed-in caller of another org
-(the `item` rule is step 6), install-wide operator routes and sweeps
+The entries today fall into three groups: public catalogs read by a
+signed-in caller of another org (safe now: the `item` policy lets such a
+read see only the caller's org plus other orgs' public items),
+install-wide operator routes and sweeps
 (they must run as system work before the policies go on), and lookups
 keyed by an item id the route checked first (add the org id to the
 filter).

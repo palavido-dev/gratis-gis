@@ -311,7 +311,7 @@ export class ImportJobsWorker implements OnModuleInit {
       if (!databaseUrl) {
         throw new Error('DATABASE_URL is not set; COPY ingest cannot start.');
       }
-      const writer = new CopyWriter(databaseUrl);
+      const writer = new CopyWriter(databaseUrl, { orgId: job.orgId });
       let copyClosed = false;
       const scope = dataLayerScope(job.itemId, job.layerId);
       let removedEntityIds: string[] = [];

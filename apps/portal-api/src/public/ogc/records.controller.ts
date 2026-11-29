@@ -28,6 +28,7 @@ import {
   queryPublicRecords,
   type ItemRow,
 } from './records-core.js';
+import { fillPublicCredits } from '../../common/public-credits.js';
 
 /**
  * OGC API - Records Part 1 Core (#116). Modern catalog surface
@@ -123,6 +124,6 @@ export class OgcRecordsController {
       select: ITEM_SELECT,
     });
     if (!row) throw new NotFoundException('Record not found.');
-    return buildRecord(row as ItemRow, absoluteBase(req));
+    return buildRecord((await fillPublicCredits(this.prisma, [row]))[0] as ItemRow, absoluteBase(req));
   }
 }

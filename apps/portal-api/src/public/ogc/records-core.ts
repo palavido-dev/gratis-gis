@@ -8,6 +8,7 @@ import {
 } from '@gratis-gis/shared-types';
 
 import type { ItemListScope } from '../../common/list-scope.js';
+import { fillPublicCredits } from '../../common/public-credits.js';
 
 /**
  * Shared OGC API Records builders used by both the legacy
@@ -129,7 +130,7 @@ export async function queryPublicRecords(
       take: args.limit,
     }),
   ]);
-  return { rows: rows as ItemRow[], total };
+  return { rows: (await fillPublicCredits(prisma, rows as ItemRow[])), total };
 }
 
 export const UUID_RE =
