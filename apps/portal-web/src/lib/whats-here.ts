@@ -4,6 +4,7 @@ import type * as maplibregl from 'maplibre-gl';
 import { parseApiError } from '@/lib/api-error';
 import { AreaExpiredError, fetchAggregate } from '@/lib/layer-aggregate';
 import type { AreaUnit, DistanceUnit } from '@/lib/measure';
+import { profileUnitSystem as readProfileUnitSystem } from '@/lib/profile-units';
 
 /**
  * What's Here (#796): pick an area, see what every layer has inside it.
@@ -105,8 +106,6 @@ const UNIT_DEFAULTS: Record<UnitSystem, ScreenUnits> = {
   metric: { areaUnit: 'hectares', lengthUnit: 'meters' },
 };
 
-/** Same profile key the map's area scale reads (lib/map-area-scale). */
-const PROFILE_UNITS_KEY = 'gg-profile-units';
 const STORED_UNITS_KEY = 'gg-whats-here-units';
 
 const AREA_UNITS: readonly AreaUnit[] = [
@@ -119,14 +118,10 @@ const AREA_UNITS: readonly AreaUnit[] = [
 ];
 const LENGTH_UNITS: readonly DistanceUnit[] = ['meters', 'kilometers', 'feet', 'miles'];
 
-/** The profile's metric/imperial choice. Unset reads as imperial,
- *  matching the map's scale bar. */
-export function profileUnitSystem(): UnitSystem {
-  try {
-    return window.localStorage.getItem(PROFILE_UNITS_KEY) === 'metric' ? 'metric' : 'imperial';
-  } catch {
-    return 'imperial';
-  }
+/** The profile's metric/imperial choice. With none saved it follows
+ *  the locale: imperial for en-US and a few others, metric elsewhere. */
+export function profileUnitSystem(locale?: string): UnitSystem {
+  return readProfileUnitSystem(locale);
 }
 
 /**

@@ -39,7 +39,13 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import type { MapLayer } from '@gratis-gis/shared-types';
+import {
+  formatAreaAuto,
+  formatAreaExact,
+  formatAreaLocale,
+  isImperialAreaUnit,
+  type MapLayer,
+} from '@gratis-gis/shared-types';
 
 import { useLocale, useT } from '@/lib/i18n/locale-context';
 import {
@@ -53,7 +59,6 @@ import { clientUuid } from '@/lib/uuid';
 import {
   AREA_UNIT_LABELS,
   DISTANCE_UNIT_LABELS,
-  formatAreaIn,
   formatLengthIn,
   squareMetersPerAreaUnit,
   type AreaUnit,
@@ -211,7 +216,7 @@ export function WhatsHereTool({
 }: WhatsHereToolProps) {
   const t = useT();
   const locale = useLocale();
-  const [system] = useState<UnitSystem>(() => unitSystem ?? profileUnitSystem());
+  const [system] = useState<UnitSystem>(() => unitSystem ?? profileUnitSystem(locale));
   const [mode, setMode] = useState<AreaMode>('draw');
   const [shape, setShape] = useState<DrawShape>('polygon');
   // The shape as the user made it, before the distance.
@@ -1369,8 +1374,17 @@ export function WhatsHereTool({
                   <p className="text-2xs uppercase tracking-wide text-muted">
                     {t('whatsHere.areaLabel')}
                   </p>
-                  <p className="font-mono text-sm font-semibold text-ink-0">
-                    {area ? formatAreaIn(area.squareMeters, areaUnit) : '…'}
+                  <p
+                    className="font-mono text-sm font-semibold text-ink-0"
+                    title={area ? formatAreaExact(area.squareMeters, locale) : undefined}
+                  >
+                    {area
+                      ? formatAreaAuto(
+                          area.squareMeters,
+                          isImperialAreaUnit(areaUnit) ? 'imperial' : 'metric',
+                          locale,
+                        )
+                      : '…'}
                   </p>
                 </div>
                 {resolving ? <Loader2 className="h-4 w-4 animate-spin text-muted" /> : null}
@@ -1637,7 +1651,7 @@ function LayerCard({
     m === null
       ? null
       : layer.geometry === 'polygon'
-        ? formatAreaIn(m, areaUnit)
+        ? formatAreaLocale(m, areaUnit, locale)
         : formatLengthIn(m, lengthUnit);
   const pct = (m: number | null) => {
     const p = percentOfArea(m, areaSqm, layer.geometry);
