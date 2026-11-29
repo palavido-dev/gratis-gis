@@ -32,6 +32,7 @@ import {
   Gauge,
   Bookmark as BookmarkIcon,
   ChartSpline as ChartSplineIcon,
+  ScanSearch as ScanSearchIcon,
   Clock,
   ChevronLeft,
   ChevronRight,
@@ -99,7 +100,12 @@ import {
   migrateCustomAppData,
   newSourceId,
 } from '@gratis-gis/shared-types';
-import type { AppThemePresetId, AssetRef } from '@gratis-gis/shared-types';
+import type {
+  AppThemePresetId,
+  AssetRef,
+  WhatsHereAreaUnit,
+  WhatsHereLengthUnit,
+} from '@gratis-gis/shared-types';
 import { resolveAssetRefSync } from '@gratis-gis/shared-types';
 import { AssetPicker } from '@/components/asset-picker';
 import type { CustomBasemap } from '@/lib/custom-basemap';
@@ -452,38 +458,49 @@ export function CustomAppDetail({
   // access private (the author can re-share via the standard share
   // dialog on the new item).  We open the new template in a new
   // tab so the author doesn't lose context of the app they're
-  // editing.  The blueprint is stored exactly as-is; the
-  // instantiation path in the wizard (stampBlueprint) rewrites
-  // widget ids on each new app stamped from this template.
+  // editing.  The instantiation path in the wizard (stampBlueprint)
+  // rewrites widget ids on each new app stamped from this template.
+  //
+  // #839: the server saves it from this app, leaving out references
+  // to items that are gone or unreadable rather than refusing the
+  // whole template, and says how many it left out.
   const [savingAsTemplate, setSavingAsTemplate] = useState(false);
+  const [templateNotice, setTemplateNotice] = useState<string | null>(null);
   const onSaveAsTemplate = useCallback(async () => {
     setSavingAsTemplate(true);
     setError(null);
+    setTemplateNotice(null);
     try {
-      const res = await fetch('/api/portal/items', {
+      const res = await fetch(`/api/portal/items/${itemId}/save-as-template`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          type: 'app_template',
-          title: `${itemTitle} (template)`,
-          description: `Saved from ${itemTitle}`,
-          tags: ['user-saved'],
-          data: app,
-          access: 'private',
-        }),
+        body: JSON.stringify({ title: `${itemTitle} (template)`, data: app }),
       });
       if (!res.ok) {
-        const txt = await res.text().catch(() => '');
-        throw new Error(`save-as-template failed: ${res.status} ${txt}`);
+        const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
+        const reason =
+          typeof body?.message === 'string'
+            ? body.message
+            : Array.isArray(body?.message)
+              ? body.message.join(' ')
+              : `error ${res.status}`;
+        throw new Error(`Could not save as template: ${reason}`);
       }
-      const body = (await res.json()) as { id: string };
+      const body = (await res.json()) as { id: string; omittedItemIds?: string[] };
+      const left = body.omittedItemIds?.length ?? 0;
+      setTemplateNotice(
+        left > 0
+          ? `Template saved. ${left} reference${left === 1 ? '' : 's'} to an item that no longer exists or that you cannot open ${left === 1 ? 'was' : 'were'} left out.`
+          : 'Template saved.',
+      );
+      setTimeout(() => setTemplateNotice(null), left > 0 ? 12000 : 3000);
       window.open(`/items/${body.id}`, '_blank', 'noopener,noreferrer');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'save-as-template failed');
+      setError(err instanceof Error ? err.message : 'Could not save as template.');
     } finally {
       setSavingAsTemplate(false);
     }
-  }, [app, itemTitle]);
+  }, [app, itemId, itemTitle]);
 
   const updateApp = useCallback((patch: AppPatch) => {
     // An explicit undefined means "unset this", not "leave it alone".
@@ -1014,6 +1031,11 @@ export function CustomAppDetail({
       {saved && (
         <span className="text-xs font-medium text-success">Saved</span>
       )}
+      {templateNotice && (
+        <span className="text-xs font-medium text-ink-1" role="status">
+          {templateNotice}
+        </span>
+      )}
       <button
         type="button"
         disabled={!canEdit || !dirty || saving}
@@ -1093,6 +1115,15 @@ export function CustomAppDetail({
       app={app}
       page={activePage}
       mapTitle={mapTitle}
+      mapLayerKeys={
+        app.mapId && previewMapData
+          ? new Set(
+              (previewMapData.layers ?? []).flatMap((l) =>
+                l.source.kind === 'data-layer' ? [`${l.source.itemId}:${l.source.layerKey}`] : [],
+              ),
+            )
+          : null
+      }
       canEdit={canEdit}
       themeOptions={themeOptions}
       onUpdateApp={updateApp}
@@ -1508,6 +1539,13 @@ const PALETTE_TILES: Array<{
     label: 'Elevation Profile',
     Icon: ChartSplineIcon,
     hint: 'Draw a line, chart the ground height along it',
+    category: 'map',
+  },
+  {
+    kind: 'whats-here',
+    label: "What's Here",
+    Icon: ScanSearchIcon,
+    hint: 'Pick an area, see what every layer has inside it',
     category: 'map',
   },
   {
@@ -3367,6 +3405,8 @@ function widgetPlaceholderText(
       return 'Show my location';
     case 'elevation-profile':
       return 'Draw a line, chart the ground height';
+    case 'whats-here':
+      return 'Pick an area, see what each layer has inside';
     case 'magic-outline':
       return 'Click imagery, trace a shape into a layer';
     case 'time-slider':
@@ -3436,6 +3476,7 @@ function summarizeWidget(w: CustomWidget): string {
     case 'coordinates':
     case 'my-location':
     case 'elevation-profile':
+    case 'whats-here':
     case 'magic-outline':
       return w.config.mapWidgetId
         ? `→ ${w.config.mapWidgetId.slice(0, 6)}`
@@ -3597,6 +3638,7 @@ function AppProperties({
   app,
   page,
   mapTitle,
+  mapLayerKeys,
   canEdit,
   themeOptions,
   onUpdateApp,
@@ -3609,6 +3651,9 @@ function AppProperties({
   app: CustomAppData;
   page: CustomPage;
   mapTitle: string | null;
+  /** item:layer keys of the default map's data layers, or null when
+   *  the app has no map (or it has not loaded). */
+  mapLayerKeys: Set<string> | null;
   canEdit: boolean;
   /**
    * #22: themes the picker renders.  Order = built-in starters
@@ -3844,6 +3889,10 @@ function AppProperties({
                   key={src.id}
                   source={src}
                   siblings={sources.filter((o) => o.id !== src.id)}
+                  notOnMap={
+                    mapLayerKeys !== null &&
+                    !mapLayerKeys.has(`${src.layer.dataLayerId}:${src.layer.layerKey}`)
+                  }
                   // Sources are app-level, so list maps on every page
                   // (and inside containers), named by page.
                   mapOptions={app.pages.flatMap((pg) =>
@@ -3919,6 +3968,7 @@ function AppProperties({
 function SourceRow({
   source,
   siblings,
+  notOnMap,
   mapOptions,
   canEdit,
   onChange,
@@ -3926,12 +3976,16 @@ function SourceRow({
 }: {
   source: AppDataSource;
   siblings: AppDataSource[];
+  /** The app has a map and this layer is not on it, so the app's map
+   *  does not draw it (#797). */
+  notOnMap: boolean;
   mapOptions: Array<{ id: string; pageTitle: string }>;
   canEdit: boolean;
   onChange: (patch: SourcePatch) => void;
   onRemove: () => void;
 }) {
   const myFields = useTargetFields(source.layer);
+  const ownTitle = useLayerTitle(source.layer);
   const parent = siblings.find((o) => o.id === source.via?.sourceId);
   const parentFields = useTargetFields(parent?.layer);
   return (
@@ -3943,7 +3997,8 @@ function SourceRow({
           value={source.label ?? ''}
           disabled={!canEdit}
           onChange={(e) => onChange({ label: e.target.value || undefined })}
-          placeholder={source.layer.layerKey}
+          placeholder={ownTitle ?? source.layer.layerKey}
+          title={ownTitle ?? source.layer.layerKey}
           className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 py-0.5 text-2xs text-ink-0 hover:border-border focus:border-ink-1 focus:outline-hidden"
           aria-label="Layer name"
         />
@@ -3958,6 +4013,12 @@ function SourceRow({
           </button>
         )}
       </div>
+      {notOnMap ? (
+        <p className="mt-1 pl-5 text-2xs leading-snug text-warn">
+          Not on the map, so the map doesn&apos;t draw it. Charts and tables can still read
+          it. Remove it if nothing here uses it.
+        </p>
+      ) : null}
       <div className="mt-1 flex items-center gap-1.5 pl-5">
         <span className="shrink-0 text-2xs text-muted">Shows</span>
         <select
@@ -4025,7 +4086,7 @@ function SourceRow({
             >
               {siblings.map((o) => (
                 <option key={o.id} value={o.id}>
-                  {o.label?.trim() || o.layer.layerKey}
+                  <SourceName source={o} />
                 </option>
               ))}
             </select>
@@ -4459,7 +4520,7 @@ function WidgetConfigForm({
                   ) : null}
                   {appTargets.map((src, i) => (
                     <option key={src.id} value={i}>
-                      {src.label?.trim() || src.layer.layerKey}
+                      <SourceName source={src} />
                     </option>
                   ))}
                 </>
@@ -4679,6 +4740,72 @@ function WidgetConfigForm({
             the ground height along it, read from the map&apos;s
             elevation layer (or any elevation layer covering the
             line).
+          </p>
+        </>
+      );
+    case 'whats-here':
+      return (
+        <>
+          <MapBindingPicker
+            mapWidgetId={widget.config.mapWidgetId}
+            mapWidgets={mapWidgets}
+            canEdit={canEdit}
+            onChange={(next) => onChangeConfig({ mapWidgetId: next })}
+          />
+          <label className="flex items-center gap-2 text-xs text-ink-1">
+            <input
+              type="checkbox"
+              disabled={!canEdit}
+              checked={widget.config.showLabel !== false}
+              onChange={(e) => onChangeConfig({ showLabel: e.target.checked })}
+            />
+            Show label next to the icon
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-ink-1">
+            Area unit
+            <select
+              disabled={!canEdit}
+              value={widget.config.areaUnit ?? ''}
+              onChange={(e) =>
+                onChangeConfig({
+                  areaUnit: (e.target.value || undefined) as WhatsHereAreaUnit | undefined,
+                })
+              }
+              className="h-8 rounded border border-border bg-surface-1 px-2 text-xs"
+            >
+              <option value="">Viewer&apos;s metric or imperial setting</option>
+              <option value="acres">Acres</option>
+              <option value="hectares">Hectares</option>
+              <option value="square-feet">Square feet</option>
+              <option value="square-meters">Square meters</option>
+              <option value="square-miles">Square miles</option>
+              <option value="square-kilometers">Square kilometers</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-ink-1">
+            Length unit
+            <select
+              disabled={!canEdit}
+              value={widget.config.lengthUnit ?? ''}
+              onChange={(e) =>
+                onChangeConfig({
+                  lengthUnit: (e.target.value || undefined) as WhatsHereLengthUnit | undefined,
+                })
+              }
+              className="h-8 rounded border border-border bg-surface-1 px-2 text-xs"
+            >
+              <option value="">Viewer&apos;s metric or imperial setting</option>
+              <option value="feet">Feet</option>
+              <option value="miles">Miles</option>
+              <option value="meters">Meters</option>
+              <option value="kilometers">Kilometers</option>
+            </select>
+          </label>
+          <p className="text-xs leading-snug text-muted">
+            Viewers draw an area, tap a point, search an address or pick
+            shapes such as parcels on the bound map, then see what every
+            visible layer has inside it. The units are where the panel
+            starts; viewers can switch, and their choice is remembered.
           </p>
         </>
       );
@@ -5943,7 +6070,7 @@ function FeatureMutationWidgetConfigEditor({
           ) : null}
           {appTargets.map((src, i) => (
             <option key={src.id} value={i}>
-              {`Only ${src.label?.trim() || src.layer.layerKey}`}
+              Only <SourceName source={src} />
             </option>
           ))}
         </select>
@@ -7904,6 +8031,50 @@ type LayerItemLite = {
 };
 
 /**
+ * What to call one layer of a data layer item when the author has not
+ * named it (#838): the item's title, plus the layer's own label when
+ * the item holds more than one layer. Null when the layer is not
+ * found, so the caller can fall back to its key.
+ */
+function layerTitle(item: LayerItemLite, layerKey: string): string | null {
+  const layers = item.data?.layers ?? [];
+  const sub = layers.find((l) => l.id === layerKey);
+  if (!sub) return null;
+  const itemTitle = item.title?.trim() || null;
+  const subLabel = sub.label?.trim() || null;
+  if (!itemTitle) return subLabel;
+  if (layers.length <= 1 || !subLabel || subLabel === itemTitle) return itemTitle;
+  return `${itemTitle} / ${subLabel}`;
+}
+
+/** The layer's own title, read through the shared item cache. */
+function useLayerTitle(target: ViewerTarget): string | null {
+  const [title, setTitle] = useState<string | null>(null);
+  const { dataLayerId, layerKey } = target;
+  useEffect(() => {
+    let cancelled = false;
+    setTitle(null);
+    void fetchLayerItem(dataLayerId).then((item) => {
+      if (!cancelled) setTitle(item ? layerTitle(item, layerKey) : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dataLayerId, layerKey]);
+  return title;
+}
+
+/**
+ * A source's name as the designer shows it: the author's label, else
+ * the layer's title, else its key while the title loads or when the
+ * layer is gone. Renders plain text, so it also works inside <option>.
+ */
+function SourceName({ source }: { source: AppDataSource }) {
+  const title = useLayerTitle(source.layer);
+  return <>{source.label?.trim() || title || source.layer.layerKey}</>;
+}
+
+/**
  * Data_layer item reads shared by every layer picker and field picker
  * in the designer, one request per item for the life of the page.
  * Each picker used to fetch every source's full item again, one at a
@@ -7949,7 +8120,7 @@ function useResolvedTargets(sources: AppDataSource[]): ResolvedTargetLite[] {
           if (item.data?.version !== 3) continue;
           const sub = item.data.layers?.find((l) => l.id === t.layerKey);
           if (!sub) continue;
-          const title = `${item.title ?? 'Layer'} / ${sub.label ?? t.layerKey}`;
+          const title = layerTitle(item, t.layerKey) ?? t.layerKey;
           out.push({
             sourceId: src.id,
             dataLayerId: t.dataLayerId,
@@ -8083,12 +8254,9 @@ function TargetSelect({
    *  the id is what survives source removal and reordering. */
   onChange: (index: number, sourceId: string | undefined) => void;
 }) {
-  // Resolve the layers' real names. The list used to read
-  // "#0 4d029569 / bridges", which asks an author to recognise a
-  // layer by eight characters of its item's UUID; nobody can, and it
-  // is the kind of database detail the UI is supposed to keep to
-  // itself.
-  const resolved = useResolvedTargets(appTargets);
+  // Options show the layers' real names (SourceName). The list used
+  // to read "#0 4d029569 / bridges", which asks an author to
+  // recognise a layer by eight characters of its item's UUID.
   // Same precedence as useWidgetSource: an id that no longer exists
   // (its layer was removed) binds to nothing at runtime, so it must
   // not fall back to the legacy index here either.  Show an explicit
@@ -8125,9 +8293,7 @@ function TargetSelect({
             ) : null}
             {appTargets.map((src, i) => (
               <option key={src.id} value={i}>
-                {src.label?.trim() ||
-                  resolved.find((r) => r.sourceId === src.id)?.title ||
-                  src.layer.layerKey}
+                <SourceName source={src} />
               </option>
             ))}
           </>
@@ -9103,6 +9269,7 @@ const WIDGETS_BIND_MAP_ID = new Set<CustomWidgetKind>([
   'coordinates',
   'my-location',
   'elevation-profile',
+  'whats-here',
   'magic-outline',
 ]);
 
@@ -9180,6 +9347,7 @@ function defaultLayoutForKind(kind: CustomWidgetKind): CustomLayout {
     case 'coordinates':
     case 'my-location':
     case 'elevation-profile':
+    case 'whats-here':
     case 'magic-outline':
     case 'create-feature':
     case 'edit-feature':
@@ -9853,6 +10021,19 @@ function stampWidget(kind: CustomWidgetKind, layout: CustomLayout): CustomWidget
         layout,
         config: {
           kind: 'elevation-profile',
+          mapWidgetId: '',
+          showLabel: false,
+        },
+      };
+    // Footprint is just the toggle; the panel portals into the bound
+    // map, like the profile tool's chart.
+    case 'whats-here':
+      return {
+        id,
+        kind,
+        layout,
+        config: {
+          kind: 'whats-here',
           mapWidgetId: '',
           showLabel: false,
         },

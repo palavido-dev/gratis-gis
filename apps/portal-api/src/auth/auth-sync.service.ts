@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, UnauthorizedException } from '@nestjs/common';
-import type { OrgRole } from '@prisma/client';
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import type { Organization, OrgRole } from '@prisma/client';
 import {
   BUILTIN_BASEMAP_SEEDS,
   PRINT_TEMPLATE_STARTERS,
@@ -9,6 +9,8 @@ import {
 } from '@gratis-gis/shared-types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { parseIntEnv } from '../common/env.js';
+import { isMultiTenant } from '../common/tenancy.js';
+import { normalizeOrgState, orgStateAllows } from '../org-state/org-state.js';
 import type { KeycloakClaims } from './jwt.strategy.js';
 import {
   effectiveCapabilities,
@@ -134,9 +136,29 @@ export function isMasterAdminAccount(
   return master !== '' && orgRole === 'admin' && username === master;
 }
 
+/**
+ * The one refusal for a token whose org cannot be used in `multi`
+ * mode: the org is unknown, or the user already belongs to another
+ * org. Both cases get the same words, so the answer never tells the
+ * caller that some other org exists.
+ */
+export const NOT_ATTACHED_MESSAGE = 'This account is not attached to an organization.';
+
+/** Sign-in refused because the org's state does not allow it (RB-12). */
+export const ORG_UNUSABLE_MESSAGE = 'This organization is not available right now.';
+
 @Injectable()
 export class AuthSyncService {
   constructor(private readonly prisma: PrismaService) {}
+
+  private readonly log = new Logger(AuthSyncService.name);
+
+  /** At most one unknown-org warning per slug in this window. */
+  private static readonly UNKNOWN_ORG_LOG_INTERVAL_MS = 60_000;
+  /** Bound on the slugs remembered for that throttle. */
+  private static readonly UNKNOWN_ORG_LOG_MAX = 1_000;
+  /** Slug to the last time its unknown-org warning was written. */
+  private readonly unknownOrgLoggedAt = new Map<string, number>();
 
   private static readonly USER_CACHE_TTL_MS = parseIntEnv(
     'AUTH_USER_CACHE_TTL_MS',
@@ -371,9 +393,22 @@ export class AuthSyncService {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         orgSlug,
       );
+    const multi = isMultiTenant();
     let org = looksLikeUuid
-      ? await this.prisma.organization.findUnique({ where: { id: orgSlug } })
+      ? await this.prisma.organization.findFirst({ where: { id: orgSlug } })
       : null;
+    if (!org && multi) {
+      // Multi mode: a sign-in never creates an organization. Orgs are
+      // made by provisioning. An unknown slug (or an id that matches
+      // no org) is refused, with nothing written.
+      org = await this.prisma.organization.findFirst({
+        where: { slug: orgSlug },
+      });
+      if (!org) {
+        this.warnUnknownOrg(orgSlug);
+        throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+      }
+    }
     if (!org) {
       // Read first, create only on a miss. This used to be an upsert
       // with an empty update, which Prisma still issues as a write
@@ -382,7 +417,7 @@ export class AuthSyncService {
       // first-ever requests racing on a brand new org cannot collide
       // on the slug's unique index.
       org =
-        (await this.prisma.organization.findUnique({
+        (await this.prisma.organization.findFirst({
           where: { slug: orgSlug },
         })) ??
         (await this.prisma.organization.upsert({
@@ -391,6 +426,7 @@ export class AuthSyncService {
           create: { slug: orgSlug, name: initialOrgName(orgSlug) },
         }));
     }
+    if (multi) this.assertOrgUsable(org, normalisedRole);
 
     // We key on `username` rather than Keycloak's `sub`. The local user.id is
     // our own stable identifier (possibly seeded or provisioned before the user
@@ -435,7 +471,7 @@ export class AuthSyncService {
     // window has not elapsed, no write happens at all. A write only
     // fires when the profile actually changed in Keycloak or the
     // throttle expired, and then only with the fields that need it.
-    const existing = await this.prisma.user.findUnique({
+    const existing = await this.prisma.user.findFirst({
       where: { username: claims.preferred_username },
     });
     // Soft-deleted accounts must not authenticate via a still-valid
@@ -454,6 +490,15 @@ export class AuthSyncService {
       throw new UnauthorizedException(
         'This account is disabled. Contact your organization admin.',
       );
+    }
+    // Multi mode: a token never moves a user to another org. A row
+    // that already belongs to a different org is refused and left as
+    // it is. Moving a user is an operator action.
+    if (multi && existing !== null && existing.orgId !== org.id) {
+      this.log.error(
+        `Refused sign-in: user ${existing.id} (${JSON.stringify(existing.username)}) belongs to org ${existing.orgId} but the token names org ${JSON.stringify(orgSlug)} (${org.id})`,
+      );
+      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
     }
     // fullName only counts as changed when the token carries a name:
     // Prisma skips undefined fields, so the old upsert also left
@@ -490,7 +535,10 @@ export class AuthSyncService {
                     email,
                     fullName: claims.name,
                     orgRole: normalisedRole,
-                    orgId: org.id,
+                    // Multi mode never writes orgId on an update: the
+                    // check above refuses a mismatch, and this keeps a
+                    // row created by a racing request where it is.
+                    ...(multi ? {} : { orgId: org.id }),
                   }
                 : {}),
               ...(protectNow ? { isProtected: true } : {}),
@@ -524,6 +572,15 @@ export class AuthSyncService {
         'This account is deleted. Contact your organization admin.',
       );
     }
+    // Multi mode, defense in depth: a request that raced this one may
+    // have created the row in another org between the read and the
+    // upsert. The update above did not move it; refuse the request.
+    if (multi && user.orgId !== org.id) {
+      this.log.error(
+        `Refused sign-in: user ${user.id} (${JSON.stringify(user.username)}) belongs to org ${user.orgId} but the token names org ${JSON.stringify(orgSlug)} (${org.id})`,
+      );
+      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+    }
 
     // Auto-disable enforcement (#85). When auto_disable_at is in
     // the past, refuse the request immediately so even a delayed
@@ -550,7 +607,10 @@ export class AuthSyncService {
     // Promise. Once it settles we mark the org as checked and drop the
     // in-flight entry so a transient failure doesn't permanently
     // disable seeding.
-    if (!this.basemapSeedChecked.has(org.id)) {
+    //
+    // Multi mode skips all four seeders below: a new org gets its
+    // built-ins when it is provisioned, not on a sign-in.
+    if (!multi && !this.basemapSeedChecked.has(org.id)) {
       let inFlight = this.basemapSeedInFlight.get(org.id);
       if (!inFlight) {
         inFlight = (async () => {
@@ -570,7 +630,7 @@ export class AuthSyncService {
     // app_template items.  Idempotent (skipped per-process once
     // an org is confirmed; idempotent against the DB via the
     // seed_kind unique check inside the seeder).
-    if (!this.appTemplateSeedChecked.has(org.id)) {
+    if (!multi && !this.appTemplateSeedChecked.has(org.id)) {
       let inFlight = this.appTemplateSeedInFlight.get(org.id);
       if (!inFlight) {
         inFlight = (async () => {
@@ -587,7 +647,7 @@ export class AuthSyncService {
     }
 
     // #22: the same dance for the five starter theme items.
-    if (!this.themeSeedChecked.has(org.id)) {
+    if (!multi && !this.themeSeedChecked.has(org.id)) {
       let inFlight = this.themeSeedInFlight.get(org.id);
       if (!inFlight) {
         inFlight = (async () => {
@@ -605,7 +665,7 @@ export class AuthSyncService {
 
     // #101: the same dance for the five starter print template
     // items.
-    if (!this.printTemplateSeedChecked.has(org.id)) {
+    if (!multi && !this.printTemplateSeedChecked.has(org.id)) {
       let inFlight = this.printTemplateSeedInFlight.get(org.id);
       if (!inFlight) {
         inFlight = (async () => {
@@ -635,6 +695,47 @@ export class AuthSyncService {
   }
 
   /**
+   * Multi mode only: refuse a sign-in to an org that may not be used
+   * (RB-12; the rules are the table in org-state/org-state.ts). Called
+   * on the uncached build path, so a cached principal is not stopped
+   * here; the global OrgStateGuard stops its requests.
+   */
+  private assertOrgUsable(org: Organization, role: OrgRole): void {
+    // An org still being set up is not usable: nobody signs in until
+    // provisioning has finished every step. Same wording as before.
+    if (org.state === 'provisioning') {
+      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+    }
+    if (orgStateAllows(normalizeOrgState(org.state), 'signin', { isAdmin: role === 'admin' })) {
+      return;
+    }
+    throw new UnauthorizedException(ORG_UNUSABLE_MESSAGE);
+  }
+
+  /**
+   * Warn that a token named an org this install does not have. At most
+   * once per slug per UNKNOWN_ORG_LOG_INTERVAL_MS, so one bad account
+   * retrying cannot flood the log.
+   */
+  private warnUnknownOrg(orgSlug: string): void {
+    const now = Date.now();
+    const last = this.unknownOrgLoggedAt.get(orgSlug);
+    if (
+      last !== undefined &&
+      now - last < AuthSyncService.UNKNOWN_ORG_LOG_INTERVAL_MS
+    ) {
+      return;
+    }
+    if (this.unknownOrgLoggedAt.size >= AuthSyncService.UNKNOWN_ORG_LOG_MAX) {
+      this.unknownOrgLoggedAt.clear();
+    }
+    this.unknownOrgLoggedAt.set(orgSlug, now);
+    this.log.warn(
+      `Refused sign-in: the token names org ${JSON.stringify(orgSlug)}, which does not exist`,
+    );
+  }
+
+  /**
    * The AuthUser a stored user WOULD hold if they were the caller.
    *
    * For code that has to answer "what can this person see" about
@@ -650,7 +751,7 @@ export class AuthSyncService {
    * lockout checks that belong to a live credential.
    */
   async principalForUserId(userId: string): Promise<AuthUser | null> {
-    const user = await this.prisma.user.findUnique({
+    const user = await this.prisma.user.findFirst({
       where: { id: userId },
       include: { org: { select: { slug: true } } },
     });
@@ -709,12 +810,26 @@ export class AuthSyncService {
   }
 
   /**
+   * Put the built-in starters (basemaps, app templates, themes, print
+   * templates) in an org that has none yet, owned by `ownerId` unless
+   * the org already has an admin. Each seeder skips what is there, so
+   * this is safe to repeat. Multi mode never seeds on sign-in; org
+   * setup calls this instead.
+   */
+  async seedOrgDefaults(orgId: string, ownerId: string): Promise<void> {
+    await this.ensureBuiltinBasemaps(orgId, ownerId);
+    await this.ensureBuiltinAppTemplates(orgId, ownerId);
+    await this.ensureBuiltinThemes(orgId, ownerId);
+    await this.ensureBuiltinPrintTemplates(orgId, ownerId);
+  }
+
+  /**
    * Starters this org purged, as "<item type>/<seed kind>" (04-8).
    * An item that still exists, even in the trash, already stops a
    * reseed; this covers the ones the trash purge removed for good.
    */
   private async dismissedSeedKinds(orgId: string): Promise<Set<string>> {
-    const org = await this.prisma.organization.findUnique({
+    const org = await this.prisma.organization.findFirst({
       where: { id: orgId },
       select: { dismissedSeedKinds: true },
     });

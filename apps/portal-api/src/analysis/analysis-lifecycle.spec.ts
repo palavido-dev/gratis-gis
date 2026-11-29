@@ -43,7 +43,7 @@ interface World {
 function makePrisma(world: World): PrismaService {
   return {
     analysisJob: {
-      findUnique: jest.fn(async () => world.job),
+      findFirst: jest.fn(async () => world.job),
       updateMany: jest.fn(
         async (args: {
           where: { state?: string | { in: string[] } };
@@ -183,10 +183,10 @@ describe('AnalysisService.cancelJob', () => {
   it('cancels an import recorded between the first read and the flip', async () => {
     const world = freshWorld({ job: jobRow({ state: 'importing', params: {} }) });
     const prisma = makePrisma(world);
-    const findUnique = (prisma as unknown as { analysisJob: { findUnique: jest.Mock } }).analysisJob
-      .findUnique;
+    const findFirst = (prisma as unknown as { analysisJob: { findFirst: jest.Mock } }).analysisJob
+      .findFirst;
     // The first read sees no import id; the bridge records one right after.
-    findUnique.mockImplementationOnce(async () => {
+    findFirst.mockImplementationOnce(async () => {
       const snapshot = { ...world.job!, params: {} };
       world.job!.params = { importJobId: 'imp-late' };
       return snapshot;
@@ -224,12 +224,13 @@ describe('AnalysisService.cancelJob', () => {
     expect(out.state).toBe('cancelled');
   });
 
-  it('refuses cross-org access and unknown jobs', async () => {
+  it('answers not found for a job of another org, the same as an unknown job', async () => {
     const world = freshWorld();
     const svc = makeService(world);
     await expect(
       svc.cancelJob(user({ orgId: 'other-org' }), 'job-1'),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(world.updateManyCalls).toHaveLength(0);
 
     const empty = freshWorld({ job: null });
     const svc2 = makeService(empty);

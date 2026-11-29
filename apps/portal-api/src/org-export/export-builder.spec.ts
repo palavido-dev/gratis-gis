@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import type { FeatureRecord } from '@gratis-gis/shared-types';
+
+import { loadGdalHardened } from '../common/gdal-load.js';
+import {
+  buildExport,
+  redactSecrets,
+  type ExportItem,
+  type ExportSource,
+} from './export-builder.js';
+import { EXPORT_FORMATS } from './layer-sinks.js';
+
+interface LayerReportLike {
+  featureCount: number;
+  files: Record<string, { file: string }>;
+  skipped: Record<string, string>;
+}
+
+const point = (i: number, geometry?: unknown): FeatureRecord =>
+  ({
+    type: 'Feature',
+    id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    geometry: geometry ?? { type: 'Point', coordinates: [i / 100, i / 100] },
+    properties: { n: i },
+  }) as unknown as FeatureRecord;
+
+function layerItem(id: string, layerId: string, title: string): ExportItem {
+  return {
+    id,
+    type: 'data_layer',
+    title,
+    description: '',
+    tags: [],
+    ownerId: 'u1',
+    ownerUsername: 'owner',
+    access: 'private',
+    license: null,
+    createdAt: new Date('2026-01-01'),
+    updatedAt: new Date('2026-01-01'),
+    data: {
+      version: 3,
+      layers: [
+        {
+          id: layerId,
+          name: title,
+          geometryType: 'point',
+          fields: [{ name: 'n', label: 'N', type: 'number', nullable: true }],
+        },
+      ],
+    },
+    shares: [],
+  };
+}
+
+describe('export builder: a layer that fails partway', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'export-builder-spec-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('leaves the half-written file out of the zip and the report says so (100 of 101)', async () => {
+    const good = layerItem('11111111-1111-4111-8111-111111111111', 'g', 'Good layer');
+    const bad = layerItem('22222222-2222-4222-8222-222222222222', 'b', 'Bad layer');
+    // 100 single points, then a multi-point feature that a point layer cannot hold.
+    const badFeatures = [
+      ...Array.from({ length: 100 }, (_, i) => point(i)),
+      point(100, {
+        type: 'MultiPoint',
+        coordinates: [
+          [1, 1],
+          [2, 2],
+        ],
+      }),
+    ];
+    const goodFeatures = Array.from({ length: 5 }, (_, i) => point(i + 500));
+    const source: ExportSource = {
+      items: [good, bad],
+      users: [],
+      groups: [],
+      members: [],
+      attachmentCount: 0,
+      layerFeatures: (item) =>
+        (async function* () {
+          yield item.id === good.id ? goodFeatures : badFeatures;
+        })(),
+      attachments: () => (async function* () {})(),
+      openObject: async () => {
+        throw new Error('no objects here');
+      },
+    };
+
+    const zipPath = join(dir, 'out.zip');
+    await buildExport({
+      workDir: join(dir, 'layers'),
+      zipPath,
+      org: { id: 'o1', name: 'Org', slug: 'org' },
+      scope: 'user',
+      formats: [...EXPORT_FORMATS],
+      requestedBy: { id: 'u1', username: 'owner' },
+      source,
+      progress: () => undefined,
+    });
+
+    // The per-layer report is in the manifest, next to each item.
+    const manifest = JSON.parse(
+      execFileSync('unzip', ['-p', zipPath, 'manifest.json'], { encoding: 'utf8' }),
+    ) as { items: Array<{ id: string; layers?: LayerReportLike[] }> };
+    const layerOf = (itemId: string) => manifest.items.find((i) => i.id === itemId)!.layers!.at(0)!;
+    const badReport = layerOf(bad.id);
+    const goodReport = layerOf(good.id);
+    expect(badReport.featureCount).toBe(101);
+    // GDAL formats could not hold it; GeoJSON and CSV hold all 101.
+    expect(Object.keys(badReport.skipped).sort()).toEqual(['gdb', 'geopackage', 'shapefile']);
+    expect(Object.keys(badReport.files).sort()).toEqual(['csv', 'geojson']);
+    expect(Object.keys(goodReport.skipped)).toEqual([]);
+    expect(Object.keys(goodReport.files).sort()).toEqual([...EXPORT_FORMATS].sort());
+
+    // What the report lists is exactly what the zip holds.
+    const names = execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' })
+      .split('\n')
+      .filter(Boolean);
+    expect(names.some((n) => /bad[-_ ]?layer.*\.(shp|shx|dbf|prj|cpg)$/i.test(n))).toBe(false);
+    for (const entry of [...Object.values(badReport.files), ...Object.values(goodReport.files)]) {
+      expect(names.some((n) => n === entry!.file || n.startsWith(`${entry!.file}/`))).toBe(true);
+    }
+
+    // The shared GeoPackage and File Geodatabase hold the good table only.
+    const gdal = await loadGdalHardened();
+    for (const [format, file] of [
+      ['geopackage', 'export.gpkg'],
+      ['gdb', 'export.gdb'],
+    ] as const) {
+      const entries = names.filter((n) => n.includes(file));
+      expect(entries.length).toBeGreaterThan(0);
+      const out = join(dir, `unzipped-${format}`);
+      execFileSync('unzip', ['-q', zipPath, ...entries.map((e) => e), '-d', out]);
+      const ds = gdal.open(join(out, entries[0]!.split(file)[0]!, file));
+      const tables = ds.layers.map((l) => l.name);
+      expect(tables.length).toBe(1);
+      expect(tables[0]).toMatch(/good/i);
+      expect(ds.layers.get(0).features.count()).toBe(5);
+      ds.close();
+    }
+
+    expect(badReport.skipped.geopackage).toMatch(/single points and multi-point/);
+  });
+});
+
+describe('redactSecrets', () => {
+  it('removes credentials in URL query strings and more key names, and keeps design tokens', () => {
+    const out = redactSecrets({
+      url: 'https://tiles.example/{z}/{x}/{y}.png?token=abc123&style=dark&api_key=zzz',
+      signed: 'https://bucket.example/o?X-Amz-Signature=deadbeef&size=3',
+      design: 'https://example.test/page?design=1&author=me',
+      accessKey: 'AKIA...',
+      apikey: 'k1',
+      apiKey: 'k2',
+      pwd: 'p',
+      passwd: 'p',
+      bearer: 'b',
+      password: 'x',
+      theme: { tokens: { color: '#fff' } },
+    }) as Record<string, unknown>;
+    expect(out.url).toBe(
+      'https://tiles.example/{z}/{x}/{y}.png?token=[removed]&style=dark&api_key=[removed]',
+    );
+    expect(out.signed).toBe('https://bucket.example/o?X-Amz-Signature=[removed]&size=3');
+    expect(out.design).toBe('https://example.test/page?design=1&author=me');
+    for (const k of ['accessKey', 'apikey', 'apiKey', 'pwd', 'passwd', 'bearer', 'password']) {
+      expect(out[k]).toBe('[removed]');
+    }
+    expect(out.theme).toEqual({ tokens: { color: '#fff' } });
+  });
+});

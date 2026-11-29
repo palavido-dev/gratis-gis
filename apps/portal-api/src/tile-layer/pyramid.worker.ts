@@ -14,6 +14,8 @@ import { isTileLayerData } from '@gratis-gis/shared-types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { isOwnStorageUrl, storageBasesFromEnv } from './pyramid-storage-url.js';
+import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
+import { isMultiTenant } from '../common/tenancy.js';
 
 /**
  * Background worker that builds a PMTiles raster pyramid from
@@ -107,7 +109,7 @@ export class TileLayerPyramidWorker implements OnModuleInit {
     // another replica is not stolen. Boot still runs a sweep so a
     // restart recovers abandoned claims without waiting for the
     // first loop tick.
-    await this.reclaimStaleTilings('boot');
+    await runAsSystem('job-recover', () => this.reclaimStaleTilings('boot'));
     this.running = true;
     void this.loop();
     this.log.log(
@@ -121,11 +123,17 @@ export class TileLayerPyramidWorker implements OnModuleInit {
         // Periodic reclaim so a hung child without a container
         // restart still gets swept (#232); boot-only was not enough.
         if (Date.now() - this.lastReclaimAt >= 60_000) {
-          await this.reclaimStaleTilings('loop');
+          await runAsSystem('job-recover', () =>
+            this.reclaimStaleTilings('loop'),
+          );
         }
-        const claim = await this.claimNext();
+        // Claiming reads tile layers across every org; the build then
+        // runs as the org that owns the item.
+        const claim = await runAsSystem('job-claim', () => this.claimNext());
         if (claim) {
-          await this.buildPyramid(claim).catch((err) => {
+          await runAsOrg(claim.orgId, () =>
+            this.buildPyramid(claim),
+          ).catch((err) => {
             this.log.error(
               `Pyramid build failed for item ${claim.itemId}: ${err instanceof Error ? err.message : err}`,
             );
@@ -206,10 +214,11 @@ export class TileLayerPyramidWorker implements OnModuleInit {
    */
   private async claimNext(): Promise<{
     itemId: string;
+    orgId: string;
     data: TileLayerData;
   } | null> {
     const rows = await this.prisma.$queryRaw<
-      Array<{ id: string; data: Prisma.JsonValue }>
+      Array<{ id: string; org_id: string; data: Prisma.JsonValue }>
     >`
       WITH picked AS (
         SELECT id
@@ -217,6 +226,9 @@ export class TileLayerPyramidWorker implements OnModuleInit {
         WHERE type = 'tile-layer'::"ItemType"
           AND "data_json"->>'processingState' = 'cog-ready'
           AND ("deleted_at" IS NULL)
+          AND (${!isMultiTenant()}::boolean OR "org_id" IN (
+            SELECT id FROM "organization" WHERE state IN ('trial', 'active')
+          ))
         ORDER BY ("data_json"->>'uploadedAt') ASC NULLS LAST
         LIMIT 1
         FOR UPDATE SKIP LOCKED
@@ -230,7 +242,7 @@ export class TileLayerPyramidWorker implements OnModuleInit {
       )
       FROM picked
       WHERE i.id = picked.id
-      RETURNING i.id, i."data_json" AS data
+      RETURNING i.id, i."org_id", i."data_json" AS data
     `;
     const row = rows[0];
     if (!row) return null;
@@ -238,7 +250,7 @@ export class TileLayerPyramidWorker implements OnModuleInit {
       this.log.warn(`Claimed item ${row.id} has invalid TileLayerData; skipping`);
       return null;
     }
-    return { itemId: row.id, data: row.data };
+    return { itemId: row.id, orgId: row.org_id, data: row.data };
   }
 
   /** Stamp tilingHeartbeatAt so reclaim does not steal a live claim. */
@@ -268,9 +280,12 @@ export class TileLayerPyramidWorker implements OnModuleInit {
    */
   private async buildPyramid(claim: {
     itemId: string;
+    orgId: string;
     data: TileLayerData;
   }): Promise<void> {
     const { itemId, data } = claim;
+    // The item's objects, read and written, belong to its org.
+    const owner = { orgId: claim.orgId };
     // Ownership token for terminal stamps (#232 race with mosaic
     // rebuild): only patch if the item is still 'tiling' with the
     // same COG key we claimed.
@@ -323,7 +338,7 @@ export class TileLayerPyramidWorker implements OnModuleInit {
       // legacy rows that predate the key fields and still carry
       // an absolute MinIO URL.
       if (data.cogStorageKey) {
-        await this.storage.streamObjectToDisk(data.cogStorageKey, cogPath);
+        await this.storage.streamObjectToDisk(data.cogStorageKey, owner, cogPath);
       } else {
         await this.downloadTo(data.cogStorageUrl!, cogPath);
       }
@@ -470,8 +485,10 @@ export class TileLayerPyramidWorker implements OnModuleInit {
       // source per the design.
       const uploaded = await this.storage.uploadLocalFile(
         'item-tile-layer',
+        owner,
         pmtilesPath,
         'application/octet-stream',
+        { itemId },
       );
 
       // Patch the item.  storageKey + storageUrl flip to the new

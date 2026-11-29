@@ -46,8 +46,7 @@ function svcWith(items: Record<string, unknown>) {
   const params: unknown[][] = [];
   const prisma = {
     item: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => items[where.id] ?? null),
-      findFirst: jest.fn(async () => null),
+      findFirst: jest.fn(async ({ where }: { where: { id: string } }) => items[where.id] ?? null),
     },
     $queryRawUnsafe: jest.fn(async (s: string, ...p: unknown[]) => {
       sql.push(s);
@@ -55,7 +54,7 @@ function svcWith(items: Record<string, unknown>) {
       return [{ max_value: 40 }];
     }),
   };
-  return { svc: new DerivedLayersService(prisma as never), sql, params };
+  return { svc: new DerivedLayersService(prisma as never), sql, params, prisma };
 }
 
 describe('enrich sees the step input', () => {
@@ -69,6 +68,7 @@ describe('enrich sees the step input', () => {
         pipeline: [{ tool: 'buffer', params: { mode: 'field', field: 'r', unit: 'meters' } }],
       },
       p as unknown as Item,
+      { orgId: 'org-test' },
     );
     const step = out.pipeline[0]!;
     expect(step.tool === 'buffer' && step.params.mode === 'field' && step.params.cachedMaxMeters).toBe(40);
@@ -122,6 +122,35 @@ describe('bbox on a read', () => {
   });
 });
 
+describe('boundary clip on a read', () => {
+  const POLY = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]] };
+  const item = {
+    id: 'x',
+    data: {
+      version: 1,
+      source: { kind: 'data_layer', itemId: LEAF, layerKey: 'pts' },
+      pipeline: [],
+      featureLimit: 10,
+      outputSchema: [],
+      bbox: [],
+    },
+  } as unknown as Item;
+
+  it('applies the geometry the caller resolved, without loading a boundary item', async () => {
+    const { svc, sql, params, prisma } = svcWith({ [LEAF]: v3(LEAF, ['pts']) });
+    await svc.getGeoJson(item, v3(LEAF, ['pts']) as never, { boundaryGeometry: POLY });
+    expect(sql[0]).toContain('ST_GeomFromGeoJSON');
+    expect(params[0]).toContain(JSON.stringify(POLY));
+    expect(prisma.item.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('reads unclipped when no geometry is passed', async () => {
+    const { svc, sql } = svcWith({ [LEAF]: v3(LEAF, ['pts']) });
+    await svc.getGeoJson(item, v3(LEAF, ['pts']) as never, {});
+    expect(sql[0]).not.toContain('ST_GeomFromGeoJSON');
+  });
+});
+
 describe('two-input tools on save', () => {
   it('pins a missing otherSource layerKey to the only sublayer', async () => {
     const { svc } = svcWith({ [OTHER]: v3(OTHER, ['bounds']) });
@@ -132,6 +161,7 @@ describe('two-input tools on save', () => {
         pipeline: [{ tool: 'clip', params: { otherSource: { kind: 'data_layer', itemId: OTHER } } }],
       },
       v3(LEAF, ['pts']) as unknown as Item,
+      { orgId: 'org-test' },
     );
     expect((out.pipeline[0]!.params as { otherSource: { layerKey?: string } }).otherSource.layerKey).toBe('bounds');
   });
@@ -148,6 +178,7 @@ describe('two-input tools on save', () => {
           ],
         },
         v3(LEAF, ['pts']) as unknown as Item,
+        { orgId: 'org-test' },
       ),
     ).rejects.toThrow(/otherSource/);
   });

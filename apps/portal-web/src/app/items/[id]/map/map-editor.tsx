@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppWindow,
   Check,
+  CopyPlus,
   Eye,
   List,
   Loader2,
@@ -60,10 +61,12 @@ import { SelectToolbar, type SelectToolMode } from './select-tool';
 import { useFeatureEditing, type EditableLayerInfo } from './feature-editing';
 import type { DrawGeometryType } from './use-terra-draw';
 import { BuilderShell } from '@/components/builder-shell/builder-shell';
-import { ChartSpline, Layers as LayersIcon, MessageSquare, PencilLine, Printer, Ruler, Settings as SettingsIcon } from 'lucide-react';
+import { ChartSpline, Layers as LayersIcon, MessageSquare, PencilLine, Printer, Ruler, ScanSearch, Settings as SettingsIcon } from 'lucide-react';
 import { MarkupPanel } from './markup-panel';
+import { SaveMapCopyDialog } from './save-map-copy-dialog';
 import { ElevationProfileTool } from './elevation-profile';
 import { MeasureTool } from './measure-tool';
+import { useSharedWhatsHere, WhatsHereTool } from './whats-here/whats-here-tool';
 import { VisibilityTool } from './visibility-tool';
 import { mapHasElevationSource, resolveDemForBbox } from '@/lib/dem-resolver';
 import {
@@ -189,6 +192,12 @@ interface Props {
    */
   scratch?: boolean;
   /**
+   * #797: whether the caller may create items (can_publish_items).
+   * Gates "Save as", which a view-only reader of the map can use too:
+   * it is how they make their own version of someone else's map.
+   */
+  canCreate?: boolean;
+  /**
    * #185: auto-add this portal item's layers on first mount, using
    * the same construction the Add Layer dialog uses (all sublayers,
    * grouped). Drives the "Add to map" buttons on item pages and the
@@ -264,6 +273,7 @@ export function MapEditor({
   geoBoundaries = [],
   currentUser = null,
   scratch = false,
+  canCreate = false,
   addItemId,
   addLayerKey,
 }: Props) {
@@ -485,6 +495,13 @@ export function MapEditor({
   // Measure tool: distance + area sketches on the map canvas.
   // Local only — nothing persists to a layer.
   const [measureOpen, setMeasureOpen] = useState(false);
+  // #796 What's Here. Owns map clicks while open, like Measure.
+  const [whatsHereOpen, setWhatsHereOpen] = useState(false);
+  // A What's Here share link (#wh=) opens the panel on its area.
+  const sharedWhatsHere = useSharedWhatsHere();
+  useEffect(() => {
+    if (sharedWhatsHere) setWhatsHereOpen(true);
+  }, [sharedWhatsHere]);
   // #154: Markup panel + per-map drawing sets. Hydrated from the
   // initial map data so a fresh page-load renders existing
   // drawings on the canvas immediately. The panel manages writes
@@ -1176,6 +1193,7 @@ export function MapEditor({
   useEffect(() => {
     if (!featureEditing.active) return;
     setMeasureOpen(false);
+    setWhatsHereOpen(false);
     setMarkupStandDown((n) => n + 1);
   }, [featureEditing.active]);
 
@@ -1835,6 +1853,14 @@ export function MapEditor({
     }
   }
 
+  // #797: Save as. The copy takes the live state, unsaved changes
+  // included, built the same way save() builds its payload.
+  const [copyOpen, setCopyOpen] = useState(false);
+  function liveMapData() {
+    const cam = canvasRef.current?.getCamera();
+    return { ...(cam ? { ...map, ...cam } : map), drawings };
+  }
+
   // #187 scratch save-as flow: name the map, create the item with
   // the current state (live camera included), then move to the real
   // builder for the new item.
@@ -2012,6 +2038,26 @@ export function MapEditor({
               if (markupOpen) setMarkupOpen(false);
               if (profileOpen) setProfileOpen(false);
               if (visibilityOpen) setVisibilityOpen(false);
+              if (whatsHereOpen) setWhatsHereOpen(false);
+            }
+            return next;
+          });
+        }}
+      />
+      <ToolbarIconToggle
+        Icon={ScanSearch}
+        label={t('whatsHere.button')}
+        active={whatsHereOpen}
+        onClick={() => {
+          setWhatsHereOpen((v) => {
+            const next = !v;
+            if (next) {
+              if (featureEditing.active) featureEditing.deactivate();
+              if (selectTool !== 'off') setSelectTool('off');
+              if (markupOpen) setMarkupOpen(false);
+              if (measureOpen) setMeasureOpen(false);
+              if (profileOpen) setProfileOpen(false);
+              if (visibilityOpen) setVisibilityOpen(false);
             }
             return next;
           });
@@ -2107,6 +2153,16 @@ export function MapEditor({
           <AppWindow className="h-4 w-4" />
           {t('mapEditor.createAppButton')}
         </a>
+      ) : null}
+      {!scratch && canCreate ? (
+        <button
+          type="button"
+          onClick={() => setCopyOpen(true)}
+          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2"
+        >
+          <CopyPlus className="h-4 w-4" />
+          {t('mapSaveAs.button')}
+        </button>
       ) : null}
       {canEdit ? (
         <>
@@ -2303,6 +2359,7 @@ export function MapEditor({
               profileOpen ||
               visibilityOpen ||
               measureOpen ||
+              whatsHereOpen ||
               featureEditing.canvasProps.suppressPopup
             }
             editClaimedLayerIds={featureEditing.canvasProps.editClaimedLayerIds}
@@ -2314,6 +2371,25 @@ export function MapEditor({
             onClose={() => setMeasureOpen(false)}
             onDrawActiveChange={onClickToolActive}
             save={
+              !scratch && currentUser
+                ? {
+                    mapId: itemId,
+                    currentUser,
+                    canEditMap: canEdit,
+                    drawings,
+                    onDrawingsChange: setDrawings,
+                  }
+                : undefined
+            }
+          />
+          <WhatsHereTool
+            map={mapLibre}
+            open={whatsHereOpen}
+            onClose={() => setWhatsHereOpen(false)}
+            mapLayers={map.layers}
+            onDrawActiveChange={onClickToolActive}
+            shared={sharedWhatsHere}
+            markup={
               !scratch && currentUser
                 ? {
                     mapId: itemId,
@@ -2351,6 +2427,7 @@ export function MapEditor({
               if (next !== 'off') {
                 featureEditing.deactivate();
                 setMeasureOpen(false);
+                setWhatsHereOpen(false);
                 setMarkupStandDown((n) => n + 1);
               }
               setSelectTool(next);
@@ -2584,6 +2661,20 @@ export function MapEditor({
       {/* Modal-style overlays render outside BuilderShell so they sit
           above its z-20 layer. Both already use higher z-index (z-30,
           z-40) and are positioned `fixed inset-0`. */}
+      {!scratch && canCreate ? (
+        <SaveMapCopyDialog
+          open={copyOpen}
+          onOpenChange={setCopyOpen}
+          sourceId={itemId}
+          sourceTitle={itemTitle}
+          hasMarkup={drawings.some((d) => d.features.length > 0)}
+          hasUnsavedChanges={dirty}
+          getData={liveMapData}
+          onBeforeNavigate={() => {
+            skipUnloadGuardRef.current = true;
+          }}
+        />
+      ) : null}
       <AddLayerDialog
         open={addOpen}
         onClose={() => setAddOpen(false)}

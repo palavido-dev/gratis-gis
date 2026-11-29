@@ -13,6 +13,7 @@ import {
 
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RunAsSystem } from '../common/tenant-context.js';
 
 /**
  * Flag that the restore flow raises while it is actively rewriting
@@ -100,6 +101,8 @@ export class MaintenanceModeService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly leader?: LeaderElectionService,
   ) {}
 
+  // The poll timer started here inherits this system context.
+  @RunAsSystem('cron:maintenance-mode-poll')
   async onModuleInit(): Promise<void> {
     // Leader crons pause while maintenance is on (restore running or
     // a failed restore holding the portal).
@@ -261,7 +264,7 @@ export class MaintenanceModeService implements OnModuleInit, OnModuleDestroy {
 
   private async refresh(): Promise<void> {
     try {
-      const row = await this.prisma.systemSetting.findUnique({
+      const row = await this.prisma.systemSetting.findFirst({
         where: { key: MAINTENANCE_KEY },
       });
       this.applyValue((row?.value as MaintenanceValue | undefined) ?? null);

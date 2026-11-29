@@ -12,8 +12,11 @@ sealed class PortalError(
   message: String,
 ) : Exception(message) {
 
-  /** 401 or 403. */
-  class Auth(status: Int, message: String) : PortalError(status, message)
+  /**
+   * 401 or 403. `code` is the server's error code when it sent one, such
+   * as `org_read_only` when the org may not take writes (RB-12).
+   */
+  class Auth(status: Int, message: String, val code: String? = null) : PortalError(status, message)
 
   /** 404. */
   class NotFound(message: String) : PortalError(404, message)
@@ -49,7 +52,7 @@ sealed class PortalError(
       retryAfter: String?,
       body: kotlinx.serialization.json.JsonObject? = null,
     ): PortalError = when (status) {
-      401, 403 -> Auth(status, message)
+      401, 403 -> Auth(status, message, (body?.get("code") as? kotlinx.serialization.json.JsonPrimitive)?.content)
       404 -> NotFound(message)
       400, 422 -> Validation(status, message)
       409 -> Conflict(

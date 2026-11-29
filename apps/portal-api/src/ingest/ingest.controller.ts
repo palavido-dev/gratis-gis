@@ -14,7 +14,9 @@ import {
   Res,
   UploadedFile,
   UseInterceptors,
+  UseGuards,
 } from '@nestjs/common';
+import { LegacyFeatureTablesGuard } from '../features/legacy-feature-tables.js';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
@@ -358,7 +360,7 @@ export class IngestController {
     @Body() body: StartIngestUploadDto,
   ) {
     this.requireImportCapability(user);
-    return this.uploadService().start(user.id, body.fileName, body.sizeBytes);
+    return this.uploadService().start(user.id, user.orgId, body.fileName, body.sizeBytes);
   }
 
   /** Presigned part URLs, at most 100 per call. */
@@ -415,6 +417,8 @@ export class IngestController {
   }
 
   @Post('items/:id/ingest')
+  // Writes a per-item feature table: 404 when the install serves many orgs.
+  @UseGuards(LegacyFeatureTablesGuard)
   @UseInterceptors(FileInterceptor('file', INGEST_COLLECT_UPLOAD))
   async ingestFile(
     @CurrentUser() user: AuthUser,
@@ -908,7 +912,7 @@ export class IngestController {
         // import used to leave it stale. Before the bbox read, which
         // re-reads the item, same order as the worker.
         await this.dataLayerTables.stampFeatureCounts(itemId);
-        const fresh = await this.prisma.item.findUnique({
+        const fresh = await this.prisma.item.findFirst({
           where: { id: itemId },
           select: { data: true },
         });

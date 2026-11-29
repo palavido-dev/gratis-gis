@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
+import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import {
   AgoImportService,
@@ -156,14 +157,15 @@ export class AgoImportJobsService
 
   private async beatWaiting(): Promise<void> {
     if (this.waiting.length === 0) return;
-    await this.prisma.agoImportJob
-      .updateMany({
+    // The waiting list can hold jobs of several orgs.
+    await runAsSystem('job-heartbeat', () =>
+      this.prisma.agoImportJob.updateMany({
         where: { id: { in: this.waiting.map((w) => w.id) }, status: 'queued' },
         data: { lastHeartbeatAt: new Date() },
-      })
-      .catch(() => {
-        /* a missed beat just risks an early reclaim; never fatal */
-      });
+      }),
+    ).catch(() => {
+      /* a missed beat just risks an early reclaim; never fatal */
+    });
   }
 
   /** Start waiting runners while this process has a free slot. */
@@ -175,10 +177,19 @@ export class AgoImportJobsService
       const next = this.waiting.shift()!;
       this.runningHere += 1;
       setImmediate(() => {
-        void next.run().finally(() => {
-          this.runningHere -= 1;
-          this.pump();
-        });
+        // Started inside a promise, so a runner that throws before its
+        // own promise exists still gives its slot back.
+        void Promise.resolve()
+          .then(() => next.run())
+          .catch((e: unknown) => {
+            this.log.error(
+              `AGO import job ${next.id} could not start: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          })
+          .finally(() => {
+            this.runningHere -= 1;
+            this.pump();
+          });
       });
     }
   }
@@ -190,7 +201,7 @@ export class AgoImportJobsService
     // (the update is status-guarded and idempotent) but pointless.
     if (!this.leader.shouldRun()) return;
     try {
-      await this.recoverStaleRunning();
+      await runAsSystem('job-recover', () => this.recoverStaleRunning());
     } catch (err) {
       this.log.warn(
         `AGO stale-job recovery failed: ${
@@ -290,9 +301,15 @@ export class AgoImportJobsService
     // `errorMessage` and flips status to `failed`; the .catch() here
     // is defensive and just logs (any real failure should already
     // have been captured by the runner's own try/catch).
+    //
+    // The runner sets its own tenant context. pump() starts it from
+    // whichever call frees a slot, which can be another org's job
+    // finishing, and a timer started there would otherwise carry that
+    // job's context.
+    const orgId = input.user.orgId;
     this.waiting.push({
       id: row.id,
-      run: () => this.runJob(row.id, input).catch((e) => {
+      run: () => runAsOrg(orgId, () => this.runJob(row.id, input)).catch((e) => {
         this.log.error(
           `AGO import job ${row.id} threw outside its handler: ${
             e instanceof Error ? e.message : e
@@ -324,7 +341,7 @@ export class AgoImportJobsService
    * (don't leak existence across org boundaries).
    */
   async get(user: AuthUser, id: string): Promise<AgoImportJobDto> {
-    const row = await this.prisma.agoImportJob.findUnique({ where: { id } });
+    const row = await this.prisma.agoImportJob.findFirst({ where: { id } });
     if (!row || row.orgId !== user.orgId) {
       throw new NotFoundException(`AGO import job ${id} not found.`);
     }
@@ -337,7 +354,7 @@ export class AgoImportJobsService
    * this is a no-op (returns the current row).
    */
   async cancel(user: AuthUser, id: string): Promise<AgoImportJobDto> {
-    const row = await this.prisma.agoImportJob.findUnique({ where: { id } });
+    const row = await this.prisma.agoImportJob.findFirst({ where: { id } });
     if (!row || row.orgId !== user.orgId) {
       throw new NotFoundException(`AGO import job ${id} not found.`);
     }
@@ -364,7 +381,7 @@ export class AgoImportJobsService
   private async runJob(jobId: string, input: StartJobInput): Promise<void> {
     // Flip queued -> running. If the row was cancelled before
     // the runner started, respect that and exit.
-    const queued = await this.prisma.agoImportJob.findUnique({
+    const queued = await this.prisma.agoImportJob.findFirst({
       where: { id: jobId },
     });
     if (!queued) return;
@@ -416,7 +433,7 @@ export class AgoImportJobsService
           // terminal state. Without this, the runner would keep
           // chewing through items even after the user clicked
           // Cancel in the UI.
-          const fresh = await this.prisma.agoImportJob.findUnique({
+          const fresh = await this.prisma.agoImportJob.findFirst({
             where: { id: jobId },
             select: { status: true },
           });

@@ -66,7 +66,7 @@ import {
   type FeatureRecord,
   type MapLayerFilter,
 } from '@gratis-gis/shared-types';
-import { isUuid, type GeoJsonGeometry } from '@gratis-gis/engine';
+import type { GeoJsonGeometry } from '@gratis-gis/engine';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { ExpressionsService } from '../expressions/expressions.service.js';
@@ -82,11 +82,13 @@ import {
 } from '../items/sharing.service.js';
 import { EditorPolicyService } from '../items/editor-policy.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { resolveClipBoundaryGeometry } from '../items/clip-boundary.js';
 import {
   DataLayerFeaturesService,
   type EngineVia,
 } from './features.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { AreaOfInterestService } from '../area-of-interest/area-of-interest.service.js';
 import {
   csvColumnPlan,
   csvFeatureRow,
@@ -99,7 +101,11 @@ import {
   parseDeltaLimit,
   parseSinceParam,
 } from './layer-delta.js';
-import { parsePagingParams, unpagedFeatureReadAllowed } from './feature-paging.js';
+import {
+  featureStreamBudget,
+  parsePagingParams,
+  unpagedFeatureReadAllowed,
+} from './feature-paging.js';
 import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
@@ -116,6 +122,8 @@ import {
   tileCacheControl,
   tileJsonBase,
 } from './tile-settings.js';
+import { TileThrottle } from '../common/tile-throttle.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class AppendFeatureDto {
   @IsOptional() @IsString() globalId?: string;
@@ -246,6 +254,7 @@ export class DataLayerFeaturesController {
     private readonly prisma: PrismaService,
     private readonly editorPolicy: EditorPolicyService,
     private readonly notifications: NotificationsService,
+    private readonly areas: AreaOfInterestService,
     @Optional() private readonly expressions?: ExpressionsService,
   ) {}
 
@@ -394,6 +403,7 @@ export class DataLayerFeaturesController {
     await streamFeatureCollection(
       res,
       this.v3.iterateFeatures(itemId, layerId, iterOpts),
+      featureStreamBudget('signed-in'),
     );
   }
 
@@ -610,6 +620,7 @@ export class DataLayerFeaturesController {
    * and this is the convention every tile server (pg_tileserv,
    * martin, vector tile spec) follows.
    */
+  @TileThrottle()
   @Get('tile/:z/:x/:y.mvt')
   async tile(
     @Req() req: Request,
@@ -1028,12 +1039,14 @@ export class DataLayerFeaturesController {
     }
 
     const via = await this.resolveVia(user, parsed.via);
+    const areaOfInterestId = await this.areas.touch(parsed.areaId);
     const opts: {
       groupBy?: string[];
       aggs: typeof parsed.aggs;
       bbox?: [number, number, number, number];
       geoLimit?: unknown;
       boundaryClip?: unknown;
+      areaOfInterestId?: string;
       ownRowsOnly?: { userId: string };
       where?: typeof parsed.where;
       via?: EngineVia;
@@ -1049,6 +1062,7 @@ export class DataLayerFeaturesController {
     if (parsed.bin) opts.bin = parsed.bin;
     if (parsed.limit !== undefined) opts.limit = parsed.limit;
     if (parsed.asOf !== undefined) opts.asOf = parsed.asOf;
+    if (areaOfInterestId) opts.areaOfInterestId = areaOfInterestId;
     if (geoLimit) opts.geoLimit = geoLimit;
     if (rowScope === 'own') opts.ownRowsOnly = { userId: user.id };
     if (clip) {
@@ -1577,6 +1591,7 @@ export class DataLayerFeaturesController {
     } = { ...opts };
     if (at) iterOpts.at = at;
 
+    const signal = res.req ? requestAbortSignal(res.req, res) : undefined;
     if (geoParquetExportsRunning >= GEOPARQUET_EXPORT_SLOTS) {
       res.setHeader('Retry-After', '30');
       throw new HttpException(
@@ -1585,7 +1600,6 @@ export class DataLayerFeaturesController {
       );
     }
     geoParquetExportsRunning += 1;
-    const signal = res.req ? requestAbortSignal(res.req, res) : undefined;
 
     // mkdtemp: atomic + 0700, same rationale as the ingest temp
     // dirs (CodeQL js/insecure-temporary-file).
@@ -1646,45 +1660,23 @@ export class DataLayerFeaturesController {
 
   /**
    * Look up a geo_boundary item by id and return its geometry. Used
-   * by the layer-level clip path (#34). Bypasses per-user authz
-   * because the clip is layer-content scope, not access (see the
-   * docstring on MapLayer.boundaryFilterItemId in shared-types).
-   * Returns null when the item is missing, soft-deleted, the wrong
-   * type, or has no geometry yet -- all of which the caller treats
-   * as "no clip applied" rather than an error so a stale layer
-   * config never blocks the map from rendering.
+   * by the layer-level clip path (#34). The clip is layer content
+   * scope, not access (see the docstring on
+   * MapLayer.boundaryFilterItemId in shared-types). The rule for which
+   * boundaries apply lives in resolveClipBoundaryGeometry, shared with
+   * the item-level GeoJSON read. Null means "no clip applied".
    */
   private async resolveBoundaryGeometry(
     user: AuthUser,
     layerItemId: string,
     boundaryItemId: string,
   ): Promise<unknown | null> {
-    // A non-UUID id would make Prisma throw (a 500); it can never match.
-    if (!boundaryItemId || !isUuid(boundaryItemId)) return null;
-    const row = await this.prisma.item.findFirst({
-      where: {
-        id: boundaryItemId,
-        type: 'geo_boundary',
-        deletedAt: null,
-      },
-      include: { shares: true },
-    });
-    if (!row) return null;
-    // The clip skips the caller's own access to the boundary on
-    // purpose (a map author picks it for the layer). It must still
-    // belong with the layer: in the layer's org, or readable by the
-    // caller. Otherwise any id from another org works as a geometry
-    // oracle: fill a layer with a point grid and see which survive.
-    if (!this.sharing.canRead(user, row, row.shares)) {
-      const layerItem = await this.prisma.item.findUnique({
-        where: { id: layerItemId },
-        select: { orgId: true },
-      });
-      if (!layerItem || layerItem.orgId !== row.orgId) return null;
-    }
-    const geom = (row.data as { geometry?: unknown } | null)?.geometry;
-    if (!geom || typeof geom !== 'object') return null;
-    return geom;
+    return resolveClipBoundaryGeometry(
+      { prisma: this.prisma, sharing: this.sharing },
+      user,
+      { id: layerItemId },
+      boundaryItemId,
+    );
   }
 
   /**
@@ -1888,19 +1880,19 @@ export class DataLayerFeaturesController {
     creator: AuthUser;
   }): Promise<void> {
     try {
-      const editor = await this.prisma.item.findUnique({
+      const editor = await this.prisma.item.findFirst({
         where: { id: args.editorId },
         select: { id: true, title: true, ownerId: true, type: true, data: true },
       });
       // #258: accept both legacy type='editor' and migrated
       // type='web_app' + data.template='editor'.
       if (!editor || !isEditorItem(editor)) return;
-      const dataLayer = await this.prisma.item.findUnique({
+      const dataLayer = await this.prisma.item.findFirst({
         where: { id: args.dataLayerId },
         select: { title: true },
       });
       const dataLayerTitle = dataLayer?.title ?? args.layerKey;
-      const creatorRow = await this.prisma.user.findUnique({
+      const creatorRow = await this.prisma.user.findFirst({
         where: { id: args.creator.id },
         select: { fullName: true, username: true },
       });
@@ -1991,12 +1983,12 @@ export class DataLayerFeaturesController {
         args.dataLayerId,
       );
       if (!dc) return;
-      const dataLayer = await this.prisma.item.findUnique({
+      const dataLayer = await this.prisma.item.findFirst({
         where: { id: args.dataLayerId },
         select: { title: true },
       });
       const dataLayerTitle = dataLayer?.title ?? args.layerKey;
-      const creatorRow = await this.prisma.user.findUnique({
+      const creatorRow = await this.prisma.user.findFirst({
         where: { id: args.creator.id },
         select: { fullName: true, username: true },
       });
@@ -2048,7 +2040,7 @@ export class DataLayerFeaturesController {
     @Param('layerId') layerId: string,
     @Body() body: CalculateFieldDto,
   ) {
-    const { scope, isTable } = await this.assertV3Layer(
+    const { scope, isTable, item } = await this.assertV3Layer(
       user,
       itemId,
       layerId,
@@ -2056,6 +2048,7 @@ export class DataLayerFeaturesController {
     );
     return this.v3.calculateField({
       itemId,
+      orgId: item.orgId,
       layerId,
       expression: body.expression,
       outputName: body.outputName,
@@ -2129,6 +2122,7 @@ export class DataLayerFeaturesController {
   }
 
   @Delete('features/:fid')
+  @AllowWhenReadOnly()
   async remove(
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,

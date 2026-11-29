@@ -67,7 +67,7 @@ interface FakePrisma {
     findMany: jest.Mock;
   };
   user: {
-    findUnique: jest.Mock;
+    findFirst: jest.Mock;
   };
   $queryRaw: jest.Mock;
   $transaction: jest.Mock;
@@ -83,7 +83,7 @@ function makePrisma(): FakePrisma {
       findMany: jest.fn().mockResolvedValue([] as ItemShare[]),
     },
     user: {
-      findUnique: jest.fn().mockResolvedValue({
+      findFirst: jest.fn().mockResolvedValue({
         fullName: 'Alice Author',
         username: 'alice',
       }),

@@ -6,7 +6,7 @@ import type { ItemType, Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { readV3Layers } from '../data-layer/read-v3-layers.js';
-import { itemBbox } from '../items/item-bbox.js';
+import { itemBbox, mayUseExtentOf } from '../items/item-bbox.js';
 import { DataLayerTablesService } from '../data-layer/tables.service.js';
 import {
   SearchIndexJobsService,
@@ -31,6 +31,7 @@ import {
   type DanglingRefCandidate,
 } from './dangling-refs.js';
 import { StorageService } from '../storage/storage.service.js';
+import { systemOwner } from '../storage/object-keys.js';
 
 /**
  * Heuristics-based analytics for the /admin/housekeeping page.
@@ -127,8 +128,10 @@ export type StaleCandidate = {
  * carry a `.png` suffix after the UUID, and a style references them by
  * that full key, so the suffix is captured for map-icon only.
  */
+// Keys in both layouts: `<kind>/<uuid>` and `<kind>/o/<orgId>/<uuid>`.
+// Every repetition is bounded, so the match costs the same on any text.
 export const STORAGE_KEY_REF_PATTERN =
-  '((?:feature-attachment|item-file|item-tile-layer|item-point-cloud)/[0-9a-fA-F-]{36}|map-icon/[0-9a-fA-F-]{36}(?:\\.png)?)';
+  '((?:feature-attachment|item-file|item-tile-layer|item-point-cloud)/(?:o/[0-9a-f-]{36}/)?[0-9a-fA-F-]{36}|map-icon/(?:o/[0-9a-f-]{36}/)?[0-9a-fA-F-]{36}(?:\\.png)?)';
 
 @Injectable()
 export class HousekeepingService {
@@ -368,7 +371,7 @@ export class HousekeepingService {
   ): Promise<DanglingRefCandidate[]> {
     const out: DanglingRefCandidate[] = [];
 
-    const org = await this.prisma.organization.findUnique({
+    const org = await this.prisma.organization.findFirst({
       where: { id: orgId },
       select: { landingFeaturedItemIds: true },
     });
@@ -1436,7 +1439,10 @@ export class HousekeepingService {
     try {
       referenced = await this.referencedStorageKeys();
       for (const prefix of HousekeepingService.ORPHAN_SWEEP_PREFIXES) {
-        const objects = await this.storage.listObjectsUnder(`${prefix}/`);
+        const objects = await this.storage.listObjectsUnder(
+          `${prefix}/`,
+          systemOwner('housekeeping:orphan-sweep'),
+        );
         let orphanCount = 0;
         let orphanBytes = 0;
         for (const obj of objects) {
@@ -1523,7 +1529,10 @@ export class HousekeepingService {
     let freedBytes = 0;
     let failedCount = 0;
     for (const orphan of collected.orphans) {
-      const ok = await this.storage.deleteObject(orphan.key);
+      const ok = await this.storage.deleteObject(
+        orphan.key,
+        systemOwner('housekeeping:orphan-sweep'),
+      );
       if (ok) {
         deletedCount += 1;
         freedBytes += orphan.sizeBytes;
@@ -1660,7 +1669,7 @@ export class HousekeepingService {
       // Skip the write when the value didn't change (saves a write
       // amplification round on every recompute even when nothing
       // moved). Compare element-by-element since [] !== [] in JS.
-      const existing = await this.prisma.item.findUnique({
+      const existing = await this.prisma.item.findFirst({
         where: { id: it.id },
         select: { bbox: true },
       });
@@ -1780,12 +1789,13 @@ export class HousekeepingService {
     }
     if (missing.length > 0) {
       const rows = await this.prisma.item.findMany({
-        // Same org only: a map must not pick up (and so reveal) the
-        // extent of an item in another org by naming its id.
-        where: { id: { in: missing }, orgId, deletedAt: null },
-        select: { bbox: true },
+        where: { id: { in: missing }, deletedAt: null },
+        select: { bbox: true, orgId: true, access: true },
       });
       for (const row of rows) {
+        // Same rule as the background refresh: a map must not pick up
+        // (and so reveal) the extent of another org's non-public item.
+        if (!mayUseExtentOf({ orgId }, row)) continue;
         const b = row.bbox as number[] | null;
         if (Array.isArray(b) && b.length === 4) {
           w = Math.min(w, b[0]!);

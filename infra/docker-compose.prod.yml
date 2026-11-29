@@ -71,15 +71,16 @@ services:
     # pages actually written; the cap is the headroom for one
     # tile-build to land on.
     shm_size: 1g
-    # pg_partman's background worker schedules
-    # partman.run_maintenance() so future observation partitions
-    # keep getting created. Load-bearing since the premake-tuning
-    # migration reduced premake from 24 to 4: without a scheduler,
-    # inserts would start falling into the DEFAULT partition about
-    # four months after the last maintenance. Hourly checks are
-    # plenty for monthly partitions. The worker connects as the app
-    # role to the app database (that role created the extension and
-    # owns the partman config).
+    # pg_partman's background worker is not loaded. On Postgres
+    # 17.12 it fails on every run (#758, pgpartman/pg_partman#891).
+    # portal-api calls partman.run_maintenance_proc() hourly instead
+    # (maintenance/partition-maintenance.service.ts), so future
+    # observation partitions keep getting created. That job is
+    # load-bearing since the premake-tuning migration reduced
+    # premake from 24 to 4: without it, inserts would start falling
+    # into the DEFAULT partition about four months after the last
+    # maintenance. The runway check (hourly in the API, and in
+    # infra/doctor.sh) says if it stops.
     #
     # Server tuning. Everything below the partman flags is sized for
     # the demo host (4 vCPU, 7.6 GB RAM, one SSD, Postgres sharing the
@@ -98,13 +99,7 @@ services:
     command:
       - postgres
       - -c
-      - shared_preload_libraries=pg_partman_bgw,pg_stat_statements
-      - -c
-      - pg_partman_bgw.interval=3600
-      - -c
-      - pg_partman_bgw.role=${POSTGRES_USER:-gratisgis}
-      - -c
-      - pg_partman_bgw.dbname=${POSTGRES_DB:-gratisgis}
+      - shared_preload_libraries=pg_stat_statements
       # Memory. The whole database fits in shared_buffers with room
       # to grow, so the engine's collapse-then-filter reads stop
       # paying for disk. work_mem is per sort/hash node per backend;
@@ -212,7 +207,7 @@ services:
       - gratis-net
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.0.8
     container_name: gratis-gis-prod-keycloak
     restart: unless-stopped
     depends_on:
@@ -236,6 +231,10 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"
       KC_METRICS_ENABLED: "true"
+      # Keycloak feature list; admin-api is already on by default. Add
+      # admin-fine-grained-authz to scope the narrow
+      # provisioning account (infra/keycloak/provisioner-account.py).
+      KC_FEATURES: ${KEYCLOAK_FEATURES:-admin-api}
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD must be set in .env.prod}
       # JVM ceiling + Agroal connection-pool hardening. The validation
@@ -518,10 +517,17 @@ services:
       # Used for stored item credentials (#36) and the SMTP password
       # in admin Notifications. Generate with:
       #   openssl rand -base64 32
-      # If this is rotated after-the-fact, every encrypted row in
-      # item_credential and system_setting becomes unreadable -- treat
-      # it as effectively immutable once set.
+      # To change it, follow docs/operations/secret-rotation.md: the old
+      # key goes in CREDENTIAL_ENCRYPTION_KEY_PREVIOUS until the rekey
+      # has moved every stored credential to the new one. Replacing it
+      # without that makes every stored credential unreadable.
       CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?CREDENTIAL_ENCRYPTION_KEY must be set in .env.prod}
+      CREDENTIAL_ENCRYPTION_KEY_PREVIOUS: ${CREDENTIAL_ENCRYPTION_KEY_PREVIOUS:-}
+      # Signs ArcGIS Pro and QGIS sign-in tokens. Only this service gets
+      # it. Empty on purpose when an older .env.prod has no line yet:
+      # the api then falls back to the MinIO secret and logs a warning,
+      # and the next ./infra/deploy.sh adds the line.
+      GRATIS_SIGNING_SECRET: ${GRATIS_SIGNING_SECRET:-}
       # MinIO / S3. Variable names match what storage.service.ts /
       # backup.service.ts read; no S3_* aliases.
       #
@@ -636,10 +642,29 @@ services:
       # .env.prod left /portal-info reporting `scripts: false` with no
       # indication why. Found by setting it and watching nothing happen.
       PORTAL_SCRIPTS_ENABLED: ${PORTAL_SCRIPTS_ENABLED:-}
+      # One organization (unset, every self-hosted install) or many
+      # (`multi`, the hosted service). Leave unset when self-hosting.
+      # GRATIS_TENANCY_STRICT=1 only adds debug logging in multi mode.
+      GRATIS_TENANCY: ${GRATIS_TENANCY:-}
+      GRATIS_TENANCY_STRICT: ${GRATIS_TENANCY_STRICT:-}
+      OPERATOR_API_TOKEN_SHA256: ${OPERATOR_API_TOKEN_SHA256:-}
+      # Narrow Keycloak account used only to add an address to the web
+      # client. Unset, the API's own account is used instead.
+      KEYCLOAK_PROVISIONER_CLIENT_ID: ${KEYCLOAK_PROVISIONER_CLIENT_ID:-}
+      KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:-}
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      KEYCLOAK_WEB_CLIENT_ID: ${KEYCLOAK_WEB_CLIENT_ID:-}
+      OPERATOR_TENANT_SCHEME: ${OPERATOR_TENANT_SCHEME:-}
+      OPERATOR_CONFIRM_HOST: ${OPERATOR_CONFIRM_HOST:-}
+      OPERATOR_REQUEST_LEASE_MS: ${OPERATOR_REQUEST_LEASE_MS:-}
       # Unpaged feature reads. Empty keeps the full stream; `required`
       # refuses a read without limit and cursor and points at the csv
       # export instead.
       GRATIS_FEATURE_QUERY_PAGE: ${GRATIS_FEATURE_QUERY_PAGE:-}
+      GRATIS_FEATURE_QUERY_MAX_BYTES: ${GRATIS_FEATURE_QUERY_MAX_BYTES:-}
+      GRATIS_FEATURE_QUERY_MAX_MS: ${GRATIS_FEATURE_QUERY_MAX_MS:-}
+      GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES: ${GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES:-}
+      GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS: ${GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS:-}
       # Notification address. Submissions persist regardless; this only
       # decides whether an email goes out. Note this was never passed
       # through before, which is why the old code path silently fell
@@ -670,6 +695,22 @@ services:
       GEOPARQUET_EXPORT_CONCURRENCY: ${GEOPARQUET_EXPORT_CONCURRENCY:-}
       SEARCH_INDEX_BUILD_TIMEOUT_MS: ${SEARCH_INDEX_BUILD_TIMEOUT_MS:-}
       BACKUP_ALLOWED_DIRS: ${BACKUP_ALLOWED_DIRS:-}
+      # Off-site backup copy (also settable on the Backup admin page).
+      BACKUP_OFFSITE_ENABLED: ${BACKUP_OFFSITE_ENABLED:-}
+      BACKUP_OFFSITE_ENDPOINT: ${BACKUP_OFFSITE_ENDPOINT:-}
+      BACKUP_OFFSITE_REGION: ${BACKUP_OFFSITE_REGION:-}
+      BACKUP_OFFSITE_BUCKET: ${BACKUP_OFFSITE_BUCKET:-}
+      BACKUP_OFFSITE_PREFIX: ${BACKUP_OFFSITE_PREFIX:-}
+      BACKUP_OFFSITE_PATH_STYLE: ${BACKUP_OFFSITE_PATH_STYLE:-}
+      BACKUP_OFFSITE_ACCESS_KEY_ID: ${BACKUP_OFFSITE_ACCESS_KEY_ID:-}
+      BACKUP_OFFSITE_SECRET_ACCESS_KEY: ${BACKUP_OFFSITE_SECRET_ACCESS_KEY:-}
+      BACKUP_OFFSITE_SECRET_ACCESS_KEY_FILE: ${BACKUP_OFFSITE_SECRET_ACCESS_KEY_FILE:-}
+      BACKUP_OFFSITE_PUBLIC_KEY: ${BACKUP_OFFSITE_PUBLIC_KEY:-}
+      BACKUP_OFFSITE_RETENTION_DAYS: ${BACKUP_OFFSITE_RETENTION_DAYS:-}
+      BACKUP_OFFSITE_ALERT_DAYS: ${BACKUP_OFFSITE_ALERT_DAYS:-}
+      BACKUP_OFFSITE_MAX_UPLOAD_HOURS: ${BACKUP_OFFSITE_MAX_UPLOAD_HOURS:-}
+      BACKUP_OFFSITE_ALLOW_HTTP: ${BACKUP_OFFSITE_ALLOW_HTTP:-}
+      BACKUP_OFFSITE_ALLOW_LOCAL_ENDPOINT: ${BACKUP_OFFSITE_ALLOW_LOCAL_ENDPOINT:-}
       NOTIFICATIONS_MAX_QUEUED_HOURS: ${NOTIFICATIONS_MAX_QUEUED_HOURS:-}
       NOTIFY_ADDRESS_HOURLY_LIMIT: ${NOTIFY_ADDRESS_HOURLY_LIMIT:-}
       PORTAL_MASTER_ADMIN: ${PORTAL_MASTER_ADMIN:-}
@@ -705,6 +746,10 @@ services:
       # Address geocoding for CSV imports. This stack runs no
       # Nominatim, so it stays off unless you point it at one.
       NOMINATIM_URL: ${NOMINATIM_URL:-}
+      OPEN_GEOCODE_URL: ${OPEN_GEOCODE_URL:-}
+      # Admin -> Geocoding: portal-worker serves the index it builds
+      # here. Used only while it answers.
+      MANAGED_GEOCODER_URL: ${MANAGED_GEOCODER_URL:-http://portal-worker:8091}
       # `off` stops the admin Updates page from calling GitHub.
       UPDATE_CHECK: ${UPDATE_CHECK:-}
       # Name of the install's organization when the admin first signs
@@ -807,6 +852,14 @@ services:
       ENABLE_CRONS: "false"
       # No PORTAL_SCRIPTS_ENABLED here: this process never claims
       # script runs (worker.main.ts). script-runner is the only claimer.
+      # Must match portal-api (see the note there).
+      GRATIS_TENANCY: ${GRATIS_TENANCY:-}
+      GRATIS_TENANCY_STRICT: ${GRATIS_TENANCY_STRICT:-}
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      KEYCLOAK_WEB_CLIENT_ID: ${KEYCLOAK_WEB_CLIENT_ID:-}
+      OPERATOR_TENANT_SCHEME: ${OPERATOR_TENANT_SCHEME:-}
+      OPERATOR_CONFIRM_HOST: ${OPERATOR_CONFIRM_HOST:-}
+      OPERATOR_REQUEST_LEASE_MS: ${OPERATOR_REQUEST_LEASE_MS:-}
       # Cap the Prisma pool below the API default (25). The worker does
       # not serve tiles, so it does not need a wide pool, and this keeps
       # total DB demand (portal-api 2x25 + this + script-runner +
@@ -828,6 +881,7 @@ services:
       KEYCLOAK_ADMIN_CLIENT_ID: ${KEYCLOAK_ADMIN_CLIENT_ID:-portal-api-admin}
       KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?KEYCLOAK_ADMIN_CLIENT_SECRET must be set in .env.prod}
       CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:?CREDENTIAL_ENCRYPTION_KEY must be set in .env.prod}
+      CREDENTIAL_ENCRYPTION_KEY_PREVIOUS: ${CREDENTIAL_ENCRYPTION_KEY_PREVIOUS:-}
       MINIO_ENDPOINT: https://${STORAGE_DOMAIN:-storage.gratisgis.org}
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
@@ -844,9 +898,22 @@ services:
       PORTAL_NAME: ${PORTAL_NAME:-}
       # CSV address geocoding runs in import jobs here.
       NOMINATIM_URL: ${NOMINATIM_URL:-}
+      OPEN_GEOCODE_URL: ${OPEN_GEOCODE_URL:-}
+      # Admin -> Geocoding: portal-worker serves the index it builds
+      # here. Used only while it answers.
+      MANAGED_GEOCODER_URL: ${MANAGED_GEOCODER_URL:-http://portal-worker:8091}
+      # Seeds Admin -> Geocoding on a portal whose admin page is locked
+      # (PORTAL_LOCK_ADMIN_TIER), such as a public demo: comma-separated
+      # Geofabrik ids, for example us/west-virginia.
+      GEOCODER_REGIONS: ${GEOCODER_REGIONS:-}
+      ORG_EXPORT_WORK_DIR: ${ORG_EXPORT_WORK_DIR:-}
+      ORG_EXPORT_RETENTION_DAYS: ${ORG_EXPORT_RETENTION_DAYS:-}
+      GEOCODER_TIGER: ${GEOCODER_TIGER:-}
       PORTAL_BASEMAP_PMTILES_URL: ${PORTAL_BASEMAP_PMTILES_URL:-}
     volumes:
       - gg-staging:/var/lib/gg-staging
+      # Admin -> Geocoding: downloads, TIGER cache and the built index.
+      - geocoder-data:/var/lib/gratis/geocoder
 
     # Override CMD: same image but boot the worker entry point instead
     # of the http server.
@@ -899,6 +966,14 @@ services:
       # before it starts polling; without it here, a queued run would be
       # executed even with the feature turned off everywhere else.
       PORTAL_SCRIPTS_ENABLED: ${PORTAL_SCRIPTS_ENABLED:-}
+      # Must match portal-api (see the note there).
+      GRATIS_TENANCY: ${GRATIS_TENANCY:-}
+      GRATIS_TENANCY_STRICT: ${GRATIS_TENANCY_STRICT:-}
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      KEYCLOAK_WEB_CLIENT_ID: ${KEYCLOAK_WEB_CLIENT_ID:-}
+      OPERATOR_TENANT_SCHEME: ${OPERATOR_TENANT_SCHEME:-}
+      OPERATOR_CONFIRM_HOST: ${OPERATOR_CONFIRM_HOST:-}
+      OPERATOR_REQUEST_LEASE_MS: ${OPERATOR_REQUEST_LEASE_MS:-}
       # Small Prisma pool: the script claimer is a light poll loop. See
       # the portal-worker note above on the shared max_connections budget.
       DB_POOL_MAX: "4"
@@ -1178,6 +1253,10 @@ services:
       # NOMINATIM_URL empty, searches go to the public
       # nominatim.openstreetmap.org unless NOMINATIM_PUBLIC_FALLBACK=0.
       NOMINATIM_URL: ${NOMINATIM_URL:-}
+      OPEN_GEOCODE_URL: ${OPEN_GEOCODE_URL:-}
+      # Admin -> Geocoding: portal-worker serves the index it builds
+      # here. Used only while it answers.
+      MANAGED_GEOCODER_URL: ${MANAGED_GEOCODER_URL:-http://portal-worker:8091}
       NOMINATIM_PUBLIC_FALLBACK: ${NOMINATIM_PUBLIC_FALLBACK:-}
       # Portal cookie lifetime and idle window (docs/operations/session.md).
       GRATIS_SESSION_MAX_AGE_SECONDS: ${GRATIS_SESSION_MAX_AGE_SECONDS:-}
@@ -1297,6 +1376,8 @@ volumes:
   # Optional disk tier of the vector tile cache (TILE_CACHE_DIR).
   # Disposable: deleting it only costs recomputing tiles.
   tile-cache:
+  # Managed geocoder (portal-worker). Deleting it only costs a rebuild.
+  geocoder-data:
 
 networks:
   gratis-net:

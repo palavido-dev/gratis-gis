@@ -84,12 +84,10 @@ export class FieldQueueService {
     const quota = toBigInt(input.storageQuota);
     const userAgent = input.userAgent?.slice(0, 512) ?? null;
 
-    const known = await this.prisma.fieldQueueManifest.findUnique({
+    const known = await this.prisma.fieldQueueManifest.findFirst({
       where: {
-        userId_deviceFingerprint: {
-          userId: input.userId,
-          deviceFingerprint: input.deviceFingerprint,
-        },
+        userId: input.userId,
+        deviceFingerprint: input.deviceFingerprint,
       },
       select: { id: true },
     });

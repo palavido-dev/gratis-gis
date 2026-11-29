@@ -8,6 +8,128 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- A suspended, provisioning or deleting org on a hosted install no longer shows its public data through an org id in a list link, the file download route or an elevation stack, and sends no email while it is read-only, suspended or being set up.
+- Export all of an organization's data to one zip (#869). An admin
+  asks for it (or anyone, for their own items), picks the layer
+  formats (GeoJSON, Shapefile, File Geodatabase, GeoPackage, CSV with
+  WKT), and portal-worker builds it in the background with progress.
+  The zip holds every feature layer and table, attachments in a
+  folder per layer and feature with a CSV that links each file to its
+  feature, uploaded files as they were, a manifest of every item
+  (owner, sharing, tags, settings), users and groups as CSV, and a
+  README. Passwords, keys and tokens are left out. The finished zip is
+  kept for 7 days (`ORG_EXPORT_RETENTION_DAYS`) and each download link
+  lasts 15 minutes. It never counts against storage limits. This
+  release adds the API (`/api/org-exports`); the admin page follows.
+  See docs/data-export.md.
+- Organization lifecycle states on a hosted install: trial, active, read-only, suspended and deleting. A read-only org can view and export its data but not change it (writes answer 403 `org_read_only`); a suspended org lets only its admins sign in and export; public pages of a suspended org read as not found. Background jobs of an org that is not trial or active wait in the queue. The control plane moves an org with `PATCH /orgs/:id` on the operator API, and only the moves the lifecycle allows are accepted. The web app shows a banner for trial and read-only orgs and a notice for a suspended one, in all five languages. The field apps keep queued edits on the device and retry them when the org answers `org_read_only`. A self-hosted install is unchanged.
+- A new check in CI (`pnpm check:prisma-batching`) fails when the API
+  code uses `findUnique`, `findUniqueOrThrow` or the array form of
+  `$transaction`. Prisma holds those calls for one tick and runs them
+  together, which can run one request's query on another request's
+  database connection. Use `findFirst` and `$transaction(async (tx) => ...)`.
+- A second check (`pnpm check:find-where`) reads the types and fails when
+  a `findFirst` filter can get `undefined` or an untyped value, because
+  Prisma treats that as "no filter" and returns the first row.
+- Credential encryption key rotation for the VPS stack. Each stored
+  credential now records which key encrypted it, the portal reads with
+  both the current key and `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` during
+  a rotation, and `credential-rekey.main.js` re-encrypts stored
+  credentials one at a time (dry run by default, `--apply` to write,
+  safe to stop and run again). See `docs/operations/secret-rotation.md`.
+  Keys must now be valid base64 that decodes to 32 bytes, and the
+  portal refuses to start otherwise. Rolling back to an older release
+  loses credentials saved since the upgrade; see `docs/UPGRADING.md`.
+- A separate operator interface for creating and managing
+  organizations, for a control system rather than for people. It has
+  its own credential (a stored hash, never a user sign-in), answers
+  only on the internal network, and is off unless the install is set
+  to serve more than one organization. A new organization is set up in
+  recorded steps that can be repeated safely after a stop at any
+  point, and cannot be signed in to until the last step is done. Also
+  adds an `operator` command for the same job, and
+  `docs/operator-api.yaml`. Installs with one organization are
+  unchanged. The one step that needs to edit the web sign-in client
+  needs a second Keycloak account limited to that client
+  (`infra/keycloak/provisioner-account.py`); the API's own account
+  keeps its current rights and is never used for it. The production
+  compose file now pins Keycloak to 26.0.8.
+- A monthly release schedule: a new version on the second Tuesday of
+  each month at 9:00 AM Pacific, starting 2027-01-12, with patch
+  releases in between only for security, data loss or blocking bugs.
+  See docs/VERSIONING.md.
+- **Admin -> Geocoding** sets up address search with no server
+  configuration: pick regions from Geofabrik's list, choose Census
+  address ranges and OpenAddresses, and portal-worker downloads the
+  data, builds an open-geocode index and serves it. Shows progress, a
+  build log and a test box, and can rebuild monthly or quarterly.
+  Address search, What's Here, the field app and spreadsheet import
+  switch to it once it answers; until then they keep using Nominatim.
+  The portal-api image now includes open-geocode 1.0.0. A locked
+  portal (PORTAL_LOCK_ADMIN_TIER) is set up with `GEOCODER_REGIONS`.
+  OpenAddresses can be connected without leaving the page: sign in to
+  an existing account or create one (OpenAddresses emails a
+  confirmation link), and the portal creates and stores the token. The
+  password is not stored. Regions can also be picked on a map,
+  starting at the continents and opening down to states and
+  provinces. (#833)
+- Address search completes as you type when the portal uses
+  open-geocode: "223 Merch" finds 223 Merchants Walk, and a partly
+  typed place name finds the place. Map search, What's Here and the
+  field app all get it. Nominatim searches are unchanged. (#833)
+- Address search and spreadsheet address import can use a
+  self-hosted [open-geocode](https://github.com/open-geocode-rs/open-geocode)
+  server. Set `OPEN_GEOCODE_URL`. A whole state serves from one file of
+  tens of MB in under 1 GB of RAM, instead of a Nominatim database.
+  Spreadsheet import then takes up to 10,000 address rows (200 with
+  Nominatim), skips matches that only find the town or postcode, and
+  adds a `geocode_accuracy` column (rooftop, interpolated, street,
+  centroid). Map search shows each match's precision. Setup in
+  infra/OPEN-GEOCODE.md. (#833)
+- **Use in ArcGIS Pro** on a data layer's page copies its FeatureServer
+  URL and shows the three steps to add it in Pro. New help pages: Edit
+  in ArcGIS Pro, and Edit in QGIS with ArcGIS REST (browser sign-in or
+  an API key).
+- Field app: features are placed with a pin in the middle of the map,
+  as in ArcGIS Field Maps. The form opens straight away for a point, a
+  line or a polygon, over half of the map. A new point is **Not set**
+  until **Add point** puts it at the pin; the button then reads
+  **Update point**. A line or polygon starts with no vertex, and its
+  form's **Shape** bar shows the vertex count with the line's length or
+  the polygon's area, and has **Add vertex**, **Update vertex** (the
+  last vertex to the pin) and **Undo**. The pin follows GPS after the
+  map's **Locate** button (the fix itself is used) and stays where the
+  map is moved by hand. With a form open, Locate is the only button on the map. The
+  armed template footer (**Add at GPS** / **Add at center**, **Vertex
+  at GPS** / **Vertex at center**, **Finish**) is gone.
+- Field app: snapping. The pin snaps to the nearest vertex or edge of
+  a feature already on the map; **Snap to features** in the **⋮** menu
+  turns it off, kept per device.
+- Field app: the **Add feature** list draws each type with the same
+  symbol as the **Layers** list (a dot, a stripe or a square) instead
+  of a square for every type.
+- ArcGIS Pro can sign in to GratisGIS and edit data layers: add, move,
+  reshape and delete features and change attributes, saved through the
+  same permission and validation checks as the portal, in one
+  transaction across the layers of a save. Sign in with your GratisGIS
+  username and password. Accounts that use Google or Microsoft sign-in
+  or a two-step code use a personal API key as the password instead; a
+  read-only key can only view. QGIS can edit too, with the key sent as
+  an API header. Keycloak gains an `esri-desktop` client. deploy.sh
+  adds it to existing realms, and NAS installs add it on their next
+  start: nas-init now creates any missing client from the realm
+  template, without changing existing ones.
+- ArcGIS Pro and QGIS can add a data layer as a feature layer. Each
+  data layer item is an Esri FeatureServer at
+  `/api/geoservices/rest/services/<name>/FeatureServer`, with search,
+  filters, paging, statistics and reprojection. Public layers open with
+  no sign-in. Migration `featureserver_layer` keeps each
+  sublayer's layer number fixed.
+- Groundwork for editing in ArcGIS Pro: every data layer feature now gets
+  a permanent whole-number ObjectID, which Pro needs to name a feature.
+  Migration `feature_oid` adds two tables and a trigger. Features from
+  before it are numbered in the background, ten minutes at a time, so
+  the upgrade itself stays fast.
 - The one-command installer checks the server first and says in plain
   words what to fix (memory, disk, web ports, internet access, Docker),
   stopping before it changes anything. It offers to install Docker and
@@ -22,6 +144,401 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   minute in the last 14 days. Off unless `infra/.env.pitr` exists. See
   `docs/cloud/backup-design.md`. The Postgres image now includes
   pgBackRest, so the next update restarts the database once.
+- `GET /api/portal-info` reports `tenancy` (`single` unless `GRATIS_TENANCY=multi`).
+- **Off-site backups.** Each backup can be copied to an S3-compatible
+  bucket at another provider (Backblaze B2, Cloudflare R2, AWS S3,
+  Hetzner Object Storage and others), encrypted on the server to the
+  admin's X25519 public key. The portal holds only the public key and
+  cannot read its own copies; the admin makes the key pair and keeps the
+  passphrase-sealed private key with `infra/recovery/offsite-key.mjs`,
+  which also decrypts a copy with nothing but Node.js. Every key is
+  shown with its fingerprint, recorded on each run, and can be checked
+  on the page. Uploads stream in parts, are checked by size and
+  checksum, run one at a time per install, and keep the newest good
+  copy whatever the retention. Each portal claims its own folder in the
+  bucket. One upload may take at most "Longest upload" (20 hours by
+  default, 1 to 72, `BACKUP_OFFSITE_MAX_UPLOAD_HOURS`). Each upload,
+  finished or stopped for time, records the speed the provider
+  confirmed; a copy found already complete records none. Once a speed
+  is measured (the slowest of the last three), a backup whose estimated
+  upload time is longer than the limit is not sent and its off-site
+  copy fails with a message that says so. Any other backup, and every
+  backup before a speed is measured, is tried and stopped when the
+  time runs out. These two failures send one notice until a good copy
+  or a changed limit. The page shows the limit and the measured speed
+  ("not measured yet" before one), with the newest backup's estimated
+  upload time once there is a speed. A
+  backup that finishes while another upload runs is marked as skipped,
+  with "Upload again". Uploading a backup again reuses an earlier
+  upload that is complete, signed and encrypted to the current public
+  key, and otherwise uploads under a new name, so an object a signed
+  record may describe is never replaced. A failed copy, or no good copy
+  for a set number of days, raises a notice. Set it on Admin,
+  Backup (operator admins) or with `BACKUP_OFFSITE_*` variables, which
+  are checked the same way. Plain http endpoints need
+  `BACKUP_OFFSITE_ALLOW_HTTP` and this server's loopback address needs
+  `BACKUP_OFFSITE_ALLOW_LOCAL_ENDPOINT`, each with a warning on every
+  run; link-local and cloud metadata addresses are always refused, on
+  every connection. Every
+  request to the bucket has time limits and each upload an overall one,
+  so a provider that stops answering ends the upload as failed. The
+  folder can never be the whole bucket, its name uses the same letters,
+  digits, `.`, `_`, `-` and `/` on the page, in the environment and in
+  the restore tool, and the environment's secret
+  goes only with the environment's endpoint. Changing the public key
+  notifies the operator admins and is shown on the page with who changed
+  it and when. Copies dated in the future are kept, reported, and never
+  treated as the newest. A restore inside the portal keeps the live
+  off-site settings.
+- **Signed off-site copies.** Each off-site copy is signed with
+  Ed25519 by a signing key the server makes for itself and stores
+  under `CREDENTIAL_ENCRYPTION_KEY`. The signature covers a short
+  manifest: the copy's name, folder, install id, exact size, SHA-256 of
+  the encrypted bytes, encryption key fingerprint and time. The page shows the verify key
+  (`ggver1:...`) with its fingerprint, a "Check my verify key" step and
+  a "Make a new signing key" action (operator admins, audited, with a
+  notice). `offsite-key.mjs trust` adds verify keys to the key file
+  (written to a new file, same passphrase), `verify` checks a copy, and
+  `decrypt --sidecar` checks before it decrypts. The restore checks the
+  signature against the key file before it downloads or changes
+  anything, and checks the copy's size and SHA-256 against the signed
+  record before decrypting. With no verified copy it offers, in order,
+  one signed for another portal install (checked against its signed
+  record), one naming a verify key the file does not hold (shown as an
+  unchecked claim), then an unsigned one, each used only with its own
+  option (`--allow-foreign-install`, `--allow-untrusted-signer`,
+  `--allow-unsigned-copy`) or its own typed word, and says which kind it
+  is and what was and was not checked.
+  Retention reads every copy's record before it deletes anything and
+  stops, deleting nothing, if one cannot be read. It never counts a
+  badly signed copy as the newest good one; it keeps it and sends one
+  summary notice per pass, reading at most 100 such copies per pass.
+  When the stored signing key can no longer be opened, the page says
+  so, and the next upload (never a page load or a check) makes a new
+  one and keeps the old verify key as an earlier key, so copies it
+  signed still count; only a stored key that opens to another key than
+  its verify key loses that trust. The notice says whether the server
+  or an admin made the change. A restored server makes a new signing
+  key and keeps the verify key that checked the restored copy as an
+  earlier key, and the backup's own verify keys too when that was the
+  backup's key.
+  New routes: `POST /api/admin/backup/offsite/signing-key` and
+  `POST /api/admin/backup/offsite/check-verify-key`, both operator only.
+- The help page and `docs/operations/offsite-backup-format.md` say
+  plainly what signing protects (a leak of the bucket keys) and what it
+  does not (a server that is taken over, deleted copies, an older
+  genuine copy put back), and how to protect a bucket: a key used only
+  by the portal, versioning or object lock, and restoring a copy from
+  before an incident.
+- **Test latest backup** on Admin, Backup restores the newest
+  backup's database into a scratch database, counts the main tables
+  and drops it, with a free-space check (or a size confirmation) first
+  and a reminder when no test passed in 30 days. One test runs at a
+  time.
+- `infra/restore-from-offsite.sh` brings a portal back on a new server
+  from the bucket, the key file and its passphrase. It shows the copy
+  it will use (name, date, size, key fingerprint) and what it will
+  replace, asks for the database name before anything changes, refuses
+  a database in use without `--replace-existing`, and saves the current
+  database first, checking the saved file reads back. The restored
+  server gets a new off-site install id; "Take over this folder" on
+  Admin, Backup makes it the folder's owner when it replaces the old
+  server. `infra/recovery/restore.sh` now leaves the restored portal's
+  off-site copies off the same way, with a new install id and no
+  signing key from the bundle. `install.sh --check` says whether
+  off-site backups are set up.
+- `GET /api/portal-info` reports a `tenancy` field (`single` on a standard install).
+- The public catalog feeds (OGC API Records, Features collections and
+  Styles, STAC, CSW) take `?org=<slug>` like `catalog.json` does: the
+  answer lists that organization's public items only, and the links in
+  it keep the parameter. Without it the feeds answer as before.
+- Save as for maps: make your own copy of any map you can open, from
+  the map builder or the map's page, with unsaved changes and,
+  optionally, its markup. The copy starts private. `POST
+  /api/items/:id/copy` does the same over the API (#797).
+- Aggregates can measure shapes: `?agg=area` and `?agg=length` give
+  ground area in square meters and length in meters. With `?area=<id>` from the new
+  `POST /api/areas-of-interest`, only features touching that area
+  count and the measures cover just the part inside it. This is the
+  server half of What's Here (#796).
+- What's Here in the map viewer: pick an area by drawing, tapping a
+  point, searching an address or picking shapes such as parcels, add a
+  distance, and see what every visible layer has inside it: counts,
+  acres or length inside the area, share of the area, and a breakdown
+  by any category. Units follow the profile's metric or imperial
+  setting and each user's last choice. Exports a spreadsheet. Also an
+  app widget, where authors can set the starting units (#796).
+- What's Here makes a PDF report: the facts, a map of the area, a summary
+  table, any breakdowns, and the shapes picked. Layers with nothing in
+  the area go on one line. The server reads every layer again under the
+  viewer's own access, so the report never shows more than they can
+  see. `POST /api/whats-here/report` (#796).
+- What's Here share links: Link copies an address that opens the same map
+  with the same area, distance and breakdowns, in the map viewer or an
+  app. The area travels in the link itself, so it never expires (#796).
+- What's Here can check an uploaded shape: GeoJSON, KML, KMZ, a zipped
+  shapefile or a GeoPackage, up to 2,000 shapes (#796).
+- What's Here downloads the area it checked as GeoJSON, distance included,
+  to keep, open in desktop GIS or upload again later (#796).
+- What's Here saves the checked area to the map's markup, with its size
+  shown in the middle (#796).
+- What's Here adds up number fields: tick any number fields on a layer to
+  see their totals for the features in the area, in the panel, the
+  spreadsheet, the PDF and share links (#796).
+- Migration `area_of_interest`: a new, empty table. Nothing to do on
+  upgrade.
+- Storage usage: the server keeps a running total of the bytes each
+  organization stores in object storage (thumbnails, files, tile
+  layers, point clouds, attachments, map icons, offline packages) and
+  an estimate of its feature data (live feature count times average
+  feature size; edit history and indexes are not counted). An org
+  admin reads it at `GET /api/admin/storage-usage`. A daily job checks
+  the totals against the bucket and repairs them; it never deletes
+  anything. Image data cached for the outline tool counts
+  against the organization that owns the imagery and is kept to 128
+  map areas per imagery layer, least recently used removed first.
+- Upgrade note for storage usage: on a standard install nothing changes
+  for existing files and there is nothing to do. On the first start
+  after upgrading, the server fills the usage totals for files stored
+  before this release. It starts at once on the replica that runs
+  scheduled jobs, logs when it starts and when it ends, runs while the
+  portal serves, and after a failure resumes where it stopped; on a
+  large bucket it can take a while. `node
+  dist/storage/storage-usage-backfill.main.js --apply` does the same
+  work by hand (dry run without `--apply`) and can be run right after
+  migrating. On an install set up to keep several organizations apart,
+  files stored before this release are served under the item
+  permission checks alone until the first fill has finished, and
+  after it such a file that no row ties to an organization is not
+  served (each refusal is logged at most once a minute and counted in
+  `gratisgis_storage_legacy_key_refusals_total`).
+  `gratisgis_storage_usage_first_fill_pending` is 1 until the first
+  fill has finished. Files with no known owner are never deleted; the
+  daily check logs a warning with their count.
+- Migration `storage_usage_ledger`: three new, empty tables. Nothing to
+  do on upgrade.
+- Migration `storage_usage_read_and_errors`: two nullable columns and
+  one index on the new storage tables. Nothing to do on upgrade.
+
+### Changed
+
+- New uploads are stored under a key that names their organization
+  (`<kind>/o/<orgId>/<id>`). Existing files keep their keys and stay
+  readable; nothing is moved.
+
+### Changed
+
+- Internal: every `findUnique` lookup in the API is now `findFirst`
+  and the three array-form transactions use the callback form. Results
+  are the same.
+
+### Security
+
+- Every storage read, write, delete and signed upload URL now checks
+  that the object belongs to the organization of the item that
+  authorised it. A key, id or crafted path that names an object of
+  another organization answers 404.
+- Analysis jobs (hillshade, contours, mosaics, point cloud merges, the
+  outline tool and the others) refuse a source file whose key names an
+  organization other than that of the item the job runs on.
+- An anonymous unpaged feature read (`/api/public/items/:id/layers/:layer/features`
+  or `/geojson` with no `limit` or `cursor`) now stops at 64 MiB or 60
+  seconds. Under the limit nothing changes. Over it, the request is
+  refused with a 400 if the first batch is already too big, and
+  otherwise the connection is cut, so the client sees a failed
+  transfer rather than a 200 that does not parse. Paged reads and the
+  csv and geoparquet exports are not affected. Operators can change
+  the public limits with `GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES` and
+  `GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS` (`0` lifts one), and bound
+  signed-in unpaged reads, which are otherwise unlimited, with
+  `GRATIS_FEATURE_QUERY_MAX_BYTES` and `GRATIS_FEATURE_QUERY_MAX_MS`.
+  The signed-in settings can tighten the anonymous limit but never
+  loosen it. The time limit is a timer, so it also stops a client that
+  stops reading and a query that never returns. A read that fails
+  after it has started now also cuts the connection instead of ending
+  a truncated 200.
+  `GRATIS_FEATURE_QUERY_PAGE=required` now also applies to the public
+  routes, which kept streaming whole layers.
+- The offline recovery bundle reader (`infra/field-bundle/read-recovery.mjs`)
+  now treats a bundle as untrusted. It refuses compression methods
+  other than store and deflate, encrypted and ZIP64 entries, payloads
+  whose CRC-32 or size does not match the zip directory, entries over
+  64 MiB or bundles over 1 GiB uncompressed (zip bombs are stopped at
+  the declared size), duplicate names, and entry or manifest paths
+  that could climb out of a folder (`..`, a leading `/`, a drive
+  letter, `\`, NUL). Bundles written by the field app read as before.
+- ArcGIS Pro and QGIS sign-in tokens are signed with a secret of their
+  own, `GRATIS_SIGNING_SECRET`, instead of a key made from the storage
+  (MinIO) password, which other services also hold. Nothing to do by
+  hand: `deploy.sh` adds it to an existing install on its next run, and
+  a NAS adds it on its next start with the current compose file (NAS
+  compose revision 4). An image-only update keeps working on the old
+  key and logs a warning. ArcGIS Pro and QGIS ask to sign in again
+  once. In production the API now refuses to start when the secret it
+  would sign with is empty or a well-known placeholder such as
+  `changeme`. (#844)
+- A public What's Here PDF can no longer keep signed-in report users
+  waiting: renders asked for without signing in get one Chromium slot
+  of their own, with shorter time limits. (#841)
+- A layer's boundary clip on
+  the item GeoJSON read now follows the same rule as the feature
+  routes, and a map's or editor's stored extent only draws on layers
+  from its own organization or public ones.
+- An id that belongs to another organization now answers 404, the same
+  as an id that does not exist, on analysis and import jobs, form
+  submissions, map presence, the anonymous markup setting, admin user
+  changes and PostGIS Live service reads. Inside one organization a
+  missing permission still answers 403. A private attachment or file
+  link answers 404 to a caller who cannot read it.
+- Saving any item refuses a newly added reference to an item the author
+  cannot read: map layers, basemaps, boundaries, geocoders and terrain,
+  app and widget maps, folder contents, data collection maps and forms,
+  report template layers, elevation preferences, geocoder source
+  layers, derived layer inputs, tool targets and print template maps.
+  A missing id gets the same answer. References already stored keep
+  saving after their item is unshared, and reads through them are still
+  checked for each reader. A web map import leaves such layers out with
+  a warning.
+- Map Save as no longer fails when the map refers to items the person
+  saving cannot open: the copy leaves those references out and the
+  answer lists their ids (`omittedItemIds`, `warnings`).
+- A map layer's elevation hint (`source.preferredElevationItemId`,
+  copied from its tile or point cloud item) never blocks a save: a new
+  hint the author cannot read is left out of the saved layer.
+- Creating an app from a saved app template no longer fails when the
+  template names items the person cannot open: the app is made without
+  them and the answer lists their ids. The new-item wizard sends the
+  template id (`fromTemplateId` on `POST /api/items`) and shows the list.
+- A derived layer whose source was unshared from its author can still
+  be edited and saved; the save answers without the extent or cached
+  values taken from that source, and reads stay empty for the author.
+- The housekeeping extent recompute uses the same rule as the
+  background refresh: a map's extent draws on layers from its own
+  organization or public ones.
+- A script run, an offline package file and an admin user lookup now
+  answer an id the caller cannot see exactly like an id that does not
+  exist. An offline package file checks the map before the package.
+- Each server-side print renders in a browser context of its own, so
+  two prints never share cookies, storage or cached responses.
+- Outbound fetches also refuse 192.0.0.0/24, site-local fec0::/10, and
+  IPv6 addresses that carry a private IPv4 address (NAT64 64:ff9b::/96
+  and the old ::a.b.c.d form).
+- Print templates are checked when they are saved: an unknown paper
+  size or orientation, or a margin that is not a number of inches zero
+  or more, is refused with a 400 that says what is allowed. Printing
+  from an older template with an unknown paper size answers the same
+  400, and an unknown orientation still prints portrait. The
+  designer's margin field keeps to zero to a quarter of the sheet's
+  shorter side.
+- On a hosted install that serves many organizations
+  (`GRATIS_TENANCY=multi`), AGO import connections now belong to one
+  organization. Before, any org admin could list another org's
+  connections and start a sign-in with them. Now each org's admins
+  create, list, edit, delete and use only their own connections, and
+  the same AGO portal can be registered by more than one org. The
+  operator's own connections stay private unless the operator marks
+  one as shared, and then other orgs can use it but not change it.
+  Self-hosted installs are unchanged.
+
+### Fixed
+
+- Deleting a feature attachment no longer answers 404 after the row was
+  already deleted, when the stored file's key names another organization.
+  The file is left in storage and a warning is logged.
+- The limit of open import uploads per person, and the open uploads
+  counted in the free disk space check, work on MinIO and Silo. Those
+  stores list no open uploads for a folder prefix, so the count was
+  always zero.
+- Charts, indicators and the filter widget in custom apps no longer
+  show English from GratisGIS itself when the app runs in another
+  language: the "(no value)" and "All" categories, chart titles such
+  as "Sum of x by y", the "current map view" note, and the area
+  buttons in the tool panel. Portuguese, Spanish, French and German
+  text is added for these and for the rest of the chart widget. A new
+  test stops fresh hard-coded text from being added to the runtime
+  files. (#861)
+- What's Here, the measure tool, the elevation and visibility tools,
+  the map's area scale and new print scale bars open in metric unless
+  the user's locale is en-US (or another imperial region such as
+  Liberia or Myanmar), instead of always in feet and miles. A choice
+  the user saved still wins. (#859)
+- What's Here shows the size of the area as a readable figure for the
+  user's language and unit family, such as `1,84 km²` in Portuguese or
+  `0.71 mi²` in US English, instead of `1840880.8 m²`. The unit steps
+  up with the size, the PDF report shows the same value, and hovering
+  the figure shows the exact square metres. (#860)
+- The Build page now says up front when AI build is turned off, instead
+  of showing an enabled button that fails with a 403 after you type a
+  description. The text box and buttons are disabled and a notice
+  explains it. Admins also see why (the `PORTAL_AI_DISABLE_BUILD` flag,
+  or the public-testing default) and how to turn it on. Ask a layer
+  stays usable. (#875)
+- Admin, AI assistant lists each AI feature as on or off, with the
+  reason: no provider, the build flag, the public-testing default, or
+  the daily limit. (#875)
+- When an AI provider refuses a call, the server log now records its
+  error type and message (never the key), and admins see the provider's
+  status and message in the page, so a rejected setting is visible
+  without reading logs. (#875)
+- Editing a boundary or a drawn shape no longer grabs a vertex when you
+  press well away from it. The vertex pick-up radius drops from 40
+  pixels to 12 for a mouse, and is 24 for a finger or stylus so
+  vertices stay easy to hold on a tablet. Dragging the polygon body
+  moves the whole shape again. (#867)
+- pg_partman's background worker, which fails on every run on Postgres
+  17.12 (#758), is no longer loaded. portal-api now runs the same
+  maintenance once an hour (on the leader replica only), so new
+  observation partitions are still created ahead of the data. The
+  existing runway check and `infra/doctor.sh` still report when it
+  falls behind. After updating, restart the postgres container so it
+  starts without the worker; until then the worker's harmless error
+  keeps appearing in the log.
+- The app designer names layers by their title instead of an internal
+  key such as `lyr_jg79qfks`, in the Layers panel and in every widget's
+  layer list. A name the author typed still wins. (#838)
+- Save as template works for an app that still refers to an item that
+  was deleted or is no longer shared with you. Those references are left
+  out of the template and the designer says how many; before, the whole
+  save failed with "Referenced item ... was not found". (#839)
+- Report template and What's Here PDFs whose name has Cyrillic,
+  Chinese, Japanese or other non-Latin letters download again. They
+  answered an error. (#842)
+- The first time ArcGIS Pro or QGIS opens a layer made before ObjectIDs
+  existed, its features are numbered once, however many requests ask at
+  the same time, and once across API replicas. A request waits at most
+  15 seconds. A very large layer answers "This layer is being prepared
+  for ArcGIS clients. Try again in a minute." while numbering finishes
+  in the background. (#843)
+- Field app and maps: a table sublayer (a related table such as
+  inspections) asked for a TileJSON it does not have, and the 404 was
+  asked again every 15 seconds. The field app no longer hands table
+  sublayers to the map, and a 404 TileJSON is taken as the default zoom
+  range instead of a failure to retry.
+- Printing recovers on its own after prints that could not start,
+  instead of answering "busy" until the API restarts.
+- A search index build whose end could not be recorded no longer
+  stays "running" until the worker restarts: after six hours it is
+  marked failed and a new build can be queued.
+- The What's Here PDF covered only the first 30 layers of a map and left
+  the rest out without saying so. It now covers up to 200 (#796).
+- An app built on a map now draws exactly the map's layers. A layer removed
+  from the map no longer stays on the app's map. The app's Layers list
+  still feeds charts and tables, and marks any layer that is not on the
+  map (#797).
+- Saving a notification preference, or an organization's default for
+  a notification, no longer fails with a server error. A migration
+  changes `notification_type_default.type` and `.channel` to the enum
+  types the API reads them as.
+- Panning a busy map no longer runs into "Too Many Requests" (#868).
+  Map tile routes (vector tiles, tile layers and their range reads,
+  the elevation mosaic and the public and OGC tile routes) now each
+  allow 4000 requests a minute per address, set in one place, while
+  every other API route keeps 300. A tile the server still refuses is
+  asked for again a few seconds later, only that tile, instead of
+  staying blank. A plain "Too Many Requests" now reads "Too many
+  requests. Try again in N seconds."; the specific reasons the server
+  gives for other 429s (AI quota, imports running, script runs) are
+  shown as before.
 
 ## [1.7.0] - 2026-11-23
 

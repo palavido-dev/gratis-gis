@@ -99,7 +99,7 @@ export class CredentialService {
 
   /** Read-side metadata. Returns null when no credential is set. */
   async getCredentialMeta(itemId: string): Promise<CredentialMeta | null> {
-    const row = await this.prisma.itemCredential.findUnique({
+    const row = await this.prisma.itemCredential.findFirst({
       where: { itemId },
     });
     if (!row) return null;
@@ -128,7 +128,7 @@ export class CredentialService {
    * forwards bytes only.
    */
   async getCredentialForProxy(itemId: string): Promise<CredentialPayload> {
-    const row = await this.prisma.itemCredential.findUnique({
+    const row = await this.prisma.itemCredential.findFirst({
       where: { itemId },
     });
     if (!row) {

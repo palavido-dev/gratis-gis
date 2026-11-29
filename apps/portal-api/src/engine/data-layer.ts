@@ -47,8 +47,11 @@ import {
   tileCacheKey,
   viaKeysCacheKey,
 } from './tile-cache.service.js';
-import type { AuthUser } from '../auth/auth-sync.service.js';
+import { runServingOrg } from './aggregate-lane-turns.js';
 import { validateGeoJson } from '../common/geometry-validation.js';
+import { currentTenant } from '../common/tenant-context.js';
+import { isMultiTenant } from '../common/tenancy.js';
+import { isUuidShape } from '../common/uuid-shape.js';
 
 /** Expression columns for a tile; see mvtTile. */
 export interface TileComputed {
@@ -837,7 +840,7 @@ function compileAttrGroup(
  * has two creates, and the caller owns it only if they made the
  * latest one. Same ordering as the per-entity collapse.
  */
-const LATEST_CREATE_ONLY = Prisma.sql`AND NOT EXISTS (
+export const LATEST_CREATE_ONLY = Prisma.sql`AND NOT EXISTS (
               SELECT 1 FROM observation later_create
               WHERE later_create.scope = observation.scope
                 AND later_create.entity = observation.entity
@@ -945,6 +948,23 @@ export function dataLayerSourceSqlFragment(
   `;
 }
 
+/**
+ * Aggregate ops. `area` and `length` are ground measures in square
+ * meters and meters, taken on the geography: of each feature, or with
+ * an area of interest, of the part of each feature inside it. They are
+ * what a site screen reports ("148 acres of row crop in this parcel"),
+ * which no stored attribute can answer once the shape is cut.
+ */
+export type AggregateOp =
+  | 'count'
+  | 'countDistinct'
+  | 'sum'
+  | 'avg'
+  | 'min'
+  | 'max'
+  | 'area'
+  | 'length';
+
 export interface AggregateFeaturesArgs {
     itemId: string;
     layerId: string;
@@ -960,9 +980,10 @@ export interface AggregateFeaturesArgs {
     asOf?: Date;
     /** Attribute names to group by. Empty = one row over the layer. */
     groupBy?: string[];
-    /** Requested aggregates. `count` needs no field. */
+    /** Requested aggregates. `count`, `area` and `length` need no
+     *  field. */
     aggs: Array<{
-      op: 'count' | 'countDistinct' | 'sum' | 'avg' | 'min' | 'max';
+      op: AggregateOp;
       field?: string;
       /** Result key. Caller-supplied so the widget can address it. */
       as: string;
@@ -970,6 +991,14 @@ export interface AggregateFeaturesArgs {
     bbox?: [number, number, number, number];
     geoLimit?: GeoJsonGeometry;
     boundaryClip?: GeoJsonGeometry;
+    /**
+     * What's Here (#796): the id of an `area_of_interest` row. Only
+     * features that touch the area count, and `area` / `length`
+     * measure just the part inside it. The caller has checked the row
+     * exists (AreaOfInterestService.touch); a missing one would match
+     * nothing and report zeros.
+     */
+    areaOfInterestId?: string;
     ownRowsOnly?: { userId: string };
     /**
      * Attribute predicate. The caller has already checked every field
@@ -1082,6 +1111,9 @@ function asItemData(value: unknown): {
   return parsed as { version?: number; layers?: Array<Record<string, unknown>> };
 }
 
+/** Item organizations remembered before the memo is simply cleared. */
+const ITEM_ORG_MEMO_MAX = 10_000;
+
 @Injectable()
 export class DataLayerEngine {
   constructor(
@@ -1096,6 +1128,30 @@ export class DataLayerEngine {
       (scope) => this.scopeDataVersion(scope),
       `r${TILE_BYTES_REVISION}`,
     );
+  }
+
+  /** Item id to its organization, for signed-out aggregate lane turns. */
+  private readonly itemOrgs = new Map<string, string | null>();
+
+  /**
+   * The organization that owns `itemId`, when signed-out work on an
+   * install that serves many organizations needs it: its aggregate
+   * computes then take their turn in the aggregate lane as that
+   * organization (aggregate-lane-turns.ts), not as one bucket that
+   * every signed-out viewer shares. Undefined otherwise, without a query.
+   * An item never changes organization, so the answer is remembered.
+   */
+  private async servingOrgOf(itemId: string): Promise<string | undefined> {
+    if (!isMultiTenant() || currentTenant()?.kind !== 'anonymous') return undefined;
+    if (!isUuidShape(itemId)) return undefined;
+    if (this.itemOrgs.has(itemId)) return this.itemOrgs.get(itemId) ?? undefined;
+    const row = await this.prisma.item.findFirst({
+      where: { id: itemId },
+      select: { orgId: true },
+    });
+    if (this.itemOrgs.size >= ITEM_ORG_MEMO_MAX) this.itemOrgs.clear();
+    this.itemOrgs.set(itemId, row?.orgId ?? null);
+    return row?.orgId ?? undefined;
   }
 
   /**
@@ -1197,6 +1253,68 @@ export class DataLayerEngine {
       return { syncVersion: next, wrote: true, value: executed.value };
     });
     if (outcome.wrote) this.wrote([this.scope(itemId, layerId)]);
+    return outcome;
+  }
+
+  /**
+   * commitLayerSync for several sublayers of one item in one
+   * transaction: the item row is locked once, `write` gets each
+   * layer's source stamp, and every layer it reports as written has
+   * its syncVersion bumped. A throw rolls all of it back. Used by the
+   * FeatureServer's applyEdits, where one save in ArcGIS Pro can touch
+   * several layers and must land whole or not at all.
+   */
+  async commitLayersSync<T>(
+    itemId: string,
+    layerIds: readonly string[],
+    write: (ctx: {
+      tx: Prisma.TransactionClient;
+      sourceFor: (layerId: string) => SourceRef;
+    }) => Promise<{ wroteLayers: ReadonlySet<string>; value: T }>,
+  ): Promise<{ wroteLayers: ReadonlySet<string>; value: T }> {
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<Array<{ data_json: unknown }>>`
+        SELECT data_json FROM item WHERE id = ${itemId}::uuid FOR UPDATE
+      `;
+      if (rows.length === 0) throw new NotFoundException('Item not found');
+      const data = asItemData(rows[0]!.data_json);
+      if (!data || data.version !== 3 || !Array.isArray(data.layers)) {
+        throw new BadRequestException('syncVersion is only defined on v3 data_layer items.');
+      }
+      const layers = data.layers;
+      const next = new Map<string, number>();
+      for (const id of layerIds) {
+        const current = layers.find((l) => l.id === id);
+        if (!current) throw new NotFoundException('Layer not found');
+        const prev =
+          typeof current.syncVersion === 'number' && Number.isFinite(current.syncVersion)
+            ? Math.max(0, Math.floor(current.syncVersion))
+            : 0;
+        next.set(id, prev + 1);
+      }
+      const executed = await write({
+        tx,
+        sourceFor: (layerId) => {
+          const v = next.get(layerId);
+          if (v === undefined) throw new Error(`Layer ${layerId} was not locked for this write.`);
+          return syncVersionSource(v);
+        },
+      });
+      if (executed.wroteLayers.size === 0) return executed;
+      const nextLayers = layers.map((l) =>
+        executed.wroteLayers.has(String(l.id)) ? { ...l, syncVersion: next.get(String(l.id))! } : l,
+      );
+      await tx.$executeRaw`
+        UPDATE item
+        SET data_json = ${JSON.stringify({ ...data, layers: nextLayers })}::jsonb,
+            updated_at = now()
+        WHERE id = ${itemId}::uuid
+      `;
+      return executed;
+    });
+    if (outcome.wroteLayers.size > 0) {
+      this.wrote([...outcome.wroteLayers].map((l) => this.scope(itemId, l)));
+    }
     return outcome;
   }
 
@@ -3338,7 +3456,8 @@ export class DataLayerEngine {
     const dependsOn = args.via
       ? [`${this.scope(args.via.parentItemId, args.via.parentLayerId)}|`]
       : [];
-    const hit = await this.tileCache.getOrCompute(
+    const servingOrg = await this.servingOrgOf(args.itemId);
+    const hit = await runServingOrg(servingOrg, () => this.tileCache.getOrCompute(
       aggregateCacheKey(scope, keyed),
       async () =>
         Buffer.from(JSON.stringify(await this.aggregateFeaturesUncached(args))),
@@ -3352,7 +3471,7 @@ export class DataLayerEngine {
         },
         ...(signal ? { signal } : {}),
       },
-    );
+    ));
     return JSON.parse(hit.buf.toString()) as AggregateFeaturesResult;
   }
 
@@ -3440,6 +3559,9 @@ export class DataLayerEngine {
             ...(args.boundaryClip !== undefined
               ? { boundaryClip: args.boundaryClip }
               : {}),
+            ...(args.areaOfInterestId !== undefined
+              ? { areaOfInterestId: args.areaOfInterestId }
+              : {}),
             ...(args.ownRowsOnly !== undefined
               ? { ownRowsOnly: args.ownRowsOnly }
               : {}),
@@ -3485,6 +3607,22 @@ export class DataLayerEngine {
       const json = JSON.stringify(args.boundaryClip);
       contentFilters.push(
         Prisma.sql`AND geom IS NOT NULL AND ST_Intersects(geom, ST_SetSRID(ST_GeomFromGeoJSON(${json}::text), 4326))`,
+      );
+    }
+    // The area is read once, in its own CTE, and referenced as a
+    // scalar subquery, which Postgres runs once as an InitPlan rather
+    // than per row.
+    const aoiCte =
+      args.areaOfInterestId !== undefined
+        ? Prisma.sql`aoi AS MATERIALIZED (
+            SELECT geom AS g FROM area_of_interest WHERE id = ${args.areaOfInterestId}
+          ),`
+        : Prisma.empty;
+    if (args.areaOfInterestId !== undefined) {
+      // A content predicate: it reads the latest geometry, so a
+      // feature moved out of the area stops counting.
+      contentFilters.push(
+        Prisma.sql`AND geom IS NOT NULL AND ST_Intersects(geom, (SELECT g FROM aoi))`,
       );
     }
     if (args.ownRowsOnly !== undefined) {
@@ -3592,6 +3730,26 @@ export class DataLayerEngine {
         // NULLs are excluded by COUNT's own semantics, which is right:
         // "no value recorded" is not a distinct value.
         return Prisma.sql`COUNT(DISTINCT attrs->>${a.field!})::double precision AS ${alias}`;
+      }
+      if (a.op === 'area' || a.op === 'length') {
+        // Stored shapes are not guaranteed valid (imports keep what
+        // they were given), and ST_Intersection throws on an invalid
+        // polygon, which would fail the whole screen over one parcel.
+        // ST_MakeValid only where needed: it is not free.
+        const valid = Prisma.sql`CASE WHEN ST_IsValid(geom) THEN geom ELSE ST_MakeValid(geom) END`;
+        const part =
+          args.areaOfInterestId !== undefined
+            ? Prisma.sql`ST_Intersection(${valid}, (SELECT g FROM aoi))`
+            : valid;
+        // ST_CollectionExtract keeps only the polygons (3) or the lines
+        // (2) of what the cut produced. A polygon cut along the area's
+        // edge can come back as a collection with a stray line or
+        // point in it, and the geography measures want one dimension.
+        // A point layer measures 0 either way, and SUM over no rows is
+        // NULL, so both read as 0 rather than "no data".
+        return a.op === 'area'
+          ? Prisma.sql`COALESCE(SUM(ST_Area(ST_CollectionExtract(${part}, 3)::geography)), 0)::double precision AS ${alias}`
+          : Prisma.sql`COALESCE(SUM(ST_Length(ST_CollectionExtract(${part}, 2)::geography)), 0)::double precision AS ${alias}`;
       }
       // Non-numeric values become NULL rather than erroring the whole
       // request: a column that is numeric for 99% of rows still gives
@@ -3706,12 +3864,16 @@ export class DataLayerEngine {
     // `geom` is projected only when there are content predicates,
     // since a bbox or geo limit is the only thing that reads it and
     // carrying a geometry column through the collapse is not free.
+    const measuresGeom = args.aggs.some(
+      (a) => a.op === 'area' || a.op === 'length',
+    );
     const collapseCols =
-      contentFilters.length > 0
+      contentFilters.length > 0 || measuresGeom
         ? Prisma.sql`entity, attrs, geom, kind`
         : Prisma.sql`entity, attrs, kind`;
     const rows = await this.prisma.$queryRaw<AggRow[]>`
       WITH ${viaCte ? Prisma.sql`${viaCte},` : Prisma.empty}
+      ${aoiCte}
       agg AS MATERIALIZED (
         SELECT ${selectList}
         FROM (

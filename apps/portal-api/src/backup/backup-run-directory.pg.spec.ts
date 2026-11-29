@@ -53,6 +53,8 @@ d('backup_run archive_directory against Postgres', () => {
       `INSERT INTO backup_run (status, filename) VALUES ('succeeded', 'backup-old.tar.gz')`,
     );
     await admin.query(migration('20261113120000_backup_run_archive_directory'));
+    // Later columns, so the Prisma client's selects match the table.
+    await admin.query(migration('20261129140100_backup_offsite_runs'));
     const url = new URL(TEST_URL!);
     url.searchParams.set('options', `-c search_path=${schema}`);
     client = new PrismaClient({
@@ -72,7 +74,7 @@ d('backup_run archive_directory against Postgres', () => {
     const run = await client.backupRun.create({
       data: { trigger: 'manual', archiveDirectory: '/app/backups/nightly' },
     });
-    const back = await client.backupRun.findUnique({ where: { id: run.id } });
+    const back = await client.backupRun.findFirst({ where: { id: run.id } });
     expect(back?.archiveDirectory).toBe('/app/backups/nightly');
   });
 });

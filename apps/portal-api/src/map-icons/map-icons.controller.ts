@@ -165,6 +165,7 @@ export class MapIconsController {
     const body = Buffer.from(cleaned, 'utf8');
     const upload = await this.storage.uploadBuffer(
       'map-icon',
+      { orgId: user.orgId },
       body,
       'image/svg+xml',
     );
@@ -199,6 +200,7 @@ export class MapIconsController {
     }
     const upload = await this.storage.uploadBuffer(
       'map-icon',
+      { orgId: user.orgId },
       body,
       'image/png',
       '.png',
@@ -234,7 +236,7 @@ export class MapIconsController {
     @CurrentUser() user: AuthUser,
     @Param('id', new UuidPathPipe('Map icon not found.')) id: string,
   ): Promise<{ ok: true }> {
-    const row = await this.prisma.mapIconUpload.findUnique({
+    const row = await this.prisma.mapIconUpload.findFirst({
       where: { id },
     });
     if (!row || row.orgId !== user.orgId) {

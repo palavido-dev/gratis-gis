@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { NotFoundException } from '@nestjs/common';
 
+import { ObjectKeyRefusedError } from '../storage/object-keys.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import {
   assertAttachmentAccess,
@@ -109,6 +110,8 @@ describe('attachment scope', () => {
       storageUploadGrant: {
         findMany: jest.fn(async () => [{ key: 'feature-attachment/abc' }]),
       },
+      // The org the item's objects belong to.
+      item: { findFirst: jest.fn(async () => ({ orgId: 'o' })) },
     };
     const svc = new DataLayerAttachmentsService(
       prisma as never,
@@ -131,6 +134,65 @@ describe('attachment scope', () => {
         limited,
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('register reads the key with the shared parser, in both layouts', async () => {
+    const engine = engineSeeing([VISIBLE]);
+    const org = '0a1b2c3d-0000-4000-8000-00000000000a';
+    const newKey = `feature-attachment/o/${org}/0f8fad5b-d9cb-469f-a165-70867728950e`;
+    const prisma = {
+      storageUploadGrant: { findMany: jest.fn(async () => [{ key: newKey }]) },
+      item: { findFirst: jest.fn(async () => ({ orgId: org })) },
+    };
+    const svc = new DataLayerAttachmentsService(
+      prisma as never,
+      { headObjectSize: jest.fn() } as never,
+      engine as never,
+    );
+    const input = (storageKey: string) => ({
+      fileName: 'x.jpg',
+      mime: 'image/jpeg',
+      sizeBytes: 1,
+      storageKey,
+      storageUrl: 'https://x.test/abc',
+    });
+    // A key of another kind, or one the parser refuses, is not an attachment upload.
+    for (const bad of [`item-file/o/${org}/abc`, `feature-attachment/o/${org}/../abc`, 'feature-attachmentx/abc']) {
+      await expect(
+        svc.register('item', 'layer', HIDDEN, input(bad), 'u', { ...limited, user: { id: 'u', orgId: org } } as never),
+      ).rejects.toThrow(/not an attachment upload/);
+    }
+    // The new layout passes the kind check and reaches the scope check.
+    await expect(
+      svc.register('item', 'layer', HIDDEN, input(newKey), 'u', { ...limited, user: { id: 'u', orgId: org } } as never),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('remove still succeeds when the object key names another organization', async () => {
+    const key = 'feature-attachment/o/0a1b2c3d-0000-4000-8000-0000000000bb/0f8fad5b-d9cb-469f-a165-70867728950e';
+    const prisma = {
+      featureAttachment: {
+        findFirst: jest.fn(async (args: { where: { id?: string; storageKey?: unknown } }) =>
+          args.where.id ? { id: 'a1', storageKey: key } : null,
+        ),
+        delete: jest.fn(async () => ({})),
+        count: jest.fn(async () => 0),
+      },
+      item: { findFirst: jest.fn(async () => ({ orgId: '0a1b2c3d-0000-4000-8000-0000000000aa' })) },
+      $queryRaw: jest.fn(async () => [{ found: false }]),
+    };
+    const storage = {
+      deleteObject: jest.fn(async () => {
+        throw new ObjectKeyRefusedError();
+      }),
+    };
+    const svc = new DataLayerAttachmentsService(
+      prisma as never,
+      storage as never,
+      engineSeeing([VISIBLE]) as never,
+    );
+    await expect(svc.remove('item', 'layer', VISIBLE, 'a1')).resolves.toBeUndefined();
+    expect(prisma.featureAttachment.delete).toHaveBeenCalledTimes(1);
   });
 
   it('access resolves the edit scope with the layer policy on writes', async () => {

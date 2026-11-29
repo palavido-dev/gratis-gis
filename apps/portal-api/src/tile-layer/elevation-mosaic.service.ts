@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash, randomUUID } from 'node:crypto';
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import {
@@ -10,7 +10,9 @@ import {
   type CacheHit,
 } from '../engine/tile-cache.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import type { ObjectOwner } from '../storage/object-keys.js';
 import { TileLayerService } from './tile-layer.service.js';
+import { OrgStateService } from '../org-state/org-state.service.js';
 import {
   MOSAIC_TILE_SIZE,
   bboxesIntersect,
@@ -27,6 +29,10 @@ import { ensureVsis3, loadGdal } from './gdal-s3.js';
 interface ResolvedDem {
   itemId: string;
   storageKey: string;
+  /** The org the key must belong to: the item's. */
+  owner: ObjectOwner;
+  /** The org that owns the layer. */
+  orgId: string;
   bbox?: [number, number, number, number];
 }
 
@@ -59,6 +65,8 @@ export class ElevationMosaicService {
     private readonly tileLayer: TileLayerService,
     private readonly storage: StorageService,
     private readonly tileCache: TileCacheService,
+    // Absent only in unit specs that build the service by hand.
+    @Optional() private readonly orgStates?: OrgStateService,
   ) {}
 
   /**
@@ -155,6 +163,17 @@ export class ElevationMosaicService {
     for (const itemId of stackItemIds) {
       try {
         const dem = await this.tileLayer.resolveDemSource(user, itemId);
+        // The stack ids ride in the query, so the request guard never
+        // sees them. A layer of another org (or one read signed out) is
+        // that org's public data: it drops out of the stack while the
+        // org's state refuses `public` (suspended, provisioning,
+        // deleting). Many-org installs only; the answer is a 404, which
+        // the catch below treats like a missing layer.
+        if (this.orgStates && (user === null || user.orgId !== dem.orgId)) {
+          await this.orgStates.assert(dem.orgId, 'public');
+        }
+        // A key the item's org does not own drops out like a missing item.
+        await this.storage.assertKeyOwner(dem.storageKey, dem.owner);
         out.push({ itemId, ...dem });
       } catch (err) {
         const status = (err as { status?: number } | null)?.status;
@@ -186,7 +205,6 @@ export class ElevationMosaicService {
 
     const gdal = await this.loadGdal();
     this.ensureVsis3(gdal);
-    const { bucket } = this.storage.vsis3Config();
     const bb = tileBbox3857(z, x, y);
     const pixel = (bb.maxX - bb.minX) / size;
     const dest = new Float32Array(size * size).fill(NaN);
@@ -198,7 +216,11 @@ export class ElevationMosaicService {
       let src: import('gdal-async').Dataset | null = null;
       let warped: import('gdal-async').Dataset | null = null;
       try {
-        src = await gdal.openAsync(`/vsis3/${bucket}/${entry.storageKey}`, 'r', ['GTiff']);
+        src = await gdal.openAsync(
+          await this.storage.vsis3Path(entry.storageKey, entry.owner),
+          'r',
+          ['GTiff'],
+        );
         warped = await gdal.drivers
           .get('MEM')
           .createAsync('', size, size, 1, 'Float32');

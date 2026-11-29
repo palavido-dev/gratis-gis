@@ -33,8 +33,8 @@ export class NotificationTypeDefaultService {
     type: NotificationType,
     channel: NotificationChannel,
   ): Promise<boolean> {
-    const row = await this.prisma.notificationTypeDefault.findUnique({
-      where: { type_channel: { type, channel } },
+    const row = await this.prisma.notificationTypeDefault.findFirst({
+      where: { type, channel },
     });
     if (row) return row.enabled;
     const meta = getTypeMeta(type);

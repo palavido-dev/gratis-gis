@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { OrgStateGuard } from './org-state/org-state.guard.js';
+import { OrgStateModule } from './org-state/org-state.module.js';
+import { ThrottlerModule } from '@nestjs/throttler';
 
 import { HealthController } from './health.controller.js';
 import { PortalInfoController } from './portal-info.controller.js';
@@ -23,10 +25,13 @@ import { ImportAgoModule } from './import-ago/import-ago.module.js';
 import { MapIconsModule } from './map-icons/map-icons.module.js';
 import { FeaturesModule } from './features/features.module.js';
 import { MaintenanceModule } from './maintenance/maintenance.module.js';
+import { FeatureServerModule } from './featureserver/featureserver.module.js';
 import { AdminModule } from './admin/admin.module.js';
 import { DataLayerFeaturesModule } from './data-layer/features.module.js';
 import { ExpressionsModule } from './expressions/expressions.module.js';
 import { ReportsModule } from './reports/reports.module.js';
+import { WhatsHereModule } from './whats-here/whats-here.module.js';
+import { GeocoderModule } from './geocoder/geocoder.module.js';
 import { OgcModule } from './ogc/ogc.module.js';
 import { PublicModule } from './public/public.module.js';
 import { BackupModule } from './backup/backup.module.js';
@@ -38,6 +43,7 @@ import { TileLayerModule } from './tile-layer/tile-layer.module.js';
 import { PointCloudModule } from './point-cloud/point-cloud.module.js';
 import { AnalysisModule } from './analysis/analysis.module.js';
 import { OfflinePackageModule } from './offline-package/offline-package.module.js';
+import { OrgExportModule } from './org-export/org-export.module.js';
 import { FormsModule } from './forms/forms.module.js';
 import { FieldQueueModule } from './field-queue/field-queue.module.js';
 import { EngineModule } from './engine/engine.module.js';
@@ -49,7 +55,11 @@ import { ScriptsModule } from './scripts/scripts.module.js';
 import { ScriptScheduleModule } from './scripts/script-schedule.module.js';
 import { LeaderElectionModule } from './cron/leader-election.module.js';
 import { MetricsModule } from './metrics/metrics.module.js';
+import { OperatorModule } from './operator/operator.module.js';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
+import { TenantContextInterceptor } from './common/tenant-context.interceptor.js';
+import { PrivateCacheInterceptor } from './common/private-cache.interceptor.js';
+import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-throttler.guard.js';
 
 @Module({
   imports: [
@@ -85,10 +95,13 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
     MapIconsModule,
     FeaturesModule,
     MaintenanceModule,
+    FeatureServerModule,
     AdminModule,
     DataLayerFeaturesModule,
     ExpressionsModule,
     ReportsModule,
+    WhatsHereModule,
+    GeocoderModule,
     PublicModule,
     OgcModule,
     BackupModule,
@@ -100,6 +113,7 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
     PointCloudModule,
     AnalysisModule,
     OfflinePackageModule,
+    OrgExportModule,
     FormsModule,
     FieldQueueModule,
     EngineModule,
@@ -114,6 +128,9 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
     PrintRenderModule,
     // Prometheus /metrics, off unless METRICS_TOKEN is set (main.ts).
     MetricsModule,
+    OrgStateModule,
+    // The operator interface. Its routes answer only when GRATIS_TENANCY=multi.
+    OperatorModule,
   ],
   controllers: [HealthController, PortalInfoController],
   providers: [
@@ -121,9 +138,22 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
     // anonymous flood gets bounced without paying the cost of token
     // validation.  APP_GUARDs run in declaration order, so list the
     // throttler first.
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // With one organization it is the stock ThrottlerGuard; see
+    // common/tenant-throttler.guard.ts for many.
+    { provide: APP_GUARD, useClass: AddressThrottlerGuard },
     // Global auth guard; opt out per-route with @Public()
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    // Per person and per organization limits, after sign-in. Only on
+    // an install that serves many organizations; skipped otherwise.
+    { provide: APP_GUARD, useClass: OrgThrottlerGuard },
+    // The org's lifecycle state (common/org-state): read-only, suspended,
+    // public pages. Only on an install that serves many organizations.
+    { provide: APP_GUARD, useClass: OrgStateGuard },
+    // Which org each request is for (common/tenant-context.ts).
+    // Interceptors run after the guards, so req.user is set by then.
+    { provide: APP_INTERCEPTOR, useClass: TenantContextInterceptor },
+    // Signed-in answers are private to shared caches (many orgs only).
+    { provide: APP_INTERCEPTOR, useClass: PrivateCacheInterceptor },
   ],
 })
 export class AppModule {}

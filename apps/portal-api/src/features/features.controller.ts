@@ -12,7 +12,9 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
+import { LegacyFeatureTablesGuard } from './legacy-feature-tables.js';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   IsArray,
@@ -40,6 +42,7 @@ import {
   type InsertFeatureInput,
   type UpdateFeatureInput,
 } from './features.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 // ---------------------------------------------------------------------------
 // DTOs
@@ -86,6 +89,8 @@ class UpdateFeatureDto {
  */
 @ApiTags('features')
 @ApiBearerAuth()
+// Per-item feature tables: 404 when the install serves many orgs.
+@UseGuards(LegacyFeatureTablesGuard)
 @Controller('items/:id/features')
 export class FeaturesController {
   constructor(
@@ -309,6 +314,7 @@ export class FeaturesController {
 
   /** Soft-delete a feature by expiring its current version. */
   @Delete(':fid')
+  @AllowWhenReadOnly()
   async remove(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,

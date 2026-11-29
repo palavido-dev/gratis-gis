@@ -10,6 +10,7 @@ import { trashRetentionDays } from './trash-retention.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { purgeGroups } from '../groups/groups.service.js';
+import { RunAsSystem } from '../common/tenant-context.js';
 
 /** Teardown of one large layer can take minutes; the row lock waits. */
 const ITEM_PURGE_TIMEOUT_MS = 15 * 60 * 1000;
@@ -42,6 +43,7 @@ export class TrashPurgeService {
   // 3am UTC keeps it off peak traffic for most deployments. Cron syntax
   // from @nestjs/schedule: "second minute hour day-of-month month day-of-week".
   @Cron(CronExpression.EVERY_DAY_AT_3AM, { name: 'purge-trash', timeZone: 'UTC' })
+  @RunAsSystem('cron:purge-trash')
   async handleCron() {
     // Multi-replica safety: only the leader runs this. Otherwise N
     // replicas would each fire deleteMany at 3am.
@@ -105,15 +107,16 @@ export class TrashPurgeService {
               WHERE id = ${it.id}::uuid AND deleted_at < ${cutoff}
               FOR UPDATE SKIP LOCKED`;
             if (claimed.length === 0) return false;
-            const row = await tx.item.findUnique({
+            const row = await tx.item.findFirst({
               where: { id: it.id },
-              select: { type: true, data: true },
+              select: { type: true, data: true, orgId: true },
             });
             if (!row) return false;
             await this.items.tearDownItemBackingStorage(
               it.id,
               row.type as ItemType,
               row.data,
+              row.orgId,
             );
             // #238: the interactive purge path has always spliced the id
             // out of the lists that name it; this sweep did not, so an

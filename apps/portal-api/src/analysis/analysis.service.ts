@@ -7,7 +7,6 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
-  NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@prisma/client';
@@ -15,10 +14,12 @@ import { isPointCloudData } from '@gratis-gis/shared-types';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { featureScopeFilter } from '../items/sharing.service.js';
-import { ItemsService } from '../items/items.service.js';
+import { ItemsService, itemDataStorageKeys } from '../items/items.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { assertKeysMayBelongToOrg } from '../storage/object-keys.js';
 import { DataLayerFeaturesService } from '../data-layer/features.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { inCallerOrgOrNotFound } from '../common/org-not-found.js';
 import { hasCapability } from '../auth/capabilities.js';
 import { assertServerHeavyTier } from './analysis-tiers.js';
 import { assertGridBudget } from './grid-estimate.js';
@@ -89,6 +90,17 @@ export class AnalysisService {
   }
 
   /**
+   * An item a job will read files from, after the read check. The
+   * worker reads those files with the server's credentials, so a key
+   * that names an organization must name this item's.
+   */
+  private async readJobSource(user: AuthUser, itemId: string) {
+    const item = await this.items.get(user, itemId);
+    assertKeysMayBelongToOrg(itemDataStorageKeys(item.data), item.orgId);
+    return item;
+  }
+
+  /**
    * Every analysis kind shares one FIFO queue across all orgs, and a
    * heavy job may run for hours. Without a cap one user could queue
    * hundreds and make every other org wait behind them. Same shape as
@@ -126,7 +138,7 @@ export class AnalysisService {
         'Deriving layers requires the contributor or admin role.',
       );
     }
-    const source = await this.items.get(user, sourceItemId);
+    const source = await this.readJobSource(user, sourceItemId);
     if (source.type !== 'point_cloud') {
       throw new BadRequestException('Hillshade runs on point cloud items.');
     }
@@ -157,6 +169,17 @@ export class AnalysisService {
     // cog-ready state and the pyramid pipeline takes over.
     const modeLabel = params.mode === 'dtm' ? 'terrain' : 'surface';
     await this.assertJobCapacity(user);
+    // #211: when the source cloud already has a derived DEM, the
+    // hillshade inherits it as its ground truth. A new item may only
+    // refer to items its author can read, so a DEM this user cannot
+    // read is not inherited.
+    const preferred =
+      typeof data.preferredElevationItemId === 'string' &&
+      !(await this.items.unreadableItemIds(user, [data.preferredElevationItemId])).has(
+        data.preferredElevationItemId,
+      )
+        ? data.preferredElevationItemId
+        : null;
     const target = await this.items.create(user, {
       type: 'tile_layer',
       title: `${source.title} hillshade (${modeLabel}, ${resolution}m)`,
@@ -171,13 +194,9 @@ export class AnalysisService {
         fileName: '',
         sizeBytes: 0,
         uploadedAt: new Date(0).toISOString(),
-        // #211: when the source cloud already has a derived DEM,
-        // the hillshade inherits it as its ground truth.
-        ...(typeof data.preferredElevationItemId === 'string'
-          ? { preferredElevationItemId: data.preferredElevationItemId }
-          : {}),
+        ...(preferred !== null ? { preferredElevationItemId: preferred } : {}),
       } as Prisma.InputJsonValue,
-    });
+    }, { checkedReferenceIds: preferred !== null ? [preferred] : [] });
 
     const job = await this.prisma.analysisJob.create({
       data: {
@@ -218,7 +237,7 @@ export class AnalysisService {
         'Deriving layers requires the contributor or admin role.',
       );
     }
-    const source = await this.items.get(user, sourceItemId);
+    const source = await this.readJobSource(user, sourceItemId);
     if (source.type !== 'point_cloud') {
       throw new BadRequestException(
         'Elevation layers run on point cloud items.',
@@ -305,7 +324,7 @@ export class AnalysisService {
         'Deriving layers requires the contributor or admin role.',
       );
     }
-    const source = await this.items.get(user, sourceItemId);
+    const source = await this.readJobSource(user, sourceItemId);
     if (source.type !== 'tile_layer') {
       throw new BadRequestException(
         'Visibility runs on an elevation layer.',
@@ -405,7 +424,7 @@ export class AnalysisService {
         'Deriving layers requires the contributor or admin role.',
       );
     }
-    const source = await this.items.get(user, sourceItemId);
+    const source = await this.readJobSource(user, sourceItemId);
     if (source.type !== 'tile_layer') {
       throw new BadRequestException(
         'Contour lines run on an elevation layer.',
@@ -483,7 +502,7 @@ export class AnalysisService {
         'Deriving layers requires the contributor or admin role.',
       );
     }
-    const source = await this.items.get(user, sourceItemId);
+    const source = await this.readJobSource(user, sourceItemId);
     if (source.type !== 'tile_layer') {
       throw new BadRequestException(
         'Steepness runs on an elevation layer.',
@@ -549,7 +568,7 @@ export class AnalysisService {
         'Deriving layers requires the contributor or admin role.',
       );
     }
-    const source = await this.items.get(user, sourceItemId);
+    const source = await this.readJobSource(user, sourceItemId);
     if (source.type !== 'point_cloud') {
       throw new BadRequestException(
         'Height above ground runs on point cloud items.',
@@ -628,7 +647,7 @@ export class AnalysisService {
         'Deriving layers requires the contributor or admin role.',
       );
     }
-    const source = await this.items.get(user, sourceItemId);
+    const source = await this.readJobSource(user, sourceItemId);
     if (source.type !== 'point_cloud') {
       throw new BadRequestException(
         'Colorize runs on point cloud items.',
@@ -661,7 +680,7 @@ export class AnalysisService {
     }
     // ACL on the imagery item too: the worker downloads its COG under
     // the same org credentials the user can already read.
-    const raster = await this.items.get(user, rasterItemId);
+    const raster = await this.readJobSource(user, rasterItemId);
     if (raster.type !== 'tile_layer') {
       throw new BadRequestException(
         'Colorize needs an imagery layer (a map picture of the same area).',
@@ -734,15 +753,11 @@ export class AnalysisService {
    * can see the list can also poll one job by id.
    */
   async getJob(user: AuthUser, jobId: string) {
-    const job = await this.prisma.analysisJob.findUnique({
-      where: { id: jobId },
-    });
-    if (!job) {
-      throw new NotFoundException(`Analysis job ${jobId} not found.`);
-    }
-    if (job.orgId !== user.orgId) {
-      throw new ForbiddenException('Job not in your organization.');
-    }
+    const job = inCallerOrgOrNotFound(
+      await this.prisma.analysisJob.findFirst({ where: { id: jobId } }),
+      user,
+      `Analysis job ${jobId} not found.`,
+    );
     await this.items.get(user, job.sourceItemId);
     return job;
   }
@@ -789,7 +804,7 @@ export class AnalysisService {
         'Deriving layers requires the contributor or admin role.',
       );
     }
-    const source = await this.items.get(user, sourceItemId);
+    const source = await this.readJobSource(user, sourceItemId);
     if (source.type !== 'tile_layer') {
       throw new BadRequestException(
         'Zonal statistics run on a raster tile layer.',
@@ -915,6 +930,7 @@ export class AnalysisService {
     };
     const zonesUpload = await this.storage.uploadBuffer(
       'item-file',
+      { orgId: user.orgId },
       Buffer.from(JSON.stringify(stamped)),
       'application/geo+json',
     );
@@ -979,15 +995,11 @@ export class AnalysisService {
   }
 
   async cancelJob(user: AuthUser, jobId: string) {
-    const job = await this.prisma.analysisJob.findUnique({
-      where: { id: jobId },
-    });
-    if (!job) {
-      throw new NotFoundException(`Analysis job ${jobId} not found.`);
-    }
-    if (job.orgId !== user.orgId) {
-      throw new ForbiddenException('Job not in your organization.');
-    }
+    const job = inCallerOrgOrNotFound(
+      await this.prisma.analysisJob.findFirst({ where: { id: jobId } }),
+      user,
+      `Analysis job ${jobId} not found.`,
+    );
     if (job.userId !== user.id && user.orgRole !== 'admin') {
       throw new ForbiddenException(
         'Only the job creator or an org admin can cancel.',
@@ -1003,7 +1015,7 @@ export class AnalysisService {
         job,
         'This analysis was cancelled before it started.',
       );
-      return this.prisma.analysisJob.findUnique({ where: { id: jobId } });
+      return this.prisma.analysisJob.findFirst({ where: { id: jobId } });
     }
     const runningFlip = await this.prisma.analysisJob.updateMany({
       where: { id: jobId, state: 'running' },
@@ -1023,7 +1035,7 @@ export class AnalysisService {
         // recorded the import id between the first read and the flip;
         // the stale copy would miss it and the import would still fill
         // the layer.
-        const fresh = await this.prisma.analysisJob.findUnique({
+        const fresh = await this.prisma.analysisJob.findFirst({
           where: { id: jobId },
           select: { params: true },
         });
@@ -1039,7 +1051,7 @@ export class AnalysisService {
         );
       }
     }
-    return this.prisma.analysisJob.findUnique({ where: { id: jobId } });
+    return this.prisma.analysisJob.findFirst({ where: { id: jobId } });
   }
 }
 

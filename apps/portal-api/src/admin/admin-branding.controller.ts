@@ -88,7 +88,7 @@ export class AdminBrandingController {
 
   @Get()
   async get(@CurrentUser() user: AuthUser) {
-    const org = await this.prisma.organization.findUnique({
+    const org = await this.prisma.organization.findFirst({
       where: { id: user.orgId },
       select: {
         id: true,
@@ -174,7 +174,7 @@ export class AdminBrandingController {
         timeZone: true,
       },
     });
-    if (data.timeZone !== undefined) clearExpressionTimeZoneCache();
+    if (data.timeZone !== undefined) clearExpressionTimeZoneCache(user.orgId);
     void this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,

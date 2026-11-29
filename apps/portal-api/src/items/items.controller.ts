@@ -19,6 +19,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
   IsArray,
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsInt,
@@ -89,6 +90,7 @@ import {
 } from '../public/public-geo-limit.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LastUsageStamp } from './last-usage-stamp.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class CreateItemDto {
   @IsEnum(ITEM_TYPES) type!: ItemType;
@@ -111,6 +113,24 @@ class CreateItemDto {
   // create means "not recorded"; DCAT consumers treat absence as
   // "rights reserved".
   @IsOptional() @IsString() @MaxLength(500) license?: string | null;
+  // Set by the new-item wizard when the data was copied from a saved
+  // app template: references from that template the caller cannot
+  // read are left out with a warning instead of refused.
+  @IsOptional() @IsUUID('loose') fromTemplateId?: string;
+}
+
+class CopyItemDto {
+  @IsString() @MinLength(1) @MaxLength(200) title!: string;
+  @IsOptional() @IsBoolean() includeMarkup?: boolean;
+  // The builder's live state, so unsaved changes go into the copy.
+  // Omitted, the copy is the source as the caller reads it.
+  @IsOptional() @IsObject() data?: Prisma.InputJsonValue;
+}
+
+class SaveAsTemplateDto {
+  @IsString() @MinLength(1) @MaxLength(200) title!: string;
+  // The builder's live state, so unsaved changes go into the template.
+  @IsOptional() @IsObject() data?: Prisma.InputJsonValue;
 }
 
 class UpdateItemDto {
@@ -866,8 +886,9 @@ export class ItemsController {
     if (at) opts.at = at;
     // Layer-level boundary clip (#34). Same semantics as the v3
     // controller's ?clip=: the map author's per-layer content
-    // scope. Bypasses per-user authz on the boundary item; missing
-    // / wrong-type / no-geometry is treated as no clip.
+    // scope. The boundary applies when the caller can read it or it
+    // is in the layer's org; anything else, and a missing /
+    // wrong-type / no-geometry boundary, is treated as no clip.
     if (clip) opts.boundaryClipId = clip;
     return this.items.getGeoJson(user, id, opts);
   }
@@ -960,6 +981,7 @@ export class ItemsController {
    * regular item-geojson path.
    */
   @Post('derived-layer:preview')
+  @AllowWhenReadOnly()
   async previewDerivedLayer(
     @CurrentUser() user: AuthUser,
     @Body() dto: DerivedLayerPreviewDto,
@@ -990,7 +1012,46 @@ export class ItemsController {
 
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateItemDto) {
-    return this.items.create(user, dto, { clientKeys: true });
+    const { fromTemplateId, ...input } = dto;
+    if (fromTemplateId !== undefined) {
+      return this.items.createFromTemplate(user, input, fromTemplateId, { clientKeys: true });
+    }
+    return this.items.create(user, input, { clientKeys: true });
+  }
+
+  /**
+   * "Save as" for a map (#797). See ItemsService.copyMap. Read access
+   * on the source is enough; creating the copy needs the usual
+   * can_publish_items, checked by create().
+   */
+  @Post(':id/copy')
+  copy(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ITEM_ID) id: string,
+    @Body() dto: CopyItemDto,
+  ) {
+    return this.items.copyMap(user, id, {
+      title: dto.title,
+      includeMarkup: dto.includeMarkup === true,
+      ...(dto.data !== undefined ? { data: dto.data } : {}),
+    });
+  }
+
+  /**
+   * "Save as template" for an app (#839). See
+   * ItemsService.saveAppAsTemplate. Read access on the app is enough;
+   * creating the template needs the usual can_publish_items.
+   */
+  @Post(':id/save-as-template')
+  saveAsTemplate(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ITEM_ID) id: string,
+    @Body() dto: SaveAsTemplateDto,
+  ) {
+    return this.items.saveAppAsTemplate(user, id, {
+      title: dto.title,
+      ...(dto.data !== undefined ? { data: dto.data } : {}),
+    });
   }
 
   @Patch(':id')
@@ -1003,6 +1064,7 @@ export class ItemsController {
   }
 
   @Delete(':id')
+  @AllowWhenReadOnly()
   remove(
     @CurrentUser() user: AuthUser,
     @Param('id', ITEM_ID) id: string,
@@ -1048,6 +1110,7 @@ export class ItemsController {
    * retrying a DELETE can't accidentally skip the trash step.
    */
   @Delete(':id/purge')
+  @AllowWhenReadOnly()
   purge(@CurrentUser() user: AuthUser, @Param('id', ITEM_ID) id: string) {
     return this.items.purge(user, id);
   }

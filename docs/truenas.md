@@ -111,27 +111,40 @@ prints a new password.
 **Tailscale HTTPS is the recommended way to open the portal from a
 phone or a laptop that is not on the same LAN.** In the Tailscale
 admin page, turn on MagicDNS and HTTPS certificates. The NAS gets a
-name like `mynas.tail1234.ts.net`. Use Tailscale Serve so that name
-is HTTPS in the browser and proxies to the portal's HTTP port on
-the NAS. Set this before the first start, or on an install that
-already signed in at the LAN address:
+name like `mynas.tail1234.ts.net` (the full name is on the Machines
+page). Use Tailscale Serve so that name is HTTPS in the browser and
+proxies to the portal's HTTP port on the NAS.
+
+Serve must listen on **different ports** from the ones the stack
+publishes. Serve and Docker share the NAS's ports, so a Serve
+listener on 8080 or 8900 takes that port, and the next time the stack
+starts Docker fails with `failed to bind host port ... address
+already in use`. Use 443 for the portal and 8443 for uploads, and
+point both at the NAS's LAN address (from the Tailscale app's shell,
+`127.0.0.1` may not reach the stack):
+
+```sh
+tailscale serve --bg --https=443 http://192.168.1.20:8080
+tailscale serve --bg --https=8443 http://192.168.1.20:8900
+```
+
+Use your own LAN address, and your own ports if you changed
+`GRATIS_HTTP_PORT` or `GRATIS_S3_PORT`. Then set both addresses,
+before the first start or on an install that already signed in at
+the LAN address:
 
 ```yaml
 GRATIS_BASE_URL: https://mynas.tail1234.ts.net
+GRATIS_S3_URL: https://mynas.tail1234.ts.net:8443
 ```
 
-Uploads go to a second port (8900 by default), which is plain HTTP
-too. Add a second Serve listener for it, HTTPS on port 8900 to
-`http://127.0.0.1:8900`, and set the upload address to match:
-
-```yaml
-GRATIS_S3_URL: https://mynas.tail1234.ts.net:8900
-```
-
-Without it the portal tells browsers to upload to
+Without `GRATIS_S3_URL` the portal tells browsers to upload to
 `https://mynas.tail1234.ts.net:8900`, where nothing answers HTTPS,
 and uploads and stored images fail. The bootstrap log warns about
-this.
+this. If the browser shows the page as not fully secure, check this
+address first: images loading over plain HTTP cause that.
+
+To start over, `tailscale serve reset` removes every Serve listener.
 
 Leave the portal itself on plain HTTP. Serve terminates TLS. Do not
 turn on Funnel, and do not forward ports 8080 or 8900 on your router.
@@ -182,7 +195,8 @@ Nominatim service when this stack has no local geocoder. The NAS
 must be able to reach the internet for that. It is not GPS, and it
 works on the plain HTTP address. Set `NOMINATIM_PUBLIC_FALLBACK=0`
 (see Optional settings below) to keep searches off the public
-service, or `NOMINATIM_URL` to use your own Nominatim.
+service, `OPEN_GEOCODE_URL` to use your own open-geocode server
+(infra/OPEN-GEOCODE.md), or `NOMINATIM_URL` to use your own Nominatim.
 
 **My location** is the browser's GPS. Browsers refuse it on
 `http://192.168.x.x` and on `http://100.x`. Use the Tailscale HTTPS
@@ -197,8 +211,8 @@ line. In TrueNAS, add them to the app's environment. Then restart.
 - `NOTIFICATIONS_ENABLED=true` turns on email notifications. Enter
   the SMTP server on **Admin -> Email delivery**.
 - `PORTAL_NAME` is the name used in email.
-- `NOMINATIM_URL` and `NOMINATIM_PUBLIC_FALLBACK=0` control address
-  search (above).
+- `OPEN_GEOCODE_URL`, `NOMINATIM_URL` and `NOMINATIM_PUBLIC_FALLBACK=0`
+  control address search (above).
 - `GRATIS_SESSION_MAX_AGE_SECONDS` and `GRATIS_SESSION_IDLE_SECONDS`
   set the portal cookie lifetime (docs/operations/session.md).
 - `RECYCLE_BIN_RETENTION_DAYS` (30), `GRATIS_ADMIN_AUDIT_RETENTION_DAYS`
@@ -259,6 +273,12 @@ Docker volume named `boot`. The portal admin password is printed
 once, on the first start, and then only lives in Keycloak after you
 change it. Keep `boot` and the database volume when you are only
 updating the stack.
+
+A later release can add a secret. The bootstrap adds it to the
+`boot` volume on the next start with the current compose file, and
+keeps every existing one. `GRATIS_SIGNING_SECRET`, which signs ArcGIS
+Pro and QGIS sign-ins, arrived this way. Those apps ask to sign in
+again once after it is added.
 
 If you forgot the portal password, do not delete volumes. Deleting
 `pgdata` or `miniodata` erases the maps and files. Deleting `boot`

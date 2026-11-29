@@ -109,6 +109,13 @@ www.{$PORTAL_DOMAIN} {
         respond 404
     }
 
+    # The operator interface is for the control plane on the private
+    # network only. The API checks too; this keeps it off the public
+    # edge even if that check were ever removed or bypassed.
+    handle /api/operator/* {
+        respond 404
+    }
+
     handle /api/auth/* {
         reverse_proxy portal-web:3000
     }

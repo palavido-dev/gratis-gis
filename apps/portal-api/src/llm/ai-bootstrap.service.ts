@@ -48,7 +48,7 @@ export class AiBootstrapService implements OnModuleInit {
       'gratis-gis';
 
     try {
-      const org = await this.prisma.organization.findUnique({
+      const org = await this.prisma.organization.findFirst({
         where: { slug: orgSlug },
         select: { id: true },
       });
@@ -99,7 +99,7 @@ function defaultModel(provider: AiProviderId): string {
     case 'openai':
       return 'gpt-4o-mini';
     case 'anthropic':
-      return 'claude-haiku-4-5';
+      return 'claude-haiku-5-5';
     case 'xai':
       return 'grok-3-mini';
     case 'openai-compatible':

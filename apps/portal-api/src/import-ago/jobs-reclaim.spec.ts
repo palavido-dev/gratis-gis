@@ -92,7 +92,7 @@ describe('AgoImportJobsService runner', () => {
     let status = 'queued';
     const prisma = {
       agoImportJob: {
-        findUnique: jest.fn(async () => ({ id: 'j1', status })),
+        findFirst: jest.fn(async () => ({ id: 'j1', status })),
         update: jest.fn(async (a: { data: Record<string, unknown> }) => {
           updates.push(a.data);
           if (typeof a.data.status === 'string') status = a.data.status;
@@ -164,7 +164,7 @@ describe('AgoImportJobsService concurrency (11-5)', () => {
           statuses.set(id, 'queued');
           return { id };
         }),
-        findUnique: jest.fn(async (a: { where: { id: string } }) => ({
+        findFirst: jest.fn(async (a: { where: { id: string } }) => ({
           id: a.where.id,
           status: statuses.get(a.where.id),
         })),
@@ -209,5 +209,26 @@ describe('AgoImportJobsService concurrency (11-5)', () => {
     finish[2]!();
     await settle();
     expect([...statuses.values()]).toEqual(['succeeded', 'succeeded', 'succeeded']);
+  });
+});
+
+describe('AgoImportJobsService runner slots', () => {
+  it('gives the slot back when a runner throws before it starts', async () => {
+    const { svc } = build();
+    const inner = svc as unknown as {
+      waiting: Array<{ id: string; run: () => Promise<void> }>;
+      runningHere: number;
+      pump(): void;
+    };
+    inner.waiting.push({
+      id: 'j1',
+      run: () => {
+        throw new TypeError('no org');
+      },
+    });
+    inner.pump();
+    expect(inner.runningHere).toBe(1);
+    for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+    expect(inner.runningHere).toBe(0);
   });
 });

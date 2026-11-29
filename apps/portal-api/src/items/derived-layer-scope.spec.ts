@@ -79,7 +79,7 @@ function service(items: Record<string, unknown>) {
   Object.assign(svc, {
     prisma: {
       item: {
-        findUnique: jest.fn(
+        findFirst: jest.fn(
           async ({ where }: { where: { id: string } }) => items[where.id] ?? null,
         ),
         findMany: jest.fn(
@@ -253,7 +253,7 @@ describe('derived redaction on a list page', () => {
       [SOURCE]: dataLayer(SOURCE, [viewShare({ geoLimit: POLY })]),
     });
     const prisma = (svc as unknown as {
-      prisma: { item: { findUnique: jest.Mock; findMany: jest.Mock } };
+      prisma: { item: { findFirst: jest.Mock; findMany: jest.Mock } };
     }).prisma;
     const rows = [
       { id: 'd1', type: 'derived_layer', bbox: [0, 0, 1, 1], data: derivedItem().data },
@@ -262,7 +262,7 @@ describe('derived redaction on a list page', () => {
     const out = (await (svc as unknown as {
       redactLimitedDerivedRows: (u: unknown, r: unknown[]) => Promise<unknown[]>;
     }).redactLimitedDerivedRows(reader, rows)) as Array<{ data: { bbox?: unknown } }>;
-    expect(prisma.item.findUnique).toHaveBeenCalledTimes(1);
+    expect(prisma.item.findFirst).toHaveBeenCalledTimes(1);
     // Full rows carry their recipe, so no recipe re-read either.
     expect(prisma.item.findMany).not.toHaveBeenCalled();
     expect(out).toHaveLength(2);

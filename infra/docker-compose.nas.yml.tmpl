@@ -62,7 +62,9 @@ x-gratis:
   # 2: portal-api and portal-worker share the gg-staging volume.
   # 3: optional settings pass through; email links use the portal
   #    address; portal-worker leaves crons to portal-api.
-  GRATIS_COMPOSE_REV: &GRATIS_COMPOSE_REV "3"
+  # 4: bootstrap adds GRATIS_SIGNING_SECRET (ArcGIS Pro and QGIS
+  #    sign-ins) to an existing install.
+  GRATIS_COMPOSE_REV: &GRATIS_COMPOSE_REV "4"
   # Written into /boot/ready by bootstrap, and every service waits for
   # a marker that matches its own copy (58-4). The marker lives on a
   # volume and survives restarts, so a plain "file exists" test let
@@ -150,10 +152,7 @@ __NAS_INIT_BODY__
         . /boot/env
         set +a
         exec docker-entrypoint.sh postgres \
-          -c shared_preload_libraries=pg_partman_bgw,pg_stat_statements \
-          -c pg_partman_bgw.interval=3600 \
-          -c pg_partman_bgw.role=gratisgis \
-          -c pg_partman_bgw.dbname=gratisgis \
+          -c shared_preload_libraries=pg_stat_statements \
           -c shared_buffers=256MB \
           -c effective_cache_size=1GB \
           -c work_mem=16MB \
@@ -226,6 +225,9 @@ __NAS_INIT_BODY__
         . /boot/env
         set +a
         unset MINIO_ROOT_USER_FILE MINIO_ROOT_PASSWORD_FILE MINIO_ACCESS_KEY_FILE MINIO_SECRET_KEY_FILE MINIO_CONFIG_ENV_FILE
+        # Only portal-api signs ArcGIS Pro sign-ins. Keep it out of
+        # the storage server's environment.
+        unset GRATIS_SIGNING_SECRET
         exec /usr/bin/silo server /data --console-address ":9001"
     ports:
       # Browser uploads. The host port is GRATIS_S3_PORT at the top
@@ -276,6 +278,10 @@ __NAS_INIT_BODY__
       # Empty keeps unpaged feature reads streaming; `required` refuses
       # them and points at the csv export.
       GRATIS_FEATURE_QUERY_PAGE: ${GRATIS_FEATURE_QUERY_PAGE:-}
+      GRATIS_FEATURE_QUERY_MAX_BYTES: ${GRATIS_FEATURE_QUERY_MAX_BYTES:-}
+      GRATIS_FEATURE_QUERY_MAX_MS: ${GRATIS_FEATURE_QUERY_MAX_MS:-}
+      GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES: ${GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES:-}
+      GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS: ${GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS:-}
       # Uploaded files wait here for the import worker. The worker
       # mounts the same volume at the same path. Without it, every
       # queued import fails with "Source file expired".
@@ -299,6 +305,22 @@ __NAS_INIT_BODY__
       GEOPARQUET_EXPORT_CONCURRENCY: ${GEOPARQUET_EXPORT_CONCURRENCY:-}
       SEARCH_INDEX_BUILD_TIMEOUT_MS: ${SEARCH_INDEX_BUILD_TIMEOUT_MS:-}
       BACKUP_ALLOWED_DIRS: ${BACKUP_ALLOWED_DIRS:-}
+      # Off-site backup copy (also settable on the Backup admin page).
+      BACKUP_OFFSITE_ENABLED: ${BACKUP_OFFSITE_ENABLED:-}
+      BACKUP_OFFSITE_ENDPOINT: ${BACKUP_OFFSITE_ENDPOINT:-}
+      BACKUP_OFFSITE_REGION: ${BACKUP_OFFSITE_REGION:-}
+      BACKUP_OFFSITE_BUCKET: ${BACKUP_OFFSITE_BUCKET:-}
+      BACKUP_OFFSITE_PREFIX: ${BACKUP_OFFSITE_PREFIX:-}
+      BACKUP_OFFSITE_PATH_STYLE: ${BACKUP_OFFSITE_PATH_STYLE:-}
+      BACKUP_OFFSITE_ACCESS_KEY_ID: ${BACKUP_OFFSITE_ACCESS_KEY_ID:-}
+      BACKUP_OFFSITE_SECRET_ACCESS_KEY: ${BACKUP_OFFSITE_SECRET_ACCESS_KEY:-}
+      BACKUP_OFFSITE_SECRET_ACCESS_KEY_FILE: ${BACKUP_OFFSITE_SECRET_ACCESS_KEY_FILE:-}
+      BACKUP_OFFSITE_PUBLIC_KEY: ${BACKUP_OFFSITE_PUBLIC_KEY:-}
+      BACKUP_OFFSITE_RETENTION_DAYS: ${BACKUP_OFFSITE_RETENTION_DAYS:-}
+      BACKUP_OFFSITE_ALERT_DAYS: ${BACKUP_OFFSITE_ALERT_DAYS:-}
+      BACKUP_OFFSITE_MAX_UPLOAD_HOURS: ${BACKUP_OFFSITE_MAX_UPLOAD_HOURS:-}
+      BACKUP_OFFSITE_ALLOW_HTTP: ${BACKUP_OFFSITE_ALLOW_HTTP:-}
+      BACKUP_OFFSITE_ALLOW_LOCAL_ENDPOINT: ${BACKUP_OFFSITE_ALLOW_LOCAL_ENDPOINT:-}
       NOTIFICATIONS_MAX_QUEUED_HOURS: ${NOTIFICATIONS_MAX_QUEUED_HOURS:-}
       NOTIFY_ADDRESS_HOURLY_LIMIT: ${NOTIFY_ADDRESS_HOURLY_LIMIT:-}
       PORTAL_MASTER_ADMIN: ${PORTAL_MASTER_ADMIN:-}
@@ -324,6 +346,10 @@ __NAS_INIT_BODY__
       HOUSEKEEPING_FIELD_QUEUE_AUTO_PRUNE_GRACE_DAYS: ${HOUSEKEEPING_FIELD_QUEUE_AUTO_PRUNE_GRACE_DAYS:-}
       PORTAL_BASEMAP_PMTILES_URL: ${PORTAL_BASEMAP_PMTILES_URL:-}
       NOMINATIM_URL: ${NOMINATIM_URL:-}
+      OPEN_GEOCODE_URL: ${OPEN_GEOCODE_URL:-}
+      # Admin -> Geocoding: portal-worker serves the index it builds
+      # here. Used only while it answers.
+      MANAGED_GEOCODER_URL: ${MANAGED_GEOCODER_URL:-http://portal-worker:8091}
       # Vector tiles are also kept on disk, so maps load quickly after
       # a restart or an update. Set TILE_CACHE_DISK_MAX_BYTES=0 to turn
       # it off. The default cap is 1 GiB.
@@ -386,12 +412,25 @@ __NAS_INIT_BODY__
       NOTIFICATIONS_ENABLED: ${NOTIFICATIONS_ENABLED:-}
       PORTAL_NAME: ${PORTAL_NAME:-}
       NOMINATIM_URL: ${NOMINATIM_URL:-}
+      OPEN_GEOCODE_URL: ${OPEN_GEOCODE_URL:-}
+      # Admin -> Geocoding: portal-worker serves the index it builds
+      # here. Used only while it answers.
+      MANAGED_GEOCODER_URL: ${MANAGED_GEOCODER_URL:-http://portal-worker:8091}
+      # Seeds Admin -> Geocoding on a portal whose admin page is locked
+      # (PORTAL_LOCK_ADMIN_TIER), such as a public demo: comma-separated
+      # Geofabrik ids, for example us/west-virginia.
+      GEOCODER_REGIONS: ${GEOCODER_REGIONS:-}
+      ORG_EXPORT_WORK_DIR: ${ORG_EXPORT_WORK_DIR:-}
+      ORG_EXPORT_RETENTION_DAYS: ${ORG_EXPORT_RETENTION_DAYS:-}
+      GEOCODER_TIGER: ${GEOCODER_TIGER:-}
       PORTAL_BASEMAP_PMTILES_URL: ${PORTAL_BASEMAP_PMTILES_URL:-}
       # 06-5: search index builds run here now, queued by portal-api.
       SEARCH_INDEX_BUILD_TIMEOUT_MS: ${SEARCH_INDEX_BUILD_TIMEOUT_MS:-}
     volumes:
       - boot:/boot:ro
       - gg-staging:/var/lib/gg-staging
+      # Admin -> Geocoding: downloads, TIGER cache and the built index.
+      - geocoder-data:/var/lib/gratis/geocoder
     depends_on:
       portal-api:
         condition: service_healthy
@@ -509,6 +548,10 @@ __NAS_INIT_BODY__
       # public nominatim.openstreetmap.org unless
       # NOMINATIM_PUBLIC_FALLBACK is 0.
       NOMINATIM_URL: ${NOMINATIM_URL:-}
+      OPEN_GEOCODE_URL: ${OPEN_GEOCODE_URL:-}
+      # Admin -> Geocoding: portal-worker serves the index it builds
+      # here. Used only while it answers.
+      MANAGED_GEOCODER_URL: ${MANAGED_GEOCODER_URL:-http://portal-worker:8091}
       NOMINATIM_PUBLIC_FALLBACK: ${NOMINATIM_PUBLIC_FALLBACK:-}
       GRATIS_SESSION_MAX_AGE_SECONDS: ${GRATIS_SESSION_MAX_AGE_SECONDS:-}
       GRATIS_SESSION_IDLE_SECONDS: ${GRATIS_SESSION_IDLE_SECONDS:-}
@@ -663,6 +706,8 @@ volumes:
   gg-staging:
   # Vector tile disk cache. Safe to delete; tiles are rebuilt on use.
   tile-cache:
+  # Managed geocoder (portal-worker). Deleting it only costs a rebuild.
+  geocoder-data:
 
 networks:
   gratis-net:

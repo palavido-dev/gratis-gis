@@ -5,19 +5,24 @@ import {
   HttpException,
   Injectable,
   Logger,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY } from './public.decorator.js';
+import { OPERATOR_API_KEY } from '../common/operator-api.js';
 import { isReadOnlySafeMethod, looksLikeApiKey } from './api-key-token.js';
 import { ApiKeyService } from './api-key.service.js';
+import { presentedEsriToken } from './esri-token.js';
+import { EsriTokenService } from './esri-token.service.js';
 import { looksLikePrintReadCredential } from './print-read-credential.js';
 import { PrintReadCredentialService } from './print-read-credential.service.js';
 import {
   PRINT_READABLE_KEY,
   type PrintReadableRule,
 } from './print-readable.decorator.js';
+import { runAsSystem } from '../common/tenant-context.js';
 
 /**
  * JWT auth guard with proper @Public() semantics.
@@ -46,15 +51,53 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     private readonly reflector: Reflector,
     private readonly apiKeys: ApiKeyService,
     private readonly printRead: PrintReadCredentialService,
+    @Optional() private readonly esriTokens?: EsriTokenService,
   ) {
     super();
   }
 
   override async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    // The operator interface has its own credential and its own guard.
+    // Nothing here may read or reject the Authorization header there.
+    const handlerClass = typeof ctx.getClass === 'function' ? ctx.getClass() : undefined;
+    if (handlerClass && Reflect.getMetadata(OPERATOR_API_KEY, handlerClass) === true) {
+      return true;
+    }
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       ctx.getHandler(),
       ctx.getClass(),
     ]);
+
+    // Esri clients (ArcGIS Pro, QGIS) sign in with a token from the
+    // FeatureServer's generateToken, sent as `token` or in
+    // X-Esri-Authorization. Only on the FeatureServer routes, which are
+    // all @Public. The method gate below does not apply: a token from a
+    // read-only key may POST a query, and the edit routes refuse it
+    // themselves. A bad token reads as anonymous and is flagged, so the
+    // route answers Esri's "invalid token" and the client signs in again.
+    if (isPublic && this.esriTokens) {
+      const req = ctx.switchToHttp().getRequest<{
+        path?: string;
+        query?: Record<string, unknown>;
+        body?: unknown;
+        headers?: Record<string, unknown>;
+        user?: unknown;
+        esriTokenInvalid?: boolean;
+      }>();
+      if (typeof req.path === 'string' && req.path.startsWith('/api/geoservices/')) {
+        const token = presentedEsriToken(req);
+        if (token !== undefined) {
+          const tokens = this.esriTokens;
+          try {
+            req.user = await runAsSystem('auth-sync', () => tokens.resolve(token));
+          } catch {
+            req.user = null;
+            req.esriTokenInvalid = true;
+          }
+          return true;
+        }
+      }
+    }
 
     // #219: a personal API key arrives in the same Authorization
     // header as a JWT, so branch on the token's own scheme marker
@@ -66,7 +109,9 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     if (bearer !== null && looksLikeApiKey(bearer)) {
       let user: Awaited<ReturnType<ApiKeyService['resolve']>>;
       try {
-        user = await this.apiKeys.resolve(bearer);
+        user = await runAsSystem('auth-sync', () =>
+          this.apiKeys.resolve(bearer),
+        );
       } catch (err) {
         // On a public route a bad key reads as anonymous, the same as
         // an expired or invalid JWT does there. A 401 here refused
@@ -113,13 +158,15 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       const routeAllowed =
         rule !== undefined &&
         (rule.path === undefined || rule.path.test(req.path ?? ''));
-      req.user = await this.printRead.resolve(bearer, {
-        routeAllowed,
-        allowedMethod: rule?.method ?? 'GET',
-        method: req.method ?? 'GET',
-        itemId: rule ? req.params?.[rule.idParam] : undefined,
-        clip: req.query?.clip,
-      });
+      req.user = await runAsSystem('auth-sync', () =>
+        this.printRead.resolve(bearer, {
+          routeAllowed,
+          allowedMethod: rule?.method ?? 'GET',
+          method: req.method ?? 'GET',
+          itemId: rule ? req.params?.[rule.idParam] : undefined,
+          clip: req.query?.clip,
+        }),
+      );
       return true;
     }
 
@@ -151,8 +198,15 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     // Awaiting inside an explicit try/catch attaches a rejection handler
     // in our own scope, so any error becomes a normal Nest HttpException
     // that the global exception filter turns into a 401 / 403 response.
+    //
+    // Guards run before TenantContextInterceptor, so nothing has set a
+    // tenant context yet. Resolving who the caller is (the key lookup
+    // above, the JWT strategy's user sync here) is not work for any one
+    // org, so it runs as system work.
     try {
-      const result = await super.canActivate(ctx);
+      const result = await runAsSystem('auth-sync', () =>
+        super.canActivate(ctx),
+      );
       return Boolean(result);
     } catch (err) {
       if (err instanceof HttpException) throw err;
