@@ -7,6 +7,8 @@
 // and what it never does, threshold events and re-arming, holds that
 // run out, edit history counting, and one org never affecting another.
 
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { ConfigService } from '@nestjs/config';
@@ -235,6 +237,22 @@ d('storage hard stop against Postgres (multi mode)', () => {
     expect(await usedOf(ORG_D)).toBe(48_000);
     expect(await usedOf(ORG_D)).toBeLessThanOrEqual(50_000);
     expect(await heldOf(ORG_D)).toBe(0);
+  });
+
+  it('exports are never blocked and never counted, even for an org over its limit', async () => {
+    await setLimit(ORG_A, 1);
+    const used = await usedOf(ORG_A);
+    expect(used).toBeGreaterThan(1);
+    const dir = await mkdtemp(join(tmpdir(), 'quota-export-'));
+    const file = join(dir, 'export.zip');
+    await writeFile(file, Buffer.alloc(3_000));
+    const out = await storage.uploadExportArchive(ORG_A, file);
+    expect(out.sizeBytes).toBe(3_000);
+    expect(s3.objects.has(out.key)).toBe(true);
+    expect(await usedOf(ORG_A)).toBe(used);
+    expect(await heldOf(ORG_A)).toBe(0);
+    await rm(dir, { recursive: true, force: true });
+    await setLimit(ORG_A, 200_000);
   });
 
   it('a declared size smaller than the real one is caught at completion: object removed, usage unchanged', async () => {
