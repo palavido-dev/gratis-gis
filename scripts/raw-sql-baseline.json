@@ -226,6 +226,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/org-archive/archive-importer.ts": {
+      "prisma": 2,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/org-export/org-export.service.ts": {
       "prisma": 1,
       "pg": 0,
