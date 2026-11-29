@@ -72,7 +72,7 @@ d('backup_run archive_directory against Postgres', () => {
     const run = await client.backupRun.create({
       data: { trigger: 'manual', archiveDirectory: '/app/backups/nightly' },
     });
-    const back = await client.backupRun.findUnique({ where: { id: run.id } });
+    const back = await client.backupRun.findFirst({ where: { id: run.id } });
     expect(back?.archiveDirectory).toBe('/app/backups/nightly');
   });
 });

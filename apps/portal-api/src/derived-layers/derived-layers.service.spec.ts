@@ -505,18 +505,17 @@ describe('DerivedLayersService.validateAndEnrich (chained source)', () => {
   /**
    * Stand-in Prisma for the chain tests.  Tests that exercise the
    * read path build a Map of itemId -> Item-shape and resolve
-   * findUnique against it; the service's walkSourceChain reads
+   * findFirst against it; the service's walkSourceChain reads
    * type/data/deletedAt off each node.
    */
   function makeFakePrisma(items: Map<string, unknown>) {
     return {
       item: {
-        findUnique: jest.fn(
+        findFirst: jest.fn(
           async ({ where }: { where: { id: string } }) => {
             return items.get(where.id) ?? null;
           },
         ),
-        findFirst: jest.fn(async () => null),
       },
       $queryRawUnsafe: jest.fn(async () => []),
     } as unknown as ConstructorParameters<typeof DerivedLayersService>[0];

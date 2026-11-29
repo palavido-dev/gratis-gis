@@ -30,7 +30,7 @@ describe('RealtimeService tickets', () => {
         }),
       },
       itemShare: { findMany: jest.fn().mockResolvedValue([]) },
-      user: { findUnique: jest.fn().mockResolvedValue(null) },
+      user: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     const sharing = { canRead: jest.fn().mockReturnValue(true) };
     const svc = new RealtimeService(prisma as never, sharing as never);
@@ -62,7 +62,7 @@ describe('RealtimeService tickets', () => {
         }),
       },
       itemShare: { findMany: jest.fn().mockResolvedValue([]) },
-      user: { findUnique: jest.fn().mockResolvedValue(null) },
+      user: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     const sharing = { canRead: jest.fn().mockReturnValue(true) };
     const svc = new RealtimeService(prisma as never, sharing as never);
@@ -92,7 +92,7 @@ describe('RealtimeService heartbeat ownership', () => {
         }),
       },
       itemShare: { findMany: jest.fn().mockResolvedValue([]) },
-      user: { findUnique: jest.fn().mockResolvedValue(null) },
+      user: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     const sharing = { canRead: jest.fn().mockReturnValue(true) };
     return new RealtimeService(prisma as never, sharing as never);

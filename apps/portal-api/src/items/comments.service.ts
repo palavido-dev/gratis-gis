@@ -204,7 +204,7 @@ export class CommentsService {
     const body = this.sanitizeBody(input.body);
     const item = await this.loadItem(itemId);
     await this.assertCanRead(user, item);
-    const thread = await this.prisma.commentThread.findUnique({
+    const thread = await this.prisma.commentThread.findFirst({
       where: { id: threadId },
     });
     if (!thread || thread.itemId !== itemId) {
@@ -251,13 +251,13 @@ export class CommentsService {
     // a caller address comments on items they cannot see, and the
     // editor override below would be evaluated against the wrong
     // item.
-    const thread = await this.prisma.commentThread.findUnique({
+    const thread = await this.prisma.commentThread.findFirst({
       where: { id: threadId },
     });
     if (!thread || thread.itemId !== itemId) {
       throw new NotFoundException('Comment thread not found');
     }
-    const existing = await this.prisma.comment.findUnique({
+    const existing = await this.prisma.comment.findFirst({
       where: { id: commentId },
     });
     if (!existing || existing.threadId !== threadId) {
@@ -298,14 +298,14 @@ export class CommentsService {
     // away, so a retry legitimately finds nothing); a thread that
     // exists under a DIFFERENT item is a cross-item probe and gets
     // a hard NotFound instead.
-    const thread = await this.prisma.commentThread.findUnique({
+    const thread = await this.prisma.commentThread.findFirst({
       where: { id: threadId },
     });
     if (!thread) return;
     if (thread.itemId !== itemId) {
       throw new NotFoundException('Comment thread not found');
     }
-    const existing = await this.prisma.comment.findUnique({
+    const existing = await this.prisma.comment.findFirst({
       where: { id: commentId },
     });
     if (!existing || existing.threadId !== threadId) return; // idempotent
@@ -333,7 +333,7 @@ export class CommentsService {
   ): Promise<CommentThreadDTO> {
     const item = await this.loadItem(itemId);
     await this.assertCanRead(user, item);
-    const thread = await this.prisma.commentThread.findUnique({
+    const thread = await this.prisma.commentThread.findFirst({
       where: { id: threadId },
       include: { comments: { orderBy: { createdAt: 'asc' } } },
     });
@@ -506,7 +506,7 @@ export class CommentsService {
   }
 
   private async resolveDisplayById(userId: string): Promise<string> {
-    const row = await this.prisma.user.findUnique({
+    const row = await this.prisma.user.findFirst({
       where: { id: userId },
       select: { fullName: true, username: true },
     });
@@ -518,7 +518,7 @@ export class CommentsService {
   }
 
   private async resolveDisplay(user: AuthUser): Promise<string> {
-    const row = await this.prisma.user.findUnique({
+    const row = await this.prisma.user.findFirst({
       where: { id: user.id },
       select: { fullName: true, username: true },
     });

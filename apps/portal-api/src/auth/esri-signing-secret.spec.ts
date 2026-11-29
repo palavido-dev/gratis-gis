@@ -17,7 +17,7 @@ function service(env: Record<string, string | undefined>): EsriTokenService {
   const cfg = { get: (name: string) => env[name] } as unknown as ConfigService;
   const prisma = {
     user: {
-      findUnique: async () => ({ deletedAt: null, disabledAt: null, autoDisableAt: null, orgRole: 'admin' }),
+      findFirst: async () => ({ deletedAt: null, disabledAt: null, autoDisableAt: null, orgRole: 'admin' }),
     },
   };
   const authSync = { principalForUserId: async (id: string) => ({ id, username: 'admin' }) };

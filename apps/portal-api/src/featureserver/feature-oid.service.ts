@@ -122,7 +122,7 @@ export class FeatureOidService {
   }
 
   private async isMarked(scope: string): Promise<boolean> {
-    return (await this.prisma.featureOidScope.findUnique({ where: { scope } })) !== null;
+    return (await this.prisma.featureOidScope.findFirst({ where: { scope } })) !== null;
   }
 
   /**
@@ -158,7 +158,7 @@ export class FeatureOidService {
         // commit or rollback. $executeRaw because the lock returns void.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${BACKFILL_LOCK_PREFIX + scope}, 0))`;
         // Another replica may have finished this scope while we waited.
-        if (await tx.featureOidScope.findUnique({ where: { scope } })) return;
+        if (await tx.featureOidScope.findFirst({ where: { scope } })) return;
         await tx.$executeRaw`
           INSERT INTO feature_oid (scope, entity)
           SELECT ${scope}, s.entity

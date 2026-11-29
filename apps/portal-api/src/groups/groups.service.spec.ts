@@ -58,7 +58,7 @@ function makeService(group: ReturnType<typeof makeGroup> | null) {
   ];
   const prisma = {
     group: {
-      findUnique: jest.fn(async () => group),
+      findFirst: jest.fn(async () => group),
     },
     groupMember: {
       findMany: jest.fn(async () => members),
@@ -220,7 +220,7 @@ describe('GroupsService.purge', () => {
     const groupDelete = jest.fn(async () => ({ count: 1 }));
     const tx = { itemShare: { deleteMany: shareDelete }, group: { deleteMany: groupDelete } };
     const prisma = {
-      group: { findUnique: jest.fn(async () => group) },
+      group: { findFirst: jest.fn(async () => group) },
       $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     };
     const svc = new GroupsService(
@@ -247,11 +247,11 @@ describe('GroupsService membership changes', () => {
   function svcWith(group: ReturnType<typeof makeGroup>, membership: unknown, deleted = 1) {
     const prisma = {
       group: {
-        findUnique: jest.fn(async () => group),
+        findFirst: jest.fn(async () => group),
         create: jest.fn(async (args: { data: Record<string, unknown> }) => args.data),
       },
       groupMember: {
-        findUnique: jest.fn(async () => membership),
+        findFirst: jest.fn(async () => membership),
         deleteMany: jest.fn(async () => ({ count: deleted })),
       },
     };

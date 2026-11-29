@@ -742,7 +742,7 @@ export class AnalysisService {
    */
   async getJob(user: AuthUser, jobId: string) {
     const job = inCallerOrgOrNotFound(
-      await this.prisma.analysisJob.findUnique({ where: { id: jobId } }),
+      await this.prisma.analysisJob.findFirst({ where: { id: jobId } }),
       user,
       `Analysis job ${jobId} not found.`,
     );
@@ -983,7 +983,7 @@ export class AnalysisService {
 
   async cancelJob(user: AuthUser, jobId: string) {
     const job = inCallerOrgOrNotFound(
-      await this.prisma.analysisJob.findUnique({ where: { id: jobId } }),
+      await this.prisma.analysisJob.findFirst({ where: { id: jobId } }),
       user,
       `Analysis job ${jobId} not found.`,
     );
@@ -1002,7 +1002,7 @@ export class AnalysisService {
         job,
         'This analysis was cancelled before it started.',
       );
-      return this.prisma.analysisJob.findUnique({ where: { id: jobId } });
+      return this.prisma.analysisJob.findFirst({ where: { id: jobId } });
     }
     const runningFlip = await this.prisma.analysisJob.updateMany({
       where: { id: jobId, state: 'running' },
@@ -1022,7 +1022,7 @@ export class AnalysisService {
         // recorded the import id between the first read and the flip;
         // the stale copy would miss it and the import would still fill
         // the layer.
-        const fresh = await this.prisma.analysisJob.findUnique({
+        const fresh = await this.prisma.analysisJob.findFirst({
           where: { id: jobId },
           select: { params: true },
         });
@@ -1038,7 +1038,7 @@ export class AnalysisService {
         );
       }
     }
-    return this.prisma.analysisJob.findUnique({ where: { id: jobId } });
+    return this.prisma.analysisJob.findFirst({ where: { id: jobId } });
   }
 }
 

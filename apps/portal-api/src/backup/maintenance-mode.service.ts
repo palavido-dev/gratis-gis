@@ -264,7 +264,7 @@ export class MaintenanceModeService implements OnModuleInit, OnModuleDestroy {
 
   private async refresh(): Promise<void> {
     try {
-      const row = await this.prisma.systemSetting.findUnique({
+      const row = await this.prisma.systemSetting.findFirst({
         where: { key: MAINTENANCE_KEY },
       });
       this.applyValue((row?.value as MaintenanceValue | undefined) ?? null);

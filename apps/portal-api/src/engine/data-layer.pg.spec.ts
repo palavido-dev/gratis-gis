@@ -2895,7 +2895,7 @@ d('observation-log read paths against real PostGIS', () => {
       return new DataLayerFeaturesService(
         {
           item: {
-            findUnique: async () => itemRow(),
+            findFirst: async () => itemRow(),
             findMany: async () => [],
             updateMany: async () => {
               syncVersion += 1;

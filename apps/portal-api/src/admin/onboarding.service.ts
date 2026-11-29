@@ -227,7 +227,7 @@ export class OnboardingService {
   }
 
   private async readStored(orgId: string): Promise<StoredState> {
-    const org = await this.prisma.organization.findUniqueOrThrow({
+    const org = await this.prisma.organization.findFirstOrThrow({
       where: { id: orgId },
       select: { onboarding: true },
     });

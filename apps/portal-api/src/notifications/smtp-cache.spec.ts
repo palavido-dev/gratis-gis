@@ -20,9 +20,9 @@ describe('SMTP config cache across replicas', () => {
 
   it('re-reads the row after the TTL so a save elsewhere is picked up', async () => {
     let row: unknown = null;
-    const findUnique = jest.fn(async () => row);
+    const findFirst = jest.fn(async () => row);
     const settings = new SystemSettingsService(
-      { systemSetting: { findUnique } } as unknown as PrismaService,
+      { systemSetting: { findFirst } } as unknown as PrismaService,
       { get: () => undefined } as unknown as ConfigService,
     );
     const transport = new EmailTransport(settings);
@@ -39,6 +39,6 @@ describe('SMTP config cache across replicas', () => {
 
     now += SMTP_CACHE_TTL_MS + 1;
     expect(await transport.isAvailable()).toBe(true);
-    expect(findUnique).toHaveBeenCalledTimes(2);
+    expect(findFirst).toHaveBeenCalledTimes(2);
   });
 });

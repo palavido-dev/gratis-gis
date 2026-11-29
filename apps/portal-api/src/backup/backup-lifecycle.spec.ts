@@ -38,7 +38,6 @@ describe('backup lifecycle', () => {
 
   function makeService(overrides: {
     findFirst?: jest.Mock;
-    findUnique?: jest.Mock;
     update?: jest.Mock;
     delete?: jest.Mock;
     scheduleMode?: string;
@@ -46,7 +45,6 @@ describe('backup lifecycle', () => {
     const prisma = {
       backupRun: {
         findFirst: overrides.findFirst ?? jest.fn().mockResolvedValue(null),
-        findUnique: overrides.findUnique ?? jest.fn().mockResolvedValue(null),
         update: overrides.update ?? jest.fn().mockResolvedValue({}),
         delete: overrides.delete ?? jest.fn().mockResolvedValue({}),
         create: jest.fn(),
@@ -260,8 +258,10 @@ describe('backup lifecycle', () => {
     // to an AbortSignal.
     it('polls on a timer rather than from the archive loop', async () => {
       const setSpy = jest.spyOn(global, 'setInterval');
-      const findUnique = jest.fn().mockResolvedValue({ cancelRequestedAt: null });
-      const { svc } = makeService({ findUnique });
+      const findFirst = jest.fn(async (args?: { select?: { cancelRequestedAt?: boolean } }) =>
+        args?.select?.cancelRequestedAt ? { cancelRequestedAt: null } : null,
+      );
+      const { svc } = makeService({ findFirst });
       // Fail fast once the poll is started; we only care that the
       // timer was armed, not that a backup completes.
       jest

@@ -139,7 +139,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
    *  only taken from members of the form's own org. A form of another
    *  org answers exactly like a form that does not exist. */
   private async getVisibleForm(formId: string, user: AuthUser): Promise<Item> {
-    const found = await this.prisma.item.findUnique({ where: { id: formId } });
+    const found = await this.prisma.item.findFirst({ where: { id: formId } });
     const item = inCallerOrgOrNotFound(
       found && found.type === 'form' && found.deletedAt === null ? found : null,
       user,
@@ -178,8 +178,8 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // question, say), and retroactively rejecting an already-durable
     // row would wedge the client's offline outbox in a permanent
     // retry loop against data that is already saved.
-    const existing = await this.prisma.formSubmission.findUnique({
-      where: { formId_clientId: { formId: form.id, clientId: dto.clientId } },
+    const existing = await this.prisma.formSubmission.findFirst({
+      where: { formId: form.id, clientId: dto.clientId },
       select: { id: true },
     });
     if (existing) {
@@ -277,8 +277,8 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-        const winner = await this.prisma.formSubmission.findUnique({
-          where: { formId_clientId: { formId: form.id, clientId: dto.clientId } },
+        const winner = await this.prisma.formSubmission.findFirst({
+          where: { formId: form.id, clientId: dto.clientId },
           select: { id: true },
         });
         if (winner) return { id: winner.id, created: false };
@@ -439,11 +439,11 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       .slice(0, MIRROR_REPAIR_BATCH);
     let repaired = 0;
     for (const row of due) {
-      const submission = await this.prisma.formSubmission.findUnique({
+      const submission = await this.prisma.formSubmission.findFirst({
         where: { id: row.id },
       });
       if (!submission) continue;
-      const form = await this.prisma.item.findUnique({
+      const form = await this.prisma.item.findFirst({
         where: { id: submission.formId },
       });
       if (!form) continue;
@@ -579,7 +579,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // geometryType when the form was last saved; we look up the
     // current geometryType off the layer here so we know whether to
     // pass isTable (no geom column) or pack a real GeoJSON geometry.
-    const layerRow = await this.prisma.item.findUnique({
+    const layerRow = await this.prisma.item.findFirst({
       where: { id: layerId },
       select: { data: true },
     });
@@ -730,7 +730,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     layerId: string,
   ): Promise<void> {
     const layer = UUID_RE.test(layerId)
-      ? await this.prisma.item.findUnique({ where: { id: layerId } })
+      ? await this.prisma.item.findFirst({ where: { id: layerId } })
       : null;
     if (
       !layer ||
@@ -817,7 +817,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // related sublayer actually exists before trying to insert into
     // it. The designer materializes them on save, but a form whose
     // data is hand-edited via API could drift.
-    const layerRow = await this.prisma.item.findUnique({
+    const layerRow = await this.prisma.item.findFirst({
       where: { id: args.layerId },
       select: { data: true },
     });
@@ -1001,7 +1001,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     response: Record<string, unknown>;
   }): Promise<void> {
     try {
-      const submitterRow = await this.prisma.user.findUnique({
+      const submitterRow = await this.prisma.user.findFirst({
         where: { id: args.submitter.id },
         select: { fullName: true, username: true },
       });
@@ -1041,7 +1041,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       // compare; the worker still sends to the canonical-cased address
       // we capture on the row.
       const ownerRow = notifyOwner
-        ? await this.prisma.user.findUnique({
+        ? await this.prisma.user.findFirst({
             where: { id: args.formOwnerId },
             select: { email: true },
           })

@@ -56,11 +56,8 @@ const tileStats: TileCacheCounters = {
 
 const prismaStub = {
   $transaction: jest.fn(async () => [
-    0,
-    [
-      { t: 'import', bucket: 'queued', n: 2, oldest: 30 },
-      { t: 'script', bucket: 'failed', n: 1, oldest: 0 },
-    ],
+    { t: 'import', bucket: 'queued', n: 2, oldest: 30 },
+    { t: 'script', bucket: 'failed', n: 1, oldest: 0 },
   ]),
   $executeRawUnsafe: jest.fn(),
   $queryRawUnsafe: jest.fn(),

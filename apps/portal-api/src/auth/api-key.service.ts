@@ -67,7 +67,7 @@ export class ApiKeyService {
   }
 
   private async resolveWhere(where: { tokenHash: string } | { id: string }): Promise<AuthUser> {
-    const row = await this.prisma.apiKey.findUnique({
+    const row = await this.prisma.apiKey.findFirst({
       where,
       include: { user: { include: { org: true } } },
     });

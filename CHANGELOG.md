@@ -9,6 +9,14 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ### Added
 
 - Organization lifecycle states on a hosted install: trial, active, read-only, suspended and deleting. A read-only org can view and export its data but not change it (writes answer 403 `org_read_only`); a suspended org lets only its admins sign in and export; public pages of a suspended org read as not found. Background jobs of an org that is not trial or active wait in the queue. The control plane moves an org with `PATCH /orgs/:id` on the operator API, and only the moves the lifecycle allows are accepted. The web app shows a banner for trial and read-only orgs and a notice for a suspended one, in all five languages. The field apps keep queued edits on the device and retry them when the org answers `org_read_only`. A self-hosted install is unchanged.
+- A new check in CI (`pnpm check:prisma-batching`) fails when the API
+  code uses `findUnique`, `findUniqueOrThrow` or the array form of
+  `$transaction`. Prisma holds those calls for one tick and runs them
+  together, which can run one request's query on another request's
+  database connection. Use `findFirst` and `$transaction(async (tx) => ...)`.
+- A second check (`pnpm check:find-where`) reads the types and fails when
+  a `findFirst` filter can get `undefined` or an untyped value, because
+  Prisma treats that as "no filter" and returns the first row.
 - Credential encryption key rotation for the VPS stack. Each stored
   credential now records which key encrypted it, the portal reads with
   both the current key and `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` during
@@ -156,6 +164,12 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Migration `area_of_interest`: a new, empty table. Nothing to do on
   upgrade.
 
+### Changed
+
+- Internal: every `findUnique` lookup in the API is now `findFirst`
+  and the three array-form transactions use the callback form. Results
+  are the same.
+
 ### Security
 
 - An anonymous unpaged feature read (`/api/public/items/:id/layers/:layer/features`
@@ -249,6 +263,14 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   shorter side.
 
 ### Fixed
+- Charts, indicators and the filter widget in custom apps no longer
+  show English from GratisGIS itself when the app runs in another
+  language: the "(no value)" and "All" categories, chart titles such
+  as "Sum of x by y", the "current map view" note, and the area
+  buttons in the tool panel. Portuguese, Spanish, French and German
+  text is added for these and for the rest of the chart widget. A new
+  test stops fresh hard-coded text from being added to the runtime
+  files. (#861)
 - What's Here, the measure tool, the elevation and visibility tools,
   the map's area scale and new print scale bars open in metric unless
   the user's locale is en-US (or another imperial region such as

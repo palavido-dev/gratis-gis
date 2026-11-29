@@ -43,6 +43,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Pencil, X } from 'lucide-react';
 import type * as maplibregl from 'maplibre-gl';
+import { useT } from '@/lib/i18n/locale-context';
 import {
   Dialog,
   DialogContent,
@@ -689,6 +690,7 @@ function FeatureSourceInput({
   hostBbox?: [number, number, number, number];
   onStartDraw?: (paramName: string, geometryType: DrawableGeometryType) => void;
 }) {
+  const t = useT();
   const mode = parameter.binding.mode;
   // Filter host layers to the parameter's geometry type if specified.
   const compatible = hostLayers.filter((h) => {
@@ -754,8 +756,7 @@ function FeatureSourceInput({
       <div className="space-y-2">
         <Label parameter={parameter} />
         <p className="text-2xs text-muted">
-          Draw an area on the map, snap the current view as a
-          rectangle, or paste GeoJSON.
+          {t('customRuntime.recipe.aoiHint')}
         </p>
         <div className="flex flex-wrap gap-2">
           {onStartDraw ? (
@@ -765,7 +766,7 @@ function FeatureSourceInput({
               className="inline-flex items-center gap-1 rounded-md border border-accent bg-accent/5 px-2 py-1 text-2xs text-ink-0 hover:bg-accent/10"
             >
               <Pencil className="h-3 w-3 text-accent" />
-              Draw on map
+              {t('customRuntime.recipe.drawOnMap')}
             </button>
           ) : null}
           <button
@@ -774,17 +775,17 @@ function FeatureSourceInput({
             disabled={!hostBbox && !hostLayers[0]?.mapBbox}
             className="rounded-md border border-border bg-surface-1 px-2 py-1 text-2xs hover:bg-surface-2 disabled:opacity-50"
           >
-            Use current map view
+            {t('customRuntime.recipe.useCurrentMapView')}
           </button>
           {inlineGeo ? (
             <span className="rounded-md border border-success/40 bg-success/10 px-2 py-1 text-2xs text-success">
-              AOI set
+              {t('customRuntime.recipe.aoiSet')}
             </span>
           ) : null}
         </div>
         <details className="text-2xs">
           <summary className="cursor-pointer text-muted">
-            Paste GeoJSON (advanced)
+            {t('customRuntime.recipe.pasteGeoJson')}
           </summary>
           <GeoJsonPasteBox
             value={inlineGeo}
@@ -814,7 +815,7 @@ function FeatureSourceInput({
       <div className="space-y-1">
         <Label parameter={parameter} />
         <p className="text-2xs text-muted">
-          Uses the current selection on the chosen layer.
+          {t('customRuntime.recipe.useSelection')}
         </p>
         <select
           value={current ? `${current.itemId}::${current.layerKey ?? ''}` : ''}

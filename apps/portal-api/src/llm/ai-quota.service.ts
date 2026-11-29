@@ -92,24 +92,20 @@ export class AiQuotaService {
     const userLimit = userDailyCallLimit();
     const [orgRow, userRow] = await Promise.all([
       orgLimit > 0
-        ? this.prisma.aiUsageDaily.findUnique({
+        ? this.prisma.aiUsageDaily.findFirst({
             where: {
-              orgId_userId_day: {
-                orgId: user.orgId,
-                userId: AI_ORG_USAGE_USER_ID,
-                day,
-              },
+              orgId: user.orgId,
+              userId: AI_ORG_USAGE_USER_ID,
+              day,
             },
           })
         : Promise.resolve(null),
       userLimit > 0
-        ? this.prisma.aiUsageDaily.findUnique({
+        ? this.prisma.aiUsageDaily.findFirst({
             where: {
-              orgId_userId_day: {
-                orgId: user.orgId,
-                userId: user.id,
-                day,
-              },
+              orgId: user.orgId,
+              userId: user.id,
+              day,
             },
           })
         : Promise.resolve(null),

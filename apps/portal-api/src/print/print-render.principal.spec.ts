@@ -25,7 +25,7 @@ describe('PrintRenderService.loadJobByToken principal', () => {
         }),
       },
       user: {
-        findUnique: async () => ({ id: 'u1', fullName: 'Pat', username: 'pat' }),
+        findFirst: async () => ({ id: 'u1', fullName: 'Pat', username: 'pat' }),
       },
     };
     const authSync = { principalForUserId: jest.fn(async () => principal) };

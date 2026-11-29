@@ -299,7 +299,7 @@ export class OfflinePackageService {
   }
 
   async byId(id: string): Promise<OfflinePackage | null> {
-    return this.prisma.offlinePackage.findUnique({ where: { id } });
+    return this.prisma.offlinePackage.findFirst({ where: { id } });
   }
 
   /**

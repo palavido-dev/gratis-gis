@@ -56,7 +56,7 @@ describe('PublicController.landing item data', () => {
   it('returns only the web_app template from each item data', async () => {
     const prisma = {
       organization: {
-        findUnique: jest.fn(async () => ({
+        findFirst: jest.fn(async () => ({
           id: 'org-1',
           slug: 'org',
           name: 'Org',
@@ -97,7 +97,7 @@ describe('PublicController.landing item data', () => {
     const findMany = jest.fn(async () => [{ ...rows[1]!, id: featured }]);
     const prisma = {
       organization: {
-        findUnique: jest.fn(async () => ({
+        findFirst: jest.fn(async () => ({
           id: 'org-1',
           slug: 'org',
           name: 'Org',

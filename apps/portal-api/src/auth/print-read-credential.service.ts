@@ -98,7 +98,7 @@ export class PrintReadCredentialService {
     // Rebuilt on every request, so a user who is deleted, disabled or
     // dropped from a group since the mint gets exactly what they can
     // read now. Same lockout rules as an API key.
-    const row = await this.prisma.user.findUnique({
+    const row = await this.prisma.user.findFirst({
       where: { id: claims.uid },
       select: {
         deletedAt: true,

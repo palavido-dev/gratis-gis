@@ -85,14 +85,13 @@ function makePrisma(opts: { user?: ReturnType<typeof makeUserRow>; org?: typeof 
   const orgRow = opts.org === undefined ? ORG : opts.org;
   const prisma = {
     organization: {
-      findUnique: jest.fn(async () => orgRow),
+      findFirst: jest.fn(async () => orgRow),
       upsert: jest.fn(async () => ORG),
     },
     user: {
       // The parameter is declared so a spec can swap in a per-username
       // implementation; jest types the mock's arguments from it.
-      findUnique: jest.fn(async (_args: { where: { username: string } }) => userRow),
-      findFirst: jest.fn(async () => null),
+      findFirst: jest.fn(async (_args: { where: { username: string } }) => userRow),
       upsert: jest.fn(
         async (args: { where: { username: string }; update: Record<string, unknown> }) => ({
           ...userRow,
@@ -157,7 +156,7 @@ describe('AuthSyncService.upsertFromClaims principal cache', () => {
   it('reads the org instead of upserting it when it already exists', async () => {
     const prisma = makePrisma();
     await svc(prisma).upsertFromClaims(makeClaims());
-    expect(prisma.organization.findUnique).toHaveBeenCalledWith({ where: { slug: 'randolph' } });
+    expect(prisma.organization.findFirst).toHaveBeenCalledWith({ where: { slug: 'randolph' } });
     expect(prisma.organization.upsert).not.toHaveBeenCalled();
   });
 
@@ -218,7 +217,7 @@ describe('AuthSyncService.upsertFromClaims principal cache', () => {
     expect(prisma.groupMember.findMany).toHaveBeenCalledTimes(2);
     // The rebuild re-read the row; nothing about the claims changed and
     // the minute has not passed, so the read-first sync stays read only.
-    expect(prisma.user.findUnique).toHaveBeenCalledTimes(2);
+    expect(prisma.user.findFirst).toHaveBeenCalledTimes(2);
     expect(prisma.user.upsert).toHaveBeenCalledTimes(1);
   });
 
@@ -265,7 +264,7 @@ describe('AuthSyncService.upsertFromClaims principal cache', () => {
     ]);
     expect(a).toBe(b);
     expect(b).toBe(c);
-    expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findFirst).toHaveBeenCalledTimes(1);
     expect(prisma.groupMember.findMany).toHaveBeenCalledTimes(1);
   });
 
@@ -348,7 +347,7 @@ describe('AuthSyncService.upsertFromClaims principal cache', () => {
       matt: makeUserRow(),
       ann: makeUserRow({ id: 'user-2', username: 'ann', email: 'ann@example.org' }),
     };
-    prisma.user.findUnique.mockImplementation(
+    prisma.user.findFirst.mockImplementation(
       async (args: { where: { username: string } }) => rows[args.where.username]!,
     );
     prisma.user.upsert.mockImplementation(
@@ -373,7 +372,7 @@ describe('AuthSyncService.upsertFromClaims principal cache', () => {
 
   it('evicts the least recently used entry past the bound', async () => {
     const prisma = makePrisma();
-    prisma.user.findUnique.mockImplementation(
+    prisma.user.findFirst.mockImplementation(
       async (args: { where: { username: string } }) =>
         makeUserRow({ id: `id-${args.where.username}`, username: args.where.username }),
     );
@@ -414,7 +413,7 @@ describe('master admin protection on sign-in', () => {
   it('marks a new "admin" row protected when it is created', async () => {
     delete process.env.PORTAL_MASTER_ADMIN;
     const prisma = makePrisma();
-    prisma.user.findUnique.mockResolvedValueOnce(null as never);
+    prisma.user.findFirst.mockResolvedValueOnce(null as never);
     await svc(prisma).upsertFromClaims(adminClaims());
     const args = prisma.user.upsert.mock.calls[0]?.[0] as unknown as {
       create: Record<string, unknown>;
@@ -485,7 +484,7 @@ describe('org creation and user moves by tenancy mode', () => {
   ) {
     const prisma = makePrisma(user ? { user } : {});
     if (user === null) {
-      prisma.user.findUnique.mockResolvedValue(null as never);
+      prisma.user.findFirst.mockResolvedValue(null as never);
       prisma.user.upsert.mockImplementation(
         async (args: { where: { username: string }; update: Record<string, unknown> }) =>
           ({
@@ -494,7 +493,7 @@ describe('org creation and user moves by tenancy mode', () => {
           }) as never,
       );
     }
-    prisma.organization.findUnique.mockImplementation((async (args: {
+    prisma.organization.findFirst.mockImplementation((async (args: {
       where: { id?: string; slug?: string };
     }) =>
       orgs.find(
@@ -518,7 +517,7 @@ describe('org creation and user moves by tenancy mode', () => {
       expect((err as Error).message).toBe(NOT_ATTACHED_MESSAGE);
       expect(prisma.organization.upsert).not.toHaveBeenCalled();
       // Nothing else was read or written either: refused before the user.
-      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
       expect(prisma.user.upsert).not.toHaveBeenCalled();
       expect(prisma.item.createMany).not.toHaveBeenCalled();
     });
@@ -575,8 +574,8 @@ describe('org creation and user moves by tenancy mode', () => {
     it('adds no query for a known org and an existing user', async () => {
       const prisma = prismaWithOrgs([ORG], makeUserRow());
       await svc(prisma).upsertFromClaims(makeClaims());
-      expect(prisma.organization.findUnique).toHaveBeenCalledTimes(1);
-      expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
+      expect(prisma.organization.findFirst).toHaveBeenCalledTimes(1);
+      expect(prisma.user.findFirst).toHaveBeenCalledTimes(1);
       expect(prisma.groupMember.findMany).toHaveBeenCalledTimes(1);
       expect(prisma.userCapabilityOverride.findMany).toHaveBeenCalledTimes(1);
       // The first request in a process always writes lastSeenAt.
@@ -618,7 +617,7 @@ describe('org creation and user moves by tenancy mode', () => {
       const user = await svc(prisma).upsertFromClaims(makeClaims({ org: ORG_UUID }));
       expect(user.orgId).toBe(ORG_UUID);
       expect(user.orgSlug).toBe('acme');
-      expect(prisma.organization.findUnique).toHaveBeenCalledWith({ where: { id: ORG_UUID } });
+      expect(prisma.organization.findFirst).toHaveBeenCalledWith({ where: { id: ORG_UUID } });
       expect(prisma.organization.upsert).not.toHaveBeenCalled();
     });
 
@@ -641,12 +640,12 @@ describe('org creation and user moves by tenancy mode', () => {
       await expect(service.upsertFromClaims(makeClaims({ org: 'tucker' }))).rejects.toThrow(
         NOT_ATTACHED_MESSAGE,
       );
-      expect(prisma.user.findUnique).toHaveBeenCalledTimes(2);
+      expect(prisma.user.findFirst).toHaveBeenCalledTimes(2);
       // The entry is gone, so the original token is rebuilt, not served.
       const again = await service.upsertFromClaims(makeClaims());
       expect(again).not.toBe(first);
       expect(again.orgId).toBe('org-1');
-      expect(prisma.user.findUnique).toHaveBeenCalledTimes(3);
+      expect(prisma.user.findFirst).toHaveBeenCalledTimes(3);
     });
 
     describe('org state at sign-in (RB-12)', () => {
