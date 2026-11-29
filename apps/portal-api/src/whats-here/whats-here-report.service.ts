@@ -29,6 +29,8 @@ interface V3Layer {
 
 /** What one layer may be read as, for the signed-in or anonymous caller. */
 interface LayerAccess {
+  /** The organization that owns the layer, for the anonymous render's share. */
+  orgId?: string;
   layer: V3Layer;
   geoLimit: unknown;
   ownRowsOnly?: { userId: string };
@@ -70,11 +72,14 @@ export class WhatsHereReportService {
     // layers, and the aggregate lane is shared with every dashboard on
     // the server, so not all of them at once either.
     const layers: ReportLayer[] = new Array(req.layers.length);
+    // The organization of the first public layer read, to charge an
+    // anonymous render to (see ReportsService.pdf).
+    const seen: { orgId?: string } = {};
     let next = 0;
     const worker = async (): Promise<void> => {
       while (next < req.layers.length) {
         const i = next++;
-        layers[i] = await this.screen(user, req.layers[i]!, areaId);
+        layers[i] = await this.screen(user, req.layers[i]!, areaId, seen);
       }
     };
     await Promise.all(Array.from({ length: Math.min(REPORT_CONCURRENCY, req.layers.length) }, worker));
@@ -98,7 +103,10 @@ export class WhatsHereReportService {
     const pdf = await this.reports.pdf(
       html,
       { size: req.paper, orientation: 'portrait' },
-      { anonymous: user === null, ...(user ? { orgId: user.orgId } : {}) },
+      {
+        anonymous: user === null,
+        ...(user ? { orgId: user.orgId } : seen.orgId ? { orgId: seen.orgId } : {}),
+      },
     );
     return { pdf, fileName: title };
   }
@@ -107,10 +115,12 @@ export class WhatsHereReportService {
     user: AuthUser | null,
     req: ReportLayerRequest,
     areaOfInterestId: string,
+    seen: { orgId?: string },
   ): Promise<ReportLayer> {
     let access: LayerAccess;
     try {
       access = user ? await this.signedIn(user, req) : await this.anonymous(req);
+      if (!user && access.orgId && !seen.orgId) seen.orgId = access.orgId;
     } catch {
       // Not found, not shared, or not a data layer: all read the same
       // to the caller, and none of them stops the rest of the report.
@@ -210,11 +220,12 @@ export class WhatsHereReportService {
   private async anonymous(req: ReportLayerRequest): Promise<LayerAccess> {
     const item = await this.prisma.item.findFirst({
       where: { id: req.itemId, type: 'data_layer', access: 'public', deletedAt: null },
-      select: { id: true, data: true, ...PUBLIC_TIER_SELECT },
+      select: { id: true, orgId: true, data: true, ...PUBLIC_TIER_SELECT },
     });
     if (!item) throw new NotFoundException();
     const layer = readLayer(item.data, req.layerKey);
     return {
+      orgId: item.orgId,
       layer,
       geoLimit: await publicTierGeoLimit(this.prisma, item.publicGeoBoundaryId),
       readPickList: async (id) => {
