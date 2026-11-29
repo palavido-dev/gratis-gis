@@ -3,6 +3,7 @@ import { Injectable, Logger, type OnApplicationBootstrap, Optional } from '@nest
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 
+import { isMultiTenant } from '../common/tenancy.js';
 import { RunAsSystem } from '../common/tenant-context.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -163,7 +164,8 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
         dryRun: false,
         progress: true,
         saveCursor: FIRST_FILL_CURSOR_SETTING,
-        wide: true,
+        // Once organizations are kept apart a later row must not claim a file.
+        wide: !isMultiTenant(),
         ...(startAfter ? { startAfter } : {}),
       });
       await this.prisma.systemSetting.deleteMany({ where: { key: FIRST_FILL_CURSOR_SETTING } });
@@ -308,7 +310,10 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
       if (pending.length === 0) return;
       const batch = pending;
       pending = [];
-      const found = await this.attributeWide(batch.map((o) => o.key), wideMap);
+      const found = await this.attributeWide(
+        batch.map((o) => o.key),
+        wideMap,
+      );
       for (const o of batch) {
         const owner = found.get(o.key);
         if (!owner) {
@@ -464,10 +469,13 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
 
   private async loadWideMap(): Promise<Map<string, Attribution>> {
     const pattern = STORAGE_KEY_REF_PATTERN;
-    const rows = await this.prisma.$transaction(async (tx) => {
-      // A full pass over item JSON can pass the owner role's 30 s limit.
-      await tx.$executeRaw`SET LOCAL statement_timeout = '15min'`;
-      return tx.$queryRaw<Array<{ k: string; org_id: string; item_id: string | null }>>(Prisma.sql`
+    const rows = await this.prisma.$transaction(
+      async (tx) => {
+        // A full pass over item JSON can pass the owner role's 30 s limit.
+        await tx.$executeRaw`SET LOCAL statement_timeout = '15min'`;
+        return tx.$queryRaw<
+          Array<{ k: string; org_id: string; item_id: string | null }>
+        >(Prisma.sql`
       SELECT DISTINCT ON (k) k, org_id, item_id FROM (
         SELECT (regexp_matches(i.data_json::text, ${pattern}, 'g'))[1] AS k,
                i.org_id::text AS org_id, i.id::text AS item_id, i.created_at AS at
@@ -487,7 +495,9 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
           FROM form_submission f
       ) u
       ORDER BY k, at`);
-    });
+      },
+      { timeout: 16 * 60_000 },
+    );
     const map = new Map<string, Attribution>();
     for (const r of rows) map.set(r.k, { orgId: r.org_id, itemId: r.item_id });
     return map;
