@@ -27,6 +27,7 @@ import {
   orgOwner,
   samEmbedKeys,
 } from '../storage/object-keys.js';
+import { assertAnalysisQueueRoom } from '../common/queue-limits.js';
 import { assertServerHeavyTier } from './analysis-tiers.js';
 
 /**
@@ -173,6 +174,7 @@ export class SamController {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
+    await assertAnalysisQueueRoom(this.prisma, user.orgId);
     const job = await this.prisma.analysisJob.create({
       data: {
         orgId: user.orgId,

@@ -7,6 +7,7 @@ import {
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { assertAnalysisQueueRoom } from '../common/queue-limits.js';
 import { AdminAuditService } from './admin-audit.service.js';
 
 export function redactJobError(value: string | null | undefined): string | null {
@@ -225,6 +226,7 @@ export class JobsMonitorService {
     await this.assertOwnedItem(user.orgId, row.sourceItemId);
     if (row.targetItemId) await this.assertOwnedItem(user.orgId, row.targetItemId);
     await this.assertRequester(user.orgId, row.userId);
+    await assertAnalysisQueueRoom(this.prisma, row.orgId);
     const created = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.analysisJob.findFirst({
         where: {
