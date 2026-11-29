@@ -20,3 +20,11 @@ CREATE TABLE IF NOT EXISTS "org_import_key" (
 
 CREATE INDEX IF NOT EXISTS "org_import_key_import_idx"
   ON "org_import_key" ("import_id");
+
+-- Journals written before this change listed the ids a run planned to
+-- create, not the ones it created. Cleaning one up could delete rows of a
+-- later import that holds the same ids. Empty those lists on runs that are
+-- still marked running; stored file keys and map icons are kept.
+UPDATE "org_import"
+   SET "created" = "created" || '{"userIds":[],"groupIds":[],"itemIds":[],"scopes":[]}'::jsonb
+ WHERE "state" = 'running';

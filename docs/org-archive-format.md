@@ -197,6 +197,12 @@ that this organization already took in; without it that is refused), `--resume` 
 `--apply`, also remove what a killed import of a different archive left in this
 organization).
 
+Cleaning up a partial run (a failed import, a rerun after a kill, or `--resume`)
+deletes the people, groups, items, features and files that run created, and
+only those. That includes the people it created from the archive, who are
+disabled until invited. If someone has since been invited, signed in or been
+given work, check before you rerun the command.
+
 Without `--apply` the command checks the archive and prints what it would do,
 and writes nothing. It works on a single-org install, which is how a hosted
 organization moves to a self-hosted install, and on a multi-org install.
