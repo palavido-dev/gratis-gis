@@ -8,6 +8,17 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- `infra/postgres/create-db-roles.sh` creates two restricted database
+  logins: one for request handling that row-level security applies to,
+  and one for work that has no single organization. Self-hosted
+  installs do not need it and keep using one login.
+- New optional settings `MIGRATE_DATABASE_URL` (the owner login used
+  for migrations when the app runs on a restricted login) and
+  `SYSTEM_DATABASE_URL`. Unset, nothing changes.
+- When an install is set to serve several organizations, the API now
+  refuses to start if its database login owns the tables, is a
+  superuser, or can bypass row-level security.
+
 - A monthly release schedule: a new version on the second Tuesday of
   each month at 9:00 AM Pacific, starting 2027-01-12, with patch
   releases in between only for security, data loss or blocking bugs.
