@@ -88,8 +88,11 @@ without progress and starts from nothing.
 Every query the export makes filters on the requesting org. A stored object
 key found in an item's data is read only if it is of the kind that item
 type keeps and does not name another org. A whole-org export is checked
-for the admin role again when the worker starts it.
+for the admin role again when the worker starts it, and on every list, status,
+download and delete request, so an admin who is demoted (or who arrives with
+an API key) loses access to existing org-wide exports at once.
 
-Exports are exempt from storage limits. Until the usage ledger of the
-storage ownership work (#817) lands there is nothing to exempt from; when
-it does, `org-export` goes in its uncounted kinds.
+Export files are stored under `org-export/o/<orgId>/<uuid>`. Every storage
+call for an export names the org as the owner, so the storage ownership check
+applies, and `org-export` is an uncounted kind: exports never count against a
+storage limit.
