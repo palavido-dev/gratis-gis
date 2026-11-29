@@ -218,6 +218,11 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   requests. Try again in N seconds."; the specific reasons the server
   gives for other 429s (AI quota, imports running, script runs) are
   shown as before.
+- Editing a boundary or a drawn shape no longer grabs a vertex when you
+  press well away from it. The vertex pick-up radius drops from 40
+  pixels to 12 for a mouse, and is 24 for a finger or stylus so
+  vertices stay easy to hold on a tablet. Dragging the polygon body
+  moves the whole shape again. (#867)
 - pg_partman's background worker, which fails on every run on Postgres
   17.12 (#758), is no longer loaded. portal-api now runs the same
   maintenance once an hour (on the leader replica only), so new
