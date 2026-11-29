@@ -12,7 +12,8 @@
 // which can be another organization's row. This check reads the types:
 // every value in a literal `where` must be defined and typed. It looks
 // at nested object literals too (relation filters) and inside AND, OR
-// and NOT, where an undefined value matches every row. A spread inside `where` fails, since its keys are unknown.
+// and NOT, where an undefined value matches every row. A spread inside
+// `where` fails, since its keys are unknown.
 // A call whose argument or `where` is not an object literal is listed
 // but does not fail; review those by hand.
 //
@@ -178,6 +179,21 @@ function selfTest() {
     [
       'OR variable that may be undefined fails',
       'declare const f: object[] | undefined;\nr.findFirst({ where: { OR: f } });',
+      1,
+    ],
+    [
+      'spread of a defined array passes',
+      'declare const e: string | undefined;\nr.findFirst({ where: { OR: [{ a: 1 }, ...(e ? [{ b: e }] : [])] } });',
+      0,
+    ],
+    [
+      'array variable of filters passes',
+      'declare const c: object[];\nr.findFirst({ where: { AND: c } });',
+      0,
+    ],
+    [
+      'array with undefined elements fails',
+      'declare const c: (object | undefined)[];\nr.findFirst({ where: { AND: c } });',
       1,
     ],
     ['no where passes', 'r.findFirst({ orderBy: { id: "asc" } });', 0],
