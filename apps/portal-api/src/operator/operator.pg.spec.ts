@@ -488,6 +488,59 @@ d('operator interface, multi mode', () => {
       expect(app.realm.clientOrigins.has(`https://${body.slug}.example.test`)).toBe(true);
     });
 
+    it('puts the setup email last, after the org is active', async () => {
+      const body = newOrg();
+      const key = `mail-order-${n}-qqqqqqq`;
+      const emailsBefore = app.realm.setupEmails.length;
+      app.realm.onCall = (m) => {
+        if (m === 'ensureWebClientHost') throw new Error('client update refused');
+      };
+      const r = await call(app, 'POST', '/orgs', { body, key });
+      app.realm.onCall = undefined;
+      expect(r.status).toBe(502);
+      expect(r.body.error.step).toBe('tenant_host');
+      // The address could not be registered: no email, org not usable.
+      expect(app.realm.setupEmails.length).toBe(emailsBefore);
+      const org = (await pool.query('select state from organization where slug = $1', [body.slug]))
+        .rows[0];
+      expect(org.state).toBe('provisioning');
+      const again = await call(app, 'POST', '/orgs', { body, key });
+      expect(again.status).toBe(201);
+      expect(app.realm.setupEmails.length).toBe(emailsBefore + 1);
+    });
+
+    it('keeps every address when two orgs are set up at once', async () => {
+      const bodies = [newOrg(), newOrg(), newOrg()];
+      const results = await Promise.all(
+        bodies.map((b, i) =>
+          call(app, 'POST', '/orgs', { body: b, key: `parallel-${i}-${n}-rrrrrr` }),
+        ),
+      );
+      expect(results.map((r) => r.status)).toEqual([201, 201, 201]);
+      for (const b of bodies) {
+        expect(app.realm.clientOrigins.has(`https://${b.slug}.example.test`)).toBe(true);
+      }
+    });
+
+    it('puts back an address that went missing when the call is repeated', async () => {
+      const body = newOrg();
+      const key = `repair-${n}-ssssssss`;
+      const provisioner = app.app.get(ProvisioningService);
+      provisioner.crashHook = (p, s) => {
+        if (p === 'afterRecord' && s === 'activate') throw new SimulatedCrash(s, p);
+      };
+      expect((await call(app, 'POST', '/orgs', { body, key })).status).toBe(500);
+      provisioner.crashHook = undefined;
+      const origin = `https://${body.slug}.example.test`;
+      app.realm.clientOrigins.delete(origin);
+      await pool.query(
+        `update operator_request set lease_until = now() - interval '1 second' where key = $1`,
+        [key],
+      );
+      expect((await call(app, 'POST', '/orgs', { body, key })).status).toBe(201);
+      expect(app.realm.clientOrigins.has(origin)).toBe(true);
+    });
+
     it('answers 409 to a repeat while the first call still holds its lease', async () => {
       const body = newOrg();
       const key = `busy-${n}-hhhhhhhhh`;

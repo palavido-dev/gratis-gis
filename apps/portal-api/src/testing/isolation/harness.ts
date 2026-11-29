@@ -301,9 +301,19 @@ export class MemoryRealm {
           .filter((u) => u.username === username || (email !== undefined && u.email === email))
           .map((u) => ({ ...u }));
       },
+      // Like Keycloak: read the whole list, wait, write the whole list
+      // back. Two overlapping calls lose one address unless the caller
+      // serializes them.
       async ensureWebClientHost(origin: string) {
         call('ensureWebClientHost');
-        clientOrigins.add(origin);
+        const snapshot = [...clientOrigins];
+        await new Promise((r) => setTimeout(r, 40));
+        clientOrigins.clear();
+        for (const o of [...snapshot, origin]) clientOrigins.add(o);
+      },
+      async webClientHasHost(origin: string) {
+        call('webClientHasHost');
+        return clientOrigins.has(origin);
       },
       async createUser(input: {
         username: string;

@@ -26,16 +26,17 @@ import { TenantHostService } from './tenant-host.service.js';
  *
  * The order differs a little from the runbook: the owner's local user
  * is made before the starter items are seeded, because every item
- * needs an owner.
+ * needs an owner, and the setup email goes last, once the org can be
+ * used, so no owner gets a link to an org that is not ready.
  */
 export const PROVISION_STEPS = [
   'org_row',
   'keycloak_user',
   'local_user',
   'seed_defaults',
-  'invite_email',
   'tenant_host',
   'activate',
+  'invite_email',
 ] as const;
 export type ProvisionStep = (typeof PROVISION_STEPS)[number];
 
@@ -222,18 +223,24 @@ export class ProvisioningService {
         if (!owner) throw new Error('the owner user is missing');
         await this.authSync.seedOrgDefaults(o.id, owner.id);
       });
-      await this.step(key, o.id, 'invite_email', async () => {
-        await this.sendOwnerInvite(o.id, o.slug, ownerEmail, { quiet: true });
-      });
-      await this.step(key, o.id, 'tenant_host', async () => {
-        await this.hosts.register(o.slug);
-        await this.hosts.confirm(o.slug);
-      });
+      await this.step(
+        key,
+        o.id,
+        'tenant_host',
+        async () => {
+          await this.hosts.register(o.slug);
+          await this.hosts.confirm(o.slug);
+        },
+        { recheck: true },
+      );
       await this.step(key, o.id, 'activate', async () => {
         await this.prisma.organization.updateMany({
           where: { id: o.id, state: 'provisioning' },
           data: { state: input.startState },
         });
+      });
+      await this.step(key, o.id, 'invite_email', async () => {
+        await this.sendOwnerInvite(o.id, o.slug, ownerEmail, { quiet: true });
       });
 
       const done = await this.prisma.organization.findFirst({ where: { id: o.id } });
@@ -287,9 +294,19 @@ export class ProvisioningService {
     orgId: string,
     step: ProvisionStep,
     fn: () => Promise<void>,
+    opts: { recheck?: boolean } = {},
   ): Promise<void> {
     const row = await this.prisma.orgProvisioning.findFirst({ where: { orgId, step } });
-    if (row?.status === 'done') return;
+    if (row?.status === 'done') {
+      // A step that depends on a shared system outside this database is
+      // looked at again on a repeat, because something else may have
+      // overwritten it since. Its work is a no-op when all is well.
+      if (opts.recheck) {
+        await this.idempotency.extend(key);
+        await fn();
+      }
+      return;
+    }
     await this.idempotency.extend(key);
     await this.prisma.orgProvisioning.upsert({
       where: { orgId_step: { orgId, step } },

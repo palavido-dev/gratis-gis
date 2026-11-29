@@ -944,6 +944,34 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     );
   }
 
+  /** Whether the web client lists this address as a redirect and a web origin. */
+  async webClientHasHost(origin: string): Promise<boolean> {
+    const token = await this.getAccessToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const clientId = process.env.KEYCLOAK_WEB_CLIENT_ID ?? 'portal-web';
+    const listRes = await fetch(
+      this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`),
+      { headers, signal: AbortSignal.timeout(20_000) },
+    );
+    if (!listRes.ok) {
+      throw new BadGatewayException(`Keycloak client lookup failed: ${listRes.status}`);
+    }
+    const id = ((await listRes.json()) as Array<{ id: string }>)[0]?.id;
+    if (!id) throw new BadGatewayException(`Keycloak has no client named ${clientId}`);
+    const getRes = await fetch(this.adminUrl(`/clients/${id}`), {
+      headers,
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!getRes.ok) {
+      throw new BadGatewayException(`Keycloak client read failed: ${getRes.status}`);
+    }
+    const client = (await getRes.json()) as { redirectUris?: string[]; webOrigins?: string[] };
+    return (
+      (client.redirectUris ?? []).includes(`${origin}/*`) &&
+      (client.webOrigins ?? []).includes(origin)
+    );
+  }
+
   /**
    * Make sure the web client accepts sign-in on `https://<host>/*`:
    * adds the address to the client's redirect URIs and web origins when
