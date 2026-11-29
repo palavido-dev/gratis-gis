@@ -17,6 +17,8 @@ import { parseReportRequest, type ReportLayerRequest } from './report-request.js
 
 /** Breakdown rows per layer, the same cap the panel shows. */
 const BREAKDOWN_LIMIT = 50;
+/** Layers read at once while building one report. */
+const REPORT_CONCURRENCY = 4;
 
 interface V3Layer {
   id: string;
@@ -58,18 +60,24 @@ export class WhatsHereReportService {
   async pdf(user: AuthUser | null, body: unknown): Promise<{ pdf: Buffer; fileName: string }> {
     const req = parseReportRequest(body);
     const areaId = (await this.areas.touch(req.areaId))!;
-    const row = await this.prisma.areaOfInterest.findUnique({
+    const row = await this.prisma.areaOfInterest.findFirst({
       where: { id: areaId },
       select: { squareMeters: true },
     });
     if (!row) throw new NotFoundException('This area has expired. Pick it again.');
 
-    const layers: ReportLayer[] = [];
-    // One at a time: a report is a handful of layers, and the
-    // aggregate lane is shared with every dashboard on the server.
-    for (const l of req.layers) {
-      layers.push(await this.screen(user, l, areaId));
-    }
+    // A few at a time, in order: a screening map can have dozens of
+    // layers, and the aggregate lane is shared with every dashboard on
+    // the server, so not all of them at once either.
+    const layers: ReportLayer[] = new Array(req.layers.length);
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < req.layers.length) {
+        const i = next++;
+        layers[i] = await this.screen(user, req.layers[i]!, areaId);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(REPORT_CONCURRENCY, req.layers.length) }, worker));
 
     const title = req.title?.trim() || req.labels.title;
     const html = renderWhatsHereReport({
@@ -87,10 +95,11 @@ export class WhatsHereReportService {
       ...(req.place ? { place: req.place } : {}),
       ...(req.mapImage ? { mapImage: req.mapImage } : {}),
     });
-    const pdf = await this.reports.pdf(html, {
-      size: req.paper,
-      orientation: 'portrait',
-    });
+    const pdf = await this.reports.pdf(
+      html,
+      { size: req.paper, orientation: 'portrait' },
+      { anonymous: user === null },
+    );
     return { pdf, fileName: title };
   }
 
@@ -113,8 +122,22 @@ export class WhatsHereReportService {
     if (!geometry) return { title: req.title, geometry: null };
     const op: AggregateOp | null =
       geometry === 'polygon' ? 'area' : geometry === 'line' ? 'length' : null;
-    const aggs: Array<{ op: AggregateOp; as: string }> = [{ op: 'count', as: 'count' }];
+    const aggs: Array<{ op: AggregateOp; field?: string; as: string }> = [
+      { op: 'count', as: 'count' },
+    ];
     if (op) aggs.push({ op, as: 'measure' });
+    // Only plain number fields still on the layer: a field may have
+    // been removed or retyped since the panel was opened.
+    const sumFields = (req.sumFields ?? [])
+      .map((name) => access.layer.fields?.find((f) => f.name === name))
+      .filter(
+        (f): f is FeatureField =>
+          !!f &&
+          f.type === 'number' &&
+          f.domain?.type !== 'coded-value' &&
+          f.domain?.type !== 'coded-value-ref',
+      );
+    sumFields.forEach((f, i) => aggs.push({ op: 'sum', field: f.name, as: `sum_${i}` }));
     const base = {
       aggs,
       areaOfInterestId,
@@ -125,6 +148,7 @@ export class WhatsHereReportService {
       value,
       count: values.count ?? 0,
       measure: op ? (values.measure ?? 0) : null,
+      ...(sumFields.length > 0 ? { sums: sumFields.map((_, i) => values[`sum_${i}`] ?? null) } : {}),
     });
 
     const whole = await this.v3.aggregateFeatures(req.itemId, req.layerKey, base);
@@ -132,6 +156,9 @@ export class WhatsHereReportService {
       title: req.title,
       geometry,
       total: toRow(whole.groups[0]?.values ?? {}, null),
+      ...(sumFields.length > 0
+        ? { sumLabels: sumFields.map((f) => f.label?.trim() || f.name) }
+        : {}),
     };
 
     const field = req.breakdownField

@@ -29,6 +29,7 @@ import {
 } from 'terra-draw';
 import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter';
 import { geometryBbox } from '@/lib/geo-bbox';
+import { selectPointerDistance } from '../map/select-pointer-distance';
 
 /**
  * Minimal raster OSM style used as the preview backdrop. The geo-
@@ -429,6 +430,7 @@ function DrawPanel({
         modes: [
           new TerraDrawPolygonMode(),
           new TerraDrawSelectMode({
+            pointerDistance: selectPointerDistance(),
             flags: {
               polygon: {
                 feature: {

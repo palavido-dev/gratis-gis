@@ -153,6 +153,14 @@ else
 fi
 echo "Version stamp: ${GG_VERSION:-'(none)'} channel ${GG_CHANNEL} (${INSTALL_TYPE})"
 
+# shellcheck source=infra/lib-env.sh
+. infra/lib-env.sh
+
+# Secrets added after an install was set up are generated here, so an
+# upgrade needs no manual step. GRATIS_SIGNING_SECRET signs ArcGIS Pro
+# and QGIS sign-ins; older files do not have it. See lib-env.sh.
+gg_ensure_signing_secret infra/.env.prod
+
 # All the GENERATE placeholders have to be replaced before deploy or
 # Keycloak / Postgres / NextAuth will refuse to start.
 if grep -q '^[A-Z_]*=GENERATE$' infra/.env.prod; then
@@ -171,8 +179,6 @@ fi
 # infra/lib-env.sh. Substitution itself is Python (no envsubst) so
 # the same path works on a TrueNAS shell.
 echo "=== Materializing Keycloak realm import ==="
-# shellcheck source=infra/lib-env.sh
-. infra/lib-env.sh
 gg_load_env_file infra/.env.prod
 gg_require_prod_env
 # The env file of an older install still carries the GG_VERSION that
@@ -364,6 +370,8 @@ json.dump(client, sys.stdout)
   # --- native OIDC clients ---
   kc_ensure_client qgis-plugin
   kc_ensure_client field-app
+  # Password check for ArcGIS Pro sign-in (generateToken).
+  kc_ensure_client esri-desktop
 
   # --- field-app: native redirect only ---
   # The first realm import gave field-app a portal-wide https redirect
@@ -454,6 +462,24 @@ json.dump({"redirectUris": nxt}, sys.stdout)
     echo "User-profile schema now declares org and org_role."
   else
     echo "WARN: could not update the user-profile schema." >&2
+  fi
+  # --- narrow account for registering web app addresses ---
+  # Only when .env.prod carries KEYCLOAK_PROVISIONER_CLIENT_SECRET (and
+  # Keycloak runs with admin-fine-grained-authz in KEYCLOAK_FEATURES).
+  # Makes a second service account that can edit the web client and
+  # nothing else; portal-api-admin is left as it is. Idempotent. A
+  # failure stops the run: without this account no organization can be
+  # given its address, and that is better found now than per org.
+  if [[ -n "${KEYCLOAK_PROVISIONER_CLIENT_SECRET:-}" ]]; then
+    if KC_ADMIN_PASS="$KEYCLOAK_ADMIN_PASSWORD" \
+        PROVISIONER_SECRET="$KEYCLOAK_PROVISIONER_CLIENT_SECRET" \
+        python3 "infra/keycloak/provisioner-account.py"; then
+      :
+    else
+      echo "FATAL: could not set up the narrow web client account." >&2
+      echo "       Check that Keycloak runs with KEYCLOAK_FEATURES=admin-fine-grained-authz." >&2
+      exit 1
+    fi
   fi
   # The import may already have dropped them from the first admin.
   GG_ADMIN_ROW="$(KC get users -r gratis-gis -q username=admin -q exact=true \

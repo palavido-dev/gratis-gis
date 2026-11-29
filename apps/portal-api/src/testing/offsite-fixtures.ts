@@ -89,10 +89,7 @@ export function makePrisma(runs: Row[], configRow: Row) {
       ),
     },
     backupRun: {
-      findUnique: jest.fn(
-        async ({ where }: { where: { id: string } }) => runs.find((r) => r.id === where.id) ?? null,
-      ),
-      findUniqueOrThrow: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findFirstOrThrow: jest.fn(async ({ where }: { where: { id: string } }) => {
         const r = runs.find((x) => x.id === where.id);
         if (!r) throw Object.assign(new Error('nf'), { code: 'P2025' });
         return r;
@@ -108,7 +105,13 @@ export function makePrisma(runs: Row[], configRow: Row) {
         async (args: {
           where?: Record<string, unknown>;
           orderBy?: Record<string, 'asc' | 'desc'>;
-        }) => pick(args)[0] ?? null,
+        }) => {
+          const id = args.where?.id;
+          if (typeof id === 'string' && Object.keys(args.where ?? {}).length === 1) {
+            return runs.find((r) => r.id === id) ?? null;
+          }
+          return pick(args)[0] ?? null;
+        },
       ),
       update: jest.fn(
         async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {

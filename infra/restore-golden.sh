@@ -645,6 +645,8 @@ json.dump(client, sys.stdout)
   # --- native OIDC clients ---
   kc_ensure_client qgis-plugin
   kc_ensure_client field-app
+  # Password check for ArcGIS Pro sign-in (generateToken).
+  kc_ensure_client esri-desktop
 
   # --- field-app: native redirect only (see deploy.sh for why) ---
   GG_FIELD_CID="$(kc_client_id field-app)"
@@ -718,6 +720,24 @@ json.dump({"redirectUris": nxt}, sys.stdout)
     echo "User-profile schema now declares org and org_role."
   else
     echo "WARN: could not update the user-profile schema." >&2
+  fi
+  # --- narrow account for registering web app addresses ---
+  # Only when .env.prod carries KEYCLOAK_PROVISIONER_CLIENT_SECRET (and
+  # Keycloak runs with admin-fine-grained-authz in KEYCLOAK_FEATURES).
+  # Makes a second service account that can edit the web client and
+  # nothing else; portal-api-admin is left as it is. Idempotent. A
+  # failure stops the run: without this account no organization can be
+  # given its address, and that is better found now than per org.
+  if [[ -n "${KEYCLOAK_PROVISIONER_CLIENT_SECRET:-}" ]]; then
+    if KC_ADMIN_PASS="$KEYCLOAK_ADMIN_PASSWORD" \
+        PROVISIONER_SECRET="$KEYCLOAK_PROVISIONER_CLIENT_SECRET" \
+        python3 "$INFRA_DIR/keycloak/provisioner-account.py"; then
+      :
+    else
+      echo "FATAL: could not set up the narrow web client account." >&2
+      echo "       Check that Keycloak runs with KEYCLOAK_FEATURES=admin-fine-grained-authz." >&2
+      exit 1
+    fi
   fi
   # The import may already have dropped them from the first admin.
   GG_ADMIN_ROW="$(KC get users -r gratis-gis -q username=admin -q exact=true \

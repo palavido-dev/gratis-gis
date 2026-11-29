@@ -31,15 +31,17 @@ function makeController(
 ) {
   const prisma = {
     user: {
-      findUnique: jest.fn().mockResolvedValue({
+      findFirst: jest.fn().mockResolvedValue({
         avatarUrl: null,
         fullName: 'Pat Example',
       }),
     },
     organization: {
-      findUnique: jest.fn().mockResolvedValue({ name: 'Demo', slug: 'demo' }),
-      // The oldest organization, so the operator unless an env says otherwise.
-      findFirst: jest.fn().mockResolvedValue({ id: operatorOrg }),
+      // `where` asks for one organization; no `where` is the oldest, so the
+      // operator unless an env says otherwise.
+      findFirst: jest.fn(async (args?: { where?: unknown }) =>
+        args?.where ? { name: 'Demo', slug: 'demo' } : { id: operatorOrg },
+      ),
     },
   } as unknown as PrismaService;
   const kc = {
@@ -113,11 +115,14 @@ describe('UsersController.updateMe identity fields', () => {
     const prisma = {
       user: {
         update: jest.fn().mockResolvedValue({}),
-        findUnique: jest.fn().mockResolvedValue({ avatarUrl: null, fullName: 'Pat' }),
+        findFirst: jest.fn().mockResolvedValue({ avatarUrl: null, fullName: 'Pat' }),
       },
       organization: {
-        findUnique: jest.fn().mockResolvedValue({ name: 'Demo', slug: 'demo' }),
-        findFirst: jest.fn().mockResolvedValue({ id: '00000000-0000-0000-0000-0000000000bb' }),
+        findFirst: jest.fn(async (args?: { where?: unknown }) =>
+          args?.where
+            ? { name: 'Demo', slug: 'demo' }
+            : { id: '00000000-0000-0000-0000-0000000000bb' },
+        ),
       },
     } as unknown as PrismaService;
     const updateUser = jest.fn().mockResolvedValue({});
@@ -169,12 +174,15 @@ describe('UsersController avatar and Keycloak lookups', () => {
     const update = jest.fn().mockResolvedValue({});
     const prisma = {
       user: {
-        findUnique: jest.fn().mockResolvedValue({ avatarUrl: null, fullName: 'Pat E' }),
+        findFirst: jest.fn().mockResolvedValue({ avatarUrl: null, fullName: 'Pat E' }),
         update,
       },
       organization: {
-        findUnique: jest.fn().mockResolvedValue({ name: 'Demo', slug: 'demo' }),
-        findFirst: jest.fn().mockResolvedValue({ id: '00000000-0000-0000-0000-0000000000bb' }),
+        findFirst: jest.fn(async (args?: { where?: unknown }) =>
+          args?.where
+            ? { name: 'Demo', slug: 'demo' }
+            : { id: '00000000-0000-0000-0000-0000000000bb' },
+        ),
       },
     } as unknown as PrismaService;
     const kc = {
@@ -206,6 +214,29 @@ describe('UsersController avatar and Keycloak lookups', () => {
     });
     await controller.updateMe(userWithRole('contributor'), { avatarUrl: null });
     expect(update).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts an upload in the org key layout for the caller org only', async () => {
+    const { controller, update } = controllerWith();
+    const own = userWithRole('contributor');
+    const base = 'https://files.example.org/gg/user-avatar';
+    const name = '00000000-0000-4000-8000-000000000001';
+    await controller.updateMe(own, { avatarUrl: `${base}/o/${own.orgId}/${name}` });
+    expect(update).toHaveBeenCalledTimes(1);
+    const other = '00000000-0000-0000-0000-0000000000cc';
+    for (const avatarUrl of [
+      `${base}/o/${other}/${name}`,
+      `${base}/o/${own.orgId.toUpperCase()}/${name}`,
+      `${base}/o/${own.orgId}/../${other}/${name}`,
+      `${base}/o/${own.orgId}/x/${name}`,
+      `${base}/o/${own.orgId}/${name}?v=1`,
+      `${base}/o/${own.orgId}%2F${name}`,
+      `${base}/o/${own.orgId}`,
+      `https://files.example.org/gg/item-thumb/o/${own.orgId}/${name}`,
+    ]) {
+      await expect(controller.updateMe(own, { avatarUrl })).rejects.toThrow(/uploaded to this portal/);
+    }
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it('asks Keycloak for names once, with a timeout, not on every /me', async () => {

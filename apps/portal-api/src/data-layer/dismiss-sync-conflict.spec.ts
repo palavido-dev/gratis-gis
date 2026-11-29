@@ -17,7 +17,7 @@ describe('DataLayerFeaturesService.dismissSyncConflict', () => {
     let updatedAt = new Date('2026-10-27T12:00:00.000Z');
     const prisma = {
       item: {
-        findUnique: jest.fn(async () => ({
+        findFirst: jest.fn(async () => ({
           data,
           updatedAt,
           type: 'data_layer',

@@ -59,6 +59,9 @@ the other. The gap is seconds, not a second copy of the system.
   external services cannot be decrypted. A freshly generated install
   has a new key. Restore the archive on this portal, or on a copy
   of the machine that still has the original env file and volumes.
+  After a key rotation, keep the old key with the backups made
+  before it: restoring one of them needs that key as
+  `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS`.
 - **Encryption of the archive itself.** The `.tar.gz` on this server
   is not encrypted. Off-site copies are encrypted before they leave the
   server; see [Off-site backups](/help/admin/offsite-backups).

@@ -23,6 +23,17 @@ function doc(over: Partial<ReportDoc> = {}): ReportDoc {
 }
 
 describe('What’s Here report HTML (#796)', () => {
+  it('sizes the headline area to the locale and the unit family (#860)', () => {
+    const metric = renderWhatsHereReport(
+      doc({ areaSquareMeters: 1_840_880.8, areaUnit: 'hectares', locale: 'pt-BR' }),
+    );
+    expect(metric).toContain('1,84 km²');
+    const imperial = renderWhatsHereReport(
+      doc({ areaSquareMeters: 1_840_880.8, areaUnit: 'acres', locale: 'en-US' }),
+    );
+    expect(imperial).toContain('0.71 mi²');
+  });
+
   it('formats units with fewer decimals as numbers grow', () => {
     expect(formatArea(0.42 * ACRE, 'acres', 'en-US')).toBe('0.42 ac');
     expect(formatArea(1204 * ACRE, 'acres', 'en-US')).toBe('1,204 ac');
@@ -114,6 +125,30 @@ describe('What’s Here report HTML (#796)', () => {
   it('prints the made time in the caller\'s zone', () => {
     // 18:00 UTC is 10:00 in Los Angeles in November.
     expect(renderWhatsHereReport(doc())).toMatch(/10:00\s?AM/);
+  });
+
+  it('prints added-up fields under the layer and as breakdown columns', () => {
+    const html = renderWhatsHereReport(
+      doc({
+        labels: { ...labels, totalOf: 'Total {label}' },
+        layers: [
+          {
+            title: 'Parcels',
+            geometry: 'polygon',
+            sumLabels: ['Assessed value', 'Units'],
+            total: { value: null, count: 2, measure: 10 * ACRE, sums: [1250000.5, null] },
+            breakdown: {
+              fieldLabel: 'Zoning',
+              truncated: false,
+              rows: [{ value: 'R1', count: 2, measure: 10 * ACRE, sums: [1250000.5, null] }],
+            },
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('Total Assessed value 1,250,000.5 · Total Units –');
+    expect(html).toContain('<th class="n">Total Units</th>');
+    expect(html).toContain('[sumNote]');
   });
 
   it('embeds the map picture only when given', () => {

@@ -1,0 +1,293 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The operator interface, /api/operator/v1. For a control plane that
+# creates and manages organizations. Not for people and not for the
+# browser: it takes its own credential, never a user's sign-in, and
+# answers only to callers on the internal network.
+openapi: 3.0.3
+info:
+  title: Operator interface
+  version: 1.0.0
+  description: |
+    Every route answers 404 unless the install is set to serve many
+    organizations, the call came straight from the internal network
+    (no forwarding headers), and the credential is configured.
+
+    Authenticate with `Authorization: Bearer <token>`. The server holds
+    only the SHA-256 of the token (`OPERATOR_API_TOKEN_SHA256`, one or
+    two entries so a token can be replaced without a gap; an entry may
+    be written `label:hash`, and the label goes in the audit log).
+
+    Every call that changes something needs an `Idempotency-Key`
+    header (8 to 120 visible characters). The same key with the same
+    body returns the first answer. The same key with another body is
+    409. For `POST /orgs`, repeating a call that stopped part way with
+    the same key continues it.
+
+    Errors look like `{"error": {"code": "...", "message": "..."}}`.
+servers:
+  - url: /api/operator/v1
+security:
+  - operatorToken: []
+paths:
+  /health:
+    get:
+      summary: Is the interface up and the database reachable
+      responses:
+        '200':
+          description: Up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [ok] }
+  /orgs:
+    get:
+      summary: List organizations, oldest id first
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: after, in: query, description: The `next` value of the previous page, schema: { type: string, format: uuid } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: externalRef, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: A page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orgs:
+                    type: array
+                    items: { $ref: '#/components/schemas/OrgSummary' }
+                  next: { type: string, format: uuid, nullable: true }
+    post:
+      summary: Create an organization and its first admin
+      description: |
+        Runs a fixed list of steps (org row, identity-provider account,
+        local user, starter items, setup email, address, activation),
+        each recorded and each safe to repeat. The org stays in state
+        `provisioning`, and nobody can sign in to it, until the last
+        step. If a step fails the answer is 502 `provisioning_failed`
+        with the step name; send the same call with the same key to
+        continue. A setup email the identity provider refuses does not
+        stop the org: `ownerInviteSent` is false and
+        `POST /orgs/{id}/owner-invite` sends it again.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrg' }
+      responses:
+        '201':
+          description: Created, or the stored answer of an earlier identical call
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Created' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { description: Missing or wrong token }
+        '409':
+          description: Slug or owner email not available, key reused with another body, or the same call still running
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: Slug or time zone not valid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '502':
+          description: A step failed; repeat with the same key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /orgs/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: One organization, with counts and last activity
+      responses:
+        '200':
+          description: The organization
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrgDetail' }
+        '404': { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Give up on an org that never finished setup
+      description: |
+        Only an org still in state `provisioning` can be removed. It
+        deletes the org, everything its setup wrote, and the owner
+        account it made in the identity provider. A live org gets 409.
+        No audit row is kept, since the org's audit log goes with it;
+        the call itself is kept under its Idempotency-Key.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orgId: { type: string, format: uuid }
+                  removed: { type: boolean }
+                  removedAccounts: { type: integer }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+    patch:
+      summary: Change name, plan, region, external reference, or move between trial and active
+      description: |
+        Changing the slug is not supported here. Neither is moving users
+        between organizations. An org still being set up cannot be changed.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateOrg' }
+      responses:
+        '200':
+          description: The organization after the change
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrgSummary' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /hosts/reconcile:
+    post:
+      summary: Put back any organization address missing from the sign-in client
+      description: |
+        Checks every org that is past setup and adds the addresses that
+        are missing in one update. Safe to repeat.
+      responses:
+        '200':
+          description: What was checked and added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  checked: { type: integer }
+                  added: { type: array, items: { type: string } }
+  /orgs/{id}/owner-invite:
+    post:
+      summary: Send the first admin the set-password email again
+      description: |
+        Success means the identity provider accepted the request. It
+        does not prove delivery; `ownerInviteSentAt` on the org shows
+        when it was last accepted.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ownerInviteSentAt: { type: string, format: date-time }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    operatorToken:
+      type: http
+      scheme: bearer
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 120 }
+  responses:
+    Error:
+      description: An error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            step: { type: string, description: 'Only on provisioning_failed' }
+            orgId: { type: string, format: uuid, description: 'Only on provisioning_failed' }
+    CreateOrg:
+      type: object
+      required: [slug, name, ownerEmail, ownerName]
+      additionalProperties: false
+      properties:
+        slug:
+          type: string
+          description: 3 to 40 characters, lowercase letters, digits and hyphens, no hyphen at either end or doubled. Names the service uses, and names that look like them, are refused.
+        name: { type: string, maxLength: 120 }
+        region: { type: string, maxLength: 60 }
+        plan: { type: string, maxLength: 60 }
+        ownerEmail: { type: string, format: email }
+        ownerName: { type: string, maxLength: 120 }
+        externalRef: { type: string, maxLength: 120, description: Your own reference for this org }
+        timeZone: { type: string, description: 'IANA name, such as America/Los_Angeles' }
+        startState: { type: string, enum: [trial, active], default: active }
+    Created:
+      type: object
+      properties:
+        orgId: { type: string, format: uuid }
+        slug: { type: string }
+        state: { type: string }
+        ownerInviteSent: { type: boolean }
+    UpdateOrg:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 120 }
+        plan: { type: string, maxLength: 60 }
+        region: { type: string, maxLength: 60 }
+        externalRef: { type: string, maxLength: 120 }
+        state: { type: string, enum: [trial, active] }
+    OrgSummary:
+      type: object
+      properties:
+        orgId: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        state: { type: string, description: 'provisioning, trial or active' }
+        plan: { type: string, nullable: true }
+        region: { type: string, nullable: true }
+        externalRef: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    OrgDetail:
+      allOf:
+        - $ref: '#/components/schemas/OrgSummary'
+        - type: object
+          properties:
+            ownerInviteSentAt: { type: string, format: date-time, nullable: true }
+            counts:
+              type: object
+              properties:
+                users: { type: integer }
+                items: { type: integer }
+                groups: { type: integer }
+            lastActivityAt: { type: string, format: date-time, nullable: true }
+            provisioning:
+              description: Present only while the org is being set up
+              type: array
+              items:
+                type: object
+                properties:
+                  step: { type: string }
+                  status: { type: string, enum: [pending, running, done, failed] }
+                  error: { type: string, nullable: true }

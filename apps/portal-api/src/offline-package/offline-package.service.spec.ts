@@ -30,7 +30,6 @@ function makePrisma(over: Record<string, unknown> = {}) {
     create: jest.fn(),
     findFirst: jest.fn(),
     findMany: jest.fn(async () => [] as Array<{ id: string }>),
-    findUnique: jest.fn(),
     update: jest.fn(),
     updateMany: jest.fn(async () => ({ count: 0 })),
     deleteMany: jest.fn(async () => ({ count: 0 })),

@@ -45,6 +45,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as maplibregl from 'maplibre-gl';
 import type { TerraDraw } from 'terra-draw';
 import { clientUuid } from '@/lib/uuid';
+import { selectPointerDistance } from './select-pointer-distance';
 
 /**
  * Decimal places terra-draw enforces on every coordinate. Has to match
@@ -234,8 +235,11 @@ export function useTerraDraw(
           // (circle materialised as a polygon on finish).
           new td.TerraDrawCircleMode({ segments: 32 }),
           new td.TerraDrawRectangleMode(),
-          new td.TerraDrawFreehandMode(),
-          new td.TerraDrawSelectMode({ flags: selectFlags(snapping) }),
+          new td.TerraDrawFreehandMode({ drawInteraction: 'click-drag' }),
+          new td.TerraDrawSelectMode({
+            pointerDistance: selectPointerDistance(),
+            flags: selectFlags(snapping),
+          }),
         ],
       });
       drawRef.current = draw;

@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type * as maplibregl from 'maplibre-gl';
 import {
+  BookmarkPlus,
   Circle as CircleIcon,
   Download,
   FileText,
@@ -34,16 +35,30 @@ import {
   ScanSearch,
   Search,
   Square,
+  Upload,
   X,
   ZoomIn,
 } from 'lucide-react';
-import type { MapLayer } from '@gratis-gis/shared-types';
+import {
+  formatAreaAuto,
+  formatAreaExact,
+  formatAreaLocale,
+  isImperialAreaUnit,
+  type MapLayer,
+} from '@gratis-gis/shared-types';
 
 import { useLocale, useT } from '@/lib/i18n/locale-context';
 import {
+  appendToMarkup,
+  MAX_MARKUP_VERTICES,
+  vertexCount,
+  type MarkupSaveContext,
+} from '@/lib/markup-append';
+import { importSpatialFile } from '@/lib/spatial-import';
+import { clientUuid } from '@/lib/uuid';
+import {
   AREA_UNIT_LABELS,
   DISTANCE_UNIT_LABELS,
-  formatAreaIn,
   formatLengthIn,
   squareMetersPerAreaUnit,
   type AreaUnit,
@@ -58,6 +73,8 @@ import {
   readShareHash,
   shareUrl,
   MAX_DISTANCE_METERS,
+  MAX_REPORT_LAYERS,
+  MAX_SUM_FIELDS,
   POINT_DEFAULT_METERS,
   initialUnits,
   profileUnitSystem,
@@ -86,8 +103,9 @@ import {
 } from '../use-terra-draw';
 import { useScreenLayers, type ScreenLayerInfo } from './use-screen-layers';
 
-// 'link' is an area that came in on a share link: shown as is, not
-// in the mode switch. Picking a mode starts over from there.
+// 'link' is an area that came in from outside the panel (a share link
+// or an uploaded file): shown as is, not in the mode switch. Picking a
+// mode starts over from there.
 type AreaMode = 'draw' | 'point' | 'address' | 'features' | 'link';
 type DrawShape = 'polygon' | 'rectangle' | 'circle' | 'freehand';
 
@@ -120,6 +138,9 @@ export interface WhatsHereToolProps {
   /** An area from a share link (useSharedWhatsHere). Applied once,
    *  the first time the panel is open with it. */
   shared?: SharedArea | null;
+  /** Lets the area be saved to the map's markup. Left out where there
+   *  is no markup to save to (apps, a signed-out viewer). */
+  markup?: MarkupSaveContext | undefined;
 }
 
 /**
@@ -129,15 +150,23 @@ export interface WhatsHereToolProps {
 export function useSharedWhatsHere(): SharedArea | null {
   const [shared, setShared] = useState<SharedArea | null>(null);
   useEffect(() => {
-    const code = readShareHash();
-    if (!code) return;
     let live = true;
-    void decodeSharedArea(code).then((area) => {
-      if (live) setShared(area);
-      if (!area) clearShareHash();
-    });
+    const check = () => {
+      const code = readShareHash();
+      if (!code) return;
+      void decodeSharedArea(code).then((area) => {
+        if (!live) return;
+        // A fresh object each time, so a link pasted into a tab that
+        // already shows this map applies again.
+        if (area) setShared({ ...area });
+        else clearShareHash();
+      });
+    };
+    check();
+    window.addEventListener('hashchange', check);
     return () => {
       live = false;
+      window.removeEventListener('hashchange', check);
     };
   }, []);
   return shared;
@@ -154,6 +183,15 @@ const AREA_COLOR = '#0284c7';
 const PICK_COLOR = '#f59e0b';
 /** Maps shorter than this get the full-height panel placement. */
 const COMPACT_BELOW_PX = 600;
+/** Shapes one uploaded file may bring in. A site screen is a handful;
+ *  a county's parcels are a data layer, not an area. */
+const MAX_UPLOAD_SHAPES = 2000;
+const UPLOAD_ACCEPT = '.geojson,.json,.kml,.kmz,.zip,.gpkg';
+
+function hasArea(g: GeoJSON.Geometry): boolean {
+  if (g.type === 'GeometryCollection') return g.geometries.some(hasArea);
+  return g.type === 'Polygon' || g.type === 'MultiPolygon';
+}
 /** Wait this long after the last edit before asking the server. */
 const RERUN_DELAY_MS = 350;
 
@@ -174,10 +212,11 @@ export function WhatsHereTool({
   defaultAreaUnit,
   defaultLengthUnit,
   shared,
+  markup,
 }: WhatsHereToolProps) {
   const t = useT();
   const locale = useLocale();
-  const [system] = useState<UnitSystem>(() => unitSystem ?? profileUnitSystem());
+  const [system] = useState<UnitSystem>(() => unitSystem ?? profileUnitSystem(locale));
   const [mode, setMode] = useState<AreaMode>('draw');
   const [shape, setShape] = useState<DrawShape>('polygon');
   // The shape as the user made it, before the distance.
@@ -193,6 +232,8 @@ export function WhatsHereTool({
   const [resolving, setResolving] = useState(false);
   const [results, setResults] = useState<Record<string, LayerState>>({});
   const [breakdowns, setBreakdowns] = useState<Record<string, string>>({});
+  // Map layer id to the number fields its results add up.
+  const [sums, setSums] = useState<Record<string, string[]>>({});
   const [units, setUnits] = useState(() =>
     initialUnits({
       system,
@@ -215,6 +256,13 @@ export function WhatsHereTool({
   const [reportError, setReportError] = useState<string | null>(null);
   const [linkNote, setLinkNote] = useState<string | null>(null);
   const [linkFallback, setLinkFallback] = useState<string | null>(null);
+  // What the 'link' mode says about where its area came from.
+  const [givenNote, setGivenNote] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploadRef = useRef<HTMLInputElement | null>(null);
+  const [savingMarkup, setSavingMarkup] = useState(false);
+  const [markupNote, setMarkupNote] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
   const { layers, loading: layersLoading } = useScreenLayers(mapLayers, open);
   const layersRef = useRef(layers);
@@ -230,6 +278,18 @@ export function WhatsHereTool({
   const { draw, ready } = useTerraDraw(drawing ? map : null, { snapping: false });
   const [finished, setFinished] = useState(false);
   useCrosshairCursor(map, open && ((drawing && !finished) || mode === 'features'));
+
+  // Freehand is press and drag, so a drag must draw, not pan. Turn the
+  // map's drag panning off until the shape is finished.
+  const freehandDrawing = open && mode === 'draw' && shape === 'freehand' && !finished;
+  useEffect(() => {
+    if (!map || !freehandDrawing) return;
+    const wasOn = map.dragPan.isEnabled();
+    map.dragPan.disable();
+    return () => {
+      if (wasOn) map.dragPan.enable();
+    };
+  }, [map, freehandDrawing]);
 
   useEffect(() => {
     if (!draw || !ready || !drawing) return;
@@ -403,6 +463,8 @@ export function WhatsHereTool({
   const areaRef = useRef<ResolvedArea | null>(null);
   const breakdownsRef = useRef(breakdowns);
   breakdownsRef.current = breakdowns;
+  const sumsRef = useRef(sums);
+  sumsRef.current = sums;
 
   const screenAll = useCallback(
     async (resolved: ResolvedArea, run: number, signal: AbortSignal) => {
@@ -425,6 +487,7 @@ export function WhatsHereTool({
               layer,
               areaId: resolved.id,
               breakdownField: breakdownsRef.current[layer.mapLayerId] ?? null,
+              sumFields: sumsRef.current[layer.mapLayerId] ?? [],
               signal,
             });
             state = { status: 'done', screen };
@@ -505,19 +568,14 @@ export function WhatsHereTool({
   }, [open, map, source, distanceMeters, layers, screenAll, t]);
 
   // Changing one layer's breakdown reruns that layer only.
-  const setBreakdown = useCallback(
-    (layer: ScreenLayerInfo, field: string) => {
-      setBreakdowns((cur) => {
-        const next = { ...cur };
-        if (field) next[layer.mapLayerId] = field;
-        else delete next[layer.mapLayerId];
-        return next;
-      });
+  // Rerun one layer after its breakdown or its added-up fields change.
+  const rescreenLayer = useCallback(
+    (layer: ScreenLayerInfo, breakdownField: string | null, sumFields: string[]) => {
       const resolved = areaRef.current;
       if (!resolved) return;
       const run = runRef.current;
       setResults((cur) => ({ ...cur, [layer.mapLayerId]: { status: 'loading' } }));
-      screenLayer({ layer, areaId: resolved.id, breakdownField: field || null })
+      screenLayer({ layer, areaId: resolved.id, breakdownField, sumFields })
         .then((screen) => {
           if (runRef.current === run) {
             setResults((cur) => ({ ...cur, [layer.mapLayerId]: { status: 'done', screen } }));
@@ -540,6 +598,32 @@ export function WhatsHereTool({
         });
     },
     [t],
+  );
+
+  const setBreakdown = useCallback(
+    (layer: ScreenLayerInfo, field: string) => {
+      setBreakdowns((cur) => {
+        const next = { ...cur };
+        if (field) next[layer.mapLayerId] = field;
+        else delete next[layer.mapLayerId];
+        return next;
+      });
+      rescreenLayer(layer, field || null, sumsRef.current[layer.mapLayerId] ?? []);
+    },
+    [rescreenLayer],
+  );
+
+  const setSumFields = useCallback(
+    (layer: ScreenLayerInfo, fields: string[]) => {
+      setSums((cur) => {
+        const next = { ...cur };
+        if (fields.length > 0) next[layer.mapLayerId] = fields;
+        else delete next[layer.mapLayerId];
+        return next;
+      });
+      rescreenLayer(layer, breakdownsRef.current[layer.mapLayerId] ?? null, fields);
+    },
+    [rescreenLayer],
   );
 
   // ---- Map overlay ----------------------------------------------------
@@ -686,6 +770,9 @@ export function WhatsHereTool({
     setResults({});
     setLinkNote(null);
     setLinkFallback(null);
+    setGivenNote(null);
+    setUploadError(null);
+    setMarkupNote(null);
   }, [clearDrawing]);
 
   function switchMode(next: AreaMode) {
@@ -721,12 +808,44 @@ export function WhatsHereTool({
     setMode('link');
     setDistanceMeters(shared.distanceMeters);
     setPlaceLabel(shared.place ?? null);
+    setGivenNote(t('whatsHere.linkArea'));
     setBreakdowns(shared.breakdowns ?? {});
+    setSums(shared.sums ?? {});
     // The receiver's map opens wherever it was saved: show the area.
     flyOnResolveRef.current = true;
     setSource(shared.geometry);
     clearShareHash();
-  }, [open, shared, startOver]);
+  }, [open, shared, startOver, t]);
+
+  async function uploadShape(file: File) {
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const { geojson } = await importSpatialFile(file);
+      const shapes = geojson.features
+        .map((f) => f.geometry)
+        .filter((g): g is GeoJSON.Geometry => !!g);
+      if (shapes.length === 0) throw new Error(t('whatsHere.uploadEmpty'));
+      if (shapes.length > MAX_UPLOAD_SHAPES) {
+        throw new Error(t('whatsHere.uploadTooMany', { max: MAX_UPLOAD_SHAPES }));
+      }
+      const geometry = pickedAreaGeometry(shapes)!;
+      startOver();
+      setMode('link');
+      setGivenNote(t('whatsHere.uploadedFrom', { name: file.name }));
+      // Points and lines cover no ground on their own: give them the
+      // same first distance a tapped point gets.
+      if (!hasArea(geometry) && distanceMeters === 0) {
+        setDistanceMeters(POINT_DEFAULT_METERS[system]);
+      }
+      flyOnResolveRef.current = true;
+      setSource(geometry);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : t('whatsHere.uploadFailed'));
+    } finally {
+      setUploading(false);
+    }
+  }
 
   async function copyLink() {
     if (!source) return;
@@ -736,6 +855,7 @@ export function WhatsHereTool({
       distanceMeters,
       ...((mode === 'address' || mode === 'link') && placeLabel ? { place: placeLabel } : {}),
       breakdowns,
+      sums,
     });
     if (!code) {
       setLinkNote(t('whatsHere.linkTooBig'));
@@ -812,6 +932,7 @@ export function WhatsHereTool({
         area: t('whatsHere.csvArea'),
         length: t('whatsHere.csvLength'),
         percent: t('whatsHere.csvPercent'),
+        sum: (label) => t('whatsHere.csvSum', { label }),
       },
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -832,13 +953,15 @@ export function WhatsHereTool({
       const body = (areaId: string) => ({
         areaId,
         distanceMeters,
-        layers: layers.slice(0, 30).map((l) => {
+        layers: layers.slice(0, MAX_REPORT_LAYERS).map((l) => {
           const field = breakdowns[l.mapLayerId];
+          const added = sums[l.mapLayerId] ?? [];
           return {
             itemId: l.itemId,
             layerKey: l.layerKey,
             title: l.title,
             ...(field ? { breakdownField: field } : {}),
+            ...(added.length > 0 ? { sumFields: added } : {}),
           };
         }),
         areaUnit,
@@ -865,6 +988,8 @@ export function WhatsHereTool({
           noValue: t('whatsHere.noValue'),
           unavailable: t('whatsHere.report.unavailable'),
           truncated: t('whatsHere.breakdownTruncated'),
+          totalOf: t('whatsHere.report.totalOf'),
+          sumNote: t('whatsHere.report.sumNote'),
         },
         ...((mode === 'address' || mode === 'link') && placeLabel ? { place: placeLabel } : {}),
         picked: mode === 'features' ? picked.slice(0, 200).map((p) => `${p.label} (${p.layerTitle})`) : [],
@@ -891,6 +1016,63 @@ export function WhatsHereTool({
     } finally {
       setReporting(false);
     }
+  }
+
+  /** The area as checked (distance included) as a markup shape, with
+   *  its size shown in the middle in the panel's area unit. */
+  async function saveToMarkup() {
+    if (!markup || !area) return;
+    if (vertexCount(area.geometry) > MAX_MARKUP_VERTICES) {
+      setMarkupNote({ tone: 'error', text: t('whatsHere.markupTooDetailed') });
+      return;
+    }
+    setSavingMarkup(true);
+    setMarkupNote(null);
+    try {
+      const now = new Date().toISOString();
+      const label = (mode === 'address' || mode === 'link') && placeLabel ? placeLabel : undefined;
+      const set = await appendToMarkup(markup, {
+        id: clientUuid(),
+        kind: 'polygon',
+        geometry: area.geometry,
+        ...(label ? { label: label.slice(0, 200) } : {}),
+        dimensions: { area: true, areaUnit },
+        createdAt: now,
+        updatedAt: now,
+      });
+      setMarkupNote({ tone: 'ok', text: t('whatsHere.markupSaved', { title: set.title }) });
+    } catch {
+      setMarkupNote({ tone: 'error', text: t('whatsHere.markupFailed') });
+    } finally {
+      setSavingMarkup(false);
+    }
+  }
+
+  /** The area as screened (distance included), as GeoJSON to keep, to
+   *  open in desktop GIS, or to upload here again later. */
+  function downloadArea() {
+    if (!area) return;
+    const fc: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: area.geometry,
+          properties: {
+            distance_m: distanceMeters,
+            area_m2: Math.round(area.squareMeters * 100) / 100,
+            ...((mode === 'address' || mode === 'link') && placeLabel ? { place: placeLabel } : {}),
+          },
+        },
+      ],
+    };
+    const blob = new Blob([JSON.stringify(fc)], { type: 'application/geo+json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${t('whatsHere.fileName')}-area.geojson`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function zoomToArea() {
@@ -979,6 +1161,38 @@ export function WhatsHereTool({
             {modeButton('address', Search, t('whatsHere.modeAddress'))}
             {modeButton('features', MousePointerClick, t('whatsHere.modeFeatures'))}
           </div>
+          <div className="mt-1 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => uploadRef.current?.click()}
+              disabled={uploading}
+              title={t('whatsHere.uploadHint')}
+              className="inline-flex h-7 items-center gap-1 rounded px-1.5 text-xs text-accent hover:bg-surface-2 disabled:opacity-50"
+            >
+              {uploading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Upload className="h-3.5 w-3.5" />
+              )}
+              {t('whatsHere.upload')}
+            </button>
+            <input
+              ref={uploadRef}
+              type="file"
+              accept={UPLOAD_ACCEPT}
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void uploadShape(file);
+              }}
+            />
+          </div>
+          {uploadError ? (
+            <p role="alert" className="text-2xs text-danger">
+              {uploadError}
+            </p>
+          ) : null}
 
           {mode === 'draw' ? (
             <div className="mt-2 space-y-1">
@@ -1040,7 +1254,7 @@ export function WhatsHereTool({
           {mode === 'link' ? (
             <p className="mt-2 text-xs text-muted">
               {placeLabel ? `${placeLabel}. ` : ''}
-              {t('whatsHere.linkArea')}
+              {givenNote}
             </p>
           ) : null}
 
@@ -1160,12 +1374,55 @@ export function WhatsHereTool({
                   <p className="text-2xs uppercase tracking-wide text-muted">
                     {t('whatsHere.areaLabel')}
                   </p>
-                  <p className="font-mono text-sm font-semibold text-ink-0">
-                    {area ? formatAreaIn(area.squareMeters, areaUnit) : '…'}
+                  <p
+                    className="font-mono text-sm font-semibold text-ink-0"
+                    title={area ? formatAreaExact(area.squareMeters, locale) : undefined}
+                  >
+                    {area
+                      ? formatAreaAuto(
+                          area.squareMeters,
+                          isImperialAreaUnit(areaUnit) ? 'imperial' : 'metric',
+                          locale,
+                        )
+                      : '…'}
                   </p>
                 </div>
                 {resolving ? <Loader2 className="h-4 w-4 animate-spin text-muted" /> : null}
+                {markup ? (
+                  <button
+                    type="button"
+                    onClick={() => void saveToMarkup()}
+                    disabled={!area || savingMarkup}
+                    aria-label={t('whatsHere.saveToMarkup')}
+                    title={t('whatsHere.saveToMarkup')}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+                  >
+                    {savingMarkup ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <BookmarkPlus className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={downloadArea}
+                  disabled={!area}
+                  aria-label={t('whatsHere.downloadArea')}
+                  title={t('whatsHere.downloadArea')}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </button>
               </div>
+              {markupNote ? (
+                <p
+                  role={markupNote.tone === 'error' ? 'alert' : 'status'}
+                  className={`mt-1 text-2xs ${markupNote.tone === 'error' ? 'text-danger' : 'text-success'}`}
+                >
+                  {markupNote.text}
+                </p>
+              ) : null}
               {/* Both units in one place: they apply to every card and to
                   the spreadsheet, and each user's choice is remembered. */}
               <div className="mt-1 flex gap-1">
@@ -1220,6 +1477,8 @@ export function WhatsHereTool({
                     lengthUnit={lengthUnit}
                     breakdown={breakdowns[layer.mapLayerId] ?? ''}
                     onBreakdown={(f) => setBreakdown(layer, f)}
+                    sumFields={sums[layer.mapLayerId] ?? []}
+                    onSumFields={(f) => setSumFields(layer, f)}
                   />
                 ))}
                 {pending.map((layer) => (
@@ -1357,6 +1616,8 @@ function LayerCard({
   lengthUnit,
   breakdown,
   onBreakdown,
+  sumFields,
+  onSumFields,
 }: {
   layer: ScreenLayerInfo;
   screen: LayerScreen;
@@ -1365,13 +1626,32 @@ function LayerCard({
   lengthUnit: DistanceUnit;
   breakdown: string;
   onBreakdown: (field: string) => void;
+  sumFields: string[];
+  onSumFields: (fields: string[]) => void;
 }) {
   const t = useT();
+  const locale = useLocale();
+  const amount = (v: number | null | undefined) =>
+    v === null || v === undefined
+      ? '–'
+      : new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v);
+  // Shown sums follow the last answer, not the checkboxes, so a
+  // number never sits beside a field it was not computed for.
+  const shownSums = (screen.sumFields ?? []).map((name) => ({
+    name,
+    label: layer.numberFields.find((f) => f.name === name)?.label ?? name,
+  }));
+  const toggleSum = (name: string, on: boolean) => {
+    const next = on
+      ? [...sumFields.filter((f) => f !== name), name].slice(0, MAX_SUM_FIELDS)
+      : sumFields.filter((f) => f !== name);
+    onSumFields(next);
+  };
   const measure = (m: number | null) =>
     m === null
       ? null
       : layer.geometry === 'polygon'
-        ? formatAreaIn(m, areaUnit)
+        ? formatAreaLocale(m, areaUnit, locale)
         : formatLengthIn(m, lengthUnit);
   const pct = (m: number | null) => {
     const p = percentOfArea(m, areaSqm, layer.geometry);
@@ -1396,6 +1676,16 @@ function LayerCard({
           ) : null}
         </p>
       ) : null}
+      {shownSums.length > 0 ? (
+        <ul className="mt-0.5 space-y-0.5 text-xs text-ink-1">
+          {shownSums.map((f) => (
+            <li key={f.name}>
+              {t('whatsHere.totalOf', { label: f.label })}{' '}
+              <span className="font-mono">{amount(total.sums?.[f.name])}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       {layer.categoryFields.length > 0 ? (
         <label className="mt-1.5 flex items-center gap-1 text-2xs text-muted">
@@ -1415,6 +1705,29 @@ function LayerCard({
         </label>
       ) : null}
 
+      {layer.numberFields.length > 0 ? (
+        <details className="mt-1.5 text-2xs text-muted">
+          <summary className="cursor-pointer select-none">
+            {t('whatsHere.addUp')}
+            {sumFields.length > 0 ? ` (${sumFields.length})` : ''}
+          </summary>
+          <p className="mt-1 leading-snug">{t('whatsHere.addUpHint')}</p>
+          <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5">
+            {layer.numberFields.map((f) => (
+              <label key={f.name} className="flex min-w-0 items-center gap-1 text-ink-1">
+                <input
+                  type="checkbox"
+                  checked={sumFields.includes(f.name)}
+                  disabled={!sumFields.includes(f.name) && sumFields.length >= MAX_SUM_FIELDS}
+                  onChange={(e) => toggleSum(f.name, e.target.checked)}
+                />
+                <span className="truncate">{f.label}</span>
+              </label>
+            ))}
+          </div>
+        </details>
+      ) : null}
+
       {screen.breakdown && screen.breakdown.rows.length > 0 ? (
         <table className="mt-1.5 w-full text-2xs">
           <tbody>
@@ -1430,6 +1743,11 @@ function LayerCard({
                     {pct(r.measure) ? <span className="text-muted"> · {pct(r.measure)}</span> : null}
                   </td>
                 ) : null}
+                {shownSums.map((f) => (
+                  <td key={f.name} className="py-0.5 pl-2 text-right font-mono text-ink-1" title={f.label}>
+                    {amount(r.sums?.[f.name])}
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>

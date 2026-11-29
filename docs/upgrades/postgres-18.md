@@ -269,7 +269,7 @@ Extensions, and where they come from:
 | `fuzzystrmatch`, `postgis_tiger_geocoder` | the upstream `postgis/postgis` first-boot script, not our SQL | the PostGIS image |
 | `pgcrypto`, `pg_trgm`, `uuid-ossp` | init SQL and `20260417214222_init` | PostgreSQL contrib, in the server package |
 | `pg_stat_statements` | `infra/init-prod-db.sql` only | contrib. Prod and NAS preload it. Dev does not. Existing installs that predate v0.9.107 still need the one-shot `CREATE EXTENSION` in [UPGRADING.md](../UPGRADING.md). A logical restore of a database that already has it brings it back. |
-| `pg_partman` | migration `20260508081000_partition_observation_table`, schema `partman` | `postgresql-17-partman` today. The background worker is load-bearing: premake is 4, and the Compose command sets `shared_preload_libraries=pg_partman_bgw`. |
+| `pg_partman` | migration `20260508081000_partition_observation_table`, schema `partman` | `postgresql-17-partman` today. Maintenance is load-bearing: premake is 4, and portal-api runs `partman.run_maintenance_proc()` hourly. The `pg_partman_bgw` worker is not loaded (#758); re-check pg_partman#891 before turning it back on. |
 | `pg_repack` | not created by a migration. The orphan-cleanup migration only mentions it | `postgresql-17-repack` is installed in the image so an operator can run it |
 
 `pg_trgm` backs geocoding (`apps/portal-api/src/geocoding/geocoding.service.ts`)

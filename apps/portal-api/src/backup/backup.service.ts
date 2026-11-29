@@ -699,7 +699,7 @@ export class BackupService implements OnModuleInit {
   }
 
   async getRun(id: string) {
-    const run = await this.prisma.backupRun.findUnique({ where: { id } });
+    const run = await this.prisma.backupRun.findFirst({ where: { id } });
     if (!run) throw new NotFoundException('Backup run not found');
     return run;
   }

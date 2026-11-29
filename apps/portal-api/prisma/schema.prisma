@@ -254,6 +254,21 @@ model Organization {
   /// (2026-11 review, 04-8).
   dismissedSeedKinds String[] @default([]) @map("dismissed_seed_kinds")
 
+  /// Where the org is in its life: `provisioning` (being set up, nobody
+  /// can sign in), `trial` or `active`. Orgs that already exist are
+  /// `active`. Only the operator interface changes it today.
+  state String @default("active")
+  /// Plan name the operator assigned. Free text, null when unset.
+  plan String?
+  /// Region the operator placed the org in. Free text, null when unset.
+  region String?
+  /// The operator's own reference for this org (an id in its billing
+  /// or control system). Opaque to this app.
+  externalRef String? @map("external_ref")
+  /// When the first-admin setup email was last accepted for sending.
+  /// Accepted is not delivered; the operator can resend.
+  ownerInviteSentAt DateTime? @map("owner_invite_sent_at") @db.Timestamptz(6)
+
   users                 User[]
   groups                Group[]
   items                 Item[]
@@ -265,6 +280,7 @@ model Organization {
   adminAuditEvents      AdminAuditEvent[]
   storageReservations   StorageReservation[]
   formSubmissions       FormSubmission[]
+  provisioningSteps     OrgProvisioning[]
 
   @@map("organization")
 }
@@ -358,6 +374,39 @@ model AreaOfInterest {
   @@index([lastUsedAt])
   @@map("area_of_interest")
 }
+/// Integer ObjectIDs for the Esri FeatureServer interface, so ArcGIS
+/// Pro can name a feature. One per (scope, entity), numbered by a
+/// trigger on observation as features are first written; older layers
+/// are backfilled by FeatureOidService. Never reused or changed.
+model FeatureOid {
+  scope  String
+  entity String @db.Uuid
+  oid    BigInt @unique @default(autoincrement())
+
+  @@id([scope, entity])
+  @@index([scope, oid])
+  @@map("feature_oid")
+}
+
+/// Layers whose features from before feature_oid existed are numbered.
+model FeatureOidScope {
+  scope        String   @id
+  backfilledAt DateTime @default(now()) @map("backfilled_at") @db.Timestamptz(6)
+
+  @@map("feature_oid_scope")
+}
+
+/// FeatureServer layer numbers: given on first sight, never changed.
+model FeatureServerLayer {
+  itemId     String   @map("item_id") @db.Uuid
+  layerId    String   @map("layer_id")
+  layerIndex Int      @map("layer_index")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([itemId, layerId])
+  @@unique([itemId, layerIndex])
+  @@map("featureserver_layer")
+}
 
 /// Bytes held by one staged upload or queued import. Released when
 /// the import finishes or fails. No per-org cap sums these rows.
@@ -372,6 +421,71 @@ model StorageReservation {
 
   @@index([orgId], map: "storage_reservation_org_idx")
   @@map("storage_reservation")
+}
+
+/// One object in object storage, for each organization's storage
+/// usage. Written when an upload completes, with the size read from
+/// the store (never the client's), and marked deleted when the object
+/// is removed. Moving an item to the trash changes nothing here; the
+/// purge that deletes its objects does. The daily reconcile compares
+/// these rows with the bucket and repairs both tables.
+///
+/// No foreign keys: a row outlives its item (purge), and when an
+/// organization is removed these rows are the list of what to delete.
+model StorageObject {
+  key       String    @id
+  orgId     String    @map("org_id") @db.Uuid
+  kind      String
+  bytes     BigInt
+  itemId    String?   @map("item_id") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  /// Last time a cached image embedding was served (per-item cap order).
+  lastReadAt DateTime? @map("last_read_at") @db.Timestamptz(6)
+
+  @@index([orgId, kind], map: "storage_object_org_kind_idx")
+  @@index([orgId, itemId, kind], map: "storage_object_item_kind_idx")
+  @@map("storage_object")
+}
+
+/// Running totals per organization. Object columns change in the same
+/// transaction as the storage_object row they follow, so reading usage
+/// is one row. Feature columns are the sum of layer_storage_usage.
+model OrgStorageUsage {
+  orgId        String    @id @map("org_id") @db.Uuid
+  bytes        BigInt    @default(0)
+  objects      BigInt    @default(0)
+  featureBytes BigInt    @default(0) @map("feature_bytes")
+  featureCount BigInt    @default(0) @map("feature_count")
+  /// Last reconcile of this org's objects, and what it had to fix.
+  reconciledAt DateTime? @map("reconciled_at") @db.Timestamptz(6)
+  driftBytes   BigInt    @default(0) @map("drift_bytes")
+  driftObjects Int       @default(0) @map("drift_objects")
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("org_storage_usage")
+}
+
+/// Estimated size of one layer's feature rows: live feature count
+/// times the average row size of a sample. Indexes and table bloat
+/// are not counted. Re-measured when the count moves more than 10%
+/// from the sampled count, or after a week.
+model LayerStorageUsage {
+  itemId       String    @map("item_id") @db.Uuid
+  layerKey     String    @map("layer_key")
+  orgId        String    @map("org_id") @db.Uuid
+  featureCount BigInt    @default(0) @map("feature_count")
+  avgRowBytes  Int       @default(0) @map("avg_row_bytes")
+  sampledCount BigInt    @default(0) @map("sampled_count")
+  estBytes     BigInt    @default(0) @map("est_bytes")
+  sampledAt    DateTime? @map("sampled_at") @db.Timestamptz(6)
+  measuredAt   DateTime? @map("measured_at") @db.Timestamptz(6)
+  /// Why the last measure failed, or null.
+  measureError String?   @map("measure_error")
+
+  @@id([itemId, layerKey])
+  @@index([orgId, measuredAt], map: "layer_storage_usage_org_measured_idx")
+  @@map("layer_storage_usage")
 }
 
 model BackupFailureNotice {
@@ -1113,6 +1227,7 @@ model SearchIndexBuild {
 
   @@index([orgId, createdAt])
   @@index([status, createdAt])
+  @@index([orgId, startedAt], map: "search_index_build_org_id_started_at_idx")
   @@map("search_index_build")
 }
 
@@ -1623,6 +1738,7 @@ model ImportJob {
 
   @@index([orgId, itemId, status], map: "import_job_org_item_status_idx")
   @@index([status, createdAt], map: "import_job_status_created_idx")
+  @@index([orgId, startedAt], map: "import_job_org_id_started_at_idx")
   @@map("import_job")
 }
 
@@ -1986,6 +2102,7 @@ model ScriptRun {
   @@index([state, createdAt])
   /// Run history for one script, newest first.
   @@index([scriptId, createdAt])
+  @@index([orgId, startedAt], map: "script_run_org_id_started_at_idx")
   @@map("script_run")
 }
 
@@ -2147,7 +2264,55 @@ model OfflinePackage {
 
   /// Serves the claim poll.
   @@index([status, createdAt], map: "offline_package_status_created_idx")
+  @@index([orgId, startedAt], map: "offline_package_org_id_started_at_idx")
   /// Serves "the current package for this area".
   @@index([itemId, areaId, status], map: "offline_package_item_area_status_idx")
   @@map("offline_package")
+}
+
+/// One step of setting up a new org through the operator interface.
+/// A step is written `done` only after its effect is in place, and
+/// every step checks the real state first, so a run that stopped at
+/// any point can be repeated safely.
+model OrgProvisioning {
+  orgId     String   @map("org_id") @db.Uuid
+  step      String
+  /// pending | running | done | failed
+  status    String   @default("pending")
+  error     String?
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@id([orgId, step])
+  @@map("org_provisioning")
+}
+
+/// Calls made through the operator interface, kept by Idempotency-Key.
+/// The same key with the same body gets the stored answer back. The
+/// same key with another body is refused. The body itself is not kept,
+/// only its hash.
+model OperatorRequest {
+  key          String
+  action       String
+  requestHash  String    @map("request_hash")
+  /// in_progress | completed | failed
+  status       String    @default("in_progress")
+  /// Org this call created or changed, once known.
+  orgId        String?   @map("org_id") @db.Uuid
+  /// Who holds the call now. Only the holder may extend or finish it,
+  /// so a run whose lease was taken over cannot overwrite the new
+  /// holder's answer.
+  holder       String?
+  responseCode Int?      @map("response_code")
+  response     Json?
+  /// An in-progress call that is not finished by this time may be
+  /// taken over by a repeat of the same call.
+  leaseUntil   DateTime? @map("lease_until") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([key])
+  @@index([createdAt], map: "operator_request_created_idx")
+  @@map("operator_request")
 }

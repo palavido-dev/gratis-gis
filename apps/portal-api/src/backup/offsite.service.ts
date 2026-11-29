@@ -441,7 +441,7 @@ export class OffsiteService implements OnModuleInit, OnApplicationBootstrap, OnM
   private async userName(id: string | null | undefined): Promise<string | null> {
     if (!id) return null;
     try {
-      const u = await this.prisma.user.findUnique({
+      const u = await this.prisma.user.findFirst({
         where: { id },
         select: { fullName: true, username: true },
       });
@@ -765,7 +765,7 @@ export class OffsiteService implements OnModuleInit, OnApplicationBootstrap, OnM
     let by: string | null = null;
     if (row.offsiteKeyChangedBy) {
       try {
-        const u = await this.prisma.user.findUnique({
+        const u = await this.prisma.user.findFirst({
           where: { id: row.offsiteKeyChangedBy },
           select: { fullName: true, username: true },
         });
@@ -1256,7 +1256,7 @@ export class OffsiteService implements OnModuleInit, OnApplicationBootstrap, OnM
 
   /** Admin "Upload again" for one run. */
   async retry(runId: string): Promise<void> {
-    const run = await this.prisma.backupRun.findUnique({ where: { id: runId } });
+    const run = await this.prisma.backupRun.findFirst({ where: { id: runId } });
     if (!run) throw new NotFoundException('Backup run not found');
     if (run.status !== 'succeeded' || !run.filename) {
       throw new ConflictException('Only a finished backup can be copied off-site.');
@@ -1361,7 +1361,7 @@ export class OffsiteService implements OnModuleInit, OnApplicationBootstrap, OnM
         throw new Error(`Off-site settings are missing: ${missing.map(fieldLabel).join(', ')}.`);
       }
       if (s.problems.length > 0) throw new Error(s.problems.join(' '));
-      const run = await this.prisma.backupRun.findUniqueOrThrow({ where: { id: runId } });
+      const run = await this.prisma.backupRun.findFirstOrThrow({ where: { id: runId } });
       const dir = run.archiveDirectory ?? (await this.backup.getConfig()).archiveDirectory;
       const archivePath = path.join(dir, run.filename!);
       const size = (await fs.stat(archivePath)).size;

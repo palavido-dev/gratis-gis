@@ -10,8 +10,17 @@ import {
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { AiConfigService } from './ai-config.service.js';
-import { isAiBuildDisabled, isAiConfigLocked } from './ai-env.js';
-import { AiProviderClient, ProviderCallError } from './ai-provider.client.js';
+import {
+  aiBuildDisabledReason,
+  isAiBuildDisabled,
+  isAiConfigLocked,
+  type AiBuildDisabledReason,
+} from './ai-env.js';
+import {
+  AiProviderClient,
+  ProviderCallError,
+  providerErrorBody,
+} from './ai-provider.client.js';
 import { AiQuotaService } from './ai-quota.service.js';
 import { parseModelDraft, UnusableDraftError, type AiDraft } from './draft-parse.js';
 import { extractItemContext, renderItemPrompt } from './item-context.js';
@@ -77,12 +86,9 @@ export class AiDraftService {
       text = await this.client.complete(config, prompt);
     } catch (err) {
       if (err instanceof ProviderCallError) {
-        throw new BadGatewayException({
-          statusCode: 502,
-          code: 'ai_provider_error',
-          error: 'Bad Gateway',
-          message: err.message,
-        });
+        throw new BadGatewayException(
+          providerErrorBody(err, user.orgRole === 'admin'),
+        );
       }
       throw err;
     }
@@ -106,13 +112,17 @@ export class AiDraftService {
   async status(user: AuthUser): Promise<{
     configured: boolean;
     buildDisabled: boolean;
+    /** Admins only: why build is off, so the page can say how to fix it. */
+    buildDisabledReason?: AiBuildDisabledReason;
     configLocked: boolean;
     quota: Awaited<ReturnType<AiQuotaService['snapshot']>>;
   }> {
     const config = await this.config.loadUsable(user.orgId);
+    const reason = aiBuildDisabledReason();
     return {
       configured: config !== null,
       buildDisabled: isAiBuildDisabled(),
+      ...(reason && user.orgRole === 'admin' ? { buildDisabledReason: reason } : {}),
       configLocked: isAiConfigLocked(),
       quota: await this.quota.snapshot(user),
     };

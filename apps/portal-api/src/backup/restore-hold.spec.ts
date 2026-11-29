@@ -17,10 +17,7 @@ import {
 } from './backup-restore.service.js';
 import { BackupController } from './backup.controller.js';
 import { BackupService } from './backup.service.js';
-import {
-  MaintenanceModeService,
-  restoreMarkerPath,
-} from './maintenance-mode.service.js';
+import { MaintenanceModeService, restoreMarkerPath } from './maintenance-mode.service.js';
 import { isRestoreRoute } from './maintenance-mode.middleware.js';
 import type { TileCacheService } from '../engine/tile-cache.service.js';
 
@@ -31,7 +28,7 @@ function settingStore() {
   const store: { value: unknown } = { value: null };
   const prisma = {
     systemSetting: {
-      findUnique: jest.fn(async () =>
+      findFirst: jest.fn(async () =>
         store.value === null ? null : { key: 'maintenance', value: store.value },
       ),
       upsert: jest.fn(async (args: { update: { value: unknown } }) => {
@@ -139,18 +136,22 @@ describe('runRestore', () => {
     return file;
   }
 
-  function setup(opts: {
-    manifest?: Record<string, unknown>;
-    live?: { id: string; startedAt: Date } | null;
-    liveMigrations?: string[];
-  } = {}) {
+  function setup(
+    opts: {
+      manifest?: Record<string, unknown>;
+      live?: { id: string; startedAt: Date } | null;
+      liveMigrations?: string[];
+    } = {},
+  ) {
     const { store, prisma: settings } = settingStore();
     const liveRuns = [
       { id: 'run-src', status: 'succeeded', filename: 'backup-x.tar.gz' },
       { id: 'run-newer', status: 'succeeded', filename: 'backup-y.tar.gz' },
     ];
     const notices = [{ runId: 'run-old' }];
-    const tx = jest.fn(async (ops: unknown[]) => ops);
+    // The transaction callback runs against the same stub.
+    const txTarget: { current: unknown } = { current: null };
+    const tx = jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(txTarget.current));
     const prisma = {
       ...settings,
       backupRun: {
@@ -186,6 +187,7 @@ describe('runRestore', () => {
       },
       $transaction: tx,
     };
+    txTarget.current = prisma;
     const file = archive(
       opts.manifest ?? {
         version: 1,
@@ -238,9 +240,9 @@ describe('runRestore', () => {
       await refresh(t.other);
       expect(t.other.isActive()).toBe(true);
     });
-    await expect(
-      t.svc.runRestore({ runId: 'run-src', startedBy: 'u1' }),
-    ).resolves.toEqual({ id: 'audit-1' });
+    await expect(t.svc.runRestore({ runId: 'run-src', startedBy: 'u1' })).resolves.toEqual({
+      id: 'audit-1',
+    });
     expect(t.pgRestore).toHaveBeenCalledTimes(1);
     expect(t.minio).toHaveBeenCalledTimes(1);
     expect(existsSync(restoreMarkerPath())).toBe(false);
@@ -294,10 +296,10 @@ describe('runRestore', () => {
     await expect(t.svc.runRestore({ runId: 'run-src', startedBy: 'u1' })).rejects.toThrow(
       /pg_restore exited/,
     );
-    expect(t.tx).toHaveBeenCalledTimes(1);
-    expect(t.tx).toHaveBeenCalledWith([
-      { updateConfig: { data: { offsitePublicKey: 'ggpub1:live' } } },
-    ]);
+    expect(t.prisma.backupConfig.updateMany).toHaveBeenCalledTimes(1);
+    expect(t.prisma.backupConfig.updateMany).toHaveBeenCalledWith({
+      data: { offsitePublicKey: 'ggpub1:live' },
+    });
     expect(existsSync(restoreMarkerPath())).toBe(true);
   });
 
@@ -305,7 +307,9 @@ describe('runRestore', () => {
     const t = setup();
     await t.mode.activate('restore');
     t.pgRestore.mockRejectedValue(new Error('pg_restore exited with code 1'));
-    t.tx.mockRejectedValue(new Error('database gone'));
+    t.prisma.backupConfig.updateMany.mockImplementation(() => {
+      throw new Error('database gone');
+    });
     await expect(t.svc.runRestore({ runId: 'run-src', startedBy: 'u1' })).rejects.toThrow(
       /pg_restore exited/,
     );
@@ -333,9 +337,9 @@ describe('runRestore', () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ id: 'b2', startedAt: new Date() });
     await t.mode.activate('restore');
-    await expect(
-      t.svc.runRestore({ runId: 'run-src', startedBy: 'u1' }),
-    ).rejects.toBeInstanceOf(RestoreNotStartedError);
+    await expect(t.svc.runRestore({ runId: 'run-src', startedBy: 'u1' })).rejects.toBeInstanceOf(
+      RestoreNotStartedError,
+    );
     expect(existsSync(restoreMarkerPath())).toBe(false);
     expect(t.mode.isHeldLocally()).toBe(false);
     expect(t.pgRestore).not.toHaveBeenCalled();
@@ -378,12 +382,10 @@ describe('runRestore', () => {
   it('refuses while a backup is running (API-OPS-04)', async () => {
     const t = setup({ live: { id: 'b1', startedAt: new Date() } });
     await t.mode.activate('restore');
-    await expect(
-      t.svc.runRestore({ runId: 'run-src', startedBy: 'u1' }),
-    ).rejects.toBeInstanceOf(RestoreNotStartedError);
-    await expect(t.svc.preflight('run-src')).rejects.toBeInstanceOf(
-      ConflictException,
+    await expect(t.svc.runRestore({ runId: 'run-src', startedBy: 'u1' })).rejects.toBeInstanceOf(
+      RestoreNotStartedError,
     );
+    await expect(t.svc.preflight('run-src')).rejects.toBeInstanceOf(ConflictException);
     expect(t.pgRestore).not.toHaveBeenCalled();
   });
 });
@@ -430,9 +432,7 @@ describe('backups and leader crons pause during maintenance (API-OPS-04)', () =>
       undefined,
       mode,
     );
-    await expect(svc.runBackup('scheduled', null)).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    await expect(svc.runBackup('scheduled', null)).rejects.toBeInstanceOf(ConflictException);
     expect(prisma.backupRun.create).not.toHaveBeenCalled();
   });
 

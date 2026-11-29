@@ -35,7 +35,7 @@ describe('form mirror reconciliation', () => {
     const prisma = {
       $queryRaw: jest.fn(),
       formSubmission: {
-        findUnique: jest.fn(({ where }: { where: { id: string } }) => ({
+        findFirst: jest.fn(({ where }: { where: { id: string } }) => ({
           id: where.id,
           formId: 'form-1',
           orgId: 'org-1',
@@ -46,7 +46,7 @@ describe('form mirror reconciliation', () => {
           capturedAt: new Date(0),
         })),
       },
-      item: { findUnique: jest.fn(() => ({ id: 'form-1', data: {} })) },
+      item: { findFirst: jest.fn(() => ({ id: 'form-1', data: {} })) },
     };
     const svc = service({ shouldRun: () => true }, prisma);
     const mirror = jest
@@ -79,12 +79,12 @@ describe('form mirror reconciliation', () => {
   it('repairs nothing when the leader finds no gap', async () => {
     const prisma = {
       $queryRaw: jest.fn().mockResolvedValue([]),
-      formSubmission: { findUnique: jest.fn() },
+      formSubmission: { findFirst: jest.fn() },
     };
     const svc = service({ shouldRun: () => true }, prisma);
     await expect(svc.reconcileFormMirrors()).resolves.toBe(0);
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-    expect(prisma.formSubmission.findUnique).not.toHaveBeenCalled();
+    expect(prisma.formSubmission.findFirst).not.toHaveBeenCalled();
   });
 });
 
@@ -109,7 +109,7 @@ describe('form mirror repair re-registers photos after the presign grant expires
     const prisma = {
       $queryRaw: jest.fn().mockResolvedValueOnce([{ id: 'sub-1' }]),
       formSubmission: {
-        findUnique: jest.fn(async () => ({
+        findFirst: jest.fn(async () => ({
           id: 'sub-1',
           formId: 'form-1',
           orgId: 'org-1',
@@ -122,7 +122,7 @@ describe('form mirror repair re-registers photos after the presign grant expires
         })),
       },
       item: {
-        findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+        findFirst: jest.fn(async ({ where }: { where: { id: string } }) =>
           where.id === 'form-1'
             ? { ...FORM, data: { linkedLayerId: LAYER_ID } }
             : {
@@ -147,7 +147,8 @@ describe('form mirror repair re-registers photos after the presign grant expires
     };
     const attachments = new DataLayerAttachmentsService(
       prisma as never,
-      { headObjectSize: jest.fn(async () => 10) } as never,
+      // The stored size goes into the usage ledger after register.
+      { headObjectSize: jest.fn(async () => 10), recordStoredSize: jest.fn(async () => undefined) } as never,
       { listFeatures: jest.fn(async () => ({ features: [{}] })) } as never,
     );
     const svc = new FormsService(

@@ -158,6 +158,8 @@ import {
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { DerivedLayersService } from '../derived-layers/derived-layers.service.js';
 import { assertCurrentDataLayerVersion } from '../features/legacy-feature-tables.js';
+import { ownOrgListScope } from '../common/list-scope.js';
+import { assertPrintTemplateData } from '../print/print-paper.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { isUuidShape } from '../common/uuid-shape.js';
 import {
@@ -170,6 +172,13 @@ import {
   withoutReferences,
   type ReferenceSource,
 } from './item-references.js';
+import {
+  bareUrlBasesFromEnv,
+  orgOwner,
+  privatePathForBareUrl,
+  type BareUrlBases,
+} from '../storage/object-keys.js';
+import { forgetItemFeatureUsage } from '../storage/feature-usage.js';
 import { StorageService } from '../storage/storage.service.js';
 import { OfflinePackageService } from '../offline-package/offline-package.service.js';
 import {
@@ -189,6 +198,7 @@ import {
   stampScriptProvenance,
 } from '../scripts/script-provenance.js';
 import { dropGeocoderIndexes } from '../geocoding/geocoder-indexes.js';
+import { forgetItemOids } from '../featureserver/feature-oid.js';
 
 // Optional fields use `| undefined` explicitly so class-validator DTOs
 // (which leave unset keys present-as-undefined) can satisfy these types
@@ -604,6 +614,28 @@ export function itemDataStorageKeys(data: unknown): string[] {
   return keys;
 }
 
+/**
+ * `data` with every string value that is a bare bucket URL of a
+ * private object of this install replaced by its API path (see
+ * privatePathForBareUrl). Other strings are left as written.
+ * Returns `data` itself when nothing changes.
+ */
+export function rewriteBareStorageUrls(
+  data: Prisma.InputJsonValue,
+  bases: BareUrlBases,
+): Prisma.InputJsonValue {
+  let changed = false;
+  const text = JSON.stringify(data);
+  const next = JSON.parse(text, (_k, v: unknown) => {
+    if (typeof v !== 'string') return v;
+    const path = privatePathForBareUrl(v, bases);
+    if (path === null) return v;
+    changed = true;
+    return path;
+  }) as Prisma.InputJsonValue;
+  return changed ? next : data;
+}
+
 /** Options for writes whose `data` came straight from an HTTP body. */
 export interface ClientWriteOptions {
   /** Storage keys in `data` are client-supplied: each must be issued
@@ -928,7 +960,7 @@ export class ItemsService {
   ): Promise<Prisma.ItemWhereInput> {
     const where: Prisma.ItemWhereInput = opts.mine
       ? { ownerId: user.id, deletedAt: null }
-      : this.sharing.visibleWhere(user);
+      : this.sharing.listWhere(user);
 
     // Folder-share cascade was retired 2026-04-26 (#68). Folder
     // shares grant access to the folder itself (#63), not its
@@ -1021,7 +1053,20 @@ export class ItemsService {
       // The org / public / shared predicate and the type list are a
       // coarse pre-filter: visibleWhere still decides access below. A
       // whole-world box used to collect ids from every org and bind
-      // them all back into the page query and the count.
+      // them all back into the page query and the count. When the
+      // list is held to the caller's org (common/list-scope.ts), the
+      // pre-filter is too, so it never reads another org's rows; and a
+      // list of the caller's own items needs only those.
+      const listScope = ownOrgListScope(user);
+      const reachable = listScope
+        ? opts.mine
+          ? Prisma.sql`"owner_id" = ${user.id}::uuid`
+          : Prisma.sql`"org_id" = ${listScope.orgId}::uuid`
+        : Prisma.sql`(
+            "org_id" = ${user.orgId}::uuid
+            OR "access" = 'public'
+            OR EXISTS (SELECT 1 FROM "item_share" s WHERE s."item_id" = "item"."id")
+          )`;
       const ids = await this.prisma.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM "item"
         WHERE "bbox_geom" IS NOT NULL
@@ -1030,11 +1075,7 @@ export class ItemsService {
             'map', 'data-layer', 'arcgis-service',
             'wms-service', 'wfs-service', 'geo-boundary'
           )
-          AND (
-            "org_id" = ${user.orgId}::uuid
-            OR "access" = 'public'
-            OR EXISTS (SELECT 1 FROM "item_share" s WHERE s."item_id" = "item"."id")
-          )
+          AND ${reachable}
           AND (${inArea})
       `;
       const idSet = ids.map((r) => r.id);
@@ -1538,7 +1579,7 @@ export class ItemsService {
   }
 
   async get(user: AuthUser, id: string, opts: { includeTrashed?: boolean } = {}) {
-    const item = await this.prisma.item.findUnique({
+    const item = await this.prisma.item.findFirst({
       where: { id },
       include: {
         shares: true,
@@ -1819,6 +1860,7 @@ export class ItemsService {
     if (input.type === 'report_template') {
       resolvedData = reportTemplateDataOrThrow(resolvedData ?? {}) as unknown as Prisma.InputJsonValue;
     }
+    if (input.type === 'print_template') assertPrintTemplateData(resolvedData);
 
     // For form items (#281c), auto-materialize a paired data_layer
     // unless the form already declares a linkedLayerId. This is the
@@ -1890,7 +1932,7 @@ export class ItemsService {
       if (opts.clientKeys) {
         await assertKeysAttachable(
           this.prisma,
-          user.id,
+          user,
           itemDataStorageKeys(resolvedData),
         );
       }
@@ -1963,6 +2005,9 @@ export class ItemsService {
           });
       }
       throw err;
+    }
+    if (opts.clientKeys) {
+      await this.recordAttachedKeys(itemDataStorageKeys(resolvedData), [], user.orgId, row.id);
     }
     // Phase 2.5: data_layer items no longer pre-provision per-layer
     // PostGIS tables. The engine substrate writes feature
@@ -2174,7 +2219,7 @@ export class ItemsService {
         visited.add(depId);
         let node = nodes.get(depId);
         if (node === undefined) {
-          node = await this.prisma.item.findUnique({
+          node = await this.prisma.item.findFirst({
             where: { id: depId },
             include: { shares: true },
           });
@@ -2349,6 +2394,64 @@ export class ItemsService {
   }
 
   /**
+   * "Save as template" for an app (#839). Anyone who can read an app
+   * and create items can save its blueprint as a private app_template.
+   *
+   * The template is a new item, so every reference in it is new and
+   * would be checked like any create. An app keeps references that were
+   * valid when they were saved, and the item may have been deleted or
+   * unshared since; refusing the whole template for that left the author
+   * with no way forward but finding the id by hand. As Save as does for
+   * maps, references the caller cannot read are left out and their ids
+   * returned, with nothing more about those items.
+   *
+   * `data` carries the builder's live state, so unsaved changes go into
+   * the template. Without it the template is the app as last saved.
+   */
+  async saveAppAsTemplate(
+    user: AuthUser,
+    id: string,
+    input: { title: string; data?: unknown },
+  ) {
+    const source = await this.get(user, id);
+    if (source.type !== 'web_app') {
+      throw new BadRequestException('Only apps can be saved as a template.');
+    }
+    const base = input.data !== undefined ? input.data : source.data;
+    if (!base || typeof base !== 'object' || Array.isArray(base)) {
+      throw new BadRequestException('App data must be an object.');
+    }
+    const refs = referencedItemIds({ type: 'app_template', data: base });
+    const hidden =
+      refs.length > 0 ? await this.unreadableItemIds(user, refs) : new Set<string>();
+    const omittedItemIds = refs.filter((ref) => hidden.has(ref));
+    const data =
+      omittedItemIds.length > 0 ? withoutReferences(base, new Set(omittedItemIds)) : base;
+    const created = await this.create(
+      user,
+      {
+        type: 'app_template',
+        title: input.title,
+        description: `Saved from ${source.title}`,
+        tags: ['user-saved'],
+        data: data as Prisma.InputJsonValue,
+        access: 'private',
+      },
+      {
+        clientKeys: true,
+        checkedReferenceIds: refs.filter((ref) => !hidden.has(ref)),
+      },
+    );
+    return {
+      ...created,
+      omittedItemIds,
+      warnings: omittedItemIds.map(
+        (ref) => `A reference to item ${ref} was left out: the item was not found.`,
+      ),
+    };
+  }
+
+  /**
    * The caller's read scope on one layer of a data layer item, from
    * the shared resolver. `layerKey` picks a v3 sublayer's
    * editingPolicy; a v1/v2 item reads it from item.data.
@@ -2462,7 +2565,7 @@ export class ItemsService {
               changed = true;
               return rest;
             }
-            const item = await this.prisma.item.findUnique({ where: { id: src.itemId } });
+            const item = await this.prisma.item.findFirst({ where: { id: src.itemId } });
             if (!item) return rest;
             const prepared = await prepareExpressionData({
               prisma: this.prisma,
@@ -2574,7 +2677,7 @@ export class ItemsService {
     user: AuthUser,
     itemId: string,
   ): Promise<void> {
-    const node = await this.prisma.item.findUnique({
+    const node = await this.prisma.item.findFirst({
       where: { id: itemId },
       include: { shares: true },
     });
@@ -2619,7 +2722,7 @@ export class ItemsService {
     let immediate: NodeRow | null = null;
     while (currentId !== null) {
       const id: string = currentId;
-      const node: NodeRow | null = await this.prisma.item.findUnique({
+      const node: NodeRow | null = await this.prisma.item.findFirst({
         where: { id },
         include: { shares: true },
       });
@@ -3150,7 +3253,7 @@ export class ItemsService {
     if (opts.clientKeys && nextData !== undefined) {
       await assertKeysAttachable(
         this.prisma,
-        user.id,
+        user,
         itemDataStorageKeys(nextData),
         itemDataStorageKeys(item.data),
       );
@@ -3178,6 +3281,9 @@ export class ItemsService {
     }
     if (nextData !== undefined && item.type === 'report_template') {
       nextData = reportTemplateDataOrThrow(nextData) as unknown as Prisma.InputJsonValue;
+    }
+    if (nextData !== undefined && item.type === 'print_template') {
+      assertPrintTemplateData(nextData);
     }
     if (nextData !== undefined && item.type === 'map') {
       nextData = (await this.resolveMapExpressionSources(
@@ -3237,7 +3343,8 @@ export class ItemsService {
 
     // Round-trip footgun normalizer: any bare-MinIO URL pointing at
     // a private-prefix object (`item-file`, `item-tile-layer`,
-    // `feature-attachment`) inside data_json gets rewritten to the
+    // `feature-attachment`, in either key layout) inside data_json
+    // gets rewritten to the
     // api-mediated download path on save.  Migration
     // `20260518230000_rewrite_storage_urls_to_api` (+ its nested
     // follow-up) did this once at the bucket-split rollover, but
@@ -3253,14 +3360,7 @@ export class ItemsService {
     // direct MinIO URL because the bucket policy still allows
     // anonymous GET on those.
     if (nextData !== undefined) {
-      const asText = JSON.stringify(nextData);
-      const rewritten = asText.replace(
-        /"https?:\/\/[^/"]+\/[^/"]+\/(item-file|item-tile-layer|feature-attachment)\/([0-9a-f-]+)"/g,
-        '"/api/portal/storage/private/$1/$2"',
-      );
-      if (rewritten !== asText) {
-        nextData = JSON.parse(rewritten) as Prisma.InputJsonValue;
-      }
+      nextData = rewriteBareStorageUrls(nextData, bareUrlBasesFromEnv());
     }
 
     // Last transform before the row is written, so nothing downstream
@@ -3284,7 +3384,7 @@ export class ItemsService {
       credentialTarget(item.data) !== credentialTarget(nextData) &&
       !this.sharing.canAdmin(user, item)
     ) {
-      const stored = await this.prisma.itemCredential.findUnique({
+      const stored = await this.prisma.itemCredential.findFirst({
         where: { itemId: id },
         select: { itemId: true },
       });
@@ -3385,6 +3485,14 @@ export class ItemsService {
       }
       return writeItem(tx);
     });
+    if (opts.clientKeys && nextData !== undefined) {
+      await this.recordAttachedKeys(
+        itemDataStorageKeys(nextData),
+        itemDataStorageKeys(item.data),
+        updated.orgId,
+        id,
+      );
+    }
     // A layer's or map's extent is not in its blob, so the save above
     // left the stored bbox alone. Recompute it in the background in
     // case the change moved it (a sublayer or a map layer removed).
@@ -3455,7 +3563,7 @@ export class ItemsService {
           keepIds,
         );
         for (const key of orphanedKeys) {
-          await this.storage.deleteObject(key).catch(() => {});
+          await this.storage.deleteObject(key, orgOwner(updated.orgId)).catch(() => {});
         }
       } catch (err) {
         this.log.warn(
@@ -3500,7 +3608,7 @@ export class ItemsService {
     const out = new Set<string>([ownerId]);
     const others = [...new Set(reported)].filter((id) => id !== ownerId);
     if (others.length === 0 || !this.authSync) return [...out];
-    const item = await this.prisma.item.findUnique({
+    const item = await this.prisma.item.findFirst({
       where: { id: dataCollectionId },
       include: { shares: true },
     });
@@ -3527,7 +3635,7 @@ export class ItemsService {
       // to fan out to deployments the changing admin may not own.
       // Instead, do the same BFS walk against every referencer
       // type in the org, scoped by the changed item's orgId.
-      const target = await this.prisma.item.findUnique({
+      const target = await this.prisma.item.findFirst({
         where: { id: args.dataLayerId },
         select: { orgId: true, title: true },
       });
@@ -3590,7 +3698,7 @@ export class ItemsService {
       // Display name of the admin who made the change. Falls back
       // to "An admin" so the email never reads "undefined just
       // changed...".
-      const changedRow = await this.prisma.user.findUnique({
+      const changedRow = await this.prisma.user.findFirst({
         where: { id: args.changedBy.id },
         select: { fullName: true, username: true },
       });
@@ -3859,19 +3967,19 @@ export class ItemsService {
     // The target is always in restoreIds because canAdmin already
     // passed above; updateMany also clears deletedCohortId so a
     // future redelete starts a fresh cohort.
-    await this.prisma.$transaction([
-      this.prisma.item.updateMany({
+    await this.prisma.$transaction(async (tx) => {
+      await tx.item.updateMany({
         where: { id: { in: [...clash] } },
         data: { seedKind: null },
-      }),
-      this.prisma.item.updateMany({
+      });
+      await tx.item.updateMany({
         where: { id: { in: restoreIds } },
         data: { deletedAt: null, deletedCohortId: null },
-      }),
-    ]);
+      });
+    });
     // Return the originally-requested row in its restored state so
     // the caller sees the same shape `update` would have returned.
-    return this.prisma.item.findUnique({ where: { id } });
+    return this.prisma.item.findFirst({ where: { id } });
   }
 
   /**
@@ -3910,7 +4018,7 @@ export class ItemsService {
     if (!this.sharing.canAdmin(user, item)) {
       throw new ForbiddenException('Only the owner or an org admin can purge an item');
     }
-    await this.tearDownItemBackingStorage(item.id, item.type, item.data);
+    await this.tearDownItemBackingStorage(item.id, item.type, item.data, item.orgId);
     await this.detachPurgedItemReferences(id);
     await this.prisma.item.delete({ where: { id } });
   }
@@ -3935,11 +4043,45 @@ export class ItemsService {
    * Other item types (map, web_app, dashboard, ...) carry only
    * metadata in item.data and don't need backing-storage cleanup.
    */
+  /**
+   * Put uploads an item now names, and did not before, in the usage
+   * ledger at the size the store reports. Best effort: the object is
+   * stored either way, and the daily reconcile records anything
+   * missed here.
+   */
+  private async recordAttachedKeys(
+    keys: string[],
+    before: string[],
+    orgId: string,
+    itemId: string,
+  ): Promise<void> {
+    const had = new Set(before);
+    for (const key of new Set(keys)) {
+      if (had.has(key)) continue;
+      try {
+        await this.storage.recordUploaded(key, orgOwner(orgId), { itemId });
+      } catch (err) {
+        this.log.warn(
+          `usage ledger: could not record ${key}: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
+  }
+
   async tearDownItemBackingStorage(
     itemId: string,
     itemType: ItemType,
     itemData: unknown,
+    orgId?: string,
   ): Promise<void> {
+    // The org the item's objects belong to. The storage owner check
+    // refuses to delete a key of any other org.
+    const ownerOrg =
+      orgId ??
+      (
+        await this.prisma.item.findFirst({ where: { id: itemId }, select: { orgId: true } })
+      )?.orgId;
+    const owner = ownerOrg ? orgOwner(ownerOrg) : null;
     if (itemType === 'geocoding_service') {
       // Its search indexes sit on the shared observation table and
       // slow every write there. Nothing else drops them.
@@ -3957,8 +4099,8 @@ export class ItemsService {
         select: { storageKey: true },
       });
       for (const row of rows) {
-        if (row.storageKey) {
-          await this.storage.deleteObject(row.storageKey).catch(() => {});
+        if (row.storageKey && owner) {
+          await this.storage.deleteObject(row.storageKey, owner).catch(() => {});
         }
       }
     }
@@ -3984,9 +4126,13 @@ export class ItemsService {
               DELETE FROM observation
               WHERE scope LIKE ${`data_layer:${itemId}:%`}
             `;
+            // Their FeatureServer ObjectIDs go with them.
+            await forgetItemOids(tx, itemId);
           },
           { maxWait: 10_000, timeout: PURGE_TX_TIMEOUT_MS },
         );
+        // The rows are gone: take the layers off the org's feature usage.
+        if (ownerOrg) await forgetItemFeatureUsage(this.prisma, itemId, ownerOrg);
       } else if (data?.storageType === 'postgis') {
         // v2 legacy: per-item table. Drop it so the storage shrinks
         // immediately (DROP TABLE returns disk faster than DELETE).
@@ -4035,7 +4181,8 @@ export class ItemsService {
           // object (rows from before attach paths checked
           // ownership). Leave it; the orphan sweep reclaims it once
           // nothing does.
-          await deleteIfUnreferenced(this.prisma, this.storage, key, {
+          if (!owner) continue;
+          await deleteIfUnreferenced(this.prisma, this.storage, key, owner, {
             itemId,
           });
         } catch (err) {
@@ -4216,7 +4363,7 @@ export class ItemsService {
       if (typeof sourceId !== 'string' || sourceId.length === 0) {
         return { type: 'FeatureCollection', features: [] };
       }
-      const source = await this.prisma.item.findUnique({
+      const source = await this.prisma.item.findFirst({
         where: { id: sourceId },
         include: { shares: true },
       });
@@ -4235,7 +4382,7 @@ export class ItemsService {
       });
       for (const depId of pipelineDeps.itemIds) {
         if (depId === sourceId) continue;
-        const other = await this.prisma.item.findUnique({
+        const other = await this.prisma.item.findFirst({
           where: { id: depId },
           include: { shares: true },
         });
@@ -4547,7 +4694,7 @@ export class ItemsService {
     // Target user must exist AND be in the same org. Cross-org
     // reassignment is out of scope: that would leak content across
     // org boundaries.
-    const newOwner = await this.prisma.user.findUnique({
+    const newOwner = await this.prisma.user.findFirst({
       where: { id: input.newOwnerId },
       select: {
         id: true,
@@ -4785,13 +4932,11 @@ export class ItemsService {
     // one) so we only notify on first creation. An author tweaking
     // a permission or expiry on an existing share shouldn't spam
     // the recipient with another email.
-    const existing = await this.prisma.itemShare.findUnique({
+    const existing = await this.prisma.itemShare.findFirst({
       where: {
-        itemId_principalType_principalId: {
-          itemId: id,
-          principalType: input.principalType,
-          principalId: input.principalId,
-        },
+        itemId: id,
+        principalType: input.principalType,
+        principalId: input.principalId,
       },
       select: { itemId: true },
     });
@@ -4820,7 +4965,7 @@ export class ItemsService {
         input.principalType,
         input.principalId,
       );
-      const sharer = await this.prisma.user.findUnique({
+      const sharer = await this.prisma.user.findFirst({
         where: { id: user.id },
         select: { fullName: true, username: true },
       });

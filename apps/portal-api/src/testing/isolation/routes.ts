@@ -23,13 +23,16 @@
 // - write:  B's admin with A's ids gets 404 and nothing org A owns
 //           changes. No control call: it would change A's data.
 // - list:   B's admin gets a 2xx whose body holds none of A's ids,
-//           names or marker text.
+//           names or marker text. In multi mode it also holds none of
+//           A's public items: those are read by id, never listed.
 // - own:    a write that only acts on the caller's own org (no foreign
 //           id in the input). B's call must leave A unchanged and its
 //           answer must hold none of A's data.
 // - public: anonymous and B's admin with A's private ids get 404; the
 //           same route with A's public ids answers 2xx.
-// - public-list: an org-scoped public listing (?org=<slug>). See the
+// - public-list: an org-scoped public listing or feed (?org=<slug>).
+//           With no org it answers 404 in multi mode; with ?org=<A> it
+//           holds none of B's items, public ones included. See the
 //           suite for the cases.
 // - operator: B's and A's admins get 403 in multi mode; the operator
 //           org's admin passes the guard; with GRATIS_OPERATOR_ORG_ID
@@ -111,6 +114,18 @@ const ids = (v: OrgFixture) => ({
 });
 
 export const ROUTES: Record<string, RouteEntry> = {
+  // ---------------------------------------------------------------- operator interface
+  // Own credential, internal network only, 404 unless multi. Not an org
+  // session at all, so the org-isolation probe has nothing to call it
+  // with. src/operator/operator.pg.spec.ts covers it.
+  'GET /api/operator/v1/health': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'GET /api/operator/v1/orgs': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'GET /api/operator/v1/orgs/:id': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'POST /api/operator/v1/orgs': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'PATCH /api/operator/v1/orgs/:id': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'POST /api/operator/v1/orgs/:id/owner-invite': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'DELETE /api/operator/v1/orgs/:id': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'POST /api/operator/v1/hosts/reconcile': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
   // ---------------------------------------------------------------- health, info
   'GET /health': none(),
   'GET /api/portal-info': pubNone({
@@ -165,6 +180,15 @@ export const ROUTES: Record<string, RouteEntry> = {
     params: { id: '=00000000-0000-4000-8000-000000000001' },
   }),
   'PATCH /api/admin/feedback/:id': op({ params: { id: '=00000000-0000-4000-8000-000000000001' } }),
+  'GET /api/admin/geocoder': op(),
+  'GET /api/admin/geocoder/regions': op(),
+  'GET /api/admin/geocoder/regions/outlines': op(),
+  'GET /api/admin/geocoder/regions/size': op(),
+  'GET /api/admin/geocoder/test': op(),
+  'POST /api/admin/geocoder/build': op(),
+  'POST /api/admin/geocoder/openaddresses/connect': op(),
+  'POST /api/admin/geocoder/openaddresses/signup': op(),
+  'PUT /api/admin/geocoder': op(),
   'DELETE /api/admin/import-ago/connections/:id': op({
     params: { id: '=00000000-0000-4000-8000-000000000001' },
   }),
@@ -494,6 +518,7 @@ export const ROUTES: Record<string, RouteEntry> = {
     body: () => ({ type: 'file', title: 'B created', data: {}, access: 'private' }),
   }),
   'POST /api/items/:id/copy': write({ body: () => ({ title: 'copied' }), expect: [404] }),
+  'POST /api/items/:id/save-as-template': write({ body: () => ({ title: 'template' }), expect: [404] }),
   'PATCH /api/items/:id': write({ body: () => ({ title: 'renamed' }) }),
   'PATCH /api/items/:id/owner': write({ body: (_v, c) => ({ newOwnerId: c.users.admin.id }) }),
   'POST /api/items/:id/share': write({
@@ -715,6 +740,68 @@ export const ROUTES: Record<string, RouteEntry> = {
     params: { featureId: 'feature' },
     ...NO_CONTROL('collection ids carry a layer suffix the probe does not build'),
   }),
+  // Anonymous callers get Esri's "token required" (401) for anything
+  // not public, so ArcGIS Pro shows its sign-in prompt; a signed-in
+  // caller who may not read it gets 404.
+  'GET /api/geoservices/rest/info': none(),
+  'GET /api/geoservices/tokens/generateToken': none({ expect: [400] }),
+  'POST /api/geoservices/tokens/generateToken': none({
+    body: () => ({ username: 'x', password: 'y' }),
+    expect: [400],
+  }),
+  'GET /api/geoservices/rest/services': pubList(),
+  'GET /api/geoservices/rest/services/:service/FeatureServer': pub({
+    params: { service: 'data_layer:private' },
+    expect: [401, 404],
+  }),
+  'GET /api/geoservices/rest/services/:service/FeatureServer/layers': pub({
+    params: { service: 'data_layer:private' },
+    expect: [401, 404],
+  }),
+  'GET /api/geoservices/rest/services/:service/FeatureServer/:layer': pub({
+    params: { service: 'data_layer:private', layer: '=0' },
+    expect: [401, 404],
+  }),
+  'GET /api/geoservices/rest/services/:service/FeatureServer/:layer/query': pub({
+    params: { service: 'data_layer:private', layer: '=0' },
+    query: { where: '=1=1', outFields: '=*' },
+    expect: [401, 404],
+  }),
+  'POST /api/geoservices/rest/services/:service/FeatureServer/:layer/query': pub({
+    params: { service: 'data_layer:private', layer: '=0' },
+    body: () => ({ where: '1=1', outFields: '*' }),
+    expect: [401, 404],
+  }),
+  'POST /api/geoservices/rest/services/:service/FeatureServer/applyEdits': pub({
+    params: { service: 'data_layer:private' },
+    body: () => ({ edits: JSON.stringify([{ id: 0, deletes: [1] }]) }),
+    expect: [401, 404],
+    ...NO_CONTROL('edits need a signed-in editor; the anonymous control is refused by design'),
+  }),
+  'POST /api/geoservices/rest/services/:service/FeatureServer/:layer/applyEdits': pub({
+    params: { service: 'data_layer:private', layer: '=0' },
+    body: () => ({ deletes: '[1]' }),
+    expect: [401, 404],
+    ...NO_CONTROL('edits need a signed-in editor; the anonymous control is refused by design'),
+  }),
+  'POST /api/geoservices/rest/services/:service/FeatureServer/:layer/addFeatures': pub({
+    params: { service: 'data_layer:private', layer: '=0' },
+    body: () => ({ features: '[{"attributes":{"status":"x"}}]' }),
+    expect: [401, 404],
+    ...NO_CONTROL('edits need a signed-in editor; the anonymous control is refused by design'),
+  }),
+  'POST /api/geoservices/rest/services/:service/FeatureServer/:layer/updateFeatures': pub({
+    params: { service: 'data_layer:private', layer: '=0' },
+    body: () => ({ features: '[{"attributes":{"OBJECTID":1,"status":"x"}}]' }),
+    expect: [401, 404],
+    ...NO_CONTROL('edits need a signed-in editor; the anonymous control is refused by design'),
+  }),
+  'POST /api/geoservices/rest/services/:service/FeatureServer/:layer/deleteFeatures': pub({
+    params: { service: 'data_layer:private', layer: '=0' },
+    body: () => ({ where: '1=1' }),
+    expect: [401, 404],
+    ...NO_CONTROL('edits need a signed-in editor; the anonymous control is refused by design'),
+  }),
   'GET /api/stac': none(),
   'GET /api/stac/api': none(),
   'GET /api/stac/conformance': none(),
@@ -799,6 +886,14 @@ export const ROUTES: Record<string, RouteEntry> = {
     control: 'skip',
     reason: 'the attachment bytes are not in storage here',
   }),
+  'GET /api/storage/private/:kind/o/:org/:key': pub({
+    params: { kind: '=feature-attachment', org: 'orgId', key: 'attachmentKey' },
+    control: 'skip',
+    reason: 'objects in this layout are probed by the storage topics',
+  }),
+  // Reads the caller's own org only; the answer to org B must hold
+  // nothing of org A's.
+  'GET /api/admin/storage-usage': list(),
   'POST /api/storage/presign-upload': own({
     body: () => ({ kind: 'item-thumb', contentType: 'image/png', sizeBytes: 10 }),
   }),
@@ -815,7 +910,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/public/landing': pubList(),
   'GET /api/public/catalog.json': pubList(),
   'GET /api/public/embed-origins': pubList(),
-  'GET /api/public/items': pubList(),
+  'GET /api/public/items': pubList({ query: { type: '=basemap' } }),
   'GET /api/public/items/:id': pub(),
   'GET /api/public/items/:id/layers/:layerId/aggregate': pub({ query: { agg: '=count' } }),
   'GET /api/public/items/:id/layers/:layerId/features': pub(),
@@ -833,11 +928,11 @@ export const ROUTES: Record<string, RouteEntry> = {
     params: { id: 'service:private' },
     ...NO_CONTROL('the service has no upstream URL here'),
   }),
-  'GET /api/public/csw': pubNone(),
-  'GET /api/public/ogc': pubNone(),
+  'GET /api/public/csw': pubList({ query: { service: '=CSW', request: '=GetRecords' } }),
+  'GET /api/public/ogc': pubList(),
   'GET /api/public/ogc/api': pubNone(),
   'GET /api/public/ogc/conformance': pubNone(),
-  'GET /api/public/ogc/collections': pubNone(),
+  'GET /api/public/ogc/collections': pubList(),
   'GET /api/public/ogc/collections/:id': pub({
     ...NO_CONTROL('collection ids carry a layer suffix the probe does not build'),
   }),
@@ -863,18 +958,18 @@ export const ROUTES: Record<string, RouteEntry> = {
     params: { tmsId: '=WebMercatorQuad' },
     ...NO_CONTROL('collection ids carry a layer suffix'),
   }),
-  'GET /api/public/ogc/collections/catalog': pubNone(),
-  'GET /api/public/ogc/collections/catalog/items': pubNone(),
+  'GET /api/public/ogc/collections/catalog': pubList(),
+  'GET /api/public/ogc/collections/catalog/items': pubList(),
   'GET /api/public/ogc/collections/catalog/items/:recordId': pub({
     params: { recordId: 'data_layer:private' },
   }),
-  'GET /api/public/ogc/records': pubNone(),
+  'GET /api/public/ogc/records': pubList(),
   'GET /api/public/ogc/records/:recordId': pub({ params: { recordId: 'data_layer:private' } }),
   'GET /api/public/ogc/aardvark/:itemId.json': pub(),
   'GET /api/public/ogc/citation/:itemId.bib': pub(),
   'GET /api/public/ogc/citation/:itemId.jsonld': pub(),
   'GET /api/public/ogc/citation/:itemId.ris': pub(),
-  'GET /api/public/ogc/styles': pubNone(),
+  'GET /api/public/ogc/styles': pubList(),
   'GET /api/public/ogc/styles/:styleId': pub({
     params: { styleId: 'data_layer:private' },
     ...NO_CONTROL('style ids carry a layer suffix'),
@@ -885,24 +980,22 @@ export const ROUTES: Record<string, RouteEntry> = {
   }),
   'GET /api/public/ogc/tileMatrixSets': none(),
   'GET /api/public/ogc/tileMatrixSets/:tmsId': none({ params: { tmsId: '=WebMercatorQuad' } }),
-  'GET /api/public/stac': pubNone(),
+  'GET /api/public/stac': pubList(),
   'GET /api/public/stac/api': pubNone(),
   'GET /api/public/stac/conformance': pubNone(),
-  'GET /api/public/stac/collections': pubNone(),
-  'GET /api/public/stac/collections/:collectionId': pubNone({
+  'GET /api/public/stac/collections': pubList(),
+  'GET /api/public/stac/collections/:collectionId': pubList({
     params: { collectionId: '=rasters' },
-    expect: [200, 404],
   }),
-  'GET /api/public/stac/collections/:collectionId/items': pubNone({
+  'GET /api/public/stac/collections/:collectionId/items': pubList({
     params: { collectionId: '=rasters' },
-    expect: [200, 404],
   }),
   'GET /api/public/stac/collections/:collectionId/items/:itemId': pub({
     params: { collectionId: '=rasters', itemId: 'tile_layer:private' },
     ...NO_CONTROL('no raster seeded'),
   }),
-  'GET /api/public/stac/search': pubNone(),
-  'POST /api/public/stac/search': pubNone({ body: () => ({}) }),
+  'GET /api/public/stac/search': pubList(),
+  'POST /api/public/stac/search': pubList({ body: () => ({}) }),
   'POST /api/feedback': skip('no-tenant-data', 'anonymous feedback form; sends mail'),
   'POST /api/areas-of-interest': skip('no-tenant-data', "What's Here area resolve (#796): stores a shape only, no org, reads no table"),
   'POST /api/whats-here/report': skip(

@@ -4,6 +4,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { EngineService } from '../engine/engine.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isMultiTenant } from '../common/tenancy.js';
 import { OverpassClient } from './overpass-client.js';
 import {
   buildOverpassQl,
@@ -175,7 +176,7 @@ export class OsmService {
     let endpoint = input.endpoint;
     if (!endpoint && input.orgId) {
       try {
-        const org = await this.prisma.organization.findUnique({
+        const org = await this.prisma.organization.findFirst({
           where: { id: input.orgId },
           select: { osmOverpassEndpoint: true },
         });
@@ -203,7 +204,7 @@ export class OsmService {
     // miss at the same time both call Overpass and both write the
     // scope (the rows are keyed by entity, so they converge).
     const cached = ttlMs > 0
-      ? await this.prisma.osmQueryCache.findUnique({ where: { hash } })
+      ? await this.prisma.osmQueryCache.findFirst({ where: { hash } })
       : null;
     if (cached && cached.expiresAt.getTime() > Date.now()) {
       // Fresh.  Skip Overpass; pull features out of the
@@ -309,7 +310,7 @@ export class OsmService {
     let endpoint = input.endpoint;
     if (!endpoint && input.orgId) {
       try {
-        const org = await this.prisma.organization.findUnique({
+        const org = await this.prisma.organization.findFirst({
           where: { id: input.orgId },
           select: { osmOverpassEndpoint: true },
         });
@@ -378,7 +379,7 @@ export class OsmService {
     let endpoint = input.endpoint;
     if (!endpoint && input.orgId) {
       try {
-        const org = await this.prisma.organization.findUnique({
+        const org = await this.prisma.organization.findFirst({
           where: { id: input.orgId },
           select: { osmOverpassEndpoint: true },
         });
@@ -664,6 +665,10 @@ function hashQuery(
     // A miss stores only the first maxFeatures rows, so a call with a
     // larger limit must not hit a smaller call's row.
     m: maxFeatures,
+    // On an install that serves many organizations each keeps its own
+    // rows, so a hit never tells one organization what area another
+    // looked up. One organization: the key is as it always was.
+    ...(isMultiTenant() ? { o: input.orgId ?? null } : {}),
   });
   return createHash('sha256').update(tuple).digest('hex').slice(0, 32);
 }

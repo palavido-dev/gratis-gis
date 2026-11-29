@@ -22,11 +22,8 @@ import { Prisma } from '@prisma/client';
 
 import { TileCacheService } from '../engine/tile-cache.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import {
-  BackupService,
-  MINIO_META_MEMBER,
-  type MinioArchiveMeta,
-} from './backup.service.js';
+import { forgetLedgerState } from '../storage/storage-ledger.service.js';
+import { BackupService, MINIO_META_MEMBER, type MinioArchiveMeta } from './backup.service.js';
 import { MaintenanceModeService } from './maintenance-mode.service.js';
 import { extractTarGz, readTarEntry } from './tar-cli.js';
 
@@ -380,9 +377,7 @@ export class BackupRestoreService {
       const resolved = await this.backup.resolveArchivePath(args.runId);
       const archivePath = resolved.path;
       filename = resolved.filename;
-      this.log.warn(
-        `RESTORE STARTING: user=${args.startedBy} archive=${filename}`,
-      );
+      this.log.warn(`RESTORE STARTING: user=${args.startedBy} archive=${filename}`);
       // Unpacking needs room for the whole bucket plus the dump on the
       // archive volume, which also holds the retained archives.
       await this.assertRoomToUnpack(archivePath);
@@ -399,15 +394,10 @@ export class BackupRestoreService {
         throw notStarted('Archive manifest.json is missing or not valid JSON.');
       });
       if (manifest.version !== 1) {
-        throw notStarted(
-          `Archive manifest version ${manifest.version} isn't supported.`,
-        );
+        throw notStarted(`Archive manifest version ${manifest.version} isn't supported.`);
       }
 
-      const dumpRel = path.join(
-        'postgres',
-        `${manifest.databases[0] ?? 'gratisgis'}.dump`,
-      );
+      const dumpRel = path.join('postgres', `${manifest.databases[0] ?? 'gratisgis'}.dump`);
       const dumpPath = path.join(stageDir, dumpRel);
       await fs.access(dumpPath).catch(() => {
         throw notStarted(`Archive is missing ${dumpRel}`);
@@ -423,11 +413,7 @@ export class BackupRestoreService {
           'Could not read which database migrations this archive contains, so it cannot be checked against this portal. Restore it with the host recovery tools on the release that made it.',
         );
       }
-      await this.assertSchemaMatches(
-        archiveMigrations,
-        manifest.portalVersion,
-        notStarted,
-      );
+      await this.assertSchemaMatches(archiveMigrations, manifest.portalVersion, notStarted);
 
       // A backup started on the other replica before it saw the flag
       // can begin after the check at the top (unpacking the archive
@@ -498,9 +484,7 @@ export class BackupRestoreService {
       });
       await this.mode.endRestoreHold(true);
       started = false;
-      this.log.warn(
-        `RESTORE SUCCEEDED: audit=${audit.id} archive=${filename}`,
-      );
+      this.log.warn(`RESTORE SUCCEEDED: audit=${audit.id} archive=${filename}`);
       return audit;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -511,15 +495,13 @@ export class BackupRestoreService {
         // archive's folder, install id or signing key.
         if (history) {
           const kept = history;
-          await this.prisma
-            .$transaction(this.keptOffsiteOps(kept))
-            .catch((err: unknown) => {
-              this.log.error(
-                `Could not put the off-site settings back after the failed restore: ${
-                  err instanceof Error ? err.message : err
-                }`,
-              );
-            });
+          await this.keepOffsite(this.prisma, kept).catch((err: unknown) => {
+            this.log.error(
+              `Could not put the off-site settings back after the failed restore: ${
+                err instanceof Error ? err.message : err
+              }`,
+            );
+          });
         }
         // Keep the marker: the database may be half restored.
         await this.mode.endRestoreHold(false);
@@ -530,6 +512,9 @@ export class BackupRestoreService {
       if (e instanceof RestoreNotStartedError) throw e;
       throw notStarted(msg);
     } finally {
+      // The storage usage ledger re-reads its fill marker and owners
+      // from the database as it now is.
+      forgetLedgerState();
       if (stageDir) await fs.rm(stageDir, { recursive: true, force: true });
     }
   }
@@ -593,31 +578,32 @@ export class BackupRestoreService {
   async restoreBackupHistory(
     history: Awaited<ReturnType<BackupRestoreService['snapshotBackupHistory']>>,
   ): Promise<void> {
-    await this.prisma.$transaction([
-      this.prisma.backupRun.deleteMany({}),
-      this.prisma.backupRun.createMany({ data: history.runs }),
-      this.prisma.backupFailureNotice.deleteMany({}),
-      this.prisma.backupFailureNotice.createMany({ data: history.notices }),
-      this.prisma.backupRestore.deleteMany({}),
-      this.prisma.backupRestore.createMany({ data: history.restores }),
-      this.prisma.backupOffsiteNotice.deleteMany({}),
-      this.prisma.backupOffsiteNotice.createMany({ data: history.offsiteNotices }),
-      this.prisma.backupRestoreTest.deleteMany({}),
-      this.prisma.backupRestoreTest.createMany({
+    await this.prisma.$transaction(async (tx) => {
+      await tx.backupRun.deleteMany({});
+      await tx.backupRun.createMany({ data: history.runs });
+      await tx.backupFailureNotice.deleteMany({});
+      await tx.backupFailureNotice.createMany({ data: history.notices });
+      await tx.backupRestore.deleteMany({});
+      await tx.backupRestore.createMany({ data: history.restores });
+      await tx.backupOffsiteNotice.deleteMany({});
+      await tx.backupOffsiteNotice.createMany({ data: history.offsiteNotices });
+      await tx.backupRestoreTest.deleteMany({});
+      await tx.backupRestoreTest.createMany({
         data: history.restoreTests.map((t) => ({
           ...t,
           summary: t.summary === null ? Prisma.DbNull : (t.summary as Prisma.InputJsonValue),
         })),
-      }),
-      ...this.keptOffsiteOps(history),
-    ]);
+      });
+      await this.keepOffsite(tx, history);
+    });
   }
 
   /** The live off-site settings, written back over the archive's. */
-  private keptOffsiteOps(
+  private async keepOffsite(
+    db: Pick<Prisma.TransactionClient, 'backupConfig'>,
     history: Awaited<ReturnType<BackupRestoreService['snapshotBackupHistory']>>,
-  ) {
-    return history.offsite ? [this.prisma.backupConfig.updateMany({ data: history.offsite })] : [];
+  ): Promise<void> {
+    if (history.offsite) await db.backupConfig.updateMany({ data: history.offsite });
   }
 
   private async assertSchemaMatches(
@@ -637,15 +623,14 @@ export class BackupRestoreService {
    */
   private async readDumpMigrations(dumpPath: string): Promise<string[] | null> {
     const container = this.cfg.get<string>('BACKUP_PGDUMP_DOCKER_CONTAINER', '');
-    const args = [
-      '--data-only',
-      '--table=_prisma_migrations',
-      '-f',
-      '-',
-    ];
+    const args = ['--data-only', '--table=_prisma_migrations', '-f', '-'];
     try {
       const out = container
-        ? await this.captureCmd('docker', ['exec', '-i', container, 'pg_restore', ...args], dumpPath)
+        ? await this.captureCmd(
+            'docker',
+            ['exec', '-i', container, 'pg_restore', ...args],
+            dumpPath,
+          )
         : await this.captureCmd('pg_restore', [...args, dumpPath]);
       return parseMigrationsCopy(out);
     } catch (e) {
@@ -676,9 +661,7 @@ export class BackupRestoreService {
     try {
       return JSON.parse(buf.toString('utf8')) as ArchiveManifest;
     } catch {
-      throw new BadRequestException(
-        'Archive manifest.json is not valid JSON.',
-      );
+      throw new BadRequestException('Archive manifest.json is not valid JSON.');
     }
   }
 
@@ -698,18 +681,8 @@ export class BackupRestoreService {
     const raw = this.cfg.get<string>('DATABASE_URL', '');
     if (!raw) throw new Error('DATABASE_URL is not set; cannot run pg_restore');
     const url = this.sanitizeDbUrl(raw);
-    const container = this.cfg.get<string>(
-      'BACKUP_PGDUMP_DOCKER_CONTAINER',
-      '',
-    );
-    const args = [
-      '--clean',
-      '--if-exists',
-      '--no-owner',
-      '--no-privileges',
-      '-d',
-      url,
-    ];
+    const container = this.cfg.get<string>('BACKUP_PGDUMP_DOCKER_CONTAINER', '');
+    const args = ['--clean', '--if-exists', '--no-owner', '--no-privileges', '-d', url];
 
     if (container) {
       // Docker mode: copy the dump into the container, then run
@@ -732,13 +705,9 @@ export class BackupRestoreService {
       } finally {
         // Best-effort cleanup; if this fails we've left a dump file
         // in the postgres container. Non-fatal.
-        await this.runCmd('docker', [
-          'exec',
-          container,
-          'rm',
-          '-f',
-          inContainerPath,
-        ]).catch(() => {});
+        await this.runCmd('docker', ['exec', container, 'rm', '-f', inContainerPath]).catch(
+          () => {},
+        );
       }
     } else {
       await this.runPgRestoreCmd('pg_restore', [...args, dumpPath]);
@@ -782,32 +751,23 @@ export class BackupRestoreService {
    * for archives made before the backup recorded them; those fall
    * back to a guess from the file extension.
    */
-  private async readStagedContentTypes(
-    stageDir: string,
-  ): Promise<Record<string, string>> {
+  private async readStagedContentTypes(stageDir: string): Promise<Record<string, string>> {
     try {
       const raw = await fs.readFile(path.join(stageDir, MINIO_META_MEMBER), 'utf8');
       const meta = JSON.parse(raw) as Partial<MinioArchiveMeta>;
-      return meta.contentTypes && typeof meta.contentTypes === 'object'
-        ? meta.contentTypes
-        : {};
+      return meta.contentTypes && typeof meta.contentTypes === 'object' ? meta.contentTypes : {};
     } catch {
       return {};
     }
   }
 
-  private async restoreMinio(
-    srcDir: string,
-    contentTypes: Record<string, string> = {},
-  ) {
+  private async restoreMinio(srcDir: string, contentTypes: Record<string, string> = {}) {
     const exists = await fs
       .access(srcDir)
       .then(() => true)
       .catch(() => false);
     if (!exists) {
-      this.log.warn(
-        'Archive has no minio/ directory; skipping object-store restore.',
-      );
+      this.log.warn('Archive has no minio/ directory; skipping object-store restore.');
       return;
     }
     const restoredKeys = new Set<string>();
@@ -880,11 +840,7 @@ export class BackupRestoreService {
    * message on non-zero exit; stdout is discarded because the tools
    * we invoke here don't produce useful stdout.
    */
-  private captureCmd(
-    bin: string,
-    args: string[],
-    stdinFile?: string,
-  ): Promise<string> {
+  private captureCmd(bin: string, args: string[], stdinFile?: string): Promise<string> {
     return new Promise((resolve, reject) => {
       const child = spawn(bin, args, {
         stdio: [stdinFile ? 'pipe' : 'ignore', 'pipe', 'pipe'],

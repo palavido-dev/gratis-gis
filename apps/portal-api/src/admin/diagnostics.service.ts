@@ -70,7 +70,7 @@ export class DiagnosticsService {
       database = 'error';
     }
     const setting = await this.prisma.systemSetting
-      .findUnique({ where: { key: 'maintenance' }, select: { value: true } })
+      .findFirst({ where: { key: 'maintenance' }, select: { value: true } })
       .catch(() => null);
     const value = setting?.value as { active?: unknown } | null;
     const maintenanceActive = value?.active === true || maintenanceFileActive() === true;

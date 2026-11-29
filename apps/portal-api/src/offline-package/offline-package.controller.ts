@@ -25,6 +25,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
+import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
 import { OfflinePackageService } from './offline-package.service.js';
 import { readAreas } from './offline-package.worker.js';
@@ -161,6 +162,14 @@ export class OfflinePackageController {
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
+    // The item first: a caller who cannot see it gets the item's
+    // not-found before anything about its packages, so the answer
+    // does not say whether a package exists or how far it got.
+    const item = await this.items.get(user, itemId);
+    if (!item) throw new NotFoundException('Item not found');
+    if (!(await this.sharing.canRead(user, item, item.shares ?? []))) {
+      throw new ForbiddenException('You cannot read this item');
+    }
     const row = await this.packages.byId(packageId);
     // Checking the package belongs to the item in the path stops the
     // id alone from being a read primitive over every package in the
@@ -172,13 +181,12 @@ export class OfflinePackageController {
     if (!row.storageKey || row.status === 'failed') {
       throw new NotFoundException('This package has not been built yet');
     }
-    const item = await this.items.get(user, itemId);
-    if (!item) throw new NotFoundException('Item not found');
-    if (!(await this.sharing.canRead(user, item, item.shares ?? []))) {
-      throw new ForbiddenException('You cannot read this item');
-    }
 
-    const upstream = await this.storage.streamObject(row.storageKey, rangeHeader);
+    const upstream = await this.storage.streamObject(
+      row.storageKey,
+      orgOwner(item.orgId),
+      rangeHeader,
+    );
     res.status(upstream.statusCode);
     if (upstream.contentRange) {
       res.setHeader('Content-Range', upstream.contentRange);

@@ -38,7 +38,12 @@ const RULES: Record<string, Rule> = {
   'admin/maintenance-admin.controller.ts': { kind: 'operator' },
   'admin/readiness.controller.ts': { kind: 'operator' },
   'backup/backup.controller.ts': { kind: 'operator' },
+  'geocoder/geocoder-admin.controller.ts': { kind: 'operator' },
   'feedback/feedback-admin.controller.ts': { kind: 'operator' },
+  'storage/storage-usage.controller.ts': {
+    kind: 'org',
+    why: "reads the signed-in admin's own organization's storage usage",
+  },
   'notifications/admin.controller.ts': {
     kind: 'mixed',
     operator: [

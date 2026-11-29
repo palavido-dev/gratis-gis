@@ -177,10 +177,19 @@ export class AgoImportJobsService
       const next = this.waiting.shift()!;
       this.runningHere += 1;
       setImmediate(() => {
-        void next.run().finally(() => {
-          this.runningHere -= 1;
-          this.pump();
-        });
+        // Started inside a promise, so a runner that throws before its
+        // own promise exists still gives its slot back.
+        void Promise.resolve()
+          .then(() => next.run())
+          .catch((e: unknown) => {
+            this.log.error(
+              `AGO import job ${next.id} could not start: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          })
+          .finally(() => {
+            this.runningHere -= 1;
+            this.pump();
+          });
       });
     }
   }
@@ -332,7 +341,7 @@ export class AgoImportJobsService
    * (don't leak existence across org boundaries).
    */
   async get(user: AuthUser, id: string): Promise<AgoImportJobDto> {
-    const row = await this.prisma.agoImportJob.findUnique({ where: { id } });
+    const row = await this.prisma.agoImportJob.findFirst({ where: { id } });
     if (!row || row.orgId !== user.orgId) {
       throw new NotFoundException(`AGO import job ${id} not found.`);
     }
@@ -345,7 +354,7 @@ export class AgoImportJobsService
    * this is a no-op (returns the current row).
    */
   async cancel(user: AuthUser, id: string): Promise<AgoImportJobDto> {
-    const row = await this.prisma.agoImportJob.findUnique({ where: { id } });
+    const row = await this.prisma.agoImportJob.findFirst({ where: { id } });
     if (!row || row.orgId !== user.orgId) {
       throw new NotFoundException(`AGO import job ${id} not found.`);
     }
@@ -372,7 +381,7 @@ export class AgoImportJobsService
   private async runJob(jobId: string, input: StartJobInput): Promise<void> {
     // Flip queued -> running. If the row was cancelled before
     // the runner started, respect that and exit.
-    const queued = await this.prisma.agoImportJob.findUnique({
+    const queued = await this.prisma.agoImportJob.findFirst({
       where: { id: jobId },
     });
     if (!queued) return;
@@ -424,7 +433,7 @@ export class AgoImportJobsService
           // terminal state. Without this, the runner would keep
           // chewing through items even after the user clicked
           // Cancel in the UI.
-          const fresh = await this.prisma.agoImportJob.findUnique({
+          const fresh = await this.prisma.agoImportJob.findFirst({
             where: { id: jobId },
             select: { status: true },
           });

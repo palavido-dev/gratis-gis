@@ -24,7 +24,7 @@ function memoryPrisma() {
   const rows = new Map<string, Row>();
   const prisma = {
     orgAiProvider: {
-      findUnique: jest.fn(async ({ where }: { where: { orgId: string } }) => {
+      findFirst: jest.fn(async ({ where }: { where: { orgId: string } }) => {
         return rows.get(where.orgId) ?? null;
       }),
       upsert: jest.fn(
@@ -85,6 +85,11 @@ describe('AiConfigService', () => {
       apiKeyConfigured: true,
       configLocked: false,
       buildDisabled: false,
+      features: [
+        { id: 'build', enabled: true, reason: null },
+        { id: 'draft', enabled: true, reason: null },
+        { id: 'ask', enabled: true, reason: null },
+      ],
     });
     expect(JSON.stringify(saved)).not.toContain(SECRET);
 

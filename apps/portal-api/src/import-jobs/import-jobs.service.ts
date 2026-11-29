@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { ImportJob, ImportJobStatus } from '@prisma/client';
-import { Prisma } from '@prisma/client';
 
+import { measureLayer } from '../storage/feature-usage.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { nextQueuedJobSql } from '../common/fair-queue.js';
 import { inCallerOrgOrNotFound } from '../common/org-not-found.js';
 import { ResourceQuotaService } from '../admin/resource-quota.service.js';
 
@@ -137,7 +138,7 @@ export class ImportJobsService {
    *  can't leak data across orgs. */
   async get(user: AuthUser, jobId: string): Promise<ImportJob> {
     return inCallerOrgOrNotFound(
-      await this.prisma.importJob.findUnique({ where: { id: jobId } }),
+      await this.prisma.importJob.findFirst({ where: { id: jobId } }),
       user,
       `Import job ${jobId} not found.`,
     );
@@ -174,15 +175,10 @@ export class ImportJobsService {
    */
   async claimNext(): Promise<ImportJob | null> {
     return this.prisma.$transaction(async (tx) => {
+      // Oldest first; organizations take turns when there are many
+      // (common/fair-queue.ts).
       const rows = await tx.$queryRaw<Array<{ id: string }>>(
-        Prisma.sql`
-          SELECT id
-          FROM import_job
-          WHERE status = 'queued'
-          ORDER BY created_at ASC
-          LIMIT 1
-          FOR UPDATE SKIP LOCKED
-        `,
+        nextQueuedJobSql('import_job'),
       );
       if (rows.length === 0) return null;
       const id = rows[0]!.id;
@@ -252,6 +248,19 @@ export class ImportJobsService {
     this.log.log(
       `Import job ${jobId} succeeded with ${insertedFeatures} features.`,
     );
+    // A bulk write: measure the layer's feature data now rather than
+    // waiting for the nightly pass. Best effort; the pass catches up.
+    if (done) {
+      await measureLayer(this.prisma, {
+        itemId: done.itemId,
+        layerKey: done.layerId,
+        orgId: done.orgId,
+      }).catch((err: unknown) =>
+        this.log.warn(
+          `Feature usage for ${done.itemId} not measured: ${err instanceof Error ? err.message : err}`,
+        ),
+      );
+    }
   }
 
   /** Failure path. Stores the diagnostic message on the row so the
@@ -308,7 +317,7 @@ export class ImportJobsService {
   /** Test the running-job's row to see whether the user clicked
    *  cancel. Worker calls between batches. */
   async isCancelled(jobId: string): Promise<boolean> {
-    const row = await this.prisma.importJob.findUnique({
+    const row = await this.prisma.importJob.findFirst({
       where: { id: jobId },
       select: { status: true },
     });
