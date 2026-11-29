@@ -23,6 +23,20 @@ describe('replayOutcomeForStatus', () => {
     }
   });
 
+  it('keeps an org-state 403 retryable, so queued edits stay on the device', () => {
+    for (const code of ['org_read_only', 'org_suspended', 'org_unavailable']) {
+      for (const op of ['insert', 'update', 'delete'] as const) {
+        expect(replayOutcomeForStatus(403, op, code)).toBe('retry');
+      }
+    }
+    // Any other 403 is still a deterministic refusal.
+    expect(replayOutcomeForStatus(403, 'insert', 'something_else')).toBe('rejected');
+    expect(replayOutcomeForStatus(403, 'insert', null)).toBe('rejected');
+    expect(replayOutcomeForStatus(403, 'insert')).toBe('rejected');
+    // The code only matters on a 403.
+    expect(replayOutcomeForStatus(400, 'insert', 'org_read_only')).toBe('rejected');
+  });
+
   it('keeps transient 4xx retryable', () => {
     for (const s of [401, 408, 425, 429]) {
       expect(replayOutcomeForStatus(s, 'update')).toBe('retry');

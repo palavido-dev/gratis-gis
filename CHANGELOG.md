@@ -8,6 +8,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- Organization lifecycle states on a hosted install: trial, active, read-only, suspended and deleting. A read-only org can view and export its data but not change it (writes answer 403 `org_read_only`); a suspended org lets only its admins sign in and export; public pages of a suspended org read as not found. Background jobs of an org that is not trial or active wait in the queue. The control plane moves an org with `PATCH /orgs/:id` on the operator API, and only the moves the lifecycle allows are accepted. The web app shows a banner for trial and read-only orgs and a notice for a suspended one, in all five languages. The field apps keep queued edits on the device and retry them when the org answers `org_read_only`. A self-hosted install is unchanged.
 - A new check in CI (`pnpm check:prisma-batching`) fails when the API
   code uses `findUnique`, `findUniqueOrThrow` or the array form of
   `$transaction`. Prisma holds those calls for one tick and runs them
@@ -162,6 +163,44 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   spreadsheet, the PDF and share links (#796).
 - Migration `area_of_interest`: a new, empty table. Nothing to do on
   upgrade.
+- Storage usage: the server keeps a running total of the bytes each
+  organization stores in object storage (thumbnails, files, tile
+  layers, point clouds, attachments, map icons, offline packages) and
+  an estimate of its feature data (live feature count times average
+  feature size; edit history and indexes are not counted). An org
+  admin reads it at `GET /api/admin/storage-usage`. A daily job checks
+  the totals against the bucket and repairs them; it never deletes
+  anything. Image data cached for the outline tool counts
+  against the organization that owns the imagery and is kept to 128
+  map areas per imagery layer, least recently used removed first.
+- Upgrade note for storage usage: on a standard install nothing changes
+  for existing files and there is nothing to do. On the first start
+  after upgrading, the server fills the usage totals for files stored
+  before this release. It starts at once on the replica that runs
+  scheduled jobs, logs when it starts and when it ends, runs while the
+  portal serves, and after a failure resumes where it stopped; on a
+  large bucket it can take a while. `node
+  dist/storage/storage-usage-backfill.main.js --apply` does the same
+  work by hand (dry run without `--apply`) and can be run right after
+  migrating. On an install set up to keep several organizations apart,
+  files stored before this release are served under the item
+  permission checks alone until the first fill has finished, and
+  after it such a file that no row ties to an organization is not
+  served (each refusal is logged at most once a minute and counted in
+  `gratisgis_storage_legacy_key_refusals_total`).
+  `gratisgis_storage_usage_first_fill_pending` is 1 until the first
+  fill has finished. Files with no known owner are never deleted; the
+  daily check logs a warning with their count.
+- Migration `storage_usage_ledger`: three new, empty tables. Nothing to
+  do on upgrade.
+- Migration `storage_usage_read_and_errors`: two nullable columns and
+  one index on the new storage tables. Nothing to do on upgrade.
+
+### Changed
+
+- New uploads are stored under a key that names their organization
+  (`<kind>/o/<orgId>/<id>`). Existing files keep their keys and stay
+  readable; nothing is moved.
 
 ### Changed
 
@@ -171,6 +210,13 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Security
 
+- Every storage read, write, delete and signed upload URL now checks
+  that the object belongs to the organization of the item that
+  authorised it. A key, id or crafted path that names an object of
+  another organization answers 404.
+- Analysis jobs (hillshade, contours, mosaics, point cloud merges, the
+  outline tool and the others) refuse a source file whose key names an
+  organization other than that of the item the job runs on.
 - An anonymous unpaged feature read (`/api/public/items/:id/layers/:layer/features`
   or `/geojson` with no `limit` or `cursor`) now stops at 64 MiB or 60
   seconds. Under the limit nothing changes. Over it, the request is
@@ -271,6 +317,11 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   Self-hosted installs are unchanged.
 
 ### Fixed
+
+- The limit of open import uploads per person, and the open uploads
+  counted in the free disk space check, work on MinIO and Silo. Those
+  stores list no open uploads for a folder prefix, so the count was
+  always zero.
 - Charts, indicators and the filter widget in custom apps no longer
   show English from GratisGIS itself when the app runs in another
   language: the "(no value)" and "All" categories, chart titles such

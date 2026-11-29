@@ -958,7 +958,10 @@ async function throwIfNotOk(
   step: ReplayStep,
   op: QueueRecord['op'],
 ): Promise<void> {
-  const outcome = replayOutcomeForStatus(res.status, op);
+  // A 403 `org_read_only` (or `org_suspended`) names the org, not the
+  // edit: keep the row and retry later.
+  const code = res.status === 403 ? await errorCodeOf(res) : null;
+  const outcome = replayOutcomeForStatus(res.status, op, code);
   if (outcome === 'done') return;
   // The reason lands on the queue row and on the sync screen. A refused
   // write usually means the schema validator said no, and its sentence
@@ -980,6 +983,17 @@ async function throwIfNotOk(
   const origin = { step, status: res.status };
   if (outcome === 'rejected') throw new ReplayRejected(reason, origin);
   throw new ReplayFailure(reason, origin);
+}
+
+/** The `code` field of a JSON error body, or null. Reads a clone. */
+async function errorCodeOf(res: Response): Promise<string | null> {
+  try {
+    const body: unknown = await res.clone().json();
+    const code = (body as { code?: unknown } | null)?.code;
+    return typeof code === 'string' ? code : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

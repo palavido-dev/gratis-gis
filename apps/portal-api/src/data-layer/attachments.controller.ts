@@ -30,6 +30,7 @@ import {
 import { DataLayerEngine } from '../engine/data-layer.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { contentDisposition } from '../common/content-disposition.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class RegisterAttachmentDto implements RegisterFeatureAttachmentInput {
   @IsString() @MaxLength(500) fileName!: string;
@@ -142,6 +143,7 @@ export class DataLayerAttachmentsController {
     );
     const upstream = await this.storage.streamObject(
       row.storageKey,
+      row.owner,
       rangeHeader,
     );
     // Registered before any header is set: if anything below threw,
@@ -177,6 +179,7 @@ export class DataLayerAttachmentsController {
 
   @Delete(':attId')
   @HttpCode(204)
+  @AllowWhenReadOnly()
   async remove(
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,
