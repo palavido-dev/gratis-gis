@@ -22,7 +22,7 @@ async function signIn(page: Page, target: string) {
   await page.fill('#username', USER);
   await page.fill('#password', PASSWORD);
   await page.click('input[type="submit"], button[type="submit"]');
-  await page.waitForURL(new RegExp(target.replace(/\//g, '\\/')), { timeout: 20_000 });
+  await page.waitForURL((url) => url.pathname === target, { timeout: 20_000 });
 }
 
 interface Row {
