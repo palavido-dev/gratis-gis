@@ -411,8 +411,7 @@ jobs:
         # Not `pnpm infra:up`: that also starts Nominatim, which
         # imports an OSM extract and has no business in a smoke test.
         # Same compose file and same service definition, one service.
-        # That gets the pg_partman image, the pg_partman_bgw preload
-        # and init-db.sql, which is what the migration chain needs.
+        # That gets the pg_partman image and init-db.sql, which is what the migration chain needs.
         # Do not point this step at stock postgis/postgis.
         run: docker compose -f infra/docker-compose.yml up -d --wait postgres
 
@@ -442,6 +441,25 @@ jobs:
           # Real pg_partman on the project image. The Jest spec's
           # monthly partitions are a substitute and do not prove this.
           bash infra/assert-partition-invariant.sh
+
+      - name: pg_partman maintenance procedure runs on the project image
+        # portal-api runs this procedure hourly (#758) now that the
+        # pg_partman background worker is not loaded. The worker's bug
+        # is specific to Postgres 17.12, so this runs the procedure
+        # itself on the same image and fails if it errors. psql runs it
+        # as a top-level statement, as the API does (it commits between
+        # partition sets and cannot run inside a transaction).
+        run: |
+          docker compose -f infra/docker-compose.yml exec -T postgres \
+            psql -U gratisgis -d gratisgis -v ON_ERROR_STOP=1 -At \
+            -c "select 'server ' || current_setting('server_version')" \
+            -c "select 'pg_partman ' || extversion from pg_extension where extname = 'pg_partman'" \
+            -c "CALL partman.run_maintenance_proc()"
+          # A second run must also succeed: the advisory lock from the
+          # first has to be gone.
+          docker compose -f infra/docker-compose.yml exec -T postgres \
+            psql -U gratisgis -d gratisgis -v ON_ERROR_STOP=1 \
+            -c "CALL partman.run_maintenance_proc()"
 
       - name: Prisma schema matches the migrations
         # Migrations are hand-lifted from `prisma migrate diff`, so a

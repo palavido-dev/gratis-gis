@@ -149,6 +149,24 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Security
 
+- An anonymous unpaged feature read (`/api/public/items/:id/layers/:layer/features`
+  or `/geojson` with no `limit` or `cursor`) now stops at 64 MiB or 60
+  seconds. Under the limit nothing changes. Over it, the request is
+  refused with a 400 if the first batch is already too big, and
+  otherwise the connection is cut, so the client sees a failed
+  transfer rather than a 200 that does not parse. Paged reads and the
+  csv and geoparquet exports are not affected. Operators can change
+  the public limits with `GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES` and
+  `GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS` (`0` lifts one), and bound
+  signed-in unpaged reads, which are otherwise unlimited, with
+  `GRATIS_FEATURE_QUERY_MAX_BYTES` and `GRATIS_FEATURE_QUERY_MAX_MS`.
+  The signed-in settings can tighten the anonymous limit but never
+  loosen it. The time limit is a timer, so it also stops a client that
+  stops reading and a query that never returns. A read that fails
+  after it has started now also cuts the connection instead of ending
+  a truncated 200.
+  `GRATIS_FEATURE_QUERY_PAGE=required` now also applies to the public
+  routes, which kept streaming whole layers.
 - The offline recovery bundle reader (`infra/field-bundle/read-recovery.mjs`)
   now treats a bundle as untrusted. It refuses compression methods
   other than store and deflate, encrypted and ZIP64 entries, payloads
@@ -223,6 +241,32 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Fixed
 
+- The Build page now says up front when AI build is turned off, instead
+  of showing an enabled button that fails with a 403 after you type a
+  description. The text box and buttons are disabled and a notice
+  explains it. Admins also see why (the `PORTAL_AI_DISABLE_BUILD` flag,
+  or the public-testing default) and how to turn it on. Ask a layer
+  stays usable. (#875)
+- Admin, AI assistant lists each AI feature as on or off, with the
+  reason: no provider, the build flag, the public-testing default, or
+  the daily limit. (#875)
+- When an AI provider refuses a call, the server log now records its
+  error type and message (never the key), and admins see the provider's
+  status and message in the page, so a rejected setting is visible
+  without reading logs. (#875)
+- Editing a boundary or a drawn shape no longer grabs a vertex when you
+  press well away from it. The vertex pick-up radius drops from 40
+  pixels to 12 for a mouse, and is 24 for a finger or stylus so
+  vertices stay easy to hold on a tablet. Dragging the polygon body
+  moves the whole shape again. (#867)
+- pg_partman's background worker, which fails on every run on Postgres
+  17.12 (#758), is no longer loaded. portal-api now runs the same
+  maintenance once an hour (on the leader replica only), so new
+  observation partitions are still created ahead of the data. The
+  existing runway check and `infra/doctor.sh` still report when it
+  falls behind. After updating, restart the postgres container so it
+  starts without the worker; until then the worker's harmless error
+  keeps appearing in the log.
 - The app designer names layers by their title instead of an internal
   key such as `lyr_jg79qfks`, in the Layers panel and in every widget's
   layer list. A name the author typed still wins. (#838)
