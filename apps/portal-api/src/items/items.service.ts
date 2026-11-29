@@ -200,6 +200,7 @@ import {
 import { dropGeocoderIndexes } from '../geocoding/geocoder-indexes.js';
 import { forgetItemOids } from '../featureserver/feature-oid.js';
 import { fillPublicCredits } from '../common/public-credits.js';
+import { runAsSystem } from '../common/tenant-context.js';
 
 // Optional fields use `| undefined` explicitly so class-validator DTOs
 // (which leave unset keys present-as-undefined) can satisfy these types
@@ -4289,8 +4290,13 @@ export class ItemsService {
    * constraint.
    */
   async detachPurgedItemReferences(deletedItemId: string): Promise<void> {
-    await this.spliceFromFolders(deletedItemId);
-    await this.spliceFromLandingFeatured(deletedItemId);
+    // Both splices cover every org, so they run as system work: under
+    // the row lock a purge in one org would miss another org's folders
+    // and landing pages, and the folder scan would skip its index.
+    await runAsSystem('purge-detach', async () => {
+      await this.spliceFromFolders(deletedItemId);
+      await this.spliceFromLandingFeatured(deletedItemId);
+    });
   }
 
   /**
