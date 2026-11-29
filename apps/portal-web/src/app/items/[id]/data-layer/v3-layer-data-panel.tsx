@@ -28,6 +28,7 @@ import {
   type UploadBusy,
 } from '@/components/upload-progress-panel';
 import { useT } from '@/lib/i18n/locale-context';
+import { StorageFullError } from '@/lib/storage-limit';
 import {
   importStreamErrorText,
   readImportStreamResult,
@@ -424,7 +425,10 @@ function LayerRow({ itemId, layer, allLayers, canEdit, canDownload }: RowProps) 
       } else {
         setMessage({
           kind: 'error',
-          text: (err as Error).message || t('layerDataPanel.uploadFailed'),
+          text:
+            err instanceof StorageFullError
+              ? t('storageLimit.uploadRefused')
+              : (err as Error).message || t('layerDataPanel.uploadFailed'),
         });
       }
     } finally {

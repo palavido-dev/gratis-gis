@@ -115,6 +115,9 @@ enum NotificationType {
   /// An in-portal backup run finished without an archive. The
   /// payload is the run id only.
   backup_failed                   @map("backup-failed")
+  /// An organization's storage use crossed 80, 95 or 100 percent of its
+  /// limit. Sent to the org's admins, once per crossing.
+  storage_threshold               @map("storage-threshold")
 }
 
 /// Channel a notification is delivered through. Phase 1 ships email
