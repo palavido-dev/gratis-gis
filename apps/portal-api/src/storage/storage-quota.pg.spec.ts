@@ -457,7 +457,3 @@ d('storage hard stop against Postgres (multi mode)', () => {
   });
 });
 
-/** A limit that leaves `room` bytes above `used`. */
-function usedLimitFor(used: number, room: number): number {
-  return used + room;
-}
