@@ -1838,6 +1838,8 @@ export const es: Partial<CatalogShape> = {
     buildOffPublicTesting: "Está desactivada por defecto con los ajustes de pruebas públicas. Define PORTAL_AI_DISABLE_BUILD=0 en el entorno del servidor y reinicia portal-api para activarla.",
     buildOffDocs: "Guía de configuración de la IA",
     providerSaid: "El proveedor respondió: {message} (HTTP {status})",
+    couldNotDo: "No se pudo hacer",
+    couldNotDoHint: "Esto formaba parte de tu descripción, pero la creación no pudo hacerlo. Termínalo a mano.",
   },
   fieldQueue: {
     syncProblemChip: 'Problema de sincronización',

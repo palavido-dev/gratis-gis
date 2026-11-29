@@ -16,6 +16,8 @@ interface BuiltItem {
 interface BuildResponse {
   summary: string;
   created: BuiltItem[];
+  /** What was asked for and not done. Always shown, never dropped. */
+  notDone: string[];
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -129,6 +131,7 @@ export function BuildComposer({ off = null }: { off?: BuildOff | null }) {
         providerMessage?: string;
         summary?: string;
         created?: BuiltItem[];
+        notDone?: string[];
       };
       if (!res.ok) {
         // An admin also gets what the provider said, such as a rejected
@@ -149,6 +152,7 @@ export function BuildComposer({ off = null }: { off?: BuildOff | null }) {
       setResult({
         summary: body.summary || 'Created.',
         created: body.created ?? [],
+        notDone: Array.isArray(body.notDone) ? body.notDone : [],
       });
     } catch {
       setError('The build did not finish.');
@@ -229,6 +233,17 @@ export function BuildComposer({ off = null }: { off?: BuildOff | null }) {
               </li>
             ))}
           </ul>
+          {result.notDone.length > 0 ? (
+            <div role="note" className="mt-4 border-t border-border pt-3">
+              <p className="text-sm font-medium text-ink-0">{t('buildPage.couldNotDo')}</p>
+              <p className="mt-1 text-sm text-muted">{t('buildPage.couldNotDoHint')}</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-0">
+                {result.notDone.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
