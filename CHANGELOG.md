@@ -8,6 +8,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- Switching an existing install to the several-organizations mode (`GRATIS_TENANCY=multi`) now has a required check first: run `node dist/storage/storage-usage-backfill.main.js` as a dry run (then with `--apply`) and review the count of stored files that no organization could be found for, and the examples listed with it. The usage fill now finds the owner of older files that are named only by an item data snapshot, a form response, the parameters of an unfinished analysis job, or deep inside item JSON, so those files stay served to their own organization after the switch. Self-hosted installs in the default mode are unchanged. See docs/UPGRADING.md.
 - On an install set to serve more than one organization and given a
   base domain, each organization can have its own address
   (`<name>.<base domain>`). The address says which organization a
