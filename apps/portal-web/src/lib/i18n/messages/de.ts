@@ -5396,6 +5396,8 @@ export const de: Partial<CatalogShape> = {
       shrinkBackEsc: "Verkleinern (Esc)",
       tabs: "Registerkarten",
       closeDrawer: "Seitenleiste schließen",
+      actionsFor: "Aktionen für {title}",
+      removeNamed: "{name} entfernen",
     },
     chart: {
       allOption: "Alle: {label}",
@@ -5578,6 +5580,7 @@ export const de: Partial<CatalogShape> = {
       timeTravelDisabled: "Die Bearbeitung ist deaktiviert, solange ein früherer Stand angezeigt wird. Setzen Sie den Zeitregler zurück, um sie zu aktivieren.",
       timeTravelDisabledShort: "Die Bearbeitung ist deaktiviert, solange ein früherer Stand angezeigt wird.",
       clickAnyEditable: "Klicken Sie auf ein beliebiges bearbeitbares Objekt in der Karte.",
+      addingToTitle: "Hinzufügen zu {title}.",
     },
     attributeTable: {
       configureHint:
@@ -5644,6 +5647,7 @@ export const de: Partial<CatalogShape> = {
       noLocationSet: "Kein Standort festgelegt",
       matchOperator: "Vergleichsoperator",
       removeFilter: "Filter entfernen",
+      narrowHint: "Schränken Sie das Ergebnis ein, zum Beispiel: brand = Citgo oder cuisine = pizza.",
     },
   },
 

@@ -2910,7 +2910,7 @@ function LayerRowKebabMenu({
       <button
         type="button"
         onClick={openMenu}
-        aria-label={`Actions for ${layer.title}`}
+        aria-label={t('customRuntime.a11y.actionsFor', { title: layer.title })}
         title={t('customRuntime.common.moreActions')}
         className="inline-flex h-5 w-5 items-center justify-center rounded text-[hsl(var(--app-muted))] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[hsl(var(--app-surface-1))] hover:text-[hsl(var(--app-ink-1))]"
       >
@@ -2922,7 +2922,7 @@ function LayerRowKebabMenu({
         <div
           ref={menuRef}
           role="menu"
-          aria-label={`Actions for ${layer.title}`}
+          aria-label={t('customRuntime.a11y.actionsFor', { title: layer.title })}
           style={{
             position: 'fixed',
             left: pos.x,
@@ -9344,7 +9344,7 @@ function CreateFeatureWidgetRender({ widget }: { widget: CustomWidget }) {
           ) : needsGeometry && !phase.point ? (
             <div className="space-y-2 p-3 text-xs text-[hsl(var(--app-ink-1))]">
               <p>
-                Adding to <strong>{phase.target.title}</strong>.
+                {t('customRuntime.features.addingToTitle', { title: phase.target.title })}
               </p>
               {unsupportedGeometry ? (
                 <p className="text-[hsl(var(--app-muted))]">

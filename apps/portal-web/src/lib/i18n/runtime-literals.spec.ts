@@ -50,6 +50,11 @@ export function literalsIn(source: string): string[] {
     for (const m of line.matchAll(/\b(?:aria-label|title|placeholder|alt)="([A-Z][^"{}]*[a-z][^"{}]*)"/g)) {
       out.add(`${m[0]}`);
     }
+    // The same attributes written as a template literal:
+    // aria-label={`Actions for ${name}`}.
+    for (const m of line.matchAll(/\b(?:aria-label|title|placeholder|alt)=\{`([A-Z][^`]*[a-z][^`]*)`\}/g)) {
+      out.add(`${m[0]}`);
+    }
     if (CODE_START.test(line)) continue;
     if (!/^[A-Z][A-Za-z0-9 ,.'’()/:+&!?-]*[A-Za-z0-9.!?)]$/.test(line)) continue;
     // One bare capitalised word is almost always an identifier or an

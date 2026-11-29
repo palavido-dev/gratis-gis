@@ -1072,8 +1072,7 @@ function OsmFeatureInput({
             {t('customRuntime.recipePanel.filtersOptional')}
           </label>
           <p className="mb-1 text-2xs text-muted">
-            Narrow the result, e.g. <code>brand = Citgo</code> or
-            <code className="ml-1">cuisine = pizza</code>.
+            {t('customRuntime.recipePanel.narrowHint')}
           </p>
           <OsmTagFilterRowsRuntime
             filters={tagFilters}
@@ -1094,6 +1093,7 @@ function OsmPresetMultiSelectRuntime({
   onChange: (next: string[]) => void;
   allowedPresetIds?: string[];
 }) {
+  const t = useT();
   const [catalog, setCatalog] = useState<
     Array<{ id: string; label: string; category: string; terms?: string[] }> | null
   >(null);
@@ -1168,7 +1168,7 @@ function OsmPresetMultiSelectRuntime({
                   type="button"
                   onClick={() => onChange(selected.filter((x) => x !== id))}
                   className="text-muted hover:text-danger"
-                  aria-label={`Remove ${p?.label ?? id}`}
+                  aria-label={t('customRuntime.a11y.removeNamed', { name: p?.label ?? id })}
                 >
                   ×
                 </button>

@@ -5622,6 +5622,8 @@ export const en = {
       shrinkBackEsc: "Shrink back (Esc)",
       tabs: "Tabs",
       closeDrawer: "Close drawer",
+      actionsFor: "Actions for {title}",
+      removeNamed: "Remove {name}",
     },
     chart: {
       allOption: "All {label}",
@@ -5804,6 +5806,7 @@ export const en = {
       timeTravelDisabled: "Editing is disabled while viewing a past snapshot. Reset the time slider to enable.",
       timeTravelDisabledShort: "Editing is disabled while viewing a past snapshot.",
       clickAnyEditable: "Click any editable feature on the map.",
+      addingToTitle: "Adding to {title}.",
     },
     attributeTable: {
       configureHint:
@@ -5870,6 +5873,7 @@ export const en = {
       noLocationSet: "No location set",
       matchOperator: "Match operator",
       removeFilter: "Remove filter",
+      narrowHint: "Narrow the result, e.g. brand = Citgo or cuisine = pizza.",
     },
   },
 

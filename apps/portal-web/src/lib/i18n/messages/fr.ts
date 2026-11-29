@@ -5388,6 +5388,8 @@ export const fr: Partial<CatalogShape> = {
       shrinkBackEsc: "Réduire (Échap)",
       tabs: "Onglets",
       closeDrawer: "Fermer le tiroir",
+      actionsFor: "Actions pour {title}",
+      removeNamed: "Retirer {name}",
     },
     chart: {
       allOption: "Tous : {label}",
@@ -5570,6 +5572,7 @@ export const fr: Partial<CatalogShape> = {
       timeTravelDisabled: "La modification est désactivée pendant l'affichage d'un instantané passé. Réinitialisez le curseur temporel pour l'activer.",
       timeTravelDisabledShort: "La modification est désactivée pendant l'affichage d'un instantané passé.",
       clickAnyEditable: "Cliquez sur n'importe quelle entité modifiable de la carte.",
+      addingToTitle: "Ajout à {title}.",
     },
     attributeTable: {
       configureHint:
@@ -5636,6 +5639,7 @@ export const fr: Partial<CatalogShape> = {
       noLocationSet: "Aucune position définie",
       matchOperator: "Opérateur de correspondance",
       removeFilter: "Supprimer le filtre",
+      narrowHint: "Affinez le résultat, par exemple : brand = Citgo ou cuisine = pizza.",
     },
   },
 
