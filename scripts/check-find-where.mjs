@@ -11,8 +11,8 @@
 // `{ id: undefined }` as no filter and returns the first row it finds,
 // which can be another organization's row. This check reads the types:
 // every value in a literal `where` must be defined and typed. It looks
-// at nested object literals too (relation filters), and skips AND, OR
-// and NOT. A spread inside `where` fails, since its keys are unknown.
+// at nested object literals too (relation filters) and inside AND, OR
+// and NOT, where an undefined value matches every row. A spread inside `where` fails, since its keys are unknown.
 // A call whose argument or `where` is not an object literal is listed
 // but does not fail; review those by hand.
 //
@@ -30,7 +30,7 @@ const apiDir = join(root, 'apps/portal-api');
 const ts = createRequire(join(apiDir, 'package.json'))('typescript');
 
 const FIND = /^findFirst(OrThrow)?$/;
-const SKIP_KEYS = new Set(['AND', 'OR', 'NOT']);
+const LOGICAL_KEYS = new Set(['AND', 'OR', 'NOT']);
 
 function weak(type) {
   const F = ts.TypeFlags;
@@ -53,6 +53,36 @@ export function analyze(program, include) {
       const { line } = sf.getLineAndCharacterOfPosition(node.getStart());
       return `${relative(root, sf.fileName)}:${line + 1}`;
     };
+    // The value of AND, OR or NOT: one filter, or an array of filters. A
+    // literal is checked key by key. Anything else (a variable, a call, a
+    // spread of an array) is checked by type: it must be defined, and an
+    // array's elements must be defined.
+    const checkByType = (node, label) => {
+      const t = tc.getTypeAtLocation(node);
+      const kind = weak(t);
+      if (kind) {
+        problems.push(`${where(node)} where.${label} ${kind}: ${tc.typeToString(t)}`);
+        return;
+      }
+      const el = tc.isArrayType(t) ? tc.getTypeArguments(t)[0] : null;
+      const elKind = el ? weak(el) : null;
+      if (elKind)
+        problems.push(`${where(node)} where.${label} elements ${elKind}: ${tc.typeToString(t)}`);
+    };
+    const checkLogical = (value, prefix) => {
+      const label = prefix.slice(0, -1);
+      if (ts.isObjectLiteralExpression(value)) {
+        checkObject(value, prefix);
+      } else if (ts.isArrayLiteralExpression(value)) {
+        for (const el of value.elements) {
+          if (ts.isObjectLiteralExpression(el)) checkObject(el, prefix);
+          else if (ts.isSpreadElement(el)) checkByType(el.expression, label);
+          else checkByType(el, label);
+        }
+      } else {
+        checkByType(value, label);
+      }
+    };
     const checkObject = (obj, prefix) => {
       for (const p of obj.properties) {
         if (ts.isSpreadAssignment(p)) {
@@ -61,14 +91,22 @@ export function analyze(program, include) {
         }
         if (!ts.isPropertyAssignment(p) && !ts.isShorthandPropertyAssignment(p)) continue;
         const name = p.name.getText();
-        if (SKIP_KEYS.has(name)) continue;
         const value = ts.isPropertyAssignment(p) ? p.initializer : p.name;
+        if (LOGICAL_KEYS.has(name)) {
+          // AND, OR and NOT hold filters of their own. An undefined value
+          // inside an OR matches every row, so look inside.
+          checkLogical(value, `${prefix}${name}.`);
+          continue;
+        }
         if (ts.isObjectLiteralExpression(value)) {
           checkObject(value, `${prefix}${name}.`);
           continue;
         }
         const kind = weak(tc.getTypeAtLocation(value));
-        if (kind) problems.push(`${where(p)} where.${prefix}${name} ${kind}: ${tc.typeToString(tc.getTypeAtLocation(value))}`);
+        if (kind)
+          problems.push(
+            `${where(p)} where.${prefix}${name} ${kind}: ${tc.typeToString(tc.getTypeAtLocation(value))}`,
+          );
       }
     };
     const visit = (n) => {
@@ -99,10 +137,49 @@ function selfTest() {
   const name = '/virtual/fixture.ts';
   const cases = [
     ['defined string passes', 'declare const id: string;\nr.findFirst({ where: { id } });', 0],
-    ['optional value fails', 'declare const id: string | undefined;\nr.findFirst({ where: { id } });', 1],
+    [
+      'optional value fails',
+      'declare const id: string | undefined;\nr.findFirst({ where: { id } });',
+      1,
+    ],
     ['any fails', 'declare const id: any;\nr.findFirstOrThrow({ where: { id } });', 1],
-    ['nested relation value fails', 'declare const o: string | undefined;\nr.findFirst({ where: { org: { id: o } } });', 1],
+    [
+      'nested relation value fails',
+      'declare const o: string | undefined;\nr.findFirst({ where: { org: { id: o } } });',
+      1,
+    ],
     ['spread fails', 'declare const f: { a?: string };\nr.findFirst({ where: { ...f } });', 1],
+    [
+      'OR element fails',
+      'declare const id: string | undefined;\nr.findFirst({ where: { OR: [{ id }, { id: "x" }] } });',
+      1,
+    ],
+    [
+      'AND element fails',
+      'declare const o: string | undefined;\nr.findFirst({ where: { AND: [{ orgId: o }] } });',
+      1,
+    ],
+    [
+      'NOT object fails',
+      'declare const id: string | undefined;\nr.findFirst({ where: { NOT: { id } } });',
+      1,
+    ],
+    ['NOT array fails', 'declare const id: any;\nr.findFirst({ where: { NOT: [{ id }] } });', 1],
+    [
+      'nested OR inside a relation fails',
+      'declare const id: string | undefined;\nr.findFirst({ where: { org: { OR: [{ id }] } } });',
+      1,
+    ],
+    [
+      'AND and OR with defined values pass',
+      'declare const id: string;\nr.findFirst({ where: { AND: [{ id }], OR: [{ id }, { n: 1 }], NOT: { id: "x" } } });',
+      0,
+    ],
+    [
+      'OR variable that may be undefined fails',
+      'declare const f: object[] | undefined;\nr.findFirst({ where: { OR: f } });',
+      1,
+    ],
     ['no where passes', 'r.findFirst({ orderBy: { id: "asc" } });', 0],
     ['literal values pass', 'r.findFirst({ where: { id: "x", n: 1, d: null } });', 0],
   ];
@@ -130,17 +207,22 @@ function selfTest() {
 function main() {
   if (process.argv.includes('--self-test')) selfTest();
   const cfgPath = ts.findConfigFile(apiDir, ts.sys.fileExists, 'tsconfig.json');
-  const cfg = ts.getParsedCommandLineOfConfigFile(cfgPath, {}, {
-    ...ts.sys,
-    onUnRecoverableConfigFileDiagnostic: (d) => {
-      throw new Error(String(d.messageText));
+  const cfg = ts.getParsedCommandLineOfConfigFile(
+    cfgPath,
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (d) => {
+        throw new Error(String(d.messageText));
+      },
     },
-  });
+  );
   const program = ts.createProgram(cfg.fileNames, { ...cfg.options, noEmit: true });
   const src = join(apiDir, 'src') + '/';
   const { problems, notes } = analyze(
     program,
-    (f) => f.startsWith(src) && !/\.(spec|test)\.[mc]?[tj]s$/.test(f) && !f.startsWith(src + 'testing/'),
+    (f) =>
+      f.startsWith(src) && !/\.(spec|test)\.[mc]?[tj]s$/.test(f) && !f.startsWith(src + 'testing/'),
   );
   for (const n of notes) console.log(`note: ${n}`);
   if (problems.length) {
