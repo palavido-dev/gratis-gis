@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createWriteStream, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { createWriteStream, mkdirSync, rmSync } from 'node:fs';
 import { once } from 'node:events';
 import { join } from 'node:path';
 
@@ -316,6 +316,9 @@ const SPECS: Record<GdalFormatSpec['format'], GdalFormatSpec> = {
   geopackage: { format: 'geopackage', driver: 'GPKG', maxColumn: 63, shared: true },
 };
 
+/** The files GDAL writes for one shapefile layer. */
+const SHAPEFILE_EXTENSIONS = ['shp', 'shx', 'dbf', 'prj', 'cpg', 'qpj', 'sbn', 'sbx'] as const;
+
 /** Why a layer could not be written in this format. The rest of the export goes on. */
 export class LayerFormatError extends Error {}
 
@@ -494,8 +497,10 @@ class GdalSink implements FormatSink {
         // Shapefile: close the dataset, then remove every file of the set.
         closeDataset?.();
         this.mapping.delete(layer.name);
-        for (const name of readdirSync(folder)) {
-          if (name.startsWith(`${layer.name}.`)) rmSync(join(folder, name), { force: true });
+        // Only this layer's own files: a layer called "a" must not take
+        // the files of a layer called "a.b".
+        for (const ext of SHAPEFILE_EXTENSIONS) {
+          rmSync(join(folder, `${layer.name}.${ext}`), { force: true });
         }
       },
     );

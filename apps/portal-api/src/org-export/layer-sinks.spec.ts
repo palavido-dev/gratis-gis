@@ -190,6 +190,36 @@ describe('export format writers', () => {
     ).rejects.toThrow(/mixes/);
     await sink.finish();
   });
+  it('discarding a shapefile layer removes only its own files', async () => {
+    const sink = createSinks(['shapefile'], dir)[0]!;
+    const keep = await sink.open({ name: 'a.b', geometryType: 'point', fields: [] });
+    await keep.write([
+      {
+        type: 'Feature',
+        id: 'k1',
+        properties: {},
+        geometry: { type: 'Point', coordinates: [1, 1] },
+      },
+    ] as unknown as FeatureRecord[]);
+    await keep.end();
+    const drop = await sink.open({ name: 'a', geometryType: 'point', fields: [] });
+    await drop.write([
+      {
+        type: 'Feature',
+        id: 'd1',
+        properties: {},
+        geometry: { type: 'Point', coordinates: [2, 2] },
+      },
+    ] as unknown as FeatureRecord[]);
+    await drop.discard();
+    await sink.finish();
+    const files = readdirSync(join(dir, FORMAT_FOLDER.shapefile));
+    expect(files.filter((f) => f.startsWith('a.') && !f.startsWith('a.b.'))).toEqual([]);
+    expect(files).toEqual(expect.arrayContaining(['a.b.shp', 'a.b.dbf', 'a.b.shx']));
+    const mapping = sink.extraFiles()[0]!.text;
+    expect(mapping).toContain('a.b,');
+    expect(mapping).not.toMatch(/^a,/m);
+  });
 });
 
 function areaOf(gdal: Awaited<ReturnType<typeof loadGdalHardened>>, g: unknown): number {

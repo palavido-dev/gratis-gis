@@ -159,6 +159,8 @@ describe('redactSecrets', () => {
       signed: 'https://bucket.example/o?X-Amz-Signature=deadbeef&size=3',
       design: 'https://example.test/page?design=1&author=me',
       accessKey: 'AKIA...',
+      apikey: 'k1',
+      apiKey: 'k2',
       pwd: 'p',
       passwd: 'p',
       bearer: 'b',
@@ -170,7 +172,7 @@ describe('redactSecrets', () => {
     );
     expect(out.signed).toBe('https://bucket.example/o?X-Amz-Signature=[removed]&size=3');
     expect(out.design).toBe('https://example.test/page?design=1&author=me');
-    for (const k of ['accessKey', 'pwd', 'passwd', 'bearer', 'password']) {
+    for (const k of ['accessKey', 'apikey', 'apiKey', 'pwd', 'passwd', 'bearer', 'password']) {
       expect(out[k]).toBe('[removed]');
     }
     expect(out.theme).toEqual({ tokens: { color: '#fff' } });
