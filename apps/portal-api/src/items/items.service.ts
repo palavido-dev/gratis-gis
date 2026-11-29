@@ -3191,6 +3191,14 @@ export class ItemsService {
     // A save may keep the references the item already holds, even to
     // an item the author can no longer read; every new one must be
     // readable by the author (item-references.ts).
+    // Only a changed value is checked: a full-item save that sends the
+    // stored boundary back must keep working.
+    if (input.publicGeoBoundaryId !== (tierFields.publicGeoBoundaryId ?? null)) {
+      await this.assertBoundaryBelongs(item.orgId, input.publicGeoBoundaryId);
+    }
+    if (input.orgGeoBoundaryId !== (tierFields.orgGeoBoundaryId ?? null)) {
+      await this.assertBoundaryBelongs(item.orgId, input.orgGeoBoundaryId);
+    }
     if (
       input.data !== undefined ||
       input.publicGeoBoundaryId !== undefined ||
@@ -4269,6 +4277,33 @@ export class ItemsService {
   }
 
   /**
+   * A tier or share boundary must belong with the item it clips: a
+   * geo_boundary of the item's own org, or a public one (the rule
+   * `?clip=` uses). Anything else, another org's private boundary or a
+   * missing one, is refused with the same answer, so a save cannot be
+   * used to probe boundaries of other orgs. Null, undefined and an
+   * unchanged value need no check.
+   */
+  private async assertBoundaryBelongs(
+    itemOrgId: string,
+    boundaryId: string | null | undefined,
+  ): Promise<void> {
+    if (!boundaryId) return;
+    const ok = await runAsSystem('boundary-belongs', async () =>
+      this.prisma.item.findFirst({
+        where: {
+          id: boundaryId,
+          type: 'geo_boundary',
+          deletedAt: null,
+          OR: [{ orgId: itemOrgId }, { access: 'public' }],
+        },
+        select: { id: true },
+      }),
+    );
+    if (!ok) throw new BadRequestException('Boundary not found.');
+  }
+
+  /**
    * Remove a now-purged item id from every list that still names it.
    *
    * Soft-delete deliberately does NOT do this, so restoring from the
@@ -4912,6 +4947,7 @@ export class ItemsService {
       );
     }
     await this.assertPrincipalExists(input.principalType, input.principalId, item.orgId);
+    await this.assertBoundaryBelongs(item.orgId, input.geoBoundaryId);
     // Build the update payload conditionally so an undefined field
     // doesn't overwrite a previously-set value. `null` is the explicit
     // "clear" signal and DOES pass through to Prisma.

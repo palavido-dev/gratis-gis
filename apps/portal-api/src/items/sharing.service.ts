@@ -283,6 +283,10 @@ export class SharingService {
             id: { in: Array.from(boundaryIds) },
             type: 'geo_boundary',
             deletedAt: null,
+            // The boundary must belong with the item: same org, or
+            // public (the rule ?clip= uses). Another org's private
+            // boundary closes the clip instead of being applied.
+            OR: [{ orgId: item.orgId }, { access: 'public' }],
           },
           select: { id: true, data: true },
         }),

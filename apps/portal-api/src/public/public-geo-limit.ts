@@ -30,6 +30,7 @@ import type { PrismaService } from '../prisma/prisma.service.js';
 export async function publicTierGeoLimit(
   prisma: PrismaService,
   boundaryId: string | null | undefined,
+  layerOrgId: string,
 ): Promise<unknown | undefined> {
   if (typeof boundaryId !== 'string' || boundaryId.length === 0) {
     return undefined;
@@ -37,10 +38,18 @@ export async function publicTierGeoLimit(
   // System work: the id comes from the layer the caller may already
   // read, and only its geometry is used. A boundary that is private to
   // the layer's org is hidden from a reader in another org, which would
-  // close the clip and hide every feature.
+  // close the clip and hide every feature. The boundary must belong
+  // with the layer: same org, or public (the rule ?clip= uses). A
+  // layer that names another org's private boundary gets a closed
+  // clip, so which features show cannot reveal that boundary's shape.
   const row = await runAsSystem('public-tier-boundary', async () =>
     await prisma.item.findFirst({
-      where: { id: boundaryId, type: 'geo_boundary', deletedAt: null },
+      where: {
+          id: boundaryId,
+          type: 'geo_boundary',
+          deletedAt: null,
+          OR: [{ orgId: layerOrgId }, { access: 'public' }],
+        },
       select: { data: true },
     }),
   );
@@ -52,4 +61,4 @@ export const PUBLIC_BOUNDARY_WARNING =
   'The public geographic boundary is missing or has no geometry. Public readers see no features until you choose a boundary that still exists.';
 
 /** The select fragment every public data_layer lookup needs. */
-export const PUBLIC_TIER_SELECT = { publicGeoBoundaryId: true } as const;
+export const PUBLIC_TIER_SELECT = { publicGeoBoundaryId: true, orgId: true } as const;

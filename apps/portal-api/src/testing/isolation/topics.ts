@@ -498,6 +498,63 @@ export const TOPICS: Topic[] = [
     },
   },
   {
+    // A layer may only be clipped by a boundary of its own org or a
+    // public one. Otherwise an admin could point a public layer at
+    // another org's private boundary and read its shape off which
+    // features show.
+    name: "a layer cannot be clipped by another org's private boundary, at save or at read",
+    modes: BOTH,
+    async run(state) {
+      const { app, fx, pool, hosts } = state;
+      const p: string[] = [];
+      const layer = fx.B.items['data_layer:public'];
+      if (!layer) return verdict(['seed has no public data layer for org B']);
+      // Covers B's public rows (see AREAS in the seed), so a clip that
+      // applied would keep 2 features and a closed one shows none.
+      const aPrivate = await createItem(state, fx.A.users.admin, {
+        type: 'geo_boundary',
+        title: "A's private boundary",
+        access: 'private',
+        data: { geometry: square([-116.45, 34.05], 1) },
+      });
+      if (!aPrivate.id) return verdict([`could not create the boundary: ${short(aPrivate.res)}`]);
+      // At save: B's admin may not point the layer at it.
+      const save = await api(app.baseUrl, fx.B.users.admin, 'PATCH', `/api/items/${layer}`, {
+        publicGeoBoundaryId: aPrivate.id,
+      });
+      if (save.status < 400 || save.status >= 500) {
+        p.push(`B pointed its layer at A's private boundary: expected a 4xx, got ${short(save)}`);
+      }
+      // At share: the same rule for a share's boundary.
+      const share = await api(app.baseUrl, fx.B.users.admin, 'POST', `/api/items/${layer}/share`, {
+        principalType: 'user',
+        principalId: fx.B.users.viewer.id,
+        permission: 'view',
+        geoBoundaryId: aPrivate.id,
+      });
+      if (share.status >= 200 && share.status < 300) {
+        p.push(`B shared its layer with A's private boundary as the clip: ${short(share)}`);
+      }
+      // At read: a stored reference that got there some other way
+      // closes the clip rather than applying it.
+      await pool.query('UPDATE item SET public_geo_boundary_id = $1 WHERE id = $2', [aPrivate.id, layer]);
+      try {
+        const path = `/api/public/items/${layer}/layers/${LAYER_ID}/geojson?org=${fx.B.slug}`;
+        const readers: Array<[string, { token: string } | null]> = [
+          ['signed out', null],
+          ...(hosts ? [] : ([["A's admin", fx.A.users.admin]] as Array<[string, { token: string }]>)),
+        ];
+        for (const [label, who] of readers) {
+          const n = featureCount(await api(app.baseUrl, who, 'GET', path));
+          if (n !== 0) p.push(`${label}: another org's private boundary was applied or ignored (${n} features)`);
+        }
+      } finally {
+        await pool.query('UPDATE item SET public_geo_boundary_id = NULL WHERE id = $1', [layer]);
+      }
+      return verdict(p);
+    },
+  },
+  {
     name: 'a boundary clip from another org applies only when it is public',
     modes: BOTH,
     async run(state) {
