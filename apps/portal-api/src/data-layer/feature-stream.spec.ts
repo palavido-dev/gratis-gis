@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { EventEmitter } from 'node:events';
+import { BadRequestException } from '@nestjs/common';
 import type { Response as ExpressResponse } from 'express';
 
 import { onceDrain, streamFeatureCollection } from './feature-stream.js';
@@ -11,6 +12,7 @@ function fakeRes() {
     headers,
     body: '',
     ended: false,
+    destroyed: false,
     headersSent: false,
     blockOnce: false,
   };
@@ -33,6 +35,9 @@ function fakeRes() {
     },
     end() {
       state.ended = true;
+    },
+    destroy() {
+      state.destroyed = true;
     },
   });
   return { res: ee as unknown as ExpressResponse, state };
@@ -106,6 +111,72 @@ describe('streamFeatureCollection', () => {
     expect(state.body).toBe(
       JSON.stringify({ type: 'FeatureCollection', features }),
     );
+  });
+});
+
+describe('streamFeatureCollection budget', () => {
+  const feature = { type: 'Feature', properties: { name: 'x'.repeat(100) } };
+  const size = JSON.stringify(feature).length;
+
+  it('refuses with a 400 before any bytes when the first batch is over the cap', async () => {
+    const { res, state } = fakeRes();
+    let released = false;
+    async function* gen() {
+      try {
+        yield [feature, feature, feature];
+      } finally {
+        released = true;
+      }
+    }
+    await expect(
+      streamFeatureCollection(res, gen(), { maxBytes: size, maxMs: null }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(state.headersSent).toBe(false);
+    expect(released).toBe(true);
+  });
+
+  it('cuts the connection, without a closing ]}, once a later batch crosses the cap', async () => {
+    const { res, state } = fakeRes();
+    let released = false;
+    async function* gen() {
+      try {
+        for (let i = 0; i < 100; i++) yield [feature];
+      } finally {
+        released = true;
+      }
+    }
+    await streamFeatureCollection(res, gen(), { maxBytes: size * 5, maxMs: null });
+    expect(state.destroyed).toBe(true);
+    expect(state.ended).toBe(false);
+    expect(state.body.endsWith(']}')).toBe(false);
+    expect(state.body.length).toBeLessThanOrEqual(size * 5 + 50);
+    expect(released).toBe(true);
+  });
+
+  it('cuts the connection once the time budget runs out', async () => {
+    const { res, state } = fakeRes();
+    async function* gen() {
+      yield [feature];
+      await new Promise((r) => setTimeout(r, 30));
+      yield [feature];
+      yield [feature];
+    }
+    await streamFeatureCollection(res, gen(), { maxBytes: null, maxMs: 10 });
+    expect(state.destroyed).toBe(true);
+    expect(state.body.endsWith(']}')).toBe(false);
+  });
+
+  it('delivers a collection that fits exactly', async () => {
+    const { res, state } = fakeRes();
+    const features = [feature, feature];
+    const whole = JSON.stringify({ type: 'FeatureCollection', features });
+    await streamFeatureCollection(res, batchesOf([[feature], [feature]]), {
+      maxBytes: whole.length - 2,
+      maxMs: null,
+    });
+    // The closing ]} is not charged: the cap bounds feature bytes.
+    expect(state.body).toBe(whole);
+    expect(state.destroyed).toBe(false);
   });
 });
 

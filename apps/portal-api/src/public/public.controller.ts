@@ -23,7 +23,11 @@ import {
   type EngineVia,
 } from '../data-layer/features.service.js';
 import type { GeoJsonGeometry } from '@gratis-gis/engine';
-import { parsePagingParams } from '../data-layer/feature-paging.js';
+import {
+  featureStreamBudget,
+  parsePagingParams,
+  unpagedFeatureReadAllowed,
+} from '../data-layer/feature-paging.js';
 import {
   parseAggregateQuery,
   parseVia,
@@ -532,6 +536,13 @@ export class PublicController {
       res.json(await this.v3.listFeatures(itemId, layerId, opts));
       return;
     }
+    // An install that turned unpaged reads off meant the public mirror
+    // too; it is the anonymous copy of the same route.
+    if (!unpagedFeatureReadAllowed()) {
+      throw new BadRequestException(
+        'Unpaged feature reads are disabled on this install. Pass limit and cursor. Nothing was truncated.',
+      );
+    }
     // Whole-collection read: stream it so a large public layer cannot
     // buffer up to 100k features in memory and OOM a replica for an
     // anonymous caller.
@@ -539,6 +550,7 @@ export class PublicController {
     await streamFeatureCollection(
       res,
       this.v3.iterateFeatures(itemId, layerId, iterOpts),
+      featureStreamBudget('public'),
     );
   }
 
