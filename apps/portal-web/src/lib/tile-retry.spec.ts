@@ -72,9 +72,9 @@ describe('MapLibre as shipped', () => {
   );
 
   function declaration(name: string): string {
-    const match = new RegExp(`declare class ${name.replace(/[$]/g, '\\$&')}\\b`).exec(dts);
-    expect(match).not.toBeNull();
-    const start = match!.index;
+    // A plain search: the names are fixed and `Map$1` has a dollar sign.
+    const start = dts.indexOf(`declare class ${name} `);
+    expect(start).toBeGreaterThan(-1);
     const end = dts.indexOf('\n}\n', start);
     return dts.slice(start, end);
   }
