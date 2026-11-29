@@ -115,6 +115,9 @@ function contextFor(user: AuthUser, handler: unknown): ExecutionContext {
 const ORG_SCOPED_IN_MULTI = [
   'admin/admin-security.controller.ts#getEmbedOrigins',
   'admin/admin-security.controller.ts#putEmbedOrigins',
+  'import-ago/import-ago.controller.ts#createConnection',
+  'import-ago/import-ago.controller.ts#updateConnection',
+  'import-ago/import-ago.controller.ts#deleteConnection',
 ];
 
 describe('operator organization in multi mode', () => {

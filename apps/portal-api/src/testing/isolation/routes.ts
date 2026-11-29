@@ -177,13 +177,30 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/admin/geocoder/openaddresses/connect': op(),
   'POST /api/admin/geocoder/openaddresses/signup': op(),
   'PUT /api/admin/geocoder': op(),
-  'DELETE /api/admin/import-ago/connections/:id': op({
-    params: { id: '=00000000-0000-4000-8000-000000000001' },
+  // AGO connections: in multi mode each org owns its own (create, edit,
+  // delete and list act on the caller's org); in single mode the
+  // mutating routes stay operator-only, as before.
+  'DELETE /api/admin/import-ago/connections/:id': write({
+    params: { id: 'job:agoConnection' },
+    single: {
+      cls: 'operator-only',
+      check: 'operator',
+      params: { id: '=00000000-0000-4000-8000-000000000001' },
+    },
   }),
-  'PATCH /api/admin/import-ago/connections/:id': op({
-    params: { id: '=00000000-0000-4000-8000-000000000001' },
+  'PATCH /api/admin/import-ago/connections/:id': write({
+    params: { id: 'job:agoConnection' },
+    body: () => ({ displayName: 'renamed' }),
+    single: {
+      cls: 'operator-only',
+      check: 'operator',
+      params: { id: '=00000000-0000-4000-8000-000000000001' },
+    },
   }),
-  'POST /api/admin/import-ago/connections': op(),
+  'POST /api/admin/import-ago/connections': own({
+    body: () => ({ orgUrl: 'https://ago-new.example.test', clientId: 'client-new' }),
+    single: { cls: 'operator-only', check: 'operator' },
+  }),
   'DELETE /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
   'GET /api/admin/security': op(),
   'POST /api/admin/security/oidc': op(),
@@ -257,17 +274,21 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/admin/housekeeping/summary': list(),
   'POST /api/admin/housekeeping/build-search-indexes': own(),
   'POST /api/admin/housekeeping/recompute-extents': own(),
-  'GET /api/admin/import-ago/connections': list(),
+  'GET /api/admin/import-ago/connections': list({
+    single: { check: 'skip', reason: 'single mode has no org boundary; rows have no owner' },
+  }),
   'GET /api/admin/import-ago/connections/:id': read({
-    params: { id: '=00000000-0000-4000-8000-000000000001' },
-    control: 'skip',
-    reason: 'no connection seeded',
+    params: { id: 'job:agoConnection' },
+    single: { check: 'skip', reason: 'single mode has no org boundary; rows have no owner' },
   }),
   'GET /api/admin/import-ago/run/:id': read({ params: { id: 'job:agoImport' } }),
-  'POST /api/admin/import-ago/oauth/start': skip(
-    'org-private',
-    'starts an outside OAuth flow; needs a connection',
-  ),
+  'POST /api/admin/import-ago/oauth/start': read({
+    body: (victim) => ({
+      connectionId: victim.jobs.agoConnection,
+      redirectUri: 'https://portal.example.test/admin/migrations/from-ago/callback',
+    }),
+    single: { check: 'skip', reason: 'single mode has no org boundary; rows have no owner' },
+  }),
   'POST /api/admin/import-ago/preview': skip('org-private', 'calls an outside portal'),
   'POST /api/admin/import-ago/run': skip('org-private', 'calls an outside portal'),
   'POST /api/admin/import-ago/run/start': skip('org-private', 'calls an outside portal'),

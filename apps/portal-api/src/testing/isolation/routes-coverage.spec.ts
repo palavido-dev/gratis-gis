@@ -72,4 +72,7 @@ describe('isolation route table', () => {
 const ORG_SCOPED_WHEN_MULTI = new Set([
   'GET /api/admin/security/embed-origins',
   'PUT /api/admin/security/embed-origins',
+  'POST /api/admin/import-ago/connections',
+  'PATCH /api/admin/import-ago/connections/:id',
+  'DELETE /api/admin/import-ago/connections/:id',
 ]);
