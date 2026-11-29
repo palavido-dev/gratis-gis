@@ -22,3 +22,9 @@ CREATE UNIQUE INDEX "ago_oauth_connection_org_id_org_host_key"
 -- owner keep the old rule: one connection per host.
 CREATE UNIQUE INDEX "ago_oauth_connection_org_host_unowned_key"
     ON "ago_oauth_connection"("org_host") WHERE "org_id" IS NULL;
+
+-- Removing an org removes its connections.
+ALTER TABLE "ago_oauth_connection"
+    ADD CONSTRAINT "ago_oauth_connection_org_id_fkey"
+    FOREIGN KEY ("org_id") REFERENCES "organization"("id")
+    ON DELETE CASCADE ON UPDATE CASCADE;

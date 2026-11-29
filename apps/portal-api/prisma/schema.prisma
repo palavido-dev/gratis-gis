@@ -257,6 +257,7 @@ model Organization {
   users                 User[]
   groups                Group[]
   items                 Item[]
+  agoOauthConnections   AgoOauthConnection[]
   notificationTemplates NotificationTemplate[]
   /// Opt-in AI provider. No row means AI is off.
   aiProvider            OrgAiProvider?
@@ -1604,6 +1605,8 @@ model AgoOauthConnection {
   /// User who registered the connection. Informational; not used
   /// for authz today (any org admin can edit any connection).
   createdById String   @map("created_by_id") @db.Uuid
+
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@unique([orgId, orgHost])
   @@map("ago_oauth_connection")
