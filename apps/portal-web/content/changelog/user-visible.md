@@ -24,6 +24,9 @@ new release banner when cutting a version tag.
 ## 2026-11-25 - Place features with a centre pin, and snap
 In the field app the form opens straight away and a pin sits in the middle of the map. A new point is Not set until Add point puts it under the pin, and Update point moves it there again; a line or polygon gets each vertex with Add vertex, Update vertex moves the last one, and the form shows its length or area. Tap Locate and the pin follows your GPS. New points and vertices snap onto the features already on the map, and you can turn snapping off in the ⋮ menu.
 
+## 2026-11-24 - Encrypted off-site backups
+Backups can now be copied to storage at another provider, such as Backblaze B2, Cloudflare R2, AWS S3 or Hetzner, encrypted to a key only you hold: your portal can make the copies but cannot read them. You make the key on your own computer and keep it with its passphrase; lose both and the copies cannot be opened by anyone. A new Test latest backup button checks that the newest backup really restores, and a script brings a portal back on a new server from the off-site copy and your key, showing which copy it will use and asking before it changes anything. If the key is ever changed, every admin who runs the portal is told. Every copy is also signed by your portal: add its verify key, shown on the Backup page, to your key file, and a restore checks that a copy was really made by your portal before it changes anything. If a copy cannot be fully checked, the restore says what was and was not checked, and goes on only when you confirm that kind of copy by name.
+
 ## 2026-11-24 - Apps from templates with items you cannot open
 Making an app from a saved template no longer fails when the template uses items you cannot open. The app is made without them and lists what was left out.
 

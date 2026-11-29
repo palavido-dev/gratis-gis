@@ -414,6 +414,15 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'succeeded', 'https://example.test', '{}'::jsonb) RETURNING id`,
     [admin.id, id],
   );
+  // An AGO connection owned by the org (multi mode scopes these per
+  // org). The host differs per org so a leak shows in a response.
+  const agoHost = `ago-${fx.slug}.example.test`;
+  fx.jobs.agoConnection = await ins(
+    `INSERT INTO ago_oauth_connection (org_url, org_host, org_id, display_name, client_id, created_by_id)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+    [`https://${agoHost}`, agoHost, id, `AGO ${marker(key)}`, `client-${fx.slug}`, admin.id],
+  );
+  fx.secrets.push(agoHost);
   if (map) {
     fx.jobs.offline = await ins(
       `INSERT INTO offline_package (org_id, item_id, area_id, created_by, status, bbox, min_zoom, max_zoom, source_url)
