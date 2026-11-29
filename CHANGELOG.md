@@ -529,6 +529,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Fixed
 
+- Custom apps opened in Portuguese, Spanish, French or German no longer show English from GratisGIS itself. The last 22 hard-coded sentences in the app runtime (empty states, save messages, the recipe panel, drawers and menus) now use the language catalogs, and about 190 runtime texts that were still English copies in the four other languages are translated. A test now fails when a runtime text is left identical to English in another language.
 - Putting the stored files back from an off-site copy (`offsite-cli.js
   put-objects`) now unpacks only the stored files, not the database dump
   in the same archive, so it needs far less disk.

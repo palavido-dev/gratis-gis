@@ -3216,8 +3216,7 @@ function LayerPropertiesDialog({
           </dd>
         </dl>
         <p className="border-t border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-0))] px-4 py-2 text-2xs italic text-[hsl(var(--app-muted))]">
-          Properties shown here are session-only. Refreshing the
-          page resets them.
+          {t('customRuntime.symbologyDialog.propertiesSessionOnly')}
         </p>
       </DialogContent>
     </Dialog>
@@ -3400,7 +3399,7 @@ function LegendWidgetRender({ widget }: { widget: CustomWidget }) {
         <p className="p-2 text-xs italic text-[hsl(var(--app-muted))]">{t('customRuntime.empty.noBoundMap')}</p>
       ) : layers.length === 0 ? (
         <p className="p-2 text-xs italic text-[hsl(var(--app-muted))]">
-          Nothing visible to describe.
+          {t('customRuntime.empty.nothingVisibleDescribe')}
         </p>
       ) : (
         <>
@@ -3599,7 +3598,7 @@ function SearchWidgetRender({ widget }: { widget: CustomWidget }) {
     return (
       <WidgetFrame icon={SearchIcon} title={t('customRuntime.widgets.search')}>
         <p className="p-3 text-xs italic text-[hsl(var(--app-muted))]">
-          Bind to a Map widget to enable.
+          {t('customRuntime.empty.bindMapToEnableSearch')}
         </p>
       </WidgetFrame>
     );
@@ -3933,7 +3932,7 @@ function PrintWidgetRender({ widget }: { widget: CustomWidget }) {
             className="inline-flex items-center gap-1.5 rounded-md border border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-3 py-1.5 text-xs font-medium text-[hsl(var(--app-ink-1))] hover:bg-[hsl(var(--app-surface-2))] disabled:opacity-50"
           >
             <Printer className="h-3.5 w-3.5" />
-            Browser print
+            {t('customRuntime.common.browserPrint')}
           </button>
         </div>
       </WidgetFrame>
@@ -6339,7 +6338,7 @@ function ImageWidgetRender({ widget }: { widget: CustomWidget }) {
   if (!resolvedUrl) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-[hsl(var(--app-surface-2)/0.4)] text-xs text-[hsl(var(--app-muted))]">
-        No image set
+        {t('customRuntime.common.noImageSet')}
       </div>
     );
   }
@@ -7020,7 +7019,7 @@ function OsmAttributionChip({
       <div className="pointer-events-none fixed left-0 right-0 top-20 z-900 flex justify-center">
         <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[hsl(var(--app-warn)/0.4)] bg-[hsl(var(--app-warn)/0.1)] px-3 py-1.5 text-2xs shadow-raised">
           <span className="font-medium text-[hsl(var(--app-warn))]">
-            No matches in this area
+            {t('customRuntime.common.noMatchesInArea')}
           </span>
           <span className="text-[hsl(var(--app-warn))]">·</span>
           <a
@@ -7073,7 +7072,7 @@ function OsmAttributionChip({
             aria-label={t('customRuntime.a11y.saveFeaturesAsLayer')}
             title={t('customRuntime.a11y.saveFeaturesAsLayer')}
           >
-            Save as layer
+            {t('customRuntime.common.saveAsLayer')}
           </button>
         ) : null}
         {saveState.kind === 'saving' ? (
@@ -7086,13 +7085,13 @@ function OsmAttributionChip({
             rel="noopener noreferrer"
             className="rounded-md border border-[hsl(var(--app-accent)/0.4)] bg-[hsl(var(--app-accent)/0.1)] px-2 text-2xs font-medium text-[hsl(var(--app-accent))] hover:bg-[hsl(var(--app-accent)/0.2)]"
           >
-            Saved. Open layer
+            {t('customRuntime.common.savedOpenLayer')}
           </a>
         ) : null}
         {saveState.kind === 'error' ? (
           <>
             <span className="text-[hsl(var(--app-danger))]" title={saveState.message}>
-              Save failed
+              {t('customRuntime.common.saveFailed')}
             </span>
             <button
               type="button"
@@ -7869,12 +7868,13 @@ function DividerWidgetRender({ widget }: { widget: CustomWidget }) {
 }
 
 function EmbedWidgetRender({ widget }: { widget: CustomWidget }) {
+  const t = useT();
   if (widget.config.kind !== 'embed') return null;
   const { url, title, strict } = widget.config;
   if (!url) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-[hsl(var(--app-surface-2)/0.4)] text-xs text-[hsl(var(--app-muted))]">
-        No URL set
+        {t('customRuntime.common.noUrlSet')}
       </div>
     );
   }
@@ -8478,7 +8478,7 @@ function MagicOutlineWidgetRender({ widget }: { widget: CustomWidget }) {
                     }
                   }}
                 />
-                Review before saving
+                {t('customRuntime.common.reviewBeforeSaving')}
               </label>
               {pending ? (
                 <div className="flex items-center gap-2 rounded-full bg-[hsl(var(--app-surface-0)/0.95)] px-2 py-1 shadow-lg backdrop-blur-xs">
@@ -8491,7 +8491,7 @@ function MagicOutlineWidgetRender({ widget }: { widget: CustomWidget }) {
                     }}
                     className="rounded-full bg-[hsl(var(--app-accent))] px-3 py-1 text-2xs font-medium text-white hover:opacity-90"
                   >
-                    Save outline
+                    {t('customRuntime.common.saveOutline')}
                   </button>
                   <button
                     type="button"
@@ -9301,7 +9301,7 @@ function CreateFeatureWidgetRender({ widget }: { widget: CustomWidget }) {
       {phase.kind === 'picking' ? (
         <div className="flex-1 overflow-auto rounded-md border border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-0))]">
           <p className="border-b border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-3 py-1.5 text-2xs font-semibold uppercase tracking-wide text-[hsl(var(--app-muted))]">
-            Pick a layer to add to
+            {t('customRuntime.features.pickLayerToAdd')}
           </p>
           <ul>
             {targets.map((t) => (
@@ -9638,7 +9638,7 @@ function EditFeatureWidgetRender({ widget }: { widget: CustomWidget }) {
                     role="status"
                     className="pointer-events-none rounded-full bg-[hsl(var(--app-surface-0)/0.95)] px-4 py-1.5 text-xs font-medium text-[hsl(var(--app-ink-1))] shadow-lg backdrop-blur-xs"
                   >
-                    Click any editable feature on the map.
+                    {t('customRuntime.features.clickAnyEditable')}
                   </div>
                 ) : (
                   <div className="max-h-[70vh] w-full overflow-auto shadow-lg">
@@ -9672,7 +9672,7 @@ function EditFeatureWidgetRender({ widget }: { widget: CustomWidget }) {
       </button>
       {active && !editing ? (
         <p className="rounded-md border border-[hsl(var(--app-accent)/0.5)] bg-[hsl(var(--app-accent)/0.1)] p-2 text-2xs text-[hsl(var(--app-ink-1))]">
-          Click any editable feature on the map.
+          {t('customRuntime.features.clickAnyEditable')}
         </p>
       ) : null}
       {editing ? <div className="flex-1">{formCard}</div> : null}

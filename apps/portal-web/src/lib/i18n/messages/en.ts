@@ -5621,6 +5621,7 @@ export const en = {
       shrinkBack: "Shrink back",
       shrinkBackEsc: "Shrink back (Esc)",
       tabs: "Tabs",
+      closeDrawer: "Close drawer",
     },
     chart: {
       allOption: "All {label}",
@@ -5651,6 +5652,7 @@ export const en = {
       returnToNow: "Return to Now",
       startBuilding: "Start building",
       viewingAsOf: "Viewing as of",
+      emptyMenu: "Empty menu. Drop tools into this stack in the designer.",
     },
     common: {
       addCurrentView: "+ Add current view",
@@ -5732,6 +5734,7 @@ export const en = {
       welcome: "Welcome",
       yes: "Yes",
       zoomToLayer: "Zoom to layer",
+      reviewBeforeSaving: "Review before saving",
     },
     empty: {
       bindMapToEnable: "Bind a map widget to enable.",
@@ -5800,6 +5803,7 @@ export const en = {
       selectOnMapFirst: "Select feature(s) on the bound map first.",
       timeTravelDisabled: "Editing is disabled while viewing a past snapshot. Reset the time slider to enable.",
       timeTravelDisabledShort: "Editing is disabled while viewing a past snapshot.",
+      clickAnyEditable: "Click any editable feature on the map.",
     },
     attributeTable: {
       configureHint:
@@ -5858,6 +5862,14 @@ export const en = {
       profile: "Profile",
       search: "Search",
       select: "Select",
+    },
+    recipePanel: {
+      fillInputs: "Fill in the inputs below, then click Run.",
+      noRuntimeInputs: "This tool has no runtime inputs. Click Run to execute.",
+      filtersOptional: "Filters (optional)",
+      noLocationSet: "No location set",
+      matchOperator: "Match operator",
+      removeFilter: "Remove filter",
     },
   },
 
