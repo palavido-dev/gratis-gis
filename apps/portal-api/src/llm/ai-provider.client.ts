@@ -12,14 +12,97 @@ import {
 
 const MAX_RESPONSE_BYTES = 200_000;
 
+/** What the provider said when it refused a call. Never holds the key. */
+export interface ProviderErrorDetail {
+  status: number;
+  /** The provider's own error type, such as `invalid_request_error`. */
+  type: string | null;
+  /** The provider's own message, trimmed and with the key removed. */
+  message: string | null;
+}
+
 export class ProviderCallError extends Error {
   constructor(
     message: string,
     readonly reason: 'unreachable' | 'http' | 'bad-json' | 'empty' | 'too-large',
+    readonly detail: ProviderErrorDetail | null = null,
   ) {
     super(message);
     this.name = 'ProviderCallError';
   }
+}
+
+const MAX_ERROR_BODY_BYTES = 8_000;
+const MAX_ERROR_MESSAGE_CHARS = 400;
+
+/**
+ * Pull the error type and message out of a provider's error body.
+ * OpenAI, Anthropic, xAI and most compatible servers send
+ * `{ error: { type, message } }`; Gemini-style bodies use `status`.
+ * Anything else is cut down to a short plain-text snippet. The key is
+ * replaced wherever it appears, in case a provider echoes it back.
+ */
+export function readProviderErrorDetail(
+  status: number,
+  body: string,
+  apiKey: string,
+): ProviderErrorDetail {
+  let type: string | null = null;
+  let message: string | null = null;
+  try {
+    const parsed = JSON.parse(body) as unknown;
+    const err =
+      parsed && typeof parsed === 'object' && 'error' in parsed
+        ? (parsed as { error: unknown }).error
+        : parsed;
+    if (typeof err === 'string') {
+      message = err;
+    } else if (err && typeof err === 'object') {
+      const o = err as Record<string, unknown>;
+      if (typeof o.type === 'string') type = o.type;
+      else if (typeof o.status === 'string') type = o.status;
+      else if (typeof o.code === 'string') type = o.code;
+      if (typeof o.message === 'string') message = o.message;
+    }
+  } catch {
+    message = body;
+  }
+  const clean = (v: string | null): string | null => {
+    if (!v) return null;
+    let out = v.replace(/\s+/g, ' ').trim();
+    if (apiKey.length >= 8) out = out.split(apiKey).join('[key]');
+    // Provider messages that quote a bearer token or an `sk-` style key.
+    out = out.replace(/\b(sk|xai|key)-[A-Za-z0-9_-]{8,}/g, '[key]');
+    return out.length > MAX_ERROR_MESSAGE_CHARS
+      ? `${out.slice(0, MAX_ERROR_MESSAGE_CHARS)}...`
+      : out || null;
+  };
+  return { status, type: clean(type), message: clean(message) };
+}
+
+/**
+ * The 502 body for a failed provider call. Everyone gets the plain
+ * message; an org admin also gets the provider's status and message so
+ * a bad setting (a rejected parameter, a wrong model name) is visible
+ * without reading server logs.
+ */
+export function providerErrorBody(
+  err: ProviderCallError,
+  isAdmin: boolean,
+): Record<string, unknown> {
+  return {
+    statusCode: 502,
+    code: 'ai_provider_error',
+    error: 'Bad Gateway',
+    message: err.message,
+    ...(isAdmin && err.detail
+      ? {
+          providerStatus: err.detail.status,
+          ...(err.detail.type ? { providerType: err.detail.type } : {}),
+          ...(err.detail.message ? { providerMessage: err.detail.message } : {}),
+        }
+      : {}),
+  };
 }
 
 /**
@@ -74,11 +157,22 @@ export class AiProviderClient {
       );
     }
     if (!res.ok) {
-      this.log.warn(`ai provider ${config.provider} returned HTTP ${res.status}`);
-      await res.body?.cancel().catch(() => undefined);
+      let body = '';
+      try {
+        body = await readLimitedText(res, MAX_ERROR_BODY_BYTES);
+      } catch {
+        await res.body?.cancel().catch(() => undefined);
+      }
+      const detail = readProviderErrorDetail(res.status, body, config.apiKey);
+      this.log.warn(
+        `ai provider ${config.provider} returned HTTP ${res.status}` +
+          (detail.type ? ` (${detail.type})` : '') +
+          (detail.message ? `: ${detail.message}` : ''),
+      );
       throw new ProviderCallError(
         'The AI provider returned an error.',
         'http',
+        detail,
       );
     }
     const text = await readLimitedText(res, MAX_RESPONSE_BYTES);
