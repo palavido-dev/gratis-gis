@@ -65,6 +65,8 @@ describe('buildChatRequest', () => {
     };
     expect(parsed.system).toBe('sys');
     expect(parsed.messages).toEqual([{ role: 'user', content: 'hello' }]);
+    // Newer Claude models reject `temperature` with a 400.
+    expect(parsed).not.toHaveProperty('temperature');
   });
 
   it('appends /chat/completions to an Ollama base URL and skips response_format', () => {

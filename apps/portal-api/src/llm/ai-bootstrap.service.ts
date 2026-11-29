@@ -99,7 +99,7 @@ function defaultModel(provider: AiProviderId): string {
     case 'openai':
       return 'gpt-4o-mini';
     case 'anthropic':
-      return 'claude-haiku-4-5';
+      return 'claude-haiku-5-5';
     case 'xai':
       return 'grok-3-mini';
     case 'openai-compatible':
