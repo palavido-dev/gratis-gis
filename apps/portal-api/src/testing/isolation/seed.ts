@@ -539,6 +539,12 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     ],
     [`INSERT INTO feedback (id, message, org_id, user_id) VALUES (gen_random_uuid(), 'seed feedback', $1, $2)`, [id, admin.id]],
     [`INSERT INTO org_provisioning (org_id, step, status) VALUES ($1, 'seed', 'done')`, [id]],
+    [`INSERT INTO org_entitlement (org_id) VALUES ($1) ON CONFLICT (org_id) DO NOTHING`, [id]],
+    [
+      `INSERT INTO org_storage_hold (org_id, key, bytes, expires_at) VALUES ($1, $2, 1, now() + interval '1 day')`,
+      [id, `seed-${randomUUID()}`],
+    ],
+    [`INSERT INTO org_usage_event (org_id, threshold, used_bytes, limit_bytes) VALUES ($1, 80, 1, 1)`, [id]],
     [
       `INSERT INTO operator_request (key, action, request_hash, status, org_id)
        VALUES ($1, 'seed', 'seed', 'done', $2)`,
