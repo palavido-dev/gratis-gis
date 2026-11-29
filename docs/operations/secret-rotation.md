@@ -57,10 +57,16 @@ Rotation on a NAS is not supported yet, because the NAS rewrites its
    credential is still readable (with one key or the other), and running
    the command again carries on. It exits with 0 and says
    `Every stored credential uses the current key` when it is finished.
-6. **Remove the old key.** When the dry run in step 4 reports nothing
-   left to re-encrypt, clear `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` and run
-   `./infra/deploy.sh` again. From then on the old key opens nothing in
-   the live database.
+6. **Remove the old key.** Run the dry run from step 4 again, right
+   before you remove the key, and only continue if it reports
+   `Every stored credential uses the current key`. A dry run from
+   before the `--apply` is not enough: saving the geocoder or SMTP
+   settings while the rekey runs can write an old-key secret back after
+   the rekey has moved it, and a secret under a missing key reads as
+   empty with no error. Then clear `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS`
+   and run `./infra/deploy.sh` again. From then on the old key opens
+   nothing in the live database. Avoid saving settings in the admin area
+   while steps 5 and 6 are running.
 
 If the rekey reports **unreadable** credentials, no configured key opens
 them, for example because they were saved under a key from before an
@@ -68,6 +74,12 @@ earlier rotation. They are left unchanged. Add the key they were written
 with to `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` (several keys can be listed,
 separated by commas) and run it again, or re-enter those credentials in
 the portal.
+
+**Copies other than the live database.** Point-in-time recovery and
+WAL archives, off-site backup copies and database snapshots still hold
+credentials encrypted with the old key. Treat the old key as secret for
+as long as any of them is kept, and keep it with them if you may restore
+from one.
 
 **Keep the old key with your old backups.** A backup made before the
 rotation still holds credentials encrypted with the old key. To restore

@@ -138,7 +138,7 @@ describe('credential rekey sources', () => {
         if (entry.isDirectory()) walk(path);
         else if (path.endsWith('.ts') && !path.endsWith('.spec.ts')) {
           const text = readFileSync(path, 'utf8');
-          if (/\bencryptCredential\(/.test(text) && !path.endsWith('credential-cipher.ts') && !path.endsWith('credential-rekey.ts')) {
+          if (/\bencryptCredential\b/.test(text) && !path.endsWith('credential-cipher.ts') && !path.endsWith('credential-rekey.ts')) {
             callers.push(relative(root, path));
           }
         }

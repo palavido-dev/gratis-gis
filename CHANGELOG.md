@@ -14,6 +14,9 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   a rotation, and `credential-rekey.main.js` re-encrypts stored
   credentials one at a time (dry run by default, `--apply` to write,
   safe to stop and run again). See `docs/operations/secret-rotation.md`.
+  Keys must now be valid base64 that decodes to 32 bytes, and the
+  portal refuses to start otherwise. Rolling back to an older release
+  loses credentials saved since the upgrade; see `docs/UPGRADING.md`.
 - A monthly release schedule: a new version on the second Tuesday of
   each month at 9:00 AM Pacific, starting 2027-01-12, with patch
   releases in between only for security, data loss or blocking bugs.
