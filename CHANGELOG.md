@@ -429,6 +429,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   a truncated 200.
   `GRATIS_FEATURE_QUERY_PAGE=required` now also applies to the public
   routes, which kept streaming whole layers.
+- A mistyped `GRATIS_TENANCY` no longer turns tenant isolation off without a word. The API, worker, script runner and point cloud worker now stop at startup when it holds anything other than `single` or `multi` (unset still means `single`), and when a hosted-only setting (`CLOUD_BASE_DOMAIN`, `SYSTEM_DATABASE_URL`, `OPERATOR_API_TOKEN_SHA256`) is set while the mode is `single`. The message names what to fix. A self-hosted install that sets none of these is unaffected.
 - The offline recovery bundle reader (`infra/field-bundle/read-recovery.mjs`)
   now treats a bundle as untrusted. It refuses compression methods
   other than store and deflate, encrypted and ZIP64 entries, payloads

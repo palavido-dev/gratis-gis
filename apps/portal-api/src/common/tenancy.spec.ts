@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { isMultiTenant, logTenancyMode, resetTenancyModeForTests, tenancyMode } from './tenancy.js';
+import {
+  assertTenancyConfig,
+  isMultiTenant,
+  logTenancyMode,
+  resetTenancyModeForTests,
+  tenancyMode,
+} from './tenancy.js';
 
 describe('tenancy mode', () => {
   const saved = process.env.GRATIS_TENANCY;
@@ -17,13 +23,18 @@ describe('tenancy mode', () => {
     return tenancyMode();
   }
 
-  it('is single when unset, empty or anything but multi', () => {
+  it('is single when unset, empty or single', () => {
     expect(modeFor(undefined)).toBe('single');
     expect(modeFor('')).toBe('single');
-    expect(modeFor('single')).toBe('single');
-    expect(modeFor('mult')).toBe('single');
-    expect(modeFor('true')).toBe('single');
+    expect(modeFor('  ')).toBe('single');
+    expect(modeFor(' Single ')).toBe('single');
     expect(isMultiTenant()).toBe(false);
+  });
+
+  it('refuses any other value instead of falling back to single', () => {
+    for (const bad of ['mutli', 'mult', 'true', '1', 'hosted']) {
+      expect(() => modeFor(bad)).toThrow(/must be "single" or "multi"/);
+    }
   });
 
   it('is multi for multi, ignoring case and surrounding space', () => {
@@ -43,5 +54,37 @@ describe('tenancy mode', () => {
     modeFor(undefined);
     expect(logTenancyMode({ log })).toBe('single');
     expect(log).toHaveBeenCalledWith('Tenancy mode: single');
+  });
+
+  describe('hosted-only settings', () => {
+    it('are an error while the mode is single', () => {
+      for (const key of ['CLOUD_BASE_DOMAIN', 'SYSTEM_DATABASE_URL', 'OPERATOR_API_TOKEN_SHA256']) {
+        expect(() => assertTenancyConfig({ [key]: 'x' })).toThrow(new RegExp(`${key} is set`));
+        expect(() => assertTenancyConfig({ GRATIS_TENANCY: 'single', [key]: 'x' })).toThrow(key);
+      }
+    });
+
+    it('name every stray setting at once', () => {
+      expect(() =>
+        assertTenancyConfig({ CLOUD_BASE_DOMAIN: 'a.test', SYSTEM_DATABASE_URL: 'postgres://x' }),
+      ).toThrow(/CLOUD_BASE_DOMAIN, SYSTEM_DATABASE_URL are set/);
+    });
+
+    it('pass with multi, and an empty value counts as unset', () => {
+      expect(() =>
+        assertTenancyConfig({
+          GRATIS_TENANCY: 'multi',
+          CLOUD_BASE_DOMAIN: 'a.test',
+          SYSTEM_DATABASE_URL: 'postgres://x',
+          OPERATOR_API_TOKEN_SHA256: 'abc',
+        }),
+      ).not.toThrow();
+      expect(() => assertTenancyConfig({ SYSTEM_DATABASE_URL: '', CLOUD_BASE_DOMAIN: '  ' })).not.toThrow();
+      expect(() => assertTenancyConfig({})).not.toThrow();
+    });
+
+    it('a typo is caught here too', () => {
+      expect(() => assertTenancyConfig({ GRATIS_TENANCY: 'mutli' })).toThrow(/must be/);
+    });
   });
 });

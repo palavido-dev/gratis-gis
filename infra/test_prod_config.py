@@ -77,6 +77,18 @@ class ProdComposeTests(unittest.TestCase):
         self.assertNotIn("Do not point", header)
         self.assertIn("APP_DATABASE_URL", header)
 
+    def test_services_with_hosted_settings_also_get_the_mode(self):
+        # A service that gets CLOUD_BASE_DOMAIN or SYSTEM_DATABASE_URL but
+        # no GRATIS_TENANCY refuses to start (single mode with hosted
+        # settings is an error), so they must travel together.
+        names = re.findall(r"(?m)^  ([A-Za-z0-9_-]+):\n", PROD[: PROD.index("\nvolumes:")])
+        for name in names:
+            if name == "caddy":
+                continue
+            block = uncommented(service_block(name))
+            if "CLOUD_BASE_DOMAIN:" in block or "SYSTEM_DATABASE_URL:" in block:
+                self.assertIn("GRATIS_TENANCY: ${GRATIS_TENANCY:-}", block, name)
+
     def test_signing_secret_reaches_portal_api_only(self):
         # It signs ArcGIS Pro sign-ins for any user. Services that parse
         # untrusted files or run user code must not hold it. The default
