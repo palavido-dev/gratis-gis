@@ -23,8 +23,8 @@ export interface ExecuteRequest {
   source: string;
   /** The run's minted portal key. The only credential the child gets. */
   apiKeyToken: string;
-  /** Where the script finds the portal. Unset: this process's PORTAL_BASE_URL. */
-  gratisgisUrl?: string;
+  /** The org address to name in X-Forwarded-Host. Set only on an install that routes by address. */
+  forwardedHost?: string;
   timeoutSeconds: number;
   maxLogBytes: number;
   /** `python` (default) or `notebook`. */
@@ -193,7 +193,7 @@ export class ScriptExecutorService {
           args,
           {
             cwd: dir,
-            env: this.childEnv(req.apiKeyToken, dir, req.gratisgisUrl),
+            env: this.childEnv(req.apiKeyToken, dir, req.forwardedHost),
             stdio: ['ignore', 'pipe', 'pipe'],
             // Drop to the dedicated script identity. Without this the
             // child shares the executor's UID and can read
@@ -453,7 +453,7 @@ export class ScriptExecutorService {
     }
   }
 
-  childEnv(apiKeyToken: string, runDir?: string, gratisgisUrl?: string): NodeJS.ProcessEnv {
+  childEnv(apiKeyToken: string, runDir?: string, forwardedHost?: string): NodeJS.ProcessEnv {
     // Everything writable points at the per-run directory, which lives on
     // the size-capped tmpfs (SCRIPT_TMPDIR) and is deleted when the run
     // ends. That is what lets the executor container run `read_only` with
@@ -468,7 +468,8 @@ export class ScriptExecutorService {
     // everything a run can write.
     const home = runDir ?? process.env.SCRIPT_HOME ?? '/tmp';
     return {
-      GRATISGIS_URL: gratisgisUrl ?? process.env.PORTAL_BASE_URL ?? 'http://localhost:3000',
+      GRATISGIS_URL: process.env.PORTAL_BASE_URL ?? 'http://localhost:3000',
+      ...(forwardedHost ? { GRATISGIS_FORWARDED_HOST: forwardedHost } : {}),
       GRATISGIS_API_KEY: apiKeyToken,
       // Enough of a system for python to start and for TLS to verify.
       PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',

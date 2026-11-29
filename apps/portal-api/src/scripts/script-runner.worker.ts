@@ -299,9 +299,11 @@ export class ScriptRunnerWorker implements OnModuleDestroy {
           source: job.source,
           apiKeyToken: key.token,
           // On an install that routes by address the key only works at
-          // its own org's address, so the run is told to call that one.
+          // its own org's address. The run keeps calling the internal
+          // URL (no trip out through the public proxy) and names the
+          // org's address in the Host it forwards, as the proxy would.
           ...(hostRoutingEnabled()
-            ? { gratisgisUrl: await orgBaseUrlForOrgId(this.prisma, job.orgId) }
+            ? { forwardedHost: new URL(await orgBaseUrlForOrgId(this.prisma, job.orgId)).host }
             : {}),
           timeoutSeconds,
           maxLogBytes: Number(process.env.SCRIPT_MAX_LOG_BYTES ?? 262_144),

@@ -37,6 +37,14 @@ describe('script child environment', () => {
     expect(childEnv('t').GRATISGIS_URL).toBe('https://gratisgis.org');
   });
 
+  it('keeps the internal URL and names the org address when told to', () => {
+    process.env.PORTAL_BASE_URL = 'http://portal-api:4000';
+    const env = executor.childEnv('t', undefined, 'acme.cloud.example');
+    expect(env.GRATISGIS_URL).toBe('http://portal-api:4000');
+    expect(env.GRATISGIS_FORWARDED_HOST).toBe('acme.cloud.example');
+    expect(childEnv('t').GRATISGIS_FORWARDED_HOST).toBeUndefined();
+  });
+
   // The runner shipped injecting GRATISGIS_PORTAL_URL while the client
   // reads GRATISGIS_URL. Both sides were wrong in the same way, so the
   // unit test agreed with the bug and the first real run died on
@@ -75,7 +83,9 @@ describe('script child environment', () => {
     expect(required.length).toBeGreaterThan(0);
     expect(required).toContain('GRATISGIS_URL');
 
-    const env = childEnv('ggk_token');
+    // GRATISGIS_FORWARDED_HOST is optional (routed installs only), so the
+    // run is given an address here to cover it too.
+    const env = executor.childEnv('ggk_token', undefined, 'acme.cloud.example');
     for (const name of required) {
       expect(Object.keys(env)).toContain(name);
       expect(env[name]).toBeTruthy();
