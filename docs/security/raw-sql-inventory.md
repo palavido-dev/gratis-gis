@@ -522,7 +522,7 @@ the statement they set up.
 | 256 | `storage/storage-usage-reconcile.service.ts:517` | prisma | `attribute` | storage_object | keys listed from the bucket | **system** | Reconcile: owner of an older key from a deleted ledger row. |
 | 257 | `storage/storage-usage-reconcile.service.ts:520` | prisma | `attribute` | feature_attachment, item | keys listed from the bucket | **system** | Reconcile: owner of an older attachment key, served by feature_attachment_storage_key_idx. |
 | 258 | `storage/storage-usage-reconcile.service.ts:534` | prisma | `attribute` | item | keys listed from the bucket | **system** | Reconcile: owner of an older file key, one containment probe per key (item_data_gin, storage_ref index). |
-| 259 | `storage/storage.controller.ts:426` | prisma | `findItemIdOwningKey` | item | storage key from the URL | **item-scoped** | StorageController download: the returned id is then checked with ItemsService.get + canRead (signed in) or `access = public` (anonymous) before any bytes are sent. |
+| 259 | `storage/storage.controller.ts:436` | prisma | `findItemIdOwningKey` | item | storage key from the URL | **item-scoped** | StorageController download: the returned id is then checked with ItemsService.get + canRead (signed in) or `access = public` (anonymous) before any bytes are sent. |
 | 260 | `tile-layer/pyramid.worker.ts:167` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
 | 261 | `tile-layer/pyramid.worker.ts:183` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
 | 262 | `tile-layer/pyramid.worker.ts:220` | prisma | `claimNext` | item | none (queue claim) | **system** | Pyramid worker. |
