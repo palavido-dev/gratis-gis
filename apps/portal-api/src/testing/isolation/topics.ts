@@ -347,6 +347,14 @@ export const TOPICS: Topic[] = [
           p.push(`${label}: aardvark provider is not the org: ${short(aard)}`);
         }
       }
+      // The signed-in read of another org's public item names the owner too.
+      if (!hosts) {
+        const signed = await api(app.baseUrl, fx.B.users.admin, 'GET', `/api/items/${id}`);
+        const so = (signed.body as { owner?: { username?: string } } | undefined)?.owner;
+        if (signed.status !== 200 || so?.username !== owner) {
+          p.push(`B's admin: /items/:id owner: ${short(signed)}`);
+        }
+      }
       return verdict(p);
     },
   },

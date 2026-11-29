@@ -30,6 +30,7 @@ import {
   HousekeepingScheduleService,
   type HousekeepingScheduleMode,
 } from './housekeeping-schedule.service.js';
+import { runAsSystem } from '../common/tenant-context.js';
 
 class HousekeepingConfigDto {
   @IsOptional() @IsBoolean() autoTrashEnabled?: boolean;
@@ -243,10 +244,14 @@ export class HousekeepingController {
     // successes.
     let outcome: 'succeeded' | 'failed' = 'failed';
     try {
-      const result = await this.schedule.runOnce({
-        trigger: 'manual',
-        startedBy: user.id,
-      });
+      // The sweep covers every org (auto-trash, auto-disable, user
+      // sync), so it is system work, as the scheduled run is.
+      const result = await runAsSystem('housekeeping-manual', () =>
+        this.schedule.runOnce({
+          trigger: 'manual',
+          startedBy: user.id,
+        }),
+      );
       outcome = result.status === 'succeeded' ? 'succeeded' : 'failed';
       return result;
     } finally {
