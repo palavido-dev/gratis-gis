@@ -152,10 +152,7 @@ __NAS_INIT_BODY__
         . /boot/env
         set +a
         exec docker-entrypoint.sh postgres \
-          -c shared_preload_libraries=pg_partman_bgw,pg_stat_statements \
-          -c pg_partman_bgw.interval=3600 \
-          -c pg_partman_bgw.role=gratisgis \
-          -c pg_partman_bgw.dbname=gratisgis \
+          -c shared_preload_libraries=pg_stat_statements \
           -c shared_buffers=256MB \
           -c effective_cache_size=1GB \
           -c work_mem=16MB \

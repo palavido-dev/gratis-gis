@@ -221,6 +221,15 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Fixed
 
+- pg_partman's background worker, which fails on every run on Postgres
+  17.12 (#758), is no longer loaded. portal-api now runs the same
+  maintenance once an hour (on the leader replica only), so new
+  observation partitions are still created ahead of the data. The
+  existing runway check and `infra/doctor.sh` still report when it
+  falls behind. After updating, restart the postgres container so it
+  starts without the worker; until then the worker's harmless error
+  keeps appearing in the log.
+
 - The app designer names layers by their title instead of an internal
   key such as `lyr_jg79qfks`, in the Layers panel and in every widget's
   layer list. A name the author typed still wins. (#838)
