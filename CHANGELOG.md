@@ -116,6 +116,14 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Security
 
+- The offline recovery bundle reader (`infra/field-bundle/read-recovery.mjs`)
+  now treats a bundle as untrusted. It refuses compression methods
+  other than store and deflate, encrypted and ZIP64 entries, payloads
+  whose CRC-32 or size does not match the zip directory, entries over
+  64 MiB or bundles over 1 GiB uncompressed (zip bombs are stopped at
+  the declared size), duplicate names, and entry or manifest paths
+  that could climb out of a folder (`..`, a leading `/`, a drive
+  letter, `\`, NUL). Bundles written by the field app read as before.
 - ArcGIS Pro and QGIS sign-in tokens are signed with a secret of their
   own, `GRATIS_SIGNING_SECRET`, instead of a key made from the storage
   (MinIO) password, which other services also hold. Nothing to do by
