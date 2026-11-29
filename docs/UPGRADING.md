@@ -258,6 +258,11 @@ Before you switch:
    printed summary.
 3. For each example, decide whether it matters. Files left over from a
    deleted item or an unfinished upload usually do not. A file you
-   still need must be named by an item or form before the switch.
-4. Run it again with `--apply`, and confirm the unattributed count is
+   still need must be named by an item, snapshot or form response
+   before this step. This is a hard rule: owners are found from those
+   rows only by the first fill and by this backfill run. After the
+   switch the nightly run does not read them, so a file without an
+   owner stays refused, and no organization can claim it by writing its
+   key into its own data.
+4. Run it again with `--apply` (still before the switch), and confirm the unattributed count is
    one you accept. Only then set `GRATIS_TENANCY=multi`.

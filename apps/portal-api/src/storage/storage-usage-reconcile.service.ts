@@ -34,13 +34,6 @@ export const FIRST_FILL_RETRY_MAX_MS = 6 * 60 * 60 * 1000;
 /** Keys kept in the summary as examples of objects no org could be found for. */
 const UNATTRIBUTED_SAMPLE = 20;
 
-/**
- * Objects the cheap lookups found no owner for are held back and looked
- * up together in the wide scan of item JSON, snapshots, form responses
- * and open job params once this many are waiting (and at the end).
- */
-const WIDE_SCAN_BATCH = 1000;
-
 /** A progress line every this many pages of a reconcile that asks for one. */
 const PROGRESS_EVERY_PAGES = 10;
 
@@ -170,6 +163,7 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
         dryRun: false,
         progress: true,
         saveCursor: FIRST_FILL_CURSOR_SETTING,
+        wide: true,
         ...(startAfter ? { startAfter } : {}),
       });
       await this.prisma.systemSetting.deleteMany({ where: { key: FIRST_FILL_CURSOR_SETTING } });
@@ -238,6 +232,15 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
      * earlier pages, so step 2 checks those orgs' rows against the store.
      */
     saveCursor?: string;
+    /**
+     * Also look for owners of older keys in the wide scan (item JSON,
+     * snapshots, form responses, open job params). Only the first fill
+     * and an explicit backfill before the switch to several
+     * organizations ask for it: those rows were written before any
+     * org could name a key it does not own. The nightly run never does,
+     * so a later row cannot claim a file that had no owner.
+     */
+    wide?: boolean;
   }): Promise<ReconcileSummary> {
     if (this.running)
       throw new Error('A storage usage reconcile is already running in this process.');
@@ -257,6 +260,7 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
     log?: (line: string) => void;
     progress?: boolean;
     saveCursor?: string;
+    wide?: boolean;
   }): Promise<ReconcileSummary> {
     const started = new Date();
     const say = opts.log ?? ((l: string) => this.log.log(l));
@@ -289,6 +293,8 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
     let lastKey: string | null = null;
     // Objects no cheap lookup could place, with the size the store reported.
     let pending: Array<{ key: string; sizeBytes: number }> = [];
+    // Built once per run, on the first page that needs it.
+    const wideMap: { map: Map<string, Attribution> | null } = { map: null };
     const saveCursorAt = async (key: string | null): Promise<void> => {
       if (!opts.saveCursor || opts.dryRun || key === null) return;
       const value = { after: key } as Prisma.InputJsonValue;
@@ -302,7 +308,7 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
       if (pending.length === 0) return;
       const batch = pending;
       pending = [];
-      const found = await this.attributeWide(batch.map((o) => o.key));
+      const found = await this.attributeWide(batch.map((o) => o.key), wideMap);
       for (const o of batch) {
         const owner = found.get(o.key);
         if (!owner) {
@@ -343,7 +349,7 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
         }
         const owner = owners.get(obj.key);
         const parsed = parseObjectKey(obj.key);
-        if (parsed && !owner && !parsed.orgId) {
+        if (opts.wide && parsed && !owner && !parsed.orgId) {
           pending.push({ key: obj.key, sizeBytes: obj.sizeBytes });
           continue;
         }
@@ -360,10 +366,8 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
       }
       lastKey = page.length > 0 ? page[page.length - 1]!.key : lastKey;
       const stopping = opts.maxPages !== undefined && pages >= opts.maxPages;
-      if (pending.length >= WIDE_SCAN_BATCH || stopping) await flushPending();
-      // The saved resume point only moves while nothing is held back,
-      // so a failed walk never skips an object still waiting for its owner.
-      if (pending.length === 0) await saveCursorAt(lastKey);
+      await flushPending();
+      await saveCursorAt(lastKey);
       if (opts.progress && pages % PROGRESS_EVERY_PAGES === 0) {
         say(
           `storage usage reconcile running: ${s.objectsSeen} objects so far, ${s.recorded} recorded`,
@@ -374,8 +378,6 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
         break;
       }
     }
-    await flushPending();
-    await saveCursorAt(lastKey);
 
     if (s.resumeAfter === null) {
       // Step 2: rows whose object was not listed.
@@ -442,15 +444,30 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
    * wherever the orphan sweep looks for references: any string in item
    * JSON, item data snapshots, form responses, and the params of jobs
    * that have not finished. Each key goes to the org of the oldest row
-   * that names it. One pass over those four tables for the whole batch.
+   * that names it. The four tables are scanned once per run, on the
+   * first call, and every later page looks its keys up in that map.
+   * Only the first fill and an explicit backfill call this (see `wide`).
    */
-  private async attributeWide(keys: string[]): Promise<Map<string, Attribution>> {
+  private async attributeWide(
+    keys: string[],
+    cache: { map: Map<string, Attribution> | null },
+  ): Promise<Map<string, Attribution>> {
     const out = new Map<string, Attribution>();
     if (keys.length === 0) return out;
+    cache.map ??= await this.loadWideMap();
+    for (const k of keys) {
+      const a = cache.map.get(k);
+      if (a) out.set(k, a);
+    }
+    return out;
+  }
+
+  private async loadWideMap(): Promise<Map<string, Attribution>> {
     const pattern = STORAGE_KEY_REF_PATTERN;
-    const rows = await this.prisma.$queryRaw<
-      Array<{ k: string; org_id: string; item_id: string | null }>
-    >(Prisma.sql`
+    const rows = await this.prisma.$transaction(async (tx) => {
+      // A full pass over item JSON can pass the owner role's 30 s limit.
+      await tx.$executeRaw`SET LOCAL statement_timeout = '15min'`;
+      return tx.$queryRaw<Array<{ k: string; org_id: string; item_id: string | null }>>(Prisma.sql`
       SELECT DISTINCT ON (k) k, org_id, item_id FROM (
         SELECT (regexp_matches(i.data_json::text, ${pattern}, 'g'))[1] AS k,
                i.org_id::text AS org_id, i.id::text AS item_id, i.created_at AS at
@@ -469,10 +486,11 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
                f.org_id::text, f.form_id::text, f.created_at
           FROM form_submission f
       ) u
-      WHERE k = ANY(${keys}::text[])
       ORDER BY k, at`);
-    for (const r of rows) out.set(r.k, { orgId: r.org_id, itemId: r.item_id });
-    return out;
+    });
+    const map = new Map<string, Attribution>();
+    for (const r of rows) map.set(r.k, { orgId: r.org_id, itemId: r.item_id });
+    return map;
   }
 
   /** The last saved summary, for the operator page and metrics. */

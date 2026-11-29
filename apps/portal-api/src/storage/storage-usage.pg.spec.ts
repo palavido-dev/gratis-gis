@@ -406,12 +406,12 @@ d('storage usage ledger against Postgres', () => {
       const l2 = new StorageLedgerService(prisma);
       const st2 = withMemoryS3(new StorageService(new ConfigService(), l2), s3);
       const r2 = new StorageUsageReconcileService(prisma, st2, l2);
-      const dry = await r2.reconcile({ dryRun: true, log: () => undefined });
+      const dry = await r2.reconcile({ dryRun: true, wide: true, log: () => undefined });
       expect(dry.unattributedSample).toEqual(expect.arrayContaining([doneJob]));
       for (const key of [nested, snap, formResp, openJob]) {
         expect(dry.unattributedSample).not.toContain(key);
       }
-      await r2.reconcile({ dryRun: false, log: () => undefined });
+      await r2.reconcile({ dryRun: false, wide: true, log: () => undefined });
       await expect(l2.ledgerFilled()).resolves.toBe(true);
       const own: Array<[string, string, string]> = [
         [nested, ORG_A, ORG_B],
@@ -426,6 +426,16 @@ d('storage usage ledger against Postgres', () => {
         );
       }
       // A finished job's params are history, not a reference: still unknown.
+      await expect(st2.headObjectSize(doneJob, { orgId: ORG_B })).rejects.toBeInstanceOf(
+        ObjectKeyRefusedError,
+      );
+      // After the fill, a row an org writes later cannot claim a file
+      // that had no owner: the nightly run does not use the wide scan.
+      await pool.query(`UPDATE item SET data_json = $2::jsonb WHERE id = $1`, [
+        ITEM_WIDE_B,
+        JSON.stringify({ description: `see ${doneJob}` }),
+      ]);
+      await r2.reconcile({ dryRun: false, log: () => undefined });
       await expect(st2.headObjectSize(doneJob, { orgId: ORG_B })).rejects.toBeInstanceOf(
         ObjectKeyRefusedError,
       );
