@@ -46,6 +46,7 @@ function entitlementBody(
     maxConcurrentJobs: e.maxConcurrentJobs,
     maxUploadBytes: e.maxUploadBytes,
     aiMonthlyRequests: e.aiMonthlyRequests,
+    historyRetentionDays: e.historyRetentionDays,
     features: e.features,
     source: e.source,
     updatedAt: e.updatedAt?.toISOString() ?? null,
@@ -142,11 +143,13 @@ export class OperatorController {
         maxConcurrentJobs: dto.maxConcurrentJobs ?? null,
         maxUploadBytes: dto.maxUploadBytes ?? null,
         aiMonthlyRequests: dto.aiMonthlyRequests ?? null,
+        historyRetentionDays: dto.historyRetentionDays ?? null,
         features: dto.features ?? {},
         source: 'operator',
       });
       await this.audit.record(this.callerOf(req), 'operator.org.entitlement', org.id, 'succeeded', {
         storageBytesLimit: String(out.storageBytesLimit),
+        historyRetentionDays: String(out.historyRetentionDays),
       });
       // A raised limit can lower the level, a lowered one can raise it.
       await this.quota.evaluateThresholds(org.id);

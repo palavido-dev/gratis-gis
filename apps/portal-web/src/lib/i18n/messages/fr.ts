@@ -70,6 +70,14 @@ export const fr: Partial<CatalogShape> = {
     configurationTitle: 'Configuration du visualiseur',
     removeLayerAria: 'Retirer la couche',
   },
+  storageLimit: {
+    title: 'Stockage',
+    barLabel: 'Stockage utilisé',
+    usage: '{used} sur {limit} utilisés ({percent} %)',
+    nearly: 'Le stockage est presque plein. Supprimez les fichiers inutiles ou demandez une limite plus élevée avant que les envois ne soient refusés.',
+    full: 'Le stockage est plein. Les nouveaux envois sont refusés tant que vous n\'avez pas libéré de l\'espace ou que la limite n\'a pas été relevée. Les exportations fonctionnent toujours.',
+    uploadRefused: 'Le stockage est plein. Libérez de l\'espace ou demandez-en plus à un administrateur, puis réessayez.',
+  },
   adminHome: {
     title: 'Administration',
     intro: 'Réglages et outils pour gérer ce portail, regroupés selon ce que vous voulez faire.',

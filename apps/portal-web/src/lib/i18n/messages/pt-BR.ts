@@ -68,6 +68,14 @@ export const ptBR: Partial<CatalogShape> = {
     configurationTitle: 'Configuração do visualizador',
     removeLayerAria: 'Remover camada',
   },
+  storageLimit: {
+    title: 'Armazenamento',
+    barLabel: 'Armazenamento em uso',
+    usage: '{used} de {limit} em uso ({percent}%)',
+    nearly: 'O armazenamento está quase cheio. Exclua os arquivos de que não precisa mais ou peça um limite maior antes que os envios sejam recusados.',
+    full: 'O armazenamento está cheio. Novos envios são recusados até que você libere espaço ou o limite seja aumentado. As exportações continuam funcionando.',
+    uploadRefused: 'O armazenamento está cheio. Libere espaço ou peça mais a um administrador e tente novamente.',
+  },
   adminHome: {
     title: 'Administração',
     intro: 'Configurações e ferramentas para administrar este portal, agrupadas pelo que você quer fazer.',
