@@ -20,6 +20,20 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   the address of their organization. Installs with one organization
   are not changed. The shared address mails each person at most one
   list of addresses every 15 minutes.
+- `infra/postgres/create-db-roles.sh` creates two restricted database
+  logins: one for request handling that row-level security applies to,
+  and one for work that has no single organization. Run it as a
+  database superuser. Self-hosted installs do not need it and keep
+  using one login. Do not point `DATABASE_URL` at the restricted app
+  login yet: run-time table changes, partition maintenance and in-app
+  backup and restore still need the owner login.
+- New optional settings `MIGRATE_DATABASE_URL` (the owner login used
+  for migrations when the app runs on a restricted login) and
+  `SYSTEM_DATABASE_URL`. Unset, nothing changes.
+- When an install is set to serve several organizations, the API now
+  refuses to start if its database login owns the tables (or is a
+  member of the role that does), is a superuser (or a member of a
+  superuser role), or can bypass row-level security.
 - The AGO connections page shows which connections the operator
   shared with other organizations and lets the operator share or
   unshare one. An organization cannot edit or remove a connection

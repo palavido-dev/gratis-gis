@@ -6,6 +6,10 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { Pool } from 'pg';
 
+import { isMultiTenant } from '../common/tenancy.js';
+
+import { assertDbRole, assertDbRoleForUrl } from './db-role-check.js';
+
 /**
  * Throw unless `ours` is the Pool class @prisma/adapter-pg checks
  * against. The adapter treats its argument as a pool only when
@@ -109,6 +113,16 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   async onModuleInit() {
     await this.$connect();
+    // In multi mode the request login must be one that row-level
+    // security applies to. Self-hosted installs keep the owner login
+    // and skip this.
+    if (isMultiTenant()) {
+      await assertDbRole('app', this.pgPool);
+      // The system login is checked too when it is configured. It is
+      // required once system work moves onto it.
+      const system = process.env.SYSTEM_DATABASE_URL?.trim();
+      if (system) await assertDbRoleForUrl('system', system);
+    }
   }
   async onModuleDestroy() {
     await this.$disconnect();

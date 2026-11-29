@@ -159,6 +159,7 @@ GG_STATUS_FILE prod status page progress file; only the NAS stack has the status
 # which is what these mean when unset.
 GRATIS_TENANCY nas hosted service only; a NAS install is single-org
 GRATIS_TENANCY_STRICT nas debug aid for multi mode, which a NAS install never runs
+SYSTEM_DATABASE_URL both login for work with no single organization; set by the hosted service, self-hosted installs use DATABASE_URL for everything
 OPERATOR_API_TOKEN_SHA256 both portal-api only (prod compose); worker and script runner run tenant code and must not hold it; a NAS install has no operator interface
 CLOUD_BASE_DOMAIN nas hosted service only; a NAS install has one address
 KEYCLOAK_WEB_CLIENT_ID nas hosted service only; read when registering an organization address
