@@ -1582,9 +1582,18 @@ model AgoOauthConnection {
   /// shape the importer's URL normalizer outputs.
   orgUrl      String   @map("org_url")
   /// Host portion of orgUrl, e.g. palavido.maps.arcgis.com. Unique
-  /// so the OAuth start path can look up a connection by host
-  /// without scanning every row.
-  orgHost     String   @unique @map("org_host")
+  /// per owning org (see orgId). Rows with no owner are kept unique
+  /// by a partial index the migration adds (listed in
+  /// drift-baseline.sql, since Prisma cannot declare it).
+  orgHost     String   @map("org_host")
+  /// Owning organization. Null for rows made before this column
+  /// existed, for every row in single mode, and for rows the
+  /// operator makes in multi mode. In multi mode an org sees only
+  /// its own rows, plus null-owner rows the operator marked shared.
+  orgId       String?  @map("org_id") @db.Uuid
+  /// Multi mode only: lets other orgs list and use this null-owner
+  /// row. Meaningless on a row that has an owner.
+  shared      Boolean  @default(false)
   /// Human-readable label admins see in the connections list and
   /// the importer's connection picker. Defaults to orgHost when
   /// the user doesn't supply one explicitly.
@@ -1596,6 +1605,7 @@ model AgoOauthConnection {
   /// for authz today (any org admin can edit any connection).
   createdById String   @map("created_by_id") @db.Uuid
 
+  @@unique([orgId, orgHost])
   @@map("ago_oauth_connection")
 }
 

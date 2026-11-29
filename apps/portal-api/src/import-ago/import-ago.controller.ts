@@ -23,7 +23,7 @@ import {
 import { randomBytes } from 'node:crypto';
 
 import { AdminGuard } from '../admin/admin.guard.js';
-import { OperatorOrgGuard } from '../backup/operator-org.js';
+import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-org.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 
@@ -89,6 +89,11 @@ class CreateConnectionDto {
   /** AGO OAuth client id (from registering an app on the AGO portal). */
   @IsString()
   clientId!: string;
+
+  /** Multi mode, operator only: let other orgs use this connection. */
+  @IsBoolean()
+  @IsOptional()
+  shared?: boolean;
 }
 
 class UpdateConnectionDto {
@@ -99,6 +104,11 @@ class UpdateConnectionDto {
   @IsString()
   @IsOptional()
   clientId?: string;
+
+  /** Multi mode, operator only: let other orgs use this connection. */
+  @IsBoolean()
+  @IsOptional()
+  shared?: boolean;
 }
 
 class AgoOauthStartDto {
@@ -121,11 +131,13 @@ class AgoOauthStartDto {
  *      client_id.
  *   3. The dry-run / run endpoints.
  *
- * Every endpoint is gated by AdminGuard. Connections have no
- * organization column and `orgHost` is unique across the install, so
- * creating, editing and deleting them is limited to admins of the
- * operator organization (OperatorOrgGuard). Any org admin can still
- * list them and start OAuth and an import with one.
+ * Every endpoint is gated by AdminGuard. In single mode creating,
+ * editing and deleting connections is limited to admins of the
+ * operator organization (OperatorOrgGuard); any admin can list them
+ * and start OAuth with one. In multi mode a connection belongs to an
+ * org: each org's admins manage and use only their own, and see the
+ * operator's only when the operator marked them shared (the service
+ * enforces this; OperatorOrgGuard lets the mutating routes through).
  */
 @ApiBearerAuth()
 @ApiTags('admin', 'import-ago')
@@ -142,19 +154,21 @@ export class ImportAgoController {
   // ---- Connections CRUD ------------------------------------------------
 
   @Get('connections')
-  async listConnections(): Promise<AgoConnectionDto[]> {
-    return this.connections.list();
+  async listConnections(@CurrentUser() user: AuthUser): Promise<AgoConnectionDto[]> {
+    return this.connections.list(user);
   }
 
   @Get('connections/:id')
   async getConnection(
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
   ): Promise<AgoConnectionDto> {
-    return this.connections.getById(id);
+    return this.connections.getById(user, id);
   }
 
   @Post('connections')
   @UseGuards(OperatorOrgGuard)
+  @OrgScopedWhenMultiTenant()
   async createConnection(
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateConnectionDto,
@@ -163,16 +177,20 @@ export class ImportAgoController {
       orgUrl: dto.orgUrl,
       clientId: dto.clientId,
       ...(dto.displayName !== undefined && { displayName: dto.displayName }),
+      ...(dto.shared !== undefined && { shared: dto.shared }),
     });
   }
 
   @Patch('connections/:id')
   @UseGuards(OperatorOrgGuard)
+  @OrgScopedWhenMultiTenant()
   async updateConnection(
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: UpdateConnectionDto,
   ): Promise<AgoConnectionDto> {
-    return this.connections.update(id, {
+    return this.connections.update(user, id, {
+      ...(dto.shared !== undefined && { shared: dto.shared }),
       ...(dto.displayName !== undefined && { displayName: dto.displayName }),
       ...(dto.clientId !== undefined && { clientId: dto.clientId }),
     });
@@ -180,8 +198,12 @@ export class ImportAgoController {
 
   @Delete('connections/:id')
   @UseGuards(OperatorOrgGuard)
-  async deleteConnection(@Param('id') id: string): Promise<{ ok: true }> {
-    await this.connections.delete(id);
+  @OrgScopedWhenMultiTenant()
+  async deleteConnection(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+  ): Promise<{ ok: true }> {
+    await this.connections.delete(user, id);
     return { ok: true };
   }
 
@@ -195,13 +217,16 @@ export class ImportAgoController {
    * page verifies.
    */
   @Post('oauth/start')
-  async startOauth(@Body() dto: AgoOauthStartDto): Promise<{
+  async startOauth(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: AgoOauthStartDto,
+  ): Promise<{
     authorizeUrl: string;
     sharingRestBase: string;
     state: string;
     connection: AgoConnectionDto;
   }> {
-    const conn = await this.connections.getById(dto.connectionId);
+    const conn = await this.connections.getById(user, dto.connectionId);
     // Re-normalize from the stored orgUrl in case the row's
     // orgUrl was hand-edited on the DB side. The normalizer
     // returning null on a row we created is a defensive case

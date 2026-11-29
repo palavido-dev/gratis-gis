@@ -296,6 +296,92 @@ export const TOPICS: Topic[] = [
     },
   },
   {
+    name: "AGO connections: the operator's stay private until shared, and each org owns its own",
+    modes: ['multi'],
+    async run({ app, fx }) {
+      const p: string[] = [];
+      const base = '/api/admin/import-ago';
+      const call = (who: { token: string }, method: string, path: string, body?: unknown) =>
+        api(app.baseUrl, who, method, `${base}${path}`, body);
+      const start = (who: { token: string }, id: string) =>
+        call(who, 'POST', '/oauth/start', {
+          connectionId: id,
+          redirectUri: 'https://portal.example.test/admin/migrations/from-ago/callback',
+        });
+      const host = 'ago-operator.example.test';
+      const made = await call(fx.OP.users.admin, 'POST', '/connections', {
+        orgUrl: `https://${host}`,
+        clientId: 'client-operator',
+      });
+      const id = (made.body as { id?: string } | undefined)?.id ?? '';
+      if (made.status !== 201 || !id) {
+        p.push(`operator creates a connection: ${short(made)}`);
+        return verdict(p);
+      }
+      try {
+        // Not shared yet: invisible to an org admin, by list and by id.
+        for (const [who, label] of [
+          [fx.A.users.admin, 'A'],
+          [fx.B.users.admin, 'B'],
+        ] as const) {
+          const list = await call(who, 'GET', '/connections');
+          if (list.text.includes(host)) p.push(`${label} lists the unshared operator row`);
+          const got = await call(who, 'GET', `/connections/${id}`);
+          if (got.status !== 404) p.push(`${label} reads the unshared row: ${short(got)}`);
+          const oauth = await start(who, id);
+          if (oauth.status !== 404) p.push(`${label} starts OAuth with it: ${short(oauth)}`);
+        }
+        // Org admins may not mark anything shared.
+        const ownShared = await call(fx.A.users.admin, 'POST', '/connections', {
+          orgUrl: 'https://ago-a-shared.example.test',
+          clientId: 'client-a',
+          shared: true,
+        });
+        if (ownShared.status !== 403) p.push(`A creates a shared row: ${short(ownShared)}`);
+
+        // Shared by the operator: usable by org admins, still not theirs to change.
+        const shared = await call(fx.OP.users.admin, 'PATCH', `/connections/${id}`, {
+          shared: true,
+        });
+        if (shared.status !== 200) p.push(`operator shares the row: ${short(shared)}`);
+        const aList = await call(fx.A.users.admin, 'GET', '/connections');
+        if (!aList.text.includes(host)) p.push(`A does not list the shared row: ${short(aList)}`);
+        if (aList.text.includes(`ago-${fx.B.slug}`)) p.push("A's list holds B's connection");
+        const aOauth = await start(fx.A.users.admin, id);
+        if (aOauth.status !== 201 && aOauth.status !== 200)
+          p.push(`A starts OAuth with the shared row: ${short(aOauth)}`);
+        const aPatch = await call(fx.A.users.admin, 'PATCH', `/connections/${id}`, {
+          displayName: 'taken',
+        });
+        if (aPatch.status !== 403) p.push(`A edits the operator's row: ${short(aPatch)}`);
+        const aDelete = await call(fx.A.users.admin, 'DELETE', `/connections/${id}`);
+        if (aDelete.status !== 403) p.push(`A deletes the operator's row: ${short(aDelete)}`);
+
+        // The same portal host is allowed once per org, and only once.
+        const aHost = `ago-${fx.A.slug}.example.test`;
+        const bSame = await call(fx.B.users.admin, 'POST', '/connections', {
+          orgUrl: `https://${aHost}`,
+          clientId: 'client-b',
+        });
+        if (bSame.status !== 201) p.push(`B registers the same host as A: ${short(bSame)}`);
+        const bTwice = await call(fx.B.users.admin, 'POST', '/connections', {
+          orgUrl: `https://${aHost}`,
+          clientId: 'client-b',
+        });
+        if (bTwice.status !== 400) p.push(`B registers it twice: ${short(bTwice)}`);
+        const bCreated = (bSame.body as { id?: string } | undefined)?.id;
+        if (bCreated) {
+          const aGot = await call(fx.A.users.admin, 'GET', `/connections/${bCreated}`);
+          if (aGot.status !== 404) p.push(`A reads B's new row: ${short(aGot)}`);
+          await call(fx.B.users.admin, 'DELETE', `/connections/${bCreated}`);
+        }
+      } finally {
+        await call(fx.OP.users.admin, 'DELETE', `/connections/${id}`);
+      }
+      return verdict(p);
+    },
+  },
+  {
     name: 'a boundary clip from another org applies only when it is public',
     modes: BOTH,
     async run(state) {
