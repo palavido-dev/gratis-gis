@@ -266,6 +266,9 @@ export class PointCloudService {
           'genuinely afford longer builds.',
       );
     }
+    // The merged COPC is about as big as its sources; refuse before
+    // queueing when the org's storage limit cannot hold it.
+    await this.storage.assertRoom(item.orgId, totalBytes);
     const prev = isPointCloudData(item.data) ? item.data : null;
     const data: PointCloudData = {
       // Preserve the currently-served file + metadata during a
