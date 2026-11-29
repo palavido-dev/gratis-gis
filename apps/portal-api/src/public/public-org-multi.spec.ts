@@ -41,13 +41,13 @@ function twoOrgs() {
   ];
   const prisma = {
     organization: {
-      findUnique: jest.fn(async (args: { where: { slug?: string; id?: string } }) => {
+      findFirst: jest.fn(async (args?: { where?: { slug?: string; id?: string } }) => {
+        if (!args?.where) return rows[0];
         const r = rows.find((o) =>
-          args.where.slug !== undefined ? o.slug === args.where.slug : o.id === args.where.id,
+          args.where!.slug !== undefined ? o.slug === args.where!.slug : o.id === args.where!.id,
         );
         return r ?? null;
       }),
-      findFirst: jest.fn(async () => rows[0]),
       update: jest.fn(async (args: { where: { id: string }; data: { embedOrigins: string[] } }) => {
         const r = rows.find((o) => o.id === args.where.id)!;
         (r as unknown as { embedOrigins: string[] }).embedOrigins = args.data.embedOrigins;

@@ -23,7 +23,7 @@ function build(stillTrashed: Set<string>) {
     ),
     item: {
       // The blob is read per item, under the row lock.
-      findUnique: jest.fn(async () => ({ type: 'data_layer', data: {} })),
+      findFirst: jest.fn(async () => ({ type: 'data_layer', data: {} })),
       delete: jest.fn(async ({ where }: { where: { id: string } }) => {
         deleted.push(where.id);
         return {};

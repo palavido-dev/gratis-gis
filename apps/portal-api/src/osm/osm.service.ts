@@ -176,7 +176,7 @@ export class OsmService {
     let endpoint = input.endpoint;
     if (!endpoint && input.orgId) {
       try {
-        const org = await this.prisma.organization.findUnique({
+        const org = await this.prisma.organization.findFirst({
           where: { id: input.orgId },
           select: { osmOverpassEndpoint: true },
         });
@@ -204,7 +204,7 @@ export class OsmService {
     // miss at the same time both call Overpass and both write the
     // scope (the rows are keyed by entity, so they converge).
     const cached = ttlMs > 0
-      ? await this.prisma.osmQueryCache.findUnique({ where: { hash } })
+      ? await this.prisma.osmQueryCache.findFirst({ where: { hash } })
       : null;
     if (cached && cached.expiresAt.getTime() > Date.now()) {
       // Fresh.  Skip Overpass; pull features out of the
@@ -310,7 +310,7 @@ export class OsmService {
     let endpoint = input.endpoint;
     if (!endpoint && input.orgId) {
       try {
-        const org = await this.prisma.organization.findUnique({
+        const org = await this.prisma.organization.findFirst({
           where: { id: input.orgId },
           select: { osmOverpassEndpoint: true },
         });
@@ -379,7 +379,7 @@ export class OsmService {
     let endpoint = input.endpoint;
     if (!endpoint && input.orgId) {
       try {
-        const org = await this.prisma.organization.findUnique({
+        const org = await this.prisma.organization.findFirst({
           where: { id: input.orgId },
           select: { osmOverpassEndpoint: true },
         });

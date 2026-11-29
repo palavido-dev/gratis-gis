@@ -8,6 +8,14 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- A new check in CI (`pnpm check:prisma-batching`) fails when the API
+  code uses `findUnique`, `findUniqueOrThrow` or the array form of
+  `$transaction`. Prisma holds those calls for one tick and runs them
+  together, which can run one request's query on another request's
+  database connection. Use `findFirst` and `$transaction(async (tx) => ...)`.
+- A second check (`pnpm check:find-where`) reads the types and fails when
+  a `findFirst` filter can get `undefined` or an untyped value, because
+  Prisma treats that as "no filter" and returns the first row.
 - Credential encryption key rotation for the VPS stack. Each stored
   credential now records which key encrypted it, the portal reads with
   both the current key and `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` during
@@ -154,6 +162,12 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   spreadsheet, the PDF and share links (#796).
 - Migration `area_of_interest`: a new, empty table. Nothing to do on
   upgrade.
+
+### Changed
+
+- Internal: every `findUnique` lookup in the API is now `findFirst`
+  and the three array-form transactions use the callback form. Results
+  are the same.
 
 ### Security
 

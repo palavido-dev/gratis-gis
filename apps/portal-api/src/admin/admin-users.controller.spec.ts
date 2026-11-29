@@ -60,7 +60,7 @@ function makeFakePrisma(opts: {
   const txRef: { current: unknown } = { current: null };
   const fake = {
     user: {
-      findUnique: jest.fn(async ({ where }: { where: { username: string } }) => {
+      findFirst: jest.fn(async ({ where }: { where: { username: string } }) => {
         return opts.localByUsername.get(where.username) ?? null;
       }),
       findMany: jest.fn(async () => [...opts.localByUsername.values()]),
@@ -939,7 +939,7 @@ describe('AdminUsersController.remove for a user already gone from Keycloak', ()
   function ghostSetup(orgId: string) {
     const caller = makeAuthUser();
     const { controller, prisma } = makeController({ caller, targets: [], adminCount: 2 });
-    prisma.user.findUnique.mockImplementation((async (args: { where: { id?: string; username?: string } }) =>
+    prisma.user.findFirst.mockImplementation((async (args: { where: { id?: string; username?: string } }) =>
       args.where.id === 'ghost'
         ? { id: 'ghost', orgId, isProtected: false, username: 'ghost', orgRole: 'viewer' }
         : null) as never);

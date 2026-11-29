@@ -368,7 +368,7 @@ export class DerivedLayersService {
     if (!other || other.kind !== 'data_layer' || typeof other.itemId !== 'string') {
       return params;
     }
-    const item = await this.prisma.item.findUnique({
+    const item = await this.prisma.item.findFirst({
       where: { id: other.itemId },
       select: { data: true },
     });
@@ -464,7 +464,7 @@ export class DerivedLayersService {
         type: string;
         data: unknown;
         deletedAt: Date | null;
-      } | null = await this.prisma.item.findUnique({
+      } | null = await this.prisma.item.findFirst({
         where: { id },
         select: { id: true, type: true, data: true, deletedAt: true },
       });
@@ -704,7 +704,7 @@ export class DerivedLayersService {
       }
       const next = new Set(visited);
       next.add(layerData.source.itemId);
-      const parent = await this.prisma.item.findUnique({
+      const parent = await this.prisma.item.findFirst({
         where: { id: layerData.source.itemId },
         select: { id: true, orgId: true, type: true, data: true, deletedAt: true },
       });
@@ -764,7 +764,7 @@ export class DerivedLayersService {
         args.sourceData !== undefined
           ? args.sourceData
           : (
-              await this.prisma.item.findUnique({
+              await this.prisma.item.findFirst({
                 where: { id: layerData.source.itemId },
                 select: { data: true },
               })

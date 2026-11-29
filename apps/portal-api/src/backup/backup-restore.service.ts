@@ -540,14 +540,14 @@ export class BackupRestoreService {
   async restoreBackupHistory(
     history: Awaited<ReturnType<BackupRestoreService['snapshotBackupHistory']>>,
   ): Promise<void> {
-    await this.prisma.$transaction([
-      this.prisma.backupRun.deleteMany({}),
-      this.prisma.backupRun.createMany({ data: history.runs }),
-      this.prisma.backupFailureNotice.deleteMany({}),
-      this.prisma.backupFailureNotice.createMany({ data: history.notices }),
-      this.prisma.backupRestore.deleteMany({}),
-      this.prisma.backupRestore.createMany({ data: history.restores }),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.backupRun.deleteMany({});
+      await tx.backupRun.createMany({ data: history.runs });
+      await tx.backupFailureNotice.deleteMany({});
+      await tx.backupFailureNotice.createMany({ data: history.notices });
+      await tx.backupRestore.deleteMany({});
+      await tx.backupRestore.createMany({ data: history.restores });
+    });
   }
 
   private async assertSchemaMatches(

@@ -138,7 +138,7 @@ d('today() follows the owning org time zone', () => {
 
   /** today() as the tile path computes it for the item's layer. */
   async function todayOnLayer(itemId: string): Promise<string> {
-    const item = await prisma.item.findUnique({ where: { id: itemId }, include: { shares: true } });
+    const item = await prisma.item.findFirst({ where: { id: itemId }, include: { shares: true } });
     const computed = await service.tileComputed(null, item!, LAYER, [
       { name: 'd', expression: 'today()' },
     ]);

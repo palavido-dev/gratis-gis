@@ -112,7 +112,7 @@ export class FieldQueueAdminController {
     // deleting. The User -> orgId join keeps tenant isolation
     // honest even though FieldQueueManifest doesn't carry orgId
     // directly.
-    const row = await this.prisma.fieldQueueManifest.findUnique({
+    const row = await this.prisma.fieldQueueManifest.findFirst({
       where: { id },
       select: { id: true, user: { select: { orgId: true } } },
     });

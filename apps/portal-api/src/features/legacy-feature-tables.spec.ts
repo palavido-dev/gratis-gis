@@ -41,7 +41,7 @@ describe.each(['single', 'multi'] as const)('legacy feature tables (%s mode)', (
   });
 
   function service() {
-    const prisma = { item: { create: jest.fn(), findUnique: jest.fn() } };
+    const prisma = { item: { create: jest.fn(), findFirst: jest.fn() } };
     const svc = new ItemsService(
       prisma as never,
       {} as never,

@@ -36,7 +36,7 @@ function makeService(withAuthSync: boolean) {
     shares: [{ itemId: DC, principalType: 'user', principalId: 'crew', permission: 'view' }],
   };
   const prisma = {
-    item: { findUnique: jest.fn().mockResolvedValue(item) },
+    item: { findFirst: jest.fn().mockResolvedValue(item) },
   };
   const principals: Record<string, AuthUser> = {
     owner: user('owner', 'org-a'),
