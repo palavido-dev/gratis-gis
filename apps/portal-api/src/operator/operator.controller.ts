@@ -149,6 +149,7 @@ export class OperatorController {
       });
       await this.audit.record(this.callerOf(req), 'operator.org.entitlement', org.id, 'succeeded', {
         storageBytesLimit: String(out.storageBytesLimit),
+        historyRetentionDays: String(out.historyRetentionDays),
       });
       // A raised limit can lower the level, a lowered one can raise it.
       await this.quota.evaluateThresholds(org.id);

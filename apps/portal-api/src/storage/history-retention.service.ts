@@ -25,7 +25,10 @@ export function retentionCutoff(days: number, now: Date = new Date()): Date {
  * setting says it no longer keeps.
  *
  * A version is deleted when a newer version of the same feature was
- * already in effect at the cutoff. So the version that was current at
+ * already in effect at the cutoff, unless it is a `create` row. The
+ * create row records who made the feature and when, and owner-only
+ * access, created-by and created-at, and sync all read it, so every
+ * create row is kept for the life of its feature (one row each). So the version that was current at
  * the cutoff stays (the layer can still be read as it was N days ago),
  * the latest version always stays (live rows and delete markers are
  * never touched), and anything older than the one at the cutoff goes.
@@ -125,6 +128,7 @@ export class HistoryRetentionService {
            SELECT o.id FROM observation o
             WHERE o.scope = ${scope}
               AND o.valid_from < ${cutoff}
+              AND o.kind <> 'create'
               AND EXISTS (
                 SELECT 1 FROM observation n
                  WHERE n.scope = o.scope AND n.entity = o.entity
