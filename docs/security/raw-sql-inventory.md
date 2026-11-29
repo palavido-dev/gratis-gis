@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**273 sites** in 60 files. The guard counts the same 273.
+**274 sites** in 61 files. The guard counts the same 274.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 211 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 212 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 39 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 144 |
-| system | 111 |
+| system | 112 |
 | external | 9 |
 | org-scoped | 9 |
 | user-scoped | 0 |
@@ -471,6 +471,7 @@ the statement they set up.
 | 206 | `metrics/job-metrics.ts:162` | prisma | `query` | none (SET LOCAL, L162); job tables (L163) | none | **system** | Prometheus job queue gauges, install-wide counts. |
 | 207 | `metrics/job-metrics.ts:163` | prisma | `query` | none (SET LOCAL, L162); job tables (L163) | none | **system** | Prometheus job queue gauges, install-wide counts. |
 | 208 | `notifications/notifications-cron.service.ts:111` | prisma | `prune` | notification | none (retention sweep) | **system** | Retention cron. |
+| 208a | `org-export/org-export.service.ts:98` | prisma | `claimNext` | org_export | none (queue claim) | **system** | Data export worker claim (#869). The statement comes from `common/fair-queue.ts`, same as the other job queues. Added without renumbering the rows below. |
 | 209 | `offline-package/offline-package.service.ts:126` | prisma | `claimNext` | offline_package | none (queue claim) | **system** | Worker claim. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
 | 210 | `osm/osm-scrub.service.ts:167` | prisma | `purgeScope` | observation | scope `osm:<hash>` from osm_query_cache | **system** | OSM cache scrub cron. Refuses any scope not matching `^osm:[A-Za-z0-9_-]+$`. |
 | 211 | `osm/osm.service.ts:578` | prisma | `writeFeaturesToScope` | observation | scope `osm:<hash>` of the query | **system** | Shared OSM cache, content-addressed, public OpenStreetMap data. Not tenant data. |
@@ -501,21 +502,21 @@ the statement they set up.
 | 236 | `storage/feature-usage.ts:190` | prisma | `runFeatureUsagePass` | layer_storage_usage | none | **system** | Count of layers left for the next run. |
 | 237 | `storage/feature-usage.ts:207` | prisma | `markMeasureFailed` | layer_storage_usage | item id and layer key from the work list | **system** | Nightly pass, `runAsSystem`: stamps a layer whose measure failed, with the error text bound as a parameter. |
 | 238 | `storage/key-ownership.ts:167` | prisma | `isKeyReferencedElsewhere` | item, feature_attachment | storage key | **system** | Cross-org reference check before deleting an object. Runs inside user delete requests and returns only a boolean. Under RB-06 it must see every org or it may delete an object another org still references. |
-| 239 | `storage/storage-ledger.service.ts:144` | prisma | `orgOfKey` | storage_object | object key | **system** | Owner check for keys in the older layout: the org found is only compared with the org that authorised the call, never returned. Needs every org's rows once row-level security is on (system connection). |
-| 240 | `storage/storage-ledger.service.ts:207` | prisma | `touchRead` | storage_object | object key of a cached embedding the caller was just served | **item-scoped** | Notes the read time for the per-item embedding cap. The key comes from the imagery item the caller can read (after the read check and the storage owner check); at most one write per key every ten minutes. |
-| 241 | `storage/storage-ledger.service.ts:242` | prisma | `usage` | org_storage_usage | caller's org (`user.orgId`) | **org-scoped** | Storage usage read. The admin route reads only the caller's own org. |
-| 242 | `storage/storage-ledger.service.ts:254` | prisma | `usage` | storage_object | caller's org (`user.orgId`) | **org-scoped** | Usage by kind for the same org, grouped. |
-| 243 | `storage/storage-ledger.service.ts:299` | prisma | `recountOrg` | org_storage_usage (INSERT ... ON CONFLICT DO NOTHING) | org id from the reconcile | **system** | Daily reconcile, `runAsSystem`. One org per call. |
-| 244 | `storage/storage-ledger.service.ts:302` | prisma | `recountOrg` | org_storage_usage (FOR UPDATE) | org id from the reconcile | **system** | Locks the totals row first so a concurrent upload is counted once. |
-| 245 | `storage/storage-ledger.service.ts:304` | prisma | `recountOrg` | storage_object | org id from the reconcile | **system** | Sum of the org's live rows. |
-| 246 | `storage/storage-ledger.service.ts:312` | prisma | `recountOrg` | org_storage_usage | org id from the reconcile | **system** | Sets the totals and the drift. All values bound. |
-| 247 | `storage/storage-ledger.service.ts:333` | prisma | `liveRows` | storage_object | keys listed from the bucket | **system** | Reconcile page lookup, keys bound as one text array. |
-| 248 | `storage/storage-ledger.service.ts:346` | prisma | `orgsWithUsage` | org_storage_usage, storage_object | none (all orgs) | **system** | Reconcile: which orgs to recount. |
-| 249 | `storage/storage-ledger.service.ts:364` | prisma | `liveKeysOfOrg` | storage_object | org id from the reconcile | **system** | Reconcile: one org's live keys, paged by key. |
-| 250 | `storage/storage-ledger.service.ts:380` | prisma | `recordInTx` | storage_object (INSERT ... ON CONFLICT DO NOTHING) | object key and its owner org | **org-scoped** | The owner org comes from the key's org segment or the item that authorised the upload, after the storage owner check. |
-| 251 | `storage/storage-ledger.service.ts:392` | prisma | `recordInTx` | storage_object (UPDATE ... FROM a FOR UPDATE subquery) | object key and its owner org | **org-scoped** | Filtered by key and org, so another org's row is never changed. |
-| 252 | `storage/storage-ledger.service.ts:412` | prisma | `markDeletedInTx` | storage_object | object key, plus the owner org unless the caller is system work | **system** | Delete hook. Filtered by org for org callers; sweeps filter by key only. |
-| 253 | `storage/storage-ledger.service.ts:430` | prisma | `addToTotals` | org_storage_usage (INSERT ... ON CONFLICT DO UPDATE) | owner org of the row just changed | **org-scoped** | Increment in the same transaction as the object row. |
+| 239 | `storage/storage-ledger.service.ts:148` | prisma | `orgOfKey` | storage_object | object key | **system** | Owner check for keys in the older layout: the org found is only compared with the org that authorised the call, never returned. Needs every org's rows once row-level security is on (system connection). |
+| 240 | `storage/storage-ledger.service.ts:211` | prisma | `touchRead` | storage_object | object key of a cached embedding the caller was just served | **item-scoped** | Notes the read time for the per-item embedding cap. The key comes from the imagery item the caller can read (after the read check and the storage owner check); at most one write per key every ten minutes. |
+| 241 | `storage/storage-ledger.service.ts:246` | prisma | `usage` | org_storage_usage | caller's org (`user.orgId`) | **org-scoped** | Storage usage read. The admin route reads only the caller's own org. |
+| 242 | `storage/storage-ledger.service.ts:258` | prisma | `usage` | storage_object | caller's org (`user.orgId`) | **org-scoped** | Usage by kind for the same org, grouped. |
+| 243 | `storage/storage-ledger.service.ts:303` | prisma | `recountOrg` | org_storage_usage (INSERT ... ON CONFLICT DO NOTHING) | org id from the reconcile | **system** | Daily reconcile, `runAsSystem`. One org per call. |
+| 244 | `storage/storage-ledger.service.ts:306` | prisma | `recountOrg` | org_storage_usage (FOR UPDATE) | org id from the reconcile | **system** | Locks the totals row first so a concurrent upload is counted once. |
+| 245 | `storage/storage-ledger.service.ts:308` | prisma | `recountOrg` | storage_object | org id from the reconcile | **system** | Sum of the org's live rows. |
+| 246 | `storage/storage-ledger.service.ts:316` | prisma | `recountOrg` | org_storage_usage | org id from the reconcile | **system** | Sets the totals and the drift. All values bound. |
+| 247 | `storage/storage-ledger.service.ts:337` | prisma | `liveRows` | storage_object | keys listed from the bucket | **system** | Reconcile page lookup, keys bound as one text array. |
+| 248 | `storage/storage-ledger.service.ts:350` | prisma | `orgsWithUsage` | org_storage_usage, storage_object | none (all orgs) | **system** | Reconcile: which orgs to recount. |
+| 249 | `storage/storage-ledger.service.ts:368` | prisma | `liveKeysOfOrg` | storage_object | org id from the reconcile | **system** | Reconcile: one org's live keys, paged by key. |
+| 250 | `storage/storage-ledger.service.ts:384` | prisma | `recordInTx` | storage_object (INSERT ... ON CONFLICT DO NOTHING) | object key and its owner org | **org-scoped** | The owner org comes from the key's org segment or the item that authorised the upload, after the storage owner check. |
+| 251 | `storage/storage-ledger.service.ts:396` | prisma | `recordInTx` | storage_object (UPDATE ... FROM a FOR UPDATE subquery) | object key and its owner org | **org-scoped** | Filtered by key and org, so another org's row is never changed. |
+| 252 | `storage/storage-ledger.service.ts:416` | prisma | `markDeletedInTx` | storage_object | object key, plus the owner org unless the caller is system work | **system** | Delete hook. Filtered by org for org callers; sweeps filter by key only. |
+| 253 | `storage/storage-ledger.service.ts:434` | prisma | `addToTotals` | org_storage_usage (INSERT ... ON CONFLICT DO UPDATE) | owner org of the row just changed | **org-scoped** | Increment in the same transaction as the object row. |
 | 254 | `storage/storage-usage-reconcile.service.ts:427` | prisma | `findMissing` | storage_object | org id from the reconcile | **system** | Count of the org's live rows older than the walk. |
 | 255 | `storage/storage-usage-reconcile.service.ts:477` | prisma | `loadSmallReferenceMaps` | item, group, user, organization | none (URL pattern bound as a parameter) | **system** | Reconcile: which org owns each older public image key. Read once per run; nothing is returned to a user. |
 | 256 | `storage/storage-usage-reconcile.service.ts:517` | prisma | `attribute` | storage_object | keys listed from the bucket | **system** | Reconcile: owner of an older key from a deleted ledger row. |

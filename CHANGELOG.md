@@ -8,6 +8,19 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- Export all of an organization's data to one zip (#869). An admin
+  asks for it (or anyone, for their own items), picks the layer
+  formats (GeoJSON, Shapefile, File Geodatabase, GeoPackage, CSV with
+  WKT), and portal-worker builds it in the background with progress.
+  The zip holds every feature layer and table, attachments in a
+  folder per layer and feature with a CSV that links each file to its
+  feature, uploaded files as they were, a manifest of every item
+  (owner, sharing, tags, settings), users and groups as CSV, and a
+  README. Passwords, keys and tokens are left out. The finished zip is
+  kept for 7 days (`ORG_EXPORT_RETENTION_DAYS`) and each download link
+  lasts 15 minutes. It never counts against storage limits. This
+  release adds the API (`/api/org-exports`); the admin page follows.
+  See docs/data-export.md.
 - Organization lifecycle states on a hosted install: trial, active, read-only, suspended and deleting. A read-only org can view and export its data but not change it (writes answer 403 `org_read_only`); a suspended org lets only its admins sign in and export; public pages of a suspended org read as not found. Background jobs of an org that is not trial or active wait in the queue. The control plane moves an org with `PATCH /orgs/:id` on the operator API, and only the moves the lifecycle allows are accepted. The web app shows a banner for trial and read-only orgs and a notice for a suspended one, in all five languages. The field apps keep queued edits on the device and retry them when the org answers `org_read_only`. A self-hosted install is unchanged.
 - A new check in CI (`pnpm check:prisma-batching`) fails when the API
   code uses `findUnique`, `findUniqueOrThrow` or the array form of
@@ -402,6 +415,16 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   a notification, no longer fails with a server error. A migration
   changes `notification_type_default.type` and `.channel` to the enum
   types the API reads them as.
+- Panning a busy map no longer runs into "Too Many Requests" (#868).
+  Map tile routes (vector tiles, tile layers and their range reads,
+  the elevation mosaic and the public and OGC tile routes) now each
+  allow 4000 requests a minute per address, set in one place, while
+  every other API route keeps 300. A tile the server still refuses is
+  asked for again a few seconds later, only that tile, instead of
+  staying blank. A plain "Too Many Requests" now reads "Too many
+  requests. Try again in N seconds."; the specific reasons the server
+  gives for other 429s (AI quota, imports running, script runs) are
+  shown as before.
 
 ## [1.7.0] - 2026-11-23
 

@@ -10,6 +10,7 @@ import { AnalysisBridgeModule } from './analysis/analysis-bridge.module.js';
 import { ScriptsModule } from './scripts/scripts.module.js';
 import { SearchIndexWorkerModule } from './data-layer/search-index-worker.module.js';
 import { GeocoderWorkerModule } from './geocoder/geocoder-worker.module.js';
+import { OrgExportWorkerModule } from './org-export/org-export-worker.module.js';
 
 /**
  * Module graph for the portal-worker process.
@@ -52,6 +53,8 @@ import { GeocoderWorkerModule } from './geocoder/geocoder-worker.module.js';
     // API queues, so index builds never run inside an HTTP request.
     SearchIndexWorkerModule,
     GeocoderWorkerModule,
+    // #869: builds the zip of an org's data.
+    OrgExportWorkerModule,
   ],
 })
 export class WorkerAppModule {}

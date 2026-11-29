@@ -595,6 +595,17 @@ export const ROUTES: Record<string, RouteEntry> = {
     body: () => ({ title: 'promoted' }),
   }),
 
+  // data export (#869)
+  'POST /api/org-exports': own({
+    body: () => ({ scope: 'user', formats: ['csv'] }),
+    expect: [202],
+    reason: 'queues an export of the caller\'s own org; the org is never taken from the request',
+  }),
+  'GET /api/org-exports': list(),
+  'GET /api/org-exports/:id': read({ params: { id: 'job:export' } }),
+  'POST /api/org-exports/:id/download-link': write({ params: { id: 'job:export' } }),
+  'DELETE /api/org-exports/:id': write({ params: { id: 'job:export' } }),
+
   // offline, point cloud, tile layer
   'GET /api/items/:itemId/offline-areas': read({ params: { itemId: 'map:private' } }),
   'POST /api/items/:itemId/offline-areas/:areaId/build': write({
@@ -1052,6 +1063,7 @@ export const DEFAULT_PARAMS: Record<string, Ref> = {
   jobId: 'job:import',
   runId: 'job:script',
   packageId: 'job:offline',
+  exportId: 'job:export',
   areaId: '=area-1',
   z: '=0',
   x: '=0',
@@ -1075,8 +1087,8 @@ export const OK_STATUSES = OK;
 // A route that only reads but is a POST because the query is in the
 // body belongs here, or a read-only org cannot use maps or ArcGIS Pro.
 //
-// Data export is open too: its routes carry the decorator when they
-// land (RB-20 and the org export), and are added here with them.
+// Data export is open too: the org export routes (create, download
+// link, delete) are listed below.
 // ---------------------------------------------------------------------
 const READ = 'a POST that only reads (the query is in the body); a read-only org must still use maps, reports, print and ArcGIS Pro';
 const OWN = 'deleting your own data is allowed so an org can get under its limits';
@@ -1084,6 +1096,7 @@ const PROFILE = 'sign-in, profile and personal settings of the person, not org d
 const CANCEL = 'stopping a job helps the org and writes nothing new';
 const DEVICE = 'a field device reports what it holds; refusing it would hide stuck edits';
 const PRESENCE = 'viewing a map live is a read';
+const EXPORT = 'an org must always be able to take its data out, and to remove the finished export';
 
 export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/admin/diagnostics/bundle': READ,
@@ -1126,5 +1139,8 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/realtime/maps/:mapId/presence/ticket': PRESENCE,
   'POST /api/realtime/maps/:mapId/presence/drawings-ticket': PRESENCE,
   'POST /api/realtime/maps/:mapId/presence/leave': PRESENCE,
+  'POST /api/org-exports': EXPORT,
+  'POST /api/org-exports/:id/download-link': EXPORT,
+  'DELETE /api/org-exports/:id': EXPORT,
   'DELETE /api/realtime/maps/:mapId/presence/:connectionId': PRESENCE,
 };
