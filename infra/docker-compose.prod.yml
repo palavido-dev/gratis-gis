@@ -646,6 +646,12 @@ services:
       # GRATIS_TENANCY_STRICT=1 only adds debug logging in multi mode.
       GRATIS_TENANCY: ${GRATIS_TENANCY:-}
       GRATIS_TENANCY_STRICT: ${GRATIS_TENANCY_STRICT:-}
+      OPERATOR_API_TOKEN_SHA256: ${OPERATOR_API_TOKEN_SHA256:-}
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      KEYCLOAK_WEB_CLIENT_ID: ${KEYCLOAK_WEB_CLIENT_ID:-}
+      OPERATOR_TENANT_SCHEME: ${OPERATOR_TENANT_SCHEME:-}
+      OPERATOR_CONFIRM_HOST: ${OPERATOR_CONFIRM_HOST:-}
+      OPERATOR_REQUEST_LEASE_MS: ${OPERATOR_REQUEST_LEASE_MS:-}
       # Unpaged feature reads. Empty keeps the full stream; `required`
       # refuses a read without limit and cursor and points at the csv
       # export instead.
@@ -824,6 +830,12 @@ services:
       # Must match portal-api (see the note there).
       GRATIS_TENANCY: ${GRATIS_TENANCY:-}
       GRATIS_TENANCY_STRICT: ${GRATIS_TENANCY_STRICT:-}
+      OPERATOR_API_TOKEN_SHA256: ${OPERATOR_API_TOKEN_SHA256:-}
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      KEYCLOAK_WEB_CLIENT_ID: ${KEYCLOAK_WEB_CLIENT_ID:-}
+      OPERATOR_TENANT_SCHEME: ${OPERATOR_TENANT_SCHEME:-}
+      OPERATOR_CONFIRM_HOST: ${OPERATOR_CONFIRM_HOST:-}
+      OPERATOR_REQUEST_LEASE_MS: ${OPERATOR_REQUEST_LEASE_MS:-}
       # Cap the Prisma pool below the API default (25). The worker does
       # not serve tiles, so it does not need a wide pool, and this keeps
       # total DB demand (portal-api 2x25 + this + script-runner +
@@ -930,6 +942,12 @@ services:
       # Must match portal-api (see the note there).
       GRATIS_TENANCY: ${GRATIS_TENANCY:-}
       GRATIS_TENANCY_STRICT: ${GRATIS_TENANCY_STRICT:-}
+      OPERATOR_API_TOKEN_SHA256: ${OPERATOR_API_TOKEN_SHA256:-}
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      KEYCLOAK_WEB_CLIENT_ID: ${KEYCLOAK_WEB_CLIENT_ID:-}
+      OPERATOR_TENANT_SCHEME: ${OPERATOR_TENANT_SCHEME:-}
+      OPERATOR_CONFIRM_HOST: ${OPERATOR_CONFIRM_HOST:-}
+      OPERATOR_REQUEST_LEASE_MS: ${OPERATOR_REQUEST_LEASE_MS:-}
       # Small Prisma pool: the script claimer is a light poll loop. See
       # the portal-worker note above on the shared max_connections budget.
       DB_POOL_MAX: "4"
