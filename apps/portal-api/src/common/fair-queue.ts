@@ -29,7 +29,12 @@ import { isMultiTenant } from './tenancy.js';
  * sit inside `UPDATE ... WHERE id = (...)`. The table names are fixed
  * here, never taken from input.
  */
-export type JobQueue = 'import_job' | 'offline_package' | 'script_run' | 'search_index_build';
+export type JobQueue =
+  | 'import_job'
+  | 'offline_package'
+  | 'script_run'
+  | 'search_index_build'
+  | 'org_export';
 
 const ONE_ORG: Record<JobQueue, Prisma.Sql> = {
   import_job: Prisma.sql`
@@ -58,6 +63,13 @@ const ONE_ORG: Record<JobQueue, Prisma.Sql> = {
         ORDER BY created_at
         LIMIT 1
         FOR UPDATE SKIP LOCKED`,
+  org_export: Prisma.sql`
+          SELECT id
+          FROM org_export
+          WHERE status = 'queued'
+          ORDER BY created_at ASC
+          LIMIT 1
+          FOR UPDATE SKIP LOCKED`,
 };
 
 const TAKING_TURNS: Record<JobQueue, Prisma.Sql> = {
@@ -95,6 +107,16 @@ const TAKING_TURNS: Record<JobQueue, Prisma.Sql> = {
     SELECT q.id FROM search_index_build q
     LEFT JOIN LATERAL (
       SELECT max(s.started_at) AS at FROM search_index_build s
+      WHERE s.org_id = q.org_id AND s.started_at > now() - interval '1 day'
+    ) l ON true
+    WHERE q.status = 'queued'
+    ORDER BY l.at ASC NULLS FIRST, q.created_at ASC
+    LIMIT 1
+    FOR UPDATE OF q SKIP LOCKED`,
+  org_export: Prisma.sql`
+    SELECT q.id FROM org_export q
+    LEFT JOIN LATERAL (
+      SELECT max(s.started_at) AS at FROM org_export s
       WHERE s.org_id = q.org_id AND s.started_at > now() - interval '1 day'
     ) l ON true
     WHERE q.status = 'queued'

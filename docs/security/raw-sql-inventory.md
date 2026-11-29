@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**239 sites** in 55 files. The guard counts the same 239.
+**240 sites** in 56 files. The guard counts the same 240.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 160 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 161 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 37 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 17 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 124 |
-| system | 78 |
+| system | 79 |
 | external | 9 |
 | org-scoped | 3 |
 | user-scoped | 0 |
@@ -441,6 +441,7 @@ the statement they set up.
 | 176 | `metrics/job-metrics.ts:163` | prisma | `query` | none (SET LOCAL, L162); job tables (L163) | none | **system** | Prometheus job queue gauges, install-wide counts. |
 | 177 | `notifications/notifications-cron.service.ts:111` | prisma | `prune` | notification | none (retention sweep) | **system** | Retention cron. |
 | 178 | `offline-package/offline-package.service.ts:126` | prisma | `claimNext` | offline_package | none (queue claim) | **system** | Worker claim. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
+| 178a | `org-export/org-export.service.ts:98` | prisma | `claimNext` | org_export | none (queue claim) | **system** | Data export worker claim (#869). The statement comes from `common/fair-queue.ts`, same as the other job queues. Added without renumbering the rows below. |
 | 179 | `osm/osm-scrub.service.ts:167` | prisma | `purgeScope` | observation | scope `osm:<hash>` from osm_query_cache | **system** | OSM cache scrub cron. Refuses any scope not matching `^osm:[A-Za-z0-9_-]+$`. |
 | 180 | `osm/osm.service.ts:578` | prisma | `writeFeaturesToScope` | observation | scope `osm:<hash>` of the query | **system** | Shared OSM cache, content-addressed, public OpenStreetMap data. Not tenant data. |
 | 181 | `osm/osm.service.ts:615` | prisma | `readFeaturesFromScope` | observation | scope `osm:<hash>` | **system** | Same shared OSM cache. |

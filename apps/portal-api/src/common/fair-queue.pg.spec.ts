@@ -80,6 +80,13 @@ async function insertJob(c: PoolClient, queue: JobQueue, row: Row): Promise<stri
         [id, row.org, someone, row.status === 'queued' ? 'queued' : 'succeeded', ...minutes],
       );
       break;
+    case 'org_export':
+      await c.query(
+        `INSERT INTO org_export (id, org_id, requested_by, scope, formats, status, created_at, started_at)
+         VALUES ($1, $2, $3, 'org', '{csv}', $4::"OrgExportStatus", ${created}, ${started})`,
+        [id, row.org, someone, row.status === 'queued' ? 'queued' : 'ready', ...minutes],
+      );
+      break;
   }
   return id;
 }
@@ -113,7 +120,13 @@ d('job queues take turns between organizations', () => {
     }
   });
 
-  const QUEUES: JobQueue[] = ['import_job', 'offline_package', 'script_run', 'search_index_build'];
+  const QUEUES: JobQueue[] = [
+    'import_job',
+    'offline_package',
+    'script_run',
+    'search_index_build',
+    'org_export',
+  ];
 
   it.each(QUEUES)('%s: oldest first with one organization, turns with many', async (queue) => {
     const orgA = randomUUID();

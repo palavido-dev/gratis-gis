@@ -66,7 +66,12 @@ export type AssetKind =
   // item it belongs to is found through the offline_package table
   // rather than through a key stored on the item itself. Written
   // only by the build worker; there is no presigned upload path.
-  | 'offline-package';
+  | 'offline-package'
+  // #869: the zip of an org's data. Private, written by the export
+  // worker, and reached only through a short-lived presigned link the
+  // export controller mints after its own org check. Keys use the
+  // org-prefixed layout (`org-export/o/<orgId>/<uuid>`) from the start.
+  | 'org-export';
 
 const ALLOWED_CONTENT_TYPES = new Set([
   'image/png',
@@ -96,6 +101,9 @@ const FILE_ITEM_MAX_BYTES = 100 * 1024 * 1024; // 100 MB
  *  We accept up to 8 GB so a typical state-scale cache fits with
  *  headroom; operators can bump this server-side if they ingest
  *  larger sets. */
+/** Part size for the export upload: S3 parts run 5 MB to 5 GB, and 10,000 at most. */
+export const EXPORT_PART_BYTES = 64 * 1024 * 1024;
+
 const TILE_LAYER_MAX_BYTES = 8 * 1024 * 1024 * 1024; // 8 GB
 
 /** COPC point clouds (#179). A single USGS 3DEP delivery tile runs
@@ -579,6 +587,91 @@ export class StorageService implements OnModuleInit {
   }
 
   /**
+   * Upload a finished data export (#869) from a local file, as a
+   * multipart upload so an export larger than a single PUT allows
+   * (5 GB) still lands. Parts are read from disk one at a time, so
+   * memory stays at one part. The key is `org-export/o/<orgId>/<uuid>`:
+   * the same org-prefixed layout the other kinds move to, so the
+   * ownership checks treat it like any new key.
+   */
+  async uploadExportArchive(
+    orgId: string,
+    localPath: string,
+    partSize = EXPORT_PART_BYTES,
+  ): Promise<{ key: string; sizeBytes: number }> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(orgId)) {
+      throw new TypeError('Export keys need a lowercase org UUID');
+    }
+    await this.ensureReady();
+    const { open, stat } = await import('node:fs/promises');
+    const size = (await stat(localPath)).size;
+    const key = `org-export/o/${orgId}/${randomUUID()}`;
+    const handle = await open(localPath, 'r');
+    let uploadId: string | null = null;
+    try {
+      const created = await this.client.send(
+        new CreateMultipartUploadCommand({
+          Bucket: this.bucket,
+          Key: key,
+          ContentType: 'application/zip',
+        }),
+      );
+      uploadId = created.UploadId ?? null;
+      if (!uploadId) throw new Error('Storage did not return an upload id.');
+      const parts: Array<{ partNumber: number; etag: string }> = [];
+      let offset = 0;
+      let partNumber = 1;
+      do {
+        const length = Math.min(partSize, size - offset);
+        const body = Buffer.alloc(length);
+        if (length > 0) await handle.read(body, 0, length, offset);
+        const res = await this.client.send(
+          new UploadPartCommand({
+            Bucket: this.bucket,
+            Key: key,
+            UploadId: uploadId,
+            PartNumber: partNumber,
+            ContentLength: length,
+            Body: body,
+          }),
+        );
+        if (!res.ETag) throw new Error('Storage did not return a part tag.');
+        parts.push({ partNumber, etag: res.ETag });
+        offset += length;
+        partNumber += 1;
+      } while (offset < size);
+      await this.completeMultipartUpload(key, uploadId, parts);
+      return { key, sizeBytes: size };
+    } catch (err) {
+      if (uploadId) await this.abortMultipartUpload(key, uploadId).catch(() => undefined);
+      throw err;
+    } finally {
+      await handle.close();
+    }
+  }
+
+  /**
+   * A presigned GET for one stored object, signed for the
+   * browser-facing endpoint. Callers do their own authorization first
+   * and pass a short `expiresIn`; the link works for anyone holding it
+   * until then. `filename` becomes the download name.
+   */
+  async presignDownload(
+    key: string,
+    opts: { expiresIn: number; filename: string; contentType?: string },
+  ): Promise<string> {
+    await this.ensureReady();
+    const safe = opts.filename.replace(/[^A-Za-z0-9._-]+/g, '_');
+    const cmd = new GetObjectCommand({
+      Bucket: this.bucket,
+      Key: key,
+      ResponseContentDisposition: `attachment; filename="${safe}"`,
+      ...(opts.contentType ? { ResponseContentType: opts.contentType } : {}),
+    });
+    return getSignedUrl(this.presignClient, cmd, { expiresIn: opts.expiresIn });
+  }
+
+  /**
    * Upload a local file (path on the api container's filesystem)
    * directly to MinIO as a given asset kind (#179). Used by the
    * tile-layer conversion pipeline: it produces a converted
@@ -709,6 +802,7 @@ export class StorageService implements OnModuleInit {
     'item-point-cloud',
     'feedback-screenshot',
     'offline-package',
+    'org-export',
   ]);
 
   /**

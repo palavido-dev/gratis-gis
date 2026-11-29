@@ -8,6 +8,19 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- Export all of an organization's data to one zip (#869). An admin
+  asks for it (or anyone, for their own items), picks the layer
+  formats (GeoJSON, Shapefile, File Geodatabase, GeoPackage, CSV with
+  WKT), and portal-worker builds it in the background with progress.
+  The zip holds every feature layer and table, attachments in a
+  folder per layer and feature with a CSV that links each file to its
+  feature, uploaded files as they were, a manifest of every item
+  (owner, sharing, tags, settings), users and groups as CSV, and a
+  README. Passwords, keys and tokens are left out. The finished zip is
+  kept for 7 days (`ORG_EXPORT_RETENTION_DAYS`) and each download link
+  lasts 15 minutes. It never counts against storage limits. This
+  release adds the API (`/api/org-exports`); the admin page follows.
+  See docs/data-export.md.
 - A monthly release schedule: a new version on the second Tuesday of
   each month at 9:00 AM Pacific, starting 2027-01-12, with patch
   releases in between only for security, data loss or blocking bugs.

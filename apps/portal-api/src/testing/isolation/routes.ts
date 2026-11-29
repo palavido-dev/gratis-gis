@@ -561,6 +561,17 @@ export const ROUTES: Record<string, RouteEntry> = {
     body: () => ({ title: 'promoted' }),
   }),
 
+  // data export (#869)
+  'POST /api/org-exports': own({
+    body: () => ({ scope: 'user', formats: ['csv'] }),
+    expect: [202],
+    reason: 'queues an export of the caller\'s own org; the org is never taken from the request',
+  }),
+  'GET /api/org-exports': list(),
+  'GET /api/org-exports/:id': read({ params: { id: 'job:export' } }),
+  'POST /api/org-exports/:id/download-link': write({ params: { id: 'job:export' } }),
+  'DELETE /api/org-exports/:id': write({ params: { id: 'job:export' } }),
+
   // offline, point cloud, tile layer
   'GET /api/items/:itemId/offline-areas': read({ params: { itemId: 'map:private' } }),
   'POST /api/items/:itemId/offline-areas/:areaId/build': write({
@@ -1010,6 +1021,7 @@ export const DEFAULT_PARAMS: Record<string, Ref> = {
   jobId: 'job:import',
   runId: 'job:script',
   packageId: 'job:offline',
+  exportId: 'job:export',
   areaId: '=area-1',
   z: '=0',
   x: '=0',
