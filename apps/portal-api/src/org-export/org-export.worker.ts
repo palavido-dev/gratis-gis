@@ -33,6 +33,12 @@ const POLL_INTERVAL_MS = 5_000;
 const SWEEP_EVERY_TICKS = 12;
 /** Progress writes are at most this often, which is also the heartbeat. */
 const BEAT_EVERY_MS = 5_000;
+/**
+ * A timer beats while a job runs, so a long single step (a big layer, a
+ * large stored file, the upload) is not mistaken for a dead worker, and
+ * a second worker never picks up an export that is still being built.
+ */
+const HEARTBEAT_MS = 30_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -106,6 +112,12 @@ export class OrgExportWorker implements OnModuleInit {
     const workDir = await mkdtemp(join(root, 'org-export-'));
     const zipPath = join(workDir, 'export.zip');
     const layersDir = join(workDir, 'layers-src');
+    const timer = setInterval(() => {
+      this.exports.heartbeat(job.id).catch((err) => {
+        this.log.warn(`Export ${job.id} heartbeat failed: ${msg(err)}`);
+      });
+    }, HEARTBEAT_MS);
+    timer.unref();
     try {
       const org = await this.prisma.organization.findUnique({
         where: { id: job.orgId },
@@ -153,7 +165,13 @@ export class OrgExportWorker implements OnModuleInit {
 
       const size = (await stat(zipPath)).size;
       const { key } = await this.storage.uploadExportArchive(job.orgId, zipPath);
-      await this.exports.markReady(job.id, key, size);
+      if (!(await this.exports.markReady(job.id, key, size))) {
+        // The row was taken back (for example re-queued after a long pause).
+        // Do not leave an unowned zip behind past its retention.
+        await this.storage.deleteObject(key).catch(() => undefined);
+        this.log.warn(`Export ${job.id} was no longer building when it finished; zip removed.`);
+        return;
+      }
       this.log.log(
         `Export ${job.id} ready: ${report.items} items, ${report.layers} layers, ${report.features} features, ${size} bytes.`,
       );
@@ -161,6 +179,7 @@ export class OrgExportWorker implements OnModuleInit {
       this.log.warn(`Export ${job.id} failed: ${msg(err)}`);
       await this.exports.markFailed(job.id, publicMessage(err));
     } finally {
+      clearInterval(timer);
       await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
     }
   }

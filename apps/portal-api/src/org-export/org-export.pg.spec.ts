@@ -33,6 +33,8 @@ import { TileCacheService } from '../engine/tile-cache.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { StorageService } from '../storage/storage.service.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
+import { NotFoundException } from '@nestjs/common';
+import { OrgExportController } from './org-export.controller.js';
 import { OrgExportService } from './org-export.service.js';
 import { OrgExportWorker } from './org-export.worker.js';
 
@@ -471,5 +473,37 @@ d('data export', () => {
     expect(
       await exports.getVisible({ id: ADMIN_A, orgId: ORG_A, isAdmin: true }, a.id),
     ).not.toBeNull();
+  });
+  it('an org-wide export is closed to its requester once they are no longer an admin, or arrive with an API key', async () => {
+    await pool.query(`DELETE FROM org_export`);
+    const row = await run(ORG_A, ADMIN_A, 'org', ['csv']);
+    expect(row.status).toBe('ready');
+    const storage = {
+      presignDownload: async () => 'https://example.test/zip',
+      deleteObject: async () => true,
+    } as unknown as StorageService;
+    const controller = new OrgExportController(exports, storage);
+    const asAdmin = { id: ADMIN_A, orgId: ORG_A, orgRole: 'admin', authKind: 'session' };
+    const demoted = { ...asAdmin, orgRole: 'viewer' };
+    const apiKey = { ...asAdmin, authKind: 'api_key' };
+
+    // Still an admin signed in: all of it works.
+    expect((await controller.downloadLink(asAdmin as never, row.id)).url).toContain('https://');
+
+    for (const who of [demoted, apiKey]) {
+      await expect(controller.get(who as never, row.id)).rejects.toThrow(NotFoundException);
+      await expect(controller.downloadLink(who as never, row.id)).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(controller.remove(who as never, row.id)).rejects.toThrow(NotFoundException);
+      expect((await controller.list(who as never)).exports).toEqual([]);
+    }
+    // Nothing was removed by the refused calls.
+    expect(await prisma.orgExport.count({ where: { id: row.id } })).toBe(1);
+
+    // A per-user export stays with the person who asked, whatever their role.
+    const mine = await run(ORG_A, VIEWER_A, 'user', ['csv']);
+    const viewer = { id: VIEWER_A, orgId: ORG_A, orgRole: 'viewer', authKind: 'session' };
+    expect((await controller.get(viewer as never, mine.id)).id).toBe(mine.id);
   });
 });

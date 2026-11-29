@@ -163,10 +163,20 @@ const FILE_KEY_PREFIX: Record<string, string> = {
 };
 
 const SECRET_KEY =
-  /pass(word|phrase)?$|secret|token|api[_-]?key|authorization|credential|private[_-]?key|client[_-]?secret/i;
+  /pass(word|phrase)?$|secret|token(?!s)|api[_-]?key|access[_-]?key|authorization|bearer|credential|private[_-]?key|client[_-]?secret|passwd|pwd$/i;
+
+/** Query parameters that carry a credential in a URL stored in item data. */
+const SECRET_QUERY =
+  /([?&;](?:[\w.-]*[_-])?(?:token|key|secret|password|passwd|pwd|signature|sig|auth|credential)=)[^&#\s"'<>]*/gi;
+
+function scrubUrl(text: string): string {
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text) || !/[?&;]/.test(text)) return text;
+  return text.replace(SECRET_QUERY, '$1[removed]');
+}
 
 /** The item's data with anything that looks like a credential removed. */
 export function redactSecrets(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return scrubUrl(value);
   if (depth > 40 || value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map((v) => redactSecrets(v, depth + 1));
   const out: Record<string, unknown> = {};
@@ -374,8 +384,9 @@ export function readmeText(args: {
     `  ArcGIS Pro or any GDAL tool).`,
     `- A feature layer is exported as its current state: edit history is not included.`,
     `- Items in the trash are not included.`,
-    `- Passwords, API keys, tokens and stored credentials are never exported; item settings`,
-    `  that held one show "[removed]".`,
+    `- Stored credentials are never exported. Item settings and link parameters whose name`,
+    `  looks like a password, key or token show "[removed]". This goes by the name, so look`,
+    `  through item settings before you share the zip.`,
     ``,
   ].join('\n');
 }
@@ -545,6 +556,8 @@ export async function buildExport(args: BuildArgs): Promise<{ report: ExportRepo
               if (!(err instanceof LayerFormatError)) throw err;
               report.skipped[sink.format] = err.message;
               writers.delete(sink);
+              // Leave the half-written file out of the zip.
+              await writer.discard();
               warn(`${item.title} / ${def.name}: not written as ${sink.format}: ${err.message}`);
             }
           }

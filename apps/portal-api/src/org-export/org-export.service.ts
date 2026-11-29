@@ -116,9 +116,18 @@ export class OrgExportService {
     });
   }
 
-  async markReady(id: string, storageKey: string, sizeBytes: number): Promise<void> {
-    const expiresAt = new Date(Date.now() + exportRetentionMs());
+  /** Show that the build is alive, without touching its progress. */
+  async heartbeat(id: string): Promise<void> {
     await this.prisma.orgExport.updateMany({
+      where: { id, status: 'building' },
+      data: { lastHeartbeatAt: new Date() },
+    });
+  }
+
+  /** True when this call finished the row; false when it was no longer building. */
+  async markReady(id: string, storageKey: string, sizeBytes: number): Promise<boolean> {
+    const expiresAt = new Date(Date.now() + exportRetentionMs());
+    const { count } = await this.prisma.orgExport.updateMany({
       where: { id, status: 'building' },
       data: {
         status: 'ready',
@@ -129,6 +138,7 @@ export class OrgExportService {
         errorMessage: null,
       },
     });
+    return count === 1;
   }
 
   async markFailed(id: string, message: string): Promise<void> {
@@ -189,7 +199,7 @@ export class OrgExportService {
     return this.prisma.orgExport.findMany({
       where: {
         orgId: user.orgId,
-        OR: [{ requestedBy: user.id }, ...(user.isAdmin ? [{ scope: 'org' as const }] : [])],
+        ...visibleTo(user),
       },
       orderBy: { createdAt: 'desc' },
       take: 50,
@@ -206,7 +216,7 @@ export class OrgExportService {
       where: {
         id,
         orgId: user.orgId,
-        OR: [{ requestedBy: user.id }, ...(user.isAdmin ? [{ scope: 'org' as const }] : [])],
+        ...visibleTo(user),
       },
     });
   }
@@ -214,6 +224,22 @@ export class OrgExportService {
   async delete(orgId: string, id: string): Promise<void> {
     await this.prisma.orgExport.deleteMany({ where: { id, orgId } });
   }
+}
+
+/**
+ * Who sees which export. A per-user export belongs to the person who
+ * asked for it. An org-wide export is for admins only, whoever asked
+ * for it: a requester who was demoted since, or who now comes in with
+ * an API key, no longer sees it (the role is read on every request, so
+ * the change takes effect at once).
+ */
+function visibleTo(user: { id: string; isAdmin: boolean }): Prisma.OrgExportWhereInput {
+  return {
+    OR: [
+      { scope: 'user', requestedBy: user.id },
+      ...(user.isAdmin ? [{ scope: 'org' as const }] : []),
+    ],
+  };
 }
 
 export function exportRetentionMs(): number {

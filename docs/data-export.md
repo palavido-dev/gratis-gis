@@ -52,8 +52,10 @@ Layer notes:
   `field-name-mapping.csv` lists each short name and the original.
 - The File Geodatabase is one `export.gdb` holding every layer.
 - A layer is exported as its current state. Edit history, items in the trash
-  and secrets (passwords, API keys, tokens, stored credentials) are not
-  included.
+  and stored credentials are not included. Item settings and link
+  parameters whose name looks like a password, key or token show
+  `[removed]`; this goes by the name, so look through item settings before
+  sharing a zip.
 - A point layer that mixes single and multi-point features cannot be written
   as Shapefile, GeoPackage or File Geodatabase. Those formats are skipped for
   that layer and say so in `export-report.json`; GeoJSON and CSV still hold it.

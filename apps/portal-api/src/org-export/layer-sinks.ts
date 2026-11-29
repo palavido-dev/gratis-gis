@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createWriteStream, mkdirSync } from 'node:fs';
+import { createWriteStream, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { once } from 'node:events';
 import { join } from 'node:path';
 
@@ -54,6 +54,12 @@ export interface LayerWriter {
   write(features: FeatureRecord[]): Promise<void>;
   /** Close the layer's output. Resolves to the number of features written. */
   end(): Promise<number>;
+  /**
+   * Throw the layer's output away, for a layer that failed partway so
+   * that no half-written copy ends up in the zip. The writer is not
+   * used afterwards.
+   */
+  discard(): Promise<void>;
 }
 
 export interface FormatSink {
@@ -148,12 +154,18 @@ class GeoJsonLayerWriter implements LayerWriter {
   private readonly stream;
 
   constructor(
-    path: string,
+    private readonly path: string,
     readonly file: string,
     private readonly layer: SinkLayer,
   ) {
     this.stream = createWriteStream(path, { encoding: 'utf8' });
     this.stream.write('{"type":"FeatureCollection","features":[');
+  }
+
+  async discard(): Promise<void> {
+    this.stream.end();
+    await once(this.stream, 'finish');
+    rmSync(this.path, { force: true });
   }
 
   async write(features: FeatureRecord[]): Promise<void> {
@@ -217,7 +229,7 @@ class CsvLayerWriter implements LayerWriter {
   private readonly plan;
 
   constructor(
-    path: string,
+    private readonly path: string,
     readonly file: string,
     layer: SinkLayer,
   ) {
@@ -239,6 +251,12 @@ class CsvLayerWriter implements LayerWriter {
       this.count += 1;
     }
     if (chunk && !this.stream.write(chunk)) await once(this.stream, 'drain');
+  }
+
+  async discard(): Promise<void> {
+    this.stream.end();
+    await once(this.stream, 'finish');
+    rmSync(this.path, { force: true });
   }
 
   async end(): Promise<number> {
@@ -339,7 +357,12 @@ class GdalLayerWriter implements LayerWriter {
     private readonly idColumn: string,
     private readonly columns: string[],
     private readonly closeDataset: (() => void) | null,
+    private readonly removeOutput: () => void,
   ) {}
+
+  async discard(): Promise<void> {
+    this.removeOutput();
+  }
 
   async write(features: FeatureRecord[]): Promise<void> {
     const { gdal } = this;
@@ -374,7 +397,7 @@ class GdalLayerWriter implements LayerWriter {
 class GdalSink implements FormatSink {
   readonly format: GdalFormatSpec['format'];
   private shared: GdalDataset | null = null;
-  private readonly mapping: string[] = [];
+  private readonly mapping = new Map<string, string[]>();
   private readonly openDatasets = new Set<GdalDataset>();
 
   constructor(
@@ -431,10 +454,10 @@ class GdalSink implements FormatSink {
       gdalLayer.fields.add(fieldDefn(gdal, columns[i]!, field));
     });
     if (this.spec.format === 'shapefile') {
-      this.mapping.push(
+      this.mapping.set(layer.name, [
         `${csvLine([layer.name, idColumn, GLOBAL_ID_COLUMN])}`,
         ...layer.fields.map((f, i) => csvLine([layer.name, columns[i]!, f.name])),
-      );
+      ]);
     }
     const folderPath = FORMAT_FOLDER[this.spec.format];
     const file = this.spec.shared
@@ -449,6 +472,32 @@ class GdalSink implements FormatSink {
       idColumn,
       columns,
       closeDataset,
+      () => {
+        if (this.spec.shared) {
+          // Drop just this layer's table from the shared dataset. If it
+          // cannot be dropped the export must not carry a partial table
+          // beside the good ones, so fail rather than ship it.
+          let index = -1;
+          for (let i = 0; i < ds.layers.count(); i += 1) {
+            if (ds.layers.get(i).name === table) index = i;
+          }
+          if (index === -1) return;
+          try {
+            ds.layers.remove(index);
+          } catch (err) {
+            throw new Error(
+              `Could not remove the partly written layer ${table} from ${file}: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          }
+          return;
+        }
+        // Shapefile: close the dataset, then remove every file of the set.
+        closeDataset?.();
+        this.mapping.delete(layer.name);
+        for (const name of readdirSync(folder)) {
+          if (name.startsWith(`${layer.name}.`)) rmSync(join(folder, name), { force: true });
+        }
+      },
     );
   }
 
@@ -462,11 +511,11 @@ class GdalSink implements FormatSink {
   }
 
   extraFiles(): Array<{ path: string; text: string }> {
-    if (this.spec.format !== 'shapefile' || this.mapping.length === 0) return [];
+    if (this.spec.format !== 'shapefile' || this.mapping.size === 0) return [];
     return [
       {
         path: `${FORMAT_FOLDER.shapefile}/field-name-mapping.csv`,
-        text: `${csvLine(['layer', 'shapefile_column', 'original_field_name'])}\r\n${this.mapping.join('\r\n')}\r\n`,
+        text: `${csvLine(['layer', 'shapefile_column', 'original_field_name'])}\r\n${[...this.mapping.values()].flat().join('\r\n')}\r\n`,
       },
     ];
   }
