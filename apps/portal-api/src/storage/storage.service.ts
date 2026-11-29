@@ -629,7 +629,12 @@ export class StorageService implements OnModuleInit {
   }
 
   /** Keys of multipart uploads started under `prefix` and not yet
-   *  completed or aborted. */
+   *  completed or aborted.
+   *
+   *  The prefix is applied here, not sent to the store: MinIO and Silo
+   *  answer ListMultipartUploads with nothing for a prefix that is not
+   *  a whole object key, which left the open import upload count at
+   *  zero. Open uploads are few, so listing them all is cheap. */
   async listMultipartUploadsUnder(prefix: string, owner: ObjectOwner): Promise<string[]> {
     StorageService.checkListPrefix(prefix, owner);
     await this.ensureReady();
@@ -640,12 +645,11 @@ export class StorageService implements OnModuleInit {
       const res = await this.client.send(
         new ListMultipartUploadsCommand({
           Bucket: this.bucket,
-          Prefix: prefix,
           ...(keyMarker ? { KeyMarker: keyMarker } : {}),
           ...(uploadIdMarker ? { UploadIdMarker: uploadIdMarker } : {}),
         }),
       );
-      for (const u of res.Uploads ?? []) if (u.Key) out.push(u.Key);
+      for (const u of res.Uploads ?? []) if (u.Key?.startsWith(prefix)) out.push(u.Key);
       if (!res.IsTruncated) break;
       keyMarker = res.NextKeyMarker;
       uploadIdMarker = res.NextUploadIdMarker;

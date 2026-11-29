@@ -227,6 +227,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Fixed
 
+- The limit of open import uploads per person, and the open uploads
+  counted in the free disk space check, work on MinIO and Silo. Those
+  stores list no open uploads for a folder prefix, so the count was
+  always zero.
 - The app designer names layers by their title instead of an internal
   key such as `lyr_jg79qfks`, in the Layers panel and in every widget's
   layer list. A name the author typed still wins. (#838)
