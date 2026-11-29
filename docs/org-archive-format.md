@@ -193,7 +193,15 @@ pnpm --filter portal-api operator org:import --archive acme.zip --apply         
 Options: `--into-org <id>` (needed unless the install has exactly one
 organization), `--json` (the report as JSON), `--work-dir <dir>` (scratch space
 for stored files, about the size of the largest one), `--again` (import an archive
-that this organization already took in; without it that is refused).
+that this organization already took in; without it that is refused), `--resume` (with
+`--apply`, also remove what a killed import of a different archive left in this
+organization).
+
+Cleaning up a partial run (a failed import, a rerun after a kill, or `--resume`)
+deletes the people, groups, items, features and files that run created, and
+only those. That includes the people it created from the archive, who are
+disabled until invited. If someone has since been invited, signed in or been
+given work, check before you rerun the command.
 
 Without `--apply` the command checks the archive and prints what it would do,
 and writes nothing. It works on a single-org install, which is how a hosted
@@ -228,13 +236,21 @@ What it does, in order:
    again (items, groups, people, features, uploaded files). A failure leaves the
    install as it was.
 7. A journal row (`org_import`) is written before anything else and names every
-   id, layer scope and stored file the run may create. It is marked complete at
-   the end. If the process is killed, the row stays `running` and its heartbeat
+   id, layer scope and stored file the run has created, and nothing else. It
+   starts empty. People, groups, items and map icons are added in the same
+   transaction that creates them, a layer's scope just before its features are
+   copied, and each stored file (`org_import_key`) as it goes up, thumbnails and
+   avatars included. A killed run therefore never lists a row it did not make, so
+   cleaning it up cannot remove another import's rows that hold the same ids. It
+   is marked complete at the end. If the process is killed, the row stays `running` and its heartbeat
    stops. Running the same command again removes what the killed run left and
    imports once, so a rerun never makes a second copy. It starts over; it does
    not pick up in the middle of a layer. A run whose heartbeat is under five
    minutes old is taken to be alive and the command refuses. A finished import
    of the same archive into the same organization is refused unless `--again`.
+   A kill can leave at most the one file that was going up at that moment. A killed import of a
+   different archive is not removed by this run. The dry run and the report name
+   it, and `--apply --resume` removes it.
 
 Two things are set by the importer, never taken from the archive:
 
