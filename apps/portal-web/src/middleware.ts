@@ -12,6 +12,13 @@ import { NextResponse } from 'next/server';
 
 import { APP_RUNTIME_PATH_RE, appRuntimeCsp } from './lib/app-runtime-csp';
 import { publicOrgSlug, withOrgQuery } from './lib/public-org';
+import {
+  currentCookieNaming,
+  forwardAddressHeaders,
+  hostSlugOf,
+  orgClaimOf,
+  isSlugShape,
+} from './lib/tenant-host';
 
 const API_BASE = process.env.PORTAL_API_URL ?? 'http://localhost:4000';
 /** How long this server trusts its copy of the embed allow-list. An
@@ -26,8 +33,12 @@ const EMBED_ORIGINS_MAX_ENTRIES = 1_000;
  *  failed read keeps the last good list, or none, so the page always
  *  gets a policy. An install serving many orgs answers 404 when the
  *  page names no org, which reads as no extra sites. */
-async function loadEmbedOrigins(orgSlug: string | undefined): Promise<string[]> {
-  const key = orgSlug ?? '';
+async function loadEmbedOrigins(
+  orgSlug: string | undefined,
+  forward: Record<string, string> = {},
+): Promise<string[]> {
+  // Routed by address, each address has its own list.
+  const key = `${forward['x-forwarded-host'] ?? ''}|${orgSlug ?? ''}`;
   const cached = embedOrigins.get(key);
   if (cached && Date.now() - cached.at < EMBED_ORIGINS_TTL_MS) {
     return cached.list;
@@ -35,6 +46,7 @@ async function loadEmbedOrigins(orgSlug: string | undefined): Promise<string[]> 
   try {
     const res = await fetch(withOrgQuery(`${API_BASE}/api/public/embed-origins`, orgSlug), {
       cache: 'no-store',
+      headers: forward,
       signal: AbortSignal.timeout(2_000),
     });
     if (res.ok) {
@@ -58,6 +70,20 @@ async function loadEmbedOrigins(orgSlug: string | undefined): Promise<string[]> 
 // 28b-5). next.config skips that path so its header cannot win.
 export default withAuth(
   async function middleware(req: NextRequestWithAuth) {
+    // Routed by address, a session of another org is never served here:
+    // it is sent to the mismatch page, which names the right address.
+    // (Sign-in already refuses it; this covers a cookie that predates
+    // a change of org and anything else that slips through.)
+    const hostSlug = hostSlugOf(req.headers);
+    if (hostSlug !== null && req.nextauth.token) {
+      const tokenOrg = orgClaimOf(req.nextauth.token.accessToken);
+      if (tokenOrg !== undefined && tokenOrg !== hostSlug) {
+        const url = req.nextUrl.clone();
+        url.pathname = '/org-mismatch';
+        url.search = isSlugShape(tokenOrg) ? `?org=${encodeURIComponent(tokenOrg)}` : '';
+        return NextResponse.redirect(url);
+      }
+    }
     if (!APP_RUNTIME_PATH_RE.test(req.nextUrl.pathname)) {
       return NextResponse.next();
     }
@@ -68,11 +94,14 @@ export default withAuth(
     const res = NextResponse.next();
     res.headers.set(
       'Content-Security-Policy',
-      appRuntimeCsp(PAGE_CSP, await loadEmbedOrigins(publicOrgSlug(req.nextUrl.searchParams))),
+      appRuntimeCsp(PAGE_CSP, await loadEmbedOrigins(publicOrgSlug(req.nextUrl.searchParams), forwardAddressHeaders(req.headers))),
     );
     return res;
   },
   {
+    // The session cookie's name depends on the scheme; with no single
+    // NEXTAUTH_URL the stock lookup would guess it wrong.
+    cookies: { sessionToken: { name: currentCookieNaming().sessionTokenName } },
     pages: {
       // Mirror authOptions.pages.signIn so middleware redirects skip
       // the default provider picker and go straight to /signin, which

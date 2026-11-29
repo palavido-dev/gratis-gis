@@ -27,6 +27,8 @@
 
 import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 
+import { classifyHost, forwardedHost, hostRoutingEnabled, tenantOrigin } from './tenant-host.js';
+
 /**
  * Route bases any origin may read: the base itself or anything below
  * it, matched on whole path segments so `/healthz` or `/api/publicity`
@@ -85,9 +87,24 @@ export function parseAllowedOrigins(
  * the cross-origin call at preflight.
  */
 export function corsOptionsFor(
-  req: { url?: string },
+  req: { url?: string; headers?: Record<string, unknown> },
   allowedOrigins: readonly string[],
 ): CorsOptions {
   if (isPublicCorsPath(req.url ?? '')) return PUBLIC_CORS;
-  return { origin: [...allowedOrigins] };
+  const own = ownTenantOrigin(req);
+  return { origin: own === null ? [...allowedOrigins] : [...allowedOrigins, own] };
+}
+
+/**
+ * On an install that routes by address: the one origin of the org the
+ * request was sent to, written out in full (never a pattern), or null.
+ * The org's pages and its API share this origin, so this is the only
+ * browser origin that may call it. A page of another org, or of any
+ * other site, is not in the list.
+ */
+function ownTenantOrigin(req: { headers?: Record<string, unknown> }): string | null {
+  if (!hostRoutingEnabled()) return null;
+  const kind = classifyHost(forwardedHost(req));
+  if (kind.kind !== 'tenant') return null;
+  return tenantOrigin(kind.slug);
 }

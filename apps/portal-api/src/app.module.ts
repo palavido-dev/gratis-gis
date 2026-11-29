@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Module } from '@nestjs/common';
+import { Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { OrgStateGuard } from './org-state/org-state.guard.js';
@@ -57,6 +57,8 @@ import { LeaderElectionModule } from './cron/leader-election.module.js';
 import { MetricsModule } from './metrics/metrics.module.js';
 import { OperatorModule } from './operator/operator.module.js';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
+import { OrgFinderModule } from './org-finder/org-finder.module.js';
+import { HostContextMiddleware, HostOrgResolver } from './common/host-context.middleware.js';
 import { TenantContextInterceptor } from './common/tenant-context.interceptor.js';
 import { PrivateCacheInterceptor } from './common/private-cache.interceptor.js';
 import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-throttler.guard.js';
@@ -131,9 +133,12 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     OrgStateModule,
     // The operator interface. Its routes answer only when GRATIS_TENANCY=multi.
     OperatorModule,
+    // "Find my organization" on the shared address (multi mode only).
+    OrgFinderModule,
   ],
   controllers: [HealthController, PortalInfoController],
   providers: [
+    HostOrgResolver,
     // Global per-IP rate limit, runs before the auth guard so an
     // anonymous flood gets bounced without paying the cost of token
     // validation.  APP_GUARDs run in declaration order, so list the
@@ -156,4 +161,10 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     { provide: APP_INTERCEPTOR, useClass: PrivateCacheInterceptor },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    // Names the org from the request's address on an install that
+    // routes by address. Does nothing otherwise.
+    consumer.apply(HostContextMiddleware).forRoutes('*path');
+  }
+}
