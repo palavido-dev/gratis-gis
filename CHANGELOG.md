@@ -518,6 +518,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Deleting a feature attachment no longer answers 404 after the row was
   already deleted, when the stored file's key names another organization.
   The file is left in storage and a warning is logged.
+- On an install serving more than one organization, picking the next queued job now looks only at organizations that have a job waiting, instead of every active organization, so the cost of each poll follows the size of the queue rather than the number of organizations. Which job is picked and the turn order are unchanged.
 - The limit of open import uploads per person, and the open uploads
   counted in the free disk space check, work on MinIO and Silo. Those
   stores list no open uploads for a folder prefix, so the count was
