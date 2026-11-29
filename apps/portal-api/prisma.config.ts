@@ -62,7 +62,12 @@ function withoutStatementTimeout(url: string | undefined): string | undefined {
     return url;
   }
 }
-const databaseUrl = withoutStatementTimeout(process.env.DATABASE_URL);
+// MIGRATE_DATABASE_URL, when set, is the owner login that changes
+// tables. Installs that run the app on a restricted login set it;
+// everyone else leaves it unset and migrates with DATABASE_URL.
+const databaseUrl = withoutStatementTimeout(
+  process.env.MIGRATE_DATABASE_URL?.trim() || process.env.DATABASE_URL,
+);
 // Only `migrate dev` and `migrate diff --from-migrations` (the CI
 // schema drift check) need a shadow database.
 const shadowDatabaseUrl = process.env.SHADOW_DATABASE_URL;
