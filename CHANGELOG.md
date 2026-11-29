@@ -411,6 +411,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Analysis jobs (hillshade, contours, mosaics, point cloud merges, the
   outline tool and the others) refuse a source file whose key names an
   organization other than that of the item the job runs on.
+- On an install serving more than one organization, one visitor can no longer use up the signed-out report slot for everyone. The What's Here PDF for a public map now has two render slots instead of one, and no organization may hold more than one of them, so a bot on one organization's public map leaves the other organizations' public maps able to print. Self-hosted installs in the default mode keep one slot.
 - An anonymous unpaged feature read (`/api/public/items/:id/layers/:layer/features`
   or `/geojson` with no `limit` or `cursor`) now stops at 64 MiB or 60
   seconds. Under the limit nothing changes. Over it, the request is
