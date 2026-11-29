@@ -8,6 +8,13 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- The AGO connections page shows which connections the operator
+  shared with other organizations and lets the operator share or
+  unshare one. An organization cannot edit or remove a connection
+  that is not its own. `docs/UPGRADING.md` says what happens to
+  existing connections when an install switches to many
+  organizations.
+
 - Export all of an organization's data to one zip (#869). An admin
   asks for it (or anyone, for their own items), picks the layer
   formats (GeoJSON, Shapefile, File Geodatabase, GeoPackage, CSV with
