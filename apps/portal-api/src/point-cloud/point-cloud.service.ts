@@ -34,6 +34,7 @@ import {
 } from '../storage/key-ownership.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { assertAnalysisQueueRoom } from '../common/queue-limits.js';
 import {
   COPC_PROBE_BYTES,
   CopcParseError,
@@ -267,6 +268,7 @@ export class PointCloudService {
       );
     }
     // The merged COPC is about as big as its sources; refuse before
+    await assertAnalysisQueueRoom(this.prisma, item.orgId);
     // queueing when the org's storage limit cannot hold it.
     await this.storage.assertRoom(item.orgId, totalBytes);
     const prev = isPointCloudData(item.data) ? item.data : null;
