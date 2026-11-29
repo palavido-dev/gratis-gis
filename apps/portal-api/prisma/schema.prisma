@@ -1599,6 +1599,8 @@ model AnalysisJob {
 
   @@index([state, createdAt])
   @@index([sourceItemId])
+  @@index([orgId, state, createdAt], map: "analysis_job_org_state_created_idx")
+  @@index([orgId, startedAt], map: "analysis_job_org_id_started_at_idx")
   @@map("analysis_job")
 }
 

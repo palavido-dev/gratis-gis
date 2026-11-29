@@ -1167,6 +1167,9 @@ services:
       # Hosted service only: the login that skips row-level security. The
       # worker serves every organization and writes the storage ledger.
       SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL:-}
+      # Must match portal-api. In multi mode the worker claims analysis
+      # jobs through claim_next_job, so orgs take turns and caps hold.
+      GRATIS_TENANCY: ${GRATIS_TENANCY:-}
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
