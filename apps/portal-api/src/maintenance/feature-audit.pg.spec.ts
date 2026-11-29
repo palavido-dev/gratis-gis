@@ -16,7 +16,6 @@ import { AdminAuditService } from '../admin/admin-audit.service.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import {
   FEATURE_AUDIT_ACTION,
-  FEATURE_AUDIT_OVERLAP_MS,
   FeatureAuditService,
 } from './feature-audit.service.js';
 
