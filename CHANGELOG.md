@@ -8,6 +8,15 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- Credential encryption key rotation for the VPS stack. Each stored
+  credential now records which key encrypted it, the portal reads with
+  both the current key and `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` during
+  a rotation, and `credential-rekey.main.js` re-encrypts stored
+  credentials one at a time (dry run by default, `--apply` to write,
+  safe to stop and run again). See `docs/operations/secret-rotation.md`.
+  Keys must now be valid base64 that decodes to 32 bytes, and the
+  portal refuses to start otherwise. Rolling back to an older release
+  loses credentials saved since the upgrade; see `docs/UPGRADING.md`.
 - A separate operator interface for creating and managing
   organizations, for a control system rather than for people. It has
   its own credential (a stored hash, never a user sign-in), answers
@@ -240,16 +249,14 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Fixed
 
-- Panning a busy map no longer runs into "Too Many Requests" (#868).
-  Map tile routes (vector tiles, tile layers and their range reads,
-  the elevation mosaic and the public and OGC tile routes) now each
-  allow 4000 requests a minute per address, set in one place, while
-  every other API route keeps 300. A tile the server still refuses is
-  asked for again a few seconds later, only that tile, instead of
-  staying blank. A plain "Too Many Requests" now reads "Too many
-  requests. Try again in N seconds."; the specific reasons the server
-  gives for other 429s (AI quota, imports running, script runs) are
-  shown as before.
+- Charts, indicators and the filter widget in custom apps no longer
+  show English from GratisGIS itself when the app runs in another
+  language: the "(no value)" and "All" categories, chart titles such
+  as "Sum of x by y", the "current map view" note, and the area
+  buttons in the tool panel. Portuguese, Spanish, French and German
+  text is added for these and for the rest of the chart widget. A new
+  test stops fresh hard-coded text from being added to the runtime
+  files. (#861)
 - What's Here, the measure tool, the elevation and visibility tools,
   the map's area scale and new print scale bars open in metric unless
   the user's locale is en-US (or another imperial region such as
@@ -322,6 +329,16 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   a notification, no longer fails with a server error. A migration
   changes `notification_type_default.type` and `.channel` to the enum
   types the API reads them as.
+- Panning a busy map no longer runs into "Too Many Requests" (#868).
+  Map tile routes (vector tiles, tile layers and their range reads,
+  the elevation mosaic and the public and OGC tile routes) now each
+  allow 4000 requests a minute per address, set in one place, while
+  every other API route keeps 300. A tile the server still refuses is
+  asked for again a few seconds later, only that tile, instead of
+  staying blank. A plain "Too Many Requests" now reads "Too many
+  requests. Try again in N seconds."; the specific reasons the server
+  gives for other 429s (AI quota, imports running, script runs) are
+  shown as before.
 
 ## [1.7.0] - 2026-11-23
 
