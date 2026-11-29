@@ -318,8 +318,9 @@ export class ArchiveImportService {
     const multi = isMultiTenant();
     let org;
     if (intoOrgId) {
-      org = await runAsSystem('org-import', () =>
-        this.prisma.organization.findFirst({ where: { id: intoOrgId } }),
+      org = await runAsSystem(
+        'org-import',
+        async () => await this.prisma.organization.findFirst({ where: { id: intoOrgId } }),
       );
       if (!org) throw new ArchiveError(`No organization has the id ${intoOrgId}.`, 'target');
     } else {
@@ -329,8 +330,9 @@ export class ArchiveImportService {
           'target',
         );
       }
-      const all = await runAsSystem('org-import', () =>
-        this.prisma.organization.findMany({ take: 2 }),
+      const all = await runAsSystem(
+        'org-import',
+        async () => await this.prisma.organization.findMany({ take: 2 }),
       );
       if (all.length !== 1) {
         throw new ArchiveError(
@@ -349,8 +351,9 @@ export class ArchiveImportService {
         'target',
       );
     }
-    const itemsBefore = await runAsOrg(org.id, () =>
-      this.prisma.item.count({ where: { orgId: org.id, deletedAt: null } }),
+    const itemsBefore = await runAsOrg(
+      org.id,
+      async () => await this.prisma.item.count({ where: { orgId: org.id, deletedAt: null } }),
     );
     return { org, itemsBefore, tenancy: (multi ? 'multi' : 'single') as 'single' | 'multi' };
   }
@@ -361,12 +364,14 @@ export class ArchiveImportService {
     const taken = new Set<string>();
     for (let i = 0; i < ids.length; i += 1000) {
       const chunk = ids.slice(i, i + 1000);
-      const rows = await runAsSystem('org-import', () =>
-        model === 'item'
-          ? this.prisma.item.findMany({ where: { id: { in: chunk } }, select: { id: true } })
-          : model === 'group'
-            ? this.prisma.group.findMany({ where: { id: { in: chunk } }, select: { id: true } })
-            : this.prisma.user.findMany({ where: { id: { in: chunk } }, select: { id: true } }),
+      const rows = await runAsSystem(
+        'org-import',
+        async () =>
+          await (model === 'item'
+            ? this.prisma.item.findMany({ where: { id: { in: chunk } }, select: { id: true } })
+            : model === 'group'
+              ? this.prisma.group.findMany({ where: { id: { in: chunk } }, select: { id: true } })
+              : this.prisma.user.findMany({ where: { id: { in: chunk } }, select: { id: true } })),
       );
       for (const r of rows) taken.add(r.id);
     }
@@ -382,11 +387,13 @@ export class ArchiveImportService {
     let matchedStarters = 0;
 
     // Built-in starters (basemaps, templates) the org already has are reused, not copied.
-    const starters = await runAsOrg(targetOrgId, () =>
-      this.prisma.item.findMany({
-        where: { orgId: targetOrgId, deletedAt: null, seedKind: { not: null } },
-        select: { id: true, type: true, seedKind: true },
-      }),
+    const starters = await runAsOrg(
+      targetOrgId,
+      async () =>
+        await this.prisma.item.findMany({
+          where: { orgId: targetOrgId, deletedAt: null, seedKind: { not: null } },
+          select: { id: true, type: true, seedKind: true },
+        }),
     );
     const starterBy = new Map(starters.map((s) => [`${s.type}/${s.seedKind}`, s.id]));
 
@@ -425,12 +432,14 @@ export class ArchiveImportService {
     }
 
     // People: matched by email inside the target org, otherwise created.
-    const existing = await runAsOrg(targetOrgId, () =>
-      this.prisma.user.findMany({
-        where: { orgId: targetOrgId, deletedAt: null },
-        select: { id: true, email: true },
-        orderBy: { createdAt: 'asc' },
-      }),
+    const existing = await runAsOrg(
+      targetOrgId,
+      async () =>
+        await this.prisma.user.findMany({
+          where: { orgId: targetOrgId, deletedAt: null },
+          select: { id: true, email: true },
+          orderBy: { createdAt: 'asc' },
+        }),
     );
     const byEmail = new Map<string, string>();
     for (const u of existing)
@@ -476,11 +485,13 @@ export class ArchiveImportService {
           const candidate = `${u.username}.imported${n === 1 ? '' : n}`;
           const inDb = usernames.has(candidate)
             ? true
-            : (await runAsSystem('org-import', () =>
-                this.prisma.user.findFirst({
-                  where: { username: candidate },
-                  select: { id: true },
-                }),
+            : (await runAsSystem(
+                'org-import',
+                async () =>
+                  await this.prisma.user.findFirst({
+                    where: { username: candidate },
+                    select: { id: true },
+                  }),
               )) !== null;
           if (!inDb) {
             username = candidate;
@@ -684,11 +695,13 @@ export class ArchiveImportService {
     opts: ImportOptions,
     say: (m: string) => void,
   ): Promise<string | null> {
-    const rows = await runAsOrg(orgId, () =>
-      this.prisma.orgImport.findMany({
-        where: { orgId, sourceHash },
-        orderBy: { startedAt: 'asc' },
-      }),
+    const rows = await runAsOrg(
+      orgId,
+      async () =>
+        await this.prisma.orgImport.findMany({
+          where: { orgId, sourceHash },
+          orderBy: { startedAt: 'asc' },
+        }),
     );
     const done = rows.find((r) => r.state === 'complete');
     if (done && !opts.allowRepeat) {
@@ -712,11 +725,13 @@ export class ArchiveImportService {
     for (const r of running) {
       say('An earlier import of this archive was interrupted. Removing what it left behind.');
       await this.rollback(orgId, normalizeCreated(r.created), say);
-      await runAsOrg(orgId, () =>
-        this.prisma.orgImport.update({
-          where: { id: r.id },
-          data: { state: 'rolled_back', finishedAt: new Date() },
-        }),
+      await runAsOrg(
+        orgId,
+        async () =>
+          await this.prisma.orgImport.update({
+            where: { id: r.id },
+            data: { state: 'rolled_back', finishedAt: new Date() },
+          }),
       );
     }
     return null;
@@ -757,17 +772,21 @@ export class ArchiveImportService {
       ),
       mapIconIds: [],
     };
-    const journal = await runAsOrg(orgId, () =>
-      this.prisma.orgImport.create({
-        data: { orgId, sourceHash, state: 'running', created: journalState as never },
-      }),
+    const journal = await runAsOrg(
+      orgId,
+      async () =>
+        await this.prisma.orgImport.create({
+          data: { orgId, sourceHash, state: 'running', created: journalState as never },
+        }),
     );
     const beat = setInterval(() => {
-      runAsOrg(orgId, () =>
-        this.prisma.orgImport.update({
-          where: { id: journal.id },
-          data: { heartbeatAt: new Date() },
-        }),
+      runAsOrg(
+        orgId,
+        async () =>
+          await this.prisma.orgImport.update({
+            where: { id: journal.id },
+            data: { heartbeatAt: new Date() },
+          }),
       ).catch(() => undefined);
     }, IMPORT_BEAT_MS);
     beat.unref();
@@ -796,11 +815,13 @@ export class ArchiveImportService {
         counts.objects = objects.size;
         return { created: counts, featuresLoaded };
       });
-      await runAsOrg(orgId, () =>
-        this.prisma.orgImport.update({
-          where: { id: journal.id },
-          data: { state: 'complete', finishedAt: new Date() },
-        }),
+      await runAsOrg(
+        orgId,
+        async () =>
+          await this.prisma.orgImport.update({
+            where: { id: journal.id },
+            data: { state: 'complete', finishedAt: new Date() },
+          }),
       );
       return result;
     } catch (err) {
@@ -808,11 +829,13 @@ export class ArchiveImportService {
         `The import failed (${err instanceof Error ? err.message : String(err)}). Removing what it created.`,
       );
       await this.rollback(orgId, created, say);
-      await runAsOrg(orgId, () =>
-        this.prisma.orgImport.update({
-          where: { id: journal.id },
-          data: { state: 'rolled_back', finishedAt: new Date() },
-        }),
+      await runAsOrg(
+        orgId,
+        async () =>
+          await this.prisma.orgImport.update({
+            where: { id: journal.id },
+            data: { state: 'rolled_back', finishedAt: new Date() },
+          }),
       ).catch(() => undefined);
       throw err;
     } finally {
@@ -900,20 +923,20 @@ export class ArchiveImportService {
     const taken = new Set<string>();
     for (let i = 0; i < ids.length; i += 1000) {
       const chunk = ids.slice(i, i + 1000);
-      const rows = await runAsSystem('org-import', () => {
+      const rows = await runAsSystem('org-import', async () => {
         const where = { id: { in: chunk } };
         const select = { id: true };
         switch (table) {
           case 'featureAttachment':
-            return this.prisma.featureAttachment.findMany({ where, select });
+            return await this.prisma.featureAttachment.findMany({ where, select });
           case 'commentThread':
-            return this.prisma.commentThread.findMany({ where, select });
+            return await this.prisma.commentThread.findMany({ where, select });
           case 'comment':
-            return this.prisma.comment.findMany({ where, select });
+            return await this.prisma.comment.findMany({ where, select });
           case 'formSubmission':
-            return this.prisma.formSubmission.findMany({ where, select });
+            return await this.prisma.formSubmission.findMany({ where, select });
           default:
-            return this.prisma.mapIconUpload.findMany({ where, select });
+            return await this.prisma.mapIconUpload.findMany({ where, select });
         }
       });
       for (const r of rows) taken.add(r.id);
