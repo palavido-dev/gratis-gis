@@ -59,7 +59,11 @@ export class WhatsHereReportService {
     private readonly reports: ReportsService,
   ) {}
 
-  async pdf(user: AuthUser | null, body: unknown): Promise<{ pdf: Buffer; fileName: string }> {
+  async pdf(
+    user: AuthUser | null,
+    body: unknown,
+    clientAddress?: string,
+  ): Promise<{ pdf: Buffer; fileName: string }> {
     const req = parseReportRequest(body);
     const areaId = (await this.areas.touch(req.areaId))!;
     const row = await this.prisma.areaOfInterest.findFirst({
@@ -105,6 +109,7 @@ export class WhatsHereReportService {
       { size: req.paper, orientation: 'portrait' },
       {
         anonymous: user === null,
+        ...(user === null && clientAddress ? { clientAddress } : {}),
         ...(user ? { orgId: user.orgId } : seen.orgId ? { orgId: seen.orgId } : {}),
       },
     );

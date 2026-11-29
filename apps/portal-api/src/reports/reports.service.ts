@@ -138,6 +138,8 @@ export class ReportsService {
   /** Who holds the render slots, so one org cannot take them all. */
   private readonly orgRenders = new OrgSlots(MAX_SIGNED_IN_RENDERS);
   private anonymousRenders = 0;
+  /** Anonymous renders running per client address: one at a time each. */
+  private readonly anonymousByAddress = new Set<string>();
   /** Who holds the anonymous slots, by the organization whose map was asked about. */
   private readonly orgAnonymousRenders = new OrgSlots(MAX_ANONYMOUS_RENDERS_MULTI);
 
@@ -421,7 +423,7 @@ export class ReportsService {
   async pdf(
     html: string,
     page: ReportTemplateData['page'],
-    opts: { anonymous?: boolean; orgId?: string } = {},
+    opts: { anonymous?: boolean; orgId?: string; clientAddress?: string } = {},
   ): Promise<Buffer> {
     const endpoints = (process.env.CHROMIUM_WS_ENDPOINTS ?? '')
       .split(',')
@@ -445,6 +447,16 @@ export class ReportsService {
     const orgId = anonymous
       ? (currentHost()?.orgId ?? opts.orgId ?? UNATTRIBUTED)
       : opts.orgId;
+    // One anonymous render at a time per client address, so one address
+    // cannot hold both slots by mixing requests that resolve to different
+    // organizations (or to none).
+    const address = anonymous ? opts.clientAddress : undefined;
+    if (address && this.anonymousByAddress.has(address)) {
+      throw new HttpException(
+        'You already have a report being made. Try again when it finishes.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     const orgSlots = anonymous ? this.orgAnonymousRenders : this.orgRenders;
     if (orgId && orgSlots.atShare(orgId)) {
       throw new HttpException(
@@ -457,6 +469,7 @@ export class ReportsService {
     if (anonymous) this.anonymousRenders += 1;
     else this.signedInRenders += 1;
     if (orgId) orgSlots.take(orgId);
+    if (address) this.anonymousByAddress.add(address);
     try {
       const browser = await this.connect(endpoints[Math.floor(Math.random() * endpoints.length)]!);
       try {
@@ -492,6 +505,7 @@ export class ReportsService {
       if (anonymous) this.anonymousRenders -= 1;
       else this.signedInRenders -= 1;
       if (orgId) orgSlots.release(orgId);
+      if (address) this.anonymousByAddress.delete(address);
     }
   }
 }

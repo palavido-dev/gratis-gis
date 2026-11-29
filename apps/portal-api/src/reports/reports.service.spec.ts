@@ -259,6 +259,26 @@ describe('ReportsService.pdf signed-in and anonymous pools', () => {
       resetTenancyModeForTests();
     });
 
+    it('one client address holds one anonymous render at a time, whichever organization it names', async () => {
+      const t = rig();
+      const first = t.svc.pdf('<p></p>', page, { anonymous: true, orgId: 'org-a', clientAddress: '203.0.113.5' });
+      await t.settle();
+      const second = await t.svc
+        .pdf('<p></p>', page, { anonymous: true, orgId: 'org-b', clientAddress: '203.0.113.5' })
+        .catch((e: unknown) => e);
+      expect(second).toMatchObject({ status: 429 });
+      const other = t.svc.pdf('<p></p>', page, { anonymous: true, orgId: 'org-b', clientAddress: '203.0.113.6' });
+      await t.settle();
+      expect(t.slots.anonymousRenders).toBe(2);
+      await t.releaseAll();
+      await Promise.all([first, other]);
+      const again = t.svc.pdf('<p></p>', page, { anonymous: true, clientAddress: '203.0.113.5' });
+      await t.settle();
+      expect(t.slots.anonymousRenders).toBe(1);
+      await t.releaseAll();
+      await again;
+    });
+
     it('a render with no organization shares one bucket, so it cannot take both slots', async () => {
       const t = rig();
       const first = t.svc.pdf('<p></p>', page, { anonymous: true });
