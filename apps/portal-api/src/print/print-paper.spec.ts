@@ -209,5 +209,34 @@ describe.each(['single', 'multi'] as const)(
       expect(err).not.toBeInstanceOf(ServiceUnavailableException);
       expect(running.activeRenders).toBe(3);
     });
+
+    it('with many organizations one org may hold two of the four slots, not three', async () => {
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+      const { svc, running } = service();
+      const held = svc as unknown as { orgRenders: { take(org: string): void } };
+      held.orgRenders.take('org-b');
+      held.orgRenders.take('org-b');
+      running.activeRenders = 2;
+      const err = await runAsOrg('org-b', () => svc.render(user, args)).catch((e: unknown) => e);
+      expect(err).toMatchObject({ status: 429 });
+      expect((err as Error).message).toContain('share');
+      expect(running.activeRenders).toBe(2);
+      // Another org still gets in (and fails later on the missing Chromium, not the share).
+      const other = { id: 'u2', orgId: 'org-c' } as never;
+      const err2 = await runAsOrg('org-c', () => svc.render(other, args)).catch((e: unknown) => e);
+      expect((err2 as { status?: number }).status).not.toBe(429);
+    });
+
+    it('with one organization the share rule does not apply', async () => {
+      delete process.env.GRATIS_TENANCY;
+      resetTenancyModeForTests();
+      const { svc, running } = service();
+      const held = svc as unknown as { orgRenders: { take(org: string): void } };
+      for (let i = 0; i < 3; i++) held.orgRenders.take('org-b');
+      running.activeRenders = 3;
+      const err = await runAsOrg('org-b', () => svc.render(user, args)).catch((e: unknown) => e);
+      expect((err as { status?: number }).status).not.toBe(429);
+    });
   },
 );
