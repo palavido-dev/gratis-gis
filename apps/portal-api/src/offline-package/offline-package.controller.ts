@@ -66,7 +66,7 @@ export class OfflinePackageController {
       throw new ForbiddenException('You cannot read this item');
     }
     const areas = readAreas(item.data);
-    const rows = await this.packages.listForItem(itemId);
+    const rows = await this.packages.listForItem(itemId, item.orgId);
 
     const forArea = (areaId: string): OfflineAreaWithPackage['current'] => {
       const row = rows.find((r) => r.areaId === areaId && r.status === 'ready');

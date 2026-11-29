@@ -3566,6 +3566,7 @@ export class ItemsService {
       try {
         const orphanedKeys = await this.offlinePackages.pruneMissingAreas(
           id,
+          updated.orgId,
           keepIds,
         );
         for (const key of orphanedKeys) {

@@ -1102,7 +1102,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
     // still give every row exactly once.
     if (opts.before !== undefined) {
       const cursorRow = await this.prisma.formSubmission.findFirst({
-        where: { id: opts.before, formId: form.id },
+        where: { id: opts.before, formId: form.id, orgId: form.orgId },
         select: { id: true },
       });
       if (!cursorRow) {
@@ -1110,7 +1110,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       }
     }
     const rows = await this.prisma.formSubmission.findMany({
-      where: { formId: form.id },
+      where: { formId: form.id, orgId: form.orgId },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: Math.max(1, Math.min(opts.limit ?? 100, 500)),
       ...(opts.before !== undefined ? { cursor: { id: opts.before }, skip: 1 } : {}),
@@ -1181,7 +1181,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
         'Only the form owner or an org admin can view submission counts.',
       );
     }
-    return this.prisma.formSubmission.count({ where: { formId: form.id } });
+    return this.prisma.formSubmission.count({ where: { formId: form.id, orgId: form.orgId } });
   }
 }
 

@@ -8,6 +8,21 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- Row-level security on the organization tables, for the hosted service
+  (`GRATIS_TENANCY=multi`). Each database connection is stamped with
+  the organization it is serving, and 25 tables hand back only that
+  organization's rows, so a query that forgets its organization filter
+  returns nothing from another organization. Work with no single
+  organization (sign-in lookups, job claims, scheduled and offline
+  jobs, the credential key rotation) runs on a second connection pool
+  that uses `SYSTEM_DATABASE_URL`, which is now required in multi mode.
+  `MIGRATE_DATABASE_URL` (the table owner) is required there for
+  partition maintenance, backup and restore. `DB_SYSTEM_POOL_MAX` sets
+  the system pool's share of `DB_POOL_MAX` (default a fifth). `/metrics`
+  reports both pools and how often a connection was stamped or reused.
+  Self-hosted installs are not changed: they keep one login, and
+  production and staging stay on the owner login until the hosted
+  switch. The test suites run with the lock on.
 - On an install serving more than one organization, the operator interface can set `historyRetentionDays` on an org's entitlement (7 or more). Each night, earlier versions of features that were replaced before that many days ago are deleted, and the org's storage count goes down with them. The version that was current at the cutoff, the latest version and every create row (who made the feature and when) are always kept. Leaving it out keeps all history, as before.
 - On an install serving more than one organization, org admins now get an email when storage reaches 80, 95 and 100 percent of the limit (once per crossing), and the admin home shows a storage bar for orgs that have a limit. A layer import refused because storage is full now says so in the reader's language. Merging point cloud tiles, building a mosaic and retrying a pyramid build check for room before the job is queued.
 - Switching an existing install to the several-organizations mode (`GRATIS_TENANCY=multi`) now has a required check first: run `node dist/storage/storage-usage-backfill.main.js` as a dry run (then with `--apply`) and review the count of stored files that no organization could be found for, and the examples listed with it. The usage fill now finds the owner of older files that are named only by an item data snapshot, a form response, the parameters of an unfinished analysis job, or deep inside item JSON, so those files stay served to their own organization after the switch. Self-hosted installs in the default mode are unchanged. See docs/UPGRADING.md.

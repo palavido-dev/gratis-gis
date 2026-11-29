@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Checks of the database lock itself (row-level security, RB-06 step
+// 5), run against the migrated, seeded database of the multi-mode
+// suite:
+//
+// - catalog coverage: every table is locked or listed here with the
+//   reason it is not, so a table added later cannot slip past;
+// - behaviour: as the real app login, each locked table shows an org
+//   its own rows and nothing else, whatever the connection is stamped
+//   with, and refuses a write that moves a row to another org.
+//
+// The stamp settings are named here, in a test file. Production code
+// may not name them (scripts/check-raw-sql.mjs).
+
+import { randomUUID } from 'node:crypto';
+
+import { Client, Pool } from 'pg';
+
+import type { Fixtures } from './seed.js';
+
+/**
+ * Tables that carry an org id and are locked later. Step 6 locks them
+ * with their own rules (public items, org-wide groups, the user's own
+ * row); until then the app login still sees them whole.
+ */
+export const LOCK_PENDING_STEP_6: Record<string, string> = {
+  item: 'public items are readable by anyone, with a gated branch; step 6',
+  group: 'step 6',
+  user: 'sign-in lookups and the user list; step 6',
+};
+
+/** Tables with no org id column, each with the reason the lock does not cover it. */
+export const NOT_LOCKED: Record<string, string> = {
+  organization: 'has no org id (its own id is the org); the own-row rule and the slug lookup are step 6',
+  observation: 'feature rows stay outside the lock for reads and writes (Nov 25 decision 12); the nightly feature audit covers them',
+  spatial_ref_sys: 'PostGIS reference data, shared by every org',
+  system_setting: 'install-wide settings, no org',
+  housekeeping_config: 'install-wide settings, no org',
+  housekeeping_run: 'install-wide maintenance record, no org',
+  backup_config: 'install-wide backup settings, no org',
+  backup_run: 'install-wide backup record, no org',
+  backup_restore: 'install-wide backup record, no org',
+  backup_restore_test: 'install-wide backup record, no org',
+  backup_failure_notice: 'install-wide backup record, no org',
+  backup_offsite_notice: 'install-wide backup record, no org',
+  osm_query_cache: 'public map data cache, shared by every org',
+  notification_type_default: 'install-wide defaults, no org',
+  feature_oid_scope: 'ArcGIS object id counters keyed by layer scope; child of item, deferred (decision 9)',
+  feature_oid: 'ArcGIS object ids keyed by layer scope; child of item, deferred (decision 9)',
+  featureserver_layer: 'FeatureServer layer ids; child of item, deferred (decision 9)',
+  api_key: 'child of user, deferred (decision 9)',
+  area_of_interest: 'child of item, deferred (decision 9)',
+  comment: 'child of comment_thread, deferred (decision 9)',
+  comment_thread: 'child of item, deferred (decision 9)',
+  feature_attachment: 'child of item, deferred (decision 9)',
+  field_queue_manifest: 'child of item, deferred (decision 9)',
+  group_member: 'child of group and user, deferred (decision 9)',
+  item_credential: 'child of item, deferred (decision 9). Secrets are encrypted; the rekey runs as the system login',
+  item_data_snapshot: 'child of item, deferred (decision 9)',
+  item_share: 'child of item, deferred (decision 9)',
+  notification: 'child of user, deferred (decision 9)',
+  notification_preference: 'child of user, deferred (decision 9)',
+  print_render_token: 'short-lived token tied to one print job; child of item, deferred (decision 9)',
+  storage_upload_grant: 'short-lived upload grant keyed by object key, deferred (decision 9)',
+  user_capability_override: 'child of user, deferred (decision 9)',
+};
+
+/**
+ * SECURITY DEFINER functions allowed in the public schema, with the
+ * reason. A function that runs with its owner's rights skips the lock
+ * for whatever it reads, so each one is a hole someone chose.
+ */
+export const OWNER_RIGHTS_FUNCTIONS: Record<string, string> = {};
+
+/** Views allowed in the public schema (PostGIS creates two). */
+export const ALLOWED_VIEWS: Record<string, string> = {
+  geometry_columns: 'PostGIS catalog view; reads no org data',
+  geography_columns: 'PostGIS catalog view; reads no org data',
+};
+
+type TableRow = {
+  table: string;
+  has_org_id: boolean;
+  org_id_nullable: boolean;
+  rls: boolean;
+  forced: boolean;
+  policies: number;
+};
+
+async function readTables(owner: Pool): Promise<TableRow[]> {
+  const { rows } = await owner.query<TableRow>(`
+    SELECT c.relname AS "table",
+           EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid
+                    AND a.attname = 'org_id' AND NOT a.attisdropped) AS has_org_id,
+           COALESCE((SELECT NOT a.attnotnull FROM pg_attribute a WHERE a.attrelid = c.oid
+                      AND a.attname = 'org_id' AND NOT a.attisdropped), false) AS org_id_nullable,
+           c.relrowsecurity AS rls,
+           c.relforcerowsecurity AS forced,
+           (SELECT count(*)::int FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
+      FROM pg_class c
+     WHERE c.relnamespace = 'public'::regnamespace
+       AND c.relkind IN ('r', 'p')
+       AND NOT c.relispartition
+     ORDER BY 1`);
+  return rows;
+}
+
+/** Tables the lock covers, from the database: RLS on and an org id column. */
+export async function lockedTables(owner: Pool): Promise<TableRow[]> {
+  return (await readTables(owner)).filter((t) => t.rls && t.has_org_id);
+}
+
+/** Problems with what is locked and what is not. Empty when every table is accounted for. */
+export async function catalogProblems(owner: Pool): Promise<string[]> {
+  const problems: string[] = [];
+  const tables = await readTables(owner);
+  const names = new Set(tables.map((t) => t.table));
+  for (const t of tables) {
+    if (t.forced) {
+      problems.push(`${t.table}: FORCE ROW LEVEL SECURITY is on. The owner must skip the lock (decision 6)`);
+    }
+    if (t.has_org_id) {
+      if (t.table in LOCK_PENDING_STEP_6) {
+        if (t.rls) {
+          problems.push(`${t.table}: locked now, remove it from LOCK_PENDING_STEP_6`);
+        }
+        continue;
+      }
+      if (!t.rls) {
+        problems.push(`${t.table}: has an org id and no row-level security. Lock it, or list it in LOCK_PENDING_STEP_6 / NOT_LOCKED with the reason`);
+      } else if (t.policies === 0) {
+        problems.push(`${t.table}: row-level security is on with no policy, so the app login sees nothing`);
+      }
+    } else if (!(t.table in NOT_LOCKED)) {
+      problems.push(`${t.table}: not locked and not in NOT_LOCKED. Give it an org id and a policy, or list it with the reason`);
+    } else if (t.rls) {
+      problems.push(`${t.table}: locked now, remove it from NOT_LOCKED (${NOT_LOCKED[t.table]})`);
+    }
+  }
+  for (const name of [...Object.keys(NOT_LOCKED), ...Object.keys(LOCK_PENDING_STEP_6)]) {
+    if (!names.has(name)) problems.push(`${name}: listed as not locked but the table does not exist; remove it`);
+  }
+
+  // Every policy on a locked table reads the stamp, and every write
+  // policy has a WITH CHECK, so a row cannot be moved to another org.
+  const { rows: policies } = await owner.query<{
+    table: string;
+    name: string;
+    cmd: string;
+    qual: string | null;
+    check: string | null;
+    roles: string[];
+  }>(`
+    SELECT tablename AS "table", policyname AS name, cmd, qual, with_check AS "check", roles
+      FROM pg_policies WHERE schemaname = 'public'`);
+  for (const p of policies) {
+    const text = `${p.qual ?? ''} ${p.check ?? ''}`;
+    if (!text.includes('gg_org_id()')) {
+      problems.push(`${p.table}.${p.name}: policy does not compare to gg_org_id(), so it is not an org rule`);
+    }
+    if ((p.cmd === 'ALL' || p.cmd === 'INSERT' || p.cmd === 'UPDATE') && !p.check) {
+      problems.push(`${p.table}.${p.name}: ${p.cmd} policy has no WITH CHECK, so a row could be written into another org`);
+    }
+  }
+
+  // Nothing that bypasses the policies by another way.
+  const { rows: views } = await owner.query<{ name: string }>(
+    `SELECT c.relname AS name FROM pg_class c
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('v', 'm')`,
+  );
+  for (const v of views) {
+    if (!(v.name in ALLOWED_VIEWS)) {
+      problems.push(`view ${v.name}: a view reads as its owner and skips the lock unless it sets security_invoker. List it in ALLOWED_VIEWS or drop it`);
+    }
+  }
+  const { rows: definers } = await owner.query<{ name: string }>(
+    `SELECT p.proname AS name FROM pg_proc p
+      WHERE p.pronamespace = 'public'::regnamespace AND p.prosecdef`,
+  );
+  for (const f of definers) {
+    if (!(f.name in OWNER_RIGHTS_FUNCTIONS)) {
+      problems.push(`function ${f.name}: SECURITY DEFINER runs as its owner and skips the lock. List it in OWNER_RIGHTS_FUNCTIONS with the reason`);
+    }
+  }
+  const { rows: parts } = await owner.query<{ child: string; parent: string }>(
+    `SELECT c.relname AS child, p.relname AS parent
+       FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_class p ON p.oid = i.inhparent
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')`,
+  );
+  for (const x of parts) {
+    if (x.parent !== 'observation') {
+      problems.push(`${x.child} is a partition or child of ${x.parent}. Policies on a parent do not apply when a partition is read directly; lock the partitions or list the table`);
+    }
+  }
+  return problems;
+}
+
+const STAMP =
+  "SELECT set_config('gratis.org_id', $1, false), set_config('gratis.ctx', $2, false), set_config('gratis.user_id', '', false)";
+
+async function stamped(url: string, org: string | null, ctx: string): Promise<Client> {
+  const c = new Client({ connectionString: url });
+  await c.connect();
+  await c.query(STAMP, [org ?? '', ctx]);
+  return c;
+}
+
+async function count(c: Client, sql: string, params: unknown[] = []): Promise<number> {
+  const { rows } = await c.query<{ n: number }>(sql, params);
+  return rows[0]?.n ?? 0;
+}
+
+/**
+ * Each locked table, read by the real app login under every stamp that
+ * matters: an org sees exactly its own rows (plus, for a table that
+ * allows it, the shared rows with no org), an empty third org sees
+ * none, no stamp and anonymous see none, and the system login sees all.
+ * A write that moves a row to another org is refused, and a delete of
+ * another org's rows removes nothing.
+ */
+export async function behaviourProblems(
+  owner: Pool,
+  logins: { appUrl: string; systemUrl: string },
+  fx: Fixtures,
+): Promise<string[]> {
+  const problems: string[] = [];
+  const A = fx.A.orgId;
+  const B = fx.B.orgId;
+  const C = randomUUID();
+  const tables = await lockedTables(owner);
+  // Pool and Client both answer query(); this file only reads counts.
+  const ownerQ = owner as unknown as Client;
+  const asA = await stamped(logins.appUrl, A, 'org');
+  const asB = await stamped(logins.appUrl, B, 'org');
+  const asC = await stamped(logins.appUrl, C, 'org');
+  const none = await stamped(logins.appUrl, null, 'none');
+  const anon = await stamped(logins.appUrl, null, 'anonymous');
+  const system = new Client({ connectionString: logins.systemUrl });
+  await system.connect();
+  try {
+    for (const t of tables) {
+      const q = `"${t.table}"`;
+      const total = await count(ownerQ, `SELECT count(*)::int AS n FROM ${q}`);
+      const ownRows = async (org: string): Promise<number> =>
+        count(ownerQ, `SELECT count(*)::int AS n FROM ${q} WHERE org_id = $1`, [org]);
+      // A table that allows shared rows with no org shows them to everyone.
+      const shared = t.org_id_nullable && t.table === 'ago_oauth_connection'
+        ? await count(ownerQ, `SELECT count(*)::int AS n FROM ${q} WHERE org_id IS NULL`)
+        : 0;
+      const expectA = (await ownRows(A)) + shared;
+      const expectB = (await ownRows(B)) + shared;
+      const seen = async (c: Client): Promise<number> =>
+        count(c, `SELECT count(*)::int AS n FROM ${q}`);
+      const check = (who: string, got: number, want: number): void => {
+        if (got !== want) problems.push(`${t.table}: ${who} sees ${got} row(s), expected ${want}`);
+      };
+      if (expectA - shared === 0 || expectB - shared === 0) {
+        problems.push(`${t.table}: the seed holds no rows for org A or B, so this proves nothing`);
+      }
+      check('org A', await seen(asA), expectA);
+      check('org B', await seen(asB), expectB);
+      check('an empty third org', await seen(asC), shared);
+      check('a connection stamped none', await seen(none), 0);
+      check('an anonymous connection', await seen(anon), 0);
+      check('the system login', await seen(system), total);
+
+      // A write may not move a row to another org.
+      await asA.query('BEGIN');
+      try {
+        await asA.query(`UPDATE ${q} SET org_id = $2 WHERE org_id = $1`, [A, B]);
+        problems.push(`${t.table}: org A moved its rows to org B without an error`);
+      } catch (err) {
+        if ((err as { code?: string }).code !== '42501') {
+          problems.push(`${t.table}: moving rows to another org failed with ${(err as Error).message}, expected a row-level security error`);
+        }
+      } finally {
+        await asA.query('ROLLBACK');
+      }
+      // A delete aimed at another org's rows removes nothing.
+      await asB.query('BEGIN');
+      try {
+        const res = await asB.query(`DELETE FROM ${q} WHERE org_id = $1`, [A]);
+        if ((res.rowCount ?? 0) !== 0) {
+          problems.push(`${t.table}: org B deleted ${res.rowCount} of org A's rows`);
+        }
+      } catch (err) {
+        problems.push(`${t.table}: org B's delete of org A's rows raised ${(err as Error).message}`);
+      } finally {
+        await asB.query('ROLLBACK');
+      }
+    }
+  } finally {
+    for (const c of [asA, asB, asC, none, anon, system]) await c.end();
+  }
+  return problems;
+}

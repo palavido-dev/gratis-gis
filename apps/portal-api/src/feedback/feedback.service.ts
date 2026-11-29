@@ -2,6 +2,7 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 
+import { runAsSystem } from '../common/tenant-context.js';
 import { EmailTransport } from '../notifications/email-transport.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -113,7 +114,11 @@ export class FeedbackService {
     // inserting after the screenshot upload let a parallel burst all
     // see a count under the limit and all get stored.
     const ipHash = hashIp(input.ip);
-    const row = await this.prisma.$transaction(async (tx) => {
+    // System work: the budget counts one source's submissions across
+    // every org, and an anonymous report has no org id to write under
+    // the database lock.
+    const row = await runAsSystem('feedback-submit', () =>
+      this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'feedback:' + ipHash}))`;
       if (await this.overBudget(tx, ipHash, new Date())) return null;
       return tx.feedback.create({
@@ -131,7 +136,7 @@ export class FeedbackService {
         },
         select: { id: true },
       });
-    });
+    }));
     if (!row) {
       throw new HttpException(
         'Too many submissions from your network. Try again in a few minutes.',
@@ -150,10 +155,12 @@ export class FeedbackService {
           input.screenshot.body,
           input.screenshot.contentType,
         );
-        await this.prisma.feedback.update({
-          where: { id: row.id },
-          data: { screenshotKey: key },
-        });
+        await runAsSystem('feedback-submit', async () =>
+          this.prisma.feedback.update({
+            where: { id: row.id },
+            data: { screenshotKey: key },
+          }),
+        );
         screenshotKey = key;
       } catch (err) {
         // An image we could not store must not cost us the words.

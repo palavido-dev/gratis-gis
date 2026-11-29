@@ -4,6 +4,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ItemType, Prisma } from '@prisma/client';
 
+import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { readV3Layers } from '../data-layer/read-v3-layers.js';
 import { itemBbox, mayUseExtentOf } from '../items/item-bbox.js';
@@ -1346,7 +1347,14 @@ export class HousekeepingService {
    * owns it: the bucket is instance-global, so the reference scan
    * must be too.
    */
-  private async referencedStorageKeys(): Promise<Set<string>> {
+  private referencedStorageKeys(): Promise<Set<string>> {
+    // System work: the scan reads every org's rows, and under the
+    // database lock an org-scoped read would miss other orgs' files and
+    // let the sweep delete them.
+    return runAsSystem('housekeeping:orphan-scan', () => this.readReferencedStorageKeys());
+  }
+
+  private async readReferencedStorageKeys(): Promise<Set<string>> {
     const referenced = new Set<string>();
 
     const [attachments, icons, storageRefs, offlinePackages] =

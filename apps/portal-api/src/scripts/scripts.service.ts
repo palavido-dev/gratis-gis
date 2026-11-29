@@ -292,7 +292,7 @@ export class ScriptsService {
     // notebook can be megabytes each and the summary uses none of
     // them; the panel polls this while a run is live.
     const rows = await this.prisma.scriptRun.findMany({
-      where: { scriptId },
+      where: { scriptId, orgId: item.orgId },
       orderBy: { createdAt: 'desc' },
       take: Math.min(Math.max(limit, 1), 100),
       select: {

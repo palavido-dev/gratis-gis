@@ -118,6 +118,15 @@ export interface TableReport {
 
 export interface RekeyOptions {
   apply: boolean;
+  /**
+   * A second connection, as the table owner, that counts the stored
+   * credentials again. Used in multi mode, where the main connection is
+   * the system login: a login that saw no rows would find nothing to
+   * re-encrypt and report done, and the operator would then remove the
+   * old key and lose every credential. `done` needs this independent
+   * count to equal the rows seen, table by table.
+   */
+  ownerCount?: Queryable;
   /** Test hook: throw after this many rows have been rewritten. */
   crashAfterRows?: number;
 }
@@ -126,8 +135,12 @@ export interface RekeyReport {
   keyId: string;
   apply: boolean;
   tables: TableReport[];
-  /** True when every row is on the current key and none is unreadable. */
+  /** True when every row is on the current key, none is unreadable, and any owner count agrees. */
   done: boolean;
+  /** Tables where the owner connection counted other than the rows seen. Empty when it agrees or was not asked. */
+  countMismatches: Array<{ table: string; seen: number; owner: number }>;
+  /** True when an independent owner count was taken. */
+  ownerCounted: boolean;
 }
 
 export class SimulatedCrash extends Error {}
@@ -181,8 +194,31 @@ export async function rekeyCredentials(client: Queryable, opts: RekeyOptions): P
       }
     }
   }
-  const done = tables.every((t) => t.pending === 0 && t.unreadable === 0 && t.current + t.rekeyed === t.total);
-  return { keyId, apply: opts.apply, tables, done };
+  const countMismatches: RekeyReport['countMismatches'] = [];
+  if (opts.ownerCount) {
+    // tables[i] is the report of CREDENTIAL_SOURCES[i] (a table with two
+    // credential columns appears twice).
+    for (const [i, src] of CREDENTIAL_SOURCES.entries()) {
+      const { rows } = await opts.ownerCount.query<{ n: string }>(
+        `SELECT count(*)::text AS n FROM ${src.table}
+         WHERE ${src.ciphertext} IS NOT NULL AND ${src.iv} IS NOT NULL`,
+      );
+      const owner = Number(rows[0]?.n ?? 0);
+      const seen = tables[i]?.total ?? 0;
+      if (owner !== seen) countMismatches.push({ table: src.table, seen, owner });
+    }
+  }
+  const done =
+    countMismatches.length === 0 &&
+    tables.every((t) => t.pending === 0 && t.unreadable === 0 && t.current + t.rekeyed === t.total);
+  return {
+    keyId,
+    apply: opts.apply,
+    tables,
+    done,
+    countMismatches,
+    ownerCounted: opts.ownerCount !== undefined,
+  };
 }
 
 /** Lines for the CLI. Counts and table names only. */
@@ -197,8 +233,20 @@ export function formatRekeyReport(report: RekeyReport): string[] {
         `${t.unreadable} unreadable`,
     );
   }
-  if (report.done) {
-    lines.push('Every stored credential uses the current key. CREDENTIAL_ENCRYPTION_KEY_PREVIOUS can be removed.');
+  for (const m of report.countMismatches) {
+    lines.push(
+      `  COUNT MISMATCH in ${m.table}: this connection saw ${m.seen} stored, the owner login counts ${m.owner}. ` +
+        'This connection cannot see every row, so nothing below can be trusted.',
+    );
+  }
+  if (report.countMismatches.length > 0) {
+    lines.push(
+      'Do NOT remove CREDENTIAL_ENCRYPTION_KEY_PREVIOUS. Run this with SYSTEM_DATABASE_URL set to the system login ' +
+        '(not the app login).',
+    );
+  } else if (report.done) {
+    lines.push('Every stored credential uses the current key. CREDENTIAL_ENCRYPTION_KEY_PREVIOUS can be removed.' +
+      (report.ownerCounted ? ' An independent count on the owner login agrees.' : ''));
   } else if (report.tables.some((t) => t.unreadable > 0)) {
     lines.push(
       'Some credentials cannot be read with any configured key. They were not changed. ' +

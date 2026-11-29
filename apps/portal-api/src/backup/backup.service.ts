@@ -28,6 +28,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { BackupFailureNotice } from './backup-failure-notice.js';
 import { MaintenanceModeService } from './maintenance-mode.service.js';
 import { writeTarGz, type TarEntry } from './tar-pack.js';
+import { currentOwnerDatabaseUrl } from '../prisma/owner-connection.js';
 
 /**
  * Thrown when an admin asked a running backup to stop. Distinct from a
@@ -1035,9 +1036,7 @@ export class BackupService implements OnModuleInit {
       //    front. Staging it costs little (the dump is a rounding
       //    error next to the bucket) and it is why the stage dir still
       //    exists at all.
-      const dbName = this.extractDbName(
-        this.cfg.get<string>('DATABASE_URL', ''),
-      );
+      const dbName = this.extractDbName(this.ownerUrl());
       const dumpName = `${dbName || 'gratisgis'}.dump`;
       const dumpPath = path.join(stageDir, 'postgres', dumpName);
       await this.runPgDump(dumpPath, abort.signal);
@@ -1065,9 +1064,7 @@ export class BackupService implements OnModuleInit {
         createdAt: run.startedAt.toISOString(),
         trigger,
         portalVersion: this.readPortalVersion(),
-        databaseUrl: this.redactDbUrl(
-          this.cfg.get<string>('DATABASE_URL', ''),
-        ),
+        databaseUrl: this.redactDbUrl(this.ownerUrl()),
         databases: [dbName || 'gratisgis'],
         minio: {
           bucket: this.bucket,
@@ -1639,9 +1636,17 @@ export class BackupService implements OnModuleInit {
    * We pipe stdout straight to a file stream rather than buffering
    * through Node, so a 5 GB dump doesn't need 5 GB of RAM.
    */
+  /**
+   * The table owner's connection string. A dump reads every table, so
+   * it never runs as a restricted login: in multi mode this is
+   * MIGRATE_DATABASE_URL, and a missing one is an error that says so.
+   */
+  private ownerUrl(): string {
+    return currentOwnerDatabaseUrl((n) => this.cfg.get<string>(n, ''));
+  }
+
   private async runPgDump(outPath: string, signal?: AbortSignal) {
-    const raw = this.cfg.get<string>('DATABASE_URL', '');
-    if (!raw) throw new Error('DATABASE_URL is not set; cannot run pg_dump');
+    const raw = this.ownerUrl();
     // Prisma's DATABASE_URL carries non-libpq params (notably
     // `?schema=public`, plus pool tuning like `connection_limit`,
     // `pool_timeout`, `pgbouncer`). pg_dump parses the URI with libpq

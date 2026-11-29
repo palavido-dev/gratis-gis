@@ -175,7 +175,13 @@ d('database role split', () => {
     }
 
     it('refuses to start in multi mode as the owner', async () => {
-      await expect(boot(ownerUrl, 'multi')).rejects.toThrow(/Refusing to start/);
+      await expect(boot(ownerUrl, 'multi', ownerUrl)).rejects.toThrow(/Refusing to start/);
+    });
+
+    it('refuses to start in multi mode with no system login set', async () => {
+      await expect(
+        boot(withLogin(TEST_URL!, db, appRole, appPw), 'multi'),
+      ).rejects.toThrow(/SYSTEM_DATABASE_URL must be set in multi mode/);
     });
 
     it('starts in multi mode as the app login, with a system login set', async () => {

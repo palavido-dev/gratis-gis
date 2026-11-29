@@ -177,8 +177,20 @@ def log(msg: str) -> None:
     print(msg, flush=True)
 
 
+def db_connect_url() -> str:
+    """The database login for this worker.
+
+    On the hosted service (one install, many organizations) the worker
+    serves every organization and writes the storage ledger, so it
+    connects as the system login, which row-level security does not
+    apply to. SYSTEM_DATABASE_URL is empty or unset on a self-hosted
+    install, which has one login: DATABASE_URL.
+    """
+    return os.environ.get("SYSTEM_DATABASE_URL", "").strip() or os.environ["DATABASE_URL"]
+
+
 def db_connect():
-    return psycopg2.connect(os.environ["DATABASE_URL"])
+    return psycopg2.connect(db_connect_url())
 
 
 def s3_client():

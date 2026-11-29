@@ -490,6 +490,15 @@ services:
       CPL_VSIL_CURL_USE_HEAD: "NO"
       GDAL_ALLOWED_DRIVERS: "GeoJSON,GeoJSONSeq,ESRI Shapefile,GPKG,OpenFileGDB,FileGDB,CSV,GPX,GML,KML,LIBKML,MapInfo File,FlatGeobuf,SQLite,DXF,OSM,XLSX,ODS"
       DATABASE_URL: postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gratisgis}
+      # Hosted service only (GRATIS_TENANCY=multi). DATABASE_URL stays the
+      # table owner here until the hosted login switch (RB-06 step 8).
+      # SYSTEM_DATABASE_URL is the login that skips row-level security;
+      # MIGRATE_DATABASE_URL is the owner, for partition maintenance,
+      # pg_dump and pg_restore. Both are empty on a self-hosted install.
+      SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL:-}
+      MIGRATE_DATABASE_URL: ${MIGRATE_DATABASE_URL:-}
+      # Share of DB_POOL_MAX given to the system login's pool (default a fifth).
+      DB_SYSTEM_POOL_MAX: ${DB_SYSTEM_POOL_MAX:-}
       # Token issuer side: KEYCLOAK_URL is the public-facing Keycloak
       # base, used both as the JWT issuer prefix and as the JWKS
       # fetch root. The api code reads this via process.env.KEYCLOAK_URL
@@ -875,6 +884,15 @@ services:
       CPL_VSIL_CURL_USE_HEAD: "NO"
       GDAL_ALLOWED_DRIVERS: "GeoJSON,GeoJSONSeq,ESRI Shapefile,GPKG,OpenFileGDB,FileGDB,CSV,GPX,GML,KML,LIBKML,MapInfo File,FlatGeobuf,SQLite,DXF,OSM,XLSX,ODS"
       DATABASE_URL: postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gratisgis}
+      # Hosted service only (GRATIS_TENANCY=multi). DATABASE_URL stays the
+      # table owner here until the hosted login switch (RB-06 step 8).
+      # SYSTEM_DATABASE_URL is the login that skips row-level security;
+      # MIGRATE_DATABASE_URL is the owner, for partition maintenance,
+      # pg_dump and pg_restore. Both are empty on a self-hosted install.
+      SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL:-}
+      MIGRATE_DATABASE_URL: ${MIGRATE_DATABASE_URL:-}
+      # Share of DB_POOL_MAX given to the system login's pool (default a fifth).
+      DB_SYSTEM_POOL_MAX: ${DB_SYSTEM_POOL_MAX:-}
       KEYCLOAK_URL: https://${AUTH_DOMAIN:-auth.gratisgis.org}
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-gratis-gis}
@@ -1146,6 +1164,9 @@ services:
         condition: service_completed_successfully
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gratisgis}
+      # Hosted service only: the login that skips row-level security. The
+      # worker serves every organization and writes the storage ledger.
+      SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL:-}
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
