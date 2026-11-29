@@ -652,6 +652,8 @@ services:
       GRATIS_FEATURE_QUERY_PAGE: ${GRATIS_FEATURE_QUERY_PAGE:-}
       GRATIS_FEATURE_QUERY_MAX_BYTES: ${GRATIS_FEATURE_QUERY_MAX_BYTES:-}
       GRATIS_FEATURE_QUERY_MAX_MS: ${GRATIS_FEATURE_QUERY_MAX_MS:-}
+      GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES: ${GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES:-}
+      GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS: ${GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS:-}
       # Notification address. Submissions persist regardless; this only
       # decides whether an email goes out. Note this was never passed
       # through before, which is why the old code path silently fell

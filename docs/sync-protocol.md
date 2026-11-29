@@ -115,8 +115,8 @@ cursor no later than the last version it applied completely, that is
    first page's `asOf`, until `nextCursor` is null. Unpaged reads are
    refused when the server sets `GRATIS_FEATURE_QUERY_PAGE=required`,
    and an anonymous unpaged read stops at 64 MiB or 60 seconds unless
-   the server changes `GRATIS_FEATURE_QUERY_MAX_BYTES` or
-   `GRATIS_FEATURE_QUERY_MAX_MS`.
+   the server changes `GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES` or
+   `GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS`.
 3. Store the head from step 1 as the cursor.
 
 Reading the head before the snapshot means a write that lands during
