@@ -22,9 +22,12 @@ import {
 } from './fingerprint.js';
 import {
   bootIsolationApp,
+  createLockLogins,
   createMigratedDatabase,
   dropDatabase,
+  dropLockLogins,
   type IsolationApp,
+  type LockLogins,
 } from './harness.js';
 import { KNOWN_GAPS, type KnownGap } from './known-gaps.js';
 import { DEFAULT_PARAMS, ROUTES, type Ref, type RouteEntry } from './routes.js';
@@ -42,7 +45,19 @@ export type SuiteState = {
   tripwire?: Tripwire;
   /** True when the app routes requests to an org by their address. */
   hosts?: boolean;
+  /** Multi mode: the app runs as the restricted logins (the database lock is on). */
+  lock?: LockLogins;
 };
+
+/**
+ * Multi mode runs with the database lock on: the app connects as the
+ * restricted app login and does system work as the system login, as a
+ * hosted install does. `ISOLATION_LOCK=0` runs it as the owner instead,
+ * to tell a lock failure from any other.
+ */
+export function lockEnabled(mode: TenancyMode): boolean {
+  return mode === 'multi' && process.env.ISOLATION_LOCK !== '0';
+}
 
 const is2xx = (s: number): boolean => s >= 200 && s < 300;
 
@@ -470,9 +485,11 @@ export async function startSuite(
   resetFingerprintPlan();
   const baseDomain = opts.hosts ? SUITE_BASE_DOMAIN : undefined;
   setHostBase(baseDomain, baseDomain === undefined ? undefined : 'iso-a');
+  const lock = lockEnabled(mode) ? createLockLogins(baseUrl, name) : undefined;
   const app = await bootIsolationApp({
     mode,
-    databaseUrl,
+    databaseUrl: lock?.appUrl ?? databaseUrl,
+    systemDatabaseUrl: lock?.systemUrl,
     operatorOrgId: mode === 'multi' ? orgId('OP') : undefined,
     baseDomain,
   });
@@ -491,6 +508,7 @@ export async function startSuite(
     databaseUrl,
     hosts: opts.hosts === true,
     ...(tripwire ? { tripwire } : {}),
+    ...(lock ? { lock } : {}),
   };
 }
 
@@ -508,6 +526,7 @@ export async function stopSuite(
   await state?.app.close();
   setHostBase(undefined);
   await dropDatabase(baseUrl, suiteDatabaseName(mode, opts.hosts === true));
+  if (state?.lock) await dropLockLogins(baseUrl, state.lock);
 }
 
 /** Routes in the order the suite probes them: reads, then writes, deletes last. */

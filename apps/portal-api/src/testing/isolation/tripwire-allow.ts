@@ -16,10 +16,6 @@ export type TripwireAllow = {
 
 const PUBLIC_CATALOG =
   "A signed-in caller reading another org's public catalog, feed or page (`?org=` or a host naming the org). The context is the caller's org, the filter names the page's org. The rule for public reads on `item` is step 6 of the revised plan; until then these keep the caller's stamp, so step 5 must not lock `item`.";
-const INSTALL_WIDE =
-  'Install-wide on purpose: the route is for the operator org, or the sweep reads every org. It must run as system work before the policies on this table are switched on (step 5); under the app login it would see only its own org.';
-const PARENT_KEY =
-  'Filtered by an item id the route already checked with items.get(), which holds the org. Add the org id to the filter when the policies land (step 5), so the filter and the lock agree.';
 
 const row = (model: string, operation: string, file: string, reason: string): TripwireAllow => ({
   model,
@@ -40,18 +36,7 @@ export const TRIPWIRE_ALLOW: TripwireAllow[] = [
   row('Item', 'findMany', 'public/stac/stac.controller.ts', PUBLIC_CATALOG),
   row('Item', 'findMany', 'featureserver/featureserver-access.service.ts', PUBLIC_CATALOG),
 
-  row('Feedback', 'findMany', 'feedback/feedback-admin.controller.ts', INSTALL_WIDE),
-  row('Feedback', 'count', 'feedback/feedback-admin.controller.ts', INSTALL_WIDE),
-  row('Feedback', 'groupBy', 'feedback/feedback-admin.controller.ts', INSTALL_WIDE),
-  row('MapIconUpload', 'findMany', 'admin/housekeeping.service.ts', INSTALL_WIDE),
-  row('Item', 'findMany', 'admin/housekeeping.service.ts', INSTALL_WIDE),
-  row('OfflinePackage', 'findMany', 'admin/housekeeping.service.ts', INSTALL_WIDE),
-  row('ImportJob', 'count', 'admin/readiness.service.ts', INSTALL_WIDE),
 
-  row('OfflinePackage', 'findMany', 'offline-package.service.ts', PARENT_KEY),
-  row('ScriptRun', 'findMany', 'scripts/scripts.service.ts', PARENT_KEY),
-  row('FormSubmission', 'findMany', 'forms/forms.service.ts', PARENT_KEY),
-  row('FormSubmission', 'count', 'forms/forms.service.ts', PARENT_KEY),
 
   row(
     'AgoOauthConnection',
@@ -63,7 +48,7 @@ export const TRIPWIRE_ALLOW: TripwireAllow[] = [
     'AgoOauthConnection',
     'findMany',
     'import-ago/connections.service.ts',
-    "The org's own connections or the operator's shared ones. Shared rows have a null org id by design (W2-6, #899); the policy needs the same two-way rule.",
+    "The org's own connections or the operator's shared ones. Shared rows have a null org id by design (W2-6, #899); the read policy on ago_oauth_connection has the same two-way rule, and writes to a null-org row run as system work after the operator check.",
   ),
 ];
 

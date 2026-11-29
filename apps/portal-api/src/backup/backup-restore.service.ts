@@ -26,6 +26,7 @@ import { forgetLedgerState } from '../storage/storage-ledger.service.js';
 import { BackupService, MINIO_META_MEMBER, type MinioArchiveMeta } from './backup.service.js';
 import { MaintenanceModeService } from './maintenance-mode.service.js';
 import { extractTarGz, readTarEntry } from './tar-cli.js';
+import { currentOwnerDatabaseUrl } from '../prisma/owner-connection.js';
 
 /**
  * What sits inside every archive the backup service writes.
@@ -678,8 +679,8 @@ export class BackupRestoreService {
    * this schema always produces and why they are let through.
    */
   private async runPgRestore(dumpPath: string) {
-    const raw = this.cfg.get<string>('DATABASE_URL', '');
-    if (!raw) throw new Error('DATABASE_URL is not set; cannot run pg_restore');
+    // Restore recreates every object, so it runs as the table owner.
+    const raw = currentOwnerDatabaseUrl((n) => this.cfg.get<string>(n, ''));
     const url = this.sanitizeDbUrl(raw);
     const container = this.cfg.get<string>('BACKUP_PGDUMP_DOCKER_CONTAINER', '');
     const args = ['--clean', '--if-exists', '--no-owner', '--no-privileges', '-d', url];

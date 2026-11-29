@@ -482,10 +482,16 @@ export class IngestStagingService implements OnModuleInit {
   private async stagingIdsInUse(): Promise<Set<string> | null> {
     if (!this.prisma) return new Set();
     try {
-      const rows = await this.prisma.importJob.findMany({
-        where: { status: { in: [...STAGING_SWEEP_KEEPS_JOB_STATES] } },
-        select: { stagingId: true },
-      });
+      // System work, whoever started the sweep: it must see every org's
+      // jobs. With no org in the way a read under the database lock
+      // returns no jobs, and the sweep would delete files they need.
+      const prisma = this.prisma;
+      const rows = await runAsSystem('ingest-staging-in-use', async () =>
+        prisma.importJob.findMany({
+          where: { status: { in: [...STAGING_SWEEP_KEEPS_JOB_STATES] } },
+          select: { stagingId: true },
+        }),
+      );
       return new Set(rows.map((r) => r.stagingId));
     } catch (err) {
       this.log.warn(

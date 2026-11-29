@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { BackupService } from './backup.service.js';
 import { MaintenanceModeService } from './maintenance-mode.service.js';
 import { readTarEntry, streamTarEntry } from './tar-cli.js';
+import { currentOwnerDatabaseUrl } from '../prisma/owner-connection.js';
 
 /** Scratch databases are named this way and nothing else is dropped. */
 export const SCRATCH_PREFIX = 'gg_restore_test_';
@@ -143,6 +144,11 @@ export class RestoreTestService {
   /** Tests replace this to observe the commands without running them. */
   runner: CommandRunner = runCommand;
 
+  /** The table owner's connection string (MIGRATE_DATABASE_URL in multi mode). */
+  private ownerUrl(): string {
+    return currentOwnerDatabaseUrl((n) => this.cfg.get<string>(n, ''));
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly cfg: ConfigService,
@@ -209,13 +215,14 @@ export class RestoreTestService {
     testId: string,
     archivePath: string,
   ): Promise<{ ok: boolean; error: string | null }> {
-    const dbUrl = this.cfg.get<string>('DATABASE_URL', '');
+    let dbUrl = '';
     const dbName = `${SCRATCH_PREFIX}${randomBytes(8).toString('hex')}`;
     let created = false;
     let error: string | null = null;
     let summary: SanityCounts | null = null;
     try {
-      if (!dbUrl) throw new Error('DATABASE_URL is not set.');
+      // Creates and drops scratch databases, so it needs the owner login.
+      dbUrl = this.ownerUrl();
       await this.dropLeftovers(dbUrl).catch((e: unknown) =>
         this.log.warn(
           `Could not clear old scratch databases: ${e instanceof Error ? e.message : e}`,
@@ -346,8 +353,12 @@ export class RestoreTestService {
    * otherwise it is null and the admin confirms the size instead.
    */
   async preflight(): Promise<RestoreTestPreflight> {
-    const dbUrl = this.cfg.get<string>('DATABASE_URL', '');
-    if (!dbUrl) throw new ConflictException('DATABASE_URL is not set.');
+    let dbUrl: string;
+    try {
+      dbUrl = this.ownerUrl();
+    } catch (err) {
+      throw new ConflictException(err instanceof Error ? err.message : String(err));
+    }
     let databaseBytes: number;
     try {
       const out = await this.pg(

@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 
 import { stagingDiskPath } from '../ingest/ingest-staging.service.js';
 import { isAnalysisEnabled } from '../analysis/analysis-tiers.js';
+import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const TIMEOUT_MS = 2000;
@@ -103,18 +104,24 @@ export class ReadinessService {
    */
   private async pingQueue(): Promise<CheckState> {
     try {
+      // System work: the queue is shared by every org, and this is an
+      // operator report on the whole install.
       const stuck = await withTimeout(
-        this.prisma.importJob.count({
-          where: {
-            status: 'queued',
-            createdAt: { lt: new Date(Date.now() - QUEUE_STALL_MS) },
-          },
-        }),
+        runAsSystem('readiness-queue', async () =>
+          this.prisma.importJob.count({
+            where: {
+              status: 'queued',
+              createdAt: { lt: new Date(Date.now() - QUEUE_STALL_MS) },
+            },
+          }),
+        ),
       );
       if (stuck === 0) return 'ok';
       // Waiting behind a long import is normal.
       const running = await withTimeout(
-        this.prisma.importJob.count({ where: { status: 'running' } }),
+        runAsSystem('readiness-queue', async () =>
+          this.prisma.importJob.count({ where: { status: 'running' } }),
+        ),
       );
       return running > 0 ? 'ok' : 'down';
     } catch {

@@ -23,6 +23,7 @@
 //   own port go through `fetch`.
 
 import { generateKeyPairSync, createSign, randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -107,6 +108,62 @@ export async function dropDatabase(baseUrl: string, name: string): Promise<void>
   const admin = new Pool({ connectionString: baseUrl, max: 1 });
   try {
     await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+  } finally {
+    await admin.end();
+  }
+}
+
+/** The two restricted logins of one test database. */
+export type LockLogins = { appUrl: string; systemUrl: string; appRole: string; systemRole: string };
+
+/**
+ * Create the app and system logins in a migrated test database with
+ * the real `infra/postgres/create-db-roles.sh`, so the script is
+ * exercised by every run. `baseUrl` must be a superuser. Role names
+ * carry the database name: roles are cluster-wide and suites run side
+ * by side, and the script resets a role's password.
+ */
+export function createLockLogins(baseUrl: string, name: string): LockLogins {
+  const appRole = `${name}_app`.slice(0, 40);
+  const systemRole = `${name}_sys`.slice(0, 40);
+  const appPw = randomUUID().replaceAll('-', '');
+  const sysPw = randomUUID().replaceAll('-', '');
+  const script = join(__dirname, '../../../../../infra/postgres/create-db-roles.sh');
+  const result = spawnSync('bash', [script], {
+    encoding: 'utf8',
+    env: {
+      PATH: process.env.PATH ?? '',
+      OWNER_DATABASE_URL: databaseUrl(baseUrl, name),
+      APP_DB_PASSWORD: appPw,
+      SYSTEM_DB_PASSWORD: sysPw,
+      APP_ROLE: appRole,
+      SYSTEM_ROLE: systemRole,
+    },
+  });
+  if (result.status !== 0) {
+    throw new Error(`create-db-roles.sh failed\n${result.stderr}\n${result.stdout}`);
+  }
+  const as = (user: string, password: string): string => {
+    const u = new URL(databaseUrl(baseUrl, name));
+    u.username = user;
+    u.password = password;
+    return u.toString();
+  };
+  return {
+    appUrl: as(appRole, appPw),
+    systemUrl: as(systemRole, sysPw),
+    appRole,
+    systemRole,
+  };
+}
+
+/** Drop the logins after their database is gone. */
+export async function dropLockLogins(baseUrl: string, logins: LockLogins): Promise<void> {
+  const admin = new Pool({ connectionString: baseUrl, max: 1 });
+  try {
+    for (const role of [logins.appRole, logins.systemRole]) {
+      await admin.query(`DROP ROLE IF EXISTS ${role}`);
+    }
   } finally {
     await admin.end();
   }
@@ -327,6 +384,12 @@ export class MemoryRealm {
 export type HarnessOptions = {
   mode: TenancyMode;
   databaseUrl: string;
+  /**
+   * Multi mode with the database lock on: the app connects as
+   * `databaseUrl` (a restricted login) and system work as this URL.
+   * Undefined leaves SYSTEM_DATABASE_URL unset.
+   */
+  systemDatabaseUrl?: string | undefined;
   /** GRATIS_OPERATOR_ORG_ID at boot; undefined leaves it unset. */
   operatorOrgId?: string | undefined;
   /**
@@ -390,6 +453,8 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
   const stagingDir = mkdtempSync(join(tmpdir(), 'gg-isolation-'));
   for (const [k, v] of Object.entries(ENV_FOR_BOOT)) setEnv(k, v);
   setEnv('DATABASE_URL', opts.databaseUrl);
+  setEnv('SYSTEM_DATABASE_URL', opts.systemDatabaseUrl);
+  setEnv('GRATIS_TENANCY_TRACE', opts.systemDatabaseUrl === undefined ? undefined : '1');
   setEnv('DB_POOL_MAX', '6');
   setEnv('STAGING_DIR', stagingDir);
   setEnv('TILE_CACHE_DIR', join(stagingDir, 'tiles'));

@@ -68,6 +68,16 @@ export class AgoConnectionsService {
     return opId !== null && user.orgId === opId;
   }
 
+  /**
+   * Run a write of one connection row. The operator's own rows have no
+   * org id, so a write to one is not "for" any org and the database
+   * lock would refuse it as the caller's org. The callers check first
+   * that the caller is the operator (`isOperator`, `findMutable`).
+   */
+  private writeFor<T>(orgId: string | null, fn: () => Promise<T>): Promise<T> {
+    return orgId === null ? runAsSystem('ago-operator-connection', fn) : fn();
+  }
+
   /** What the caller may do with a row, for the admin page. */
   private async viewFor(user: AuthUser): Promise<(row: ConnectionRow) => ConnectionView> {
     if (!isMultiTenant()) return () => ({ canEdit: true, canShare: false });
@@ -172,17 +182,19 @@ export class AgoConnectionsService {
         });
         if (dup) throw duplicate(orgHost);
       }
-      const row = await this.prisma.agoOauthConnection.create({
-        data: {
-          orgUrl: normalized.origin + normalized.portalPath,
-          orgHost,
-          orgId,
-          shared,
-          displayName,
-          clientId,
-          createdById: user.id,
-        },
-      });
+      const row = await this.writeFor(orgId, async () =>
+        this.prisma.agoOauthConnection.create({
+          data: {
+            orgUrl: normalized.origin + normalized.portalPath,
+            orgHost,
+            orgId,
+            shared,
+            displayName,
+            clientId,
+            createdById: user.id,
+          },
+        }),
+      );
       return toDto(row, (await this.viewFor(user))(row));
     } catch (err) {
       // P2002 = unique constraint violation on (org_id, org_host).
@@ -227,17 +239,21 @@ export class AgoConnectionsService {
     if (Object.keys(data).length === 0) {
       return toDto(existing, (await this.viewFor(user))(existing));
     }
-    const row = await this.prisma.agoOauthConnection.update({
-      where: { id: existing.id },
-      data,
-    });
+    const row = await this.writeFor(existing.orgId, async () =>
+      this.prisma.agoOauthConnection.update({
+        where: { id: existing.id },
+        data,
+      }),
+    );
     return toDto(row, (await this.viewFor(user))(row));
   }
 
   async delete(user: AuthUser, id: string): Promise<void> {
     const existing = await this.findMutable(user, id);
     try {
-      await this.prisma.agoOauthConnection.delete({ where: { id: existing.id } });
+      await this.writeFor(existing.orgId, async () =>
+        this.prisma.agoOauthConnection.delete({ where: { id: existing.id } }),
+      );
     } catch (err) {
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&

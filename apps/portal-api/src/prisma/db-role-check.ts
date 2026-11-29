@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Client } from 'pg';
 
+import { libpqUrl } from './owner-connection.js';
+
 /**
  * Which database login a connection string is for.
  *
@@ -148,9 +150,7 @@ export function systemDatabaseUrl(
  */
 export async function assertDbRoleForUrl(kind: DbRoleKind, url: string): Promise<DbRoleFacts> {
   // libpq-style clients reject Prisma's ?schema= parameter.
-  const u = new URL(url);
-  u.searchParams.delete('schema');
-  const client = new Client({ connectionString: u.toString() });
+  const client = new Client({ connectionString: libpqUrl(url) });
   await client.connect();
   try {
     return await assertDbRole(kind, client);

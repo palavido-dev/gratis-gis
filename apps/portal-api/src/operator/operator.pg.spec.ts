@@ -9,11 +9,15 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { Pool } from 'pg';
 
+import { runAsSystem } from '../common/tenant-context.js';
 import { AuthSyncService } from '../auth/auth-sync.service.js';
 import { hashRequest, IdempotencyService } from './idempotency.service.js';
 import {
   bootIsolationApp,
+  createLockLogins,
   createMigratedDatabase,
+  dropLockLogins,
+  type LockLogins,
   dropDatabase,
   testFetch,
   type IsolationApp,
@@ -106,19 +110,27 @@ d('operator interface, multi mode', () => {
   let app: IsolationApp;
   let pool: Pool;
   let dbName: string;
+  let lock: LockLogins | undefined;
 
   beforeAll(async () => {
     setEnv(ENV);
     dbName = `operator_multi_${process.pid}`;
     const url = await createMigratedDatabase(TEST_URL!, dbName);
     pool = new Pool({ connectionString: url, max: 3 });
-    app = await bootIsolationApp({ mode: 'multi', databaseUrl: url });
+    // As a hosted install runs: the restricted app login, and the system login.
+    lock = createLockLogins(TEST_URL!, dbName);
+    app = await bootIsolationApp({
+      mode: 'multi',
+      databaseUrl: lock.appUrl,
+      systemDatabaseUrl: lock.systemUrl,
+    });
   });
 
   afterAll(async () => {
     await app?.close();
     await pool?.end();
     await dropDatabase(TEST_URL!, dbName);
+    if (lock) await dropLockLogins(TEST_URL!, lock);
     restoreEnv();
   });
 
@@ -563,27 +575,31 @@ d('operator interface, multi mode', () => {
 
   describe('a call taken over', () => {
     it('stops the old holder from extending or finishing once a repeat took the call', async () => {
-      const idem = app.app.get(IdempotencyService);
-      const key = `lease-token-${n}-tttttttt`;
-      const hash = hashRequest('org.create', '', { a: 1 });
-      const first = await idem.begin(key, 'org.create', hash);
-      expect(first.kind).toBe('fresh');
-      if (first.kind !== 'fresh') return;
-      await pool.query(
-        `update operator_request set lease_until = now() - interval '1 second' where key = $1`,
-        [key],
-      );
-      const second = await idem.begin(key, 'org.create', hash);
-      expect(second.kind).toBe('resume');
-      if (second.kind !== 'resume') return;
-      expect(second.lease.holder).not.toBe(first.lease.holder);
-      await expect(idem.extend(first.lease)).rejects.toMatchObject({ status: 409 });
-      await expect(idem.complete(first.lease, 201, { stale: true })).rejects.toMatchObject({
-        status: 409,
+      // The controller runs every call as system work; so does this.
+      await runAsSystem('test:operator-idempotency', async () => {
+        const idem = app.app.get(IdempotencyService);
+        const key = `lease-token-${n}-tttttttt`;
+        const hash = hashRequest('org.create', '', { a: 1 });
+        const first = await idem.begin(key, 'org.create', hash);
+        expect(first.kind).toBe('fresh');
+        if (first.kind !== 'fresh') return;
+        await pool.query(
+          `update operator_request set lease_until = now() - interval '1 second' where key = $1`,
+          [key],
+        );
+        const second = await idem.begin(key, 'org.create', hash);
+        expect(second.kind).toBe('resume');
+        if (second.kind !== 'resume') return;
+        expect(second.lease.holder).not.toBe(first.lease.holder);
+        await expect(idem.extend(first.lease)).rejects.toMatchObject({ status: 409 });
+        await expect(idem.complete(first.lease, 201, { stale: true })).rejects.toMatchObject({
+          status: 409,
+        });
+        await idem.complete(second.lease, 201, { fresh: true });
+        const again = await idem.begin(key, 'org.create', hash);
+        expect(again).toMatchObject({ kind: 'replay', code: 201, body: { fresh: true } });
+
       });
-      await idem.complete(second.lease, 201, { fresh: true });
-      const again = await idem.begin(key, 'org.create', hash);
-      expect(again).toMatchObject({ kind: 'replay', code: 201, body: { fresh: true } });
     });
   });
 

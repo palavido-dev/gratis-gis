@@ -16,6 +16,11 @@ import {
 import { topicsFor } from './topics.js';
 import { seedCoverageProblems } from './seed-coverage.js';
 import { tripwireProblems } from './tripwire-allow.js';
+import { behaviourProblems, catalogProblems } from './lock-checks.js';
+import { hammer } from './hammer.js';
+import { wrongStampPass } from './wrong-stamp.js';
+import { noContextProblems } from './no-context-allow.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
 
@@ -28,6 +33,9 @@ if (process.env.REQUIRE_PG_SPECS === '1' && !TEST_URL) {
 const d = TEST_URL ? describe : describe.skip;
 
 jest.setTimeout(300_000);
+
+// ISOLATION_LOCK=0 runs the suite as the table owner, with no lock to check.
+const lockIt = process.env.ISOLATION_LOCK === '0' ? it.skip : it;
 
 d(
   `org isolation over HTTP, multi mode${TEST_URL ? '' : ' (skipped: TEST_DATABASE_URL is unset)'}`,
@@ -48,6 +56,15 @@ d(
       expect(await seedCoverageProblems(state.pool, [...t.allTables], state.fx)).toEqual([]);
     });
 
+    lockIt('lock: every table is locked or listed with the reason it is not', async () => {
+      expect(await catalogProblems(state.pool)).toEqual([]);
+    });
+
+    lockIt('lock: each locked table shows an org its own rows, as the real app login', async () => {
+      expect(state.lock).toBeDefined();
+      expect(await behaviourProblems(state.pool, state.lock!, state.fx)).toEqual([]);
+    });
+
     it.each(topicsFor('multi'))('%s', async (name, topic) => {
       expectVerdict('multi', `topic: ${name}`, await topic.run(state));
     });
@@ -57,6 +74,12 @@ d(
     });
 
     // Last on purpose: it reads what every test above did.
+    it('no query ran with no tenant context', () => {
+      const sites = state.app.app.get(PrismaService).noContextSites();
+      if (process.env.TRIPWIRE_REPORT) console.log(JSON.stringify([...sites], null, 1));
+      expect(noContextProblems(sites)).toEqual([]);
+    });
+
     it('tripwire: no org-context query on an org table is open', () => {
       const t = state.tripwire!;
       expect(t.checked()).toBeGreaterThan(1000);
@@ -64,6 +87,67 @@ d(
         console.log(JSON.stringify(t.violations(), null, 1));
       }
       expect(tripwireProblems(t.violations())).toEqual([]);
+    });
+
+    // After everything that reads the tripwire and the no-context sites:
+    // it calls every route again under the wrong stamp.
+    lockIt('wrong-stamp pass: no route returns locked data while the database sees an empty org', async () => {
+      const r = await wrongStampPass(state);
+      if (process.env.TRIPWIRE_REPORT) console.log(JSON.stringify(r.leaks, null, 1));
+      expect(r.calls).toBeGreaterThan(500);
+      expect(r.problems).toEqual([]);
+    });
+
+    it('hammer: thousands of concurrent requests from two orgs each get their own org\'s answer', async () => {
+      const r = await hammer(state, 2500, 40);
+      expect(r.checked).toBe(2500);
+      expect(r.mismatches.slice(0, 5)).toEqual([]);
+      const stats = state.app.app.get(PrismaService).poolStats();
+      // The pool really did move connections between orgs.
+      expect('checkouts' in stats && stats.checkouts.stamped).toBeGreaterThan(500);
+    });
+
+    // Negative control: a pool that hands org B's stamp to every
+    // request (the bug the hammer exists for) must show mismatches.
+    lockIt('hammer: it shows mismatches when connections carry the wrong stamp', async () => {
+      const pool = state.app.app.get(PrismaService).tenantPoolForTests()!;
+      pool.stampOverride = () => ({ orgId: state.fx.B.orgId, ctx: 'org', userId: '' });
+      try {
+        const r = await hammer(state, 200, 20);
+        expect(r.mismatches.length).toBeGreaterThan(5);
+      } finally {
+        pool.stampOverride = undefined;
+      }
+    });
+
+    // Proof the wrong-stamp pass can fail: open one policy and the
+    // routes that read that table must show up.
+    lockIt('wrong-stamp pass: it catches a planted open policy', async () => {
+      await state.pool.query('ALTER POLICY org_export_org ON org_export USING (true)');
+      try {
+        const r = await wrongStampPass(state);
+        expect(r.problems.some((p) => p.startsWith('GET /api/org-exports:'))).toBe(true);
+      } finally {
+        await state.pool.query(
+          'ALTER POLICY org_export_org ON org_export USING (org_id = (SELECT gg_org_id()))',
+        );
+      }
+    });
+
+    // Proof the behaviour check can fail: open one policy, expect a
+    // finding on that table, put the policy back.
+    lockIt('lock: the behaviour check catches a planted open policy', async () => {
+      await state.pool.query('ALTER POLICY org_usage_event_org ON org_usage_event USING (true)');
+      try {
+        const problems = await behaviourProblems(state.pool, state.lock!, state.fx);
+        expect(problems.some((p) => p.startsWith('org_usage_event: org A sees'))).toBe(true);
+      } finally {
+        await state.pool.query(
+          'ALTER POLICY org_usage_event_org ON org_usage_event USING (org_id = (SELECT gg_org_id()))',
+        );
+      }
+      // Not checked again here: the route probes above remove some seed
+      // rows, and the check refuses a table it has no rows to test.
     });
   },
 );
