@@ -8,6 +8,7 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
 import { AdminGuard } from './admin.guard.js';
 import { JobsMonitorService } from './jobs-monitor.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class JobKindDto {
   @IsIn(['import', 'analysis', 'backup'])
@@ -30,6 +31,7 @@ export class JobsMonitorController {
   }
 
   @Post(':id/cancel')
+  @AllowWhenReadOnly()
   async cancel(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,

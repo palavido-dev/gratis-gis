@@ -15,6 +15,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { isOwnStorageUrl, storageBasesFromEnv } from './pyramid-storage-url.js';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
+import { isMultiTenant } from '../common/tenancy.js';
 
 /**
  * Background worker that builds a PMTiles raster pyramid from
@@ -225,6 +226,9 @@ export class TileLayerPyramidWorker implements OnModuleInit {
         WHERE type = 'tile-layer'::"ItemType"
           AND "data_json"->>'processingState' = 'cog-ready'
           AND ("deleted_at" IS NULL)
+          AND (${!isMultiTenant()}::boolean OR "org_id" IN (
+            SELECT id FROM "organization" WHERE state IN ('trial', 'active')
+          ))
         ORDER BY ("data_json"->>'uploadedAt') ASC NULLS LAST
         LIMIT 1
         FOR UPDATE SKIP LOCKED

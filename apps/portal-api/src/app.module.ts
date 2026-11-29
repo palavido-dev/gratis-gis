@@ -2,6 +2,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { OrgStateGuard } from './org-state/org-state.guard.js';
+import { OrgStateModule } from './org-state/org-state.module.js';
 import { ThrottlerModule } from '@nestjs/throttler';
 
 import { HealthController } from './health.controller.js';
@@ -123,6 +125,7 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     PrintRenderModule,
     // Prometheus /metrics, off unless METRICS_TOKEN is set (main.ts).
     MetricsModule,
+    OrgStateModule,
   ],
   controllers: [HealthController, PortalInfoController],
   providers: [
@@ -138,6 +141,9 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     // Per person and per organization limits, after sign-in. Only on
     // an install that serves many organizations; skipped otherwise.
     { provide: APP_GUARD, useClass: OrgThrottlerGuard },
+    // The org's lifecycle state (common/org-state): read-only, suspended,
+    // public pages. Only on an install that serves many organizations.
+    { provide: APP_GUARD, useClass: OrgStateGuard },
     // Which org each request is for (common/tenant-context.ts).
     // Interceptors run after the guards, so req.user is set by then.
     { provide: APP_INTERCEPTOR, useClass: TenantContextInterceptor },

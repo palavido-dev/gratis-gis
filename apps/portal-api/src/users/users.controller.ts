@@ -29,6 +29,7 @@ import {
   trashRetentionDays,
 } from '../maintenance/trash-retention.js';
 import { operatorOrgId } from '../backup/operator-org.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 /** How long /users/me reuses a user's Keycloak names. */
 const KC_NAME_CACHE_MS = 5 * 60_000;
@@ -271,6 +272,7 @@ export class UsersController {
   }
 
   @Patch('me')
+  @AllowWhenReadOnly()
   async updateMe(
     @CurrentUser() user: AuthUser,
     @Body() dto: UpdateMeDto,

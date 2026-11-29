@@ -118,6 +118,7 @@ import {
   tileCacheControl,
   tileJsonBase,
 } from './tile-settings.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class AppendFeatureDto {
   @IsOptional() @IsString() globalId?: string;
@@ -2114,6 +2115,7 @@ export class DataLayerFeaturesController {
   }
 
   @Delete('features/:fid')
+  @AllowWhenReadOnly()
   async remove(
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,

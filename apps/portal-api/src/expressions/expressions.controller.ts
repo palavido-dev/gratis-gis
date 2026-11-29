@@ -9,6 +9,7 @@ import { ItemsService } from '../items/items.service.js';
 import { MAX_EXPRESSION_LENGTH } from '@gratis-gis/shared-types';
 import { ExpressionsService, MAX_EVALUATE_EXPRESSIONS, MAX_EVALUATE_ROWS } from './expressions.service.js';
 import type { ItemWithShares } from './expression-data.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class EvaluateDto {
   /** Expressions by a caller-chosen key, such as a popup field name. */
@@ -37,6 +38,7 @@ export class ExpressionsController {
 
   @Post('evaluate')
   @HttpCode(200)
+  @AllowWhenReadOnly()
   async evaluate(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,

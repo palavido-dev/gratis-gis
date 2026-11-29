@@ -24,6 +24,7 @@ import {
 import { CurrentUser } from './current-user.decorator.js';
 import type { AuthUser } from './auth-sync.service.js';
 import { ApiKeyService } from './api-key.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class CreateApiKeyDto {
   @IsString() @MinLength(1) @MaxLength(80) name!: string;
@@ -64,6 +65,7 @@ export class ApiKeysController {
    */
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Post()
+  @AllowWhenReadOnly()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateApiKeyDto) {
     assertInteractive(user);
     return this.apiKeys.create(user, {
@@ -76,6 +78,7 @@ export class ApiKeysController {
   }
 
   @Delete(':id')
+  @AllowWhenReadOnly()
   revoke(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     assertInteractive(user);
     return this.apiKeys.revoke(user.id, id);

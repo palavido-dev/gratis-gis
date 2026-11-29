@@ -17,6 +17,7 @@ import {
   getTypeMeta,
 } from './notification-types.js';
 import { NotificationTypeDefaultService } from './notification-type-default.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class UpsertPreferenceDto {
   @IsEnum(NotificationType)
@@ -138,6 +139,7 @@ export class NotificationPreferencesController {
    * its optimistic update.
    */
   @Put()
+  @AllowWhenReadOnly()
   async upsert(
     @CurrentUser() user: AuthUser,
     @Body() body: UpsertPreferenceDto,

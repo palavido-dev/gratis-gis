@@ -256,7 +256,12 @@ class QueueDrain(
     } catch (e: PortalError) {
       val outcome = engine.callOrThrow(
         "sync.outcome",
-        buildJsonObject { put("status", JsonPrimitive(e.status)); put("op", JsonPrimitive(r.op)) },
+        buildJsonObject {
+          put("status", JsonPrimitive(e.status))
+          put("op", JsonPrimitive(r.op))
+          // An org-state 403 (read-only, suspended) retries later.
+          if (e is PortalError.Auth && e.code != null) put("code", JsonPrimitive(e.code))
+        },
       ).jsonPrimitive.content
       when (outcome) {
         "done" -> Replay.Done()

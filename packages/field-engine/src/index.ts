@@ -191,8 +191,11 @@ export const SURFACE = {
   }) => queueChainHeads(a.rows, a.nowMs, a.options ?? {}),
 
   /** Classify the HTTP status of a replayed edit: done, retry, rejected. */
-  'sync.outcome': (a: { status: number; op: 'insert' | 'update' | 'delete' }) =>
-    replayOutcomeForStatus(a.status, a.op),
+  'sync.outcome': (a: {
+    status: number;
+    op: 'insert' | 'update' | 'delete';
+    code?: string | null;
+  }) => replayOutcomeForStatus(a.status, a.op, a.code),
 
   /** Whether a 409 on a replayed update is this device's own earlier
    *  write whose response was lost. True means the row is done. */

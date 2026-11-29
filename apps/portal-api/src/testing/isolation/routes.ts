@@ -119,6 +119,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/portal-info': pubNone({
     reason: 'cases for signed-in A, B and signed-out callers are in the suite',
   }),
+  'GET /api/org-state': none(),
   'GET /api/ai/status': list(),
   'GET /api/point-cloud/merge-limits': none(),
   'GET /api/tile-layer/mosaic-limits': none(),
@@ -1022,3 +1023,67 @@ export const DEFAULT_PARAMS: Record<string, Ref> = {
 };
 
 export const OK_STATUSES = OK;
+
+// ---------------------------------------------------------------------
+// Which non-GET routes stay open while an org is `read_only` (RB-12).
+//
+// Everything that is not a plain read (GET, HEAD, OPTIONS) is refused
+// with 403 `org_read_only` unless it is listed here AND its handler
+// carries `@AllowWhenReadOnly()`. org-state-routes.spec.ts fails when
+// the two disagree, so every route is classified once, here, in review.
+// A route that only reads but is a POST because the query is in the
+// body belongs here, or a read-only org cannot use maps or ArcGIS Pro.
+//
+// Data export is open too: its routes carry the decorator when they
+// land (RB-20 and the org export), and are added here with them.
+// ---------------------------------------------------------------------
+const READ = 'a POST that only reads (the query is in the body); a read-only org must still use maps, reports, print and ArcGIS Pro';
+const OWN = 'deleting your own data is allowed so an org can get under its limits';
+const PROFILE = 'sign-in, profile and personal settings of the person, not org data';
+const CANCEL = 'stopping a job helps the org and writes nothing new';
+const DEVICE = 'a field device reports what it holds; refusing it would hide stuck edits';
+const PRESENCE = 'viewing a map live is a read';
+
+export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
+  'POST /api/admin/diagnostics/bundle': READ,
+  'POST /api/admin/notifications/templates/preview': READ,
+  'POST /api/admin/import-ago/preview': READ,
+  'POST /api/geocode/probe-arcgis': READ,
+  'POST /api/items/derived-layer:preview': READ,
+  'POST /api/items/:id/report': READ,
+  'POST /api/reports/preview': READ,
+  'POST /api/items/:id/layers/:layerId/expressions/evaluate': READ,
+  'POST /api/geoservices/tokens/generateToken': READ,
+  'POST /api/geoservices/rest/services/:service/FeatureServer/:layer/query': READ,
+  'POST /api/stac/search': READ,
+  'POST /api/public/stac/search': READ,
+  'POST /api/postgis-live/:serviceItemId/features': READ,
+  'POST /api/postgis-live/:serviceItemId/probe': READ,
+  'POST /api/postgis-live/test-connection': READ,
+  'POST /api/services/probe': READ,
+  'POST /api/print/render': READ,
+  'POST /api/print/consume-render-token': READ,
+  'POST /api/print/internal/load-job': READ,
+  'POST /api/whats-here/report': READ,
+  'POST /api/tile-layer/check-space': READ,
+  'DELETE /api/items/:id': OWN,
+  'DELETE /api/items/:id/purge': OWN,
+  'DELETE /api/items/:id/layers/:layerId/features/:fid': OWN,
+  'DELETE /api/items/:id/layers/:layerId/features/:fid/attachments/:attId': OWN,
+  'DELETE /api/items/:id/features/:fid': OWN,
+  'PATCH /api/users/me': PROFILE,
+  'POST /api/users/me/api-keys': PROFILE,
+  'DELETE /api/users/me/api-keys/:id': PROFILE,
+  'PUT /api/users/me/notification-preferences': PROFILE,
+  'POST /api/analysis-jobs/:jobId/cancel': CANCEL,
+  'POST /api/import-jobs/:jobId/cancel': CANCEL,
+  'POST /api/scripts/runs/:runId/cancel': CANCEL,
+  'POST /api/admin/import-ago/run/:id/cancel': CANCEL,
+  'POST /api/admin/jobs/:id/cancel': CANCEL,
+  'POST /api/field/queue-manifest': DEVICE,
+  'POST /api/realtime/maps/:mapId/presence/heartbeat': PRESENCE,
+  'POST /api/realtime/maps/:mapId/presence/ticket': PRESENCE,
+  'POST /api/realtime/maps/:mapId/presence/drawings-ticket': PRESENCE,
+  'POST /api/realtime/maps/:mapId/presence/leave': PRESENCE,
+  'DELETE /api/realtime/maps/:mapId/presence/:connectionId': PRESENCE,
+};

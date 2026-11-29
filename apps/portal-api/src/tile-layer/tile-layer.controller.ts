@@ -26,6 +26,7 @@ import { CogTileService } from './cog-tiles.service.js';
 import { TileLayerService } from './tile-layer.service.js';
 import { byteProxyCacheControl } from '../common/byte-proxy-cache.js';
 import { contentDisposition } from '../common/content-disposition.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 /**
  * Content types the tile pipeline legitimately serves inline
@@ -148,6 +149,7 @@ export class TileLayerController {
    * item exists.
    */
   @Post('tile-layer/check-space')
+  @AllowWhenReadOnly()
   async checkSpace(
     @CurrentUser() _user: AuthUser,
     @Body()

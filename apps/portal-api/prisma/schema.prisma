@@ -25,6 +25,18 @@ enum OrgRole {
   admin
 }
 
+/// Where an organization is in its life (RB-12). `active` is the default,
+/// so a self-hosted install and every existing row behave as before.
+/// What each state allows is one table in org-state/org-state.ts.
+enum OrgState {
+  provisioning
+  trial
+  active
+  read_only
+  suspended
+  deleting
+}
+
 enum GroupAccess {
   private
   org
@@ -210,6 +222,14 @@ model Organization {
   slug      String   @unique
   name      String
   createdAt DateTime @default(now()) @map("created_at")
+
+  /// Lifecycle state (RB-12). Only read in multi mode. The control
+  /// plane moves it through the operator API; time limits live there,
+  /// not in the portal.
+  state          OrgState @default(active)
+  stateChangedAt DateTime @default(now()) @map("state_changed_at")
+  /// Short operator note on why the state last changed.
+  stateReason    String?  @map("state_reason")
 
   /// Landing-page customization for unauthenticated visitors.
   /// All optional — defaults render a clean page using `name` as the

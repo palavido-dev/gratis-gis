@@ -124,6 +124,12 @@ d('job queues take turns between organizations', () => {
     try {
       await c.query(`SET session_replication_role = replica`);
       await c.query(`DELETE FROM ${queue}`);
+      for (const [id, slug] of [[orgA, 'a'], [orgB, 'b']] as const) {
+        await c.query(
+          `INSERT INTO organization (id, slug, name) VALUES ($1, $2, $2) ON CONFLICT DO NOTHING`,
+          [id, `${slug}-${id.slice(0, 8)}`],
+        );
+      }
       // Org A started a job a minute ago and has more queued, older
       // than org B's one queued job.
       await insertJob(c, queue, {
@@ -155,6 +161,39 @@ d('job queues take turns between organizations', () => {
     process.env.GRATIS_TENANCY = 'multi';
     resetTenancyModeForTests();
     expect(await pick()).toBe(bJob);
+  });
+
+  it.each(QUEUES)('%s: with many organizations a job of a read-only org is not claimed', async (queue) => {
+    const orgs = { active: randomUUID(), read_only: randomUUID(), suspended: randomUUID() };
+    const c = await pool.connect();
+    try {
+      await c.query(`SET session_replication_role = replica`);
+      await c.query(`DELETE FROM ${queue}`);
+      for (const [state, id] of Object.entries(orgs)) {
+        await c.query(
+          `INSERT INTO organization (id, slug, name, state) VALUES ($1, $2, $2, $3::"OrgState")`,
+          [id, `${state}-${id.slice(0, 8)}`, state],
+        );
+      }
+      // The blocked orgs have the oldest jobs.
+      await insertJob(c, queue, { org: orgs.read_only, status: 'queued', createdMinutesAgo: 50 });
+      await insertJob(c, queue, { org: orgs.suspended, status: 'queued', createdMinutesAgo: 40 });
+      const ok = await insertJob(c, queue, { org: orgs.active, status: 'queued', createdMinutesAgo: 5 });
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+      const pick = (): Promise<string | undefined> =>
+        client.$transaction(async (tx) => {
+          const rows = await tx.$queryRaw<Array<{ id: string }>>(nextQueuedJobSql(queue));
+          return rows[0]?.id;
+        });
+      expect(await pick()).toBe(ok);
+      await c.query(`DELETE FROM ${queue} WHERE id = $1`, [ok]);
+      expect(await pick()).toBeUndefined();
+      await c.query(`UPDATE organization SET state = 'active' WHERE id = $1`, [orgs.read_only]);
+      expect(await pick()).toBeDefined();
+    } finally {
+      c.release();
+    }
   });
 
   it.each(QUEUES)(
