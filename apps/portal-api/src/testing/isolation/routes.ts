@@ -114,6 +114,16 @@ const ids = (v: OrgFixture) => ({
 });
 
 export const ROUTES: Record<string, RouteEntry> = {
+  // ---------------------------------------------------------------- operator interface
+  // Own credential, internal network only, 404 unless multi. Not an org
+  // session at all, so the org-isolation probe has nothing to call it
+  // with. src/operator/operator.pg.spec.ts covers it.
+  'GET /api/operator/v1/health': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'GET /api/operator/v1/orgs': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'GET /api/operator/v1/orgs/:id': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'POST /api/operator/v1/orgs': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'PATCH /api/operator/v1/orgs/:id': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'POST /api/operator/v1/orgs/:id/owner-invite': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
   // ---------------------------------------------------------------- health, info
   'GET /health': none(),
   'GET /api/portal-info': pubNone({

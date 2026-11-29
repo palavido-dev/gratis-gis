@@ -91,6 +91,8 @@ export interface KeycloakUserCreateInput {
   /** Optional org slug; stored on the user attribute `org`. */
   org?: string;
   enabled?: boolean;
+  /** Actions Keycloak makes the person do at next sign-in. */
+  requiredActions?: Array<'UPDATE_PASSWORD' | 'VERIFY_EMAIL' | 'UPDATE_PROFILE'>;
 }
 
 export interface KeycloakUserUpdateInput {
@@ -516,6 +518,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       lastName: input.lastName,
       enabled: input.enabled ?? true,
       attributes,
+      ...(input.requiredActions ? { requiredActions: input.requiredActions } : {}),
     };
     const res = await fetch(this.adminUrl('/users'), {
       method: 'POST',
@@ -939,6 +942,60 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     this.logger.log(
       `Updated qgis-plugin redirect URIs on realm '${this.realm}'.`,
     );
+  }
+
+  /**
+   * Make sure the web client accepts sign-in on `https://<host>/*`:
+   * adds the address to the client's redirect URIs and web origins when
+   * it is not there. Changes nothing else, and does nothing when the
+   * address is already listed, so it is safe to repeat. Unlike
+   * ensureQgisRedirects a refusal is an error: the caller is setting up
+   * an organization and must not call it done.
+   */
+  async ensureWebClientHost(origin: string): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    };
+    const clientId = process.env.KEYCLOAK_WEB_CLIENT_ID ?? 'portal-web';
+    const listRes = await fetch(
+      this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`),
+      { headers },
+    );
+    if (!listRes.ok) {
+      throw new BadGatewayException(`Keycloak client lookup failed: ${listRes.status}`);
+    }
+    const clients = (await listRes.json()) as Array<{ id: string }>;
+    const id = clients[0]?.id;
+    if (!id) {
+      throw new BadGatewayException(`Keycloak has no client named ${clientId}`);
+    }
+    const getRes = await fetch(this.adminUrl(`/clients/${id}`), { headers });
+    if (!getRes.ok) {
+      throw new BadGatewayException(`Keycloak client read failed: ${getRes.status}`);
+    }
+    const client = (await getRes.json()) as {
+      redirectUris?: string[];
+      webOrigins?: string[];
+    };
+    const redirect = `${origin}/*`;
+    const redirectUris = client.redirectUris ?? [];
+    const webOrigins = client.webOrigins ?? [];
+    if (redirectUris.includes(redirect) && webOrigins.includes(origin)) return;
+    if (!redirectUris.includes(redirect)) client.redirectUris = [...redirectUris, redirect];
+    if (!webOrigins.includes(origin)) client.webOrigins = [...webOrigins, origin];
+    const putRes = await fetch(this.adminUrl(`/clients/${id}`), {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(client),
+    });
+    if (!putRes.ok) {
+      await putRes.text();
+      throw new BadGatewayException(
+        `Keycloak client update failed: ${putRes.status} (the admin service account needs manage-clients)`,
+      );
+    }
   }
 
   /**

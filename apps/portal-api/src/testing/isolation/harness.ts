@@ -236,6 +236,14 @@ export function memoryStorage(real: StorageService): StorageService {
  */
 export class MemoryRealm {
   readonly users = new Map<string, KeycloakUserRep>();
+  /** Redirect origins the web client accepts (see ensureWebClientHost). */
+  readonly clientOrigins = new Set<string>();
+  /** Ids that were sent a setup email, one entry per send. */
+  readonly setupEmails: string[] = [];
+  /** Required actions given to created users, by id. */
+  readonly requiredActions = new Map<string, string[]>();
+  /** Tests: called first in each method of the Keycloak admin client; may throw. */
+  onCall: ((method: string) => void) | undefined;
 
   add(u: { id: string; username: string; email: string; org: string; orgRole: string }): void {
     this.users.set(u.id, {
@@ -258,6 +266,10 @@ export class MemoryRealm {
     const users = this.users;
     const find = (id: string): KeycloakUserRep => this.find(id);
     const add = (u: Parameters<MemoryRealm['add']>[0]): void => this.add(u);
+    const clientOrigins = this.clientOrigins;
+    const setupEmails = this.setupEmails;
+    const requiredActions = this.requiredActions;
+    const call = (method: string): void => this.onCall?.(method);
     const overrides: Record<string, unknown> = {
       isConfigured: () => true,
       async onApplicationBootstrap() {},
@@ -283,8 +295,26 @@ export class MemoryRealm {
       async getUser(id: string) {
         return { ...find(id) };
       },
-      async createUser(input: { username: string; email: string; org?: string; orgRole?: string }) {
+      async findAccountsByUsernameOrEmail(username: string, email: string | undefined) {
+        call('findAccountsByUsernameOrEmail');
+        return [...users.values()]
+          .filter((u) => u.username === username || (email !== undefined && u.email === email))
+          .map((u) => ({ ...u }));
+      },
+      async ensureWebClientHost(origin: string) {
+        call('ensureWebClientHost');
+        clientOrigins.add(origin);
+      },
+      async createUser(input: {
+        username: string;
+        email: string;
+        org?: string;
+        orgRole?: string;
+        requiredActions?: string[];
+      }) {
+        call('createUser');
         const id = randomUUID();
+        if (input.requiredActions) requiredActions.set(id, input.requiredActions);
         add({
           id,
           username: input.username,
@@ -304,7 +334,9 @@ export class MemoryRealm {
         users.delete(id);
       },
       async sendExecuteActionsEmail(id: string) {
+        call('sendExecuteActionsEmail');
         find(id);
+        setupEmails.push(id);
       },
     };
     return new Proxy(real, {
