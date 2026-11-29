@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import {
   TILE_RETRY_MAX_ATTEMPTS,
   TILE_RETRY_MAX_MS,
@@ -6,6 +9,7 @@ import {
   retryAfterMs,
   retryRateLimitedTiles,
   tileRetryDelayMs,
+  type TileRetryMap,
 } from './tile-retry';
 
 describe('retryAfterMs', () => {
@@ -57,20 +61,59 @@ describe('isRateLimitedTileError', () => {
   });
 });
 
+describe('MapLibre as shipped', () => {
+  // Jest stands in a stub for maplibre-gl (ESM only), so the real
+  // package is checked by its published type declarations. The first
+  // version of this module called source.reload(), which MapLibre 6
+  // does not have, and passed against a fake that did.
+  const dts = readFileSync(
+    path.join(process.cwd(), 'node_modules/maplibre-gl/dist/maplibre-gl.d.ts'),
+    'utf8',
+  );
+
+  function declaration(name: string): string {
+    const match = new RegExp(`declare class ${name.replace('$', '\\$')}\\b`).exec(dts);
+    expect(match).not.toBeNull();
+    const start = match!.index;
+    const end = dts.indexOf('\n}\n', start);
+    return dts.slice(start, end);
+  }
+
+  it('Map has refreshTiles(sourceId, tileIds)', () => {
+    expect(declaration('Map$1')).toMatch(/refreshTiles\(sourceId: string, tileIds\?/);
+  });
+
+  it('tile sources have no reload method to call', () => {
+    for (const name of ['VectorTileSource', 'RasterTileSource', 'RasterDEMTileSource']) {
+      expect(declaration(name)).not.toMatch(/\breload\(/);
+    }
+  });
+});
+
 describe('retryRateLimitedTiles', () => {
+  type Listener = (e: unknown) => void;
+
   function setup() {
-    let listener: ((e: unknown) => void) | null = null;
-    const reload = jest.fn();
-    const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
+    const listeners = new Map<string, Listener>();
+    const refreshed: Array<{ sourceId: string; tiles: unknown }> = [];
+    let missingSource = false;
+    // Typed as the part of MapLibre's Map the module uses, so the
+    // compiler checks these signatures against the real declarations.
     const map = {
-      on: (_t: 'error', fn: (e: unknown) => void) => {
-        listener = fn;
+      on: (type: string, fn: Listener) => {
+        listeners.set(type, fn);
+        return map;
       },
-      off: () => {
-        listener = null;
+      off: (type: string) => {
+        listeners.delete(type);
+        return map;
       },
-      getSource: (id: string) => (id === 'tiles' ? { reload } : undefined),
-    };
+      refreshTiles: (sourceId: string, tiles?: unknown) => {
+        if (missingSource) throw new Error(`There is no tile manager with ID "${sourceId}"`);
+        refreshed.push({ sourceId, tiles });
+      },
+    } as unknown as TileRetryMap;
+    const timers: Array<{ fn: () => void; ms: number; cleared: boolean }> = [];
     const stop = retryRateLimitedTiles(map, {
       random: () => 0,
       setTimer: (fn, ms) => {
@@ -82,42 +125,93 @@ describe('retryRateLimitedTiles', () => {
         (t as { cleared: boolean }).cleared = true;
       },
     });
-    const fire = (e: unknown) => listener?.(e);
-    return { fire, reload, timers, stop, isListening: () => listener !== null };
+    return {
+      error: (e: unknown) => listeners.get('error')?.(e),
+      data: (e: unknown) => listeners.get('data')?.(e),
+      refreshed,
+      timers,
+      stop,
+      listening: () => listeners.size > 0,
+      removeSource: () => {
+        missingSource = true;
+      },
+    };
   }
-  const limited = { sourceId: 'tiles', error: { status: 429 } };
 
-  it('reloads the source once after a burst of refused tiles', () => {
+  const refused = (x: number, sourceId = 'tiles') => ({
+    sourceId,
+    error: { status: 429 },
+    tile: { tileID: { canonical: { z: 5, x, y: 9 } } },
+  });
+  const loaded = (x: number, sourceId = 'tiles') => ({
+    sourceId,
+    dataType: 'source',
+    tile: { tileID: { canonical: { z: 5, x, y: 9 } } },
+  });
+
+  it('refreshes only the refused tiles, once, after a burst', () => {
     const t = setup();
-    for (let i = 0; i < 30; i++) t.fire(limited);
+    for (let x = 0; x < 30; x++) t.error(refused(x));
     expect(t.timers).toHaveLength(1);
     expect(t.timers[0]!.ms).toBe(2000);
     t.timers[0]!.fn();
-    expect(t.reload).toHaveBeenCalledTimes(1);
+    expect(t.refreshed).toHaveLength(1);
+    expect(t.refreshed[0]!.sourceId).toBe('tiles');
+    expect(t.refreshed[0]!.tiles).toHaveLength(30);
+    expect(t.refreshed[0]!.tiles).toContainEqual({ z: 5, x: 29, y: 9 });
   });
 
-  it('waits longer each time and gives up after the attempt limit', () => {
+  it('keeps sources apart', () => {
+    const t = setup();
+    t.error(refused(1, 'a'));
+    t.error(refused(2, 'b'));
+    expect(t.timers).toHaveLength(2);
+  });
+
+  it('waits longer for a tile refused again, and gives up after the limit', () => {
     const t = setup();
     for (let i = 0; i < TILE_RETRY_MAX_ATTEMPTS + 2; i++) {
       const before = t.timers.length;
-      t.fire(limited);
+      t.error(refused(1));
       if (t.timers.length > before) t.timers[before]!.fn();
     }
     expect(t.timers.map((x) => x.ms)).toEqual([2000, 5000, 15_000, 30_000]);
-    expect(t.reload).toHaveBeenCalledTimes(TILE_RETRY_MAX_ATTEMPTS);
+    expect(t.refreshed).toHaveLength(TILE_RETRY_MAX_ATTEMPTS);
   });
 
-  it('does nothing for other errors', () => {
+  it('forgives a tile once it loads', () => {
     const t = setup();
-    t.fire({ sourceId: 'tiles', error: { status: 500 } });
+    for (let i = 0; i < TILE_RETRY_MAX_ATTEMPTS; i++) {
+      const before = t.timers.length;
+      t.error(refused(1));
+      t.timers[before]!.fn();
+    }
+    t.data(loaded(1));
+    const before = t.timers.length;
+    t.error(refused(1));
+    expect(t.timers).toHaveLength(before + 1);
+    expect(t.timers[before]!.ms).toBe(2000);
+  });
+
+  it('ignores other errors and errors with no tile', () => {
+    const t = setup();
+    t.error({ ...refused(1), error: { status: 500 } });
+    t.error({ sourceId: 'tiles', error: { status: 429 } });
     expect(t.timers).toHaveLength(0);
+  });
+
+  it('survives a source that was removed while waiting', () => {
+    const t = setup();
+    t.error(refused(1));
+    t.removeSource();
+    expect(() => t.timers[0]!.fn()).not.toThrow();
   });
 
   it('stops watching and cancels a pending retry', () => {
     const t = setup();
-    t.fire(limited);
+    t.error(refused(1));
     t.stop();
-    expect(t.isListening()).toBe(false);
+    expect(t.listening()).toBe(false);
     expect(t.timers[0]!.cleared).toBe(true);
   });
 });

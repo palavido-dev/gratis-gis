@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Map as MapLibreMap } from 'maplibre-gl';
+
 /**
  * Retry map tiles that the API refused with 429 (Too Many Requests).
  *
@@ -9,11 +11,14 @@
  *
  * MapLibre hands a failed tile to its 'error' event as an AJAXError
  * with the status and URL but without the response headers, so the
- * Retry-After header cannot be read here. The wait is the header's
- * longest sensible value instead: the API's limit window is 60 s, and
- * the first retries are shorter with jitter so the tiles of one pan do
- * not all return at the same instant. When a header is available
- * (`retryAfterMs`), it wins.
+ * Retry-After header cannot be read here. The wait grows with each
+ * attempt instead, up to the API's 60 s limit window, with jitter so
+ * the tiles of one pan do not all return at the same instant. When a
+ * header is available (`retryAfterMs`), it wins.
+ *
+ * Only the refused tiles are asked for again, with `map.refreshTiles`.
+ * Sources have no reload method of their own in MapLibre 6, and
+ * refreshing the whole source would repeat the burst that was refused.
  */
 
 /** Longest wait before a retry: the API's limit window is 60 s. */
@@ -76,24 +81,31 @@ export function isRateLimitedTileError(event: unknown): boolean {
   return typeof err.message === 'string' && /\b429\b/.test(err.message);
 }
 
-interface RetryableSource {
-  reload?: () => void;
+/** The part of a MapLibre Map this module uses, as MapLibre declares it. */
+export type TileRetryMap = Pick<MapLibreMap, 'on' | 'off' | 'refreshTiles'>;
+
+interface TileEvent {
+  sourceId?: unknown;
+  tile?: { tileID?: { canonical?: { z: number; x: number; y: number } } };
 }
 
-interface RetryableMap {
-  on(type: 'error', listener: (e: unknown) => void): unknown;
-  off(type: 'error', listener: (e: unknown) => void): unknown;
-  getSource(id: string): unknown;
+function canonicalOf(event: unknown): { z: number; x: number; y: number } | null {
+  const c = (event as TileEvent | null)?.tile?.tileID?.canonical;
+  if (!c || !Number.isFinite(c.z) || !Number.isFinite(c.x) || !Number.isFinite(c.y)) {
+    return null;
+  }
+  return { z: c.z, x: c.x, y: c.y };
 }
 
 /**
- * Reload a source whose tiles came back 429, later, a few times.
- * One timer per source, however many of its tiles were refused, so a
- * pan that lost 30 tiles asks again once. Returns a function that
- * stops watching and cancels pending retries.
+ * Ask again, later, for the tiles the API refused with 429. One timer
+ * per source, however many of its tiles were refused, so a pan that
+ * lost 30 tiles asks once, for those 30. Each tile gets a few
+ * attempts, counted until it loads. Returns a function that stops
+ * watching and cancels pending retries.
  */
 export function retryRateLimitedTiles(
-  map: RetryableMap,
+  map: TileRetryMap,
   options: {
     setTimer?: (fn: () => void, ms: number) => unknown;
     clearTimer?: (id: unknown) => void;
@@ -102,31 +114,60 @@ export function retryRateLimitedTiles(
 ): () => void {
   const setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer = options.clearTimer ?? ((id) => clearTimeout(id as never));
+  /** Attempts so far, by `source/z/x/y`. */
   const attempts = new Map<string, number>();
-  const pending = new Map<string, unknown>();
+  /** Refused tiles waiting for their source's timer. */
+  const waiting = new Map<string, Map<string, { z: number; x: number; y: number }>>();
+  const timers = new Map<string, unknown>();
+  const key = (sourceId: string, t: { z: number; x: number; y: number }) =>
+    `${sourceId}/${t.z}/${t.x}/${t.y}`;
+
+  const fire = (sourceId: string): void => {
+    timers.delete(sourceId);
+    const tiles = [...(waiting.get(sourceId)?.values() ?? [])];
+    waiting.delete(sourceId);
+    if (tiles.length === 0) return;
+    try {
+      map.refreshTiles(sourceId, tiles);
+    } catch {
+      // The source was removed while the tile waited.
+    }
+  };
 
   const onError = (event: unknown): void => {
     if (!isRateLimitedTileError(event)) return;
     const sourceId = (event as { sourceId: string }).sourceId;
-    if (pending.has(sourceId)) return;
-    const attempt = attempts.get(sourceId) ?? 0;
+    const tile = canonicalOf(event);
+    if (!tile) return;
+    const k = key(sourceId, tile);
+    const attempt = attempts.get(k) ?? 0;
     if (attempt >= TILE_RETRY_MAX_ATTEMPTS) return;
-    attempts.set(sourceId, attempt + 1);
-    const wait = tileRetryDelayMs(attempt, null, options.random);
-    pending.set(
+    attempts.set(k, attempt + 1);
+    let set = waiting.get(sourceId);
+    if (!set) waiting.set(sourceId, (set = new Map()));
+    set.set(k, tile);
+    if (timers.has(sourceId)) return;
+    timers.set(
       sourceId,
-      setTimer(() => {
-        pending.delete(sourceId);
-        const source = map.getSource(sourceId) as RetryableSource | undefined;
-        source?.reload?.();
-      }, wait),
+      setTimer(() => fire(sourceId), tileRetryDelayMs(attempt, null, options.random)),
     );
   };
 
+  // A tile that loaded is forgiven: its next refusal starts over.
+  const onData = (event: unknown): void => {
+    const e = event as { sourceId?: unknown; dataType?: unknown; tile?: unknown };
+    if (e.dataType !== 'source' || typeof e.sourceId !== 'string' || !e.tile) return;
+    const tile = canonicalOf(event);
+    if (tile) attempts.delete(key(e.sourceId, tile));
+  };
+
   map.on('error', onError);
+  map.on('data', onData);
   return () => {
     map.off('error', onError);
-    for (const id of pending.values()) clearTimer(id);
-    pending.clear();
+    map.off('data', onData);
+    for (const id of timers.values()) clearTimer(id);
+    timers.clear();
+    waiting.clear();
   };
 }
