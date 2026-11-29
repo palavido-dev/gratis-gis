@@ -112,13 +112,13 @@ Then either:
   # within a few seconds:
   docker exec -u postgres gratis-gis-prod-postgres \
     psql -At -U gratisgis -d postgres -c 'SELECT pg_is_in_recovery()'   # f
-  # once it says f. Do not skip: see below.
+  # optional, once it says f: see below
   docker exec -u postgres gratis-gis-prod-postgres \
     psql -At -U gratisgis -d postgres -c 'SELECT pg_reload_conf()'       # t
   ```
-  Without the reload, Postgres ignores `archive_timeout` for 5 minutes
-  after opening, and writes made in that time are lost if the disk is.
-  The restore script does this itself for `--latest` and `--promote`.
+  Without a reload, Postgres ignores `archive_timeout` for 5 minutes
+  after opening. The postgres healthcheck in the overlay reloads within
+  a few seconds, so the last command only makes sure of it.
   Then go to "After every restore".
 - **Wrong: pick another time.** Run `infra/pitr-restore.sh` again with
   a different `--time`. Nothing was written, so nothing is lost.

@@ -173,6 +173,24 @@ class PitrOverlayTests(unittest.TestCase):
         common = uncommented((INFRA / "pitr" / "common.sh").read_text(encoding="utf-8"))
         self.assertIn("pg_isready -q -h 127.0.0.1", common)
 
+    def test_overlay_healthcheck_wakes_the_archive_timer(self):
+        # The overlay replaces the base healthcheck, so it must keep the
+        # same readiness check, and it must reload after any start.
+        base = re.search(r'test: \["CMD-SHELL", "(pg_isready [^"]+)"\]', service_block("postgres"))
+        self.assertIsNotNone(base)
+        overlay = " ".join(uncommented(self.overlay_postgres()).split())
+        check = overlay[overlay.index("healthcheck:") : overlay.index("env_file:")]
+        self.assertIn(f"- >- {base.group(1)} || exit 1;", check)
+        self.assertIn(
+            'SELECT pg_reload_conf() FROM pg_stat_activity '
+            "WHERE backend_type = 'checkpointer' "
+            "AND backend_start > pg_conf_load_time() "
+            'AND NOT pg_is_in_recovery()"',
+            check,
+        )
+        # The reload part never changes the health result.
+        self.assertIn(">/dev/null 2>&1; exit 0 interval: 5s", check)
+
     def test_setup_and_restore_wake_the_archive_timer(self):
         # After a start, archive_timeout is ignored for 5 minutes unless
         # postgres is reloaded.

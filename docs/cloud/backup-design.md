@@ -162,6 +162,16 @@ async push leaves behind. In the local proof on 2026-11-29, an 11
 minute bucket outage then restarted the database 64 times. With the
 init process, a 200 second outage caused no restart.
 
+The overlay also replaces the postgres healthcheck. On its own,
+Postgres does not apply `archive_timeout` for 5 minutes after any
+start: the checkpointer starts during recovery and sleeps for
+`checkpoint_timeout`. This includes a crash restart inside the running
+container and a restore. After `pg_isready`, the healthcheck (every 5
+seconds) reloads the config once if the running checkpointer started
+after the last config load and the database accepts writes. Measured on
+2026-11-29 without it: first timed WAL file 300 to 301 seconds after a
+restart or restore, 60 seconds with a reload.
+
 pgBackRest settings (`infra/pitr/pgbackrest.conf`):
 
 - Async archiving, 2 parallel uploads. A bulk import does not wait on
@@ -346,14 +356,6 @@ an idle system is mostly empty and compresses to almost nothing.
 
 ## Known limits
 
-- For 5 minutes after Postgres starts, `archive_timeout` is not applied:
-  the checkpointer started during recovery and sleeps for
-  `checkpoint_timeout`. Measured on 2026-11-29: first timed WAL file 300
-  to 301 seconds after a restart or restore, 60 seconds when the config
-  was reloaded after opening. Setup and restore reload; a paused restore
-  needs the reload by hand (runbook). An ordinary restart (deploy,
-  reboot, crash) does not, so a disk lost in those first minutes loses
-  them.
 - One repository. A second in another region is optional later.
 - Restore time is unknown until the first drill. The 2-hour target in
   D10 is a guess until then.

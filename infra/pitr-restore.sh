@@ -173,8 +173,8 @@ if [[ "$state" != "done" && "$state" != "paused" ]]; then
 fi
 echo "Restore and replay took $(( ($(date -u +%s) - started) / 60 )) minutes. State: $state."
 
-# Open for writes already (--latest, --promote): see common.sh. A paused
-# restore needs the same after pg_wal_replay_resume(), shown below.
+# Open for writes already (--latest, --promote): see common.sh. The
+# overlay's healthcheck does the same, also after a paused restore.
 if [[ "$state" == "done" ]]; then pitr_wake_archive_timer; fi
 
 db="$(docker exec "$PITR_CONTAINER" printenv POSTGRES_DB 2>/dev/null || echo gratisgis)"
@@ -200,8 +200,8 @@ of the stack is still stopped. Nothing has been written yet.
 2. If right, open the database for writes. This ends recovery and
    starts a new timeline; it cannot be paused again:
      docker exec -u postgres $PITR_CONTAINER psql -U $pg_user -d postgres -c 'SELECT pg_wal_replay_resume()'
-   A few seconds later, always run this. Without it new writes may not
-   reach the bucket for 5 minutes:
+   The healthcheck then reloads postgres within a few seconds, so that
+   new writes reach the bucket on time. To be sure, you can also run:
      docker exec -u postgres $PITR_CONTAINER psql -U $pg_user -d postgres -c 'SELECT pg_reload_conf()'
    If wrong, run this script again with another --time. Nothing is lost.
 3. Then: start the stack (infra/deploy.sh), tombstones (RB-21), the

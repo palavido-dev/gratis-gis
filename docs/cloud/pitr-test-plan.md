@@ -111,7 +111,6 @@ P "SELECT pg_get_wal_replay_pause_state()"                              # expect
 P "SELECT count(*), max(id) FROM pitr_mark"                             # expect 50|50
 P "SELECT pg_wal_replay_resume()"
 sleep 5; P "SELECT pg_is_in_recovery()"                                 # expect f
-P "SELECT pg_reload_conf()"                # as the restore script says to
 P "INSERT INTO pitr_mark (id) VALUES (51)"                              # writes work again
 ```
 
@@ -137,8 +136,8 @@ P "SELECT extract(epoch FROM max(at))::bigint FROM pitr_loss"
 
 Pass: `LAST_WRITE` minus that value is under 120 seconds. Record it.
 (Expected: up to about 60 seconds, from `archive_timeout`.) Run it
-straight after B1: that also checks that timed archiving works right
-after a restore. A missing `pitr_loss` table or a loss near 300 seconds
+straight after B1: that also checks that the healthcheck made timed
+archiving work right after a restore. A missing `pitr_loss` table or a loss near 300 seconds
 means it did not.
 
 ### B3. Stalled archiving alerts
@@ -182,6 +181,31 @@ Pass: the first 8 bytes are `Salted__` (OpenSSL-style encrypted
 file), not a zstd header. The search prints `not found`. Only the
 `.zst` files are checked for the header: bundle and `.pgbi` files have
 none.
+
+### B5. Timed archiving works right after a restart
+
+```sh
+A() { P "SELECT last_archived_wal FROM pg_stat_archiver"; }
+check() {   # one write, then wait for a new WAL file in the bucket
+  sleep 20; before="$(A)"; P "INSERT INTO pitr_loss DEFAULT VALUES"; t="$(date +%s)"
+  until [ "$(A)" != "$before" ] || [ $(( $(date +%s) - t )) -ge 90 ]; do sleep 2; done
+  echo "$1: $before -> $(A) after $(( $(date +%s) - t ))s"
+}
+docker restart gratis-gis-prod-postgres
+check "container restart"
+# Crash one backend: postgres restarts itself inside the same container.
+P "SELECT pg_sleep(60)" & sleep 2
+pid="$(P "SELECT pid FROM pg_stat_activity WHERE query = 'SELECT pg_sleep(60)'")"
+docker exec gratis-gis-prod-postgres kill -9 "$pid"
+wait
+check "crash restart"
+docker inspect gratis-gis-prod-postgres --format '{{.State.Health.Status}} restarts={{.RestartCount}}'
+docker logs gratis-gis-prod-postgres 2>&1 | grep -E 'received SIGHUP|reinitializing|ready to accept connections' | tail -8
+```
+
+Pass: both lines show a different WAL file after less than 90 seconds,
+the container is `healthy` with `restarts=0`, and each start is followed
+by exactly one `received SIGHUP`.
 
 ### Clean up
 
@@ -230,7 +254,8 @@ restricted keys. Full stack, so Keycloak sign-in can be tested.
    open again, the script then lists nothing.
 6. **Abrupt loss.** Write continuously, `docker kill -s KILL` postgres,
    delete the volume, restore `--latest`. Pass: under 5 minutes of
-   writes lost. Record the number.
+   writes lost. Record the number. Then run the B5 restart checks here;
+   pass as in B5.
 7. **Restore onto a new server** (runbook part C) on a second hourly
    server, with the drill key. Record the wall-clock time from "server
    created" to "user signed in".
