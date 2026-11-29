@@ -96,7 +96,7 @@ import {
   listObjects,
   type S3Like,
 } from './offsite-store.js';
-import { extractTarGz, readTarEntry } from './tar-cli.js';
+import { extractTarGz, isTarMemberMissing, readTarEntry } from './tar-cli.js';
 
 /** Same name as backup.service.ts; not imported, to keep Nest out of the CLI. */
 const MINIO_META_MEMBER = 'minio-meta.json';
@@ -717,10 +717,18 @@ async function cmdPutObjects(io: CliIo, args: string[]) {
   const stage = await fs.mkdtemp(path.join(path.dirname(archive), '.offsite-objects-'));
   try {
     io.err('Unpacking the stored files...');
-    await extractTarGz(archive, stage);
+    // Only the stored files: the database dump, usually most of the
+    // archive, is not needed here and is not written out.
+    try {
+      await extractTarGz(archive, stage, ['minio']);
+    } catch (e) {
+      // An archive with no stored files has no such folder: nothing to put back.
+      if (!isTarMemberMissing(e)) throw e;
+    }
     let types: Record<string, string> = {};
     try {
-      const meta = JSON.parse(await fs.readFile(path.join(stage, MINIO_META_MEMBER), 'utf8')) as {
+      const raw = await readTarEntry(archive, MINIO_META_MEMBER);
+      const meta = (raw ? JSON.parse(raw.toString('utf8')) : {}) as {
         contentTypes?: Record<string, string>;
       };
       types = meta.contentTypes ?? {};
