@@ -40,6 +40,7 @@ export const OBJECT_KINDS: ReadonlySet<string> = new Set<ObjectKind>([
   'map-icon',
   'feedback-screenshot',
   'offline-package',
+  'org-export',
   'analysis-artifact',
   'sam-embed',
   'ingest-upload',
