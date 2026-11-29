@@ -15,6 +15,12 @@ import { AreaOfInterestService } from './area-of-interest.service.js';
 
 /** New shapes one address may register in a day. A person drawing makes tens. */
 export const DAILY_BUDGET = 1_000;
+/**
+ * Request bytes one address may send in a day. Without it, two addresses
+ * posting 256 KiB shapes could fill the table's ceiling within a day even
+ * under the count limit. Real shapes are a few KiB.
+ */
+export const DAILY_BYTES = 16 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_TRACKED = 10_000;
 
@@ -24,15 +30,16 @@ const MAX_TRACKED = 10_000;
  * a day is 86,000 requests, and each distinct shape is a row.
  */
 export class DailyBudget {
-  private readonly seen = new Map<string, { start: number; n: number }>();
+  private readonly seen = new Map<string, { start: number; n: number; bytes: number }>();
 
   constructor(
     private readonly limit = DAILY_BUDGET,
     private readonly now: () => number = Date.now,
+    private readonly byteLimit = DAILY_BYTES,
   ) {}
 
-  /** Count one registration; false when the address is over budget. */
-  take(address: string): boolean {
+  /** Count one registration of `bytes`; false when the address is over budget. */
+  take(address: string, bytes = 0): boolean {
     const t = this.now();
     if (this.seen.size >= MAX_TRACKED) {
       for (const [k, v] of this.seen) if (t - v.start >= DAY_MS) this.seen.delete(k);
@@ -44,11 +51,21 @@ export class DailyBudget {
     }
     let e = this.seen.get(address);
     if (!e || t - e.start >= DAY_MS) {
-      e = { start: t, n: 0 };
+      e = { start: t, n: 0, bytes: 0 };
       this.seen.set(address, e);
     }
     e.n += 1;
-    return e.n <= this.limit;
+    e.bytes += bytes;
+    return e.n <= this.limit && e.bytes <= this.byteLimit;
+  }
+}
+
+/** Size of the request body as sent, good enough to charge a budget. */
+function approxBytes(body: unknown): number {
+  try {
+    return JSON.stringify(body)?.length ?? 0;
+  } catch {
+    return 0;
   }
 }
 
@@ -83,7 +100,7 @@ export class AreaOfInterestController {
   @Throttle({ default: { ttl: 60_000, limit: 60 } })
   @Post()
   register(@Body() body: unknown, @Req() req: { ip?: string }) {
-    if (!this.budget.take(req.ip ?? 'unknown')) {
+    if (!this.budget.take(req.ip ?? 'unknown', approxBytes(body))) {
       throw new HttpException(
         'Too many areas from this address today. Try again tomorrow.',
         HttpStatus.TOO_MANY_REQUESTS,

@@ -23,4 +23,11 @@ describe('DailyBudget', () => {
     t = 24 * 60 * 60 * 1000;
     expect(b.take('a')).toBe(true);
   });
+
+  it('also limits the bytes an address sends in a day', () => {
+    const b = new DailyBudget(100, Date.now, 1000);
+    expect(b.take('a', 600)).toBe(true);
+    expect(b.take('a', 600)).toBe(false);
+    expect(b.take('b', 600)).toBe(true);
+  });
 });
