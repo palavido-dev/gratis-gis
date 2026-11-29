@@ -136,8 +136,18 @@ curl -fsS -D - -o /dev/null -X OPTIONS "http://127.0.0.1:${S3_PORT}/ci-probe/pro
 docker compose -p "$PROJECT" -f "$COMPOSE" logs bootstrap 2>&1 \
   | grep -q "Do not post it publicly."
 
-docker compose -p "$PROJECT" -f "$COMPOSE" logs pointcloud-worker 2>&1 \
-  | grep -q "pointcloud-worker starting"
+# The worker reports healthy before its first log line always reaches
+# the compose log buffer, so give the line a few seconds to show up.
+seen_pc_start=0
+for _ in $(seq 1 15); do
+  if docker compose -p "$PROJECT" -f "$COMPOSE" logs pointcloud-worker 2>&1 \
+    | grep -q "pointcloud-worker starting"; then
+    seen_pc_start=1
+    break
+  fi
+  sleep 2
+done
+[ "$seen_pc_start" = 1 ]
 
 # A file on the backup volume has to survive recreating the API.
 docker compose -p "$PROJECT" -f "$COMPOSE" exec -T portal-api \

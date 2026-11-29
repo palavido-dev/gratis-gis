@@ -173,6 +173,11 @@ export async function orgJobCounts(
            count(*) FILTER (WHERE status = 'queued')::int,
            count(*) FILTER (WHERE status = 'building')::int
       FROM org_export WHERE org_id = ${orgId}::uuid AND status IN ('queued', 'building')
+    UNION ALL
+    SELECT 'analysis_job',
+           count(*) FILTER (WHERE state = 'queued')::int,
+           count(*) FILTER (WHERE state IN ('running', 'cancel_requested'))::int
+      FROM analysis_job WHERE org_id = ${orgId}::uuid AND state IN ('queued', 'running', 'cancel_requested')
   `);
   return rows.map((r) => ({ queue: r.queue as JobQueue, queued: r.queued, running: r.running }));
 }

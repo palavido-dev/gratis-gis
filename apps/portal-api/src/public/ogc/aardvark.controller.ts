@@ -15,6 +15,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { absoluteBase } from './url.js';
 import { ITEM_SELECT, UUID_RE } from './records-core.js';
 import { buildAardvark } from './aardvark-core.js';
+import { fillPublicCredits } from '../../common/public-credits.js';
 
 /**
  * OpenGeoMetadata Aardvark export (#116 / research cycle).
@@ -57,6 +58,7 @@ export class OgcAardvarkController {
       },
     });
     if (!row) throw new NotFoundException('Record not found.');
-    return buildAardvark(row, absoluteBase(req));
+    const [filled] = await fillPublicCredits(this.prisma, [row]);
+    return buildAardvark(filled as typeof row, absoluteBase(req));
   }
 }

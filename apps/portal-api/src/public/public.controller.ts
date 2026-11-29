@@ -66,8 +66,7 @@ import {
 import { synthesizeThumbnailUrl } from '../items/thumbnail-url.js';
 import { withMetaUi } from '../items/meta-ui.js';
 import {
-  publicEmbedOriginsOrgId,
-  readEmbedOrigins,
+  publicEmbedOrigins,
 } from '../admin/embed-origins.js';
 import { resolvePublicOrg } from '../common/public-org.js';
 import { publicListScope, publicOrgNotFound } from '../common/list-scope.js';
@@ -79,6 +78,7 @@ import {
   publicTierGeoLimit,
 } from './public-geo-limit.js';
 import { TileThrottle } from '../common/tile-throttle.js';
+import { fillPublicCredits } from '../common/public-credits.js';
 
 /**
  * Unauthenticated surface area for the portal. Anything here is
@@ -268,7 +268,7 @@ export class PublicController {
     // existence (and even input validity) is uniform from the
     // attacker's perspective.
     if (!isUuidShape(id)) throw new NotFoundException('Item not found');
-    const item = await this.prisma.item.findFirst({
+    const found = await this.prisma.item.findFirst({
       where: { id, access: 'public', deletedAt: null },
       include: {
         owner: {
@@ -281,7 +281,8 @@ export class PublicController {
         },
       },
     });
-    if (!item) throw new NotFoundException('Item not found');
+    if (!found) throw new NotFoundException('Item not found');
+    const [item] = (await fillPublicCredits(this.prisma, [found])) as [typeof found];
     // Items with a thumbnailDesign (no static upload) get the
     // synthesized /api/portal/items/:id/thumbnail.svg URL so the
     // anon catalog renders the designer-baked thumbnail the same
@@ -320,13 +321,13 @@ export class PublicController {
   @Throttle({ default: { ttl: 60_000, limit: 120 } })
   @Get('embed-origins')
   async embedOrigins(@Query('org') orgSlug?: string): Promise<{ origins: string[] }> {
-    const orgId = await publicEmbedOriginsOrgId(this.prisma, orgSlug);
-    if (!orgId) {
+    const origins = await publicEmbedOrigins(this.prisma, orgSlug);
+    if (!origins) {
       // An install with no organization yet has no list.
       if (!isMultiTenant()) return { origins: [] };
       throw this.orgNotFound(orgSlug);
     }
-    return { origins: await readEmbedOrigins(this.prisma, orgId) };
+    return { origins };
   }
 
   /**
@@ -415,7 +416,7 @@ export class PublicController {
       this.prisma.item.count({ where }),
     ]);
     res.setHeader('X-Total-Count', String(total));
-    return rows;
+    return fillPublicCredits(this.prisma, rows);
   }
 
   /**

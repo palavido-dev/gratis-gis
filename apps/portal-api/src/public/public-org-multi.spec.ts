@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { orgQueryRaw } from '../testing/org-lookup-fake.js';
 import { NotFoundException } from '@nestjs/common';
 import type { Organization } from '@prisma/client';
 
@@ -54,6 +55,11 @@ function twoOrgs() {
         return r;
       }),
     },
+    // Multi mode reads another org's public fields through a database
+    // function, by slug or by id.
+    $queryRaw: orgQueryRaw((key) =>
+      rows.find((o) => (key.slug !== undefined ? o.slug === key.slug : o.id === key.id)),
+    ),
     item: { findMany: jest.fn(async () => []) },
   };
   const publicCtl = new PublicController(
@@ -159,7 +165,10 @@ describe.each(['single', 'multi'] as const)('public org resolution (%s mode)', (
     });
 
     it('embed origins: an install with no organization yet has an empty list', async () => {
-      const prisma = { organization: { findFirst: jest.fn(async () => null) } };
+      const prisma = {
+        organization: { findFirst: jest.fn(async () => null) },
+        $queryRaw: orgQueryRaw(() => null),
+      };
       const ctl = new PublicController(
         prisma as unknown as PrismaService,
         {} as never,

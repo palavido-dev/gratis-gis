@@ -232,18 +232,22 @@ async function readDirectory(handle: FileHandle, size: number): Promise<Map<stri
       const id = dir.readUInt16LE(q);
       const len = dir.readUInt16LE(q + 2);
       if (id === 0x0001) {
+        // Each field read must lie inside this extra block. A crafted
+        // block that is too short would otherwise throw a RangeError, or
+        // read the next entry's bytes as a size.
+        const end = q + 4 + len;
         let r = q + 4;
-        if (entrySize === UINT32_MAX) {
-          entrySize = Number(dir.readBigUInt64LE(r));
+        const next = (): number => {
+          if (r + 8 > end || end > extraEnd) {
+            throw new ArchiveError('The zip directory is damaged.', 'corrupt');
+          }
+          const v = Number(dir.readBigUInt64LE(r));
           r += 8;
-        }
-        if (compressedSize === UINT32_MAX) {
-          compressedSize = Number(dir.readBigUInt64LE(r));
-          r += 8;
-        }
-        if (offset === UINT32_MAX) {
-          offset = Number(dir.readBigUInt64LE(r));
-        }
+          return v;
+        };
+        if (entrySize === UINT32_MAX) entrySize = next();
+        if (compressedSize === UINT32_MAX) compressedSize = next();
+        if (offset === UINT32_MAX) offset = next();
       }
       q += 4 + len;
     }

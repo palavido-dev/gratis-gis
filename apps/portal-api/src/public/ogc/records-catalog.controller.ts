@@ -30,6 +30,7 @@ import {
   queryPublicRecords,
   type ItemRow,
 } from './records-core.js';
+import { fillPublicCredits } from '../../common/public-credits.js';
 
 /**
  * Searchable-catalog mount of OGC API Records (#116 / MetaSearch).
@@ -131,7 +132,7 @@ export class OgcRecordsCatalogController {
     });
     if (!row) throw new NotFoundException('Record not found.');
     const base = absoluteBase(req);
-    return buildRecord(row as ItemRow, base, {
+    return buildRecord((await fillPublicCredits(this.prisma, [row]))[0] as ItemRow, base, {
       selfPath: `${base}/api/public/ogc/collections/${CATALOG_COLLECTION_ID}/items/${recordId}`,
     });
   }

@@ -32,3 +32,21 @@ export async function assertQueueRoom(
     );
   }
 }
+
+/**
+ * Refuse a new analysis job (derived layers, mosaics, point cloud
+ * builds, imagery embeddings) when the organization already has the
+ * most it may have waiting. Call it before any side effect, so a
+ * refusal leaves nothing behind.
+ */
+export async function assertAnalysisQueueRoom(
+  prisma: {
+    analysisJob: { count: (args: { where: { orgId: string; state: string } }) => Promise<number> };
+  },
+  orgId: string,
+): Promise<void> {
+  await assertQueueRoom(
+    () => prisma.analysisJob.count({ where: { orgId, state: 'queued' } }),
+    'analysis jobs',
+  );
+}

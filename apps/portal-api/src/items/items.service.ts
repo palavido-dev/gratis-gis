@@ -199,6 +199,7 @@ import {
 } from '../scripts/script-provenance.js';
 import { dropGeocoderIndexes } from '../geocoding/geocoder-indexes.js';
 import { forgetItemOids } from '../featureserver/feature-oid.js';
+import { fillPublicCredits } from '../common/public-credits.js';
 
 // Optional fields use `| undefined` explicitly so class-validator DTOs
 // (which leave unset keys present-as-undefined) can satisfy these types
@@ -1579,7 +1580,7 @@ export class ItemsService {
   }
 
   async get(user: AuthUser, id: string, opts: { includeTrashed?: boolean } = {}) {
-    const item = await this.prisma.item.findFirst({
+    const found = await this.prisma.item.findFirst({
       where: { id },
       include: {
         shares: true,
@@ -1596,7 +1597,10 @@ export class ItemsService {
         },
       },
     });
-    if (!item) throw new NotFoundException('Item not found');
+    if (!found) throw new NotFoundException('Item not found');
+    // A public item of another org comes back with no owner under the
+    // org lock; its owner's name is public, so fill it.
+    const [item] = (await fillPublicCredits(this.prisma, [found])) as [typeof found];
     // Trashed items are invisible to anyone except the owner and org admins,
     // and only when they explicitly ask for trashed items. This keeps a
     // soft-deleted item out of the normal read path entirely.
@@ -5297,7 +5301,7 @@ export class ItemsService {
     );
     // Same redaction as list() and get(): a folder is just another way
     // to reach these rows and must not show more than either does.
-    return rows.map((r) =>
+    return (await fillPublicCredits(this.prisma, rows)).map((r) =>
       this.stripShareRoster(user, this.redactRow(user, r)),
     );
   }
