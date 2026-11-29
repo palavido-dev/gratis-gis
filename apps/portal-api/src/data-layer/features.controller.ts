@@ -48,6 +48,7 @@ import {
 } from '../engine/tile-cache.service.js';
 import { requestAbortSignal } from '../common/request-signal.js';
 import { parseIntEnv } from '../common/env.js';
+import { OrgSlots } from '../common/org-slots.js';
 import { onceDrain, streamFeatureCollection } from './feature-stream.js';
 import {
   parseAggregateQuery,
@@ -208,6 +209,7 @@ const GEOPARQUET_EXPORT_SLOTS = parseIntEnv('GEOPARQUET_EXPORT_CONCURRENCY', 2, 
   min: 1,
 });
 let geoParquetExportsRunning = 0;
+const geoParquetOrgSlots = new OrgSlots(GEOPARQUET_EXPORT_SLOTS);
 
 /** Stop pulling batches once the client has gone, so the walk and the
  *  DuckDB build do not run on for nobody. Breaking out of the loop
@@ -1599,7 +1601,15 @@ export class DataLayerFeaturesController {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
+    if (geoParquetOrgSlots.atShare(user.orgId)) {
+      res.setHeader('Retry-After', '30');
+      throw new HttpException(
+        'Your organization has its share of exports running. Try again in a minute.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     geoParquetExportsRunning += 1;
+    geoParquetOrgSlots.take(user.orgId);
 
     // mkdtemp: atomic + 0700, same rationale as the ingest temp
     // dirs (CodeQL js/insecure-temporary-file).
@@ -1649,6 +1659,7 @@ export class DataLayerFeaturesController {
       }
     } finally {
       geoParquetExportsRunning -= 1;
+      geoParquetOrgSlots.release(user.orgId);
       if (workDir) {
         await rm(workDir, { recursive: true, force: true }).catch(() => {
           // Best-effort cleanup; a leaked temp dir is not worth

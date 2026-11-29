@@ -10,6 +10,7 @@ import type {
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { nextQueuedJobSql } from '../common/fair-queue.js';
+import { assertQueueRoom } from '../common/queue-limits.js';
 
 /**
  * Queue and read model for offline basemap packages (#70).
@@ -51,6 +52,10 @@ export class OfflinePackageService {
     createdBy: string;
     sourceUrl: string;
   }): Promise<{ package: OfflinePackage; alreadyQueued: boolean }> {
+    await assertQueueRoom(
+      () => this.prisma.offlinePackage.count({ where: { orgId: input.orgId, status: 'queued' } }),
+      'offline package builds',
+    );
     try {
       const row = await this.prisma.offlinePackage.create({
         data: {

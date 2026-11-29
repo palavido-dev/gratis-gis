@@ -98,7 +98,7 @@ export class WhatsHereReportService {
     const pdf = await this.reports.pdf(
       html,
       { size: req.paper, orientation: 'portrait' },
-      { anonymous: user === null },
+      { anonymous: user === null, ...(user ? { orgId: user.orgId } : {}) },
     );
     return { pdf, fileName: title };
   }

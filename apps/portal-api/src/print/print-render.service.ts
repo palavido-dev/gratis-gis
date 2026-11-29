@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -26,6 +28,7 @@ import { PrintReadCredentialService } from '../auth/print-read-credential.servic
 import { printTemplatePaper } from './print-paper.js';
 import { printReadItemIds } from './print-read-scope.js';
 import { hostRoutingEnabled, tenantOrigin } from '../common/tenant-host.js';
+import { OrgSlots } from '../common/org-slots.js';
 
 export interface RenderJobBundle {
   userId: string;
@@ -75,10 +78,13 @@ const TOKEN_TTL_MS = 60_000;
 /** Renders one API process runs at once (two Chromium sidecars, three sessions each). */
 const MAX_CONCURRENT_RENDERS = 4;
 
+/** Who holds the render slots, so one org cannot take them all. */
+
 @Injectable()
 export class PrintRenderService {
   /** Renders running in this process; see MAX_CONCURRENT_RENDERS. */
   private activeRenders = 0;
+  private readonly orgRenders = new OrgSlots(MAX_CONCURRENT_RENDERS);
 
   private readonly log = new Logger(PrintRenderService.name);
 
@@ -275,7 +281,14 @@ export class PrintRenderService {
         'The print service is busy. Try again in a minute.',
       );
     }
+    if (this.orgRenders.atShare(user.orgId)) {
+      throw new HttpException(
+        'Your organization has its share of print renders running. Try again in a minute.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     this.activeRenders += 1;
+    this.orgRenders.take(user.orgId);
     // From here on every path, a throw included, ends in the finally
     // below, which gives the slot back.
     const renderDone = new AbortController();
@@ -369,6 +382,7 @@ export class PrintRenderService {
     } finally {
       renderDone.abort();
       this.activeRenders -= 1;
+      this.orgRenders.release(user.orgId);
       await context?.close().catch(() => undefined);
       await browser?.disconnect().catch(() => undefined);
     }

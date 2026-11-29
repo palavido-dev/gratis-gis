@@ -46,6 +46,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/common/fair-queue.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/common/tenant-pool.ts": {
       "prisma": 0,
       "pg": 1,
