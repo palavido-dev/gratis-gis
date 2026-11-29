@@ -182,6 +182,14 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Fixed
 
+- Panning a busy map no longer runs into "Too Many Requests" (#868).
+  Map tile routes (vector tiles, tile layers and their range reads,
+  the elevation mosaic and the public and OGC tile routes) now share
+  their own limit of 4000 requests a minute per address, set in one
+  place, while every other API route keeps 300. A tile the server
+  still refuses is asked for again a few seconds later instead of
+  staying blank, and a 429 now reads "Too many requests. Try again in
+  N seconds." instead of the raw server text.
 - The app designer names layers by their title instead of an internal
   key such as `lyr_jg79qfks`, in the Layers panel and in every widget's
   layer list. A name the author typed still wins. (#838)

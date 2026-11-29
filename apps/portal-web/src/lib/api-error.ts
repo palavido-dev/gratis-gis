@@ -77,6 +77,11 @@ export async function parseApiErrorDetail(
   } catch {
     return { kind: 'none' };
   }
+  if (res.status === 429) {
+    // Nest's own text is "ThrottlerException: Too Many Requests", which
+    // reads as a crash. Say what happened and what to do (#868).
+    return { kind: 'message', text: rateLimitSentence(res.headers.get('retry-after')) };
+  }
   const trimmed = body.trim();
   if (!trimmed) return { kind: 'none' };
   try {
@@ -95,6 +100,14 @@ export async function parseApiErrorDetail(
       ? { kind: 'body', text: trimmed }
       : { kind: 'none' };
   }
+}
+
+/** The sentence for a 429, with the wait when Retry-After gave one. */
+export function rateLimitSentence(retryAfter: string | null): string {
+  const seconds = retryAfter && /^\d+$/.test(retryAfter.trim()) ? Number(retryAfter) : 0;
+  return seconds > 0
+    ? `Too many requests. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`
+    : 'Too many requests. Wait a moment and try again.';
 }
 
 /**
@@ -147,6 +160,14 @@ export function mintRequestId(): string {
 export async function readApiFailure(res: Response): Promise<ApiFailure> {
   const requestIdHeader = readRequestId(res.headers.get('x-request-id'));
   const status = res.status || null;
+  if (res.status === 429) {
+    return {
+      status,
+      detail: rateLimitSentence(res.headers.get('retry-after')),
+      code: 'rate-limited',
+      requestId: requestIdHeader,
+    };
+  }
   let body = '';
   try {
     body = await res.text();

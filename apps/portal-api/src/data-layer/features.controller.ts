@@ -118,6 +118,7 @@ import {
   tileCacheControl,
   tileJsonBase,
 } from './tile-settings.js';
+import { TileThrottle } from '../common/tile-throttle.js';
 
 class AppendFeatureDto {
   @IsOptional() @IsString() globalId?: string;
@@ -613,6 +614,7 @@ export class DataLayerFeaturesController {
    * and this is the convention every tile server (pg_tileserv,
    * martin, vector tile spec) follows.
    */
+  @TileThrottle()
   @Get('tile/:z/:x/:y.mvt')
   async tile(
     @Req() req: Request,

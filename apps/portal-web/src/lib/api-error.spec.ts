@@ -5,6 +5,7 @@ import {
   parseApiError,
   presentApiFailure,
   presentClientFailure,
+  rateLimitSentence,
   readApiFailure,
   sanitizePublicDetail,
 } from './api-error';
@@ -200,5 +201,37 @@ describe('errorBodyCode', () => {
     expect(errorBodyCode(JSON.stringify({ statusCode: 409, message: 'x' }))).toBeNull();
     expect(errorBodyCode('<html>')).toBeNull();
     expect(errorBodyCode(JSON.stringify({ code: 7 }))).toBeNull();
+  });
+});
+
+describe('a 429 never shows the throttler text', () => {
+  const raw = () =>
+    new Response(
+      JSON.stringify({ statusCode: 429, message: 'ThrottlerException: Too Many Requests' }),
+      { status: 429, headers: { 'retry-after': '12' } },
+    );
+
+  it('parseApiError says what to do and how long to wait', async () => {
+    await expect(parseApiError(raw(), 'Could not load')).resolves.toBe(
+      'Too many requests. Try again in 12 seconds.',
+    );
+  });
+
+  it('apiErrorMessage keeps the status for callers that match on it', async () => {
+    await expect(apiErrorMessage(raw())).resolves.toBe(
+      'Too many requests. Try again in 12 seconds. (429)',
+    );
+  });
+
+  it('readApiFailure carries the same sentence and a code', async () => {
+    const failure = await readApiFailure(raw());
+    expect(failure.detail).toBe('Too many requests. Try again in 12 seconds.');
+    expect(failure.code).toBe('rate-limited');
+    expect(JSON.stringify(failure)).not.toMatch(/Throttler/);
+  });
+
+  it('without Retry-After it still asks the person to wait', () => {
+    expect(rateLimitSentence(null)).toBe('Too many requests. Wait a moment and try again.');
+    expect(rateLimitSentence('1')).toBe('Too many requests. Try again in 1 second.');
   });
 });
