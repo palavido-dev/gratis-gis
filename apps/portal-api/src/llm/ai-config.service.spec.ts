@@ -85,6 +85,11 @@ describe('AiConfigService', () => {
       apiKeyConfigured: true,
       configLocked: false,
       buildDisabled: false,
+      features: [
+        { id: 'build', enabled: true, reason: null },
+        { id: 'draft', enabled: true, reason: null },
+        { id: 'ask', enabled: true, reason: null },
+      ],
     });
     expect(JSON.stringify(saved)).not.toContain(SECRET);
 

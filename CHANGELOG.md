@@ -8,6 +8,20 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- A separate operator interface for creating and managing
+  organizations, for a control system rather than for people. It has
+  its own credential (a stored hash, never a user sign-in), answers
+  only on the internal network, and is off unless the install is set
+  to serve more than one organization. A new organization is set up in
+  recorded steps that can be repeated safely after a stop at any
+  point, and cannot be signed in to until the last step is done. Also
+  adds an `operator` command for the same job, and
+  `docs/operator-api.yaml`. Installs with one organization are
+  unchanged. The one step that needs to edit the web sign-in client
+  needs a second Keycloak account limited to that client
+  (`infra/keycloak/provisioner-account.py`); the API's own account
+  keeps its current rights and is never used for it. The production
+  compose file now pins Keycloak to 26.0.8.
 - A monthly release schedule: a new version on the second Tuesday of
   each month at 9:00 AM Pacific, starting 2027-01-12, with patch
   releases in between only for security, data loss or blocking bugs.
@@ -236,6 +250,19 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   requests. Try again in N seconds."; the specific reasons the server
   gives for other 429s (AI quota, imports running, script runs) are
   shown as before.
+- The Build page now says up front when AI build is turned off, instead
+  of showing an enabled button that fails with a 403 after you type a
+  description. The text box and buttons are disabled and a notice
+  explains it. Admins also see why (the `PORTAL_AI_DISABLE_BUILD` flag,
+  or the public-testing default) and how to turn it on. Ask a layer
+  stays usable. (#875)
+- Admin, AI assistant lists each AI feature as on or off, with the
+  reason: no provider, the build flag, the public-testing default, or
+  the daily limit. (#875)
+- When an AI provider refuses a call, the server log now records its
+  error type and message (never the key), and admins see the provider's
+  status and message in the page, so a rejected setting is visible
+  without reading logs. (#875)
 - Editing a boundary or a drawn shape no longer grabs a vertex when you
   press well away from it. The vertex pick-up radius drops from 40
   pixels to 12 for a mouse, and is 24 for a finger or stylus so

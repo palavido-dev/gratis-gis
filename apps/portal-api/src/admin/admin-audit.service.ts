@@ -44,6 +44,9 @@ export const AUDIT_ACTIONS = [
   'job.cancel',
   'job.retry',
   'maintenance.set',
+  'operator.org.create',
+  'operator.org.update',
+  'operator.org.owner_invite',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

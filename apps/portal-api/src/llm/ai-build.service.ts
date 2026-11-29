@@ -29,7 +29,11 @@ import { hasCapability } from '../auth/capabilities.js';
 import { ItemsService } from '../items/items.service.js';
 import { AiConfigService } from './ai-config.service.js';
 import { isAiBuildDisabled } from './ai-env.js';
-import { AiProviderClient, ProviderCallError } from './ai-provider.client.js';
+import {
+  AiProviderClient,
+  ProviderCallError,
+  providerErrorBody,
+} from './ai-provider.client.js';
 import { AiQuotaService } from './ai-quota.service.js';
 import { aiNotConfigured } from './ai-draft.service.js';
 import {
@@ -99,12 +103,9 @@ export class AiBuildService {
       text = await this.client.complete(stored, prompt);
     } catch (err) {
       if (err instanceof ProviderCallError) {
-        throw new BadGatewayException({
-          statusCode: 502,
-          code: 'ai_provider_error',
-          error: 'Bad Gateway',
-          message: err.message,
-        });
+        throw new BadGatewayException(
+          providerErrorBody(err, user.orgRole === 'admin'),
+        );
       }
       throw err;
     }
