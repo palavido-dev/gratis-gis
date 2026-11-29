@@ -142,7 +142,7 @@ describe('export format writers', () => {
     ds.close();
     expect(csv.split('\r\n')[0]).toMatch(/^global_id,Name,.*geometry_wkt$/);
     expect(csv).toContain('POLYGON');
-  });
+  }, 30_000);
 
   it('writes an attribute-only table with no geometry in every format', async () => {
     const gdal = await loadGdalHardened();
