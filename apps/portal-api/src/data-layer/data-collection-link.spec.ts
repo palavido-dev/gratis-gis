@@ -25,7 +25,7 @@ function deps(opts: { readable?: boolean; type?: string; mapLayers?: string[] })
   };
   const prisma = {
     item: {
-      findUnique: jest.fn(async () => ({
+      findFirst: jest.fn(async () => ({
         type: 'map',
         deletedAt: null,
         data: {

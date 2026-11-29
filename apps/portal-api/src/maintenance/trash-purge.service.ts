@@ -107,15 +107,16 @@ export class TrashPurgeService {
               WHERE id = ${it.id}::uuid AND deleted_at < ${cutoff}
               FOR UPDATE SKIP LOCKED`;
             if (claimed.length === 0) return false;
-            const row = await tx.item.findUnique({
+            const row = await tx.item.findFirst({
               where: { id: it.id },
-              select: { type: true, data: true },
+              select: { type: true, data: true, orgId: true },
             });
             if (!row) return false;
             await this.items.tearDownItemBackingStorage(
               it.id,
               row.type as ItemType,
               row.data,
+              row.orgId,
             );
             // #238: the interactive purge path has always spliced the id
             // out of the lists that name it; this sweep did not, so an

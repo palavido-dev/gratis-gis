@@ -31,7 +31,7 @@ export async function linkedDataCollection(
   if (dc.type !== 'data_collection') return null;
   const mapId = (dc.data as { mapId?: unknown } | null)?.mapId;
   if (typeof mapId !== 'string' || mapId.length === 0) return null;
-  const map = await prisma.item.findUnique({
+  const map = await prisma.item.findFirst({
     where: { id: mapId },
     select: { type: true, data: true, deletedAt: true },
   });

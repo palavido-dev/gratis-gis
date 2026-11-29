@@ -41,7 +41,7 @@ export async function resolveClipBoundaryGeometry(
     const layerOrgId =
       layer.orgId ??
       (
-        await deps.prisma.item.findUnique({
+        await deps.prisma.item.findFirst({
           where: { id: layer.id },
           select: { orgId: true },
         })

@@ -7,9 +7,8 @@ import { resetTenancyModeForTests } from './tenancy.js';
 const ORG_A = '1a000000-0000-4000-8000-00000000000a';
 
 function prismaWith(org: { id: string; slug: string; name: string } | null) {
-  const findUnique = jest.fn(async () => org);
   const findFirst = jest.fn(async () => org);
-  return { prisma: { organization: { findUnique, findFirst } } as never, findUnique, findFirst };
+  return { prisma: { organization: { findFirst } } as never, findFirst };
 }
 
 describe('list scope', () => {
@@ -91,13 +90,13 @@ describe('list scope', () => {
 
     it('an org id limits without a lookup; a malformed one counts as none', async () => {
       setMode('multi');
-      const { prisma, findUnique } = prismaWith(null);
+      const { prisma, findFirst } = prismaWith(null);
       await expect(publicListScope(prisma, { orgId: ORG_A })).resolves.toEqual({
         org: null,
         scope: { orgId: ORG_A },
         slug: undefined,
       });
-      expect(findUnique).not.toHaveBeenCalled();
+      expect(findFirst).not.toHaveBeenCalled();
       await expect(publicListScope(prisma, { orgId: 'x' })).rejects.toBeInstanceOf(
         NotFoundException,
       );

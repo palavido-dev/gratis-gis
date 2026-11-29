@@ -21,6 +21,7 @@ import { ConfigService } from '@nestjs/config';
 
 import { TileCacheService } from '../engine/tile-cache.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { forgetLedgerState } from '../storage/storage-ledger.service.js';
 import {
   BackupService,
   MINIO_META_MEMBER,
@@ -485,6 +486,9 @@ export class BackupRestoreService {
       if (e instanceof RestoreNotStartedError) throw e;
       throw notStarted(msg);
     } finally {
+      // The storage usage ledger re-reads its fill marker and owners
+      // from the database as it now is.
+      forgetLedgerState();
       if (stageDir) await fs.rm(stageDir, { recursive: true, force: true });
     }
   }
@@ -540,14 +544,14 @@ export class BackupRestoreService {
   async restoreBackupHistory(
     history: Awaited<ReturnType<BackupRestoreService['snapshotBackupHistory']>>,
   ): Promise<void> {
-    await this.prisma.$transaction([
-      this.prisma.backupRun.deleteMany({}),
-      this.prisma.backupRun.createMany({ data: history.runs }),
-      this.prisma.backupFailureNotice.deleteMany({}),
-      this.prisma.backupFailureNotice.createMany({ data: history.notices }),
-      this.prisma.backupRestore.deleteMany({}),
-      this.prisma.backupRestore.createMany({ data: history.restores }),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.backupRun.deleteMany({});
+      await tx.backupRun.createMany({ data: history.runs });
+      await tx.backupFailureNotice.deleteMany({});
+      await tx.backupFailureNotice.createMany({ data: history.notices });
+      await tx.backupRestore.deleteMany({});
+      await tx.backupRestore.createMany({ data: history.restores });
+    });
   }
 
   private async assertSchemaMatches(

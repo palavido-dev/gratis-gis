@@ -84,8 +84,24 @@ jobs:
       - name: Raw SQL inventory guard
         run: node scripts/check-raw-sql.mjs --self-test
 
+      # New object keys come from storage/object-keys.ts (or the
+      # worker's storage_key), which puts each object under its
+      # organization. Fails on a key built by hand anywhere else.
+      - name: Storage key guard
+        run: node scripts/check-storage-keys.mjs --self-test
+      # Prisma batches findUnique and the array form of $transaction
+      # across requests, which breaks per-connection org checks. Both
+      # are banned in portal-api; use findFirst and the callback form.
+      - name: Prisma batching guard
+        run: node scripts/check-prisma-batching.mjs --self-test
+
       - name: Typecheck
         run: pnpm typecheck
+
+      # findFirst treats an undefined value in `where` as "no filter".
+      # Reads the types, so it runs after the Prisma client is generated.
+      - name: findFirst where guard
+        run: node scripts/check-find-where.mjs --self-test
 
       # The pg-backed suites (engine observation-log, search-index)
       # get their own database on the same PostGIS service so their

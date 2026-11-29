@@ -196,7 +196,7 @@ describe('diagnostics redaction', () => {
     const created: unknown[] = [];
     const prisma = {
       $queryRaw: jest.fn(async () => [{ one: 1 }]),
-      systemSetting: { findUnique: jest.fn(async () => ({ value: { active: false } })) },
+      systemSetting: { findFirst: jest.fn(async () => ({ value: { active: false } })) },
       importJob: { groupBy: jest.fn(async () => [{ status: 'failed', _count: { _all: 2 } }]) },
       analysisJob: { groupBy: jest.fn(async () => []) },
       backupRun: { groupBy: jest.fn(async () => [{ status: 'succeeded', _count: { _all: 1 } }]) },
@@ -227,7 +227,7 @@ describe('install-wide admin data', () => {
     const backupGroupBy = jest.fn(async () => [{ status: 'succeeded', _count: { _all: 1 } }]);
     const prisma = {
       $queryRaw: jest.fn(async () => [{ one: 1 }]),
-      systemSetting: { findUnique: jest.fn(async () => null) },
+      systemSetting: { findFirst: jest.fn(async () => null) },
       importJob: { groupBy: jest.fn(async () => [{ status: 'queued', _count: { _all: 3 } }]) },
       analysisJob: { groupBy: jest.fn(async () => []) },
       backupRun: { groupBy: backupGroupBy },

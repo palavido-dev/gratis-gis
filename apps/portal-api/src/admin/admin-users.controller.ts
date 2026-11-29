@@ -253,7 +253,7 @@ export class AdminUsersController {
       throw err;
     });
     const local = kcUser.username
-      ? await this.prisma.user.findUnique({
+      ? await this.prisma.user.findFirst({
           where: { username: kcUser.username },
           select: { orgId: true },
         })
@@ -417,7 +417,7 @@ export class AdminUsersController {
     if (dto.autoDisableAt !== undefined) {
       const kcUser = await this.kc.getUser(id);
       if (!kcUser?.username) throw new NotFoundException('User not found');
-      const localUser = await this.prisma.user.findUnique({
+      const localUser = await this.prisma.user.findFirst({
         where: { username: kcUser.username },
         select: { id: true, orgRole: true, orgId: true },
       });
@@ -541,7 +541,7 @@ export class AdminUsersController {
     // empty even though the DB has the new value.
     const username = kcUserAfter.username ?? '';
     const local = username
-      ? await this.prisma.user.findUnique({
+      ? await this.prisma.user.findFirst({
           where: { username },
           select: {
             lastSeenAt: true,
@@ -602,7 +602,7 @@ export class AdminUsersController {
       // local row of this org that is not protected and not the caller.
       if (!(err instanceof NotFoundException)) throw err;
       const ghost = await this.prisma.user
-        .findUnique({ where: { id }, select: { id: true, orgId: true, isProtected: true } })
+        .findFirst({ where: { id }, select: { id: true, orgId: true, isProtected: true } })
         .catch(() => null);
       if (!ghost || ghost.orgId !== me.orgId || ghost.isProtected || ghost.id === me.id) {
         throw err;
@@ -626,8 +626,8 @@ export class AdminUsersController {
     // Keycloak sub), then by username (seeded users have different
     // ids, see docs/data-model.md).
     const local =
-      (await this.prisma.user.findUnique({ where: { id } }).catch(() => null)) ??
-      (username ? await this.prisma.user.findUnique({ where: { username } }) : null);
+      (await this.prisma.user.findFirst({ where: { id } }).catch(() => null)) ??
+      (username ? await this.prisma.user.findFirst({ where: { username } }) : null);
 
     if (local) {
       // Items and groups point at their owner with ON DELETE RESTRICT,
@@ -756,7 +756,7 @@ export class AdminUsersController {
     // stable join key.
     const kcUser = await this.kc.getUser(id).catch(() => null);
     if (!kcUser?.username) throw new NotFoundException('User not found');
-    const target = await this.prisma.user.findUnique({
+    const target = await this.prisma.user.findFirst({
       where: { username: kcUser.username },
       select: {
         id: true,
@@ -1043,7 +1043,7 @@ export class AdminUsersController {
     if (!kcUser?.username) {
       throw new NotFoundException('User not found');
     }
-    const localUser = await this.prisma.user.findUnique({
+    const localUser = await this.prisma.user.findFirst({
       where: { username: kcUser.username },
       select: {
         id: true,

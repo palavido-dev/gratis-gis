@@ -27,7 +27,7 @@ type OrgPrisma = Pick<PrismaService, 'organization'>;
 /** The saved list, normalized again on read so a hand-edited row
  *  can never put a stray token into the CSP. */
 export async function readEmbedOrigins(prisma: OrgPrisma, orgId: string): Promise<string[]> {
-  const row = await prisma.organization.findUnique({
+  const row = await prisma.organization.findFirst({
     where: { id: orgId },
     select: { embedOrigins: true },
   });

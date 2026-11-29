@@ -65,7 +65,7 @@ function makeController(
     {
       $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
       item: {
-        findUnique: async () => ({ data: { version: 3, layers: [] } }),
+        findFirst: async () => ({ data: { version: 3, layers: [] } }),
         update: async () => ({}),
       },
     } as never,

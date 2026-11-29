@@ -173,7 +173,7 @@ export async function prepareExpressionData(args: PrepareArgs): Promise<Prepared
   }
 
   const here = readExpressionLayers(args.item.data);
-  const hereItem = await prisma.item.findUnique({
+  const hereItem = await prisma.item.findFirst({
     where: { id: args.item.id },
     include: { shares: true },
   });

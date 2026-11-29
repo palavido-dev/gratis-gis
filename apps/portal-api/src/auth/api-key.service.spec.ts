@@ -39,7 +39,6 @@ function makeRow(overrides: Record<string, unknown> = {}) {
 function makePrisma(row: unknown) {
   return {
     apiKey: {
-      findUnique: jest.fn().mockResolvedValue(row),
       findFirst: jest.fn().mockResolvedValue(row),
       findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
@@ -77,7 +76,7 @@ describe('ApiKeyService.resolve', () => {
   it('looks the key up by hash, never by the raw token', async () => {
     const prisma = makePrisma(makeRow());
     await svc(prisma).resolve('ggk_secret');
-    expect(prisma.apiKey.findUnique).toHaveBeenCalledWith(
+    expect(prisma.apiKey.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { tokenHash: hashApiKey('ggk_secret') },
       }),
