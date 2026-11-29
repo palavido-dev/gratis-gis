@@ -379,6 +379,11 @@ const TYPE_VARIABLES: { [K in NotificationType]?: TemplateVariableDescriptor[] }
       example: 'Hey @bob can you check this?',
     },
   ],
+  storage_threshold: [
+    { name: 'threshold', label: 'Threshold reached (percent)', example: '95' },
+    { name: 'usedBytes', label: 'Bytes used', example: '9500000000' },
+    { name: 'limitBytes', label: 'Storage limit in bytes', example: '10000000000' },
+  ],
   backup_failed: [
     { name: 'runId', label: 'Backup run ID' },
     {
@@ -654,6 +659,27 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
     return { subject, text, html };
   }) as Renderer<unknown>,
 
+  storage_threshold: ((
+    payload: { threshold?: number; usedBytes?: number; limitBytes?: number },
+    ctx,
+  ) => {
+    const pct = Number(payload.threshold) || 0;
+    const used = formatBytes(Number(payload.usedBytes) || 0);
+    const limit = formatBytes(Number(payload.limitBytes) || 0);
+    const subject =
+      pct >= 100
+        ? `Storage is full on ${ctx.orgLabel}`
+        : `Storage on ${ctx.orgLabel} is ${pct}% full`;
+    const lead =
+      pct >= 100
+        ? `${ctx.orgLabel} has used all of its storage (${used} of ${limit}). New uploads are refused until space is freed or the limit is raised. Exports still work.`
+        : `${ctx.orgLabel} has used ${used} of ${limit} (${pct}%). Delete files or layers you no longer need, or ask for a higher limit before uploads start to be refused.`;
+    const url = `${ctx.baseUrl}/admin`;
+    const text = `${lead}\n\nOpen the admin area: ${url}\n`;
+    const html = `<p>${escapeHtml(lead)}</p><p><a href="${escapeAttr(url)}">Open the admin area</a></p>`;
+    return { subject, text, html };
+  }) as Renderer<unknown>,
+
   backup_failed: ((
     payload: {
       runId?: string;
@@ -812,6 +838,12 @@ function addedWhat(featureCount: number | undefined): string {
   return typeof featureCount === 'number' && featureCount > 1
     ? `${featureCount} features`
     : 'a feature';
+}
+
+function formatBytes(n: number): string {
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`;
+  if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  return `${Math.round(n / 1024)} KB`;
 }
 
 function escapeHtml(s: string): string {

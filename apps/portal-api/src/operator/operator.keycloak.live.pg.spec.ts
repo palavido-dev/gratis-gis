@@ -23,7 +23,10 @@ import { Pool } from 'pg';
 
 import {
   bootIsolationApp,
+  createLockLogins,
   createMigratedDatabase,
+  dropLockLogins,
+  type LockLogins,
   dropDatabase,
   testFetch,
   type IsolationApp,
@@ -48,6 +51,7 @@ d('org setup against a real Keycloak', () => {
   let app: IsolationApp;
   let pool: Pool;
   let dbName: string;
+  let lock: LockLogins | undefined;
 
   beforeAll(async () => {
     setEnv({
@@ -68,13 +72,20 @@ d('org setup against a real Keycloak', () => {
     dbName = `operator_live_${process.pid}`;
     const url = await createMigratedDatabase(TEST_URL!, dbName);
     pool = new Pool({ connectionString: url, max: 2 });
-    app = await bootIsolationApp({ mode: 'multi', databaseUrl: url });
+    // As a hosted install runs: the restricted app login, and the system login.
+    lock = createLockLogins(TEST_URL!, dbName);
+    app = await bootIsolationApp({
+      mode: 'multi',
+      databaseUrl: lock.appUrl,
+      systemDatabaseUrl: lock.systemUrl,
+    });
   });
 
   afterAll(async () => {
     await app?.close();
     await pool?.end();
     await dropDatabase(TEST_URL!, dbName);
+    if (lock) await dropLockLogins(TEST_URL!, lock);
     for (const [k, v] of saved) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;

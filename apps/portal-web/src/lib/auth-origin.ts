@@ -10,6 +10,8 @@
  * the operator the line to set, instead of starting that redirect.
  */
 
+import { classifyHost, cloudBaseDomain, hostRoutingOn } from './tenant-host';
+
 export interface SignInOriginDecision {
   /** Configured origin, no trailing slash. Empty when unset. */
   canonical: string;
@@ -60,8 +62,19 @@ export function decideSignInOrigin(
   hostHeader: string | null | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): SignInOriginDecision {
-  const canonical = canonicalOrigin(env);
   const openedHost = requestHost(hostHeader);
+  // Routed by address, there is no one configured origin. Any address
+  // of an organization under the base domain may start sign-in; no
+  // other address may (`app.`, `auth.`, a stranger's name).
+  if (hostRoutingOn(env)) {
+    return {
+      canonical: '',
+      openedHost,
+      allowed: classifyHost(openedHost, cloudBaseDomain(env)).kind === 'tenant',
+      suggestedBaseUrl: '',
+    };
+  }
+  const canonical = canonicalOrigin(env);
   if (!canonical || !openedHost) {
     return {
       canonical,

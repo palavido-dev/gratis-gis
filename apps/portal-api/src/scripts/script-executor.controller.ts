@@ -57,6 +57,7 @@ export class ScriptExecutorController {
     body: {
       source?: string;
       apiKeyToken?: string;
+      forwardedHost?: string;
       timeoutSeconds?: number;
       maxLogBytes?: number;
       format?: ScriptFormat;
@@ -99,6 +100,7 @@ export class ScriptExecutorController {
       {
         source: body.source,
         apiKeyToken: body.apiKeyToken,
+        ...(isHostName(body.forwardedHost) ? { forwardedHost: body.forwardedHost } : {}),
         timeoutSeconds: clamp(body.timeoutSeconds, 300, 1, 3600),
         maxLogBytes: clamp(body.maxLogBytes, 262_144, 1024, 4_194_304),
         // Anything other than the literal runs as Python. A body that
@@ -145,4 +147,9 @@ function clamp(
 ): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
   return Math.min(Math.max(Math.floor(raw), min), max);
+}
+
+/** A plain host name, with an optional port, as the runner sends it; anything else is ignored. */
+function isHostName(v: unknown): v is string {
+  return typeof v === 'string' && /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:\d{1,5})?$/.test(v);
 }

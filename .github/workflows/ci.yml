@@ -103,6 +103,12 @@ jobs:
       - name: findFirst where guard
         run: node scripts/check-find-where.mjs --self-test
 
+      # A Prisma call starts at its first .then(). A function passed to
+      # runAsOrg, runAsSystem, runAsAnonymous or runInTenantContext must
+      # await it inside, or the query runs in the caller's context.
+      - name: Lazy context guard
+        run: node scripts/check-lazy-context.mjs --self-test
+
       # The pg-backed suites (engine observation-log, search-index)
       # get their own database on the same PostGIS service so their
       # DDL (DROP TABLE observation CASCADE, scratch databases) can
@@ -467,6 +473,37 @@ jobs:
           docker compose -f infra/docker-compose.yml exec -T postgres \
             psql -U gratisgis -d gratisgis -v ON_ERROR_STOP=1 \
             -c "CALL partman.run_maintenance_proc()"
+
+      - name: Restricted logins on the project image (PostgreSQL 17)
+        # create-db-roles.sh was only tried on PostgreSQL 16. This runs
+        # it on the production image and checks what the database lock
+        # relies on: the app login is held by row-level security, the
+        # system login is not, and neither can change tables.
+        run: |
+          export OWNER_DATABASE_URL='postgresql://gratisgis:devpassword@localhost:5432/gratisgis'
+          export APP_DB_PASSWORD=app-ci-pw SYSTEM_DB_PASSWORD=system-ci-pw
+          bash infra/postgres/create-db-roles.sh
+          # Run it twice: it must be idempotent.
+          bash infra/postgres/create-db-roles.sh
+          owner=postgresql://gratisgis:devpassword@localhost:5432/gratisgis
+          app=postgresql://gratisgis_app:app-ci-pw@localhost:5432/gratisgis
+          sys=postgresql://gratisgis_system:system-ci-pw@localhost:5432/gratisgis
+          psql "$owner" -v ON_ERROR_STOP=1 -q \
+            -c "INSERT INTO organization (id, slug, name) VALUES ('1a000000-0000-4000-8000-00000000000a', 'ci-lock', 'ci-lock')" \
+            -c "INSERT INTO org_entitlement (org_id) VALUES ('1a000000-0000-4000-8000-00000000000a')"
+          rows() { psql "$1" -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM org_entitlement"; }
+          [ "$(rows "$owner")" = "1" ] || { echo "the owner does not see the seeded row"; exit 1; }
+          [ "$(rows "$app")" = "0" ] || { echo "app login sees rows with no stamp"; exit 1; }
+          [ "$(rows "$sys")" = "1" ] || { echo "system login does not see every row"; exit 1; }
+          # With the stamp of that org the app login sees it.
+          [ "$(psql "$app" -At -v ON_ERROR_STOP=1 -c "SELECT set_config('gratis.org_id', '1a000000-0000-4000-8000-00000000000a', false), set_config('gratis.ctx', 'org', false)" -c "SELECT count(*) FROM org_entitlement" | tail -1)" = "1" ] || { echo "app login does not see its own org"; exit 1; }
+          [ "$(psql "$app" -At -c "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")" = "f|f" ] || exit 1
+          [ "$(psql "$sys" -At -c "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user")" = "f|t" ] || exit 1
+          for url in "$app" "$sys"; do
+            if psql "$url" -q -c "CREATE TABLE ci_denied (id int)" 2>/dev/null; then
+              echo "a restricted login created a table"; exit 1
+            fi
+          done
 
       - name: Prisma schema matches the migrations
         # Migrations are hand-lifted from `prisma migrate diff`, so a

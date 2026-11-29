@@ -2,6 +2,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { ObjectKind } from './object-keys.js';
 
@@ -34,6 +35,9 @@ export interface OrgUsage {
   objects: number;
   featureBytes: number;
   featureCount: number;
+  /** Earlier versions of feature rows (edit history), estimated. */
+  historyBytes: number;
+  historyCount: number;
   totalBytes: number;
   byKind: Array<{ kind: string; bytes: number; objects: number }>;
   updatedAt: Date | null;
@@ -99,6 +103,10 @@ export class BoundedLru<V> {
     return this.map.size;
   }
 
+  delete(key: string): void {
+    this.map.delete(key);
+  }
+
   clear(): void {
     this.map.clear();
   }
@@ -145,8 +153,13 @@ export class StorageLedgerService {
     this.syncEpoch();
     const hit = this.owners.get(key);
     if (hit !== undefined) return hit;
-    const rows = await this.prisma.$queryRaw<Array<{ org_id: string }>>(Prisma.sql`
-      SELECT org_id::text AS org_id FROM storage_object WHERE key = ${key} LIMIT 1`);
+    // System work: the question is which org owns a key, whoever asks.
+    // Under the database lock an org-scoped read would hide another
+    // org's row, and before the first fill an unknown key is let through.
+    const rows = await runAsSystem('storage-owner-lookup', async () =>
+      this.prisma.$queryRaw<Array<{ org_id: string }>>(Prisma.sql`
+      SELECT org_id::text AS org_id FROM storage_object WHERE key = ${key} LIMIT 1`),
+    );
     const org = rows[0]?.org_id ?? null;
     if (org !== null) this.owners.set(key, org);
     return org;
@@ -249,11 +262,14 @@ export class StorageLedgerService {
           objects: bigint;
           feature_bytes: bigint;
           feature_count: bigint;
+          history_bytes: bigint;
+          history_count: bigint;
           updated_at: Date;
           reconciled_at: Date | null;
         }>
       >(Prisma.sql`
-        SELECT bytes, objects, feature_bytes, feature_count, updated_at, reconciled_at
+        SELECT bytes, objects, feature_bytes, feature_count, history_bytes, history_count,
+               updated_at, reconciled_at
           FROM org_storage_usage WHERE org_id = ${orgId}::uuid`),
       this.prisma.$queryRaw<Array<{ kind: string; bytes: bigint; objects: bigint }>>(Prisma.sql`
         SELECT kind, COALESCE(SUM(bytes), 0)::bigint AS bytes, COUNT(*)::bigint AS objects
@@ -265,13 +281,16 @@ export class StorageLedgerService {
     const t = totals[0];
     const objectBytes = Number(t?.bytes ?? 0n);
     const featureBytes = Number(t?.feature_bytes ?? 0n);
+    const historyBytes = Number(t?.history_bytes ?? 0n);
     return {
       orgId,
       objectBytes,
       objects: Number(t?.objects ?? 0n),
       featureBytes,
       featureCount: Number(t?.feature_count ?? 0n),
-      totalBytes: objectBytes + featureBytes,
+      historyBytes,
+      historyCount: Number(t?.history_count ?? 0n),
+      totalBytes: objectBytes + featureBytes + historyBytes,
       byKind: byKind.map((r) => ({
         kind: r.kind,
         bytes: Number(r.bytes),

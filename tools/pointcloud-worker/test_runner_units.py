@@ -908,8 +908,29 @@ def test_new_object_keys_carry_the_org():
         raise AssertionError(f"accepted org {bad!r}")
 
 
+def test_db_connect_url_prefers_the_system_login():
+    import os
+
+    saved = {k: os.environ.get(k) for k in ("DATABASE_URL", "SYSTEM_DATABASE_URL")}
+    try:
+        os.environ["DATABASE_URL"] = "postgresql://app@db/x"
+        os.environ.pop("SYSTEM_DATABASE_URL", None)
+        assert runner.db_connect_url() == "postgresql://app@db/x"
+        os.environ["SYSTEM_DATABASE_URL"] = ""
+        assert runner.db_connect_url() == "postgresql://app@db/x"
+        os.environ["SYSTEM_DATABASE_URL"] = "postgresql://sys@db/x"
+        assert runner.db_connect_url() == "postgresql://sys@db/x"
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 if __name__ == "__main__":
     test_is_cancel_requested()
+    test_db_connect_url_prefers_the_system_login()
     test_add_feet_field()
     test_stream_contours_with_feet()
     test_stream_contours_empty_input()
@@ -942,3 +963,17 @@ if __name__ == "__main__":
     test_embedding_cap_deletes_objects_and_ledger_rows()
     test_ledger_record_counts_new_rewritten_and_revived_keys()
     print("test_runner_units: all assertions passed")
+
+
+
+def test_tenancy_mismatch_warning(monkeypatch):
+    monkeypatch.delenv("SYSTEM_DATABASE_URL", raising=False)
+    monkeypatch.delenv("GRATIS_TENANCY", raising=False)
+    assert runner.tenancy_mismatch_warning() is None
+    monkeypatch.setenv("SYSTEM_DATABASE_URL", "postgresql://system@db/x")
+    assert "GRATIS_TENANCY" in runner.tenancy_mismatch_warning()
+    monkeypatch.setenv("GRATIS_TENANCY", "multi")
+    assert runner.tenancy_mismatch_warning() is None
+    monkeypatch.setenv("SYSTEM_DATABASE_URL", "  ")
+    monkeypatch.delenv("GRATIS_TENANCY")
+    assert runner.tenancy_mismatch_warning() is None

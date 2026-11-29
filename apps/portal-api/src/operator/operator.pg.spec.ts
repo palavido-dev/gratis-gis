@@ -9,11 +9,15 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { Pool } from 'pg';
 
+import { runAsSystem } from '../common/tenant-context.js';
 import { AuthSyncService } from '../auth/auth-sync.service.js';
 import { hashRequest, IdempotencyService } from './idempotency.service.js';
 import {
   bootIsolationApp,
+  createLockLogins,
   createMigratedDatabase,
+  dropLockLogins,
+  type LockLogins,
   dropDatabase,
   testFetch,
   type IsolationApp,
@@ -106,19 +110,27 @@ d('operator interface, multi mode', () => {
   let app: IsolationApp;
   let pool: Pool;
   let dbName: string;
+  let lock: LockLogins | undefined;
 
   beforeAll(async () => {
     setEnv(ENV);
     dbName = `operator_multi_${process.pid}`;
     const url = await createMigratedDatabase(TEST_URL!, dbName);
     pool = new Pool({ connectionString: url, max: 3 });
-    app = await bootIsolationApp({ mode: 'multi', databaseUrl: url });
+    // As a hosted install runs: the restricted app login, and the system login.
+    lock = createLockLogins(TEST_URL!, dbName);
+    app = await bootIsolationApp({
+      mode: 'multi',
+      databaseUrl: lock.appUrl,
+      systemDatabaseUrl: lock.systemUrl,
+    });
   });
 
   afterAll(async () => {
     await app?.close();
     await pool?.end();
     await dropDatabase(TEST_URL!, dbName);
+    if (lock) await dropLockLogins(TEST_URL!, lock);
     restoreEnv();
   });
 
@@ -563,27 +575,31 @@ d('operator interface, multi mode', () => {
 
   describe('a call taken over', () => {
     it('stops the old holder from extending or finishing once a repeat took the call', async () => {
-      const idem = app.app.get(IdempotencyService);
-      const key = `lease-token-${n}-tttttttt`;
-      const hash = hashRequest('org.create', '', { a: 1 });
-      const first = await idem.begin(key, 'org.create', hash);
-      expect(first.kind).toBe('fresh');
-      if (first.kind !== 'fresh') return;
-      await pool.query(
-        `update operator_request set lease_until = now() - interval '1 second' where key = $1`,
-        [key],
-      );
-      const second = await idem.begin(key, 'org.create', hash);
-      expect(second.kind).toBe('resume');
-      if (second.kind !== 'resume') return;
-      expect(second.lease.holder).not.toBe(first.lease.holder);
-      await expect(idem.extend(first.lease)).rejects.toMatchObject({ status: 409 });
-      await expect(idem.complete(first.lease, 201, { stale: true })).rejects.toMatchObject({
-        status: 409,
+      // The controller runs every call as system work; so does this.
+      await runAsSystem('test:operator-idempotency', async () => {
+        const idem = app.app.get(IdempotencyService);
+        const key = `lease-token-${n}-tttttttt`;
+        const hash = hashRequest('org.create', '', { a: 1 });
+        const first = await idem.begin(key, 'org.create', hash);
+        expect(first.kind).toBe('fresh');
+        if (first.kind !== 'fresh') return;
+        await pool.query(
+          `update operator_request set lease_until = now() - interval '1 second' where key = $1`,
+          [key],
+        );
+        const second = await idem.begin(key, 'org.create', hash);
+        expect(second.kind).toBe('resume');
+        if (second.kind !== 'resume') return;
+        expect(second.lease.holder).not.toBe(first.lease.holder);
+        await expect(idem.extend(first.lease)).rejects.toMatchObject({ status: 409 });
+        await expect(idem.complete(first.lease, 201, { stale: true })).rejects.toMatchObject({
+          status: 409,
+        });
+        await idem.complete(second.lease, 201, { fresh: true });
+        const again = await idem.begin(key, 'org.create', hash);
+        expect(again).toMatchObject({ kind: 'replay', code: 201, body: { fresh: true } });
+
       });
-      await idem.complete(second.lease, 201, { fresh: true });
-      const again = await idem.begin(key, 'org.create', hash);
-      expect(again).toMatchObject({ kind: 'replay', code: 201, body: { fresh: true } });
     });
   });
 
@@ -829,6 +845,71 @@ d('operator interface, multi mode', () => {
       // deleting is final.
       expect((await patch('active')).status).toBe(409);
       await pool.query(`update organization set state = 'active' where id = $1`, [id]);
+    });
+
+    it("sets an org's entitlement, reads its usage, and never lifts a limit by leaving the field out", async () => {
+      const r = await call(app, 'POST', '/orgs', { body: newOrg(), key: `ent-c-${n}-ppppppppp` });
+      const id = r.body.orgId as string;
+      let i = 0;
+      const put = (body: unknown) =>
+        call(app, 'PUT', `/orgs/${id}/entitlement`, { body, key: `ent-${n}-${i++}-qqqqqqqq` });
+      // The storage limit must be named, as a number or as null.
+      expect((await put({ planCode: 'team' })).status).toBe(400);
+      expect((await put({ storageBytesLimit: -5 })).status).toBe(400);
+      expect((await put({ storageBytesLimit: 'lots' })).status).toBe(400);
+      const ok = await put({
+        storageBytesLimit: 5_000_000_000,
+        planCode: 'team',
+        maxConcurrentJobs: 2,
+      });
+      expect(ok.status).toBe(200);
+      expect(ok.body).toMatchObject({
+        orgId: id,
+        planCode: 'team',
+        storageBytesLimit: 5_000_000_000,
+        storageGracePct: 5,
+        maxConcurrentJobs: 2,
+        source: 'operator',
+      });
+      const usage = await call(app, 'GET', `/orgs/${id}/usage`);
+      expect(usage.status).toBe(200);
+      expect(usage.body).toMatchObject({
+        orgId: id,
+        entitlement: { storageBytesLimit: 5_000_000_000 },
+        storage: { usedBytes: 0, limitBytes: 5_000_000_000, percent: 0 },
+        events: [],
+      });
+      expect((usage.body as { jobs: unknown }).jobs).toEqual([
+        { queue: 'import_job', queued: 0, running: 0 },
+        { queue: 'offline_package', queued: 0, running: 0 },
+        { queue: 'script_run', queued: 0, running: 0 },
+        { queue: 'search_index_build', queued: 0, running: 0 },
+        { queue: 'org_export', queued: 0, running: 0 },
+      ]);
+      // A second put replaces the first: the fields left out are cleared.
+      const second = await put({ storageBytesLimit: null });
+      expect(second.body).toMatchObject({
+        storageBytesLimit: null,
+        planCode: null,
+        maxConcurrentJobs: null,
+      });
+      const audit = (
+        await pool.query(
+          `select detail from admin_audit_event where org_id = $1 and action = 'operator.org.entitlement'`,
+          [id],
+        )
+      ).rows;
+      expect(audit).toHaveLength(2);
+      expect(
+        (
+          await call(app, 'PUT', '/orgs/not-an-id/entitlement', {
+            body: { storageBytesLimit: 1 },
+            key: `ent-x-${n}-rrrrrrrr`,
+          })
+        ).status,
+      ).toBe(404);
+      expect((await call(app, 'GET', `/orgs/${randomUUID()}/usage`)).status).toBe(404);
+      expect((await call(app, 'GET', `/orgs/${id}/usage`, { token: null })).status).toBe(401);
     });
 
     it('does not change a slug, an unknown state, or an org still being set up', async () => {

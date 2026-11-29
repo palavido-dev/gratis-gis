@@ -29,6 +29,10 @@ export interface AgoConnectionDto {
   createdById: string;
   /** Multi mode: an operator row other orgs may use. */
   shared: boolean;
+  /** Whether the caller may edit or remove this row. */
+  canEdit: boolean;
+  /** Whether the caller may change `shared` (multi mode, operator, row with no owner). */
+  canShare: boolean;
 }
 
 /**
@@ -64,6 +68,29 @@ export class AgoConnectionsService {
     return opId !== null && user.orgId === opId;
   }
 
+  /**
+   * Run a write of one connection row. The operator's own rows have no
+   * org id, so a write to one is not "for" any org and the database
+   * lock would refuse it as the caller's org. The callers check first
+   * that the caller is the operator (`isOperator`, `findMutable`).
+   */
+  private writeFor<T>(orgId: string | null, fn: () => Promise<T>): Promise<T> {
+    return orgId === null ? runAsSystem('ago-operator-connection', fn) : fn();
+  }
+
+  /** What the caller may do with a row, for the admin page. */
+  private async viewFor(user: AuthUser): Promise<(row: ConnectionRow) => ConnectionView> {
+    if (!isMultiTenant()) return () => ({ canEdit: true, canShare: false });
+    const operator = await this.isOperator(user);
+    return (row) => {
+      const operatorRow = row.orgId === null && operator;
+      return {
+        canEdit: row.orgId === user.orgId || operatorRow,
+        canShare: operatorRow,
+      };
+    };
+  }
+
   /** The rows the caller may see: no filter in single mode. */
   private async visibleWhere(user: AuthUser): Promise<Prisma.AgoOauthConnectionWhereInput> {
     if (!isMultiTenant()) return {};
@@ -78,7 +105,8 @@ export class AgoConnectionsService {
       where: await this.visibleWhere(user),
       orderBy: { displayName: 'asc' },
     });
-    return rows.map(toDto);
+    const view = await this.viewFor(user);
+    return rows.map((r) => toDto(r, view(r)));
   }
 
   private async findVisible(user: AuthUser, id: string) {
@@ -90,7 +118,8 @@ export class AgoConnectionsService {
   }
 
   async getById(user: AuthUser, id: string): Promise<AgoConnectionDto> {
-    return toDto(await this.findVisible(user, id));
+    const row = await this.findVisible(user, id);
+    return toDto(row, (await this.viewFor(user))(row));
   }
 
   /**
@@ -153,18 +182,20 @@ export class AgoConnectionsService {
         });
         if (dup) throw duplicate(orgHost);
       }
-      const row = await this.prisma.agoOauthConnection.create({
-        data: {
-          orgUrl: normalized.origin + normalized.portalPath,
-          orgHost,
-          orgId,
-          shared,
-          displayName,
-          clientId,
-          createdById: user.id,
-        },
-      });
-      return toDto(row);
+      const row = await this.writeFor(orgId, async () =>
+        this.prisma.agoOauthConnection.create({
+          data: {
+            orgUrl: normalized.origin + normalized.portalPath,
+            orgHost,
+            orgId,
+            shared,
+            displayName,
+            clientId,
+            createdById: user.id,
+          },
+        }),
+      );
+      return toDto(row, (await this.viewFor(user))(row));
     } catch (err) {
       // P2002 = unique constraint violation on (org_id, org_host).
       // Surface as a 400 with a clear hint so the UI can offer to
@@ -206,19 +237,23 @@ export class AgoConnectionsService {
       data.shared = patch.shared;
     }
     if (Object.keys(data).length === 0) {
-      return toDto(existing);
+      return toDto(existing, (await this.viewFor(user))(existing));
     }
-    const row = await this.prisma.agoOauthConnection.update({
-      where: { id: existing.id },
-      data,
-    });
-    return toDto(row);
+    const row = await this.writeFor(existing.orgId, async () =>
+      this.prisma.agoOauthConnection.update({
+        where: { id: existing.id },
+        data,
+      }),
+    );
+    return toDto(row, (await this.viewFor(user))(row));
   }
 
   async delete(user: AuthUser, id: string): Promise<void> {
     const existing = await this.findMutable(user, id);
     try {
-      await this.prisma.agoOauthConnection.delete({ where: { id: existing.id } });
+      await this.writeFor(existing.orgId, async () =>
+        this.prisma.agoOauthConnection.delete({ where: { id: existing.id } }),
+      );
     } catch (err) {
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
@@ -237,7 +272,10 @@ function duplicate(orgHost: string): BadRequestException {
   );
 }
 
-function toDto(row: Prisma.AgoOauthConnectionGetPayload<object>): AgoConnectionDto {
+type ConnectionRow = Prisma.AgoOauthConnectionGetPayload<object>;
+type ConnectionView = { canEdit: boolean; canShare: boolean };
+
+function toDto(row: ConnectionRow, view: ConnectionView): AgoConnectionDto {
   return {
     id: row.id,
     orgUrl: row.orgUrl,
@@ -247,6 +285,8 @@ function toDto(row: Prisma.AgoOauthConnectionGetPayload<object>): AgoConnectionD
     createdAt: row.createdAt.toISOString(),
     createdById: row.createdById,
     shared: row.shared,
+    canEdit: view.canEdit,
+    canShare: view.canShare,
   };
 }
 

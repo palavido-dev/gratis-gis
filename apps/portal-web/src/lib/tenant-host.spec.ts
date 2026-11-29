@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import {
+  classifyHost,
+  currentCookieNaming,
+  forwardAddressHeaders,
+  hostRoutingOn,
+  hostSlugOf,
+  orgClaimOf,
+  requestOrigin,
+  tenantOrigin,
+} from './tenant-host';
+
+const multi = {
+  GRATIS_TENANCY: 'multi',
+  CLOUD_BASE_DOMAIN: 'cloud.test',
+} as Record<string, string>;
+
+const headers = (h: Record<string, string>) => ({
+  get: (n: string) => h[n.toLowerCase()] ?? null,
+});
+
+describe('routing by address', () => {
+  it('is off unless multi mode and a base domain are both set', () => {
+    expect(hostRoutingOn({})).toBe(false);
+    expect(hostRoutingOn({ GRATIS_TENANCY: 'multi' })).toBe(false);
+    expect(hostRoutingOn({ CLOUD_BASE_DOMAIN: 'cloud.test' })).toBe(false);
+    expect(hostRoutingOn(multi)).toBe(true);
+  });
+
+  it('reads an address against the base domain', () => {
+    expect(classifyHost('acme.cloud.test', 'cloud.test')).toMatchObject({
+      kind: 'tenant',
+      slug: 'acme',
+    });
+    expect(classifyHost('ACME.cloud.test:443', 'cloud.test').kind).toBe('other');
+    expect(classifyHost('app.cloud.test', 'cloud.test').kind).toBe('reserved');
+    expect(classifyHost('auth.cloud.test', 'cloud.test').kind).toBe('reserved');
+    expect(classifyHost('cloud.test', 'cloud.test').kind).toBe('base');
+    expect(classifyHost('a.b.cloud.test', 'cloud.test').kind).toBe('other');
+    expect(classifyHost('evilcloud.test', 'cloud.test').kind).toBe('other');
+    expect(classifyHost('acme.cloud.test.evil.example', 'cloud.test').kind).toBe('other');
+    expect(classifyHost('', 'cloud.test').kind).toBe('other');
+  });
+
+  it('takes only the first forwarded host', () => {
+    expect(classifyHost('acme.cloud.test, evil.example', 'cloud.test')).toMatchObject({
+      slug: 'acme',
+    });
+  });
+
+  it('names the org of a request only from the forwarded address', () => {
+    expect(hostSlugOf(headers({ 'x-forwarded-host': 'acme.cloud.test' }), multi)).toBe('acme');
+    expect(hostSlugOf(headers({ host: 'acme.cloud.test' }), multi)).toBeNull();
+    expect(hostSlugOf(headers({ 'x-forwarded-host': 'acme.cloud.test' }), {})).toBeNull();
+  });
+
+  it('builds links on the org own address', () => {
+    expect(tenantOrigin('acme', multi)).toBe('https://acme.cloud.test');
+    expect(tenantOrigin('acme', { ...multi, OPERATOR_TENANT_SCHEME: 'http' })).toBe(
+      'http://acme.cloud.test',
+    );
+    expect(tenantOrigin('acme', {})).toBeNull();
+    expect(tenantOrigin('Not A Slug', multi)).toBeNull();
+    expect(requestOrigin(headers({ 'x-forwarded-host': 'acme.cloud.test' }), multi)).toBe(
+      'https://acme.cloud.test',
+    );
+  });
+
+  it('passes the address on to the API only when routing is on', () => {
+    const h = headers({ 'x-forwarded-host': 'acme.cloud.test' });
+    expect(forwardAddressHeaders(h, multi)).toEqual({ 'x-forwarded-host': 'acme.cloud.test' });
+    expect(forwardAddressHeaders(h, {})).toEqual({});
+  });
+
+  it('uses secure, host-only cookies on https addresses', () => {
+    const n = currentCookieNaming(multi);
+    expect(n.useSecureCookies).toBe(true);
+    expect(n.sessionTokenName).toBe('__Secure-next-auth.session-token');
+    expect(n.csrfTokenName).toBe('__Host-next-auth.csrf-token');
+    expect(currentCookieNaming({ ...multi, OPERATOR_TENANT_SCHEME: 'http' }).useSecureCookies).toBe(
+      false,
+    );
+    expect(currentCookieNaming({ NEXTAUTH_URL: 'https://x.example' }).useSecureCookies).toBe(true);
+  });
+
+  it('reads the org claim of a token', () => {
+    const body = Buffer.from(JSON.stringify({ org: 'acme' })).toString('base64url');
+    expect(orgClaimOf(`h.${body}.s`)).toBe('acme');
+    expect(orgClaimOf('nonsense')).toBeUndefined();
+    expect(orgClaimOf(undefined)).toBeUndefined();
+  });
+});

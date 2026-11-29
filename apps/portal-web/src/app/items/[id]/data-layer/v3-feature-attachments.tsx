@@ -13,7 +13,9 @@ import {
 } from 'lucide-react';
 import { useConfirm } from '@/components/dialog-provider';
 import { formatBytes } from '@/lib/format-bytes';
-import { presignUpload } from '@/lib/presign-upload';
+import { useT } from '@/lib/i18n/locale-context';
+import { presignErrorText, presignUpload } from '@/lib/presign-upload';
+import { isStorageFullFetch } from '@/lib/storage-limit';
 
 interface Attachment {
   id: string;
@@ -55,6 +57,7 @@ export function V3FeatureAttachments({
   featureId,
   canEdit,
 }: Props) {
+  const t = useT();
   const [items, setItems] = useState<Attachment[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -146,12 +149,16 @@ export function V3FeatureAttachments({
         }),
       });
       if (!regRes.ok) {
-        setError(`Could not register attachment: ${regRes.status}`);
+        setError(
+          (await isStorageFullFetch(regRes))
+            ? t('storageLimit.uploadRefused')
+            : `Could not register attachment: ${regRes.status}`,
+        );
         return;
       }
       await reload();
     } catch (err) {
-      setError((err as Error).message || 'Upload failed');
+      setError(presignErrorText(err, t, 'Upload failed'));
     } finally {
       setUploading(false);
     }

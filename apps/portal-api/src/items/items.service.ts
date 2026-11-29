@@ -555,7 +555,7 @@ export interface ShareItemInput {
  * See `storage/asset-keys.ts` for why this is enforced rather than
  * trusted.
  */
-function assertItemAssetKey(
+export function assertItemAssetKey(
   itemType: string,
   data: unknown,
   prevData?: unknown,
@@ -698,7 +698,7 @@ export function findUnsafeItemRefs(data: unknown): string[] {
   return out;
 }
 
-function assertRenderSafeData(itemType: string, data: unknown): void {
+export function assertRenderSafeData(itemType: string, data: unknown): void {
   if (data === undefined || data === null || typeof data !== 'object') return;
   const badRefs = findUnsafeItemRefs(data);
   if (badRefs.length > 0) {
@@ -787,7 +787,7 @@ const ATTRIBUTION_WALK_MAX_DEPTH = 32;
  * Returns the ORIGINAL object when nothing needed changing, so a save
  * that touches no attribution does not pay for a deep copy.
  */
-function sanitizeAttributionInData(data: unknown, depth = 0): unknown {
+export function sanitizeAttributionInData(data: unknown, depth = 0): unknown {
   if (depth > ATTRIBUTION_WALK_MAX_DEPTH) return data;
   if (Array.isArray(data)) {
     let changed = false;
@@ -1935,6 +1935,7 @@ export class ItemsService {
           user,
           itemDataStorageKeys(resolvedData),
         );
+        await this.settleNewKeys(itemDataStorageKeys(resolvedData), [], user.orgId);
       }
       // The creator owns the item, so the code it starts with is theirs.
       // Overwrites anything the client sent for the server-owned field.
@@ -3257,6 +3258,11 @@ export class ItemsService {
         itemDataStorageKeys(nextData),
         itemDataStorageKeys(item.data),
       );
+      await this.settleNewKeys(
+        itemDataStorageKeys(nextData),
+        itemDataStorageKeys(item.data),
+        item.orgId,
+      );
     }
     // A scheduled script runs with its owner's key. Record who wrote the
     // code so the scheduler can refuse code the owner did not write, and
@@ -3560,6 +3566,7 @@ export class ItemsService {
       try {
         const orphanedKeys = await this.offlinePackages.pruneMissingAreas(
           id,
+          updated.orgId,
           keepIds,
         );
         for (const key of orphanedKeys) {
@@ -4049,6 +4056,20 @@ export class ItemsService {
    * stored either way, and the daily reconcile records anything
    * missed here.
    */
+  /**
+   * Before an item is saved with uploads it did not name before, check
+   * each upload's real size against the org's storage limit. A refused
+   * upload is deleted and the save fails with the 413, so no item
+   * points at a file that is gone. Does nothing without a limit.
+   */
+  private async settleNewKeys(keys: string[], before: string[], orgId: string): Promise<void> {
+    const had = new Set(before);
+    await this.storage.settleUploads(
+      keys.filter((k) => !had.has(k)),
+      orgOwner(orgId),
+    );
+  }
+
   private async recordAttachedKeys(
     keys: string[],
     before: string[],
@@ -4059,7 +4080,12 @@ export class ItemsService {
     for (const key of new Set(keys)) {
       if (had.has(key)) continue;
       try {
-        await this.storage.recordUploaded(key, orgOwner(orgId), { itemId });
+        // The size was checked against the limit before the item was
+        // saved (settleNewKeys), so this only records it. Settling
+        // again here could delete a file the saved item points at.
+        const owner = orgOwner(orgId);
+        const size = await this.storage.headObjectSize(key, owner);
+        if (size !== null) await this.storage.recordStoredSize(key, owner, size, itemId);
       } catch (err) {
         this.log.warn(
           `usage ledger: could not record ${key}: ${err instanceof Error ? err.message : err}`,
@@ -5733,7 +5759,7 @@ export function keepTileWorkerFields(prev: unknown, next: unknown): unknown {
 }
 
 /** A report template's data, checked, or a 400. */
-function reportTemplateDataOrThrow(data: unknown) {
+export function reportTemplateDataOrThrow(data: unknown) {
   const r = normalizeReportTemplate(data);
   if ('error' in r) throw new BadRequestException(r.error);
   return r.data;

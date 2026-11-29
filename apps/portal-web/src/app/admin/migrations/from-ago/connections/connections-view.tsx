@@ -26,6 +26,10 @@ interface AgoConnection {
   clientId: string;
   createdAt: string;
   createdById: string;
+  /** Hosted installs: the operator lets other orgs use this connection. */
+  shared: boolean;
+  canEdit: boolean;
+  canShare: boolean;
 }
 
 export function ConnectionsView() {
@@ -116,26 +120,36 @@ export function ConnectionsView() {
                   <span className="font-mono">
                     {c.clientId.slice(0, 8)}...
                   </span>
+                  {c.shared && (
+                    <>
+                      <span className="mx-1">&middot;</span>
+                      {c.canEdit
+                        ? 'Shared with other organizations'
+                        : 'Shared by the operator'}
+                    </>
+                  )}
                 </p>
               </div>
-              <div className="flex shrink-0 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setEditing(c)}
-                  className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-0 px-2.5 py-1.5 text-xs font-medium hover:bg-surface-2"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => remove(c.id)}
-                  className="inline-flex items-center gap-1 rounded-md border border-danger/30 bg-surface-0 px-2.5 py-1.5 text-xs font-medium text-danger hover:bg-danger/5"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Remove
-                </button>
-              </div>
+              {c.canEdit && (
+                <div className="flex shrink-0 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(c)}
+                    className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-0 px-2.5 py-1.5 text-xs font-medium hover:bg-surface-2"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => remove(c.id)}
+                    className="inline-flex items-center gap-1 rounded-md border border-danger/30 bg-surface-0 px-2.5 py-1.5 text-xs font-medium text-danger hover:bg-danger/5"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove
+                  </button>
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -191,6 +205,7 @@ function ConnectionModal({
   const [orgUrl, setOrgUrl] = useState(existing?.orgUrl ?? '');
   const [displayName, setDisplayName] = useState(existing?.displayName ?? '');
   const [clientId, setClientId] = useState(existing?.clientId ?? '');
+  const [shared, setShared] = useState(existing?.shared ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -216,7 +231,11 @@ function ConnectionModal({
       const body =
         mode === 'create'
           ? { orgUrl: orgUrl.trim(), displayName: displayName.trim(), clientId: clientId.trim() }
-          : { displayName: displayName.trim(), clientId: clientId.trim() };
+          : {
+              displayName: displayName.trim(),
+              clientId: clientId.trim(),
+              ...(existing?.canShare ? { shared } : {}),
+            };
       const resp = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
@@ -316,6 +335,24 @@ function ConnectionModal({
               AGO implicit-grant docs
             </a>
           </p>
+          {mode === 'edit' && existing?.canShare && (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={shared}
+                onChange={(e) => setShared(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Let other organizations use this connection
+                <span className="block text-xs text-muted">
+                  They can start a sign-in with it but cannot change it. The
+                  AGO app registration must list each organization&apos;s
+                  callback address as a redirect URI.
+                </span>
+              </span>
+            </label>
+          )}
         </div>
 
         {error && (

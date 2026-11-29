@@ -11,7 +11,11 @@ import {
 // A value import: Nest reads the constructor's parameter types at
 // runtime to inject PrismaService, so `import type` would break DI.
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports
-import { PrismaService, type DbPoolStats } from '../prisma/prisma.service.js';
+import {
+  PrismaService,
+  type DbPoolStats,
+  type DbPoolStatsMulti,
+} from '../prisma/prisma.service.js';
 import { FAILED_WINDOW_SECONDS, JOB_TYPES, JobMetricsReader } from './job-metrics.js';
 import { legacyKeyCounters } from '../storage/object-keys.js';
 import { LEDGER_FILLED_SETTING } from '../storage/storage-ledger.service.js';
@@ -40,7 +44,7 @@ export interface TileCacheStatsSource {
 }
 
 export interface DbPoolStatsSource {
-  poolStats(): DbPoolStats;
+  poolStats(): DbPoolStats | DbPoolStatsMulti;
 }
 
 export const TILE_CACHE_STATS = Symbol('TILE_CACHE_STATS');
@@ -243,10 +247,61 @@ export class MetricsService {
     });
     new Gauge({
       name: 'gratisgis_db_pool_max',
-      help: 'Configured size of the Prisma pool (DB_POOL_MAX).',
+      help: 'Configured size of the Prisma pool (DB_POOL_MAX; in multi mode, minus the system share).',
       registers: [registry],
       collect() {
         this.set(source.poolStats().max);
+      },
+    });
+    // Multi mode only: the system pool and the stamping pool's counters.
+    // The reads return nothing in single mode, so the series are absent.
+    const multi = (): DbPoolStatsMulti | undefined => {
+      const s = source.poolStats();
+      return 'system' in s ? s : undefined;
+    };
+    new Gauge({
+      name: 'gratisgis_db_system_pool_connections',
+      help: 'Connections in the system-login pool by state (in_use, idle). Multi mode only.',
+      labelNames: ['state'],
+      registers: [registry],
+      collect() {
+        const s = multi()?.system;
+        if (!s) return;
+        this.set({ state: 'in_use' }, Math.max(0, s.total - s.idle));
+        this.set({ state: 'idle' }, s.idle);
+      },
+    });
+    new Gauge({
+      name: 'gratisgis_db_system_pool_waiting',
+      help: 'Queries waiting for a free connection in the system-login pool. Multi mode only.',
+      registers: [registry],
+      collect() {
+        const s = multi()?.system;
+        if (s) this.set(s.waiting);
+      },
+    });
+    new Gauge({
+      name: 'gratisgis_db_system_pool_max',
+      help: 'Configured size of the system-login pool (DB_SYSTEM_POOL_MAX). Multi mode only.',
+      registers: [registry],
+      collect() {
+        const s = multi()?.system;
+        if (s) this.set(s.max);
+      },
+    });
+    new Gauge({
+      name: 'gratisgis_db_tenant_checkouts',
+      help: 'Connection checkouts since start by outcome: stamped, skipped (same org as last time), system, dirty (destroyed, returned mid-transaction), failed. Multi mode only.',
+      labelNames: ['outcome'],
+      registers: [registry],
+      collect() {
+        const c = multi()?.checkouts;
+        if (!c) return;
+        this.set({ outcome: 'stamped' }, c.stamped);
+        this.set({ outcome: 'skipped' }, c.skipped);
+        this.set({ outcome: 'system' }, c.system);
+        this.set({ outcome: 'dirty' }, c.dirty);
+        this.set({ outcome: 'failed' }, c.failed);
       },
     });
   }

@@ -39,6 +39,23 @@ const PATTERNS = {
 };
 const KINDS = Object.keys(PATTERNS);
 
+// The three session settings the connection pool stamps for row-level
+// security. Only the pool file may name them: code that wrote one could
+// act for another org, or read the stamp and trust it. `gratis.claim_token`
+// and other names stay allowed.
+const FORBIDDEN_SETTINGS = /\bgratis\.(?:org_id|ctx|user_id)\b/g;
+const SETTINGS_ALLOWED_IN = new Set(['apps/portal-api/src/common/tenant-pool.ts']);
+
+/** Lines in one file's source that name a stamp setting (comments ignored). */
+export function findForbiddenSettings(src) {
+  const text = stripComments(src);
+  const hits = [];
+  for (const m of text.matchAll(FORBIDDEN_SETTINGS)) {
+    hits.push({ name: m[0], line: text.slice(0, m.index).split('\n').length });
+  }
+  return hits;
+}
+
 /**
  * Blank out comments, keeping line breaks so line numbers stay right.
  * Strings and template literals are kept as they are: a "//" inside a
@@ -174,6 +191,18 @@ export function compare(baseline, actual) {
   return problems;
 }
 
+/** Files other than the pool that name a stamp setting, as messages. */
+function forbiddenSettingProblems(root) {
+  const problems = [];
+  for (const file of walk(join(root, SCAN_DIR), root, []).sort()) {
+    if (SETTINGS_ALLOWED_IN.has(file)) continue;
+    for (const h of findForbiddenSettings(readFileSync(join(root, file), 'utf8'))) {
+      problems.push(`${file}:${h.line} names ${h.name}`);
+    }
+  }
+  return problems;
+}
+
 function totals(counts) {
   const t = Object.fromEntries(KINDS.map((k) => [k, 0]));
   for (const c of Object.values(counts)) for (const k of KINDS) t[k] += c[k] ?? 0;
@@ -245,6 +274,19 @@ function selfTest() {
     if (!ok) failed++;
     console.log(`${ok ? 'ok  ' : 'FAIL'} self-test: ${c.name} (${c.got}, want ${c.want})`);
   }
+  const names = [
+    { name: 'a stamp setting in a string is found', src: "sql`SELECT set_config('gratis.org_id', ${x}, false)`", want: 1 },
+    { name: 'all three names are found', src: "'gratis.org_id' 'gratis.ctx' 'gratis.user_id'", want: 3 },
+    { name: 'a stamp setting in a comment is ignored', src: "// reads gratis.org_id\nconst a = 1;", want: 0 },
+    { name: 'gratis.claim_token stays allowed', src: "current_setting('gratis.claim_token')", want: 0 },
+    { name: 'a longer name is not the setting', src: "'gratis.ctx_other'", want: 0 },
+  ];
+  for (const c of names) {
+    const got = findForbiddenSettings(c.src).length;
+    const ok = got === c.want;
+    if (!ok) failed++;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} self-test: ${c.name} (${got}, want ${c.want})`);
+  }
   if (failed) {
     console.error(`check-raw-sql self-test: ${failed} case(s) failed`);
     process.exit(1);
@@ -278,6 +320,12 @@ function main() {
     process.exit(1);
   }
   const baseline = JSON.parse(readFileSync(join(root, BASELINE), 'utf8')).files ?? {};
+  const settingProblems = forbiddenSettingProblems(root);
+  if (settingProblems.length) {
+    console.error('Only apps/portal-api/src/common/tenant-pool.ts may name the connection stamp settings:');
+    for (const p of settingProblems) console.error(`  ${p}`);
+    process.exit(1);
+  }
   const problems = compare(baseline, counts);
   if (problems.length) {
     console.error('Raw SQL call sites differ from the baseline:');

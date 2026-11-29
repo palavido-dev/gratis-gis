@@ -489,7 +489,19 @@ services:
       GDAL_HTTP_TIMEOUT: "5"
       CPL_VSIL_CURL_USE_HEAD: "NO"
       GDAL_ALLOWED_DRIVERS: "GeoJSON,GeoJSONSeq,ESRI Shapefile,GPKG,OpenFileGDB,FileGDB,CSV,GPX,GML,KML,LIBKML,MapInfo File,FlatGeobuf,SQLite,DXF,OSM,XLSX,ODS"
-      DATABASE_URL: postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gratisgis}
+      DATABASE_URL: ${APP_DATABASE_URL:-postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gratisgis}}
+      # Hosted service only (GRATIS_TENANCY=multi). DATABASE_URL is the
+      # table owner unless APP_DATABASE_URL is set. In multi mode the
+      # API refuses to start on the owner login, so a hosted install
+      # sets APP_DATABASE_URL to the gratisgis_app login (see
+      # infra/postgres/create-db-roles.sh).
+      # SYSTEM_DATABASE_URL is the login that skips row-level security;
+      # MIGRATE_DATABASE_URL is the owner, for partition maintenance,
+      # pg_dump and pg_restore. Both are empty on a self-hosted install.
+      SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL:-}
+      MIGRATE_DATABASE_URL: ${MIGRATE_DATABASE_URL:-}
+      # Share of DB_POOL_MAX given to the system login's pool (default a fifth).
+      DB_SYSTEM_POOL_MAX: ${DB_SYSTEM_POOL_MAX:-}
       # Token issuer side: KEYCLOAK_URL is the public-facing Keycloak
       # base, used both as the JWT issuer prefix and as the JWKS
       # fetch root. The api code reads this via process.env.KEYCLOAK_URL
@@ -874,7 +886,19 @@ services:
       GDAL_HTTP_TIMEOUT: "5"
       CPL_VSIL_CURL_USE_HEAD: "NO"
       GDAL_ALLOWED_DRIVERS: "GeoJSON,GeoJSONSeq,ESRI Shapefile,GPKG,OpenFileGDB,FileGDB,CSV,GPX,GML,KML,LIBKML,MapInfo File,FlatGeobuf,SQLite,DXF,OSM,XLSX,ODS"
-      DATABASE_URL: postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gratisgis}
+      DATABASE_URL: ${APP_DATABASE_URL:-postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gratisgis}}
+      # Hosted service only (GRATIS_TENANCY=multi). DATABASE_URL is the
+      # table owner unless APP_DATABASE_URL is set. In multi mode the
+      # API refuses to start on the owner login, so a hosted install
+      # sets APP_DATABASE_URL to the gratisgis_app login (see
+      # infra/postgres/create-db-roles.sh).
+      # SYSTEM_DATABASE_URL is the login that skips row-level security;
+      # MIGRATE_DATABASE_URL is the owner, for partition maintenance,
+      # pg_dump and pg_restore. Both are empty on a self-hosted install.
+      SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL:-}
+      MIGRATE_DATABASE_URL: ${MIGRATE_DATABASE_URL:-}
+      # Share of DB_POOL_MAX given to the system login's pool (default a fifth).
+      DB_SYSTEM_POOL_MAX: ${DB_SYSTEM_POOL_MAX:-}
       KEYCLOAK_URL: https://${AUTH_DOMAIN:-auth.gratisgis.org}
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-gratis-gis}
@@ -977,7 +1001,12 @@ services:
       # Small Prisma pool: the script claimer is a light poll loop. See
       # the portal-worker note above on the shared max_connections budget.
       DB_POOL_MAX: "4"
-      DATABASE_URL: postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gratisgis}
+      DATABASE_URL: ${APP_DATABASE_URL:-postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gratisgis}}
+      # Hosted service only. In multi mode the script claimer needs the
+      # login that skips row-level security (for the claim) as well as
+      # the app login above; without it the process stops at boot.
+      SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL:-}
+      DB_SYSTEM_POOL_MAX: ${DB_SYSTEM_POOL_MAX:-}
       SCRIPT_EXECUTOR_URL: http://script-executor:4100
       SCRIPT_EXECUTOR_TOKEN: ${SCRIPT_EXECUTOR_TOKEN:?SCRIPT_EXECUTOR_TOKEN must be set in .env.prod (Compose reads it even when the scripts profile is off; run ./infra/bootstrap.sh)}
       SCRIPT_TIMEOUT_SECONDS: ${SCRIPT_TIMEOUT_SECONDS:-300}
@@ -1145,7 +1174,13 @@ services:
       portal-migrate:
         condition: service_completed_successfully
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gratisgis}
+      DATABASE_URL: ${APP_DATABASE_URL:-postgresql://${POSTGRES_USER:-gratisgis}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gratisgis}}
+      # Hosted service only: the login that skips row-level security. The
+      # worker serves every organization and writes the storage ledger.
+      SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL:-}
+      # Must match portal-api. In multi mode the worker claims analysis
+      # jobs through claim_next_job, so orgs take turns and caps hold.
+      GRATIS_TENANCY: ${GRATIS_TENANCY:-}
       MINIO_ENDPOINT: http://minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
@@ -1231,6 +1266,13 @@ services:
       # NextAuth: must match the public Keycloak issuer so iss claim
       # validates. NEXTAUTH_URL is the canonical public app URL.
       NEXTAUTH_URL: ${PUBLIC_URL:-https://demo.gratisgis.org}
+      # Hosted service only. With a base domain each organization has
+      # its own address and the web app takes the origin of every
+      # request from it instead of NEXTAUTH_URL. Unset means one
+      # address, as before.
+      GRATIS_TENANCY: ${GRATIS_TENANCY:-}
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      OPERATOR_TENANT_SCHEME: ${OPERATOR_TENANT_SCHEME:-}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?NEXTAUTH_SECRET must be set in .env.prod}
       # The web's auth.ts builds the issuer from KEYCLOAK_URL +
       # KEYCLOAK_REALM (it is not the same as the api's
@@ -1343,10 +1385,15 @@ services:
       # values in .env.prod:
       #   docker run --rm caddy caddy hash-password --plaintext '...'
       # and single-quote the hash there so nothing expands the $ signs.
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      CLOUD_DNS_PROVIDER: ${CLOUD_DNS_PROVIDER:-}
+      DNS_API_TOKEN: ${DNS_API_TOKEN:-}
       STATS_USER: ${STATS_USER:-stats}
       STATS_HASH: ${STATS_HASH:-$$2a$$14$$h.JUdPIZywlDk54gHFpKa..58uz7UVWNW/NvgJw4kC8ziYgQwGC4K}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # CADDYFILE=Caddyfile.tenants gives each organization its own
+      # address. Unset, the stock single-address file is used.
+      - ./${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
       # Access logs Caddy writes and the rendered dashboard it serves.

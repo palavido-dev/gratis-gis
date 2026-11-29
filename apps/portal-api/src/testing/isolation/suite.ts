@@ -12,6 +12,8 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 
 import type { TenancyMode } from '../../common/tenancy.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import { installQueryTripwire, type Tripwire } from '../query-tripwire.js';
 import {
   changedTables,
   fingerprint,
@@ -20,13 +22,16 @@ import {
 } from './fingerprint.js';
 import {
   bootIsolationApp,
+  createLockLogins,
   createMigratedDatabase,
   dropDatabase,
+  dropLockLogins,
   type IsolationApp,
+  type LockLogins,
 } from './harness.js';
 import { KNOWN_GAPS, type KnownGap } from './known-gaps.js';
 import { DEFAULT_PARAMS, ROUTES, type Ref, type RouteEntry } from './routes.js';
-import { api, orgId, seedTwoOrgs, type ApiResult, type Fixtures, type OrgFixture } from './seed.js';
+import { api, orgId, seedTwoOrgs, setHostBase, type ApiResult, type Fixtures, type OrgFixture } from './seed.js';
 
 export type Verdict = { ok: boolean; problems: string[] };
 
@@ -36,7 +41,23 @@ export type SuiteState = {
   fx: Fixtures;
   pool: Pool;
   databaseUrl: string;
+  /** Multi mode only: watches every org-context query on an org table. */
+  tripwire?: Tripwire;
+  /** True when the app routes requests to an org by their address. */
+  hosts?: boolean;
+  /** Multi mode: the app runs as the restricted logins (the database lock is on). */
+  lock?: LockLogins;
 };
+
+/**
+ * Multi mode runs with the database lock on: the app connects as the
+ * restricted app login and does system work as the system login, as a
+ * hosted install does. `ISOLATION_LOCK=0` runs it as the owner instead,
+ * to tell a lock failure from any other.
+ */
+export function lockEnabled(mode: TenancyMode): boolean {
+  return mode === 'multi' && process.env.ISOLATION_LOCK !== '0';
+}
 
 const is2xx = (s: number): boolean => s >= 200 && s < 300;
 
@@ -256,7 +277,13 @@ export async function runCheck(state: SuiteState, key: string, base: RouteEntry)
       // Fail closed: a list that names no org answers 404 in multi mode.
       const names = (r: ApiResult): boolean =>
         [...Object.values(A.items), ...Object.values(B.items)].some((id) => r.text.includes(id));
-      if (mode === 'multi' && noOrg.status !== 404) {
+      // Routed by address, a call with no ?org= is about the org of its
+      // address, which the harness sets to org A for a signed-out call.
+      if (state.hosts) {
+        if (!is2xx(noOrg.status)) problems.push(`no ?org= at A's address: expected 2xx, got ${short(noOrg)}`);
+        const bIds = Object.values(B.items).filter((id) => noOrg.text.includes(id));
+        if (bIds.length) problems.push(`no ?org= at A's address saw B's items: ${bIds.join(', ')}`);
+      } else if (mode === 'multi' && noOrg.status !== 404) {
         problems.push(`no ?org= in multi mode: expected 404, got ${short(noOrg)}`);
       }
       if (mode === 'single' && !is2xx(noOrg.status))
@@ -270,6 +297,11 @@ export async function runCheck(state: SuiteState, key: string, base: RouteEntry)
         [B.users.admin, 'B'],
       ] as const) {
         const r = await api(state.app.baseUrl, who, method, withOrg(A.slug), body);
+        // Routed by address, B's own address does not serve A's list.
+        if (state.hosts && who !== null) {
+          if (r.status !== 404) problems.push(`${label} at B's address with ?org=<A>: expected 404, got ${short(r)}`);
+          continue;
+        }
         if (!is2xx(r.status))
           problems.push(`${label} with ?org=<A>: expected 2xx, got ${short(r)}`);
         const leaks = A.secrets.filter((s) => r.text.includes(s));
@@ -440,28 +472,61 @@ export function expectVerdict(mode: TenancyMode, key: string, v: Verdict): void 
   if (!v.ok) throw new Error(`${key} (${mode}):\n  ${v.problems.join('\n  ')}`);
 }
 
-export async function startSuite(mode: TenancyMode, baseUrl: string): Promise<SuiteState> {
-  const name = `gg_isolation_${mode}`;
+/** Base domain the host-routed run of the suite uses. */
+export const SUITE_BASE_DOMAIN = 'cloud.test';
+
+export async function startSuite(
+  mode: TenancyMode,
+  baseUrl: string,
+  opts: { hosts?: boolean } = {},
+): Promise<SuiteState> {
+  const name = suiteDatabaseName(mode, opts.hosts === true);
   const databaseUrl = await createMigratedDatabase(baseUrl, name);
   resetFingerprintPlan();
+  const baseDomain = opts.hosts ? SUITE_BASE_DOMAIN : undefined;
+  setHostBase(baseDomain, baseDomain === undefined ? undefined : 'iso-a');
+  const lock = lockEnabled(mode) ? createLockLogins(baseUrl, name) : undefined;
   const app = await bootIsolationApp({
     mode,
-    databaseUrl,
+    databaseUrl: lock?.appUrl ?? databaseUrl,
+    systemDatabaseUrl: lock?.systemUrl,
     operatorOrgId: mode === 'multi' ? orgId('OP') : undefined,
+    baseDomain,
   });
+  // Before seeding, so the queries the seeding calls make are watched too.
+  const tripwire =
+    mode === 'multi'
+      ? installQueryTripwire(app.app.get(PrismaService) as unknown as Record<string, unknown>)
+      : undefined;
   const fx = await seedTwoOrgs(databaseUrl, app.baseUrl, app.realm);
   const pool = new Pool({ connectionString: databaseUrl, max: 2 });
-  return { mode, app, fx, pool, databaseUrl };
+  return {
+    mode,
+    app,
+    fx,
+    pool,
+    databaseUrl,
+    hosts: opts.hosts === true,
+    ...(tripwire ? { tripwire } : {}),
+    ...(lock ? { lock } : {}),
+  };
+}
+
+function suiteDatabaseName(mode: TenancyMode, hosts: boolean): string {
+  return `gg_isolation_${mode}${hosts ? '_hosts' : ''}`;
 }
 
 export async function stopSuite(
   state: SuiteState | undefined,
   baseUrl: string,
   mode: TenancyMode,
+  opts: { hosts?: boolean } = {},
 ): Promise<void> {
   await state?.pool.end();
   await state?.app.close();
-  await dropDatabase(baseUrl, `gg_isolation_${mode}`);
+  setHostBase(undefined);
+  await dropDatabase(baseUrl, suiteDatabaseName(mode, opts.hosts === true));
+  if (state?.lock) await dropLockLogins(baseUrl, state.lock);
 }
 
 /** Routes in the order the suite probes them: reads, then writes, deletes last. */

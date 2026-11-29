@@ -177,8 +177,20 @@ def log(msg: str) -> None:
     print(msg, flush=True)
 
 
+def db_connect_url() -> str:
+    """The database login for this worker.
+
+    On the hosted service (one install, many organizations) the worker
+    serves every organization and writes the storage ledger, so it
+    connects as the system login, which row-level security does not
+    apply to. SYSTEM_DATABASE_URL is empty or unset on a self-hosted
+    install, which has one login: DATABASE_URL.
+    """
+    return os.environ.get("SYSTEM_DATABASE_URL", "").strip() or os.environ["DATABASE_URL"]
+
+
 def db_connect():
-    return psycopg2.connect(os.environ["DATABASE_URL"])
+    return psycopg2.connect(db_connect_url())
 
 
 def s3_client():
@@ -710,15 +722,26 @@ def reclaim_abandoned_scratch(conn) -> int:
 
 def claim_job(conn):
     with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-        cur.execute(
-            """
-            SELECT * FROM analysis_job
-            WHERE state = 'queued'
-            ORDER BY created_at
-            LIMIT 1
-            FOR UPDATE SKIP LOCKED
-            """
-        )
+        if os.environ.get("GRATIS_TENANCY", "").strip().lower() == "multi":
+            # Many orgs on one install: claim_next_job takes turns between
+            # orgs and skips an org at its running cap. It returns the id
+            # of a row it has locked in this transaction.
+            cur.execute("SELECT claim_next_job('analysis_job') AS id")
+            picked = cur.fetchone()
+            if picked is None or picked["id"] is None:
+                conn.commit()
+                return None
+            cur.execute("SELECT * FROM analysis_job WHERE id = %s", (picked["id"],))
+        else:
+            cur.execute(
+                """
+                SELECT * FROM analysis_job
+                WHERE state = 'queued'
+                ORDER BY created_at
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+                """
+            )
         job = cur.fetchone()
         if job is None:
             conn.commit()
@@ -3977,8 +4000,27 @@ HANDLERS = {
 }
 
 
+def tenancy_mismatch_warning() -> str | None:
+    """A warning when the worker looks like it serves many orgs but is not
+    told so. SYSTEM_DATABASE_URL is set only on the hosted service; without
+    GRATIS_TENANCY=multi the worker claims jobs oldest first, so one org's
+    jobs are not shared out fairly and the org job caps do not apply."""
+    if os.environ.get("SYSTEM_DATABASE_URL", "").strip() and (
+        os.environ.get("GRATIS_TENANCY", "").strip().lower() != "multi"
+    ):
+        return (
+            "WARNING: SYSTEM_DATABASE_URL is set but GRATIS_TENANCY is not 'multi'. "
+            "Analysis jobs are claimed oldest first: orgs do not take turns and "
+            "max_concurrent_jobs is not applied. Set GRATIS_TENANCY=multi to match portal-api."
+        )
+    return None
+
+
 def main() -> None:
     log(f"pointcloud-worker starting (poll every {POLL_SECONDS}s)")
+    warning = tenancy_mismatch_warning()
+    if warning:
+        log(warning)
     while True:
         try:
             conn = db_connect()

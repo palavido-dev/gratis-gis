@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { hostRoutingOn } from '@/lib/tenant-host';
 import type { MetadataRoute } from 'next';
 import { loadAllDocs } from '@/lib/help/content';
 import { portalUrl } from '@/lib/portal-url';
@@ -25,6 +26,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // lib/seo.ts), so it lists none. A sitemap of noindex pages would
   // send search engines mixed signals.
   if (IS_PUBLIC_TEST_INSTANCE) return [];
+  // Routed by address, nothing is listed until an org turns indexing on.
+  if (hostRoutingOn()) return [];
   const now = new Date();
   const staticEntries: MetadataRoute.Sitemap = [
     {

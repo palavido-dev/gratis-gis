@@ -297,11 +297,13 @@ describe('DataLayerFeaturesController.geoparquet limits', () => {
             }),
         );
         const res = () => ({ setHeader: jest.fn(), req: undefined }) as unknown as Response;
+        // Two different organizations fill both slots: in many-org mode
+        // one organization may hold only its share (see the next test).
         const a = runAsOrg('org-a', () =>
-          controller.geoparquet(res(), makeUser(), ITEM_ID, LAYER_ID),
+          controller.geoparquet(res(), makeUser({ orgId: 'org-a' }), ITEM_ID, LAYER_ID),
         );
-        const b = runAsOrg('org-a', () =>
-          controller.geoparquet(res(), makeUser(), ITEM_ID, LAYER_ID),
+        const b = runAsOrg('org-b', () =>
+          controller.geoparquet(res(), makeUser({ orgId: 'org-b' }), ITEM_ID, LAYER_ID),
         );
         for (let i = 0; i < 500 && release.length < 2; i += 1) {
           await new Promise((r) => setTimeout(r, 10));
@@ -309,7 +311,9 @@ describe('DataLayerFeaturesController.geoparquet limits', () => {
         expect(release).toHaveLength(2);
         const third = res();
         await expect(
-          runAsOrg('org-b', () => controller.geoparquet(third, makeUser(), ITEM_ID, LAYER_ID)),
+          runAsOrg('org-c', () =>
+            controller.geoparquet(third, makeUser({ orgId: 'org-c' }), ITEM_ID, LAYER_ID),
+          ),
         ).rejects.toMatchObject({
           status: 429,
           message: 'Other exports are running on the server right now. Try again in a minute.',
@@ -328,6 +332,52 @@ describe('DataLayerFeaturesController.geoparquet limits', () => {
       }
     },
   );
+
+  it('multi tenancy: one organization cannot hold both export slots while others wait', async () => {
+    const before = process.env.GRATIS_TENANCY;
+    process.env.GRATIS_TENANCY = 'multi';
+    resetTenancyModeForTests();
+    try {
+      const { controller } = makeController({ canDownload: true });
+      const release: Array<() => void> = [];
+      writeExport.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            release.push(() => reject(new Error('stopped')));
+          }),
+      );
+      const res = () => ({ setHeader: jest.fn(), req: undefined }) as unknown as Response;
+      const first = runAsOrg('org-a', () =>
+        controller.geoparquet(res(), makeUser({ orgId: 'org-a' }), ITEM_ID, LAYER_ID),
+      );
+      for (let i = 0; i < 500 && release.length < 1; i += 1) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(release).toHaveLength(1);
+      const again = res();
+      await expect(
+        runAsOrg('org-a', () =>
+          controller.geoparquet(again, makeUser({ orgId: 'org-a' }), ITEM_ID, LAYER_ID),
+        ),
+      ).rejects.toMatchObject({ status: 429, message: expect.stringContaining('share') });
+      expect(again.setHeader).toHaveBeenCalledWith('Retry-After', '30');
+      // Another organization still gets the second slot.
+      const other = runAsOrg('org-b', () =>
+        controller.geoparquet(res(), makeUser({ orgId: 'org-b' }), ITEM_ID, LAYER_ID),
+      );
+      for (let i = 0; i < 500 && release.length < 2; i += 1) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(release).toHaveLength(2);
+      const settled = Promise.allSettled([first, other]);
+      release.forEach((fn) => fn());
+      await settled;
+    } finally {
+      if (before === undefined) delete process.env.GRATIS_TENANCY;
+      else process.env.GRATIS_TENANCY = before;
+      resetTenancyModeForTests();
+    }
+  });
 
   it('stops pulling rows once the client has gone', async () => {
     const { controller, iterateFeatures } = makeController({ canDownload: true });

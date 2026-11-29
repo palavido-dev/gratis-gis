@@ -4,7 +4,8 @@
 import { useRef, useState } from 'react';
 import { Loader2, Trash2, Upload } from 'lucide-react';
 import { EntityBadge, type BadgeRounded, type BadgeSize } from '@gratis-gis/ui';
-import { presignUpload, type PresignKind } from '@/lib/presign-upload';
+import { useT } from '@/lib/i18n/locale-context';
+import { presignErrorText, presignUpload, type PresignKind } from '@/lib/presign-upload';
 import { IMAGE_UPLOAD_MAX_MB } from '@gratis-gis/shared-types';
 
 export type AssetKind = Extract<
@@ -56,6 +57,7 @@ export function ImageUploader({
   rounded = 'md',
   hint,
 }: Props) {
+  const t = useT();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +101,7 @@ export function ImageUploader({
       // 3. Hand the URL back to the parent for persistence.
       onChange(publicUrl);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed');
+      setError(presignErrorText(err, t, 'Upload failed'));
     } finally {
       setBusy(false);
     }

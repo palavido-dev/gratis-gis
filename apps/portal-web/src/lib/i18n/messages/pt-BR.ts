@@ -68,6 +68,14 @@ export const ptBR: Partial<CatalogShape> = {
     configurationTitle: 'Configuração do visualizador',
     removeLayerAria: 'Remover camada',
   },
+  storageLimit: {
+    title: 'Armazenamento',
+    barLabel: 'Armazenamento em uso',
+    usage: '{used} de {limit} em uso ({percent}%)',
+    nearly: 'O armazenamento está quase cheio. Exclua os arquivos de que não precisa mais ou peça um limite maior antes que os envios sejam recusados.',
+    full: 'O armazenamento está cheio. Novos envios são recusados até que você libere espaço ou o limite seja aumentado. As exportações continuam funcionando.',
+    uploadRefused: 'O armazenamento está cheio. Libere espaço ou peça mais a um administrador e tente novamente.',
+  },
   adminHome: {
     title: 'Administração',
     intro: 'Configurações e ferramentas para administrar este portal, agrupadas pelo que você quer fazer.',
@@ -3838,6 +3846,33 @@ export const ptBR: Partial<CatalogShape> = {
       'Você abriu {opened}. O login está configurado para {canonical}, então continuar enviaria o navegador para lá. Defina isto no arquivo compose e reinicie:',
     wrongHostRestart:
       'Mantenha os volumes. A próxima inicialização atualiza o Keycloak. Para HTTPS no Tailscale, use o nome MagicDNS com https:// e o Tailscale Serve. Um IP da tailnet continua em http:// com a porta.',
+  },
+  /** Addresses that belong to one organization each. */
+  orgAddress: {
+    mismatchTitle:
+      'Você entrou em outra organização',
+    mismatchBody:
+      'Este endereço pertence a uma organização diferente da sua conta. Sua conta está em {org}.',
+    mismatchBodyGeneric:
+      'Este endereço pertence a uma organização diferente da sua conta.',
+    mismatchGo:
+      'Ir para a sua organização',
+    mismatchSignOut:
+      'Sair',
+    notFoundTitle:
+      'Não encontramos este endereço',
+    notFoundBody:
+      'Confira o endereço ou peça o link correto a quem convidou você.',
+    findTitle:
+      'Encontre a sua organização',
+    findBody:
+      'Digite o seu e-mail. Se ele pertencer a uma conta, enviamos uma mensagem com o endereço da sua organização.',
+    findEmail:
+      'E-mail',
+    findSend:
+      'Enviar o link',
+    findDone:
+      'Se esse e-mail pertencer a uma conta, uma mensagem está a caminho.',
   },
   adminSecurity: {
     embedTitle:

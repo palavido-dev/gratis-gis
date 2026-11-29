@@ -9,6 +9,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -17,18 +18,41 @@ import {
 import { ApiExcludeController } from '@nestjs/swagger';
 
 import { KeycloakAdminService } from '../admin/keycloak-admin.service.js';
+import { orgJobCounts } from '../common/fair-queue.js';
 import { OperatorApi } from '../common/operator-api.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { EntitlementService, type Entitlement } from '../storage/entitlement.service.js';
+import { StorageLedgerService } from '../storage/storage-ledger.service.js';
+import { StorageQuotaService } from '../storage/storage-quota.service.js';
 import { createInputFrom } from './create-input.js';
 import { hashRequest, IdempotencyService, requireIdempotencyKey } from './idempotency.service.js';
 import { OperatorAuditService } from './operator-audit.service.js';
 import { OperatorAuthGuard, type OperatorRequest } from './operator-auth.guard.js';
 import { OperatorError } from './operator-error.js';
 import { OperatorOrgsService, orgSummary } from './operator-orgs.service.js';
-import { CreateOrgDto, UpdateOrgDto } from './operator.dto.js';
+import { CreateOrgDto, EntitlementDto, UpdateOrgDto } from './operator.dto.js';
 import { ProvisioningService } from './provisioning.service.js';
 import { TenantHostService } from './tenant-host.service.js';
+
+function entitlementBody(
+  orgId: string,
+  e: Entitlement,
+) {
+  return {
+    orgId,
+    planCode: e.planCode,
+    storageBytesLimit: e.storageBytesLimit,
+    storageGracePct: e.storageGracePct,
+    maxConcurrentJobs: e.maxConcurrentJobs,
+    maxUploadBytes: e.maxUploadBytes,
+    aiMonthlyRequests: e.aiMonthlyRequests,
+    historyRetentionDays: e.historyRetentionDays,
+    features: e.features,
+    source: e.source,
+    updatedAt: e.updatedAt?.toISOString() ?? null,
+  };
+}
 
 interface Answer {
   code: number;
@@ -62,6 +86,9 @@ export class OperatorController {
     private readonly audit: OperatorAuditService,
     private readonly hosts: TenantHostService,
     private readonly keycloak: KeycloakAdminService,
+    private readonly entitlements: EntitlementService,
+    private readonly ledger: StorageLedgerService,
+    private readonly quota: StorageQuotaService,
   ) {}
 
   @Get('health')
@@ -92,6 +119,87 @@ export class OperatorController {
   @Get('orgs/:id')
   async detail(@Param('id') id: string) {
     return runAsSystem('operator:org.get', () => this.orgs.detail(id));
+  }
+
+  /**
+   * Set an org's limits. The control plane computes them (base plan
+   * plus packs) and pushes the numbers; the portal keeps no prices.
+   * Replaces the whole entitlement. Takes effect in this process now
+   * and in the others within a minute.
+   */
+  @Put('orgs/:id/entitlement')
+  async putEntitlement(
+    @Param('id') id: string,
+    @Headers('idempotency-key') keyHeader: string | undefined,
+    @Body() dto: EntitlementDto,
+    @Req() req: OperatorRequest,
+    @Res({ passthrough: true }) res: ResLike,
+  ) {
+    return this.once(keyHeader, 'org.entitlement', id, dto, req, res, async () => {
+      const org = await this.orgs.find(id);
+      const out = await this.entitlements.put(org.id, {
+        storageBytesLimit: dto.storageBytesLimit,
+        storageGracePct: dto.storageGracePct ?? 5,
+        planCode: dto.planCode ?? null,
+        maxConcurrentJobs: dto.maxConcurrentJobs ?? null,
+        maxUploadBytes: dto.maxUploadBytes ?? null,
+        aiMonthlyRequests: dto.aiMonthlyRequests ?? null,
+        historyRetentionDays: dto.historyRetentionDays ?? null,
+        features: dto.features ?? {},
+        source: 'operator',
+      });
+      await this.audit.record(this.callerOf(req), 'operator.org.entitlement', org.id, 'succeeded', {
+        storageBytesLimit: String(out.storageBytesLimit),
+        historyRetentionDays: String(out.historyRetentionDays),
+      });
+      // A raised limit can lower the level, a lowered one can raise it.
+      await this.quota.evaluateThresholds(org.id);
+      return { code: 200, body: entitlementBody(org.id, out), orgId: org.id };
+    });
+  }
+
+  /** What an org uses against its limits, and its recent threshold events. */
+  @Get('orgs/:id/usage')
+  async usage(@Param('id') id: string) {
+    return runAsSystem('operator:org.usage', async () => {
+      const org = await this.orgs.find(id);
+      const [usage, snap, ent, events, jobs] = await Promise.all([
+        this.ledger.usage(org.id),
+        this.quota.snapshot(org.id),
+        this.entitlements.find(org.id),
+        this.prisma.orgUsageEvent.findMany({
+          where: { orgId: org.id },
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+        }),
+        orgJobCounts(this.prisma, org.id),
+      ]);
+      return {
+        orgId: org.id,
+        jobs,
+        entitlement: ent ? entitlementBody(org.id, ent) : null,
+        storage: {
+          usedBytes: snap.usedBytes,
+          heldBytes: snap.heldBytes,
+          limitBytes: snap.limitBytes,
+          graceBytes: snap.graceBytes,
+          percent: snap.percent,
+          objectBytes: usage.objectBytes,
+          featureBytes: usage.featureBytes,
+          historyBytes: usage.historyBytes,
+          byKind: usage.byKind,
+          measuredAt: usage.updatedAt?.toISOString() ?? null,
+          reconciledAt: usage.reconciledAt?.toISOString() ?? null,
+        },
+        events: events.map((e) => ({
+          id: e.id,
+          threshold: e.threshold,
+          usedBytes: Number(e.usedBytes),
+          limitBytes: Number(e.limitBytes),
+          at: e.createdAt.toISOString(),
+        })),
+      };
+    });
   }
 
   @Post('orgs')

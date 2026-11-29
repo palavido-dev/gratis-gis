@@ -87,7 +87,35 @@ export function orgId(org: OrgKey): string {
   return ORG_IDS[org];
 }
 
+/**
+ * When set, every request of `api()` names the address of an org, as
+ * the proxy would: the org of the token it carries, or the org its
+ * `?org=` names. Set by a suite that boots the app with a base domain.
+ */
+let hostBase: string | undefined;
+/** The org whose address a signed-out call uses when it names no org. */
+let defaultSlug: string | undefined;
+const slugOfToken = new Map<string, string>();
+
+export function setHostBase(base: string | undefined, anonymousSlug?: string): void {
+  hostBase = base;
+  defaultSlug = anonymousSlug;
+  if (base === undefined) slugOfToken.clear();
+}
+
+/** The address of an org under the suite's base domain. */
+export function hostOf(slug: string): string {
+  if (hostBase === undefined) throw new Error('no base domain is set');
+  return `${slug}.${hostBase}`;
+}
+
 export function tokenFor(u: Omit<FixtureUser, 'token'>, slug: string): string {
+  const token = signTestTokenFor(u, slug);
+  slugOfToken.set(token, slug);
+  return token;
+}
+
+function signTestTokenFor(u: Omit<FixtureUser, 'token'>, slug: string): string {
   return signTestToken({
     sub: u.id,
     preferred_username: u.username,
@@ -111,6 +139,10 @@ export async function api(
 ): Promise<ApiResult> {
   const headers: Record<string, string> = { ...extraHeaders };
   if (user) headers.authorization = `Bearer ${user.token}`;
+  if (hostBase !== undefined && !('x-forwarded-host' in headers)) {
+    const slug = (user && slugOfToken.get(user.token)) ?? orgNamedBy(path) ?? defaultSlug;
+    if (slug) headers['x-forwarded-host'] = hostOf(slug);
+  }
   let payload: string | undefined;
   if (body !== undefined) {
     headers['content-type'] = 'application/json';
@@ -133,6 +165,13 @@ export async function api(
     }
   }
   return { status: res.status, body: parsed, text, headers: res.headers };
+}
+
+/** The org a path names with `?org=`, for a signed-out call. */
+function orgNamedBy(path: string): string | undefined {
+  const q = path.indexOf('?');
+  if (q < 0) return undefined;
+  return new URLSearchParams(path.slice(q + 1)).get('org') ?? undefined;
 }
 
 function must<T>(r: ApiResult, what: string): T {
@@ -394,6 +433,7 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     const b = key1.body as { id: string; token: string };
     fx.apiKeyId = b.id;
     fx.apiKeyToken = b.token;
+    slugOfToken.set(b.token, fx.slug);
     fx.secrets.push(b.id);
   }
 
@@ -468,6 +508,63 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'feature-attachment', 5, $3) RETURNING key AS id`,
     [`feature-attachment/${fx.attachmentKey}`, id, layer],
   );
+  // One row of every other table that carries an org id, so a list or
+  // lookup probe on it cannot pass because the table is empty (see
+  // seed-coverage.ts). The values are inert placeholders.
+  const form = fx.items['form:private'];
+  const rows: Array<[string, unknown[]]> = [
+    [
+      `INSERT INTO org_ai_provider (org_id, provider, model, encrypted_secret, encrypted_secret_iv, updated_by)
+       VALUES ($1, 'openai', 'seed-model', 'seed-not-a-secret', 'seed-iv', $2)`,
+      [id, admin.id],
+    ],
+    [`INSERT INTO ai_usage_daily (org_id, user_id, day, calls) VALUES ($1, $2, current_date, 1)`, [id, admin.id]],
+    [`INSERT INTO storage_reservation (id, org_id, bytes, purpose) VALUES (gen_random_uuid(), $1, 1, 'seed')`, [id]],
+    [`INSERT INTO org_storage_usage (org_id) VALUES ($1) ON CONFLICT (org_id) DO NOTHING`, [id]],
+    [
+      `INSERT INTO layer_storage_usage (item_id, layer_key, org_id) VALUES ($1, $2, $3)
+       ON CONFLICT (item_id, layer_key) DO NOTHING`,
+      [layer, LAYER_ID, id],
+    ],
+    [`INSERT INTO search_index_build (org_id, status) VALUES ($1, 'succeeded')`, [id]],
+    [
+      `INSERT INTO notification_template (org_id, type, channel, subject, body_text, body_html)
+       VALUES ($1, 'share-created', 'email', 'seed', 'seed', '<p>seed</p>')`,
+      [id],
+    ],
+    [
+      `INSERT INTO map_icon_upload (storage_key, storage_url, label, file_name, size_bytes, org_id, created_by)
+       VALUES ($1, '/seed', 'seed', 'seed.png', 1, $2, $3)`,
+      [`map-icon/${randomUUID()}`, id, admin.id],
+    ],
+    [`INSERT INTO feedback (id, message, org_id, user_id) VALUES (gen_random_uuid(), 'seed feedback', $1, $2)`, [id, admin.id]],
+    [`INSERT INTO org_provisioning (org_id, step, status) VALUES ($1, 'seed', 'done')`, [id]],
+    [`INSERT INTO org_entitlement (org_id) VALUES ($1) ON CONFLICT (org_id) DO NOTHING`, [id]],
+    [`INSERT INTO org_import (org_id, source_hash, state) VALUES ($1, 'seed', 'complete')`, [id]],
+    [
+      `INSERT INTO org_import_key (import_id, org_id, key)
+       VALUES ((SELECT id FROM org_import WHERE org_id = $1 LIMIT 1), $1, $2)`,
+      [id, `seed-${randomUUID()}`],
+    ],
+    [
+      `INSERT INTO org_storage_hold (org_id, key, bytes, expires_at) VALUES ($1, $2, 1, now() + interval '1 day')`,
+      [id, `seed-${randomUUID()}`],
+    ],
+    [`INSERT INTO org_usage_event (org_id, threshold, used_bytes, limit_bytes) VALUES ($1, 80, 1, 1)`, [id]],
+    [
+      `INSERT INTO operator_request (key, action, request_hash, status, org_id)
+       VALUES ($1, 'seed', 'seed', 'done', $2)`,
+      [`seed-${randomUUID()}`, id],
+    ],
+  ];
+  if (form) {
+    rows.push([
+      `INSERT INTO form_submission (form_id, org_id, client_id, schema_version, response, submitted_by, captured_at)
+       VALUES ($1, $2, $3, 1, '{}'::jsonb, $4, now())`,
+      [form, id, randomUUID(), admin.id],
+    ]);
+  }
+  for (const [sql, params] of rows) await pool.query(sql, params);
   // The ledger has been filled once, as after the first fill on a
   // real install, so the strict rule for older keys applies.
   await ins(

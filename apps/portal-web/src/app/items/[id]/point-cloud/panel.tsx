@@ -38,11 +38,14 @@ import {
   UploadError,
 } from '@/lib/batch-upload';
 import {
+  presignErrorText,
   presignUpload,
   PresignUploadError,
   type PresignResponse,
 } from '@/lib/presign-upload';
 import { useFormat } from '@/lib/i18n/format';
+import { useT } from '@/lib/i18n/locale-context';
+import { isStorageFullFetch } from '@/lib/storage-limit';
 import { itemDataFromBody } from '@/lib/item-response';
 import { formatBytes } from '@/lib/format-bytes';
 
@@ -87,6 +90,7 @@ interface SourceDescriptor {
 }
 
 export function PointCloudPanel({ itemId, initial, canEdit }: Props) {
+  const t = useT();
   const fmt = useFormat();
   const [data, setData] = useState<PointCloudData>(initial);
   const [error, setError] = useState<string | null>(null);
@@ -201,11 +205,11 @@ export function PointCloudPanel({ itemId, initial, canEdit }: Props) {
       });
     } catch (err) {
       if (err instanceof PresignUploadError) {
-        throw new UploadError(err.message, err.retryable);
+        throw new UploadError(presignErrorText(err, t, err.message), err.retryable);
       }
       // No response at all (network) is the transient case.
       throw new UploadError(
-        err instanceof Error ? err.message : 'Could not start upload',
+        presignErrorText(err, t, 'Could not start upload'),
         true,
       );
     }
@@ -315,7 +319,11 @@ export function PointCloudPanel({ itemId, initial, canEdit }: Props) {
         },
       );
       if (!res.ok) {
-        setError(await errorMessage(res, 'Could not finalize the upload'));
+        setError(
+          (await isStorageFullFetch(res))
+            ? t('storageLimit.uploadRefused')
+            : await errorMessage(res, 'Could not finalize the upload'),
+        );
         return;
       }
       const body = (await res.json()) as { data: PointCloudData };

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -25,6 +27,8 @@ import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { PrintReadCredentialService } from '../auth/print-read-credential.service.js';
 import { printTemplatePaper } from './print-paper.js';
 import { printReadItemIds } from './print-read-scope.js';
+import { hostRoutingEnabled, tenantOrigin } from '../common/tenant-host.js';
+import { OrgSlots } from '../common/org-slots.js';
 
 export interface RenderJobBundle {
   userId: string;
@@ -74,10 +78,13 @@ const TOKEN_TTL_MS = 60_000;
 /** Renders one API process runs at once (two Chromium sidecars, three sessions each). */
 const MAX_CONCURRENT_RENDERS = 4;
 
+/** Who holds the render slots, so one org cannot take them all. */
+
 @Injectable()
 export class PrintRenderService {
   /** Renders running in this process; see MAX_CONCURRENT_RENDERS. */
   private activeRenders = 0;
+  private readonly orgRenders = new OrgSlots(MAX_CONCURRENT_RENDERS);
 
   private readonly log = new Logger(PrintRenderService.name);
 
@@ -274,7 +281,14 @@ export class PrintRenderService {
         'The print service is busy. Try again in a minute.',
       );
     }
+    if (this.orgRenders.atShare(user.orgId)) {
+      throw new HttpException(
+        'Your organization has its share of print renders running. Try again in a minute.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     this.activeRenders += 1;
+    this.orgRenders.take(user.orgId);
     // From here on every path, a throw included, ends in the finally
     // below, which gives the slot back.
     const renderDone = new AbortController();
@@ -291,6 +305,21 @@ export class PrintRenderService {
       browser = await puppeteer.connect({ browserWSEndpoint: endpoint });
       context = await browser.createBrowserContext();
       const page = await context.newPage();
+      // On an install that routes by address the web app and the API
+      // learn the org from the address the request was sent to. The
+      // render goes to an internal name, so it says which address it
+      // is for. The header is dropped again on anything that goes out
+      // to a third party (print-request-filter.ts).
+      if (hostRoutingEnabled()) {
+        const origin = tenantOrigin(user.orgSlug);
+        if (origin !== null) {
+          const u = new URL(origin);
+          await page.setExtraHTTPHeaders({
+            'x-forwarded-host': u.host,
+            'x-forwarded-proto': u.protocol.replace(':', ''),
+          });
+        }
+      }
       try {
         // Every request the page makes goes through the filter, so a
         // user-authored URL cannot reach an internal host from here.
@@ -353,6 +382,7 @@ export class PrintRenderService {
     } finally {
       renderDone.abort();
       this.activeRenders -= 1;
+      this.orgRenders.release(user.orgId);
       await context?.close().catch(() => undefined);
       await browser?.disconnect().catch(() => undefined);
     }

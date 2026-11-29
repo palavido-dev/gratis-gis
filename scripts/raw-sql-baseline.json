@@ -37,13 +37,23 @@
       "raw": 0
     },
     "apps/portal-api/src/area-of-interest/area-of-interest.service.ts": {
-      "prisma": 2,
+      "prisma": 5,
       "pg": 0,
       "raw": 0
     },
     "apps/portal-api/src/backup/backup.service.ts": {
       "prisma": 1,
       "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/common/fair-queue.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/common/tenant-pool.ts": {
+      "prisma": 0,
+      "pg": 1,
       "raw": 0
     },
     "apps/portal-api/src/cron/leader-election.service.ts": {
@@ -196,9 +206,14 @@
       "pg": 6,
       "raw": 0
     },
-    "apps/portal-api/src/maintenance/partition-maintenance.service.ts": {
+    "apps/portal-api/src/maintenance/feature-audit.service.ts": {
       "prisma": 1,
       "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/maintenance/partition-maintenance.service.ts": {
+      "prisma": 1,
+      "pg": 1,
       "raw": 0
     },
     "apps/portal-api/src/maintenance/partition-runway.service.ts": {
@@ -223,6 +238,11 @@
     },
     "apps/portal-api/src/offline-package/offline-package.service.ts": {
       "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/org-archive/archive-importer.ts": {
+      "prisma": 2,
       "pg": 0,
       "raw": 0
     },
@@ -272,7 +292,12 @@
       "raw": 0
     },
     "apps/portal-api/src/storage/feature-usage.ts": {
-      "prisma": 11,
+      "prisma": 12,
+      "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/storage/history-retention.service.ts": {
+      "prisma": 2,
       "pg": 0,
       "raw": 0
     },
@@ -286,8 +311,13 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/storage/storage-quota.service.ts": {
+      "prisma": 14,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/storage/storage-usage-reconcile.service.ts": {
-      "prisma": 5,
+      "prisma": 7,
       "pg": 0,
       "raw": 0
     },

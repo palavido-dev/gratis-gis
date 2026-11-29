@@ -14,6 +14,7 @@ The files live in `apps/portal-api/src/testing/isolation/`:
 | `routes-coverage.spec.ts`     | Fails when a route is missing from `routes.ts`. Needs no database.   |
 | `isolation.multi.pg.spec.ts`  | The probe with `GRATIS_TENANCY=multi`.                               |
 | `isolation.single.pg.spec.ts` | The same probe in single mode, the self-hosted default.              |
+| `isolation.hosts.pg.spec.ts`  | The multi probe with each org at its own address, plus the address rules. See `org-addresses.md`. |
 | `topics.ts`                   | Cases that are not one route: clips, map extents, sockets and so on. |
 | `storage-topics.ts`           | Object storage: keys, crafted paths and every storage call, per org. |
 | `harness.ts`, `seed.ts`       | Starting the app and creating the two orgs.                          |
@@ -46,6 +47,56 @@ client behind it (`src/testing/memory-s3.ts`), so key building, the
 owner check and the usage ledger run as in production. A topic that
 uploads writes the bytes with `memoryS3Of(storage).put(key, ...)`,
 where the browser's presigned PUT would put them.
+
+## Query tripwire and seed coverage (multi mode)
+
+Two more checks run inside the multi-mode suite, ahead of the database
+lock that row-level security adds later.
+
+**Query tripwire** (`src/testing/query-tripwire.ts`). While the suite
+runs, every Prisma query on a table that carries an org id, made inside
+an org context, must either filter by org id or by a key that names one
+row (an id or another unique column, or a relation that holds an org
+id), and an org id it names must be the context's org id. A query that
+does neither is recorded with the line that made it, and the last test
+of the suite fails on any record that is not in `tripwire-allow.ts`.
+Each allow entry carries the reason. An entry that no query matches any
+more also fails, so the list only shrinks. The table list is read from
+`prisma/schema.prisma`, so a new table with an org id is covered when it
+is added. Queries in system and anonymous contexts are not checked.
+
+The entries today fall into three groups, which are the work still ahead
+for the lock: public catalogs read by a signed-in caller of another org
+(the `item` rule is step 6), install-wide operator routes and sweeps
+(they must run as system work before the policies go on), and lookups
+keyed by an item id the route checked first (add the org id to the
+filter).
+
+**Seed coverage** (`seed-coverage.ts`). Right after seeding, every table
+that carries an org id must hold rows for both org A and org B, so a
+list probe cannot pass on an empty table. `seed.ts` inserts one inert
+row per table for the tables the API does not fill by itself. A table
+the seed cannot fill goes in `EMPTY_TABLE_REASONS` with the reason.
+
+## Nightly feature audit
+
+Feature rows (`observation`) stay outside the database lock. A nightly
+job (`maintenance/feature-audit.service.ts`, 4:10 UTC, leader only,
+multi mode only) reads the rows written since its last run, re-reading
+the last two hours so a slow commit is not missed, and records a
+`feature_audit.flag` event in the org's admin audit log for:
+
+- a layer that names no item (filed under the author's org),
+- a layer whose item has been in the trash longer than the retention
+  window,
+- rows written by a user of another org than the layer's item, with no
+  share on the layer for that user or one of their groups.
+
+Authors that are not user ids (the OpenStreetMap importer writes
+`osm-bot`) are logged and never flagged. A flag is recorded once per
+layer and author. The first run looks back 7 days. An import that holds
+one transaction open longer than the two-hour overlap can write rows
+the audit reads late; this is a check after the fact, not a lock.
 
 ## Adding a route
 

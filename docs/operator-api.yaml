@@ -160,6 +160,62 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+  /orgs/{id}/entitlement:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      summary: Set an organization's limits
+      description: |
+        Replaces the whole entitlement. The control plane works out the
+        numbers (base plan plus packs) and pushes them; the portal stores
+        numbers and a plan label only. `storageBytesLimit` must be named,
+        as a number or as `null` for no limit, so that a forgotten field
+        can never lift a limit. Fields left out are cleared, except
+        `storageGracePct`, which falls back to 5. An org with no
+        entitlement has no limit. Contract: a change takes effect within
+        60 seconds, not instantly. The process that took the call sees it
+        at once; each other process keeps the old numbers for up to 60
+        seconds, in either direction (an org given its first limit is
+        still unlimited on those processes until then). Only the storage
+        limit and its grace are enforced by the portal today; the job,
+        upload size and AI numbers are stored and returned, and enforced
+        by later work.
+        At the limit, new uploads, imports and derived-data jobs are
+        refused with 413 `storage_limit_reached`; viewing, editing
+        existing features, export and delete are never blocked.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Entitlement' }
+      responses:
+        '200':
+          description: The entitlement as stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Entitlement' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /orgs/{id}/usage:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Storage used against the limit, and recent threshold events
+      description: |
+        Used bytes are stored files, the estimated size of live feature
+        rows, and the estimated size of edit history. `heldBytes` is
+        promised to uploads still in progress. `events` lists the last 50
+        times the org crossed 80, 95 or 100 percent of its limit (each
+        mark once, and again only after usage drops 5 points below it).
+      responses:
+        '200':
+          description: Usage
+          content:
+            application/json:
+              schema: { type: object }
+        '404': { $ref: '#/components/responses/Error' }
   /hosts/reconcile:
     post:
       summary: Put back any organization address missing from the sign-in client
@@ -249,6 +305,18 @@ components:
         slug: { type: string }
         state: { type: string }
         ownerInviteSent: { type: boolean }
+    Entitlement:
+      type: object
+      required: [storageBytesLimit]
+      properties:
+        storageBytesLimit: { type: integer, nullable: true, minimum: 0, description: 'null means no limit' }
+        storageGracePct: { type: integer, minimum: 0, maximum: 100, default: 5, description: 'Extra room for field photo attachments' }
+        planCode: { type: string, nullable: true }
+        maxConcurrentJobs: { type: integer, nullable: true }
+        maxUploadBytes: { type: integer, nullable: true }
+        aiMonthlyRequests: { type: integer, nullable: true }
+        historyRetentionDays: { type: integer, nullable: true, minimum: 7, description: 'Earlier versions of features older than this many days are deleted nightly. null keeps all of them. The version that was current at the cutoff, the latest version and every create row are always kept.' }
+        features: { type: object }
     UpdateOrg:
       type: object
       additionalProperties: false

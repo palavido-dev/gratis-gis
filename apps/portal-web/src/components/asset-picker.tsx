@@ -45,7 +45,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { AssetRef, FileData, Item } from '@gratis-gis/shared-types';
-import { presignUpload, type PresignKind } from '@/lib/presign-upload';
+import { presignErrorText, presignUpload, type PresignKind } from '@/lib/presign-upload';
 import {
   Dialog,
   DialogContent,
@@ -250,7 +250,7 @@ export function AssetPicker({
       });
       setMode('preview');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Upload failed.');
+      setError(presignErrorText(err, t, 'Upload failed.'));
       setMode('preview');
     }
   }

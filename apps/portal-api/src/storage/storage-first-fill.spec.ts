@@ -87,6 +87,7 @@ describe('first fill of the storage usage ledger', () => {
       dryRun: false,
       progress: true,
       saveCursor: FIRST_FILL_CURSOR_SETTING,
+      wide: true,
     });
     expect(warn.mock.calls.some((c) => String(c[0]).includes('Running the first fill now'))).toBe(
       true,
@@ -117,6 +118,7 @@ describe('first fill of the storage usage ledger', () => {
       dryRun: false,
       progress: true,
       saveCursor: FIRST_FILL_CURSOR_SETTING,
+      wide: true,
       startAfter: 'item-file/x',
     });
     expect(settings.deleteMany).toHaveBeenCalledWith({

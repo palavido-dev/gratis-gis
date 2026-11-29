@@ -70,6 +70,14 @@ export const fr: Partial<CatalogShape> = {
     configurationTitle: 'Configuration du visualiseur',
     removeLayerAria: 'Retirer la couche',
   },
+  storageLimit: {
+    title: 'Stockage',
+    barLabel: 'Stockage utilisé',
+    usage: '{used} sur {limit} utilisés ({percent} %)',
+    nearly: 'Le stockage est presque plein. Supprimez les fichiers inutiles ou demandez une limite plus élevée avant que les envois ne soient refusés.',
+    full: 'Le stockage est plein. Les nouveaux envois sont refusés tant que vous n\'avez pas libéré de l\'espace ou que la limite n\'a pas été relevée. Les exportations fonctionnent toujours.',
+    uploadRefused: 'Le stockage est plein. Libérez de l\'espace ou demandez-en plus à un administrateur, puis réessayez.',
+  },
   adminHome: {
     title: 'Administration',
     intro: 'Réglages et outils pour gérer ce portail, regroupés selon ce que vous voulez faire.',
@@ -3848,6 +3856,33 @@ export const fr: Partial<CatalogShape> = {
       'Vous avez ouvert {opened}. La connexion est configurée pour {canonical}, donc continuer enverrait le navigateur là-bas. Définissez ceci dans le compose, puis redémarrez :',
     wrongHostRestart:
       'Conservez les volumes. Le prochain démarrage met Keycloak à jour. Pour le HTTPS Tailscale, utilisez le nom MagicDNS avec https:// et Tailscale Serve. Une IP du tailnet reste en http:// avec le port.',
+  },
+  /** Addresses that belong to one organization each. */
+  orgAddress: {
+    mismatchTitle:
+      'Vous êtes connecté à une autre organisation',
+    mismatchBody:
+      'Cette adresse appartient à une autre organisation que votre compte. Votre compte est dans {org}.',
+    mismatchBodyGeneric:
+      'Cette adresse appartient à une autre organisation que votre compte.',
+    mismatchGo:
+      'Aller à votre organisation',
+    mismatchSignOut:
+      'Se déconnecter',
+    notFoundTitle:
+      'Cette adresse est introuvable',
+    notFoundBody:
+      'Vérifiez l\'adresse ou demandez le bon lien à la personne qui vous a invité.',
+    findTitle:
+      'Trouver votre organisation',
+    findBody:
+      'Saisissez votre adresse e-mail. Si elle correspond à un compte, nous envoyons un message avec l\'adresse de votre organisation.',
+    findEmail:
+      'Adresse e-mail',
+    findSend:
+      'Envoyer le lien',
+    findDone:
+      'Si cette adresse correspond à un compte, un message est en route.',
   },
   adminSecurity: {
     embedTitle:

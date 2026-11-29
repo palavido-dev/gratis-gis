@@ -30,7 +30,9 @@ import { formatDateTime, formatRelativeTime } from '@/lib/i18n/format';
 import { useLocale, useT } from '@/lib/i18n/locale-context';
 import type { SupportedLocale } from '@/lib/i18n/locales';
 import { UploadError, fileKey, uploadBatch } from '@/lib/batch-upload';
+import { isStorageFullFetch } from '@/lib/storage-limit';
 import {
+  presignErrorText,
   presignUpload,
   PresignUploadError,
   type PresignResponse,
@@ -352,6 +354,10 @@ export function TileLayerEditor({ itemId, initial, canEdit }: Props) {
         let msg = t('tileLayerEditor.errFinalizeHttp', {
           status: finalizeRes.status,
         });
+        if (await isStorageFullFetch(finalizeRes)) {
+          setUploadError(t('storageLimit.uploadRefused'));
+          return;
+        }
         try {
           const body = (await finalizeRes.json()) as { message?: unknown };
           if (typeof body.message === 'string') msg = body.message;
@@ -435,12 +441,10 @@ export function TileLayerEditor({ itemId, initial, canEdit }: Props) {
       });
     } catch (err) {
       if (err instanceof PresignUploadError) {
-        throw new UploadError(err.message, err.retryable);
+        throw new UploadError(presignErrorText(err, t, err.message), err.retryable);
       }
       throw new UploadError(
-        err instanceof Error
-          ? err.message
-          : t('tileLayerEditor.errCouldNotStartUpload'),
+        presignErrorText(err, t, t('tileLayerEditor.errCouldNotStartUpload')),
         true,
       );
     }

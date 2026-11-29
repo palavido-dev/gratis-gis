@@ -32,6 +32,8 @@ import {
   type ObjectOwner,
 } from './object-keys.js';
 import { StorageLedgerService, isCountedKind } from './storage-ledger.service.js';
+import { StorageLimitReachedException } from './storage-quota.js';
+import { StorageQuotaService } from './storage-quota.service.js';
 
 /**
  * Kinds of content we host. Each gets its own path prefix inside the
@@ -189,6 +191,7 @@ export class StorageService implements OnModuleInit {
   constructor(
     private readonly cfg: ConfigService,
     @Optional() private readonly ledger?: StorageLedgerService,
+    @Optional() private readonly quota?: StorageQuotaService,
   ) {
     const endpoint = cfg.get<string>('MINIO_ENDPOINT', 'http://localhost:9000');
     const accessKeyId = cfg.get<string>('MINIO_ACCESS_KEY', 'gratisgis');
@@ -403,6 +406,14 @@ export class StorageService implements OnModuleInit {
       );
     }
     const key = storageKey(kind, owner.orgId);
+    // The hard stop: refuse with a 413 before a URL is signed, and
+    // hold the declared bytes until the upload is recorded or the
+    // hold runs out. `single` mode and orgs without a limit skip this.
+    if (this.quota && isCountedKind(kind)) {
+      await this.quota.reserve(owner.orgId, key, sizeBytes, {
+        graceable: kind === 'feature-attachment',
+      });
+    }
     const cmd = new PutObjectCommand({
       Bucket: this.bucket,
       Key: key,
@@ -516,6 +527,59 @@ export class StorageService implements OnModuleInit {
       this.log.warn(
         `Usage ledger record for ${key} failed: ${err instanceof Error ? err.message : err}`,
       );
+      return;
+    }
+    // The bytes are in the ledger now, so the hold taken for this
+    // upload (if any) is no longer needed.
+    if (this.quota) {
+      await this.quota.release(orgId, key);
+      await this.quota.evaluateThresholds(orgId);
+    }
+  }
+
+  /**
+   * Refuse a derived-data job up front when the org cannot hold its
+   * output. No-op without a quota service or for an org with no limit.
+   * Holds nothing; the job takes its hold when it writes the file.
+   */
+  async assertRoom(orgId: string, estimateBytes: number): Promise<void> {
+    await this.quota?.assertRoom(orgId, estimateBytes);
+  }
+
+  /**
+   * `settleUpload` for each of `keys` that exists in the store. Makes
+   * no request at all when the org has no storage limit.
+   */
+  async settleUploads(keys: string[], owner: ObjectOwner): Promise<void> {
+    const orgId = 'orgId' in owner ? owner.orgId : null;
+    if (!this.quota || orgId === null || !(await this.quota.isLimited(orgId))) return;
+    for (const key of new Set(keys)) {
+      const size = await this.headObjectSize(key, owner).catch(() => null);
+      if (size !== null) await this.settleUpload(key, owner, size);
+    }
+  }
+
+  /**
+   * Check a finished upload's real size against the org's limit, before
+   * anything is attached to it. When the real size does not fit, the
+   * object is deleted and the 413 is thrown, so nothing half-written
+   * stays. When it fits, nothing changes yet: `recordStoredSize` then
+   * writes the ledger and drops the hold. A no-op in `single` mode.
+   */
+  async settleUpload(key: string, owner: ObjectOwner, realBytes: number): Promise<void> {
+    if (!this.quota) return;
+    const parsed = parseObjectKey(key);
+    const orgId = StorageService.ledgerOrg(key, owner);
+    if (!parsed || !orgId || !isCountedKind(parsed.kind)) return;
+    try {
+      await this.quota.settle(orgId, key, realBytes, {
+        graceable: parsed.kind === 'feature-attachment',
+      });
+    } catch (err) {
+      if (err instanceof StorageLimitReachedException) {
+        await this.deleteObject(key, owner).catch(() => false);
+      }
+      throw err;
     }
   }
 
@@ -540,7 +604,10 @@ export class StorageService implements OnModuleInit {
     opts: { itemId?: string | null } = {},
   ): Promise<number | null> {
     const size = await this.headObjectSize(key, owner);
-    if (size !== null) await this.recordStoredSize(key, owner, size, opts.itemId);
+    if (size !== null) {
+      await this.settleUpload(key, owner, size);
+      await this.recordStoredSize(key, owner, size, opts.itemId);
+    }
     return size;
   }
 
@@ -831,7 +898,14 @@ export class StorageService implements OnModuleInit {
       ContentLength: body.length,
       Body: body,
     });
-    await this.client.send(cmd);
+    // Over the org's limit: refuse before any byte is written.
+    const held = await this.holdForWrite(kind, orgId, key, body.length);
+    try {
+      await this.client.send(cmd);
+    } catch (err) {
+      if (held && orgId !== null) await this.quota?.release(orgId, key);
+      throw err;
+    }
     if (orgId !== null) {
       await this.recordStoredSize(key, { orgId }, body.length, opts.itemId);
     }
@@ -839,6 +913,21 @@ export class StorageService implements OnModuleInit {
       ? this.apiUrlFor(kind, key)
       : `${this.publicBase.replace(/\/$/, '')}/${this.bucket}/${key}`;
     return { key, publicUrl };
+  }
+
+  /**
+   * Hold `bytes` for a write this process is about to make. Refuses
+   * with the 413 when the org's limit leaves no room. Uncounted kinds,
+   * objects with no org, and installs without a limit hold nothing.
+   */
+  private async holdForWrite(
+    kind: AssetKind,
+    orgId: string | null,
+    key: string,
+    bytes: number,
+  ): Promise<boolean> {
+    if (!this.quota || orgId === null || !isCountedKind(kind)) return false;
+    return this.quota.reserve(orgId, key, bytes, { graceable: kind === 'feature-attachment' });
   }
 
   async uploadLocalFile(
@@ -868,7 +957,14 @@ export class StorageService implements OnModuleInit {
       ContentLength: stats.size,
       Body: createReadStream(localPath),
     });
-    await this.client.send(cmd);
+    // Over the org's limit: refuse before any byte is written.
+    const held = await this.holdForWrite(kind, owner.orgId, key, stats.size);
+    try {
+      await this.client.send(cmd);
+    } catch (err) {
+      if (held) await this.quota?.release(owner.orgId, key);
+      throw err;
+    }
     await this.recordStoredSize(key, owner, stats.size, opts.itemId);
     const publicUrl = StorageService.isPrivateKind(kind)
       ? this.apiUrlFor(kind, key)
@@ -1072,7 +1168,13 @@ export class StorageService implements OnModuleInit {
     }
     if (this.ledger) {
       try {
-        await this.ledger.markDeleted(key, 'orgId' in owner ? owner.orgId : undefined);
+        const orgId = 'orgId' in owner ? owner.orgId : undefined;
+        const freed = await this.ledger.markDeleted(key, orgId);
+        if (freed !== 0 && this.quota) {
+          const parsed = parseObjectKey(key);
+          const org = orgId ?? parsed?.orgId;
+          if (org) await this.quota.evaluateThresholds(org);
+        }
       } catch (err) {
         this.log.warn(
           `Usage ledger delete for ${key} failed: ${err instanceof Error ? err.message : err}`,

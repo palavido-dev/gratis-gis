@@ -20,7 +20,7 @@ import type { NextRequest } from 'next/server';
 import type { JWT } from 'next-auth/jwt';
 import { encode, getToken } from 'next-auth/jwt';
 import { authOptions, type SessionWithToken } from './auth';
-import { authCookieNaming } from './auth-cookies';
+import { currentCookieNaming } from './tenant-host';
 import { sessionMaxAgeSeconds } from './session-duration';
 
 export interface CookieWrite {
@@ -105,7 +105,7 @@ type JwtCallback = (params: { token: JWT }) => Promise<JWT>;
  */
 export async function resolveRouteSession(req: NextRequest): Promise<RouteSession> {
   const secret = process.env.NEXTAUTH_SECRET ?? '';
-  const naming = authCookieNaming(process.env.NEXTAUTH_URL);
+  const naming = currentCookieNaming();
   const token = await getToken({
     req,
     secret,

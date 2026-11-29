@@ -4,6 +4,7 @@ import { statfs } from 'node:fs/promises';
 
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 
+import { runAsSystem } from '../common/tenant-context.js';
 import { stagingDiskPath } from '../ingest/ingest-staging.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { diskDecision } from './resource-quota.js';
@@ -34,7 +35,11 @@ export class ResourceQuotaService {
     }
     const id = randomUUID();
     const heldPurpose = purpose.slice(0, 80);
-    await this.prisma.$transaction(async (tx) => {
+    // System work: the decision weighs every org's holds against one
+    // shared disk, and under the database lock an org-scoped read would
+    // count only its own.
+    await runAsSystem('staging-reserve', () =>
+      this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${RESERVATION_LOCK}, 0))`;
       // Every org's stale holds, not just this one's: the held total
       // below is install-wide, so another org's leftovers would
@@ -83,7 +88,7 @@ export class ResourceQuotaService {
       await tx.storageReservation.create({
         data: { id, orgId, bytes, purpose: heldPurpose },
       });
-    });
+    }));
     return { id };
   }
 

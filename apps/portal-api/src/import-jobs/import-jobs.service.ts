@@ -6,6 +6,7 @@ import { measureLayer } from '../storage/feature-usage.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { nextQueuedJobSql } from '../common/fair-queue.js';
+import { assertQueueRoom } from '../common/queue-limits.js';
 import { inCallerOrgOrNotFound } from '../common/org-not-found.js';
 import { ResourceQuotaService } from '../admin/resource-quota.service.js';
 
@@ -72,6 +73,10 @@ export class ImportJobsService {
     // Reserve first, then insert. The worker claims any queued row
     // within a second, so inserting first let it start an import the
     // reservation then refused (and whose row this method deleted).
+    await assertQueueRoom(
+      () => this.prisma.importJob.count({ where: { orgId: input.orgId, status: 'queued' } }),
+      'imports',
+    );
     await this.quota?.reserve(input.orgId, input.bytes ?? 0n, input.stagingId);
     let created: ImportJob;
     try {

@@ -14,7 +14,7 @@ import { join } from 'node:path';
 
 import { FakeS3 } from '../testing/fake-s3.js';
 import { runCli, type CliIo } from './offsite-cli.js';
-import { extractTarGz } from './tar-cli.js';
+import { extractTarGz, isTarMemberMissing } from './tar-cli.js';
 
 const gnuTar = (() => {
   try {
@@ -114,5 +114,22 @@ d('unpacking a planted archive', () => {
     expect(fs.readFileSync(join(outside, 'target'), 'utf8')).toBe('original');
     // Nothing unpacked is left next to the archive.
     expect(fs.readdirSync(dir).filter((n) => n.startsWith('.offsite-objects-'))).toEqual([]);
+  });
+
+  it('unpacks only the members asked for, and reports one the archive lacks', async () => {
+    const src = join(dir, 'src');
+    fs.mkdirSync(join(src, 'minio', 'a'), { recursive: true });
+    fs.mkdirSync(join(src, 'postgres'));
+    fs.writeFileSync(join(src, 'minio', 'a', 'f.txt'), 'file');
+    fs.writeFileSync(join(src, 'postgres', 'dump.sql'), 'big dump');
+    const archive = join(dir, 'members.tar.gz');
+    execFileSync('tar', ['-czf', archive, '-C', src, 'minio', 'postgres'], { stdio: 'ignore' });
+    await extractTarGz(archive, stage, ['minio']);
+    expect(tree(stage)).toEqual(['minio', 'minio/a', 'minio/a/f.txt']);
+    const none = join(dir, 'none');
+    fs.mkdirSync(none);
+    const err = await extractTarGz(archive, none, ['absent']).catch((e: unknown) => e);
+    expect(isTarMemberMissing(err)).toBe(true);
+    expect(isTarMemberMissing(new Error('tar exited 2: disk full'))).toBe(false);
   });
 });

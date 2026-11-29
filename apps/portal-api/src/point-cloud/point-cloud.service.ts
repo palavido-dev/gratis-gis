@@ -266,6 +266,9 @@ export class PointCloudService {
           'genuinely afford longer builds.',
       );
     }
+    // The merged COPC is about as big as its sources; refuse before
+    // queueing when the org's storage limit cannot hold it.
+    await this.storage.assertRoom(item.orgId, totalBytes);
     const prev = isPointCloudData(item.data) ? item.data : null;
     const data: PointCloudData = {
       // Preserve the currently-served file + metadata during a
@@ -329,6 +332,7 @@ export class PointCloudService {
         throw new BadRequestException(`The tile ${s.fileName} has not finished uploading.`);
       }
       s.sizeBytes = size;
+      await this.storage.settleUpload(s.storageKey, owner, size);
       // The tile is now part of the cloud: count it at the stored size.
       await this.storage.recordStoredSize(s.storageKey, owner, size, itemId);
     }

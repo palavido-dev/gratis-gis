@@ -6,6 +6,11 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { Pool } from 'pg';
 
+import { isMultiTenant } from '../common/tenancy.js';
+import { TenantPool, type TenantPoolCounters } from '../common/tenant-pool.js';
+
+import { assertDbRole, assertDbRoleForUrl, systemDatabaseUrl } from './db-role-check.js';
+
 /**
  * Throw unless `ours` is the Pool class @prisma/adapter-pg checks
  * against. The adapter treats its argument as a pool only when
@@ -31,6 +36,22 @@ function adapterPgPoolClass(): unknown {
   return (fromAdapter('pg') as { Pool: unknown }).Pool;
 }
 
+/**
+ * Throw when `$transaction` gets an array in `multi` mode. Prisma holds
+ * the array form (and every findUnique) for one tick and runs the batch
+ * on the first caller's connection, so one request's queries can run
+ * under another request's organization. The CI guards ban the form in
+ * source; this refuses it at run time, where a type or a variable the
+ * text check cannot see would slip through. `single` mode is unchanged.
+ */
+export function assertNotArrayTransaction(first: unknown): void {
+  if (Array.isArray(first) && isMultiTenant()) {
+    throw new Error(
+      'The array form of $transaction is not allowed when GRATIS_TENANCY=multi: Prisma batches it across requests. Use $transaction(async (tx) => { ... }).',
+    );
+  }
+}
+
 /** Connection counts of the pool behind Prisma, for /metrics. */
 export interface DbPoolStats {
   /** Open connections, idle or checked out. */
@@ -39,8 +60,39 @@ export interface DbPoolStats {
   idle: number;
   /** Queries waiting for a connection. */
   waiting: number;
-  /** Configured ceiling (DB_POOL_MAX). */
+  /** Configured ceiling of this pool. In multi mode DB_POOL_MAX minus the system share. */
   max: number;
+}
+
+/** Multi mode only: the system pool and what the stamping pool has done. */
+export interface DbPoolStatsMulti extends DbPoolStats {
+  system: DbPoolStats;
+  /** Checkouts since start, by what happened to them. */
+  checkouts: TenantPoolCounters;
+}
+
+/**
+ * How the connections of one process are split in multi mode. The
+ * process keeps its DB_POOL_MAX total: the system pool takes
+ * DB_SYSTEM_POOL_MAX of it (default a fifth, at least 1) and requests
+ * get the rest, so a hosted install opens no more connections than a
+ * self-hosted one did. Sizes from today's totals: API 20 + 5, worker
+ * 5 + 3, script runner 3 + 1.
+ */
+export function splitPoolSizes(
+  total: number,
+  systemRaw: string | undefined,
+): { app: number; system: number } {
+  if (total < 2) {
+    throw new Error('DB_POOL_MAX must be at least 2 in multi mode (one app and one system connection).');
+  }
+  const wanted =
+    systemRaw === undefined || systemRaw === '' ? Math.max(1, Math.round(total / 5)) : Number(systemRaw);
+  if (!Number.isInteger(wanted) || wanted < 1) {
+    throw new Error('DB_SYSTEM_POOL_MAX must be a whole number of at least 1.');
+  }
+  const system = Math.min(wanted, total - 1);
+  return { app: total - system, system };
 }
 
 /**
@@ -60,6 +112,8 @@ export interface DbPoolStats {
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   private readonly pgPool: Pool;
   private readonly poolMax: number;
+  private readonly systemPool: Pool | undefined;
+  private readonly systemPoolMax: number;
 
   constructor() {
     const url = process.env.DATABASE_URL;
@@ -89,26 +143,90 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     // to pass to `new pg.Pool`, and `disposeExternalPool` keeps the old
     // shutdown: $disconnect() still ends the pool.
     assertAdapterUsesPool(Pool);
-    const pool = new Pool({ connectionString: url, max: poolMax });
+    // Multi mode: requests go through a pool that tells the database
+    // which organization each connection works for (row-level security
+    // reads it), and system work goes to a second pool on the system
+    // login. Single mode keeps the one plain pool.
+    let pool: Pool;
+    let systemPool: Pool | undefined;
+    let appMax = poolMax;
+    let systemMax = 0;
+    if (isMultiTenant()) {
+      const split = splitPoolSizes(poolMax, process.env.DB_SYSTEM_POOL_MAX?.trim());
+      appMax = split.app;
+      systemMax = split.system;
+      systemPool = new Pool({ connectionString: systemDatabaseUrl(true), max: systemMax });
+      pool = new TenantPool(
+        { connectionString: url, max: appMax },
+        // The trace switch is for the test suites only.
+        { systemPool, traceNoContext: process.env.GRATIS_TENANCY_TRACE === '1' },
+      );
+    } else {
+      pool = new Pool({ connectionString: url, max: poolMax });
+    }
     super({
       adapter: new PrismaPg(pool, { disposeExternalPool: true }),
     });
     this.pgPool = pool;
-    this.poolMax = poolMax;
+    this.poolMax = appMax;
+    this.systemPool = systemPool;
+    this.systemPoolMax = systemMax;
+    // Same signature and overloads as Prisma's own method, with the
+    // array form refused in multi mode. Patched on the instance so the
+    // type stays Prisma's.
+    const transaction = this.$transaction.bind(this) as (...args: unknown[]) => unknown;
+    Object.defineProperty(this, '$transaction', {
+      configurable: true,
+      writable: true,
+      value: (...args: unknown[]) => {
+        assertNotArrayTransaction(args[0]);
+        return transaction(...args);
+      },
+    });
   }
 
   /** Counters only; reading them does not touch the database. */
-  poolStats(): DbPoolStats {
-    return {
+  /** Multi mode with GRATIS_TENANCY_TRACE=1 (the test suites): where no-context checkouts came from. */
+  noContextSites(): ReadonlyMap<string, number> {
+    return this.pgPool instanceof TenantPool ? this.pgPool.noContextSites : new Map();
+  }
+
+  /** Multi mode only: the pool that stamps each checkout. For the test suites. */
+  tenantPoolForTests(): TenantPool | undefined {
+    return this.pgPool instanceof TenantPool ? this.pgPool : undefined;
+  }
+
+  poolStats(): DbPoolStats | DbPoolStatsMulti {
+    const app: DbPoolStats = {
       total: this.pgPool.totalCount,
       idle: this.pgPool.idleCount,
       waiting: this.pgPool.waitingCount,
       max: this.poolMax,
     };
+    if (!this.systemPool || !(this.pgPool instanceof TenantPool)) return app;
+    return {
+      ...app,
+      system: {
+        total: this.systemPool.totalCount,
+        idle: this.systemPool.idleCount,
+        waiting: this.systemPool.waitingCount,
+        max: this.systemPoolMax,
+      },
+      checkouts: { ...this.pgPool.counters },
+    };
   }
 
   async onModuleInit() {
     await this.$connect();
+    // In multi mode the request login must be one that row-level
+    // security applies to. Self-hosted installs keep the owner login
+    // and skip this.
+    if (isMultiTenant()) {
+      await assertDbRole('app', this.pgPool);
+      // The system login must be the other kind: it bypasses the
+      // policies, owns nothing and is no superuser.
+      await assertDbRoleForUrl('system', systemDatabaseUrl(true));
+    }
   }
   async onModuleDestroy() {
     await this.$disconnect();

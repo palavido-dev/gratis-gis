@@ -4,6 +4,8 @@ import { Cron } from '@nestjs/schedule';
 
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { withOwnerClient } from '../prisma/owner-connection.js';
+import { isMultiTenant } from '../common/tenancy.js';
 import { RunAsSystem } from '../common/tenant-context.js';
 
 /**
@@ -24,6 +26,9 @@ import { RunAsSystem } from '../common/tenant-context.js';
  * so it has to be the top-level statement. A bare `$executeRawUnsafe` is
  * (it does not open a transaction); inside `$transaction` it would fail
  * with "invalid transaction termination".
+ *
+ * In `multi` mode the app and system logins cannot create partitions,
+ * so the call goes out on the owner's connection instead.
  */
 @Injectable()
 export class PartitionMaintenanceService {
@@ -50,6 +55,12 @@ export class PartitionMaintenanceService {
   }
 
   async run(): Promise<void> {
+    if (isMultiTenant()) {
+      // Neither restricted login can create partitions, so this runs on
+      // the table owner's own connection (MIGRATE_DATABASE_URL).
+      await withOwnerClient((client) => client.query('CALL partman.run_maintenance_proc()'));
+      return;
+    }
     await this.prisma.$executeRawUnsafe('CALL partman.run_maintenance_proc()');
   }
 }

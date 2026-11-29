@@ -18,6 +18,7 @@ import {
   tenantContextForCaller,
   type TenantContext,
 } from '../common/tenant-context.js';
+import { addressMatchesOrg } from '../common/tenant-host.js';
 
 interface SocketState {
   mapId: string;
@@ -63,6 +64,7 @@ export class DrawingsCollabGateway
     let rec;
     try {
       rec = this.collab.consumeTicket(ticket, mapId, drawingSetId);
+      if (!addressMatchesOrg(req, rec.user.orgSlug)) throw new Error('Unauthorized');
     } catch (err) {
       this.close(client, err instanceof Error ? err.message : 'Unauthorized');
       return;

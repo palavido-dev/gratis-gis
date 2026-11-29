@@ -10,6 +10,7 @@ import type {
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { nextQueuedJobSql } from '../common/fair-queue.js';
+import { assertQueueRoom } from '../common/queue-limits.js';
 
 /**
  * Queue and read model for offline basemap packages (#70).
@@ -51,6 +52,10 @@ export class OfflinePackageService {
     createdBy: string;
     sourceUrl: string;
   }): Promise<{ package: OfflinePackage; alreadyQueued: boolean }> {
+    await assertQueueRoom(
+      () => this.prisma.offlinePackage.count({ where: { orgId: input.orgId, status: 'queued' } }),
+      'offline package builds',
+    );
     try {
       const row = await this.prisma.offlinePackage.create({
         data: {
@@ -288,10 +293,11 @@ export class OfflinePackageService {
    * hauling an item's whole build history across the wire per poll
    * was pure waste (2026-08-24 review).
    */
-  async listForItem(itemId: string): Promise<OfflinePackage[]> {
+  async listForItem(itemId: string, orgId: string): Promise<OfflinePackage[]> {
     return this.prisma.offlinePackage.findMany({
       where: {
         itemId,
+        orgId,
         status: { in: ['queued', 'building', 'ready', 'failed'] },
       },
       orderBy: { createdAt: 'desc' },
@@ -315,10 +321,11 @@ export class OfflinePackageService {
    */
   async pruneMissingAreas(
     itemId: string,
+    orgId: string,
     keepAreaIds: string[],
   ): Promise<string[]> {
     const doomed = await this.prisma.offlinePackage.findMany({
-      where: { itemId, areaId: { notIn: keepAreaIds } },
+      where: { itemId, orgId, areaId: { notIn: keepAreaIds } },
       select: { id: true, storageKey: true },
     });
     if (doomed.length === 0) return [];

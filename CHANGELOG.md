@@ -8,6 +8,61 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- The production compose file can now start a hosted install in multi mode. Setting `APP_DATABASE_URL` in `.env.prod` replaces the table owner login that the API, worker, script runner and point cloud worker use as `DATABASE_URL` (it is empty by default, so self-hosted installs are unchanged). The script runner now also receives `SYSTEM_DATABASE_URL` and `DB_SYSTEM_POOL_MAX`; without them it stopped at boot in multi mode. The header of `create-db-roles.sh` no longer tells you not to use the app login.
+- The public area endpoint behind What's Here can no longer be used to fill the database. The table holds no organization, so it counted against nobody's storage. It now stops taking new shapes past a row and size ceiling (`AOI_MAX_ROWS`, default 50,000, and `AOI_MAX_BYTES`, default 512 MiB), drops shapes nobody read back after six hours instead of a week, and allows one address 1,000 registrations a day. Reading an area also no longer writes to the row on every layer, only on the first read and about once an hour after.
+- The public area endpoint behind What's Here can no longer be used to fill the database. The table holds no organization, so it counted against nobody's storage. It now stops taking new shapes past a row and size ceiling (`AOI_MAX_ROWS`, default 50,000, and `AOI_MAX_BYTES`, default 512 MiB), drops shapes nobody read back after six hours instead of a week, and allows one address 1,000 registrations and 16 MiB of shapes a day. Reading an area also no longer writes to the row on every layer, only on the first read and about once an hour after.
+- On an install serving more than one organization, point cloud and other analysis jobs now take turns between organizations and count against the same running limit (`maxConcurrentJobs`) as imports and offline package builds. An organization at its limit no longer takes one of the places the job picker looks at each round, so a crowd of such organizations cannot hide the ones that can run. Self-hosted installs in the default mode are unchanged. The queues for ArcGIS Online imports, tile pyramid builds and notification email are not on the fair queue yet.
+- Row-level security on the organization tables, for the hosted service
+  (`GRATIS_TENANCY=multi`). Each database connection is stamped with
+  the organization it is serving, and 25 tables hand back only that
+  organization's rows, so a query that forgets its organization filter
+  returns nothing from another organization. Work with no single
+  organization (sign-in lookups, job claims, scheduled and offline
+  jobs, the credential key rotation) runs on a second connection pool
+  that uses `SYSTEM_DATABASE_URL`, which is now required in multi mode.
+  `MIGRATE_DATABASE_URL` (the table owner) is required there for
+  partition maintenance, backup and restore. `DB_SYSTEM_POOL_MAX` sets
+  the system pool's share of `DB_POOL_MAX` (default a fifth). `/metrics`
+  reports both pools and how often a connection was stamped or reused.
+  Self-hosted installs are not changed: they keep one login, and
+  production and staging stay on the owner login until the hosted
+  switch. The test suites run with the lock on.
+- On an install serving more than one organization, one organization's burst of background work no longer holds up the others. The operator interface's `maxConcurrentJobs` on an org's entitlement now takes effect: imports and offline package builds count together, script runs and search index builds count together, and an org at its limit waits while the others carry on (leaving it out means no limit; 0 holds the org's jobs). Organizations still take turns, so an org that queues 100 imports does not push another org's one import behind them. An org may have at most 200 jobs waiting in a queue (`JOB_QUEUE_MAX_PER_ORG`); beyond that new imports, offline package builds and script runs are refused with a clear message. No organization can hold more than half of the print render, report render or GeoParquet export slots at once, so the rest stay free for others. The operator usage view (`GET /operator/v1/orgs/:id/usage`) lists each queue's waiting and running counts. `scripts/load/fair-queue.mjs` checks it against a scratch database. Self-hosted installs in the default mode are unchanged.
+- On an install serving more than one organization, the operator interface can set `historyRetentionDays` on an org's entitlement (7 or more). Each night, earlier versions of features that were replaced before that many days ago are deleted, and the org's storage count goes down with them. The version that was current at the cutoff, the latest version and every create row (who made the feature and when) are always kept. Leaving it out keeps all history, as before.
+- On an install serving more than one organization, org admins now get an email when storage reaches 80, 95 and 100 percent of the limit (once per crossing), and the admin home shows a storage bar for orgs that have a limit. A layer import refused because storage is full now says so in the reader's language. Merging point cloud tiles, building a mosaic and retrying a pyramid build check for room before the job is queued.
+- Switching an existing install to the several-organizations mode (`GRATIS_TENANCY=multi`) now has a required check first: run `node dist/storage/storage-usage-backfill.main.js` as a dry run (then with `--apply`) and review the count of stored files that no organization could be found for, and the examples listed with it. The usage fill now finds the owner of older files that are named only by an item data snapshot, a form response, the parameters of an unfinished analysis job, or deep inside item JSON, so those files stay served to their own organization after the switch. Self-hosted installs in the default mode are unchanged. See docs/UPGRADING.md.
+- On an install set to serve more than one organization and given a
+  base domain, each organization can have its own address
+  (`<name>.<base domain>`). The address says which organization a
+  request is for: pages, sign-in, the API, public catalogs and every
+  link in mail and documents use it. A sign-in, API key or token that
+  belongs to another organization is refused at an address, with a
+  message that names the right one. Cookies belong to one address only.
+  Names that belong to no organization, and organizations still being
+  set up, answer "not found". A shared address offers to email people
+  the address of their organization. Installs with one organization
+  are not changed. The shared address mails each person at most one
+  list of addresses every 15 minutes.
+- `infra/postgres/create-db-roles.sh` creates two restricted database
+  logins: one for request handling that row-level security applies to,
+  and one for work that has no single organization. Run it as a
+  database superuser. Self-hosted installs do not need it and keep
+  using one login. Do not point `DATABASE_URL` at the restricted app
+  login yet: run-time table changes, partition maintenance and in-app
+  backup and restore still need the owner login.
+- New optional settings `MIGRATE_DATABASE_URL` (the owner login used
+  for migrations when the app runs on a restricted login) and
+  `SYSTEM_DATABASE_URL`. Unset, nothing changes.
+- When an install is set to serve several organizations, the API now
+  refuses to start if its database login owns the tables (or is a
+  member of the role that does), is a superuser (or a member of a
+  superuser role), or can bypass row-level security.
+- The AGO connections page shows which connections the operator
+  shared with other organizations and lets the operator share or
+  unshare one. An organization cannot edit or remove a connection
+  that is not its own. `docs/UPGRADING.md` says what happens to
+  existing connections when an install switches to many
+  organizations.
 - A suspended, provisioning or deleting org on a hosted install no longer shows its public data through an org id in a list link, the file download route or an elevation stack, and sends no email while it is read-only, suspended or being set up.
 - Export all of an organization's data to one zip (#869). An admin
   asks for it (or anyone, for their own items), picks the layer
@@ -22,6 +77,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   lasts 15 minutes. It never counts against storage limits. This
   release adds the API (`/api/org-exports`); the admin page follows.
   See docs/data-export.md.
+- Storage limits on a hosted install. Each organization can have a storage limit, set through the operator interface (`PUT /orgs/:id/entitlement`, read back with `GET /orgs/:id/usage`). Stored files, the estimated size of feature rows and the estimated size of edit history all count. At the limit, new uploads, imports and derived-data jobs are refused before any file is written, with HTTP 413 and the code `storage_limit_reached`; viewing, editing existing features, export and delete keep working, and uploads work again after space is freed. Field photo attachments may go 5 percent past the limit so a crew does not lose a day. Uploads that start at the same moment are counted together, so the total never passes the limit. Crossing 80, 95 and 100 percent is recorded once per crossing for the operator interface. The admin storage usage page now also reports the limit. Installs with one organization have no limit and are unchanged.
+- Organization archive and import (RB-20, #863). An admin can ask the export job for `formats: ["archive"]` and get one zip of everything the organization owns: people, groups, items with their settings and sharing, every feature layer as GeoParquet, attachments and uploaded files, comments, form answers, map icons and the audit log, with a manifest that lists every file with its size and SHA-256. Passwords, API key secrets, stored credentials, AI keys and ArcGIS Online tokens are never in it. The same job handles it, so it works while the organization is read only, never counts against storage, and a job that was interrupted carries on from the items it had already staged. `pnpm --filter portal-api operator org:import --archive <file>` checks an archive and prints what it would create, clash and skip, and writes nothing until you add `--apply`. It keeps ids that are free and rewrites every reference when one clashes, matches people by email (new people are created disabled until they are invited), loads features with COPY, runs every item through the checks a person's save goes through (a forged archive is refused), drops each script's record of who wrote its code so an imported script waits for its owner before it runs on a schedule, and removes everything it created if it fails partway. A run that was killed is cleaned up by running the same command again (every uploaded file is recorded as it goes up and rows are recorded only once they exist, so cleaning up never touches another import's rows, and `--resume` also clears a killed import of a different archive), and the same archive is refused a second time unless you add `--again`. It works on a self-hosted single-org install, which is how a hosted organization moves out. The format is in docs/org-archive-format.md; an archive written by a newer major version is refused.
 - Organization lifecycle states on a hosted install: trial, active, read-only, suspended and deleting. A read-only org can view and export its data but not change it (writes answer 403 `org_read_only`); a suspended org lets only its admins sign in and export; public pages of a suspended org read as not found. Background jobs of an org that is not trial or active wait in the queue. The control plane moves an org with `PATCH /orgs/:id` on the operator API, and only the moves the lifecycle allows are accepted. The web app shows a banner for trial and read-only orgs and a notice for a suspended one, in all five languages. The field apps keep queued edits on the device and retry them when the org answers `org_read_only`. A self-hosted install is unchanged.
 - A new check in CI (`pnpm check:prisma-batching`) fails when the API
   code uses `findUnique`, `findUniqueOrThrow` or the array form of
@@ -31,6 +88,25 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - A second check (`pnpm check:find-where`) reads the types and fails when
   a `findFirst` filter can get `undefined` or an untyped value, because
   Prisma treats that as "no filter" and returns the first row.
+  It now also fails a `findFirst` whose filter is a variable it cannot
+  read (unless the variable's type has only required keys) and any
+  `$transaction` called with an array.
+- Hosted installs: work run for one organization or as system work now
+  sends its database query inside that context. A query written as
+  `runAsSystem('x', () => prisma.a.findFirst(...))` used to start after
+  the context had ended, so it ran as whoever was waiting on it. Eight
+  places did this (organization state, host and link lookups, the org finder and the import
+  heartbeat). A new check (`pnpm check:lazy-context`) fails when it comes
+  back, and the context now starts such a query itself as a backstop.
+- Hosted installs: the API refuses the array form of
+  `$transaction([...])` at run time, as a second guard behind the CI
+  check. A sign-in token with no `sub` or no `preferred_username` is
+  refused before any user lookup. Self-hosted installs are unchanged.
+- Hosted installs: a nightly check (4:10 UTC, on the leader) reads the
+  feature rows written since its last run and records a flag in the
+  organization's admin audit log when a layer names no item, names an
+  item that has been in the trash past its retention window, or has rows
+  written by a user of another organization who has no share on it.
 - Credential encryption key rotation for the VPS stack. Each stored
   credential now records which key encrypted it, the portal reads with
   both the current key and `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` during
@@ -442,6 +518,9 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Fixed
 
+- Putting the stored files back from an off-site copy (`offsite-cli.js
+  put-objects`) now unpacks only the stored files, not the database dump
+  in the same archive, so it needs far less disk.
 - Deleting a feature attachment no longer answers 404 after the row was
   already deleted, when the stored file's key names another organization.
   The file is left in storage and a warning is logged.

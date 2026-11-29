@@ -72,6 +72,14 @@ export const es: Partial<CatalogShape> = {
     configurationTitle: 'Configuración del visor',
     removeLayerAria: 'Quitar capa',
   },
+  storageLimit: {
+    title: 'Almacenamiento',
+    barLabel: 'Almacenamiento en uso',
+    usage: '{used} de {limit} en uso ({percent} %)',
+    nearly: 'El almacenamiento está casi lleno. Elimine los archivos que ya no necesite o solicite un límite mayor antes de que se rechacen las cargas.',
+    full: 'El almacenamiento está lleno. Las cargas nuevas se rechazan hasta que libere espacio o se aumente el límite. Las exportaciones siguen funcionando.',
+    uploadRefused: 'El almacenamiento está lleno. Libere espacio o solicite más a un administrador y vuelva a intentarlo.',
+  },
   adminHome: {
     title: 'Administración',
     intro: 'Ajustes y herramientas para gestionar este portal, agrupados según lo que quiere hacer.',
@@ -3839,6 +3847,33 @@ export const es: Partial<CatalogShape> = {
       'Abriste {opened}. El inicio de sesión está configurado para {canonical}, así que continuar enviaría el navegador allí. Define esto en el compose y reinicia:',
     wrongHostRestart:
       'Conserva los volúmenes. El siguiente arranque actualiza Keycloak. Para HTTPS con Tailscale, usa el nombre MagicDNS con https:// y Tailscale Serve. Una IP de la tailnet sigue en http:// con el puerto.',
+  },
+  /** Addresses that belong to one organization each. */
+  orgAddress: {
+    mismatchTitle:
+      'Ha iniciado sesión en otra organización',
+    mismatchBody:
+      'Esta dirección pertenece a otra organización distinta de la de su cuenta. Su cuenta está en {org}.',
+    mismatchBodyGeneric:
+      'Esta dirección pertenece a otra organización distinta de la de su cuenta.',
+    mismatchGo:
+      'Ir a su organización',
+    mismatchSignOut:
+      'Cerrar sesión',
+    notFoundTitle:
+      'No encontramos esta dirección',
+    notFoundBody:
+      'Revise la dirección o pida el enlace correcto a quien le invitó.',
+    findTitle:
+      'Encuentre su organización',
+    findBody:
+      'Escriba su correo electrónico. Si pertenece a una cuenta, le enviaremos un mensaje con la dirección de su organización.',
+    findEmail:
+      'Correo electrónico',
+    findSend:
+      'Enviar el enlace',
+    findDone:
+      'Si ese correo pertenece a una cuenta, el mensaje está en camino.',
   },
   adminSecurity: {
     embedTitle:

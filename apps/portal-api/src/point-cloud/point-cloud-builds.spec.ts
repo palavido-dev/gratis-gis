@@ -51,6 +51,8 @@ function service(opts: { jobsInFlight?: number; storedSize?: number | null; orgI
   };
   const storage = {
     recordStoredSize: jest.fn(async () => undefined),
+    settleUpload: jest.fn(async () => undefined),
+    assertRoom: jest.fn(async () => undefined),
     recordUploaded: jest.fn(async () => 1),
     headObjectSize: jest.fn(async () => (opts.storedSize === undefined ? 5 * 1024 ** 4 : opts.storedSize)),
     streamObject: jest.fn(async () => ({ body: Readable.from([Buffer.alloc(16)]) })),
@@ -76,6 +78,13 @@ describe('point cloud builds', () => {
     // 5 TiB stored, 1 byte declared: refused by the merge ceiling.
     const { svc, prisma } = service();
     await expect(svc.buildFromSources(user, ITEM, { sources: [tile] })).rejects.toThrow(/very large/);
+    expect(prisma.analysisJob.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a build the org storage limit cannot hold, before queueing', async () => {
+    const { svc, prisma, storage } = service({ jobsInFlight: 0, storedSize: 10 });
+    storage.assertRoom.mockRejectedValueOnce(new Error('storage_limit_reached'));
+    await expect(svc.buildFromSources(user, ITEM, { sources: [tile] })).rejects.toThrow(/storage_limit_reached/);
     expect(prisma.analysisJob.create).not.toHaveBeenCalled();
   });
 

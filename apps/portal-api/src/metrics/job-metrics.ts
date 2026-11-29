@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Logger } from '@nestjs/common';
 
+import { runAsSystem } from '../common/tenant-context.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
 /**
@@ -158,10 +159,14 @@ export class JobMetricsReader {
 
   private async query(): Promise<JobQueueSnapshot | null> {
     try {
-      const rows = await this.prisma.$transaction(async (tx) => {
-        await tx.$executeRawUnsafe('SET LOCAL statement_timeout = 2000');
-        return tx.$queryRawUnsafe<Row[]>(JOB_QUEUE_SQL);
-      });
+      // System work: a scrape has no org, and the numbers are the whole
+      // install's. Under the database lock an org-less read sees no jobs.
+      const rows = await runAsSystem('metrics:jobs', () =>
+        this.prisma.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe('SET LOCAL statement_timeout = 2000');
+          return tx.$queryRawUnsafe<Row[]>(JOB_QUEUE_SQL);
+        }),
+      );
       const snap = snapshotFromRows(rows);
       this.cached = { at: this.now(), snap };
       this.lastError = false;

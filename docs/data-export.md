@@ -96,3 +96,7 @@ Export files are stored under `org-export/o/<orgId>/<uuid>`. Every storage
 call for an export names the org as the owner, so the storage ownership check
 applies, and `org-export` is an uncounted kind: exports never count against a
 storage limit.
+
+## Organization archive
+
+Besides layer formats, `formats: ["archive"]` (with `scope: "org"`) asks for the organization archive: everything the organization owns in a documented, versioned format that GratisGIS can import again. It is built by the same job and delivered the same way. See [org-archive-format.md](./org-archive-format.md).

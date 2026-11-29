@@ -24,6 +24,7 @@ import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { assertQueueRoom, maxQueuedPerOrg } from '../common/queue-limits.js';
 import { scheduledRunBlockedReason } from './script-provenance.js';
 
 /**
@@ -144,6 +145,10 @@ export class ScriptsService {
       );
     }
 
+    await assertQueueRoom(
+      () => this.prisma.scriptRun.count({ where: { orgId: user.orgId, state: 'queued' } }),
+      'script runs',
+    );
     const run = await this.prisma.scriptRun.create({
       data: {
         scriptId,
@@ -238,6 +243,18 @@ export class ScriptsService {
       return null;
     }
 
+    const queueLimit = maxQueuedPerOrg();
+    if (
+      queueLimit !== null &&
+      (await this.prisma.scriptRun.count({ where: { orgId: item.orgId, state: 'queued' } })) >=
+        queueLimit
+    ) {
+      await this.recordSkip(
+        item,
+        'Skipped: the organization already had the most script runs it may have waiting when this one was due.',
+      );
+      return null;
+    }
     const run = await this.prisma.scriptRun.create({
       data: {
         scriptId,
@@ -292,7 +309,7 @@ export class ScriptsService {
     // notebook can be megabytes each and the summary uses none of
     // them; the panel polls this while a run is live.
     const rows = await this.prisma.scriptRun.findMany({
-      where: { scriptId },
+      where: { scriptId, orgId: item.orgId },
       orderBy: { createdAt: 'desc' },
       take: Math.min(Math.max(limit, 1), 100),
       select: {

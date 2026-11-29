@@ -256,6 +256,10 @@ export class DataLayerAttachmentsService {
       );
     }
 
+    // The real size against the org's storage limit. A refused upload
+    // is deleted here and nothing is attached to it.
+    await this.storage.settleUpload(input.storageKey, owner, realSize);
+
     const row = await this.prisma.featureAttachment.create({
       data: {
         itemId,
