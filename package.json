@@ -47,6 +47,7 @@
     "check:doc-versions": "node scripts/check-doc-versions.mjs",
     "check:raw-sql": "node scripts/check-raw-sql.mjs",
     "check:prisma-batching": "node scripts/check-prisma-batching.mjs",
+    "check:find-where": "node scripts/check-find-where.mjs",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",

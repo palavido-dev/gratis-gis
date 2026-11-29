@@ -93,6 +93,11 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      # findFirst treats an undefined value in `where` as "no filter".
+      # Reads the types, so it runs after the Prisma client is generated.
+      - name: findFirst where guard
+        run: node scripts/check-find-where.mjs --self-test
+
       # The pg-backed suites (engine observation-log, search-index)
       # get their own database on the same PostGIS service so their
       # DDL (DROP TABLE observation CASCADE, scratch databases) can

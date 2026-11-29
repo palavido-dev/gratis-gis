@@ -13,6 +13,9 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   `$transaction`. Prisma holds those calls for one tick and runs them
   together, which can run one request's query on another request's
   database connection. Use `findFirst` and `$transaction(async (tx) => ...)`.
+- A second check (`pnpm check:find-where`) reads the types and fails when
+  a `findFirst` filter can get `undefined` or an untyped value, because
+  Prisma treats that as "no filter" and returns the first row.
 
 ### Changed
 
