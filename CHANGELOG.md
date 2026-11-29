@@ -8,6 +8,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- Organization lifecycle states on a hosted install: trial, active, read-only, suspended and deleting. A read-only org can view and export its data but not change it (writes answer 403 `org_read_only`); a suspended org lets only its admins sign in and export; public pages of a suspended org read as not found. Background jobs of an org that is not trial or active wait in the queue. The control plane moves an org with `PATCH /orgs/:id` on the operator API, and only the moves the lifecycle allows are accepted. The web app shows a banner for trial and read-only orgs and a notice for a suspended one, in all five languages. The field apps keep queued edits on the device and retry them when the org answers `org_read_only`. A self-hosted install is unchanged.
 - A new check in CI (`pnpm check:prisma-batching`) fails when the API
   code uses `findUnique`, `findUniqueOrThrow` or the array form of
   `$transaction`. Prisma holds those calls for one tick and runs them

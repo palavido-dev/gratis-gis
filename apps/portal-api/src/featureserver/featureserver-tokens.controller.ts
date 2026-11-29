@@ -7,6 +7,7 @@ import { EsriTokenService } from '../auth/esri-token.service.js';
 import { Public } from '../auth/public.decorator.js';
 import { EsriErrorFilter, EsriHttpError } from './esri-error.filter.js';
 import { param, type RawParams } from './esri-query-params.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 /**
  * `/api/geoservices/tokens/generateToken`, where Esri clients sign in
@@ -27,6 +28,7 @@ export class FeatureServerTokensController {
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @Post('generateToken')
   @HttpCode(200)
+  @AllowWhenReadOnly()
   async generatePost(@Query() q: RawParams, @Body() b: RawParams) {
     return this.generate({ ...q, ...(b && typeof b === 'object' ? b : {}) });
   }

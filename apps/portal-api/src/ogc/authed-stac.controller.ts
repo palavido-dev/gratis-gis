@@ -40,6 +40,7 @@ import {
 } from '../public/stac/stac.controller.js';
 import { rejectUnknownParams } from '../public/ogc/features-core.js';
 import { absoluteBase } from '../public/ogc/url.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -213,6 +214,7 @@ export class AuthedStacController {
   @Post('search')
   @HttpCode(200)
   @Header('Content-Type', STAC_GEOJSON_MEDIA_TYPE)
+  @AllowWhenReadOnly()
   async searchPost(
     @CurrentUser() user: AuthUser,
     @Req() req: Request,

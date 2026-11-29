@@ -38,6 +38,7 @@ import {
   AgoConnectionsService,
   type AgoConnectionDto,
 } from './connections.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class AgoPreviewDto {
   @IsString()
@@ -238,6 +239,7 @@ export class ImportAgoController {
   // ---- Import endpoints (unchanged) ------------------------------------
 
   @Post('preview')
+  @AllowWhenReadOnly()
   async preview(@Body() dto: AgoPreviewDto): Promise<DryRunReport> {
     if (!isHttpsUrl(dto.portalUrl)) {
       throw new BadRequestException(
@@ -332,6 +334,7 @@ export class ImportAgoController {
    * the job has already finished.
    */
   @Post('run/:id/cancel')
+  @AllowWhenReadOnly()
   async runCancel(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,

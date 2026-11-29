@@ -283,11 +283,13 @@ describe('service worker offline-queue contract', () => {
     // retried or thrown away, and this used to be checked by grepping
     // for '425', which would have passed with the number in a comment.
     const swOutcome = liftFunction<
-      (status: number, op: 'insert' | 'update' | 'delete') => string
+      (status: number, op: 'insert' | 'update' | 'delete', code?: string | null) => string
     >(sw, 'replayOutcomeForStatus');
     for (const op of ['insert', 'update', 'delete'] as const) {
       for (let status = 0; status < 600; status += 1) {
-        expect(swOutcome(status, op)).toBe(replayOutcomeForStatus(status, op));
+        for (const code of [undefined, null, 'org_read_only', 'org_suspended', 'org_unavailable', 'x']) {
+          expect(swOutcome(status, op, code)).toBe(replayOutcomeForStatus(status, op, code));
+        }
       }
     }
   });

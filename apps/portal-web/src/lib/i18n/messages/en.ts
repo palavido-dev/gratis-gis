@@ -6705,4 +6705,12 @@ export const en = {
     useAs: 'Use it as {token}.',
   },
 
+  orgState: {
+    readOnlyBanner: 'This organization is read-only. You can view and export your data, but not change it. Contact your administrator to restore editing.',
+    suspendedTitle: 'This organization is suspended',
+    suspendedBody: 'Access is paused. An administrator can still export the organization\'s data. Contact your service provider to restore access.',
+    trialBanner: 'Your organization is on a trial.',
+    exportData: 'Export data',
+  },
+
 } as const;

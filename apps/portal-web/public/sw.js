@@ -971,7 +971,7 @@ async function replayFeatureRecord(r, db) {
       body: JSON.stringify(Object.assign({}, patchBody, { checkOnly: true })),
     });
     if (await isEchoConflict(checkRes, r)) return 'done';
-    const checkOutcome = replayOutcomeForStatus(checkRes.status, r.op);
+    const checkOutcome = replayOutcomeForStatus(checkRes.status, r.op, await errorCodeOf(checkRes));
     if (checkOutcome !== 'done') {
       const checkBody = await checkRes.text().catch(() => '');
       return {
@@ -1003,7 +1003,7 @@ async function replayFeatureRecord(r, db) {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(Object.assign({}, deleteBody, { checkOnly: true })),
     });
-    const checkOutcome = replayOutcomeForStatus(checkRes.status, r.op);
+    const checkOutcome = replayOutcomeForStatus(checkRes.status, r.op, await errorCodeOf(checkRes));
     if (checkOutcome !== 'done') {
       const checkBody = await checkRes.text().catch(() => '');
       return {
@@ -1029,7 +1029,7 @@ async function replayFeatureRecord(r, db) {
       reason: { code: 'sync.unknownOp', params: { op: String(r.op) } },
     };
   }
-  const outcome = replayOutcomeForStatus(res.status, r.op);
+  const outcome = replayOutcomeForStatus(res.status, r.op, await errorCodeOf(res));
   if (outcome === 'done') return 'done';
   const body = await res.text().catch(() => '');
   return {
@@ -1105,6 +1105,17 @@ function messageFromBody(text, status) {
   }
 }
 
+/** The `code` of a JSON error response, or null. Reads a clone. */
+async function errorCodeOf(res) {
+  if (res.status !== 403) return null;
+  try {
+    const body = await res.clone().json();
+    return body && typeof body.code === 'string' ? body.code : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 /**
  * MIRROR of packages/shared-types/src/sync-outcome.ts
  * replayOutcomeForStatus. A 2xx is done; a 404 on delete is done (the
@@ -1112,8 +1123,16 @@ function messageFromBody(text, status) {
  * unexpected stay retryable; every other 4xx is a deterministic
  * refusal and parks the row as 'rejected'. Change both together.
  */
-function replayOutcomeForStatus(status, op) {
+function replayOutcomeForStatus(status, op, code) {
   if (status >= 200 && status < 300) return 'done';
+  // A 403 that names the org's state (read-only, suspended) is not about
+  // this edit: keep the row on the device and retry later.
+  if (
+    status === 403 &&
+    (code === 'org_read_only' || code === 'org_suspended' || code === 'org_unavailable')
+  ) {
+    return 'retry';
+  }
   if (op === 'delete' && status === 404) return 'done';
   if (status >= 400 && status < 500) {
     return status === 401 || status === 408 || status === 425 || status === 429

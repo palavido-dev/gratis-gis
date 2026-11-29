@@ -90,6 +90,7 @@ import {
 } from '../public/public-geo-limit.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LastUsageStamp } from './last-usage-stamp.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class CreateItemDto {
   @IsEnum(ITEM_TYPES) type!: ItemType;
@@ -980,6 +981,7 @@ export class ItemsController {
    * regular item-geojson path.
    */
   @Post('derived-layer:preview')
+  @AllowWhenReadOnly()
   async previewDerivedLayer(
     @CurrentUser() user: AuthUser,
     @Body() dto: DerivedLayerPreviewDto,
@@ -1062,6 +1064,7 @@ export class ItemsController {
   }
 
   @Delete(':id')
+  @AllowWhenReadOnly()
   remove(
     @CurrentUser() user: AuthUser,
     @Param('id', ITEM_ID) id: string,
@@ -1107,6 +1110,7 @@ export class ItemsController {
    * retrying a DELETE can't accidentally skip the trash step.
    */
   @Delete(':id/purge')
+  @AllowWhenReadOnly()
   purge(@CurrentUser() user: AuthUser, @Param('id', ITEM_ID) id: string) {
     return this.items.purge(user, id);
   }

@@ -6371,4 +6371,12 @@ export const de: Partial<CatalogShape> = {
     errSaveChange: 'Änderung konnte nicht gespeichert werden.',
   },
 
+  orgState: {
+    readOnlyBanner: 'Diese Organisation ist schreibgeschützt. Sie können Ihre Daten ansehen und exportieren, aber nicht ändern. Wenden Sie sich an Ihre Administration, um das Bearbeiten wiederherzustellen.',
+    suspendedTitle: 'Diese Organisation ist gesperrt',
+    suspendedBody: 'Der Zugriff ist pausiert. Eine Administratorin oder ein Administrator kann die Daten der Organisation weiterhin exportieren. Wenden Sie sich an Ihren Dienstanbieter, um den Zugriff wiederherzustellen.',
+    trialBanner: 'Ihre Organisation befindet sich in der Testphase.',
+    exportData: 'Daten exportieren',
+  },
+
 };
