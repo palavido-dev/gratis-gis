@@ -28,6 +28,7 @@ import { HelpButton } from './help-button';
 import { FeedbackWidget } from './feedback-widget';
 import { UserMenu } from './user-menu';
 import { UpdateBanner } from './update-banner';
+import { OrgStateBanner } from './org-state-banner';
 import { BrandWordmark } from './brand-mark';
 import { Sheet, SheetContent } from './ui/sheet';
 
@@ -228,7 +229,9 @@ export function AppShellChrome({
         </header>
 
         <UpdateBanner admin={me?.orgRole === 'admin'} />
-        <main className="flex-1 animate-fade-in">{children}</main>
+        <OrgStateBanner>
+          <main className="flex-1 animate-fade-in">{children}</main>
+        </OrgStateBanner>
       </div>
       <FeedbackWidget
         enabled={feedbackEnabled}

@@ -4,6 +4,8 @@ import type { Organization, Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { OperatorError } from './operator-error.js';
+import { OrgStateService } from '../org-state/org-state.service.js';
+import { canMoveOrgState, normalizeOrgState } from '../org-state/org-state.js';
 import type { UpdateOrgDto } from './operator.dto.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,7 +26,10 @@ export function orgSummary(o: Organization) {
 /** Reads and small changes to orgs. Provisioning lives in ProvisioningService. */
 @Injectable()
 export class OperatorOrgsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly states: OrgStateService,
+  ) {}
 
   /** An org by id. An id that is not a UUID is simply not found. */
   async find(id: string): Promise<Organization> {
@@ -84,15 +89,22 @@ export class OperatorOrgsService {
     if (dto.plan !== undefined) data.plan = dto.plan;
     if (dto.region !== undefined) data.region = dto.region;
     if (dto.externalRef !== undefined) data.externalRef = dto.externalRef;
-    if (dto.state !== undefined) {
-      if (org.state !== 'trial' && org.state !== 'active') {
+    if (dto.state !== undefined && dto.state !== org.state) {
+      if (org.state === 'provisioning') {
+        throw new OperatorError(409, 'org_provisioning', 'This organization is still being set up.');
+      }
+      // The one rule for moves is canMoveOrgState (org-state.ts). The
+      // transition is applied below, guarded on the state read here.
+      if (!canMoveOrgState(normalizeOrgState(org.state), dto.state)) {
         throw new OperatorError(
           409,
-          'state_change_refused',
-          'This organization is not in a state that can be changed here.',
+          'state_move_refused',
+          `An organization cannot move from ${org.state} to ${dto.state}.`,
         );
       }
       data.state = dto.state;
+      data.stateChangedAt = new Date();
+      data.stateReason = dto.stateReason ?? null;
     }
     if (Object.keys(data).length === 0) {
       throw new OperatorError(400, 'nothing_to_change', 'Send at least one field to change.');
@@ -100,7 +112,28 @@ export class OperatorOrgsService {
     if (org.state === 'provisioning') {
       throw new OperatorError(409, 'org_provisioning', 'This organization is still being set up.');
     }
-    const updated = await this.prisma.organization.update({ where: { id: org.id }, data });
+    const moving = data.state !== undefined;
+    let updated: Organization;
+    if (moving) {
+      // Guard on the state we read, so two operators cannot both apply
+      // a move that was only valid from the old state.
+      const res = await this.prisma.organization.updateMany({
+        where: { id: org.id, state: org.state },
+        data: data as Prisma.OrganizationUpdateManyMutationInput,
+      });
+      if (res.count !== 1) {
+        throw new OperatorError(
+          409,
+          'state_changed',
+          'The organization changed state while this was applied. Read it and try again.',
+        );
+      }
+      updated = await this.find(org.id);
+      // Takes effect here at once; other replicas within 30 seconds.
+      this.states.invalidate(org.id);
+    } else {
+      updated = await this.prisma.organization.update({ where: { id: org.id }, data });
+    }
     return { before: org, after: updated, fields: Object.keys(data) };
   }
 }

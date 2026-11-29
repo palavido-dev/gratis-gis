@@ -39,6 +39,7 @@ import {
   rejectUnknownMembers,
   type StacItemRow,
 } from './stac-core.js';
+import { AllowWhenReadOnly } from '../../org-state/allow-when.decorator.js';
 
 /** Paths of the public STAC lists and catalog documents. */
 const STAC_LIST_PATHS = [
@@ -264,6 +265,7 @@ export class PublicStacController {
   @Post('search')
   @HttpCode(200)
   @Header('Content-Type', STAC_GEOJSON_MEDIA_TYPE)
+  @AllowWhenReadOnly()
   async searchPost(
     @Req() req: Request,
     @Body() body: Record<string, unknown>,

@@ -16,6 +16,7 @@ import { Throttle } from '@nestjs/throttler';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { AllowWhenReadOnly, AllowWhenSuspended } from '../org-state/allow-when.decorator.js';
 import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
 import { EXPORT_FORMATS, type ExportFormat } from './layer-sinks.js';
@@ -51,6 +52,7 @@ class CreateOrgExportDto {
  * download link is short-lived.
  */
 @Controller('org-exports')
+@AllowWhenSuspended()
 export class OrgExportController {
   constructor(
     private readonly exports: OrgExportService,
@@ -68,6 +70,7 @@ export class OrgExportController {
   /** Queue an export. Answers with the job; poll GET /org-exports/:id for progress. */
   @Post()
   @HttpCode(202)
+  @AllowWhenReadOnly()
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   async create(
     @CurrentUser() user: AuthUser,
@@ -112,6 +115,7 @@ export class OrgExportController {
    */
   @Post(':id/download-link')
   @HttpCode(200)
+  @AllowWhenReadOnly()
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   async downloadLink(
     @CurrentUser() user: AuthUser,
@@ -138,6 +142,7 @@ export class OrgExportController {
   /** Delete a finished or failed export and its stored zip. */
   @Delete(':id')
   @HttpCode(204)
+  @AllowWhenReadOnly()
   async remove(@CurrentUser() user: AuthUser, @Param('id') id: string): Promise<void> {
     const row = await this.exports.getVisible(this.actor(user), id);
     if (!row) throw new NotFoundException('Export not found');

@@ -28,6 +28,7 @@ import { contentDisposition } from '../common/content-disposition.js';
 import { ItemsService } from '../items/items.service.js';
 
 import { readReportTemplate, reportFileName, ReportsService } from './reports.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class RenderReportDto {
   @IsArray()
@@ -67,6 +68,7 @@ export class ReportsController {
   @Post('items/:id/report')
   // Each render holds a Chromium session.
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @AllowWhenReadOnly()
   async render(
     @CurrentUser() user: AuthUser,
     @Param('id', new ParseUUIDPipe()) id: string,
@@ -100,6 +102,7 @@ export class ReportsController {
   /** One feature filled with an unsaved body, as HTML, for the editor. */
   @Post('reports/preview')
   @Throttle({ default: { ttl: 60_000, limit: 60 } })
+  @AllowWhenReadOnly()
   async preview(
     @CurrentUser() user: AuthUser,
     @Body() dto: PreviewReportDto,
