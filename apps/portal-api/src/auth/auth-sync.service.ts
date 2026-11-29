@@ -696,7 +696,13 @@ export class AuthSyncService {
    * the uncached build path, so a cached principal keeps working until
    * its entry expires or is invalidated.
    */
-  private assertOrgUsable(_org: Organization): void {}
+  private assertOrgUsable(org: Organization): void {
+    // An org still being set up is not usable. Nobody signs in until
+    // provisioning has finished every step.
+    if (org.state === 'provisioning') {
+      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+    }
+  }
 
   /**
    * Warn that a token named an org this install does not have. At most
@@ -793,6 +799,20 @@ export class AuthSyncService {
       groupIds: memberships.map((m) => m.groupId),
       capabilities,
     };
+  }
+
+  /**
+   * Put the built-in starters (basemaps, app templates, themes, print
+   * templates) in an org that has none yet, owned by `ownerId` unless
+   * the org already has an admin. Each seeder skips what is there, so
+   * this is safe to repeat. Multi mode never seeds on sign-in; org
+   * setup calls this instead.
+   */
+  async seedOrgDefaults(orgId: string, ownerId: string): Promise<void> {
+    await this.ensureBuiltinBasemaps(orgId, ownerId);
+    await this.ensureBuiltinAppTemplates(orgId, ownerId);
+    await this.ensureBuiltinThemes(orgId, ownerId);
+    await this.ensureBuiltinPrintTemplates(orgId, ownerId);
   }
 
   /**

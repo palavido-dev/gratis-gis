@@ -91,6 +91,8 @@ export interface KeycloakUserCreateInput {
   /** Optional org slug; stored on the user attribute `org`. */
   org?: string;
   enabled?: boolean;
+  /** Actions Keycloak makes the person do at next sign-in. */
+  requiredActions?: Array<'UPDATE_PASSWORD' | 'VERIFY_EMAIL' | 'UPDATE_PROFILE'>;
 }
 
 export interface KeycloakUserUpdateInput {
@@ -101,10 +103,14 @@ export interface KeycloakUserUpdateInput {
   orgRole?: 'viewer' | 'contributor' | 'admin';
 }
 
+/** Longest any one call to Keycloak may take when provisioning, well under the call lease. */
+const KEYCLOAK_CALL_TIMEOUT_MS = 15_000;
+
 @Injectable()
 export class KeycloakAdminService implements OnApplicationBootstrap {
   private readonly logger = new Logger(KeycloakAdminService.name);
   private tokenCache: TokenCache | null = null;
+  private provisionerTokenCache: TokenCache | null = null;
 
   constructor(
     private readonly settings: SystemSettingsService,
@@ -252,22 +258,56 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
 
   /** Fetch and cache an admin access token via client_credentials grant. */
   private async getAccessToken(): Promise<string> {
-    if (!this.isConfigured()) {
+    return this.fetchToken(this.adminClientId, this.adminClientSecret, 'admin');
+  }
+
+  /**
+   * Whether the narrow account that edits the web client is set up.
+   * There is no fallback to the API's own account: that account must
+   * never be given client rights, and address registration only runs
+   * in the operator path.
+   */
+  addressRegistrationConfigured(): boolean {
+    return Boolean(
+      process.env.KEYCLOAK_PROVISIONER_CLIENT_ID &&
+        process.env.KEYCLOAK_PROVISIONER_CLIENT_SECRET,
+    );
+  }
+
+  /** Token for the address-registration calls on the web client. */
+  private async getClientEditToken(): Promise<string> {
+    const id = process.env.KEYCLOAK_PROVISIONER_CLIENT_ID;
+    const secret = process.env.KEYCLOAK_PROVISIONER_CLIENT_SECRET;
+    if (!id || !secret) {
       throw new ServiceUnavailableException(
-        'Keycloak admin API is not configured (missing KEYCLOAK_ADMIN_CLIENT_ID / _SECRET)',
+        'Address registration is not configured (KEYCLOAK_PROVISIONER_CLIENT_ID / _SECRET are not set)',
+      );
+    }
+    return this.fetchToken(id, secret, 'provisioner');
+  }
+
+  private async fetchToken(
+    clientId: string | undefined,
+    clientSecret: string | undefined,
+    which: 'admin' | 'provisioner',
+  ): Promise<string> {
+    if (!clientId || !clientSecret) {
+      throw new ServiceUnavailableException(
+        'Keycloak admin API is not configured (missing client id / secret)',
       );
     }
 
     const now = Date.now();
-    if (this.tokenCache && this.tokenCache.expiresAt > now) {
-      return this.tokenCache.accessToken;
+    const cache = which === 'admin' ? this.tokenCache : this.provisionerTokenCache;
+    if (cache && cache.expiresAt > now) {
+      return cache.accessToken;
     }
 
     const tokenUrl = `${this.keycloakUrl}/realms/${this.realm}/protocol/openid-connect/token`;
     const body = new URLSearchParams({
       grant_type: 'client_credentials',
-      client_id: this.adminClientId!,
-      client_secret: this.adminClientSecret!,
+      client_id: clientId,
+      client_secret: clientSecret,
     });
 
     let res: Response;
@@ -276,6 +316,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body,
+        signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
       });
     } catch (err) {
       this.logger.error(`Keycloak token endpoint unreachable: ${String(err)}`);
@@ -300,7 +341,9 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     };
     // Refresh 60s before expiry to avoid race-at-the-edge failures.
     const expiresAt = Date.now() + (json.expires_in - 60) * 1000;
-    this.tokenCache = { accessToken: json.access_token, expiresAt };
+    const fresh = { accessToken: json.access_token, expiresAt };
+    if (which === 'admin') this.tokenCache = fresh;
+    else this.provisionerTokenCache = fresh;
     return json.access_token;
   }
 
@@ -434,6 +477,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       ]);
       const res = await fetch(this.adminUrl(`/users?${qs.toString()}`), {
         headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
       });
       if (!res.ok) {
         throw new BadGatewayException(
@@ -516,6 +560,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       lastName: input.lastName,
       enabled: input.enabled ?? true,
       attributes,
+      ...(input.requiredActions ? { requiredActions: input.requiredActions } : {}),
     };
     const res = await fetch(this.adminUrl('/users'), {
       method: 'POST',
@@ -524,6 +569,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         'content-type': 'application/json',
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
     });
     if (!res.ok) {
       await res.text();
@@ -652,6 +698,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
           'content-type': 'application/json',
         },
         body: JSON.stringify(actions),
+        signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
       },
     );
     if (!res.ok) {
@@ -939,6 +986,94 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     this.logger.log(
       `Updated qgis-plugin redirect URIs on realm '${this.realm}'.`,
     );
+  }
+
+  /** The addresses, of those given, that the web client does not yet list. */
+  async webClientMissingHosts(origins: string[]): Promise<string[]> {
+    const token = await this.getClientEditToken();
+    const headers = { authorization: `Bearer ${token}` };
+    const clientId = process.env.KEYCLOAK_WEB_CLIENT_ID ?? 'portal-web';
+    const listRes = await fetch(
+      this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`),
+      { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) },
+    );
+    if (!listRes.ok) {
+      throw new BadGatewayException(`Keycloak client lookup failed: ${listRes.status}`);
+    }
+    const id = ((await listRes.json()) as Array<{ id: string }>)[0]?.id;
+    if (!id) throw new BadGatewayException(`Keycloak has no client named ${clientId}`);
+    const getRes = await fetch(this.adminUrl(`/clients/${id}`), {
+      headers,
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+    });
+    if (!getRes.ok) {
+      throw new BadGatewayException(`Keycloak client read failed: ${getRes.status}`);
+    }
+    const client = (await getRes.json()) as { redirectUris?: string[]; webOrigins?: string[] };
+    const redirects = new Set(client.redirectUris ?? []);
+    const webOrigins = new Set(client.webOrigins ?? []);
+    return origins.filter((o) => !redirects.has(`${o}/*`) || !webOrigins.has(o));
+  }
+
+  /**
+   * Make sure the web client accepts sign-in on `https://<host>/*`:
+   * adds the address to the client's redirect URIs and web origins when
+   * it is not there. Changes nothing else, and does nothing when the
+   * address is already listed, so it is safe to repeat. Unlike
+   * ensureQgisRedirects a refusal is an error: the caller is setting up
+   * an organization and must not call it done.
+   */
+  async ensureWebClientHost(origin: string): Promise<void> {
+    await this.ensureWebClientHosts([origin]);
+  }
+
+  /** Like ensureWebClientHost for several addresses, in one read and one write. */
+  async ensureWebClientHosts(origins: string[]): Promise<void> {
+    const token = await this.getClientEditToken();
+    const headers = {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    };
+    const clientId = process.env.KEYCLOAK_WEB_CLIENT_ID ?? 'portal-web';
+    const listRes = await fetch(
+      this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`),
+      { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS), },
+    );
+    if (!listRes.ok) {
+      throw new BadGatewayException(`Keycloak client lookup failed: ${listRes.status}`);
+    }
+    const clients = (await listRes.json()) as Array<{ id: string }>;
+    const id = clients[0]?.id;
+    if (!id) {
+      throw new BadGatewayException(`Keycloak has no client named ${clientId}`);
+    }
+    const getRes = await fetch(this.adminUrl(`/clients/${id}`), { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS), });
+    if (!getRes.ok) {
+      throw new BadGatewayException(`Keycloak client read failed: ${getRes.status}`);
+    }
+    const client = (await getRes.json()) as {
+      redirectUris?: string[];
+      webOrigins?: string[];
+    };
+    const redirectUris = client.redirectUris ?? [];
+    const webOrigins = client.webOrigins ?? [];
+    const newRedirects = origins.map((o) => `${o}/*`).filter((r) => !redirectUris.includes(r));
+    const newOrigins = origins.filter((o) => !webOrigins.includes(o));
+    if (newRedirects.length === 0 && newOrigins.length === 0) return;
+    client.redirectUris = [...redirectUris, ...newRedirects];
+    client.webOrigins = [...webOrigins, ...newOrigins];
+    const putRes = await fetch(this.adminUrl(`/clients/${id}`), {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(client),
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+    });
+    if (!putRes.ok) {
+      await putRes.text();
+      throw new BadGatewayException(
+        `Keycloak client update failed: ${putRes.status} (the provisioning account needs to edit the web client)`,
+      );
+    }
   }
 
   /**

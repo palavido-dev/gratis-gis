@@ -16,13 +16,20 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - A second check (`pnpm check:find-where`) reads the types and fails when
   a `findFirst` filter can get `undefined` or an untyped value, because
   Prisma treats that as "no filter" and returns the first row.
-
-### Changed
-
-- Internal: every `findUnique` lookup in the API is now `findFirst`
-  and the three array-form transactions use the callback form. Results
-  are the same.
-
+- A separate operator interface for creating and managing
+  organizations, for a control system rather than for people. It has
+  its own credential (a stored hash, never a user sign-in), answers
+  only on the internal network, and is off unless the install is set
+  to serve more than one organization. A new organization is set up in
+  recorded steps that can be repeated safely after a stop at any
+  point, and cannot be signed in to until the last step is done. Also
+  adds an `operator` command for the same job, and
+  `docs/operator-api.yaml`. Installs with one organization are
+  unchanged. The one step that needs to edit the web sign-in client
+  needs a second Keycloak account limited to that client
+  (`infra/keycloak/provisioner-account.py`); the API's own account
+  keeps its current rights and is never used for it. The production
+  compose file now pins Keycloak to 26.0.8.
 - A monthly release schedule: a new version on the second Tuesday of
   each month at 9:00 AM Pacific, starting 2027-01-12, with patch
   releases in between only for security, data loss or blocking bugs.
@@ -146,6 +153,12 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   spreadsheet, the PDF and share links (#796).
 - Migration `area_of_interest`: a new, empty table. Nothing to do on
   upgrade.
+
+### Changed
+
+- Internal: every `findUnique` lookup in the API is now `findFirst`
+  and the three array-form transactions use the callback form. Results
+  are the same.
 
 ### Security
 
