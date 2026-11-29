@@ -250,6 +250,16 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   requests. Try again in N seconds."; the specific reasons the server
   gives for other 429s (AI quota, imports running, script runs) are
   shown as before.
+- What's Here, the measure tool, the elevation and visibility tools,
+  the map's area scale and new print scale bars open in metric unless
+  the user's locale is en-US (or another imperial region such as
+  Liberia or Myanmar), instead of always in feet and miles. A choice
+  the user saved still wins. (#859)
+- What's Here shows the size of the area as a readable figure for the
+  user's language and unit family, such as `1,84 km²` in Portuguese or
+  `0.71 mi²` in US English, instead of `1840880.8 m²`. The unit steps
+  up with the size, the PDF report shows the same value, and hovering
+  the figure shows the exact square metres. (#860)
 - The Build page now says up front when AI build is turned off, instead
   of showing an enabled button that fails with a 403 after you type a
   description. The text box and buttons are disabled and a notice
