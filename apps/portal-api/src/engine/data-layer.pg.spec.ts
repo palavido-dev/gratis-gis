@@ -3615,6 +3615,9 @@ d('observation-log read paths against real PostGIS', () => {
       );
       await pool.query('DROP TABLE IF EXISTS area_of_interest');
       await pool.query(ddl);
+      // The columns the later org migration adds (the lock and its FK
+      // are not needed here: this suite runs as the table owner).
+      await pool.query('ALTER TABLE area_of_interest ADD COLUMN org_id uuid, ADD COLUMN bytes integer NOT NULL DEFAULT 0');
       areas = new AreaOfInterestService(prisma);
       areaId = (await areas.register({ geometry: AOI })).id;
 
