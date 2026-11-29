@@ -221,7 +221,19 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   error type and message (never the key), and admins see the provider's
   status and message in the page, so a rejected setting is visible
   without reading logs. (#875)
-
+- Editing a boundary or a drawn shape no longer grabs a vertex when you
+  press well away from it. The vertex pick-up radius drops from 40
+  pixels to 12 for a mouse, and is 24 for a finger or stylus so
+  vertices stay easy to hold on a tablet. Dragging the polygon body
+  moves the whole shape again. (#867)
+- pg_partman's background worker, which fails on every run on Postgres
+  17.12 (#758), is no longer loaded. portal-api now runs the same
+  maintenance once an hour (on the leader replica only), so new
+  observation partitions are still created ahead of the data. The
+  existing runway check and `infra/doctor.sh` still report when it
+  falls behind. After updating, restart the postgres container so it
+  starts without the worker; until then the worker's harmless error
+  keeps appearing in the log.
 - The app designer names layers by their title instead of an internal
   key such as `lyr_jg79qfks`, in the Layers panel and in every widget's
   layer list. A name the author typed still wins. (#838)
