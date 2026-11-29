@@ -52,6 +52,24 @@ export const CREDENTIAL_SOURCES: readonly CredentialSource[] = [
   // system-settings.service.ts (smtp) and geocoder-settings.ts
   // (managed-geocoder): AAD is the setting key.
   { table: 'system_setting', pk: 'key', ciphertext: 'encrypted_secret', iv: 'encrypted_secret_iv', aadSql: 'key' },
+  // backup/offsite.service.ts: the off-site secret key's AAD binds the
+  // endpoint and access key id it was saved with (secretAad there);
+  // the signing key seed uses a fixed AAD.
+  {
+    table: 'backup_config',
+    pk: 'id',
+    ciphertext: 'offsite_secret_encrypted',
+    iv: 'offsite_secret_iv',
+    aadSql:
+      "'backup-offsite:secret-access-key:' || encode(sha256(convert_to(COALESCE(offsite_endpoint, '') || E'\\n' || COALESCE(offsite_access_key_id, ''), 'UTF8')), 'hex')",
+  },
+  {
+    table: 'backup_config',
+    pk: 'id',
+    ciphertext: 'offsite_signing_key_encrypted',
+    iv: 'offsite_signing_key_iv',
+    aadSql: "'backup-offsite:signing-key'",
+  },
 ];
 
 /** The subset of a pg client this needs. */
