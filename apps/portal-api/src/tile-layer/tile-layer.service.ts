@@ -752,6 +752,8 @@ export class TileLayerService {
   ): Promise<{
     storageKey: string;
     owner: ObjectOwner;
+    /** The org that owns the layer. */
+    orgId: string;
     bbox?: [number, number, number, number];
   }> {
     const { data, orgId } = await this.readTileLayerDataDualAcl(user, itemId);
@@ -776,7 +778,7 @@ export class TileLayerService {
       d.bbox.every((n) => typeof n === 'number' && Number.isFinite(n))
         ? ([...d.bbox] as [number, number, number, number])
         : undefined;
-    return { storageKey, owner: orgOwner(orgId), ...(bbox ? { bbox } : {}) };
+    return { storageKey, owner: orgOwner(orgId), orgId, ...(bbox ? { bbox } : {}) };
   }
 
   // ---------------------- imagery mosaic (#199) ----------------------

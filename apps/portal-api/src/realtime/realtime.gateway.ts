@@ -13,6 +13,7 @@ import {
   runInTenantContext,
   tenantContextForCaller,
 } from '../common/tenant-context.js';
+import { addressMatchesOrg } from '../common/tenant-host.js';
 import {
   PRESENCE_WS_MAX_PAYLOAD_BYTES,
   isPresenceFrameWithinBudget,
@@ -83,6 +84,7 @@ export class RealtimeGateway
       const consumed = this.realtime.consumeTicket(ticket, mapId);
       user = consumed.user;
       connectionId = consumed.connectionId;
+      if (!addressMatchesOrg(req, user.orgSlug)) throw new Error('Unauthorized');
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unauthorized';
       this.close(client, message);

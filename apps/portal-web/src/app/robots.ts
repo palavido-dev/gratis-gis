@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { MetadataRoute } from 'next';
 import { getPortalUrl } from '@/lib/portal-url';
+import { hostRoutingOn } from '@/lib/tenant-host';
 
 /**
  * robots.txt generator (#SEO).  Next.js serves this at /robots.txt
@@ -16,6 +17,9 @@ import { getPortalUrl } from '@/lib/portal-url';
  * but several crawlers (Bing, Yandex) handle them poorly.
  */
 export default function robots(): MetadataRoute.Robots {
+  // Routed by address, no organization is indexed until it turns that
+  // on (not built yet), so every address says so.
+  if (hostRoutingOn()) return { rules: [{ userAgent: '*', disallow: '/' }] };
   const base = getPortalUrl();
   return {
     rules: [

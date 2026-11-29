@@ -26,6 +26,7 @@ import {
 } from '@/lib/bff-guards';
 import { isPrivateStorageProxyPath } from '@/lib/storage-key';
 import { PAGE_CSP } from '@/lib/content-security-policy.mjs';
+import { forwardAddressHeaders } from '@/lib/tenant-host';
 
 const API_BASE = process.env.PORTAL_API_URL ?? 'http://localhost:4000';
 
@@ -467,6 +468,8 @@ async function forwardInner(
   // token and puts the same value on the error JSON and in its log.
   const requestId = mintRequestId();
   headers['x-request-id'] = requestId;
+  // Routed by address, tell portal-api which address this came in on.
+  Object.assign(headers, forwardAddressHeaders(req.headers));
   // Field deployment runtime sends `x-data-collection-id` on every
   // write so the API can fire the data_collection_feature_created
   // notification (#229). Same allowlist pattern as x-editor-id.

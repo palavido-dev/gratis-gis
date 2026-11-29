@@ -87,7 +87,35 @@ export function orgId(org: OrgKey): string {
   return ORG_IDS[org];
 }
 
+/**
+ * When set, every request of `api()` names the address of an org, as
+ * the proxy would: the org of the token it carries, or the org its
+ * `?org=` names. Set by a suite that boots the app with a base domain.
+ */
+let hostBase: string | undefined;
+/** The org whose address a signed-out call uses when it names no org. */
+let defaultSlug: string | undefined;
+const slugOfToken = new Map<string, string>();
+
+export function setHostBase(base: string | undefined, anonymousSlug?: string): void {
+  hostBase = base;
+  defaultSlug = anonymousSlug;
+  if (base === undefined) slugOfToken.clear();
+}
+
+/** The address of an org under the suite's base domain. */
+export function hostOf(slug: string): string {
+  if (hostBase === undefined) throw new Error('no base domain is set');
+  return `${slug}.${hostBase}`;
+}
+
 export function tokenFor(u: Omit<FixtureUser, 'token'>, slug: string): string {
+  const token = signTestTokenFor(u, slug);
+  slugOfToken.set(token, slug);
+  return token;
+}
+
+function signTestTokenFor(u: Omit<FixtureUser, 'token'>, slug: string): string {
   return signTestToken({
     sub: u.id,
     preferred_username: u.username,
@@ -111,6 +139,10 @@ export async function api(
 ): Promise<ApiResult> {
   const headers: Record<string, string> = { ...extraHeaders };
   if (user) headers.authorization = `Bearer ${user.token}`;
+  if (hostBase !== undefined && !('x-forwarded-host' in headers)) {
+    const slug = (user && slugOfToken.get(user.token)) ?? orgNamedBy(path) ?? defaultSlug;
+    if (slug) headers['x-forwarded-host'] = hostOf(slug);
+  }
   let payload: string | undefined;
   if (body !== undefined) {
     headers['content-type'] = 'application/json';
@@ -133,6 +165,13 @@ export async function api(
     }
   }
   return { status: res.status, body: parsed, text, headers: res.headers };
+}
+
+/** The org a path names with `?org=`, for a signed-out call. */
+function orgNamedBy(path: string): string | undefined {
+  const q = path.indexOf('?');
+  if (q < 0) return undefined;
+  return new URLSearchParams(path.slice(q + 1)).get('org') ?? undefined;
 }
 
 function must<T>(r: ApiResult, what: string): T {
@@ -394,6 +433,7 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     const b = key1.body as { id: string; token: string };
     fx.apiKeyId = b.id;
     fx.apiKeyToken = b.token;
+    slugOfToken.set(b.token, fx.slug);
     fx.secrets.push(b.id);
   }
 
@@ -414,6 +454,15 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'succeeded', 'https://example.test', '{}'::jsonb) RETURNING id`,
     [admin.id, id],
   );
+  // An AGO connection owned by the org (multi mode scopes these per
+  // org). The host differs per org so a leak shows in a response.
+  const agoHost = `ago-${fx.slug}.example.test`;
+  fx.jobs.agoConnection = await ins(
+    `INSERT INTO ago_oauth_connection (org_url, org_host, org_id, display_name, client_id, created_by_id)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+    [`https://${agoHost}`, agoHost, id, `AGO ${marker(key)}`, `client-${fx.slug}`, admin.id],
+  );
+  fx.secrets.push(agoHost);
   if (map) {
     fx.jobs.offline = await ins(
       `INSERT INTO offline_package (org_id, item_id, area_id, created_by, status, bbox, min_zoom, max_zoom, source_url)

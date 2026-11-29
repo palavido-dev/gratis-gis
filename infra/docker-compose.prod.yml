@@ -695,6 +695,22 @@ services:
       GEOPARQUET_EXPORT_CONCURRENCY: ${GEOPARQUET_EXPORT_CONCURRENCY:-}
       SEARCH_INDEX_BUILD_TIMEOUT_MS: ${SEARCH_INDEX_BUILD_TIMEOUT_MS:-}
       BACKUP_ALLOWED_DIRS: ${BACKUP_ALLOWED_DIRS:-}
+      # Off-site backup copy (also settable on the Backup admin page).
+      BACKUP_OFFSITE_ENABLED: ${BACKUP_OFFSITE_ENABLED:-}
+      BACKUP_OFFSITE_ENDPOINT: ${BACKUP_OFFSITE_ENDPOINT:-}
+      BACKUP_OFFSITE_REGION: ${BACKUP_OFFSITE_REGION:-}
+      BACKUP_OFFSITE_BUCKET: ${BACKUP_OFFSITE_BUCKET:-}
+      BACKUP_OFFSITE_PREFIX: ${BACKUP_OFFSITE_PREFIX:-}
+      BACKUP_OFFSITE_PATH_STYLE: ${BACKUP_OFFSITE_PATH_STYLE:-}
+      BACKUP_OFFSITE_ACCESS_KEY_ID: ${BACKUP_OFFSITE_ACCESS_KEY_ID:-}
+      BACKUP_OFFSITE_SECRET_ACCESS_KEY: ${BACKUP_OFFSITE_SECRET_ACCESS_KEY:-}
+      BACKUP_OFFSITE_SECRET_ACCESS_KEY_FILE: ${BACKUP_OFFSITE_SECRET_ACCESS_KEY_FILE:-}
+      BACKUP_OFFSITE_PUBLIC_KEY: ${BACKUP_OFFSITE_PUBLIC_KEY:-}
+      BACKUP_OFFSITE_RETENTION_DAYS: ${BACKUP_OFFSITE_RETENTION_DAYS:-}
+      BACKUP_OFFSITE_ALERT_DAYS: ${BACKUP_OFFSITE_ALERT_DAYS:-}
+      BACKUP_OFFSITE_MAX_UPLOAD_HOURS: ${BACKUP_OFFSITE_MAX_UPLOAD_HOURS:-}
+      BACKUP_OFFSITE_ALLOW_HTTP: ${BACKUP_OFFSITE_ALLOW_HTTP:-}
+      BACKUP_OFFSITE_ALLOW_LOCAL_ENDPOINT: ${BACKUP_OFFSITE_ALLOW_LOCAL_ENDPOINT:-}
       NOTIFICATIONS_MAX_QUEUED_HOURS: ${NOTIFICATIONS_MAX_QUEUED_HOURS:-}
       NOTIFY_ADDRESS_HOURLY_LIMIT: ${NOTIFY_ADDRESS_HOURLY_LIMIT:-}
       PORTAL_MASTER_ADMIN: ${PORTAL_MASTER_ADMIN:-}
@@ -1215,6 +1231,13 @@ services:
       # NextAuth: must match the public Keycloak issuer so iss claim
       # validates. NEXTAUTH_URL is the canonical public app URL.
       NEXTAUTH_URL: ${PUBLIC_URL:-https://demo.gratisgis.org}
+      # Hosted service only. With a base domain each organization has
+      # its own address and the web app takes the origin of every
+      # request from it instead of NEXTAUTH_URL. Unset means one
+      # address, as before.
+      GRATIS_TENANCY: ${GRATIS_TENANCY:-}
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      OPERATOR_TENANT_SCHEME: ${OPERATOR_TENANT_SCHEME:-}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?NEXTAUTH_SECRET must be set in .env.prod}
       # The web's auth.ts builds the issuer from KEYCLOAK_URL +
       # KEYCLOAK_REALM (it is not the same as the api's
@@ -1327,10 +1350,15 @@ services:
       # values in .env.prod:
       #   docker run --rm caddy caddy hash-password --plaintext '...'
       # and single-quote the hash there so nothing expands the $ signs.
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      CLOUD_DNS_PROVIDER: ${CLOUD_DNS_PROVIDER:-}
+      DNS_API_TOKEN: ${DNS_API_TOKEN:-}
       STATS_USER: ${STATS_USER:-stats}
       STATS_HASH: ${STATS_HASH:-$$2a$$14$$h.JUdPIZywlDk54gHFpKa..58uz7UVWNW/NvgJw4kC8ziYgQwGC4K}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # CADDYFILE=Caddyfile.tenants gives each organization its own
+      # address. Unset, the stock single-address file is used.
+      - ./${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
       # Access logs Caddy writes and the rendered dashboard it serves.

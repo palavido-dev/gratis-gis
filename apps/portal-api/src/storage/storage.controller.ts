@@ -9,6 +9,7 @@ import {
   Get,
   Headers,
   NotFoundException,
+  Optional,
   Param,
   Query,
   Post,
@@ -36,6 +37,7 @@ import { publicTierGeoLimit } from '../public/public-geo-limit.js';
 import type { GeoJsonGeometry } from '@gratis-gis/engine';
 import type { AssetKind } from './storage.service.js';
 import { StorageService } from './storage.service.js';
+import { OrgStateService } from '../org-state/org-state.service.js';
 import {
   LARGE_UPLOAD_KINDS,
   assertLargeGrantRoom,
@@ -106,6 +108,8 @@ export class StorageController {
     private readonly items: ItemsService,
     private readonly sharing: SharingService,
     private readonly engine: DataLayerEngine,
+    // Absent only in unit specs that build the controller by hand.
+    @Optional() private readonly orgStates?: OrgStateService,
   ) {}
 
   private async assertAttachmentFeatureVisible(
@@ -369,6 +373,12 @@ export class StorageController {
     // downloads like any other active type.  Unknown or missing
     // types default to attachment.
     if (ownerOrg === null) throw new NotFoundException('File not found');
+    // A file of another org (or one read signed out) is public data of
+    // that org: it is not served while the org's state refuses `public`
+    // (suspended, provisioning, deleting). Many-org installs only.
+    if (this.orgStates && (user === null || user.orgId !== ownerOrg)) {
+      await this.orgStates.assert(ownerOrg, 'public');
+    }
     const upstream = await this.storage.streamObject(storageKey, orgOwner(ownerOrg), rangeHeader);
     // Tear down the S3 read stream when the client disconnects (or the
     // response finishes) so its socket returns to the pool instead of

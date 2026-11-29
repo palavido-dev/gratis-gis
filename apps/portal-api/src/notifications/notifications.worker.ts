@@ -11,6 +11,9 @@ import { NotificationTemplateService } from './notification-template.service.js'
 import { renderNotification, type RenderContext } from './templates.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { RunAsSystem, runAsOrg } from '../common/tenant-context.js';
+import { hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
+import { isMultiTenant } from '../common/tenancy.js';
+import { ORG_STATES, orgStateAllows } from '../org-state/org-state.js';
 
 /**
  * Drains the notification queue in batches. Runs on a 30-second
@@ -46,6 +49,9 @@ import { RunAsSystem, runAsOrg } from '../common/tenant-context.js';
  * at-least-once risk (see reclaimStaleSending).
  */
 const SENDING_RECLAIM_AFTER_MS = 15 * 60_000;
+
+/** The org states whose notifications are sent: the ones that run jobs. */
+const SENDING_ORG_STATES = ORG_STATES.filter((s) => orgStateAllows(s, 'job'));
 
 @Injectable()
 export class NotificationsWorker {
@@ -237,6 +243,14 @@ export class NotificationsWorker {
         status: NotificationStatus.queued,
         scheduledAt: { lte: new Date() },
         attempts: { lt: this.maxAttempts },
+        // Many-org installs: no email goes out for an org that is
+        // read-only, suspended, being set up or being deleted (RB-12).
+        // The row stays queued; the expiry sweep still applies to it.
+        ...(isMultiTenant()
+          ? {
+              user: { org: { state: { in: [...SENDING_ORG_STATES] } } },
+            }
+          : {}),
       },
       orderBy: { scheduledAt: 'asc' },
       take: this.batchSize,
@@ -299,19 +313,24 @@ export class NotificationsWorker {
     try {
       const recipient = await this.prisma.user.findFirst({
         where: { id: row.userId },
-        select: { orgId: true },
+        select: { orgId: true, org: { select: { slug: true } } },
       });
+      // Links in the mail point at the address of the recipient's own
+      // org when the install routes by address.
+      const ctx = hostRoutingEnabled()
+        ? { ...this.renderCtx, baseUrl: orgBaseUrl(recipient?.org.slug) }
+        : this.renderCtx;
       if (recipient?.orgId) {
         rendered = await this.templates.renderOverride(
           recipient.orgId,
           row.type,
           row.channel,
           row.payload,
-          this.renderCtx,
+          ctx,
         );
       }
       if (!rendered) {
-        rendered = renderNotification(row.type, row.payload, this.renderCtx);
+        rendered = renderNotification(row.type, row.payload, ctx);
       }
     } catch (err) {
       // A lookup or render that throws (a malformed payload, a
