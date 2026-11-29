@@ -4000,8 +4000,27 @@ HANDLERS = {
 }
 
 
+def tenancy_mismatch_warning() -> str | None:
+    """A warning when the worker looks like it serves many orgs but is not
+    told so. SYSTEM_DATABASE_URL is set only on the hosted service; without
+    GRATIS_TENANCY=multi the worker claims jobs oldest first, so one org's
+    jobs are not shared out fairly and the org job caps do not apply."""
+    if os.environ.get("SYSTEM_DATABASE_URL", "").strip() and (
+        os.environ.get("GRATIS_TENANCY", "").strip().lower() != "multi"
+    ):
+        return (
+            "WARNING: SYSTEM_DATABASE_URL is set but GRATIS_TENANCY is not 'multi'. "
+            "Analysis jobs are claimed oldest first: orgs do not take turns and "
+            "max_concurrent_jobs is not applied. Set GRATIS_TENANCY=multi to match portal-api."
+        )
+    return None
+
+
 def main() -> None:
     log(f"pointcloud-worker starting (poll every {POLL_SECONDS}s)")
+    warning = tenancy_mismatch_warning()
+    if warning:
+        log(warning)
     while True:
         try:
             conn = db_connect()

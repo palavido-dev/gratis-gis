@@ -964,3 +964,16 @@ if __name__ == "__main__":
     test_ledger_record_counts_new_rewritten_and_revived_keys()
     print("test_runner_units: all assertions passed")
 
+
+
+def test_tenancy_mismatch_warning(monkeypatch):
+    monkeypatch.delenv("SYSTEM_DATABASE_URL", raising=False)
+    monkeypatch.delenv("GRATIS_TENANCY", raising=False)
+    assert runner.tenancy_mismatch_warning() is None
+    monkeypatch.setenv("SYSTEM_DATABASE_URL", "postgresql://system@db/x")
+    assert "GRATIS_TENANCY" in runner.tenancy_mismatch_warning()
+    monkeypatch.setenv("GRATIS_TENANCY", "multi")
+    assert runner.tenancy_mismatch_warning() is None
+    monkeypatch.setenv("SYSTEM_DATABASE_URL", "  ")
+    monkeypatch.delenv("GRATIS_TENANCY")
+    assert runner.tenancy_mismatch_warning() is None
