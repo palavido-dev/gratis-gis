@@ -7,7 +7,13 @@ import { RunAsSystem } from '../common/tenant-context.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { runFeatureUsagePass } from './feature-usage.js';
-import { isLowerUuid, objectKeyInStoredUrl, parseObjectKey, systemOwner } from './object-keys.js';
+import {
+  STORAGE_KEY_REF_PATTERN,
+  isLowerUuid,
+  objectKeyInStoredUrl,
+  parseObjectKey,
+  systemOwner,
+} from './object-keys.js';
 import { StorageLedgerService, isCountedKind } from './storage-ledger.service.js';
 import { StorageService } from './storage.service.js';
 
@@ -27,6 +33,13 @@ export const FIRST_FILL_RETRY_MAX_MS = 6 * 60 * 60 * 1000;
 
 /** Keys kept in the summary as examples of objects no org could be found for. */
 const UNATTRIBUTED_SAMPLE = 20;
+
+/**
+ * Objects the cheap lookups found no owner for are held back and looked
+ * up together in the wide scan of item JSON, snapshots, form responses
+ * and open job params once this many are waiting (and at the end).
+ */
+const WIDE_SCAN_BATCH = 1000;
 
 /** A progress line every this many pages of a reconcile that asks for one. */
 const PROGRESS_EVERY_PAGES = 10;
@@ -67,8 +80,10 @@ type Attribution = { orgId: string; itemId: string | null };
  *    references the object: the ledger itself, a feature attachment, an
  *    item's file fields, a map icon, an offline package, a feedback
  *    row, a thumbnail or avatar URL, or the item an older cached
- *    embedding is named after. Objects with no such row are counted and
- *    reported, never deleted.
+ *    embedding is named after. Keys still unplaced are looked up in the
+ *    wider scan the orphan sweep uses (any string in item JSON, item
+ *    data snapshots, form responses, open job params). Objects with no
+ *    such row are counted and reported, never deleted.
  * 2. Per org, live ledger rows older than the walk whose object was not
  *    listed are marked deleted.
  * 3. Per org, the totals are set to the sum of the live rows, and the
@@ -272,6 +287,35 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
     };
     let pages = 0;
     let lastKey: string | null = null;
+    // Objects no cheap lookup could place, with the size the store reported.
+    let pending: Array<{ key: string; sizeBytes: number }> = [];
+    const saveCursorAt = async (key: string | null): Promise<void> => {
+      if (!opts.saveCursor || opts.dryRun || key === null) return;
+      const value = { after: key } as Prisma.InputJsonValue;
+      await this.prisma.systemSetting.upsert({
+        where: { key: opts.saveCursor },
+        create: { key: opts.saveCursor, value },
+        update: { value },
+      });
+    };
+    const flushPending = async (): Promise<void> => {
+      if (pending.length === 0) return;
+      const batch = pending;
+      pending = [];
+      const found = await this.attributeWide(batch.map((o) => o.key));
+      for (const o of batch) {
+        const owner = found.get(o.key);
+        if (!owner) {
+          s.unattributed += 1;
+          if (s.unattributedSample.length < UNATTRIBUTED_SAMPLE) s.unattributedSample.push(o.key);
+          continue;
+        }
+        s.recorded += 1;
+        orgsTouched.add(owner.orgId);
+        addDrift(owner.orgId, o.sizeBytes, 1);
+        if (!opts.dryRun) await this.recordListed(o.key, owner.orgId, o.sizeBytes, owner.itemId);
+      }
+    };
 
     for await (const page of this.storage.listObjectPages('', OWNER, opts.startAfter)) {
       pages += 1;
@@ -299,6 +343,10 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
         }
         const owner = owners.get(obj.key);
         const parsed = parseObjectKey(obj.key);
+        if (parsed && !owner && !parsed.orgId) {
+          pending.push({ key: obj.key, sizeBytes: obj.sizeBytes });
+          continue;
+        }
         if (!owner || !parsed) {
           s.unattributed += 1;
           if (s.unattributedSample.length < UNATTRIBUTED_SAMPLE) s.unattributedSample.push(obj.key);
@@ -311,24 +359,23 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
           await this.recordListed(obj.key, owner.orgId, obj.sizeBytes, owner.itemId);
       }
       lastKey = page.length > 0 ? page[page.length - 1]!.key : lastKey;
-      if (opts.saveCursor && !opts.dryRun && lastKey !== null) {
-        const value = { after: lastKey } as Prisma.InputJsonValue;
-        await this.prisma.systemSetting.upsert({
-          where: { key: opts.saveCursor },
-          create: { key: opts.saveCursor, value },
-          update: { value },
-        });
-      }
+      const stopping = opts.maxPages !== undefined && pages >= opts.maxPages;
+      if (pending.length >= WIDE_SCAN_BATCH || stopping) await flushPending();
+      // The saved resume point only moves while nothing is held back,
+      // so a failed walk never skips an object still waiting for its owner.
+      if (pending.length === 0) await saveCursorAt(lastKey);
       if (opts.progress && pages % PROGRESS_EVERY_PAGES === 0) {
         say(
           `storage usage reconcile running: ${s.objectsSeen} objects so far, ${s.recorded} recorded`,
         );
       }
-      if (opts.maxPages !== undefined && pages >= opts.maxPages) {
+      if (stopping) {
         s.resumeAfter = lastKey;
         break;
       }
     }
+    await flushPending();
+    await saveCursorAt(lastKey);
 
     if (s.resumeAfter === null) {
       // Step 2: rows whose object was not listed.
@@ -388,6 +435,44 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
       await this.ledger.markFilled();
     }
     return s;
+  }
+
+  /**
+   * The org (and item) of keys the cheap lookups left over, found
+   * wherever the orphan sweep looks for references: any string in item
+   * JSON, item data snapshots, form responses, and the params of jobs
+   * that have not finished. Each key goes to the org of the oldest row
+   * that names it. One pass over those four tables for the whole batch.
+   */
+  private async attributeWide(keys: string[]): Promise<Map<string, Attribution>> {
+    const out = new Map<string, Attribution>();
+    if (keys.length === 0) return out;
+    const pattern = STORAGE_KEY_REF_PATTERN;
+    const rows = await this.prisma.$queryRaw<
+      Array<{ k: string; org_id: string; item_id: string | null }>
+    >(Prisma.sql`
+      SELECT DISTINCT ON (k) k, org_id, item_id FROM (
+        SELECT (regexp_matches(i.data_json::text, ${pattern}, 'g'))[1] AS k,
+               i.org_id::text AS org_id, i.id::text AS item_id, i.created_at AS at
+          FROM item i
+        UNION ALL
+        SELECT (regexp_matches(sn.data::text, ${pattern}, 'g'))[1],
+               i.org_id::text, i.id::text, sn.created_at
+          FROM item_data_snapshot sn JOIN item i ON i.id = sn.item_id
+        UNION ALL
+        SELECT (regexp_matches(a.params::text, ${pattern}, 'g'))[1],
+               a.org_id::text, a.source_item_id::text, a.created_at
+          FROM analysis_job a
+         WHERE a.state NOT IN ('done', 'failed', 'cancelled')
+        UNION ALL
+        SELECT (regexp_matches(f.response::text, ${pattern}, 'g'))[1],
+               f.org_id::text, f.form_id::text, f.created_at
+          FROM form_submission f
+      ) u
+      WHERE k = ANY(${keys}::text[])
+      ORDER BY k, at`);
+    for (const r of rows) out.set(r.k, { orgId: r.org_id, itemId: r.item_id });
+    return out;
   }
 
   /** The last saved summary, for the operator page and metrics. */

@@ -74,6 +74,13 @@ async function main(): Promise<void> {
       }
     }
     console.log(JSON.stringify(summary, null, 2));
+    console.log(
+      summary.unattributed === 0
+        ? '[usage-backfill] every stored object has a known owner.'
+        : `[usage-backfill] ${summary.unattributed} stored objects have no known owner. ` +
+            'In several-organizations mode they would be refused (nothing is deleted). ' +
+            'Review unattributedSample above before switching GRATIS_TENANCY to multi.',
+    );
     if (!apply) console.log('[usage-backfill] dry run: nothing was written. Add --apply to write.');
   } finally {
     await prisma.$disconnect();

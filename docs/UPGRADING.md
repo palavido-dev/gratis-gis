@@ -230,3 +230,34 @@ affected.
 When a rollback keeps failing, or you are unsure whether the schema
 moved, open an issue with the output of `./infra/doctor.sh` and the
 deploy log rather than experimenting on the production database.
+
+## Before switching an existing install to several organizations
+
+Skip this for a standard single-organization install. It applies only
+when an install that already holds files is moved to
+`GRATIS_TENANCY=multi`, including a restored snapshot such as the
+public demo. A hosted install that starts empty needs nothing.
+
+In several-organizations mode a file stored before organizations were
+part of its key is served only when the storage usage ledger names the
+organization it belongs to. The first fill and the nightly reconcile
+record that owner from every place the portal keeps a reference: file
+attachments, item data fields and storage references, map icons,
+offline packages, feedback screenshots, public image URLs, cached
+embeddings, any string inside item JSON, item data snapshots, form
+responses and the parameters of analysis jobs that have not finished.
+A file that none of these names has no owner and is refused after the
+switch, though it stays in the bucket and is never deleted.
+
+Before you switch:
+
+1. Run the backfill as a dry run: `node
+   dist/storage/storage-usage-backfill.main.js`. Nothing is written.
+2. Read the line that says how many stored objects have no known
+   owner, and the examples listed under `unattributedSample` in the
+   printed summary.
+3. For each example, decide whether it matters. Files left over from a
+   deleted item or an unfinished upload usually do not. A file you
+   still need must be named by an item or form before the switch.
+4. Run it again with `--apply`, and confirm the unattributed count is
+   one you accept. Only then set `GRATIS_TENANCY=multi`.

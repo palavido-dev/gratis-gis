@@ -342,6 +342,100 @@ d('storage usage ledger against Postgres', () => {
     }
   });
 
+  it('where an org is required, older files named only by a snapshot, a form response, job params or nested item JSON are served to their own org and refused to another', async () => {
+    const before = process.env.GRATIS_TENANCY;
+    process.env.GRATIS_TENANCY = 'multi';
+    resetTenancyModeForTests();
+    try {
+      await pool.query(
+        `INSERT INTO "user" (id, org_id, username, email, full_name, org_role)
+         VALUES ($1, $2, 'b', 'b@example.test', 'B', 'admin') ON CONFLICT DO NOTHING`,
+        [USER_B, ORG_B],
+      );
+      const ITEM_WIDE_A = '5a000000-0000-4000-8000-0000000000f7';
+      const ITEM_WIDE_B = '5b000000-0000-4000-8000-0000000000f7';
+      for (const [id, org, owner] of [
+        [ITEM_WIDE_A, ORG_A, USER_A],
+        [ITEM_WIDE_B, ORG_B, USER_B],
+      ] as const) {
+        await pool.query(
+          `INSERT INTO item (id, org_id, owner_id, type, title, data_json, updated_at)
+           VALUES ($1, $2, $3, 'form', 'wide', '{}'::jsonb, now())`,
+          [id, org, owner],
+        );
+      }
+      const k = (n: number): string => `item-file/7f8fad5b-d9cb-469f-a165-7086772895${n}0`;
+      const nested = k(1);
+      const snap = k(2);
+      const formResp = k(3);
+      const openJob = k(4);
+      const doneJob = k(5);
+      for (const key of [nested, snap, formResp, openJob, doneJob]) s3.put(key, Buffer.alloc(7));
+      // Nested inside item JSON where no field of the cheap lookup looks.
+      await pool.query(`UPDATE item SET data_json = $2::jsonb WHERE id = $1`, [
+        ITEM_WIDE_A,
+        JSON.stringify({ config: { pages: [{ photo: `/api/portal/storage/private/${nested}` }] } }),
+      ]);
+      // A snapshot of org A's item, a form response in org B, an open
+      // job in org A and a finished job in org B.
+      await pool.query(
+        `INSERT INTO item_data_snapshot (item_id, data, created_by) VALUES ($1, $2::jsonb, $3)`,
+        [ITEM_WIDE_A, JSON.stringify({ old: { file: snap } }), USER_A],
+      );
+      await pool.query(
+        `INSERT INTO form_submission (form_id, org_id, client_id, schema_version, response, captured_at)
+         VALUES ($1, $2, 'c1', 1, $3::jsonb, now())`,
+        [ITEM_WIDE_B, ORG_B, JSON.stringify({ q1: { photo: formResp } })],
+      );
+      await pool.query(
+        `INSERT INTO analysis_job (org_id, user_id, kind, params, source_item_id, state)
+         VALUES ($1, $2, 'merge', $3::jsonb, $4, 'running'),
+                ($5, $6, 'merge', $7::jsonb, $8, 'done')`,
+        [
+          ORG_A,
+          USER_A,
+          JSON.stringify({ inputs: [openJob] }),
+          ITEM_WIDE_A,
+          ORG_B,
+          USER_B,
+          JSON.stringify({ inputs: [doneJob] }),
+          ITEM_WIDE_B,
+        ],
+      );
+      await pool.query(`DELETE FROM system_setting WHERE key = $1`, [LEDGER_FILLED_SETTING]);
+      const l2 = new StorageLedgerService(prisma);
+      const st2 = withMemoryS3(new StorageService(new ConfigService(), l2), s3);
+      const r2 = new StorageUsageReconcileService(prisma, st2, l2);
+      const dry = await r2.reconcile({ dryRun: true, log: () => undefined });
+      expect(dry.unattributedSample).toEqual(expect.arrayContaining([doneJob]));
+      for (const key of [nested, snap, formResp, openJob]) {
+        expect(dry.unattributedSample).not.toContain(key);
+      }
+      await r2.reconcile({ dryRun: false, log: () => undefined });
+      await expect(l2.ledgerFilled()).resolves.toBe(true);
+      const own: Array<[string, string, string]> = [
+        [nested, ORG_A, ORG_B],
+        [snap, ORG_A, ORG_B],
+        [formResp, ORG_B, ORG_A],
+        [openJob, ORG_A, ORG_B],
+      ];
+      for (const [key, owner, other] of own) {
+        await expect(st2.headObjectSize(key, { orgId: owner })).resolves.toBe(7);
+        await expect(st2.headObjectSize(key, { orgId: other })).rejects.toBeInstanceOf(
+          ObjectKeyRefusedError,
+        );
+      }
+      // A finished job's params are history, not a reference: still unknown.
+      await expect(st2.headObjectSize(doneJob, { orgId: ORG_B })).rejects.toBeInstanceOf(
+        ObjectKeyRefusedError,
+      );
+    } finally {
+      if (before === undefined) delete process.env.GRATIS_TENANCY;
+      else process.env.GRATIS_TENANCY = before;
+      resetTenancyModeForTests();
+    }
+  });
+
   it('a store error while checking for missing objects marks nothing deleted', async () => {
     const { key } = await storage.uploadBuffer('item-file', { orgId: ORG_B }, Buffer.alloc(31));
     await pool.query(
