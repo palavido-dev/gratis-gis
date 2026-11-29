@@ -583,6 +583,36 @@ d('operator interface, multi mode', () => {
     });
   });
 
+  describe('an owner email taken meanwhile', () => {
+    it('refuses for good and leaves no org behind', async () => {
+      const body = newOrg();
+      const key = `email-race-${n}-aaaaaaaa`;
+      const provisioner = app.app.get(ProvisioningService);
+      // Another org's account takes the email right after validation.
+      provisioner.crashHook = (p, s) => {
+        if (p === 'afterRecord' && s === 'org_row') {
+          app.realm.add({
+            id: randomUUID(),
+            username: body.ownerEmail,
+            email: body.ownerEmail,
+            org: 'someone-else',
+            orgRole: 'admin',
+          });
+        }
+      };
+      const r = await call(app, 'POST', '/orgs', { body, key });
+      provisioner.crashHook = undefined;
+      expect(r.status).toBe(409);
+      expect(r.body.error.code).toBe('owner_email_unavailable');
+      expect(await count('select count(*) n from organization where slug = $1', [body.slug])).toBe(
+        0,
+      );
+      const again = await call(app, 'POST', '/orgs', { body, key });
+      expect(again.status).toBe(409);
+      expect(again.body.error).toEqual(r.body.error);
+    });
+  });
+
   describe('abandoning a stuck org', () => {
     it('removes an org that never finished, and its owner account, and nothing else', async () => {
       const body = newOrg();

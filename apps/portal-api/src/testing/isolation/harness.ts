@@ -443,7 +443,10 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
     .overrideProvider(KeycloakAdminService)
     .useFactory({
       factory: (settings: SystemSettingsService, leader: LeaderElectionService) =>
-        realm.wrap(new KeycloakAdminService(settings, leader)),
+        // Opt in to a real Keycloak (see operator.keycloak.live.pg.spec.ts).
+        process.env.ISOLATION_REAL_KEYCLOAK === '1'
+          ? new KeycloakAdminService(settings, leader)
+          : realm.wrap(new KeycloakAdminService(settings, leader)),
       inject: [SystemSettingsService, LeaderElectionService],
     })
     .overrideProvider(StorageService)
@@ -488,6 +491,8 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
     const url =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     if (url.startsWith(baseUrl)) return realFetch(input, init);
+    const realKeycloak = process.env.ISOLATION_REAL_KEYCLOAK === '1' && process.env.KEYCLOAK_INTERNAL_URL;
+    if (realKeycloak && url.startsWith(realKeycloak)) return realFetch(input, init);
     throw new Error(`outbound HTTP is off in the isolation harness: ${new URL(url).host}`);
   }) as typeof fetch;
 

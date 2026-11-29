@@ -323,6 +323,8 @@ export class ProvisioningService {
     try {
       await fn();
     } catch (e) {
+      // A final refusal, not a failure to retry.
+      if (e instanceof OperatorError) throw e;
       const error = errorSummary(e);
       this.log.warn(`Provisioning step ${step} failed for org ${orgId}: ${error}`);
       await this.prisma.orgProvisioning.updateMany({
@@ -353,7 +355,12 @@ export class ProvisioningService {
       input.ownerEmail,
     );
     if (found.some((a) => keycloakOrgAttribute(a) === org.slug)) return;
-    if (found.length > 0) throw new Error('the owner email belongs to another account');
+    if (found.length > 0) {
+      // Another org's account holds this email. Nothing of this org
+      // exists yet beyond its row, so remove it and refuse for good.
+      await this.prisma.organization.deleteMany({ where: { id: org.id, state: 'provisioning' } });
+      throw new OperatorError(409, 'owner_email_unavailable', 'That owner email cannot be used.');
+    }
     const [first, ...rest] = input.ownerName.trim().split(/\s+/);
     try {
       await this.keycloak.createUser({
