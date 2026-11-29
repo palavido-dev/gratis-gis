@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { NotFoundException } from '@nestjs/common';
 
+import { ObjectKeyRefusedError } from '../storage/object-keys.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import {
   assertAttachmentAccess,
@@ -165,6 +166,33 @@ describe('attachment scope', () => {
     await expect(
       svc.register('item', 'layer', HIDDEN, input(newKey), 'u', { ...limited, user: { id: 'u', orgId: org } } as never),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('remove still succeeds when the object key names another organization', async () => {
+    const key = 'feature-attachment/o/0a1b2c3d-0000-4000-8000-0000000000bb/0f8fad5b-d9cb-469f-a165-70867728950e';
+    const prisma = {
+      featureAttachment: {
+        findFirst: jest.fn(async (args: { where: { id?: string; storageKey?: unknown } }) =>
+          args.where.id ? { id: 'a1', storageKey: key } : null,
+        ),
+        delete: jest.fn(async () => ({})),
+        count: jest.fn(async () => 0),
+      },
+      item: { findFirst: jest.fn(async () => ({ orgId: '0a1b2c3d-0000-4000-8000-0000000000aa' })) },
+      $queryRaw: jest.fn(async () => [{ found: false }]),
+    };
+    const storage = {
+      deleteObject: jest.fn(async () => {
+        throw new ObjectKeyRefusedError();
+      }),
+    };
+    const svc = new DataLayerAttachmentsService(
+      prisma as never,
+      storage as never,
+      engineSeeing([VISIBLE]) as never,
+    );
+    await expect(svc.remove('item', 'layer', VISIBLE, 'a1')).resolves.toBeUndefined();
+    expect(prisma.featureAttachment.delete).toHaveBeenCalledTimes(1);
   });
 
   it('access resolves the edit scope with the layer policy on writes', async () => {

@@ -3,8 +3,10 @@ import {
   apiErrorMessage,
   errorBodyCode,
   parseApiError,
+  parseApiErrorDetail,
   presentApiFailure,
   presentClientFailure,
+  rateLimitSentence,
   readApiFailure,
   sanitizePublicDetail,
 } from './api-error';
@@ -200,5 +202,93 @@ describe('errorBodyCode', () => {
     expect(errorBodyCode(JSON.stringify({ statusCode: 409, message: 'x' }))).toBeNull();
     expect(errorBodyCode('<html>')).toBeNull();
     expect(errorBodyCode(JSON.stringify({ code: 7 }))).toBeNull();
+  });
+});
+
+describe('a generic 429 never shows the throttler text', () => {
+  const raw = () =>
+    new Response(
+      JSON.stringify({ statusCode: 429, message: 'ThrottlerException: Too Many Requests' }),
+      { status: 429, headers: { 'retry-after': '12' } },
+    );
+
+  it('parseApiError says what to do and how long to wait', async () => {
+    await expect(parseApiError(raw(), 'Could not load')).resolves.toBe(
+      'Too many requests. Try again in 12 seconds.',
+    );
+  });
+
+  it('apiErrorMessage keeps the status for callers that match on it', async () => {
+    await expect(apiErrorMessage(raw())).resolves.toBe(
+      'Too many requests. Try again in 12 seconds. (429)',
+    );
+  });
+
+  it('readApiFailure carries the same sentence and a code', async () => {
+    const failure = await readApiFailure(raw());
+    expect(failure.detail).toBe('Too many requests. Try again in 12 seconds.');
+    expect(failure.code).toBe('rate-limited');
+    expect(JSON.stringify(failure)).not.toMatch(/Throttler/);
+  });
+
+  it('an empty 429 and the plain Nest text get the same sentence', async () => {
+    await expect(parseApiError(new Response('', { status: 429 }))).resolves.toBe(
+      'Too many requests. Wait a moment and try again.',
+    );
+    await expect(
+      parseApiError(
+        new Response(JSON.stringify({ statusCode: 429, message: 'Too Many Requests' }), {
+          status: 429,
+        }),
+      ),
+    ).resolves.toBe('Too many requests. Wait a moment and try again.');
+  });
+
+  it('without Retry-After it still asks the person to wait', () => {
+    expect(rateLimitSentence(null)).toBe('Too many requests. Wait a moment and try again.');
+    expect(rateLimitSentence('1')).toBe('Too many requests. Try again in 1 second.');
+  });
+});
+
+describe('a specific 429 keeps its own message and code', () => {
+  const quota = () =>
+    new Response(
+      JSON.stringify({
+        statusCode: 429,
+        code: 'ai_quota_exceeded',
+        message: 'Your organization used its AI quota for this month.',
+      }),
+      { status: 429, headers: { 'retry-after': '30' } },
+    );
+  const imports = () =>
+    new Response(
+      JSON.stringify({ statusCode: 429, message: 'Too many imports are already running. Try again soon.' }),
+      { status: 429 },
+    );
+
+  it('keeps the AI quota message and code', async () => {
+    const failure = await readApiFailure(quota());
+    expect(failure.code).toBe('ai_quota_exceeded');
+    expect(failure.detail).toBe('Your organization used its AI quota for this month.');
+    await expect(parseApiError(quota())).resolves.toBe(
+      'Your organization used its AI quota for this month.',
+    );
+  });
+
+  it('keeps a message that has no code', async () => {
+    await expect(parseApiError(imports())).resolves.toBe(
+      'Too many imports are already running. Try again soon.',
+    );
+    const failure = await readApiFailure(imports());
+    expect(failure.detail).toBe('Too many imports are already running. Try again soon.');
+    expect(failure.code).toBeNull();
+  });
+
+  it('keeps the offline queue reading the code of a refused write', async () => {
+    const detail = await parseApiErrorDetail(quota());
+    expect(detail).toEqual({
+      kind: 'message',
+      text: 'Your organization used its AI quota for this month.',
+    });
   });
 });

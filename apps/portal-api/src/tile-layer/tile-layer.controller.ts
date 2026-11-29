@@ -26,6 +26,7 @@ import { CogTileService } from './cog-tiles.service.js';
 import { TileLayerService } from './tile-layer.service.js';
 import { byteProxyCacheControl } from '../common/byte-proxy-cache.js';
 import { contentDisposition } from '../common/content-disposition.js';
+import { TileThrottle } from '../common/tile-throttle.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 /**
@@ -246,6 +247,7 @@ export class TileLayerController {
    * minutes after upload when the background build finishes).
    */
   @Public()
+  @TileThrottle()
   @Get([
     'tile-layer/:itemId/file',
     'tile-layer/:itemId/file.pmtiles',
@@ -391,6 +393,7 @@ export class TileLayerController {
    * otherwise swallow "3.png" whole.
    */
   @Public()
+  @TileThrottle()
   @Get([
     'tile-layer/:itemId/tiles/:z/:x/:y.png',
     'tile-layer/:itemId/tiles/:z/:x/:y',

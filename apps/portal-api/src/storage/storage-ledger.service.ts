@@ -8,9 +8,13 @@ import type { ObjectKind } from './object-keys.js';
 /**
  * Kinds that are not counted as stored data: resumable import uploads
  * live under `ingest-upload/` only until the import reads them, and a
- * sweep removes any left behind within two days.
+ * sweep removes any left behind within two days. Data exports
+ * (`org-export/`) are temporary too and never count against a limit.
  */
-export const UNCOUNTED_KINDS: ReadonlySet<ObjectKind> = new Set<ObjectKind>(['ingest-upload']);
+export const UNCOUNTED_KINDS: ReadonlySet<ObjectKind> = new Set<ObjectKind>([
+  'ingest-upload',
+  'org-export',
+]);
 
 export function isCountedKind(kind: string): boolean {
   return !UNCOUNTED_KINDS.has(kind as ObjectKind);
