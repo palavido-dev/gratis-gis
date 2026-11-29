@@ -522,6 +522,8 @@ model OrgEntitlement {
   maxConcurrentJobs Int?     @map("max_concurrent_jobs")
   maxUploadBytes    BigInt?  @map("max_upload_bytes")
   aiMonthlyRequests Int?     @map("ai_monthly_requests")
+  /// Earlier versions of features older than this many days are deleted. Null keeps them all.
+  historyRetentionDays Int?  @map("history_retention_days")
   features          Json     @default("{}")
   source            String   @default("operator")
   updatedAt         DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
