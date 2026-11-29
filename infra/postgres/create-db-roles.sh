@@ -31,9 +31,13 @@
 #
 # In multi mode (GRATIS_TENANCY=multi) the API, worker and script
 # runner refuse to start unless DATABASE_URL is gratisgis_app and
-# SYSTEM_DATABASE_URL is gratisgis_system. Work that changes tables
-# (run-time DDL, partition maintenance, in-app backup and restore)
-# uses the owner login through MIGRATE_DATABASE_URL.
+# SYSTEM_DATABASE_URL is gratisgis_system. Partition maintenance and
+# pg_dump/pg_restore use the owner login through MIGRATE_DATABASE_URL.
+#
+# NOT YET SUPPORTED on the app login: run-time DDL (search index builds,
+# feature tables, geocoder indexes). It still needs the owner login, and
+# moving it is part of the hosted login switch (RB-06 step 8). Until that
+# lands, a hosted install cannot use those features.
 #
 # Default privileges are set for the role that owns the schema's
 # tables (the owner of _prisma_migrations, else the database owner),
