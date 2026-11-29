@@ -10,6 +10,7 @@
     "dev": "nest build && node --watch dist/main.js",
     "rebuild": "nest build",
     "start": "node dist/main.js",
+    "operator": "node dist/operator/operator.cli.js",
     "lint": "eslint \"src/**/*.ts\"",
     "test": "NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--experimental-vm-modules\" jest --passWithNoTests",
     "test:org-isolation": "NODE_OPTIONS=\"${NODE_OPTIONS:+$NODE_OPTIONS }--experimental-vm-modules\" jest org-isolation",

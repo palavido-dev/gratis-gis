@@ -53,6 +53,7 @@ import { ScriptsModule } from './scripts/scripts.module.js';
 import { ScriptScheduleModule } from './scripts/script-schedule.module.js';
 import { LeaderElectionModule } from './cron/leader-election.module.js';
 import { MetricsModule } from './metrics/metrics.module.js';
+import { OperatorModule } from './operator/operator.module.js';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
 import { TenantContextInterceptor } from './common/tenant-context.interceptor.js';
 import { PrivateCacheInterceptor } from './common/private-cache.interceptor.js';
@@ -125,6 +126,8 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     PrintRenderModule,
     // Prometheus /metrics, off unless METRICS_TOKEN is set (main.ts).
     MetricsModule,
+    // The operator interface. Its routes answer only when GRATIS_TENANCY=multi.
+    OperatorModule,
   ],
   controllers: [HealthController, PortalInfoController],
   providers: [
