@@ -71,15 +71,16 @@ services:
     # pages actually written; the cap is the headroom for one
     # tile-build to land on.
     shm_size: 1g
-    # pg_partman's background worker schedules
-    # partman.run_maintenance() so future observation partitions
-    # keep getting created. Load-bearing since the premake-tuning
-    # migration reduced premake from 24 to 4: without a scheduler,
-    # inserts would start falling into the DEFAULT partition about
-    # four months after the last maintenance. Hourly checks are
-    # plenty for monthly partitions. The worker connects as the app
-    # role to the app database (that role created the extension and
-    # owns the partman config).
+    # pg_partman's background worker is not loaded. On Postgres
+    # 17.12 it fails on every run (#758, pgpartman/pg_partman#891).
+    # portal-api calls partman.run_maintenance_proc() hourly instead
+    # (maintenance/partition-maintenance.service.ts), so future
+    # observation partitions keep getting created. That job is
+    # load-bearing since the premake-tuning migration reduced
+    # premake from 24 to 4: without it, inserts would start falling
+    # into the DEFAULT partition about four months after the last
+    # maintenance. The runway check (hourly in the API, and in
+    # infra/doctor.sh) says if it stops.
     #
     # Server tuning. Everything below the partman flags is sized for
     # the demo host (4 vCPU, 7.6 GB RAM, one SSD, Postgres sharing the
@@ -98,13 +99,7 @@ services:
     command:
       - postgres
       - -c
-      - shared_preload_libraries=pg_partman_bgw,pg_stat_statements
-      - -c
-      - pg_partman_bgw.interval=3600
-      - -c
-      - pg_partman_bgw.role=${POSTGRES_USER:-gratisgis}
-      - -c
-      - pg_partman_bgw.dbname=${POSTGRES_DB:-gratisgis}
+      - shared_preload_libraries=pg_stat_statements
       # Memory. The whole database fits in shared_buffers with room
       # to grow, so the engine's collapse-then-filter reads stop
       # paying for disk. work_mem is per sort/hash node per backend;
@@ -650,6 +645,10 @@ services:
       # refuses a read without limit and cursor and points at the csv
       # export instead.
       GRATIS_FEATURE_QUERY_PAGE: ${GRATIS_FEATURE_QUERY_PAGE:-}
+      GRATIS_FEATURE_QUERY_MAX_BYTES: ${GRATIS_FEATURE_QUERY_MAX_BYTES:-}
+      GRATIS_FEATURE_QUERY_MAX_MS: ${GRATIS_FEATURE_QUERY_MAX_MS:-}
+      GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES: ${GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES:-}
+      GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS: ${GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS:-}
       # Notification address. Submissions persist regardless; this only
       # decides whether an email goes out. Note this was never passed
       # through before, which is why the old code path silently fell

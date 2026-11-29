@@ -2191,10 +2191,7 @@ services:
         . /boot/env
         set +a
         exec docker-entrypoint.sh postgres \
-          -c shared_preload_libraries=pg_partman_bgw,pg_stat_statements \
-          -c pg_partman_bgw.interval=3600 \
-          -c pg_partman_bgw.role=gratisgis \
-          -c pg_partman_bgw.dbname=gratisgis \
+          -c shared_preload_libraries=pg_stat_statements \
           -c shared_buffers=256MB \
           -c effective_cache_size=1GB \
           -c work_mem=16MB \
@@ -2320,6 +2317,10 @@ services:
       # Empty keeps unpaged feature reads streaming; `required` refuses
       # them and points at the csv export.
       GRATIS_FEATURE_QUERY_PAGE: ${GRATIS_FEATURE_QUERY_PAGE:-}
+      GRATIS_FEATURE_QUERY_MAX_BYTES: ${GRATIS_FEATURE_QUERY_MAX_BYTES:-}
+      GRATIS_FEATURE_QUERY_MAX_MS: ${GRATIS_FEATURE_QUERY_MAX_MS:-}
+      GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES: ${GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES:-}
+      GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS: ${GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS:-}
       # Uploaded files wait here for the import worker. The worker
       # mounts the same volume at the same path. Without it, every
       # queued import fails with "Source file expired".
