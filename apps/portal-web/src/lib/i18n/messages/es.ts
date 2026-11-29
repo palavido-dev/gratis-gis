@@ -1825,6 +1825,11 @@ export const es: Partial<CatalogShape> = {
     notConfigured:
       "Crear necesita un proveedor de IA y esta organización no tiene ninguno conectado.",
     connectProvider: "Conectar un proveedor en Administración, Asistente de IA",
+    buildOff: "La creación con IA está desactivada en este portal.",
+    buildOffEnv: "Se desactivó con PORTAL_AI_DISABLE_BUILD. Define PORTAL_AI_DISABLE_BUILD=0 en el entorno del servidor y reinicia portal-api para activarla.",
+    buildOffPublicTesting: "Está desactivada por defecto con los ajustes de pruebas públicas. Define PORTAL_AI_DISABLE_BUILD=0 en el entorno del servidor y reinicia portal-api para activarla.",
+    buildOffDocs: "Guía de configuración de la IA",
+    providerSaid: "El proveedor respondió: {message} (HTTP {status})",
   },
   fieldQueue: {
     syncProblemChip: 'Problema de sincronización',
@@ -4606,6 +4611,16 @@ export const es: Partial<CatalogShape> = {
       'La configuración del proveedor de IA está bloqueada en este portal de pruebas públicas. La clave se aplica desde el entorno del host en cada despliegue y no se puede cambiar aquí.',
     errConfigLocked:
       'La configuración del proveedor de IA está bloqueada en este portal de pruebas públicas.',
+    featuresHeading: "Funciones de IA",
+    featureBuild: "Crear a partir de una descripción",
+    featureDraft: "Borrador para un elemento",
+    featureAsk: "Preguntar a una capa",
+    featureOn: "Activa",
+    featureOff: "Desactivada",
+    reasonNoProvider: "No hay ningún proveedor conectado.",
+    reasonEnvFlag: "Desactivada por PORTAL_AI_DISABLE_BUILD. Ponla en 0 y reinicia portal-api para permitirla.",
+    reasonPublicTesting: "Desactivada por el valor predeterminado de pruebas públicas. Define PORTAL_AI_DISABLE_BUILD=0 y reinicia portal-api para permitirla.",
+    reasonDailyCap: "Se agotó el límite diario de llamadas de la organización. Se restablece a las 00:00 UTC.",
   },
 
   adminMigrations: {

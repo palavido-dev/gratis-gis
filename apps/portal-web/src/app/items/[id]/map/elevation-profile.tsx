@@ -27,6 +27,7 @@ import type * as maplibregl from 'maplibre-gl';
 import { ChartSpline, Loader2, Pencil, X } from 'lucide-react';
 
 import { formatLengthIn, type DistanceUnit } from '@/lib/measure';
+import { profileUnitSystem } from '@/lib/profile-units';
 import {
   sampleElevationProfile,
   type ProfileResult,
@@ -55,9 +56,7 @@ type Units = 'imperial' | 'metric';
 
 function loadUnits(): Units {
   if (typeof window === 'undefined') return 'imperial';
-  return window.localStorage.getItem('gg-profile-units') === 'metric'
-    ? 'metric'
-    : 'imperial';
+  return profileUnitSystem();
 }
 
 function lineFeature(coords: Array<[number, number]>) {

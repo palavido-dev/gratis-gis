@@ -1826,6 +1826,11 @@ export const fr: Partial<CatalogShape> = {
     notConfigured:
       "La construction a besoin d’un fournisseur d’IA, et aucun n’est connecté pour cette organisation.",
     connectProvider: "Connecter un fournisseur dans Administration, Assistant IA",
+    buildOff: "La création par IA est désactivée sur ce portail.",
+    buildOffEnv: "Elle a été désactivée avec PORTAL_AI_DISABLE_BUILD. Définissez PORTAL_AI_DISABLE_BUILD=0 dans l'environnement du serveur et redémarrez portal-api pour l'activer.",
+    buildOffPublicTesting: "Elle est désactivée par défaut avec les réglages de test public. Définissez PORTAL_AI_DISABLE_BUILD=0 dans l'environnement du serveur et redémarrez portal-api pour l'activer.",
+    buildOffDocs: "Guide de configuration de l'IA",
+    providerSaid: "Le fournisseur a répondu : {message} (HTTP {status})",
   },
   fieldQueue: {
     syncProblemChip: 'Problème de synchro',
@@ -4536,6 +4541,16 @@ export const fr: Partial<CatalogShape> = {
       'Les paramètres du fournisseur IA sont verrouillés sur ce portail de tests publics. La clé est appliquée depuis l\'environnement hôte à chaque déploiement et ne peut pas être modifiée ici.',
     errConfigLocked:
       'Les paramètres du fournisseur IA sont verrouillés sur ce portail de tests publics.',
+    featuresHeading: "Fonctions d'IA",
+    featureBuild: "Créer à partir d'une description",
+    featureDraft: "Brouillon pour un élément",
+    featureAsk: "Interroger une couche",
+    featureOn: "Activée",
+    featureOff: "Désactivée",
+    reasonNoProvider: "Aucun fournisseur n'est connecté.",
+    reasonEnvFlag: "Désactivée par PORTAL_AI_DISABLE_BUILD. Mettez-la à 0 et redémarrez portal-api pour l'autoriser.",
+    reasonPublicTesting: "Désactivée par défaut en test public. Définissez PORTAL_AI_DISABLE_BUILD=0 et redémarrez portal-api pour l'autoriser.",
+    reasonDailyCap: "La limite quotidienne d'appels de l'organisation est atteinte. Elle est réinitialisée à 00:00 UTC.",
   },
 
   adminMigrations: {

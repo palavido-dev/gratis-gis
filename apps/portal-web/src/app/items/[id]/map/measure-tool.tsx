@@ -40,6 +40,7 @@ import { dimensionLabelFeatures, scaleRingToArea } from '@/lib/measure-labels';
 import { dimensionLabelLayout, dimensionLabelPaint } from '@/lib/drawings-overlay';
 import { appendToMarkup, type MarkupSaveContext } from '@/lib/markup-append';
 import { clientUuid } from '@/lib/uuid';
+import { profileUnitSystem } from '@/lib/profile-units';
 import { useT } from '@/lib/i18n/locale-context';
 import {
   roundCoordsToPrecision,
@@ -87,6 +88,14 @@ export function MeasureTool({
   const [perimeterMeters, setPerimeterMeters] = useState<number | null>(null);
   const [distanceUnit, setDistanceUnit] = useState<DistanceUnit>('miles');
   const [areaUnit, setAreaUnit] = useState<AreaUnit>('acres');
+  // Open in metric where the saved choice or the locale says so
+  // (#859). Read after mount so the server and client render alike.
+  useEffect(() => {
+    if (profileUnitSystem() === 'metric') {
+      setDistanceUnit('kilometers');
+      setAreaUnit('hectares');
+    }
+  }, []);
   // The sketch as it stands, and the id it has in terra-draw once it
   // is finished (null while still being drawn).
   const [geometry, setGeometry] = useState<MeasuredGeometry | null>(null);

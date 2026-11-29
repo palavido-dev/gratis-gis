@@ -1825,6 +1825,11 @@ export const de: Partial<CatalogShape> = {
     notConfigured:
       "Erstellen braucht einen KI-Anbieter, und für diese Organisation ist keiner verbunden.",
     connectProvider: "Einen Anbieter unter Admin, KI-Assistent verbinden",
+    buildOff: "KI-Erstellen ist auf diesem Portal ausgeschaltet.",
+    buildOffEnv: "Sie wurde mit PORTAL_AI_DISABLE_BUILD ausgeschaltet. Setzen Sie PORTAL_AI_DISABLE_BUILD=0 in der Serverumgebung und starten Sie portal-api neu, um sie einzuschalten.",
+    buildOffPublicTesting: "Sie ist mit den Einstellungen für öffentliche Tests standardmäßig aus. Setzen Sie PORTAL_AI_DISABLE_BUILD=0 in der Serverumgebung und starten Sie portal-api neu, um sie einzuschalten.",
+    buildOffDocs: "Anleitung zur KI-Einrichtung",
+    providerSaid: "Der Anbieter meldete: {message} (HTTP {status})",
   },
   fieldQueue: {
     syncProblemChip: 'Sync-Problem',
@@ -4544,6 +4549,16 @@ export const de: Partial<CatalogShape> = {
       'KI-Anbietereinstellungen sind auf diesem öffentlichen Testportal gesperrt. Der Schlüssel wird bei jedem Deploy aus der Host-Umgebung übernommen und kann hier nicht geändert werden.',
     errConfigLocked:
       'KI-Anbietereinstellungen sind auf diesem öffentlichen Testportal gesperrt.',
+    featuresHeading: "KI-Funktionen",
+    featureBuild: "Aus einer Beschreibung erstellen",
+    featureDraft: "Entwurf für ein Element",
+    featureAsk: "Eine Ebene befragen",
+    featureOn: "Ein",
+    featureOff: "Aus",
+    reasonNoProvider: "Es ist kein Anbieter verbunden.",
+    reasonEnvFlag: "Durch PORTAL_AI_DISABLE_BUILD ausgeschaltet. Setzen Sie den Wert auf 0 und starten Sie portal-api neu, um sie zu erlauben.",
+    reasonPublicTesting: "Durch die Standardeinstellung für öffentliche Tests ausgeschaltet. Setzen Sie PORTAL_AI_DISABLE_BUILD=0 und starten Sie portal-api neu, um sie zu erlauben.",
+    reasonDailyCap: "Das tägliche Aufruflimit der Organisation ist aufgebraucht. Es wird um 00:00 UTC zurückgesetzt.",
   },
 
   adminMigrations: {

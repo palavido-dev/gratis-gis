@@ -22,6 +22,7 @@ import { Eye, Loader2, X } from 'lucide-react';
 import type { Item, MapLayer } from '@gratis-gis/shared-types';
 import type { DemRef } from '@/lib/dem-resolver';
 import { useT } from '@/lib/i18n/locale-context';
+import { profileUnitSystem } from '@/lib/profile-units';
 import { buildTileLayer, fetchHydratedItem } from './portal-item-layers';
 
 const PICK_SOURCE = 'gg-visibility-pt';
@@ -59,9 +60,7 @@ type Units = 'imperial' | 'metric';
 
 function loadUnits(): Units {
   if (typeof window === 'undefined') return 'imperial';
-  return window.localStorage.getItem('gg-profile-units') === 'metric'
-    ? 'metric'
-    : 'imperial';
+  return profileUnitSystem();
 }
 
 export function VisibilityTool({
