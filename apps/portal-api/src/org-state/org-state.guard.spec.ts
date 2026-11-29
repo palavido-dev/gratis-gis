@@ -167,6 +167,45 @@ describe('OrgStateGuard (multi)', () => {
         await code(guard.canActivate(ctx('plain', { method: 'GET', query: { org: 'other' } }))),
       ).toBe('404');
     });
+    it.each([
+      ['a FeatureServer service name', { service: `Roads_and_Trails_${ITEM}` }],
+      ['a service name in capitals', { service: `Roads_${ITEM.toUpperCase()}` }],
+      ['an OGC collection id with a layer key', { collectionId: `${ITEM}__roads` }],
+    ])('finds the org through %s', async (_label, params) => {
+      for (const s of ['suspended', 'provisioning', 'deleting'] as const) {
+        const { guard } = setup({ [OTHER]: s });
+        expect(await code(guard.canActivate(ctx('plain', { method: 'GET', params })))).toBe('404');
+      }
+    });
+
+    it('refuses an anonymous applyEdits on a slugged service of a read-only org', async () => {
+      const { guard } = setup({ [OTHER]: 'read_only' });
+      expect(
+        await code(
+          guard.canActivate(
+            ctx('plain', { method: 'POST', params: { service: `Roads_${ITEM}`, layer: '0' } }),
+          ),
+        ),
+      ).toBe('org_read_only');
+    });
+
+    it('still lets an anonymous FeatureServer query read a read-only org public layer', async () => {
+      const { guard } = setup({ [OTHER]: 'read_only' });
+      expect(
+        await guard.canActivate(
+          ctx('postRead', { method: 'POST', params: { service: `Roads_${ITEM}`, layer: '0' } }),
+        ),
+      ).toBe(true);
+    });
+
+    it('does not treat a name that only ends in text after the uuid as an item', async () => {
+      const { guard, prisma } = setup({});
+      await guard.canActivate(
+        ctx('plain', { method: 'GET', params: { service: `Roads_${ITEM}_extra` } }),
+      );
+      expect(prisma.item.findFirst).not.toHaveBeenCalled();
+    });
+
     it('ignores a param that is not a uuid', async () => {
       const { guard, prisma } = setup({});
       await guard.canActivate(ctx('plain', { method: 'GET', params: { id: 'not-a-uuid' } }));
@@ -197,6 +236,43 @@ describe('OrgStateGuard (multi)', () => {
     expect(await code(guard.canActivate(ctx('plain', { method: 'POST', user: viewer })))).toBe(
       'org_suspended',
     );
+  });
+
+  it('keeps real entries when random ids and slugs are sent', async () => {
+    const prisma = {
+      organization: { findFirst: jest.fn(() => Promise.resolve(null)) },
+      item: {
+        findFirst: jest.fn(({ where }: { where: { id: string } }) =>
+          Promise.resolve(where.id === ITEM ? { orgId: OTHER } : null),
+        ),
+      },
+    };
+    const service = new OrgStateService(prisma as never);
+    let t = 1_000;
+    service.now = () => t;
+    expect(await service.orgOfItem(ITEM)).toBe(OTHER);
+    for (let i = 0; i < 6_000; i++) {
+      await service.orgOfItem(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    }
+    const calls = prisma.item.findFirst.mock.calls.length;
+    expect(await service.orgOfItem(ITEM)).toBe(OTHER);
+    expect(prisma.item.findFirst.mock.calls.length).toBe(calls);
+  });
+
+  it('remembers a miss only briefly', async () => {
+    const prisma = {
+      organization: { findFirst: jest.fn(() => Promise.resolve(null)) },
+      item: { findFirst: jest.fn(() => Promise.resolve(null)) },
+    };
+    const service = new OrgStateService(prisma as never);
+    let t = 1_000;
+    service.now = () => t;
+    await service.orgOfSlug('nope');
+    await service.orgOfSlug('nope');
+    expect(prisma.organization.findFirst).toHaveBeenCalledTimes(1);
+    t += 5_001;
+    await service.orgOfSlug('nope');
+    expect(prisma.organization.findFirst).toHaveBeenCalledTimes(2);
   });
 
   it('covers every state in the table', () => {

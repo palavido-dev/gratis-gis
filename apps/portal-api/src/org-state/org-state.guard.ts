@@ -12,8 +12,22 @@ import { isReadOnlySafeMethod } from '../auth/api-key-token.js';
 import { ALLOW_WHEN_READ_ONLY_KEY, ALLOW_WHEN_SUSPENDED_KEY } from './allow-when.decorator.js';
 import { OrgStateService } from './org-state.service.js';
 import { ORG_SUSPENDED_CODE } from './org-state.js';
+import { itemIdFromServiceName } from '../featureserver/featureserver-access.service.js';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_PREFIX = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})__/i;
+
+/**
+ * The item id a route param names, or null. Three shapes name an item:
+ * a bare UUID, `<Title_slug>_<uuid>` (a FeatureServer service name) and
+ * `<uuid>__<layerKey>` (an OGC collection id). A param that matches none
+ * of them names no item here.
+ */
+export function itemIdInParam(value: string): string | null {
+  const tail = itemIdFromServiceName(value);
+  if (tail !== null) return tail;
+  const head = UUID_PREFIX.exec(value);
+  return head ? head[1]!.toLowerCase() : null;
+}
 
 /**
  * Route params that can name an item. A value that is a UUID is looked
@@ -108,8 +122,10 @@ export class OrgStateGuard implements CanActivate {
     const params = req.params ?? {};
     for (const name of ITEM_PARAMS) {
       const v = params[name];
-      if (typeof v === 'string' && UUID.test(v)) {
-        const id = await this.states.orgOfItem(v);
+      if (typeof v === 'string') {
+        const itemId = itemIdInParam(v);
+        if (itemId === null) continue;
+        const id = await this.states.orgOfItem(itemId);
         if (id !== null) return id;
       }
     }

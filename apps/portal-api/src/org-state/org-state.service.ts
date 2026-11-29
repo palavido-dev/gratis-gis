@@ -25,6 +25,10 @@ import {
  *  reaches every replica within this time (RB-12 design 4). */
 export const ORG_STATE_CACHE_MS = 30_000;
 const CACHE_MAX = 5_000;
+/** A lookup that found nothing is kept briefly, in a cache of its own,
+ *  so random ids or slugs cannot push real entries out. */
+const NEGATIVE_MS = 5_000;
+const NEGATIVE_MAX = 1_000;
 
 type Entry<T> = { value: T; at: number };
 
@@ -45,44 +49,54 @@ export class OrgStateService {
   private readonly states = new Map<string, Entry<OrgStateName>>();
   private readonly itemOrgs = new Map<string, Entry<string | null>>();
   private readonly slugOrgs = new Map<string, Entry<string | null>>();
+  private readonly misses = new Map<string, number>();
   /** Tests set this to control the clock. */
   now: () => number = () => Date.now();
 
   /** The org's state. `active` when the org is unknown or in single mode. */
   async stateOf(orgId: string): Promise<OrgStateName> {
     if (!isMultiTenant()) return 'active';
-    const hit = this.states.get(orgId);
-    if (hit && this.now() - hit.at < ORG_STATE_CACHE_MS) return hit.value;
+    const hit = this.recall(this.states, orgId);
+    if (hit !== undefined) return hit;
+    // An org that is not there answers like any other lookup of it.
+    if (this.missed(`org:${orgId}`)) return 'active';
     const row = await runAsSystem('org-state', () =>
       this.prisma.organization.findFirst({ where: { id: orgId }, select: { state: true } }),
     );
-    // An org that is not there answers like any other lookup of it.
-    const value = row ? normalizeOrgState(row.state) : 'active';
+    if (!row) {
+      this.miss(`org:${orgId}`);
+      return 'active';
+    }
+    const value = normalizeOrgState(row.state);
     this.remember(this.states, orgId, value);
     return value;
   }
 
   /** The org that owns an item, or null. Cached like a state. */
   async orgOfItem(itemId: string): Promise<string | null> {
-    const hit = this.itemOrgs.get(itemId);
-    if (hit && this.now() - hit.at < ORG_STATE_CACHE_MS) return hit.value;
+    const hit = this.recall(this.itemOrgs, itemId);
+    if (hit !== undefined) return hit;
+    if (this.missed(`item:${itemId}`)) return null;
     const row = await runAsSystem('org-state', () =>
       this.prisma.item.findFirst({ where: { id: itemId }, select: { orgId: true } }),
     );
     const value = row?.orgId ?? null;
-    this.remember(this.itemOrgs, itemId, value);
+    if (value === null) this.miss(`item:${itemId}`);
+    else this.remember(this.itemOrgs, itemId, value);
     return value;
   }
 
   /** The id of the org with this slug, or null. Cached like a state. */
   async orgOfSlug(slug: string): Promise<string | null> {
-    const hit = this.slugOrgs.get(slug);
-    if (hit && this.now() - hit.at < ORG_STATE_CACHE_MS) return hit.value;
+    const hit = this.recall(this.slugOrgs, slug);
+    if (hit !== undefined) return hit;
+    if (this.missed(`slug:${slug}`)) return null;
     const row = await runAsSystem('org-state', () =>
       this.prisma.organization.findFirst({ where: { slug }, select: { id: true } }),
     );
     const value = row?.id ?? null;
-    this.remember(this.slugOrgs, slug, value);
+    if (value === null) this.miss(`slug:${slug}`);
+    else this.remember(this.slugOrgs, slug, value);
     return value;
   }
 
@@ -117,6 +131,7 @@ export class OrgStateService {
   /** Drop what is remembered about an org (after a change here). */
   invalidate(orgId: string): void {
     this.states.delete(orgId);
+    this.misses.delete(`org:${orgId}`);
   }
 
   /**
@@ -168,12 +183,43 @@ export class OrgStateService {
     });
   }
 
+  /** A fresh entry, or undefined. A hit moves to the newest end, so
+   *  eviction drops the entry used longest ago. */
+  private recall<T>(map: Map<string, Entry<T>>, key: string): T | undefined {
+    const hit = map.get(key);
+    if (!hit) return undefined;
+    if (this.now() - hit.at >= ORG_STATE_CACHE_MS) {
+      map.delete(key);
+      return undefined;
+    }
+    map.delete(key);
+    map.set(key, hit);
+    return hit.value;
+  }
+
   private remember<T>(map: Map<string, Entry<T>>, key: string, value: T): void {
+    map.delete(key);
     if (map.size >= CACHE_MAX) {
       const oldest = map.keys().next().value;
       if (oldest !== undefined) map.delete(oldest);
     }
     map.set(key, { value, at: this.now() });
+  }
+
+  private missed(key: string): boolean {
+    const at = this.misses.get(key);
+    if (at === undefined) return false;
+    if (this.now() - at < NEGATIVE_MS) return true;
+    this.misses.delete(key);
+    return false;
+  }
+
+  private miss(key: string): void {
+    if (this.misses.size >= NEGATIVE_MAX) {
+      const oldest = this.misses.keys().next().value;
+      if (oldest !== undefined) this.misses.delete(oldest);
+    }
+    this.misses.set(key, this.now());
   }
 }
 
