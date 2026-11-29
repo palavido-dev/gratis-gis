@@ -5,6 +5,8 @@ import {
   encryptCredential,
   isCurrentCredentialKey,
 } from './credential-cipher.js';
+import { offsiteSecretAadForRow } from '../backup/offsite-config.js';
+import { endpointPolicy } from '../backup/offsite-endpoint.js';
 
 /**
  * Re-encrypt every stored credential with the current key
@@ -31,6 +33,16 @@ export interface CredentialSource {
   iv: string;
   /** SQL for the AAD the writer bound, as a text expression on the row. */
   aadSql: string;
+  /**
+   * When the AAD cannot be written in SQL, aadSql returns text the row
+   * gives and this turns it into the AAD the writer bound.
+   */
+  aadFromRow?: (raw: string) => string;
+}
+
+/** The AAD a source's row was written with. */
+export function sourceAad(src: CredentialSource, raw: string): string {
+  return src.aadFromRow ? src.aadFromRow(raw) : raw;
 }
 
 /**
@@ -52,6 +64,35 @@ export const CREDENTIAL_SOURCES: readonly CredentialSource[] = [
   // system-settings.service.ts (smtp) and geocoder-settings.ts
   // (managed-geocoder): AAD is the setting key.
   { table: 'system_setting', pk: 'key', ciphertext: 'encrypted_secret', iv: 'encrypted_secret_iv', aadSql: 'key' },
+  // backup/offsite.service.ts: the off-site secret key's AAD binds the
+  // endpoint and access key id it was saved with (secretAad there);
+  // the signing key seed uses a fixed AAD.
+  {
+    table: 'backup_config',
+    pk: 'id',
+    ciphertext: 'offsite_secret_encrypted',
+    iv: 'offsite_secret_iv',
+    // The writer binds the endpoint and key id it resolved, the saved
+    // ones or else the server environment's, so this resolves them the
+    // same way (offsiteSecretAadForRow) instead of reading columns.
+    aadSql:
+      "jsonb_build_object('endpoint', offsite_endpoint, 'accessKeyId', offsite_access_key_id)::text",
+    aadFromRow: (raw) => {
+      const v = JSON.parse(raw) as { endpoint: string | null; accessKeyId: string | null };
+      return offsiteSecretAadForRow(
+        { offsiteEndpoint: v.endpoint, offsiteAccessKeyId: v.accessKeyId },
+        (name) => process.env[name],
+        endpointPolicy(),
+      );
+    },
+  },
+  {
+    table: 'backup_config',
+    pk: 'id',
+    ciphertext: 'offsite_signing_key_encrypted',
+    iv: 'offsite_signing_key_iv',
+    aadSql: "'backup-offsite:signing-key'",
+  },
 ];
 
 /** The subset of a pg client this needs. */
@@ -113,7 +154,7 @@ export async function rekeyCredentials(client: Queryable, opts: RekeyOptions): P
       }
       let plaintext: string;
       try {
-        plaintext = decryptCredential(row.ct, row.iv, row.aad);
+        plaintext = decryptCredential(row.ct, row.iv, sourceAad(src, row.aad));
       } catch {
         report.unreadable += 1;
         continue;
@@ -122,7 +163,7 @@ export async function rekeyCredentials(client: Queryable, opts: RekeyOptions): P
         report.pending += 1;
         continue;
       }
-      const next = encryptCredential(plaintext, row.aad);
+      const next = encryptCredential(plaintext, sourceAad(src, row.aad));
       const updated = await client.query(
         `UPDATE ${src.table} SET ${src.ciphertext} = $1, ${src.iv} = $2
          WHERE ${src.pk}::text = $3 AND ${src.ciphertext} = $4 AND ${src.iv} = $5`,
