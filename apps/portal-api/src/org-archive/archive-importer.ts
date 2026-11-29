@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdtemp, open, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { Injectable, Logger } from '@nestjs/common';
@@ -703,16 +704,21 @@ export class ArchiveImportService {
       const kind = keyKind(obj.key);
       const local = join(workDir, `object-${n}`);
       await rm(local, { force: true });
+      // The first bytes are taken as they stream past, so the file is not opened a second time.
+      let head: Buffer = Buffer.alloc(0);
+      const peek = new Transform({
+        transform(chunk: Buffer, _enc, cb) {
+          if (head.length < 512) head = Buffer.concat([head, chunk]).subarray(0, 512);
+          cb(null, chunk);
+        },
+      });
       await pipeline(
         await l.reader.stream(obj.entry),
+        peek,
         createWriteStream(local, { flags: 'wx', mode: 0o600 }),
       );
       try {
-        const fh = await open(local, 'r');
-        const head = Buffer.alloc(512);
-        const { bytesRead } = await fh.read(head, 0, 512, 0);
-        await fh.close();
-        const contentType = sniffContentType(head.subarray(0, bytesRead));
+        const contentType = sniffContentType(head);
         const itemId = keyItem.get(obj.key) ?? null;
         let res: { key: string; publicUrl: string };
         if (kind === 'map-icon' && obj.key.endsWith('.png')) {
