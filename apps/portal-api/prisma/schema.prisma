@@ -254,6 +254,21 @@ model Organization {
   /// (2026-11 review, 04-8).
   dismissedSeedKinds String[] @default([]) @map("dismissed_seed_kinds")
 
+  /// Where the org is in its life: `provisioning` (being set up, nobody
+  /// can sign in), `trial` or `active`. Orgs that already exist are
+  /// `active`. Only the operator interface changes it today.
+  state String @default("active")
+  /// Plan name the operator assigned. Free text, null when unset.
+  plan String?
+  /// Region the operator placed the org in. Free text, null when unset.
+  region String?
+  /// The operator's own reference for this org (an id in its billing
+  /// or control system). Opaque to this app.
+  externalRef String? @map("external_ref")
+  /// When the first-admin setup email was last accepted for sending.
+  /// Accepted is not delivered; the operator can resend.
+  ownerInviteSentAt DateTime? @map("owner_invite_sent_at") @db.Timestamptz(6)
+
   users                 User[]
   groups                Group[]
   items                 Item[]
@@ -265,6 +280,7 @@ model Organization {
   adminAuditEvents      AdminAuditEvent[]
   storageReservations   StorageReservation[]
   formSubmissions       FormSubmission[]
+  provisioningSteps     OrgProvisioning[]
 
   @@map("organization")
 }
@@ -2152,4 +2168,51 @@ model OfflinePackage {
   /// Serves "the current package for this area".
   @@index([itemId, areaId, status], map: "offline_package_item_area_status_idx")
   @@map("offline_package")
+}
+
+/// One step of setting up a new org through the operator interface.
+/// A step is written `done` only after its effect is in place, and
+/// every step checks the real state first, so a run that stopped at
+/// any point can be repeated safely.
+model OrgProvisioning {
+  orgId     String   @map("org_id") @db.Uuid
+  step      String
+  /// pending | running | done | failed
+  status    String   @default("pending")
+  error     String?
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@id([orgId, step])
+  @@map("org_provisioning")
+}
+
+/// Calls made through the operator interface, kept by Idempotency-Key.
+/// The same key with the same body gets the stored answer back. The
+/// same key with another body is refused. The body itself is not kept,
+/// only its hash.
+model OperatorRequest {
+  key          String
+  action       String
+  requestHash  String    @map("request_hash")
+  /// in_progress | completed | failed
+  status       String    @default("in_progress")
+  /// Org this call created or changed, once known.
+  orgId        String?   @map("org_id") @db.Uuid
+  /// Who holds the call now. Only the holder may extend or finish it,
+  /// so a run whose lease was taken over cannot overwrite the new
+  /// holder's answer.
+  holder       String?
+  responseCode Int?      @map("response_code")
+  response     Json?
+  /// An in-progress call that is not finished by this time may be
+  /// taken over by a repeat of the same call.
+  leaseUntil   DateTime? @map("lease_until") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([key])
+  @@index([createdAt], map: "operator_request_created_idx")
+  @@map("operator_request")
 }

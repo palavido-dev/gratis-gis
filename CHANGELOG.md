@@ -8,6 +8,20 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- A separate operator interface for creating and managing
+  organizations, for a control system rather than for people. It has
+  its own credential (a stored hash, never a user sign-in), answers
+  only on the internal network, and is off unless the install is set
+  to serve more than one organization. A new organization is set up in
+  recorded steps that can be repeated safely after a stop at any
+  point, and cannot be signed in to until the last step is done. Also
+  adds an `operator` command for the same job, and
+  `docs/operator-api.yaml`. Installs with one organization are
+  unchanged. The one step that needs to edit the web sign-in client
+  needs a second Keycloak account limited to that client
+  (`infra/keycloak/provisioner-account.py`); the API's own account
+  keeps its current rights and is never used for it. The production
+  compose file now pins Keycloak to 26.0.8.
 - A monthly release schedule: a new version on the second Tuesday of
   each month at 9:00 AM Pacific, starting 2027-01-12, with patch
   releases in between only for security, data loss or blocking bugs.
@@ -275,6 +289,16 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   counted in the free disk space check, work on MinIO and Silo. Those
   stores list no open uploads for a folder prefix, so the count was
   always zero.
+- What's Here, the measure tool, the elevation and visibility tools,
+  the map's area scale and new print scale bars open in metric unless
+  the user's locale is en-US (or another imperial region such as
+  Liberia or Myanmar), instead of always in feet and miles. A choice
+  the user saved still wins. (#859)
+- What's Here shows the size of the area as a readable figure for the
+  user's language and unit family, such as `1,84 km²` in Portuguese or
+  `0.71 mi²` in US English, instead of `1840880.8 m²`. The unit steps
+  up with the size, the PDF report shows the same value, and hovering
+  the figure shows the exact square metres. (#860)
 - The Build page now says up front when AI build is turned off, instead
   of showing an enabled button that fails with a 403 after you type a
   description. The text box and buttons are disabled and a notice

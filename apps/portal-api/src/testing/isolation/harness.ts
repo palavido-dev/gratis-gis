@@ -39,7 +39,11 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { Pool } from 'pg';
 
 import { AppModule } from '../../app.module.js';
-import { KeycloakAdminService, type KeycloakUserRep } from '../../admin/keycloak-admin.service.js';
+import {
+  AccountExistsException,
+  KeycloakAdminService,
+  type KeycloakUserRep,
+} from '../../admin/keycloak-admin.service.js';
 import { AuthSyncService } from '../../auth/auth-sync.service.js';
 import { SystemSettingsService } from '../../notifications/system-settings.service.js';
 import { LeaderElectionService } from '../../cron/leader-election.service.js';
@@ -184,6 +188,14 @@ export function memoryStorage(real: StorageService): StorageService {
  */
 export class MemoryRealm {
   readonly users = new Map<string, KeycloakUserRep>();
+  /** Redirect origins the web client accepts (see ensureWebClientHost). */
+  readonly clientOrigins = new Set<string>();
+  /** Ids that were sent a setup email, one entry per send. */
+  readonly setupEmails: string[] = [];
+  /** Required actions given to created users, by id. */
+  readonly requiredActions = new Map<string, string[]>();
+  /** Tests: called first in each method of the Keycloak admin client; may throw. */
+  onCall: ((method: string) => void) | undefined;
 
   add(u: { id: string; username: string; email: string; org: string; orgRole: string }): void {
     this.users.set(u.id, {
@@ -206,6 +218,10 @@ export class MemoryRealm {
     const users = this.users;
     const find = (id: string): KeycloakUserRep => this.find(id);
     const add = (u: Parameters<MemoryRealm['add']>[0]): void => this.add(u);
+    const clientOrigins = this.clientOrigins;
+    const setupEmails = this.setupEmails;
+    const requiredActions = this.requiredActions;
+    const call = (method: string): void => this.onCall?.(method);
     const overrides: Record<string, unknown> = {
       isConfigured: () => true,
       async onApplicationBootstrap() {},
@@ -231,8 +247,46 @@ export class MemoryRealm {
       async getUser(id: string) {
         return { ...find(id) };
       },
-      async createUser(input: { username: string; email: string; org?: string; orgRole?: string }) {
+      async findAccountsByUsernameOrEmail(username: string, email: string | undefined) {
+        call('findAccountsByUsernameOrEmail');
+        return [...users.values()]
+          .filter((u) => u.username === username || (email !== undefined && u.email === email))
+          .map((u) => ({ ...u }));
+      },
+      // Like Keycloak: read the whole list, wait, write the whole list
+      // back. Two overlapping calls lose one address unless the caller
+      // serializes them.
+      addressRegistrationConfigured() {
+        return true;
+      },
+      async ensureWebClientHosts(origins: string[]) {
+        call('ensureWebClientHost');
+        const snapshot = [...clientOrigins];
+        await new Promise((r) => setTimeout(r, 40));
+        clientOrigins.clear();
+        for (const o of [...snapshot, ...origins]) clientOrigins.add(o);
+      },
+      async ensureWebClientHost(origin: string) {
+        await (overrides.ensureWebClientHosts as (o: string[]) => Promise<void>)([origin]);
+      },
+      async webClientMissingHosts(origins: string[]) {
+        call('webClientMissingHosts');
+        return origins.filter((o) => !clientOrigins.has(o));
+      },
+      async createUser(input: {
+        username: string;
+        email: string;
+        org?: string;
+        orgRole?: string;
+        requiredActions?: string[];
+      }) {
+        call('createUser');
+        const lower = input.email.toLowerCase();
+        for (const u of users.values()) {
+          if ((u.email ?? '').toLowerCase() === lower) throw new AccountExistsException();
+        }
         const id = randomUUID();
+        if (input.requiredActions) requiredActions.set(id, input.requiredActions);
         add({
           id,
           username: input.username,
@@ -252,7 +306,9 @@ export class MemoryRealm {
         users.delete(id);
       },
       async sendExecuteActionsEmail(id: string) {
+        call('sendExecuteActionsEmail');
         find(id);
+        setupEmails.push(id);
       },
     };
     return new Proxy(real, {
@@ -346,7 +402,10 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
     .overrideProvider(KeycloakAdminService)
     .useFactory({
       factory: (settings: SystemSettingsService, leader: LeaderElectionService) =>
-        realm.wrap(new KeycloakAdminService(settings, leader)),
+        // Opt in to a real Keycloak (see operator.keycloak.live.pg.spec.ts).
+        process.env.ISOLATION_REAL_KEYCLOAK === '1'
+          ? new KeycloakAdminService(settings, leader)
+          : realm.wrap(new KeycloakAdminService(settings, leader)),
       inject: [SystemSettingsService, LeaderElectionService],
     })
     .overrideProvider(StorageService)
@@ -392,6 +451,8 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
     const url =
       typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     if (url.startsWith(baseUrl)) return realFetch(input, init);
+    const realKeycloak = process.env.ISOLATION_REAL_KEYCLOAK === '1' && process.env.KEYCLOAK_INTERNAL_URL;
+    if (realKeycloak && url.startsWith(realKeycloak)) return realFetch(input, init);
     throw new Error(`outbound HTTP is off in the isolation harness: ${new URL(url).host}`);
   }) as typeof fetch;
 
