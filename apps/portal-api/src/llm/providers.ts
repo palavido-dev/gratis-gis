@@ -78,7 +78,9 @@ export function buildChatRequest(
       body: JSON.stringify({
         model: config.model,
         max_tokens: MAX_OUTPUT_TOKENS,
-        temperature: 0,
+        // No `temperature`: newer Claude models reject it with a 400
+        // ("temperature is deprecated for this model"). Output shape
+        // is held by the system prompt and the JSON parser instead.
         system: prompt.system,
         messages: [{ role: 'user', content: prompt.user }],
       }),
