@@ -14,7 +14,6 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   that is not its own. `docs/UPGRADING.md` says what happens to
   existing connections when an install switches to many
   organizations.
-
 - A suspended, provisioning or deleting org on a hosted install no longer shows its public data through an org id in a list link, the file download route or an elevation stack, and sends no email while it is read-only, suspended or being set up.
 - Export all of an organization's data to one zip (#869). An admin
   asks for it (or anyone, for their own items), picks the layer
