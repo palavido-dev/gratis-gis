@@ -22,6 +22,8 @@ import {
 } from '@nestjs/common';
 import puppeteer, { type Browser } from 'puppeteer-core';
 import { OrgSlots } from '../common/org-slots.js';
+import { currentHost } from '../common/tenant-host.js';
+import { isMultiTenant } from '../common/tenancy.js';
 import sharp from 'sharp';
 import {
   MAX_REPORT_BODY,
@@ -66,7 +68,17 @@ const PHOTO_MAX_BYTES = 30 * 1024 * 1024;
  * theirs. Neither lane ever borrows a slot from the other.
  */
 const MAX_SIGNED_IN_RENDERS = 2;
-const MAX_ANONYMOUS_RENDERS = 1;
+/**
+ * One anonymous slot when one organization is served. With many, two:
+ * no organization may hold more than half the slots (see OrgSlots), so
+ * a visitor to one public map cannot turn away the public maps of every
+ * other organization on the install.
+ */
+const MAX_ANONYMOUS_RENDERS_MULTI = 2;
+const UNATTRIBUTED = 'unattributed';
+function maxAnonymousRenders(): number {
+  return isMultiTenant() ? MAX_ANONYMOUS_RENDERS_MULTI : 1;
+}
 
 /**
  * How long Chromium may take to load and to print, in milliseconds.
@@ -126,6 +138,10 @@ export class ReportsService {
   /** Who holds the render slots, so one org cannot take them all. */
   private readonly orgRenders = new OrgSlots(MAX_SIGNED_IN_RENDERS);
   private anonymousRenders = 0;
+  /** Anonymous renders running per client address: one at a time each. */
+  private readonly anonymousByAddress = new Set<string>();
+  /** Who holds the anonymous slots, by the organization whose map was asked about. */
+  private readonly orgAnonymousRenders = new OrgSlots(MAX_ANONYMOUS_RENDERS_MULTI);
 
   constructor(
     private readonly items: ItemsService,
@@ -407,7 +423,7 @@ export class ReportsService {
   async pdf(
     html: string,
     page: ReportTemplateData['page'],
-    opts: { anonymous?: boolean; orgId?: string } = {},
+    opts: { anonymous?: boolean; orgId?: string; clientAddress?: string } = {},
   ): Promise<Buffer> {
     const endpoints = (process.env.CHROMIUM_WS_ENDPOINTS ?? '')
       .split(',')
@@ -420,11 +436,29 @@ export class ReportsService {
     }
     const anonymous = opts.anonymous === true;
     const inUse = anonymous ? this.anonymousRenders : this.signedInRenders;
-    if (inUse >= (anonymous ? MAX_ANONYMOUS_RENDERS : MAX_SIGNED_IN_RENDERS)) {
+    if (inUse >= (anonymous ? maxAnonymousRenders() : MAX_SIGNED_IN_RENDERS)) {
       throw new ServiceUnavailableException('The report service is busy. Try again in a minute.');
     }
-    const orgId = opts.orgId;
-    if (orgId && this.orgRenders.atShare(orgId)) {
+    // An anonymous render is charged to the organization of the address
+    // it was sent to when that names one (the caller cannot pick it), else
+    // to the org that owns the layer, else to one shared "unattributed"
+    // bucket. That bucket has a share like any org, so a request whose
+    // layers do not resolve cannot take both slots.
+    const orgId = anonymous
+      ? (currentHost()?.orgId ?? opts.orgId ?? UNATTRIBUTED)
+      : opts.orgId;
+    // One anonymous render at a time per client address, so one address
+    // cannot hold both slots by mixing requests that resolve to different
+    // organizations (or to none).
+    const address = anonymous ? opts.clientAddress : undefined;
+    if (address && this.anonymousByAddress.has(address)) {
+      throw new HttpException(
+        'You already have a report being made. Try again when it finishes.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    const orgSlots = anonymous ? this.orgAnonymousRenders : this.orgRenders;
+    if (orgId && orgSlots.atShare(orgId)) {
       throw new HttpException(
         'Your organization has its share of report renders running. Try again in a minute.',
         HttpStatus.TOO_MANY_REQUESTS,
@@ -434,7 +468,8 @@ export class ReportsService {
     // Taken with no await before the try, so every path below gives it back.
     if (anonymous) this.anonymousRenders += 1;
     else this.signedInRenders += 1;
-    if (orgId) this.orgRenders.take(orgId);
+    if (orgId) orgSlots.take(orgId);
+    if (address) this.anonymousByAddress.add(address);
     try {
       const browser = await this.connect(endpoints[Math.floor(Math.random() * endpoints.length)]!);
       try {
@@ -469,7 +504,8 @@ export class ReportsService {
     } finally {
       if (anonymous) this.anonymousRenders -= 1;
       else this.signedInRenders -= 1;
-      if (orgId) this.orgRenders.release(orgId);
+      if (orgId) orgSlots.release(orgId);
+      if (address) this.anonymousByAddress.delete(address);
     }
   }
 }
