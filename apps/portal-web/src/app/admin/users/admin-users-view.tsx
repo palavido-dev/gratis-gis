@@ -24,6 +24,7 @@ import type { AdminUserRow } from './page';
 import { ReassignOwnerDialog } from '@/components/reassign-owner-dialog';
 import { ShareExpiryPicker } from '@/components/share-expiry-picker';
 import { UserAccessDialog } from './user-access-dialog';
+import { ImportedPeoplePanel } from './imported-people-panel';
 import { useAlert, useConfirm } from '@/components/dialog-provider';
 import {
   Dialog,
@@ -456,6 +457,8 @@ export function AdminUsersView({ initialUsers, currentUserId }: Props) {
           {t('adminUsers.inviteUser')}
         </button>
       </div>
+
+      <ImportedPeoplePanel onInvited={() => void refresh()} />
 
       {error ? (
         <div

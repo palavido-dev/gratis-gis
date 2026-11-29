@@ -334,6 +334,14 @@ export const ROUTES: Record<string, RouteEntry> = {
     body: () => ({ type: 'share_created', subject: 's', bodyText: 't', bodyHtml: '<p>t</p>' }),
   }),
   'GET /api/admin/users': list(),
+  'GET /api/admin/users/imported': list(),
+  'POST /api/admin/users/imported/invite': own({
+    body: () => ({ ids: [] }),
+  }),
+  'POST /api/admin/users/imported/:id/invite': write({
+    params: { id: 'user:viewer' },
+    body: () => ({ sendSetupEmail: false }),
+  }),
   'GET /api/admin/users/:id': read({ params: { id: 'user:viewer' } }),
   'GET /api/admin/users/:id/access': read({ params: { id: 'user:viewer' } }),
   'GET /api/admin/users/:id/capabilities': read({ params: { id: 'user:viewer' } }),

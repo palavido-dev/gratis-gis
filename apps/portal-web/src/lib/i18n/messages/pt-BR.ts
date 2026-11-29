@@ -4443,6 +4443,16 @@ export const ptBR: Partial<CatalogShape> = {
       ', ou o segredo do cliente no ambiente do portal-api está desatualizado.',
     searchPlaceholder: 'Buscar por nome, e-mail ou usuário...',
     inviteUser: 'Convidar usuário',
+    importedTitle: 'Pessoas importadas ainda não conseguem entrar',
+    importedBody:
+      '{count} pessoas vieram em uma importação e não têm conta de acesso. Convidá-las cria a conta, ativa o acesso e envia a cada uma um link para definir a senha.',
+    importedInvite: 'Convidar {count} pessoas',
+    importedInviting: 'Convidando...',
+    importedResult:
+      '{invited} de {total} convidadas. {notInvited} não puderam ser convidadas (sem e-mail utilizável, conta já existente ou endereço em uso).',
+    importedMailFailed:
+      '{count} e-mail(s) de configuração não puderam ser enviados. Essas pessoas estão ativas; use Redefinir senha em cada uma para enviar de novo.',
+    importedFailed: 'O convite não foi concluído. Tente novamente.',
     colName: 'Nome',
     colUsername: 'Usuário',
     colEmail: 'E-mail',

@@ -8,6 +8,18 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- People an organization import creates can now sign in. The importer
+  makes them disabled with no sign-in account, so turning them on in
+  Admin did nothing. The Users page shows a notice while people are
+  waiting, and one button creates each sign-in account, turns the
+  person on and emails a link to set a password. If the email cannot be
+  sent the person is still turned on, and Reset password sends it
+  again. Someone who already has an account, has no real email address,
+  or whose address is taken by another account is left as they are.
+  `operator org:import --apply --invite` does the same for everyone the
+  import left waiting; add `--no-setup-email` for an org that signs in
+  through SSO. Each invite is recorded in the admin audit log.
+
 - The production compose file can now start a hosted install in multi mode. Setting `APP_DATABASE_URL` in `.env.prod` replaces the table owner login that the API, worker, script runner and point cloud worker use as `DATABASE_URL` (it is empty by default, so self-hosted installs are unchanged). The script runner now also receives `SYSTEM_DATABASE_URL` and `DB_SYSTEM_POOL_MAX`; without them it stopped at boot in multi mode. The header of `create-db-roles.sh` no longer tells you not to use the app login.
 - The public area endpoint behind What's Here can no longer be used to fill the database. The table holds no organization, so it counted against nobody's storage. It now stops taking new shapes past a row and size ceiling (`AOI_MAX_ROWS`, default 50,000, and `AOI_MAX_BYTES`, default 512 MiB), drops shapes nobody read back after six hours instead of a week, and allows one address 1,000 registrations and 16 MiB of shapes a day. Reading an area also no longer writes to the row on every layer, only on the first read and about once an hour after.
 - On an install serving more than one organization, an organization can no longer queue analysis jobs without limit. Derived layers (hillshade, contours, viewshed and the rest), imagery mosaics, point cloud builds and imagery outline preparation now stop at the same waiting limit as imports (200 per organization, `JOB_QUEUE_MAX_PER_ORG`) with a plain message. The operator usage view now also counts an organization's analysis jobs. Self-hosted installs in the default mode are unchanged.

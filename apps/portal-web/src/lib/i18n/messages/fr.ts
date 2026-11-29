@@ -4453,6 +4453,16 @@ export const fr: Partial<CatalogShape> = {
       ', ou le secret client dans l’environnement portal-api est obsolète.',
     searchPlaceholder: 'Rechercher par nom, e-mail ou identifiant...',
     inviteUser: 'Inviter un utilisateur',
+    importedTitle: 'Les personnes importées ne peuvent pas encore se connecter',
+    importedBody:
+      '{count} personnes sont arrivées avec un import et n\'ont pas de compte de connexion. Les inviter crée leur compte, les active et envoie à chacune un lien pour définir un mot de passe.',
+    importedInvite: 'Inviter {count} personnes',
+    importedInviting: 'Invitation...',
+    importedResult:
+      '{invited} personnes invitées sur {total}. {notInvited} n\'ont pas pu l\'être (pas d\'e-mail utilisable, compte déjà existant ou adresse déjà prise).',
+    importedMailFailed:
+      '{count} e-mail(s) de configuration n\'ont pas pu être envoyés. Ces personnes sont activées ; utilisez Réinitialiser le mot de passe pour chacune afin de le renvoyer.',
+    importedFailed: 'L\'invitation n\'a pas abouti. Réessayez.',
     colName: 'Nom',
     colUsername: 'Identifiant',
     colEmail: 'E-mail',

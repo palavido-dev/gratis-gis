@@ -4444,6 +4444,16 @@ export const es: Partial<CatalogShape> = {
       ', o el secreto del cliente en el entorno de portal-api está obsoleto.',
     searchPlaceholder: 'Buscar por nombre, correo o usuario...',
     inviteUser: 'Invitar usuario',
+    importedTitle: 'Las personas importadas aún no pueden iniciar sesión',
+    importedBody:
+      '{count} personas llegaron con una importación y no tienen cuenta de acceso. Invitarlas crea su cuenta, las activa y envía a cada una un enlace para definir su contraseña.',
+    importedInvite: 'Invitar a {count} personas',
+    importedInviting: 'Invitando...',
+    importedResult:
+      'Se invitó a {invited} de {total}. {notInvited} no se pudieron invitar (sin correo utilizable, cuenta ya existente o dirección en uso).',
+    importedMailFailed:
+      'No se pudieron enviar {count} correo(s) de configuración. Esas personas están activas; use Restablecer contraseña en cada una para enviarlo de nuevo.',
+    importedFailed: 'La invitación no se completó. Inténtelo de nuevo.',
     colName: 'Nombre',
     colUsername: 'Usuario',
     colEmail: 'Correo',

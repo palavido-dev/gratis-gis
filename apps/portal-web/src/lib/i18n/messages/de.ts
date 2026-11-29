@@ -4461,6 +4461,16 @@ export const de: Partial<CatalogShape> = {
       ' zugewiesen, oder das Client-Geheimnis in der portal-api-Umgebung ist veraltet.',
     searchPlaceholder: 'Nach Name, E-Mail oder Benutzername suchen...',
     inviteUser: 'Benutzer einladen',
+    importedTitle: 'Importierte Personen können sich noch nicht anmelden',
+    importedBody:
+      '{count} Personen kamen mit einem Import und haben kein Anmeldekonto. Beim Einladen wird ihr Konto angelegt, aktiviert und jeder Person ein Link zum Festlegen des Passworts gesendet.',
+    importedInvite: '{count} Personen einladen',
+    importedInviting: 'Einladen...',
+    importedResult:
+      '{invited} von {total} eingeladen. {notInvited} konnten nicht eingeladen werden (keine nutzbare E-Mail, Konto bereits vorhanden oder Adresse vergeben).',
+    importedMailFailed:
+      '{count} Einrichtungs-E-Mail(s) konnten nicht gesendet werden. Diese Personen sind aktiviert; senden Sie mit Passwort zurücksetzen jeweils erneut.',
+    importedFailed: 'Die Einladung ist nicht durchgegangen. Versuchen Sie es erneut.',
     colName: 'Name',
     colUsername: 'Benutzername',
     colEmail: 'E-Mail',
