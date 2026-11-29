@@ -46,6 +46,71 @@ export function unpagedFeatureReadAllowed(
   return raw !== 'required';
 }
 
+/** Bounds on one unpaged feature stream. `null` means no bound. */
+export interface FeatureStreamBudget {
+  maxBytes: number | null;
+  maxMs: number | null;
+}
+
+/** Defaults for an anonymous (public) unpaged read. */
+export const PUBLIC_FEATURE_STREAM_BYTES = 64 * 1024 * 1024;
+export const PUBLIC_FEATURE_STREAM_MS = 60_000;
+
+/** `undefined` when unset or malformed, `null` for `0` (no bound). */
+function readBound(raw: string | undefined): number | null | undefined {
+  const text = raw?.trim();
+  if (text === undefined || text === '') return undefined;
+  if (text === '0') return null;
+  if (!/^\d+$/.test(text)) return undefined;
+  const n = Number(text);
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}
+
+/**
+ * Bound for one audience.
+ *
+ * Signed-in: GRATIS_FEATURE_QUERY_MAX_<X>, unbounded when unset.
+ *
+ * Public: GRATIS_PUBLIC_FEATURE_QUERY_MAX_<X> sets it outright (`0`
+ * lifts it). Without that, the public bound is the default or the
+ * shared setting, whichever is smaller, so tightening the signed-in
+ * limit tightens the public one too but loosening it never loosens
+ * the anonymous one.
+ */
+function audienceBound(
+  audience: 'public' | 'signed-in',
+  suffix: 'BYTES' | 'MS',
+  fallback: number,
+  env: NodeJS.ProcessEnv,
+): number | null {
+  const shared = readBound(env[`GRATIS_FEATURE_QUERY_MAX_${suffix}`]);
+  if (audience === 'signed-in') return shared === undefined ? null : shared;
+  const own = readBound(env[`GRATIS_PUBLIC_FEATURE_QUERY_MAX_${suffix}`]);
+  if (own !== undefined) return own;
+  return typeof shared === 'number' ? Math.min(fallback, shared) : fallback;
+}
+
+/**
+ * Byte and time bounds for an unpaged feature stream (a read with
+ * neither `limit` nor `cursor`). Unset, an anonymous read on the public
+ * routes stops at 64 MiB or 60 seconds, and a signed-in read is not
+ * bounded, because the portal's own editor and data-layer views still
+ * load some layers whole. Paged reads and the csv and geoparquet
+ * exports never use this.
+ */
+export function featureStreamBudget(
+  audience: 'public' | 'signed-in',
+  env: NodeJS.ProcessEnv = process.env,
+): FeatureStreamBudget {
+  return {
+    maxBytes: audienceBound(audience, 'BYTES', PUBLIC_FEATURE_STREAM_BYTES, env),
+    maxMs: audienceBound(audience, 'MS', PUBLIC_FEATURE_STREAM_MS, env),
+  };
+}
+
+export const FEATURE_BUDGET_MESSAGE =
+  'This layer is larger than an unpaged read may return. Pass limit and cursor, or download the csv or geoparquet export.';
+
 export function parsePagingParams(
   limit: string | undefined,
   cursor: string | undefined,

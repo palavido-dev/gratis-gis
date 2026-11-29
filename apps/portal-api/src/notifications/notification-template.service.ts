@@ -52,8 +52,8 @@ export class NotificationTemplateService {
     payload: unknown,
     ctx: RenderContext,
   ): Promise<RenderedNotification | null> {
-    const row = await this.prisma.notificationTemplate.findUnique({
-      where: { orgId_type_channel: { orgId, type, channel } },
+    const row = await this.prisma.notificationTemplate.findFirst({
+      where: { orgId, type, channel },
     });
     if (!row) return null;
     return substituteTemplate(
@@ -134,8 +134,8 @@ export class NotificationTemplateService {
     bodyHtml: string;
     updatedAt: string;
   } | null> {
-    const row = await this.prisma.notificationTemplate.findUnique({
-      where: { orgId_type_channel: { orgId, type, channel } },
+    const row = await this.prisma.notificationTemplate.findFirst({
+      where: { orgId, type, channel },
     });
     if (!row) return null;
     return {

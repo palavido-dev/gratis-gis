@@ -112,7 +112,7 @@ describe('SMTP save', () => {
     };
     const upsert = jest.fn(async () => ({}));
     const svc = new SystemSettingsService(
-      { systemSetting: { findUnique: jest.fn(async () => row), upsert } } as unknown as PrismaService,
+      { systemSetting: { findFirst: jest.fn(async () => row), upsert } } as unknown as PrismaService,
       { get: () => undefined } as unknown as ConfigService,
     );
     return { svc, upsert };

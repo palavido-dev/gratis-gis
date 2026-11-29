@@ -158,10 +158,10 @@ export class JobMetricsReader {
 
   private async query(): Promise<JobQueueSnapshot | null> {
     try {
-      const [, rows] = await this.prisma.$transaction([
-        this.prisma.$executeRawUnsafe('SET LOCAL statement_timeout = 2000'),
-        this.prisma.$queryRawUnsafe<Row[]>(JOB_QUEUE_SQL),
-      ]);
+      const rows = await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe('SET LOCAL statement_timeout = 2000');
+        return tx.$queryRawUnsafe<Row[]>(JOB_QUEUE_SQL);
+      });
       const snap = snapshotFromRows(rows);
       this.cached = { at: this.now(), snap };
       this.lastError = false;

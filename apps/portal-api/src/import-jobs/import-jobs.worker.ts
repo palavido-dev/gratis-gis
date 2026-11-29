@@ -220,7 +220,7 @@ export class ImportJobsWorker implements OnModuleInit {
       // not on behalf of a request) but we still verify the layer
       // exists in the item's data; a stale job-row referring to a
       // since-deleted layer should fail rather than 500.
-      const item = await this.prisma.item.findUnique({
+      const item = await this.prisma.item.findFirst({
         where: { id: job.itemId },
         select: { data: true, ownerId: true, orgId: true },
       });
@@ -482,7 +482,7 @@ export class ImportJobsWorker implements OnModuleInit {
       // before the bbox read keeps this block one-directional.
       try {
         await this.dataLayerTables.stampFeatureCounts(job.itemId);
-        const fresh = await this.prisma.item.findUnique({
+        const fresh = await this.prisma.item.findFirst({
           where: { id: job.itemId },
           select: { data: true },
         });

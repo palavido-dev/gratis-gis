@@ -98,7 +98,6 @@ function fakePrisma(items: Record<string, unknown>) {
         if (where.type && row.type !== where.type) return null;
         return row;
       }),
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => items[where.id] ?? null),
       findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
         where.id.in.map((id) => items[id]).filter(Boolean),
       ),
@@ -169,13 +168,15 @@ describe('resolveClipBoundaryGeometry', () => {
     const d = deps();
     const prisma = d.prisma as unknown as ReturnType<typeof fakePrisma>;
     expect(await resolveClipBoundaryGeometry(d, userB, { id: LAYER_B }, BOUNDARY_B)).toEqual(POLY);
-    expect(prisma.item.findUnique).toHaveBeenCalledTimes(1);
+    const layerReads = () =>
+      prisma.item.findFirst.mock.calls.filter(([a]) => a.where.id === LAYER_B).length;
+    expect(layerReads()).toBe(1);
     expect(await resolveClipBoundaryGeometry(d, userB, { id: LAYER_B }, BOUNDARY_A)).toBeNull();
-    prisma.item.findUnique.mockClear();
+    prisma.item.findFirst.mockClear();
     expect(await resolveClipBoundaryGeometry(d, userB, { id: LAYER_B }, BOUNDARY_A_PUBLIC)).toEqual(
       POLY,
     );
-    expect(prisma.item.findUnique).not.toHaveBeenCalled();
+    expect(layerReads()).toBe(0);
   });
 
   it('treats a malformed id as no clip without a lookup', async () => {

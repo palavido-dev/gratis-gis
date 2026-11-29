@@ -92,7 +92,7 @@ describe('AgoImportJobsService runner', () => {
     let status = 'queued';
     const prisma = {
       agoImportJob: {
-        findUnique: jest.fn(async () => ({ id: 'j1', status })),
+        findFirst: jest.fn(async () => ({ id: 'j1', status })),
         update: jest.fn(async (a: { data: Record<string, unknown> }) => {
           updates.push(a.data);
           if (typeof a.data.status === 'string') status = a.data.status;
@@ -164,7 +164,7 @@ describe('AgoImportJobsService concurrency (11-5)', () => {
           statuses.set(id, 'queued');
           return { id };
         }),
-        findUnique: jest.fn(async (a: { where: { id: string } }) => ({
+        findFirst: jest.fn(async (a: { where: { id: string } }) => ({
           id: a.where.id,
           status: statuses.get(a.where.id),
         })),

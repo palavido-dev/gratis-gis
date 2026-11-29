@@ -55,18 +55,17 @@ function makeItem(overrides: Partial<Item> = {}): Item {
 interface FakePrisma {
   item: { findFirst: jest.Mock };
   itemShare: { findMany: jest.Mock };
-  user: { findUnique: jest.Mock; findMany: jest.Mock };
+  user: { findFirst: jest.Mock; findMany: jest.Mock };
   groupMember: { findMany: jest.Mock };
   commentThread: {
     findMany: jest.Mock;
     findFirst: jest.Mock;
-    findUnique: jest.Mock;
     create: jest.Mock;
     update: jest.Mock;
     delete: jest.Mock;
   };
   comment: {
-    findUnique: jest.Mock;
+    findFirst: jest.Mock;
     create: jest.Mock;
     update: jest.Mock;
     delete: jest.Mock;
@@ -79,7 +78,7 @@ function makePrisma(): FakePrisma {
     item: { findFirst: jest.fn() },
     itemShare: { findMany: jest.fn().mockResolvedValue([] as ItemShare[]) },
     user: {
-      findUnique: jest
+      findFirst: jest
         .fn()
         .mockResolvedValue({ fullName: 'Alice Author', username: 'alice' }),
       findMany: jest
@@ -92,13 +91,12 @@ function makePrisma(): FakePrisma {
     commentThread: {
       findMany: jest.fn(),
       findFirst: jest.fn(),
-      findUnique: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       delete: jest.fn().mockResolvedValue({}),
     },
     comment: {
-      findUnique: jest.fn(),
+      findFirst: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       delete: jest.fn().mockResolvedValue({}),
@@ -373,7 +371,7 @@ describe('CommentsService', () => {
       prisma.item.findFirst.mockResolvedValue(
         makeItem({ access: 'public', ownerId: 'author-1' }),
       );
-      prisma.commentThread.findUnique.mockResolvedValue({
+      prisma.commentThread.findFirst.mockResolvedValue({
         id: 'thread-1',
         itemId: 'item-1',
         resolved: true,
@@ -391,7 +389,7 @@ describe('CommentsService', () => {
       prisma.item.findFirst.mockResolvedValue(
         makeItem({ access: 'public', ownerId: 'someone-else' }),
       );
-      prisma.commentThread.findUnique.mockResolvedValue({
+      prisma.commentThread.findFirst.mockResolvedValue({
         id: 'thread-1',
         itemId: 'item-1',
         createdBy: 'other-user',
@@ -408,7 +406,7 @@ describe('CommentsService', () => {
       prisma.item.findFirst.mockResolvedValue(
         makeItem({ access: 'public', ownerId: 'someone-else' }),
       );
-      prisma.commentThread.findUnique.mockResolvedValue({
+      prisma.commentThread.findFirst.mockResolvedValue({
         id: 'thread-1',
         itemId: 'item-1',
         createdBy: 'author-1',
@@ -445,11 +443,11 @@ describe('CommentsService', () => {
       prisma.item.findFirst.mockResolvedValue(
         makeItem({ access: 'public', ownerId: 'someone-else' }),
       );
-      prisma.commentThread.findUnique.mockResolvedValue({
+      prisma.commentThread.findFirst.mockResolvedValue({
         id: 'thread-1',
         itemId: 'item-1',
       });
-      prisma.comment.findUnique.mockResolvedValue({
+      prisma.comment.findFirst.mockResolvedValue({
         id: 'c-1',
         threadId: 'thread-1',
         authorId: 'other-user',
@@ -465,11 +463,11 @@ describe('CommentsService', () => {
       prisma.item.findFirst.mockResolvedValue(
         makeItem({ access: 'public', ownerId: 'author-1' }),
       );
-      prisma.commentThread.findUnique.mockResolvedValue({
+      prisma.commentThread.findFirst.mockResolvedValue({
         id: 'thread-1',
         itemId: 'item-1',
       });
-      prisma.comment.findUnique.mockResolvedValue({
+      prisma.comment.findFirst.mockResolvedValue({
         id: 'c-1',
         threadId: 'thread-1',
         authorId: 'author-1',
@@ -488,7 +486,7 @@ describe('CommentsService', () => {
       prisma.item.findFirst.mockResolvedValue(
         makeItem({ access: 'public', ownerId: 'author-1' }),
       );
-      prisma.commentThread.findUnique.mockResolvedValue(null);
+      prisma.commentThread.findFirst.mockResolvedValue(null);
       const svc = makeService(prisma);
       await expect(
         svc.deleteComment(makeUser(), 'item-1', 'thread-1', 'c-1'),
@@ -506,11 +504,11 @@ describe('CommentsService', () => {
       prisma.item.findFirst.mockResolvedValue(
         makeItem({ access: 'public', ownerId: 'author-1' }),
       );
-      prisma.commentThread.findUnique.mockResolvedValue({
+      prisma.commentThread.findFirst.mockResolvedValue({
         id: 'thread-1',
         itemId: 'other-item',
       });
-      prisma.comment.findUnique.mockResolvedValue({
+      prisma.comment.findFirst.mockResolvedValue({
         id: 'c-1',
         threadId: 'thread-1',
         authorId: 'other-user',
@@ -529,11 +527,11 @@ describe('CommentsService', () => {
       prisma.item.findFirst.mockResolvedValue(
         makeItem({ access: 'public', ownerId: 'author-1' }),
       );
-      prisma.commentThread.findUnique.mockResolvedValue({
+      prisma.commentThread.findFirst.mockResolvedValue({
         id: 'thread-1',
         itemId: 'other-item',
       });
-      prisma.comment.findUnique.mockResolvedValue({
+      prisma.comment.findFirst.mockResolvedValue({
         id: 'c-1',
         threadId: 'thread-1',
         authorId: 'other-user',
@@ -553,11 +551,11 @@ describe('CommentsService', () => {
       prisma.item.findFirst.mockResolvedValue(
         makeItem({ access: 'public', ownerId: 'someone-else' }),
       );
-      prisma.commentThread.findUnique.mockResolvedValue({
+      prisma.commentThread.findFirst.mockResolvedValue({
         id: 'thread-1',
         itemId: 'item-1',
       });
-      prisma.comment.findUnique.mockResolvedValue({
+      prisma.comment.findFirst.mockResolvedValue({
         id: 'c-1',
         threadId: 'thread-1',
         authorId: 'author-1',
@@ -586,8 +584,8 @@ describe('CommentsService', () => {
       const prisma = makePrisma();
       // The caller owns the item, so they may edit any comment on it.
       prisma.item.findFirst.mockResolvedValue(makeItem({ ownerId: 'editor-1' }));
-      prisma.commentThread.findUnique.mockResolvedValue({ id: 'thread-1', itemId: 'item-1' });
-      prisma.comment.findUnique.mockResolvedValue({
+      prisma.commentThread.findFirst.mockResolvedValue({ id: 'thread-1', itemId: 'item-1' });
+      prisma.comment.findFirst.mockResolvedValue({
         id: 'c-1',
         threadId: 'thread-1',
         authorId: 'author-1',
@@ -601,7 +599,7 @@ describe('CommentsService', () => {
         createdAt: new Date(0),
         editedAt: new Date(),
       });
-      prisma.user.findUnique.mockImplementation(async (a: { where: { id: string } }) =>
+      prisma.user.findFirst.mockImplementation(async (a: { where: { id: string } }) =>
         a.where.id === 'author-1'
           ? { fullName: 'Alice Author', username: 'alice' }
           : { fullName: 'Ed Editor', username: 'ed' },

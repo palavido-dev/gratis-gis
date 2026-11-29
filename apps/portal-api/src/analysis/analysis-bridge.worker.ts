@@ -313,7 +313,7 @@ export class AnalysisBridgeWorker implements OnModuleInit {
     for (const job of importing) {
       const params = (job.params ?? {}) as { importJobId?: string };
       if (!params.importJobId) continue; // claim step still writing
-      const imp = await this.prisma.importJob.findUnique({
+      const imp = await this.prisma.importJob.findFirst({
         where: { id: params.importJobId },
       });
       if (!imp) {

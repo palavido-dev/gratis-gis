@@ -18,10 +18,9 @@ const B = { id: 'org-b', name: 'Beta', landingTitle: null, timeZone: 'America/De
 function controller() {
   const prisma = {
     organization: {
-      findFirst: jest.fn(async () => A),
-      findUnique: jest.fn(
-        async (args: { where: { id: string } }) =>
-          [A, B].find((o) => o.id === args.where.id) ?? null,
+      findFirst: jest.fn(
+        async (args?: { where?: { id?: string } }) =>
+          (args?.where?.id ? [A, B].find((o) => o.id === args.where!.id) : A) ?? null,
       ),
     },
   };

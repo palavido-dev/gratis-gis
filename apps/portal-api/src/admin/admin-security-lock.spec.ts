@@ -15,7 +15,7 @@ describe('AdminSecurityController in public-testing mode', () => {
     deleteIdentityProvider: jest.fn(),
     setMfaRequired: jest.fn(),
   };
-  const prisma = { systemSetting: { upsert: jest.fn(), findUnique: jest.fn() } };
+  const prisma = { systemSetting: { upsert: jest.fn(), findFirst: jest.fn() } };
   const ctrl = new AdminSecurityController(kc as never, prisma as never);
   const user = { id: 'a', orgId: 'o', orgSlug: 'o' } as unknown as AuthUser;
 

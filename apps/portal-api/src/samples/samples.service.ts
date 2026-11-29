@@ -644,7 +644,7 @@ export class SamplesService {
     layerItemId: string,
     layerKey: string,
   ): Promise<void> {
-    const row = await this.prisma.item.findUnique({
+    const row = await this.prisma.item.findFirst({
       where: { id: layerItemId },
       select: { data: true },
     });

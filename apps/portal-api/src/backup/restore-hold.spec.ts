@@ -31,7 +31,7 @@ function settingStore() {
   const store: { value: unknown } = { value: null };
   const prisma = {
     systemSetting: {
-      findUnique: jest.fn(async () =>
+      findFirst: jest.fn(async () =>
         store.value === null ? null : { key: 'maintenance', value: store.value },
       ),
       upsert: jest.fn(async (args: { update: { value: unknown } }) => {
@@ -150,7 +150,9 @@ describe('runRestore', () => {
       { id: 'run-newer', status: 'succeeded', filename: 'backup-y.tar.gz' },
     ];
     const notices = [{ runId: 'run-old' }];
-    const tx = jest.fn(async (ops: unknown[]) => ops);
+    // The transaction callback runs against the same stub.
+    const txTarget: { current: unknown } = { current: null };
+    const tx = jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(txTarget.current));
     const prisma = {
       ...settings,
       backupRun: {
@@ -171,6 +173,7 @@ describe('runRestore', () => {
       },
       $transaction: tx,
     };
+    txTarget.current = prisma;
     const file = archive(
       opts.manifest ?? {
         version: 1,

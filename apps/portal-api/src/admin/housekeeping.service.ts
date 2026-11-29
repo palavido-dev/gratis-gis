@@ -368,7 +368,7 @@ export class HousekeepingService {
   ): Promise<DanglingRefCandidate[]> {
     const out: DanglingRefCandidate[] = [];
 
-    const org = await this.prisma.organization.findUnique({
+    const org = await this.prisma.organization.findFirst({
       where: { id: orgId },
       select: { landingFeaturedItemIds: true },
     });
@@ -1660,7 +1660,7 @@ export class HousekeepingService {
       // Skip the write when the value didn't change (saves a write
       // amplification round on every recompute even when nothing
       // moved). Compare element-by-element since [] !== [] in JS.
-      const existing = await this.prisma.item.findUnique({
+      const existing = await this.prisma.item.findFirst({
         where: { id: it.id },
         select: { bbox: true },
       });

@@ -13,6 +13,7 @@ import {
 } from '../items/credential-cipher.js';
 import { operatorOrgId } from '../backup/operator-org.js';
 import { isPrivateOrLoopbackHost } from '../common/net-guards.js';
+import { aiFeatureStates, type AiFeatureState } from './ai-feature-state.js';
 import { isAiBuildDisabled, isAiConfigLocked } from './ai-env.js';
 import {
   assertCompatibleBaseUrl,
@@ -40,6 +41,8 @@ export interface PublicAiConfig {
   configLocked: boolean;
   /** POST /api/ai/build is refused on this deploy. */
   buildDisabled: boolean;
+  /** Each AI feature, on or off, and why (#875). */
+  features: AiFeatureState[];
 }
 
 export const EMPTY_AI_CONFIG: PublicAiConfig = {
@@ -51,6 +54,7 @@ export const EMPTY_AI_CONFIG: PublicAiConfig = {
   apiKeyConfigured: false,
   configLocked: false,
   buildDisabled: false,
+  features: [],
 };
 
 export interface SaveAiConfigInput {
@@ -65,27 +69,37 @@ export interface SaveAiConfigInput {
 export class AiConfigService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getPublic(orgId: string): Promise<PublicAiConfig> {
+  async getPublic(
+    orgId: string,
+    opts: { dailyCapReached?: boolean } = {},
+  ): Promise<PublicAiConfig> {
     const flags = {
       configLocked: isAiConfigLocked(),
       buildDisabled: isAiBuildDisabled(),
     };
-    const row = await this.prisma.orgAiProvider.findUnique({
+    const featuresFor = (configured: boolean): AiFeatureState[] =>
+      aiFeatureStates({
+        configured,
+        dailyCapReached: opts.dailyCapReached === true,
+      });
+    const row = await this.prisma.orgAiProvider.findFirst({
       where: { orgId },
     });
-    if (!row) return { ...EMPTY_AI_CONFIG, ...flags };
+    if (!row) return { ...EMPTY_AI_CONFIG, ...flags, features: featuresFor(false) };
     const provider = isAiProviderId(row.provider) ? row.provider : null;
     const apiKey = this.tryDecrypt(row.encryptedSecret, row.encryptedSecretIv, orgId);
     const baseUrl = row.baseUrl;
     const baseOk = provider !== 'openai-compatible' || Boolean(baseUrl && baseUrl.trim());
+    const configured = Boolean(provider && apiKey && baseOk);
     return {
       saved: true,
-      configured: Boolean(provider && apiKey && baseOk),
+      configured,
       provider,
       model: row.model,
       baseUrl,
       apiKeyConfigured: Boolean(apiKey),
       ...flags,
+      features: featuresFor(configured),
     };
   }
 
@@ -95,7 +109,7 @@ export class AiConfigService {
    * Callers treat null as "not configured" and make no request.
    */
   async loadUsable(orgId: string): Promise<StoredAiSecret | null> {
-    const row = await this.prisma.orgAiProvider.findUnique({
+    const row = await this.prisma.orgAiProvider.findFirst({
       where: { orgId },
     });
     if (!row || !isAiProviderId(row.provider)) return null;
@@ -176,7 +190,7 @@ export class AiConfigService {
       );
     }
 
-    const existing = await this.prisma.orgAiProvider.findUnique({
+    const existing = await this.prisma.orgAiProvider.findFirst({
       where: { orgId },
     });
     const pasted = (input.apiKey ?? '').trim();

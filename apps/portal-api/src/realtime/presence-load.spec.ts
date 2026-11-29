@@ -21,7 +21,7 @@ describe('presence load', () => {
     const prisma = {
       item: { findFirst },
       itemShare: { findMany: jest.fn(async () => []) },
-      user: { findUnique: jest.fn(async () => ({ fullName: 'A', username: 'a' })) },
+      user: { findFirst: jest.fn(async () => ({ fullName: 'A', username: 'a' })) },
     };
     const svc = new RealtimeService(
       prisma as never,
@@ -79,7 +79,7 @@ describe('presence across organizations', () => {
       item: { findFirst: jest.fn(async () => ({ id: 'm1', orgId: 'oA', ownerId: 'a1', access: 'public' })) },
       itemShare: { findMany: jest.fn(async () => []) },
       user: {
-        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+        findFirst: jest.fn(async ({ where }: { where: { id: string } }) => ({
           fullName: `Name of ${where.id}`,
           username: where.id,
         })),

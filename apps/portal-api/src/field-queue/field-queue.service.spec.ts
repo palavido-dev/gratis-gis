@@ -169,7 +169,7 @@ describe('field queue manifest bounds', () => {
     const deleteMany = jest.fn(async () => ({ count: 1 }));
     const prisma = {
       fieldQueueManifest: {
-        findUnique: jest.fn(async () => null),
+        findFirst: jest.fn(async () => null),
         findMany: jest.fn(async () =>
           Array.from({ length: MAX_DEVICES_PER_USER }, (_, i) => ({ id: `d${i}` })),
         ),
