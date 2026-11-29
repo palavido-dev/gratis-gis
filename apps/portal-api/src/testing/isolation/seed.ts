@@ -461,6 +461,11 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
       [id, map, admin.id],
     );
   }
+  fx.jobs.export = await ins(
+    `INSERT INTO org_export (org_id, requested_by, scope, formats, status, storage_key, size_bytes)
+     VALUES ($1, $2, 'org', ARRAY['csv'], 'ready', $3, 10) RETURNING id`,
+    [id, admin.id, `org-export/o/${id}/${randomUUID()}`],
+  );
   const script = fx.items['script:private'];
   if (script) {
     fx.jobs.script = await ins(

@@ -80,6 +80,13 @@ async function insertJob(c: PoolClient, queue: JobQueue, row: Row): Promise<stri
         [id, row.org, someone, row.status === 'queued' ? 'queued' : 'succeeded', ...minutes],
       );
       break;
+    case 'org_export':
+      await c.query(
+        `INSERT INTO org_export (id, org_id, requested_by, scope, formats, status, created_at, started_at)
+         VALUES ($1, $2, $3, 'org', '{csv}', $4::"OrgExportStatus", ${created}, ${started})`,
+        [id, row.org, someone, row.status === 'queued' ? 'queued' : 'ready', ...minutes],
+      );
+      break;
   }
   return id;
 }
@@ -113,7 +120,13 @@ d('job queues take turns between organizations', () => {
     }
   });
 
-  const QUEUES: JobQueue[] = ['import_job', 'offline_package', 'script_run', 'search_index_build'];
+  const QUEUES: JobQueue[] = [
+    'import_job',
+    'offline_package',
+    'script_run',
+    'search_index_build',
+    'org_export',
+  ];
 
   it.each(QUEUES)('%s: oldest first with one organization, turns with many', async (queue) => {
     const orgA = randomUUID();
@@ -124,7 +137,10 @@ d('job queues take turns between organizations', () => {
     try {
       await c.query(`SET session_replication_role = replica`);
       await c.query(`DELETE FROM ${queue}`);
-      for (const [id, slug] of [[orgA, 'a'], [orgB, 'b']] as const) {
+      for (const [id, slug] of [
+        [orgA, 'a'],
+        [orgB, 'b'],
+      ] as const) {
         await c.query(
           `INSERT INTO organization (id, slug, name) VALUES ($1, $2, $2) ON CONFLICT DO NOTHING`,
           [id, `${slug}-${id.slice(0, 8)}`],
@@ -163,34 +179,97 @@ d('job queues take turns between organizations', () => {
     expect(await pick()).toBe(bJob);
   });
 
-  it.each(QUEUES)('%s: with many organizations a job of a read-only org is not claimed', async (queue) => {
-    const orgs = { active: randomUUID(), read_only: randomUUID(), suspended: randomUUID() };
+  it.each(QUEUES.filter((q) => q !== 'org_export'))(
+    '%s: with many organizations a job of a read-only org is not claimed',
+    async (queue) => {
+      const orgs = { active: randomUUID(), read_only: randomUUID(), suspended: randomUUID() };
+      const c = await pool.connect();
+      try {
+        await c.query(`SET session_replication_role = replica`);
+        await c.query(`DELETE FROM ${queue}`);
+        for (const [state, id] of Object.entries(orgs)) {
+          await c.query(
+            `INSERT INTO organization (id, slug, name, state) VALUES ($1, $2, $2, $3)`,
+            [id, `${state}-${id.slice(0, 8)}`, state],
+          );
+        }
+        // The blocked orgs have the oldest jobs.
+        await insertJob(c, queue, { org: orgs.read_only, status: 'queued', createdMinutesAgo: 50 });
+        await insertJob(c, queue, { org: orgs.suspended, status: 'queued', createdMinutesAgo: 40 });
+        const ok = await insertJob(c, queue, {
+          org: orgs.active,
+          status: 'queued',
+          createdMinutesAgo: 5,
+        });
+        process.env.GRATIS_TENANCY = 'multi';
+        resetTenancyModeForTests();
+        const pick = (): Promise<string | undefined> =>
+          client.$transaction(async (tx) => {
+            const rows = await tx.$queryRaw<Array<{ id: string }>>(nextQueuedJobSql(queue));
+            return rows[0]?.id;
+          });
+        expect(await pick()).toBe(ok);
+        await c.query(`DELETE FROM ${queue} WHERE id = $1`, [ok]);
+        expect(await pick()).toBeUndefined();
+        await c.query(`UPDATE organization SET state = 'active' WHERE id = $1`, [orgs.read_only]);
+        expect(await pick()).toBeDefined();
+      } finally {
+        c.release();
+      }
+    },
+  );
+
+  it('org_export: with many organizations a read-only or suspended org still has its export claimed, a deleting one does not', async () => {
+    const orgs = {
+      read_only: randomUUID(),
+      suspended: randomUUID(),
+      provisioning: randomUUID(),
+      deleting: randomUUID(),
+    };
     const c = await pool.connect();
     try {
       await c.query(`SET session_replication_role = replica`);
-      await c.query(`DELETE FROM ${queue}`);
+      await c.query(`DELETE FROM org_export`);
       for (const [state, id] of Object.entries(orgs)) {
-        await c.query(
-          `INSERT INTO organization (id, slug, name, state) VALUES ($1, $2, $2, $3)`,
-          [id, `${state}-${id.slice(0, 8)}`, state],
-        );
+        await c.query(`INSERT INTO organization (id, slug, name, state) VALUES ($1, $2, $2, $3)`, [
+          id,
+          `${state}-${id.slice(0, 8)}`,
+          state,
+        ]);
       }
-      // The blocked orgs have the oldest jobs.
-      await insertJob(c, queue, { org: orgs.read_only, status: 'queued', createdMinutesAgo: 50 });
-      await insertJob(c, queue, { org: orgs.suspended, status: 'queued', createdMinutesAgo: 40 });
-      const ok = await insertJob(c, queue, { org: orgs.active, status: 'queued', createdMinutesAgo: 5 });
+      await insertJob(c, 'org_export', {
+        org: orgs.deleting,
+        status: 'queued',
+        createdMinutesAgo: 50,
+      });
+      await insertJob(c, 'org_export', {
+        org: orgs.provisioning,
+        status: 'queued',
+        createdMinutesAgo: 45,
+      });
+      const ro = await insertJob(c, 'org_export', {
+        org: orgs.read_only,
+        status: 'queued',
+        createdMinutesAgo: 40,
+      });
+      const su = await insertJob(c, 'org_export', {
+        org: orgs.suspended,
+        status: 'queued',
+        createdMinutesAgo: 30,
+      });
       process.env.GRATIS_TENANCY = 'multi';
       resetTenancyModeForTests();
       const pick = (): Promise<string | undefined> =>
         client.$transaction(async (tx) => {
-          const rows = await tx.$queryRaw<Array<{ id: string }>>(nextQueuedJobSql(queue));
+          const rows = await tx.$queryRaw<Array<{ id: string }>>(nextQueuedJobSql('org_export'));
+          if (rows[0]) {
+            await tx.$executeRaw`UPDATE org_export SET status = 'building', started_at = now() WHERE id = ${rows[0].id}::uuid`;
+          }
           return rows[0]?.id;
         });
-      expect(await pick()).toBe(ok);
-      await c.query(`DELETE FROM ${queue} WHERE id = $1`, [ok]);
+      expect(await pick()).toBe(ro);
+      expect(await pick()).toBe(su);
       expect(await pick()).toBeUndefined();
-      await c.query(`UPDATE organization SET state = 'active' WHERE id = $1`, [orgs.read_only]);
-      expect(await pick()).toBeDefined();
     } finally {
       c.release();
     }

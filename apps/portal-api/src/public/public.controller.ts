@@ -78,6 +78,7 @@ import {
   PUBLIC_TIER_SELECT,
   publicTierGeoLimit,
 } from './public-geo-limit.js';
+import { TileThrottle } from '../common/tile-throttle.js';
 
 /**
  * Unauthenticated surface area for the portal. Anything here is
@@ -1063,6 +1064,7 @@ export class PublicController {
    * one adds the portal's URL shape.
    */
   @Public()
+  @TileThrottle()
   @Get('items/:id/layers/:layerId/tile/:z/:x/:y.mvt')
   async layerTile(
     @Req() req: Request,
