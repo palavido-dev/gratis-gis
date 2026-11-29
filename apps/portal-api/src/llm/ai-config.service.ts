@@ -82,7 +82,7 @@ export class AiConfigService {
         configured,
         dailyCapReached: opts.dailyCapReached === true,
       });
-    const row = await this.prisma.orgAiProvider.findUnique({
+    const row = await this.prisma.orgAiProvider.findFirst({
       where: { orgId },
     });
     if (!row) return { ...EMPTY_AI_CONFIG, ...flags, features: featuresFor(false) };
@@ -109,7 +109,7 @@ export class AiConfigService {
    * Callers treat null as "not configured" and make no request.
    */
   async loadUsable(orgId: string): Promise<StoredAiSecret | null> {
-    const row = await this.prisma.orgAiProvider.findUnique({
+    const row = await this.prisma.orgAiProvider.findFirst({
       where: { orgId },
     });
     if (!row || !isAiProviderId(row.provider)) return null;
@@ -190,7 +190,7 @@ export class AiConfigService {
       );
     }
 
-    const existing = await this.prisma.orgAiProvider.findUnique({
+    const existing = await this.prisma.orgAiProvider.findFirst({
       where: { orgId },
     });
     const pasted = (input.apiKey ?? '').trim();

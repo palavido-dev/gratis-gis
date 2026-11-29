@@ -274,7 +274,7 @@ export class ScriptRunnerWorker implements OnModuleDestroy {
     // which kills the child when the request closes.
     const cancelPoll = setInterval(() => {
       void this.prisma.scriptRun
-        .findUnique({ where: { id: job.id }, select: { state: true } })
+        .findFirst({ where: { id: job.id }, select: { state: true } })
         .then((r) => {
           if (r?.state === 'cancel_requested') ac.abort();
         })
@@ -425,7 +425,7 @@ export class ScriptRunnerWorker implements OnModuleDestroy {
     let perScript: number | undefined;
     if (scriptId) {
       const item = await this.prisma.item
-        .findUnique({ where: { id: scriptId }, select: { data: true } })
+        .findFirst({ where: { id: scriptId }, select: { data: true } })
         .catch(() => null);
       const raw = (item?.data as { timeoutSeconds?: unknown } | null)?.timeoutSeconds;
       if (typeof raw === 'number' && Number.isFinite(raw)) perScript = raw;

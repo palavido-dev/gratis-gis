@@ -16,8 +16,13 @@ describe('embed origins setting', () => {
     const prisma = {
       organization: {
         update: jest.fn(async () => ({})),
-        findFirst: jest.fn(async () => ({ id: 'o' })),
-        findUnique: jest.fn(async () => (stored === null ? null : { embedOrigins: stored })),
+        findFirst: jest.fn(async (args?: { select?: { embedOrigins?: boolean } }) =>
+          args?.select?.embedOrigins
+            ? stored === null
+              ? null
+              : { embedOrigins: stored }
+            : { id: 'o' },
+        ),
       },
     };
     const ctrl = new AdminSecurityController({} as never, prisma as never);

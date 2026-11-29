@@ -73,7 +73,6 @@ const ROWS: Record<string, ReturnType<typeof row>> = {
 function makeService() {
   const prisma: Record<string, unknown> & {
     item: {
-      findUnique: jest.Mock;
       findFirst: jest.Mock;
       findMany: jest.Mock;
       create: jest.Mock;
@@ -85,7 +84,6 @@ function makeService() {
       findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
         where.id.in.flatMap((id) => (ROWS[id] ? [ROWS[id]] : [])),
       ),
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ROWS[where.id] ?? null),
       findFirst: jest.fn(async ({ where }: { where: { id: string } }) => ROWS[where.id] ?? null),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) =>
         row(FORM_ID, { ...data, type: 'form' }),
@@ -192,7 +190,10 @@ describe('form linkedLayerId on update', () => {
   it('accepts re-sending the same link without a layer check', async () => {
     const { svc, prisma } = makeService();
     await svc.update(makeUser(), FORM_ID, { data: formData(OWN_LAYER) } as never);
-    expect(prisma.item.findFirst).not.toHaveBeenCalled();
+    const layerChecks = prisma.item.findFirst.mock.calls.filter(
+      ([a]: [{ where: { id: string } }]) => a.where.id === OWN_LAYER,
+    );
+    expect(layerChecks).toHaveLength(0);
     expect(prisma.item.update).toHaveBeenCalled();
   });
 });

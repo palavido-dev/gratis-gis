@@ -114,8 +114,8 @@ describe('job monitor', () => {
       item: { findFirst: async () => ({ id: 'item-1' }) },
       user: { findFirst: async () => ({ id: 'user-1' }) },
       importJob: {
-        findUnique: async () => failed,
-        findFirst: async () => queued[0] ?? null,
+        findFirst: async (args?: { where?: { id?: string } }) =>
+          args?.where?.id ? failed : (queued[0] ?? null),
         create: async ({ data }: { data: Record<string, unknown> }) => {
           const row = { id: 'new', status: 'queued', errorMessage: null, ...data };
           queued.push(row);
@@ -157,7 +157,7 @@ describe('job monitor', () => {
           status = 'cancelled';
           return { count: 1 };
         },
-        findUnique: async () => ({
+        findFirst: async () => ({
           id: 'job-1',
           orgId: 'org-1',
           sourceFileName: 'a.geojson',
@@ -188,7 +188,7 @@ describe('job monitor', () => {
       {
         importJob: {
           updateMany: async () => ({ count: 0 }),
-          findUnique: async () => ({ id: 'job-2', orgId: 'org-2', status: 'running' }),
+          findFirst: async () => ({ id: 'job-2', orgId: 'org-2', status: 'running' }),
         },
       } as unknown as PrismaService,
       { record: async () => undefined } as unknown as AdminAuditService,
@@ -201,7 +201,7 @@ describe('job monitor', () => {
   it('refuses to cancel a finished backup', async () => {
     const svc = new JobsMonitorService(
       {
-        backupRun: { findUnique: async () => ({ id: 'run', status: 'succeeded', trigger: 'manual', error: null }) },
+        backupRun: { findFirst: async () => ({ id: 'run', status: 'succeeded', trigger: 'manual', error: null }) },
       } as unknown as PrismaService,
       { record: async () => undefined } as unknown as AdminAuditService,
     );

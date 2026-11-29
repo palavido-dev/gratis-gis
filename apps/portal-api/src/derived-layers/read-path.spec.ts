@@ -46,8 +46,7 @@ function svcWith(items: Record<string, unknown>) {
   const params: unknown[][] = [];
   const prisma = {
     item: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => items[where.id] ?? null),
-      findFirst: jest.fn(async () => null),
+      findFirst: jest.fn(async ({ where }: { where: { id: string } }) => items[where.id] ?? null),
     },
     $queryRawUnsafe: jest.fn(async (s: string, ...p: unknown[]) => {
       sql.push(s);

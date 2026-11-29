@@ -74,7 +74,7 @@ export class SystemSettingsService {
     ) {
       return this.smtpCache;
     }
-    const row = await this.prisma.systemSetting.findUnique({
+    const row = await this.prisma.systemSetting.findFirst({
       where: { key: SMTP_KEY },
     });
     if (row) {
@@ -106,7 +106,7 @@ export class SystemSettingsService {
     input: Omit<SmtpConfig, 'hasPassword'>,
     actorId: string,
   ): Promise<SmtpConfig> {
-    const existing = await this.prisma.systemSetting.findUnique({
+    const existing = await this.prisma.systemSetting.findFirst({
       where: { key: SMTP_KEY },
     });
     const value: Record<string, unknown> = {

@@ -133,7 +133,7 @@ export class PrintRenderService {
     // capabilities. A hand-rolled copy here had drifted on all four.
     const authUser = await this.authSync.principalForUserId(claims.userId);
     if (!authUser) return null;
-    const user = await this.prisma.user.findUnique({
+    const user = await this.prisma.user.findFirst({
       where: { id: claims.userId },
       select: { id: true, fullName: true, username: true },
     });

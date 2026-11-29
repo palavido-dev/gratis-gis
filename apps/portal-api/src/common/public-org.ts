@@ -41,7 +41,7 @@ export async function resolvePublicOrg(
     if (slug.length > 0 && slug !== host.slug) return null;
     return prisma.organization.findFirst({ where: { id: host.orgId } });
   }
-  if (slug.length > 0) return prisma.organization.findUnique({ where: { slug } });
+  if (slug.length > 0) return prisma.organization.findFirst({ where: { slug } });
   if (isMultiTenant()) return null;
   return installOrg(prisma);
 }

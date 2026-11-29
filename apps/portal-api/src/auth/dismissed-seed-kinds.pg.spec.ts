@@ -101,7 +101,7 @@ d('purged starters stay purged', () => {
 
     // Purge (a hard delete, as the trash purge does).
     await prisma.item.delete({ where: { id: victim.id } });
-    const org = await prisma.organization.findUniqueOrThrow({
+    const org = await prisma.organization.findFirstOrThrow({
       where: { id: ORG },
       select: { dismissedSeedKinds: true },
     });
@@ -122,7 +122,7 @@ d('purged starters stay purged', () => {
       data: { orgId: ORG, ownerId: USER, type: 'theme', title: 'Mine', data: {} },
     });
     await prisma.item.delete({ where: { id: plain.id } });
-    const org = await prisma.organization.findUniqueOrThrow({
+    const org = await prisma.organization.findFirstOrThrow({
       where: { id: ORG },
       select: { dismissedSeedKinds: true },
     });
@@ -140,7 +140,7 @@ d('purged starters stay purged', () => {
       await pool.end();
     }
     expect(
-      await prisma.organization.findUnique({ where: { id: ORG2 } }),
+      await prisma.organization.findFirst({ where: { id: ORG2 } }),
     ).toBeNull();
   });
 });

@@ -79,7 +79,7 @@ export class DerivedLayerCacheRefreshService {
       // search to the same tenant, and bbox to repad on any
       // dependent we end up updating. A vanished source (race with
       // delete) means there are no live dependents to worry about.
-      const source = await this.prisma.item.findUnique({
+      const source = await this.prisma.item.findFirst({
         where: { id: sourceItemId },
         select: { orgId: true, bbox: true },
       });

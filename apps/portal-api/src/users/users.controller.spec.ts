@@ -31,15 +31,17 @@ function makeController(
 ) {
   const prisma = {
     user: {
-      findUnique: jest.fn().mockResolvedValue({
+      findFirst: jest.fn().mockResolvedValue({
         avatarUrl: null,
         fullName: 'Pat Example',
       }),
     },
     organization: {
-      findUnique: jest.fn().mockResolvedValue({ name: 'Demo', slug: 'demo' }),
-      // The oldest organization, so the operator unless an env says otherwise.
-      findFirst: jest.fn().mockResolvedValue({ id: operatorOrg }),
+      // `where` asks for one organization; no `where` is the oldest, so the
+      // operator unless an env says otherwise.
+      findFirst: jest.fn(async (args?: { where?: unknown }) =>
+        args?.where ? { name: 'Demo', slug: 'demo' } : { id: operatorOrg },
+      ),
     },
   } as unknown as PrismaService;
   const kc = {
@@ -113,11 +115,14 @@ describe('UsersController.updateMe identity fields', () => {
     const prisma = {
       user: {
         update: jest.fn().mockResolvedValue({}),
-        findUnique: jest.fn().mockResolvedValue({ avatarUrl: null, fullName: 'Pat' }),
+        findFirst: jest.fn().mockResolvedValue({ avatarUrl: null, fullName: 'Pat' }),
       },
       organization: {
-        findUnique: jest.fn().mockResolvedValue({ name: 'Demo', slug: 'demo' }),
-        findFirst: jest.fn().mockResolvedValue({ id: '00000000-0000-0000-0000-0000000000bb' }),
+        findFirst: jest.fn(async (args?: { where?: unknown }) =>
+          args?.where
+            ? { name: 'Demo', slug: 'demo' }
+            : { id: '00000000-0000-0000-0000-0000000000bb' },
+        ),
       },
     } as unknown as PrismaService;
     const updateUser = jest.fn().mockResolvedValue({});
@@ -169,12 +174,15 @@ describe('UsersController avatar and Keycloak lookups', () => {
     const update = jest.fn().mockResolvedValue({});
     const prisma = {
       user: {
-        findUnique: jest.fn().mockResolvedValue({ avatarUrl: null, fullName: 'Pat E' }),
+        findFirst: jest.fn().mockResolvedValue({ avatarUrl: null, fullName: 'Pat E' }),
         update,
       },
       organization: {
-        findUnique: jest.fn().mockResolvedValue({ name: 'Demo', slug: 'demo' }),
-        findFirst: jest.fn().mockResolvedValue({ id: '00000000-0000-0000-0000-0000000000bb' }),
+        findFirst: jest.fn(async (args?: { where?: unknown }) =>
+          args?.where
+            ? { name: 'Demo', slug: 'demo' }
+            : { id: '00000000-0000-0000-0000-0000000000bb' },
+        ),
       },
     } as unknown as PrismaService;
     const kc = {

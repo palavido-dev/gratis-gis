@@ -96,12 +96,12 @@ d('form_submission.verified_attachment_keys', () => {
       },
       select: { id: true },
     });
-    const back = await client.formSubmission.findUnique({ where: { id: row.id } });
+    const back = await client.formSubmission.findFirst({ where: { id: row.id } });
     expect(back?.verifiedAttachmentKeys).toEqual(['feature-attachment/a', 'feature-attachment/b']);
   });
 
   it('reads an older row as having no verified keys', async () => {
-    const back = await client.formSubmission.findUnique({ where: { id: older } });
+    const back = await client.formSubmission.findFirst({ where: { id: older } });
     expect(back?.verifiedAttachmentKeys).toEqual([]);
   });
 

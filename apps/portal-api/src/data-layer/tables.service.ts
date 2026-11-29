@@ -187,7 +187,7 @@ export class DataLayerTablesService {
    * here must never fail the operation that triggered it.
    */
   async stampFeatureCounts(itemId: string): Promise<boolean> {
-    const row = await this.prisma.item.findUnique({
+    const row = await this.prisma.item.findFirst({
       where: { id: itemId },
       select: { data: true },
     });

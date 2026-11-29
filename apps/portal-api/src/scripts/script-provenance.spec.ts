@@ -44,7 +44,7 @@ function itemsServiceFor(existing: { data: unknown }, captured: {
   const prisma: Record<string, unknown> = {
     itemShare: { findMany: async () => [] },
     item: {
-      findUnique: async () => row,
+      findFirst: async () => row,
       update: async (args: { data: { data?: unknown } }) => {
         captured.data = args.data.data;
         return { ...row, ...args.data };
@@ -253,7 +253,7 @@ describe('ItemsService.reassignOwner on a script', () => {
       noteAudit: () => undefined,
       prisma: {
         user: {
-          findUnique: async () => ({
+          findFirst: async () => ({
             id: ADMIN,
             orgId: ORG,
             orgRole: 'admin',

@@ -99,7 +99,7 @@ function makeMocks(opts: {
         };
   const prisma = {
     item: {
-      findUnique: jest.fn(async (args: { where: { id: string } }) => {
+      findFirst: jest.fn(async (args: { where: { id: string } }) => {
         if (args.where.id === 'form-1') return form;
         if (args.where.id === LAYER_ID) return layer;
         return null;
@@ -111,11 +111,11 @@ function makeMocks(opts: {
       ),
     },
     formSubmission: {
-      findUnique: jest.fn(async () => opts.existingSubmission ?? null),
+      findFirst: jest.fn(async () => opts.existingSubmission ?? null),
       create: jest.fn(async () => ({ id: 'sub-1' })),
     },
     user: {
-      findUnique: jest.fn(async () => ({
+      findFirst: jest.fn(async () => ({
         fullName: 'Ana',
         username: 'ana',
         email: 'ana@example.com',
@@ -180,7 +180,7 @@ describe('FormsService.submit', () => {
     const m = makeMocks();
     // First lookup: nothing yet. Insert: unique violation because the
     // other request just wrote the row. Second lookup: the winner.
-    m.prisma.formSubmission.findUnique
+    m.prisma.formSubmission.findFirst
       .mockImplementationOnce(async () => null)
       .mockImplementationOnce(async () => ({ id: 'sub-winner' }) as never);
     m.prisma.formSubmission.create.mockImplementationOnce(async () => {
