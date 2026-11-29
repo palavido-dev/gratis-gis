@@ -16,12 +16,14 @@ import { PrismaClient } from '@prisma/client';
 import { Pool } from 'pg';
 
 import { readGeocoderSetting, writeGeocoderSetting } from '../geocoder/geocoder-settings.js';
+import { BackupService } from '../backup/backup.service.js';
+import { OffsiteService } from '../backup/offsite.service.js';
 import { AiConfigService } from '../llm/ai-config.service.js';
 import { SystemSettingsService } from '../notifications/system-settings.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import { _resetKeyCacheForTests, decryptCredential } from './credential-cipher.js';
-import { CREDENTIAL_SOURCES, rekeyCredentials, SimulatedCrash } from './credential-rekey.js';
+import { CREDENTIAL_SOURCES, rekeyCredentials, SimulatedCrash, sourceAad } from './credential-rekey.js';
 import { CredentialService } from './credential.service.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
@@ -71,6 +73,12 @@ d('credential key rotation on Postgres', () => {
   let ai: AiConfigService;
   const settings = () =>
     new SystemSettingsService(prisma, { get: () => undefined } as unknown as ConfigService);
+  // The off-site service reads its one settings row through this.
+  const offsite = () =>
+    new OffsiteService(prisma, {
+      configRow: async () =>
+        (await prisma.backupConfig.findFirst()) ?? (await prisma.backupConfig.create({ data: {} })),
+    } as unknown as BackupService);
 
   /** What every owner reads back through its own service. */
   async function readAll() {
@@ -81,14 +89,19 @@ d('credential key rotation on Postgres', () => {
       ai: (await ai.loadUsable(ORG))?.apiKey ?? null,
       smtp: (await settings().getSmtpConfig())?.password ?? null,
       geocoder: (await readGeocoderSetting(prisma)).oaToken,
+      offsiteSecret: (await offsite().settings()).secretAccessKey,
+      offsiteVerifyKey: (await offsite().signingKey()).verifyKey.fingerprintText,
     };
   }
 
+  let verifyFingerprint = '';
   const expected = {
     items: ITEMS.map((_, i) => ({ kind: 'bearer', token: `item-token-${i}` })),
     ai: 'sk-ai-secret',
     smtp: 'smtp-password',
     geocoder: 'oa-token',
+    offsiteSecret: 'offsite-secret',
+    offsiteVerifyKey: '',
   };
 
   beforeAll(async () => {
@@ -136,6 +149,19 @@ d('credential key rotation on Postgres', () => {
       USER,
     );
     await writeGeocoderSetting(prisma, {}, { oaToken: expected.geocoder, userId: USER });
+    // Off-site backups, all on the page: the secret is bound to the
+    // endpoint and key id saved with it. The signing key is made here too.
+    await offsite().updateConfig(
+      {
+        endpoint: 'https://s3.example.test',
+        bucket: 'offsite-bucket',
+        accessKeyId: 'AKIDEXAMPLE',
+        secretAccessKey: expected.offsiteSecret,
+      },
+      USER,
+    );
+    verifyFingerprint = (await offsite().replaceSigningKey(USER)).to;
+    expected.offsiteVerifyKey = verifyFingerprint;
     // One row in the format written before key ids, as an existing
     // install has: strip the v2 prefix the old key just wrote.
     await pool.query(
@@ -172,6 +198,8 @@ d('credential key rotation on Postgres', () => {
       ['item_credential', 3, 3],
       ['org_ai_provider', 1, 1],
       ['system_setting', 2, 2],
+      ['backup_config', 1, 1],
+      ['backup_config', 1, 1],
     ]);
     expect((await pool.query(`SELECT encrypted_payload FROM item_credential ORDER BY id`)).rows).toEqual(before.rows);
 
@@ -183,7 +211,7 @@ d('credential key rotation on Postgres', () => {
     // A rerun finishes the job and reports done.
     const run = await rekeyCredentials(pool, { apply: true });
     expect(run.done).toBe(true);
-    expect(run.tables.reduce((n, t) => n + t.rekeyed, 0)).toBe(4);
+    expect(run.tables.reduce((n, t) => n + t.rekeyed, 0)).toBe(6);
     expect(run.tables.reduce((n, t) => n + t.current, 0)).toBe(2);
     // And a third run has nothing to do.
     const again = await rekeyCredentials(pool, { apply: true });
@@ -201,7 +229,40 @@ d('credential key rotation on Postgres', () => {
         `SELECT ${src.ciphertext} AS ct, ${src.iv} AS iv, ${src.aadSql} AS aad FROM ${src.table}
          WHERE ${src.ciphertext} IS NOT NULL`,
       );
-      for (const row of rows) expect(() => decryptCredential(row.ct, row.iv, row.aad)).toThrow();
+      for (const row of rows) expect(() => decryptCredential(row.ct, row.iv, sourceAad(src, row.aad))).toThrow();
+    }
+  });
+
+  it('rotates an off-site secret saved next to an endpoint and key id from the environment', async () => {
+    const envKeys = ['BACKUP_OFFSITE_ENDPOINT', 'BACKUP_OFFSITE_ACCESS_KEY_ID'] as const;
+    const savedEnv = envKeys.map((k) => process.env[k]);
+    try {
+      process.env.BACKUP_OFFSITE_ENDPOINT = 'https://env-s3.example.test';
+      process.env.BACKUP_OFFSITE_ACCESS_KEY_ID = 'ENVKEYID';
+      useKeys(OLD);
+      // Endpoint and key id come from the environment; only the secret
+      // is saved on the page, bound to those effective values.
+      await pool.query(
+        `UPDATE backup_config SET offsite_endpoint = NULL, offsite_access_key_id = NULL,
+           offsite_secret_encrypted = NULL, offsite_secret_iv = NULL`,
+      );
+      await offsite().updateConfig({ secretAccessKey: 'env-shape-secret' }, USER);
+      expect((await offsite().settings()).secretAccessKey).toBe('env-shape-secret');
+
+      useKeys(NEW, OLD);
+      const report = await rekeyCredentials(pool, { apply: true });
+      const rows = report.tables.filter((t) => t.table === 'backup_config');
+      expect(rows.reduce((n, t) => n + t.rekeyed, 0)).toBe(1);
+      expect(rows.reduce((n, t) => n + t.unreadable, 0)).toBe(0);
+
+      // The old key is gone: the secret still opens through the service.
+      useKeys(NEW);
+      expect((await offsite().settings()).secretAccessKey).toBe('env-shape-secret');
+    } finally {
+      envKeys.forEach((k, i) => {
+        if (savedEnv[i] === undefined) delete process.env[k];
+        else process.env[k] = savedEnv[i];
+      });
     }
   });
 
