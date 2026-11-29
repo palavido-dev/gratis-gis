@@ -6,6 +6,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AdminGuard } from './admin.guard.js';
 import { DiagnosticsService } from './diagnostics.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 /**
  * Creating a support bundle is a POST. A page load does not build one.
@@ -19,6 +20,7 @@ export class DiagnosticsController {
 
   @Post('bundle')
   @HttpCode(200)
+  @AllowWhenReadOnly()
   bundle(@CurrentUser() user: AuthUser) {
     return this.diagnostics.bundle(user.orgId, user.id);
   }

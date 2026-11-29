@@ -4,6 +4,7 @@ import type { Organization } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { currentHost } from './tenant-host.js';
 import { isMultiTenant } from './tenancy.js';
+import { normalizeOrgState, orgStateAllows } from '../org-state/org-state.js';
 
 /**
  * Which organization a public (signed-out) request is about.
@@ -39,7 +40,11 @@ export async function resolvePublicOrg(
   const host = currentHost();
   if (host !== undefined) {
     if (slug.length > 0 && slug !== host.slug) return null;
-    return prisma.organization.findFirst({ where: { id: host.orgId } });
+    const org = await prisma.organization.findFirst({ where: { id: host.orgId } });
+    // Public pages of an org whose state does not allow them (suspended,
+    // setting up, being deleted) read as not found.
+    if (org && !orgStateAllows(normalizeOrgState(org.state), 'public')) return null;
+    return org;
   }
   if (slug.length > 0) return prisma.organization.findFirst({ where: { slug } });
   if (isMultiTenant()) return null;

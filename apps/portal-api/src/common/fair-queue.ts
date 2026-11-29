@@ -24,6 +24,12 @@ import { isMultiTenant } from './tenancy.js';
  * (SKIP LOCKED), so no job runs twice; the turn order is only a little
  * less even for that moment.
  *
+ * Only jobs of an organization whose state lets jobs run (`trial` or
+ * `active`, see org-state/org-state.ts) are claimed. A job of a
+ * read-only or suspended org stays queued and runs after the org is
+ * active again. This applies in many-org mode only; one organization
+ * keeps the statements it always ran.
+ *
  * Each statement selects the claimed row's `id` with
  * `FOR UPDATE SKIP LOCKED`, so it can stand alone in a transaction or
  * sit inside `UPDATE ... WHERE id = (...)`. The table names are fixed
@@ -63,6 +69,7 @@ const ONE_ORG: Record<JobQueue, Prisma.Sql> = {
 const TAKING_TURNS: Record<JobQueue, Prisma.Sql> = {
   import_job: Prisma.sql`
     SELECT q.id FROM import_job q
+    JOIN organization o ON o.id = q.org_id AND o.state IN ('trial', 'active')
     LEFT JOIN LATERAL (
       SELECT max(s.started_at) AS at FROM import_job s
       WHERE s.org_id = q.org_id AND s.started_at > now() - interval '1 day'
@@ -73,6 +80,7 @@ const TAKING_TURNS: Record<JobQueue, Prisma.Sql> = {
     FOR UPDATE OF q SKIP LOCKED`,
   offline_package: Prisma.sql`
     SELECT q.id FROM offline_package q
+    JOIN organization o ON o.id = q.org_id AND o.state IN ('trial', 'active')
     LEFT JOIN LATERAL (
       SELECT max(s.started_at) AS at FROM offline_package s
       WHERE s.org_id = q.org_id AND s.started_at > now() - interval '1 day'
@@ -83,6 +91,7 @@ const TAKING_TURNS: Record<JobQueue, Prisma.Sql> = {
     FOR UPDATE OF q SKIP LOCKED`,
   script_run: Prisma.sql`
     SELECT q.id FROM script_run q
+    JOIN organization o ON o.id = q.org_id AND o.state IN ('trial', 'active')
     LEFT JOIN LATERAL (
       SELECT max(s.started_at) AS at FROM script_run s
       WHERE s.org_id = q.org_id AND s.started_at > now() - interval '1 day'
@@ -93,6 +102,7 @@ const TAKING_TURNS: Record<JobQueue, Prisma.Sql> = {
     FOR UPDATE OF q SKIP LOCKED`,
   search_index_build: Prisma.sql`
     SELECT q.id FROM search_index_build q
+    JOIN organization o ON o.id = q.org_id AND o.state IN ('trial', 'active')
     LEFT JOIN LATERAL (
       SELECT max(s.started_at) AS at FROM search_index_build s
       WHERE s.org_id = q.org_id AND s.started_at > now() - interval '1 day'

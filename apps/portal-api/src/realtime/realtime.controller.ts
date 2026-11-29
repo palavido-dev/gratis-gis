@@ -27,6 +27,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { RealtimeService } from './realtime.service.js';
 import { DrawingsCollabService } from './drawings-collab.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class CursorDto {
   @IsNumber() @Min(-180) @Max(180) lng!: number;
@@ -69,6 +70,7 @@ export class RealtimeController {
   ) {}
 
   @Post('heartbeat')
+  @AllowWhenReadOnly()
   heartbeat(
     @CurrentUser() user: AuthUser,
     @Param('mapId') mapId: string,
@@ -90,6 +92,7 @@ export class RealtimeController {
    */
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   @Post('ticket')
+  @AllowWhenReadOnly()
   ticket(
     @CurrentUser() user: AuthUser,
     @Param('mapId') mapId: string,
@@ -110,6 +113,7 @@ export class RealtimeController {
    */
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   @Post('drawings-ticket')
+  @AllowWhenReadOnly()
   drawingsTicket(
     @CurrentUser() user: AuthUser,
     @Param('mapId') mapId: string,
@@ -133,6 +137,7 @@ export class RealtimeController {
   }
 
   @Delete(':connectionId')
+  @AllowWhenReadOnly()
   leave(
     @CurrentUser() user: AuthUser,
     @Param('mapId') mapId: string,
@@ -148,6 +153,7 @@ export class RealtimeController {
    */
   @Post('leave')
   @HttpCode(204)
+  @AllowWhenReadOnly()
   leavePost(
     @CurrentUser() user: AuthUser,
     @Param('mapId') mapId: string,

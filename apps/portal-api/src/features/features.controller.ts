@@ -42,6 +42,7 @@ import {
   type InsertFeatureInput,
   type UpdateFeatureInput,
 } from './features.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 // ---------------------------------------------------------------------------
 // DTOs
@@ -313,6 +314,7 @@ export class FeaturesController {
 
   /** Soft-delete a feature by expiring its current version. */
   @Delete(':fid')
+  @AllowWhenReadOnly()
   async remove(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,

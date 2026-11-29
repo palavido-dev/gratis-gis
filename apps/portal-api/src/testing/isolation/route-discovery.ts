@@ -9,6 +9,10 @@ import {
 } from '@nestjs/common/constants';
 
 import { IS_PUBLIC_KEY } from '../../auth/public.decorator.js';
+import {
+  ALLOW_WHEN_READ_ONLY_KEY,
+  ALLOW_WHEN_SUSPENDED_KEY,
+} from '../../org-state/allow-when.decorator.js';
 
 /**
  * Every HTTP route the API registers, found by reading the controller
@@ -27,6 +31,10 @@ export type DiscoveredRoute = {
   controller: string;
   handler: string;
   isPublic: boolean;
+  /** `@AllowWhenReadOnly()` on the handler or its controller. */
+  allowWhenReadOnly: boolean;
+  /** `@AllowWhenSuspended()` on the handler or its controller. */
+  allowWhenSuspended: boolean;
   guards: string[];
 };
 
@@ -129,6 +137,12 @@ export function discoverRoutes(root: Type<unknown>): DiscoveredRoute[] {
             controller: ctrl.name,
             handler: name,
             isPublic: ctrlPublic || Reflect.getMetadata(IS_PUBLIC_KEY, fn) === true,
+            allowWhenReadOnly:
+              Reflect.getMetadata(ALLOW_WHEN_READ_ONLY_KEY, ctrl) === true ||
+              Reflect.getMetadata(ALLOW_WHEN_READ_ONLY_KEY, fn) === true,
+            allowWhenSuspended:
+              Reflect.getMetadata(ALLOW_WHEN_SUSPENDED_KEY, ctrl) === true ||
+              Reflect.getMetadata(ALLOW_WHEN_SUSPENDED_KEY, fn) === true,
             guards: [...ctrlGuards, ...guardNames(fn)],
           });
         }

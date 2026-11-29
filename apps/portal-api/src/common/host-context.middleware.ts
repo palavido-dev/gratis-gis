@@ -5,6 +5,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { classifyHost, forwardedHost, hostRoutingEnabled, runWithHost } from './tenant-host.js';
 import { runAsSystem } from './tenant-context.js';
+import { ORG_STATES, orgStateAllows, type OrgStateName } from '../org-state/org-state.js';
 
 /** How long a looked-up slug is believed. */
 export const HOST_CACHE_MS = 30_000;
@@ -21,11 +22,19 @@ const HOST_MISS_MAX = 1_000;
 export type HostOrg = { id: string; slug: string; state: string };
 
 /**
- * Organization states whose address answers. Any other state (setting
- * up, closing, deleted, or a name this code does not know) answers as
- * if the address did not exist, so a new state fails closed.
+ * Whether an address answers for an org in this state. It follows the
+ * one state table (org-state.ts): an address answers when the state
+ * lets someone sign in (a suspended org's admins may) or lets the
+ * public read. Setting up and being deleted allow neither, and a name
+ * this code does not know is refused too, so a new state fails closed.
+ * Which routes may then be used is the request guard's decision, not
+ * this one.
  */
-const SERVING_STATES = new Set(['active', 'trial']);
+export function addressAnswersFor(state: string): boolean {
+  if (!(ORG_STATES as readonly string[]).includes(state)) return false;
+  const s = state as OrgStateName;
+  return orgStateAllows(s, 'signin', { isAdmin: true }) || orgStateAllows(s, 'public');
+}
 
 /** Paths that are not for any org: probes and the control plane's own interface. */
 export function isHostExemptPath(path: string): boolean {
@@ -107,7 +116,10 @@ function trim(map: Map<string, unknown>, max: number): void {
  * - An org that is being set up or is gone: 404, the same answer as
  *   an unknown name, so an address does not tell a caller which slugs
  *   exist.
- * - A suspended org: 403 with `org_suspended`.
+ * - Read-only and suspended orgs: the address answers, and the request
+ *   guard (org-state.guard.ts) applies what each state allows: a
+ *   suspended org's admins can sign in and export, nobody else gets
+ *   in, and its public pages read as not found.
  *
  * The rest of the request then runs with the host org in a per-request
  * store (tenant-host.ts), which the sign-in guard and the public
@@ -147,15 +159,7 @@ export class HostContextMiddleware implements NestMiddleware {
     }
     this.resolver.resolve(kind.slug).then(
       (org) => {
-        if (org && org.state === 'suspended') {
-          res.status(403).json({
-            statusCode: 403,
-            code: 'org_suspended',
-            message: 'This organization is suspended.',
-          });
-          return;
-        }
-        if (!org || !SERVING_STATES.has(org.state)) {
+        if (!org || !addressAnswersFor(org.state)) {
           notFound(res);
           return;
         }

@@ -13,8 +13,10 @@ either variable unset nothing here applies.
   reachable except through the proxy or the web app.
 - A name that is not `<slug>.<base>` with a known, serving org answers
   404: unknown names, reserved names (`app`, `auth`, `www`, and so on),
-  the bare base domain, an org still being set up. A suspended org
-  answers 403.
+  the bare base domain, an org still being set up or being deleted.
+  Read-only and suspended orgs answer, and the lifecycle rules decide
+  what each may do: a suspended org's admins can sign in and export,
+  nobody else gets in, and its public pages read as not found.
 - A signed-in person, a personal API key, an ArcGIS token or a print
   render credential must belong to the org of the address. Otherwise
   the answer is 401 with `code: org_mismatch`. It is never treated as
@@ -60,7 +62,7 @@ is needed.
 `isolation.hosts.pg.spec.ts` runs the whole isolation suite with each
 request sent to the address of its caller's org, then checks the rules
 above: a credential of org B replayed at org A's address is refused on
-every route, and unknown, reserved, unfinished and suspended addresses
+every route, and unknown, reserved, unfinished, deleted, read-only and suspended addresses
 answer as described. Unit specs: `common/tenant-host.spec.ts`,
 `common/host-context.middleware.spec.ts`, `common/cors.spec.ts`, and in
 the web app `lib/tenant-host.spec.ts` and `lib/auth-host.spec.ts`.

@@ -163,20 +163,43 @@ d(
         expect((await at(undefined)).status).toBe(404);
       });
 
-      it('answer 404 for an org still being set up, and 403 for a suspended one', async () => {
+      it('answer 404 for an org being set up or deleted', async () => {
         const slug = state.fx.B.slug;
-        const set = async (s: string): Promise<void> => {
-          await state.pool.query('UPDATE organization SET state = $2 WHERE slug = $1', [slug, s]);
+        const set = async (st: string): Promise<void> => {
+          await state.pool.query('UPDATE organization SET state = $2 WHERE slug = $1', [slug, st]);
         };
         try {
-          await set('provisioning');
+          for (const st of ['provisioning', 'deleting']) {
+            await set(st);
+            forgetAddresses();
+            expect([st, (await at(hostOf(slug))).status]).toEqual([st, 404]);
+          }
+        } finally {
+          await set('active');
           forgetAddresses();
-          expect((await at(hostOf(slug))).status).toBe(404);
+        }
+        expect((await at(hostOf(slug))).status).toBe(200);
+      });
+
+      it('answer for a read-only org, and for the admins of a suspended one only', async () => {
+        const slug = state.fx.B.slug;
+        const set = async (st: string): Promise<void> => {
+          await state.pool.query('UPDATE organization SET state = $2 WHERE slug = $1', [slug, st]);
+        };
+        const adminAt = (): Promise<{ status: number; text: string }> =>
+          api(state.app.baseUrl, state.fx.B.users.admin, 'GET', '/api/org-state', undefined, {
+            'x-forwarded-host': hostOf(slug),
+          });
+        try {
+          await set('read_only');
+          forgetAddresses();
+          expect((await at(hostOf(slug))).status).toBe(200);
+          expect((await adminAt()).status).toBe(200);
           await set('suspended');
           forgetAddresses();
-          const r = await at(hostOf(slug));
-          expect(r.status).toBe(403);
-          expect(r.text).toContain('org_suspended');
+          // The public page is gone, the admin can still get in.
+          expect((await at(hostOf(slug))).status).toBe(404);
+          expect((await adminAt()).status).toBe(200);
         } finally {
           await set('active');
           forgetAddresses();

@@ -6,8 +6,8 @@ import { hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
 import { EmailTransport } from '../notifications/email-transport.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
-/** Organization states a person may be pointed to. */
-const LISTED_STATES = ['active', 'trial'];
+/** Organization states a person may be pointed to (a suspended org's admins can still sign in). */
+const LISTED_STATES = ['active', 'trial', 'read_only', 'suspended'];
 
 /** One message per address in this time, whether or not it matched. */
 export const FINDER_COOLDOWN_MS = 15 * 60_000;

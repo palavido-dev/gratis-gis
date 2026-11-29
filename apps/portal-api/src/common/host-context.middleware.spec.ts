@@ -94,13 +94,22 @@ describe('HostContextMiddleware', () => {
     }
   });
 
-  it('answers 403 for a suspended org', async () => {
-    const { mw } = setup(rows);
-    expect(await run(mw, at('paused.cloud.test'))).toMatchObject({
-      passed: false,
-      status: 403,
-      body: { code: 'org_suspended' },
-    });
+  it('lets a suspended or read-only org through, for the request guard to decide', async () => {
+    const { mw } = setup([
+      ...rows,
+      { id: '9', slug: 'frozen', state: 'read_only' },
+    ]);
+    expect(await run(mw, at('paused.cloud.test'))).toMatchObject({ passed: true, seen: 'paused' });
+    expect(await run(mw, at('frozen.cloud.test'))).toMatchObject({ passed: true, seen: 'frozen' });
+  });
+
+  it('answers 404 for a state that allows neither sign-in nor public pages, or is unknown', async () => {
+    const { mw } = setup([
+      { id: '7', slug: 'going', state: 'deleting' },
+      { id: '8', slug: 'odd', state: 'archived' },
+    ]);
+    expect(await run(mw, at('going.cloud.test'))).toMatchObject({ passed: false, status: 404 });
+    expect(await run(mw, at('odd.cloud.test'))).toMatchObject({ passed: false, status: 404 });
   });
 
   it('lets the organization finder through on the shared address, POST only', async () => {
