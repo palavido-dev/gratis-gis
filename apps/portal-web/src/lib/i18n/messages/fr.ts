@@ -3730,6 +3730,33 @@ export const fr: Partial<CatalogShape> = {
     wrongHostRestart:
       'Conservez les volumes. Le prochain démarrage met Keycloak à jour. Pour le HTTPS Tailscale, utilisez le nom MagicDNS avec https:// et Tailscale Serve. Une IP du tailnet reste en http:// avec le port.',
   },
+  /** Addresses that belong to one organization each. */
+  orgAddress: {
+    mismatchTitle:
+      'Vous êtes connecté à une autre organisation',
+    mismatchBody:
+      'Cette adresse appartient à une autre organisation que votre compte. Votre compte est dans {org}.',
+    mismatchBodyGeneric:
+      'Cette adresse appartient à une autre organisation que votre compte.',
+    mismatchGo:
+      'Aller à votre organisation',
+    mismatchSignOut:
+      'Se déconnecter',
+    notFoundTitle:
+      'Cette adresse est introuvable',
+    notFoundBody:
+      'Vérifiez l\'adresse ou demandez le bon lien à la personne qui vous a invité.',
+    findTitle:
+      'Trouver votre organisation',
+    findBody:
+      'Saisissez votre adresse e-mail. Si elle correspond à un compte, nous envoyons un message avec l\'adresse de votre organisation.',
+    findEmail:
+      'Adresse e-mail',
+    findSend:
+      'Envoyer le lien',
+    findDone:
+      'Si cette adresse correspond à un compte, un message est en route.',
+  },
   adminSecurity: {
     embedTitle:
       'Sites que les applications peuvent intégrer',

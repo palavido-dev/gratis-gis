@@ -3875,6 +3875,33 @@ export const en = {
     wrongHostRestart:
       'Keep the existing volumes. The next start updates Keycloak. For Tailscale HTTPS, use the MagicDNS name with https:// and Tailscale Serve. A tailnet IP keeps http:// and the port.',
   },
+  /** Addresses that belong to one organization each. */
+  orgAddress: {
+    mismatchTitle:
+      'You are signed in to a different organization',
+    mismatchBody:
+      'This address belongs to another organization than your account. Your account is in {org}.',
+    mismatchBodyGeneric:
+      'This address belongs to another organization than your account.',
+    mismatchGo:
+      'Go to your organization',
+    mismatchSignOut:
+      'Sign out',
+    notFoundTitle:
+      'We could not find this address',
+    notFoundBody:
+      'Check the address, or ask the person who invited you for the right link.',
+    findTitle:
+      'Find your organization',
+    findBody:
+      'Enter your email address. If it belongs to an account, we send a message with the address of your organization.',
+    findEmail:
+      'Email address',
+    findSend:
+      'Send the link',
+    findDone:
+      'If that address belongs to an account, a message is on its way.',
+  },
   /** Admin → Sign-in (#162). */
   adminSecurity: {
     embedTitle:

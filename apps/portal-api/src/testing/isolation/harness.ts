@@ -381,6 +381,12 @@ export type HarnessOptions = {
   databaseUrl: string;
   /** GRATIS_OPERATOR_ORG_ID at boot; undefined leaves it unset. */
   operatorOrgId?: string | undefined;
+  /**
+   * CLOUD_BASE_DOMAIN at boot. Set, the install routes every request
+   * to an org by the address it was sent to (`<slug>.<base>`, in
+   * X-Forwarded-Host); unset, it does not.
+   */
+  baseDomain?: string | undefined;
 };
 
 export type IsolationApp = {
@@ -442,6 +448,8 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
   setEnv('BACKUP_DIR', join(stagingDir, 'backups'));
   setEnv('GRATIS_TENANCY', opts.mode === 'multi' ? 'multi' : undefined);
   setEnv('GRATIS_OPERATOR_ORG_ID', opts.operatorOrgId);
+  setEnv('CLOUD_BASE_DOMAIN', opts.baseDomain);
+  setEnv('OPERATOR_TENANT_SCHEME', opts.baseDomain === undefined ? undefined : 'http');
   resetTenancyModeForTests();
 
   const realm = new MemoryRealm();

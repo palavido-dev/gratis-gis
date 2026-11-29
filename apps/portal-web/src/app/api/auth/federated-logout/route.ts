@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { keycloakEndSessionBase } from '@/lib/auth';
-import { authCookieNaming } from '@/lib/auth-cookies';
+import { currentCookieNaming, requestOrigin } from '@/lib/tenant-host';
 import {
   LOGOUT_HINT_COOKIE,
   buildEndSessionUrl,
@@ -40,14 +40,14 @@ import {
  * IndexedDB purge federatedSignOut() runs first.
  */
 function secureCookies(): boolean {
-  return authCookieNaming(process.env.NEXTAUTH_URL).useSecureCookies;
+  return currentCookieNaming().useSecureCookies;
 }
 
 async function sessionIdToken(req: NextRequest): Promise<string | undefined> {
   const token = await getToken({
     req,
     secret: process.env.NEXTAUTH_SECRET ?? '',
-    cookieName: authCookieNaming(process.env.NEXTAUTH_URL).sessionTokenName,
+    cookieName: currentCookieNaming().sessionTokenName,
   });
   const idToken = token?.idToken;
   return typeof idToken === 'string' && idToken ? idToken : undefined;
@@ -75,7 +75,8 @@ export async function GET(req: NextRequest) {
   const hint = req.cookies.get(LOGOUT_HINT_COOKIE)?.value;
   const idToken = hint || undefined;
 
-  const base = (process.env.NEXTAUTH_URL ?? new URL(req.url).origin).replace(
+  // Routed by address, sign-out returns to the address it began at.
+  const base = (requestOrigin(req.headers) ?? process.env.NEXTAUTH_URL ?? new URL(req.url).origin).replace(
     /\/$/,
     '',
   );

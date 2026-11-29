@@ -13,6 +13,8 @@ import { ApiKeyService } from '../auth/api-key.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
 import { nextQueuedJobSql } from '../common/fair-queue.js';
+import { orgBaseUrlForOrgId } from '../common/org-links.js';
+import { hostRoutingEnabled } from '../common/tenant-host.js';
 
 /**
  * Claims queued `script` runs and hands them to the executor (#221).
@@ -219,6 +221,7 @@ export class ScriptRunnerWorker implements OnModuleDestroy {
 
   private async dispatch(job: {
     id: string;
+    orgId: string;
     userId: string;
     scriptId?: string;
     source: string;
@@ -295,6 +298,11 @@ export class ScriptRunnerWorker implements OnModuleDestroy {
         body: JSON.stringify({
           source: job.source,
           apiKeyToken: key.token,
+          // On an install that routes by address the key only works at
+          // its own org's address, so the run is told to call that one.
+          ...(hostRoutingEnabled()
+            ? { gratisgisUrl: await orgBaseUrlForOrgId(this.prisma, job.orgId) }
+            : {}),
           timeoutSeconds,
           maxLogBytes: Number(process.env.SCRIPT_MAX_LOG_BYTES ?? 262_144),
           format: job.format,

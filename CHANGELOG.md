@@ -8,6 +8,17 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- On an install set to serve more than one organization and given a
+  base domain, each organization can have its own address
+  (`<name>.<base domain>`). The address says which organization a
+  request is for: pages, sign-in, the API, public catalogs and every
+  link in mail and documents use it. A sign-in, API key or token that
+  belongs to another organization is refused at an address, with a
+  message that names the right one. Cookies belong to one address only.
+  Names that belong to no organization, and organizations still being
+  set up, answer "not found". A shared address offers to email people
+  the address of their organization. Installs with one organization
+  are not changed.
 - A separate operator interface for creating and managing
   organizations, for a control system rather than for people. It has
   its own credential (a stored hash, never a user sign-in), answers

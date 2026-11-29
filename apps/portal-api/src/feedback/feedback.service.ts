@@ -13,6 +13,7 @@ import {
   resolveFeedbackRecipient,
 } from './feedback-config.js';
 import { hashIp } from './ip-hash.js';
+import { currentBaseUrl } from '../common/tenant-host.js';
 
 export interface FeedbackInput {
   /** Optional sender name. Free-form; not validated against any user table. */
@@ -284,17 +285,13 @@ function renderBody(
 }
 
 /**
- * Public origin of the portal, for links in outbound mail. Same env
- * var the notification templates use, so an operator configures the
- * portal's address once. Trailing slash trimmed so callers can append
- * a path without doubling it.
+ * Public origin of the portal, for links in outbound mail. On an
+ * install that routes by address, the address of the org the feedback
+ * was sent to; otherwise the one configured URL, the same one the
+ * notification templates use. No trailing slash.
  */
 function portalBaseUrl(): string {
-  const raw = process.env.PORTAL_BASE_URL?.trim();
-  return (raw && raw.length > 0 ? raw : 'http://localhost:3000').replace(
-    /(?<!\/)\/+$/,
-    '',
-  );
+  return currentBaseUrl();
 }
 
 function escape(s: string): string {

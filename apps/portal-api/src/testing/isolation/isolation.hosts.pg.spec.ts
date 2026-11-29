@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Two organizations on one install that routes by address
+// (GRATIS_TENANCY=multi with a base domain). Two runs:
+//
+// 1. The whole isolation suite again, with every request sent to the
+//    address of the org the caller belongs to (the harness adds
+//    `X-Forwarded-Host: iso-a.cloud.test` and so on, as the proxy does).
+//    Nothing about what each route must refuse changes.
+// 2. The address rules themselves: an org's credential refused at
+//    another org's address, on every route; names that belong to no
+//    org; links that stay on the org's own address.
+//
+// See docs/testing/org-isolation.md.
+
+import {
+  buildRequest,
+  expectVerdict,
+  probeOrder,
+  runCheck,
+  startSuite,
+  stopSuite,
+  SUITE_BASE_DOMAIN,
+  type SuiteState,
+} from './suite.js';
+import { HostOrgResolver } from '../../common/host-context.middleware.js';
+import { api, hostOf } from './seed.js';
+import { topicsFor } from './topics.js';
+
+const TEST_URL = process.env.TEST_DATABASE_URL;
+
+if (process.env.REQUIRE_PG_SPECS === '1' && !TEST_URL) {
+  throw new Error(
+    'REQUIRE_PG_SPECS=1 but TEST_DATABASE_URL is unset; the isolation suite would silently skip.',
+  );
+}
+
+const d = TEST_URL ? describe : describe.skip;
+
+jest.setTimeout(300_000);
+
+d(
+  `org isolation over HTTP, routed by address${TEST_URL ? '' : ' (skipped: TEST_DATABASE_URL is unset)'}`,
+  () => {
+    let state: SuiteState;
+
+    beforeAll(async () => {
+      state = await startSuite('multi', TEST_URL!, { hosts: true });
+    });
+
+    afterAll(async () => {
+      await stopSuite(state, TEST_URL!, 'multi', { hosts: true });
+    });
+
+    describe('the isolation suite, every request at the caller org address', () => {
+      it.each(topicsFor('multi'))('%s', async (name, topic) => {
+        expectVerdict('multi', `topic: ${name}`, await topic.run(state));
+      });
+
+      it.each(probeOrder())('%s', async (key, entry) => {
+        expectVerdict('multi', key, await runCheck(state, key, entry));
+      });
+    });
+
+    describe('a credential of one org at the address of another', () => {
+      const hostA = (): Record<string, string> => ({ 'x-forwarded-host': hostOf(state.fx.A.slug) });
+
+      it('is refused on every route, for a signed-in user of the other org', async () => {
+        const failures: string[] = [];
+        for (const [key, entry] of probeOrder()) {
+          const req = buildRequest(key, entry, state.fx.A, state.fx.B);
+          const r = await api(
+            state.app.baseUrl,
+            state.fx.B.users.admin,
+            req.method,
+            req.path,
+            req.body,
+            hostA(),
+          );
+          if (r.status !== 401) {
+            failures.push(`${key}: ${r.status} ${r.text.slice(0, 100)}`);
+          }
+          if (r.text.includes(state.fx.A.secrets[0] ?? '\u0000')) {
+            failures.push(`${key}: the answer holds a secret of org A`);
+          }
+        }
+        expect(failures).toEqual([]);
+      });
+
+      it('is refused for a personal API key of the other org', async () => {
+        const key = state.fx.B.apiKeyToken;
+        expect(key).toBeTruthy();
+        const r = await api(
+          state.app.baseUrl,
+          { token: key! },
+          'GET',
+          '/api/items',
+          undefined,
+          hostA(),
+        );
+        expect(r.status).toBe(401);
+      });
+
+      it('answers with the address of the org the credential belongs to', async () => {
+        const r = await api(
+          state.app.baseUrl,
+          state.fx.B.users.admin,
+          'GET',
+          '/api/items',
+          undefined,
+          hostA(),
+        );
+        const body = r.body as { hostOrg?: string; signedInOrg?: string; signedInOrgUrl?: string };
+        expect(body.hostOrg).toBe(state.fx.A.slug);
+        expect(body.signedInOrg).toBe(state.fx.B.slug);
+        expect(body.signedInOrgUrl).toBe(`http://${hostOf(state.fx.B.slug)}`);
+      });
+
+      it('still works at the credential own address', async () => {
+        const r = await api(state.app.baseUrl, state.fx.B.users.admin, 'GET', '/api/items');
+        expect(r.status).toBe(200);
+      });
+    });
+
+    describe('addresses that belong to no org', () => {
+      // The resolver remembers an answer for 30 seconds.
+      const forgetAddresses = (): void => state.app.app.get(HostOrgResolver).clear();
+      const at = (host: string | undefined): Promise<{ status: number; text: string }> =>
+        api(
+          state.app.baseUrl,
+          null,
+          'GET',
+          '/api/public/landing',
+          undefined,
+          host === undefined ? { 'x-forwarded-host': '' } : { 'x-forwarded-host': host },
+        );
+
+      it('answer 404 for an unknown slug', async () => {
+        expect((await at(`nobody.${SUITE_BASE_DOMAIN}`)).status).toBe(404);
+      });
+
+      it.each([
+        'app',
+        'auth',
+        'www',
+        'api',
+        'admin',
+        'status',
+        'docs',
+        'mail',
+        'staging',
+        'usercontent',
+      ])('answer 404 for the reserved name %s', async (label) => {
+        expect((await at(`${label}.${SUITE_BASE_DOMAIN}`)).status).toBe(404);
+      });
+
+      it('answer 404 for the bare base domain, a stranger host and no host at all', async () => {
+        expect((await at(SUITE_BASE_DOMAIN)).status).toBe(404);
+        expect((await at('evil.example')).status).toBe(404);
+        expect((await at(`a.b.${SUITE_BASE_DOMAIN}`)).status).toBe(404);
+        expect((await at(undefined)).status).toBe(404);
+      });
+
+      it('answer 404 for an org still being set up, and 403 for a suspended one', async () => {
+        const slug = state.fx.B.slug;
+        const set = async (s: string): Promise<void> => {
+          await state.pool.query('UPDATE organization SET state = $2 WHERE slug = $1', [slug, s]);
+        };
+        try {
+          await set('provisioning');
+          forgetAddresses();
+          expect((await at(hostOf(slug))).status).toBe(404);
+          await set('suspended');
+          forgetAddresses();
+          const r = await at(hostOf(slug));
+          expect(r.status).toBe(403);
+          expect(r.text).toContain('org_suspended');
+        } finally {
+          await set('active');
+          forgetAddresses();
+        }
+        expect((await at(hostOf(slug))).status).toBe(200);
+      });
+
+      it('leave the health probe alone', async () => {
+        const r = await api(state.app.baseUrl, null, 'GET', '/health');
+        expect([r.status, r.text.slice(0, 120)]).toEqual([200, expect.any(String)]);
+      });
+    });
+
+    describe('a signed-out request is about the org of its address', () => {
+      it('shows that org landing page', async () => {
+        const r = await api(state.app.baseUrl, null, 'GET', '/api/public/landing', undefined, {
+          'x-forwarded-host': hostOf(state.fx.A.slug),
+        });
+        expect(r.status).toBe(200);
+        expect((r.body as { org: { slug: string } }).org.slug).toBe(state.fx.A.slug);
+      });
+
+      it('refuses ?org= naming another org', async () => {
+        const r = await api(
+          state.app.baseUrl,
+          null,
+          'GET',
+          `/api/public/landing?org=${state.fx.B.slug}`,
+          undefined,
+          { 'x-forwarded-host': hostOf(state.fx.A.slug) },
+        );
+        expect(r.status).toBe(404);
+        expect(r.text).not.toContain(state.fx.B.slug.toUpperCase());
+      });
+
+      it('writes links on its own address and on no other', async () => {
+        const hostAddr = hostOf(state.fx.A.slug);
+        const r = await api(state.app.baseUrl, null, 'GET', '/api/public/ogc', undefined, {
+          'x-forwarded-host': hostAddr,
+        });
+        expect(r.status).toBe(200);
+        expect(r.text).toContain(`http://${hostAddr}/api/public/ogc`);
+        expect(r.text).not.toContain(hostOf(state.fx.B.slug));
+        expect(r.text).not.toContain('127.0.0.1');
+      });
+    });
+  },
+);

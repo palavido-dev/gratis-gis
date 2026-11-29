@@ -163,6 +163,7 @@ CLOUD_BASE_DOMAIN nas hosted service only; a NAS install has one address
 KEYCLOAK_WEB_CLIENT_ID nas hosted service only; read when registering an organization address
 KEYCLOAK_PROVISIONER_CLIENT_ID both hosted service only; narrow account for registering an organization address
 KEYCLOAK_PROVISIONER_CLIENT_SECRET both portal-api only (prod compose); a NAS install does not register addresses
+AUTH_TRUST_HOST both set by the web app itself when each organization has its own address; never passed in
 OPERATOR_TENANT_SCHEME nas hosted service only; local test stacks use http
 OPERATOR_CONFIRM_HOST nas hosted service only; skips the address check on a local stack
 OPERATOR_REQUEST_LEASE_MS nas hosted service only; test hook for the operator interface

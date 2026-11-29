@@ -6,6 +6,7 @@ import { authOptions, type SessionWithToken } from './auth';
 import { apiErrorMessage } from './api-error';
 import { isSessionStale } from './session-state';
 import { assertSafeApiUrl } from './api-path-guard';
+import { forwardAddressHeaders } from './tenant-host';
 
 const API_BASE = process.env.PORTAL_API_URL ?? 'http://localhost:4000';
 
@@ -31,8 +32,12 @@ const API_BASE = process.env.PORTAL_API_URL ?? 'http://localhost:4000';
  */
 export async function forwardedForHeader(): Promise<Record<string, string>> {
   try {
-    const xff = (await requestHeaders()).get('x-forwarded-for');
-    return xff ? { 'x-forwarded-for': xff } : {};
+    const incoming = await requestHeaders();
+    const xff = incoming.get('x-forwarded-for');
+    return {
+      ...(xff ? { 'x-forwarded-for': xff } : {}),
+      ...forwardAddressHeaders(incoming),
+    };
   } catch {
     return {};
   }

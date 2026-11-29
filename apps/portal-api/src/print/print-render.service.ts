@@ -25,6 +25,7 @@ import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { PrintReadCredentialService } from '../auth/print-read-credential.service.js';
 import { printTemplatePaper } from './print-paper.js';
 import { printReadItemIds } from './print-read-scope.js';
+import { hostRoutingEnabled, tenantOrigin } from '../common/tenant-host.js';
 
 export interface RenderJobBundle {
   userId: string;
@@ -291,6 +292,21 @@ export class PrintRenderService {
       browser = await puppeteer.connect({ browserWSEndpoint: endpoint });
       context = await browser.createBrowserContext();
       const page = await context.newPage();
+      // On an install that routes by address the web app and the API
+      // learn the org from the address the request was sent to. The
+      // render goes to an internal name, so it says which address it
+      // is for. The header is dropped again on anything that goes out
+      // to a third party (print-request-filter.ts).
+      if (hostRoutingEnabled()) {
+        const origin = tenantOrigin(user.orgSlug);
+        if (origin !== null) {
+          const u = new URL(origin);
+          await page.setExtraHTTPHeaders({
+            'x-forwarded-host': u.host,
+            'x-forwarded-proto': u.protocol.replace(':', ''),
+          });
+        }
+      }
       try {
         // Every request the page makes goes through the filter, so a
         // user-authored URL cannot reach an internal host from here.

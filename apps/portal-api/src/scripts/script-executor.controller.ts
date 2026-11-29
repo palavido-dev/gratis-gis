@@ -57,6 +57,7 @@ export class ScriptExecutorController {
     body: {
       source?: string;
       apiKeyToken?: string;
+      gratisgisUrl?: string;
       timeoutSeconds?: number;
       maxLogBytes?: number;
       format?: ScriptFormat;
@@ -99,6 +100,7 @@ export class ScriptExecutorController {
       {
         source: body.source,
         apiKeyToken: body.apiKeyToken,
+        ...(isHttpUrl(body.gratisgisUrl) ? { gratisgisUrl: body.gratisgisUrl } : {}),
         timeoutSeconds: clamp(body.timeoutSeconds, 300, 1, 3600),
         maxLogBytes: clamp(body.maxLogBytes, 262_144, 1024, 4_194_304),
         // Anything other than the literal runs as Python. A body that
@@ -145,4 +147,15 @@ function clamp(
 ): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
   return Math.min(Math.max(Math.floor(raw), min), max);
+}
+
+/** A plain http(s) address, as the runner sends it; anything else is ignored. */
+function isHttpUrl(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length === 0 || v.length > 300) return false;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }

@@ -56,6 +56,7 @@ import {
 import { SAMPLE_PAYLOADS } from './sample-payloads.js';
 import { KeycloakAdminService } from '../admin/keycloak-admin.service.js';
 import { textEnv } from '../common/env.js';
+import { currentBaseUrl, hostRoutingEnabled } from '../common/tenant-host.js';
 
 class SaveSmtpDto {
   @IsBoolean() enabled!: boolean;
@@ -582,7 +583,7 @@ export class NotificationsAdminController {
       );
     }
     const orgLabel = textEnv(process.env.PORTAL_NAME, 'GratisGIS');
-    const baseUrl = process.env.PORTAL_BASE_URL ?? 'http://localhost:3000';
+    const baseUrl = previewBaseUrl();
     const rendered = renderNotification(type, payload, { orgLabel, baseUrl });
     if (!rendered) {
       throw new BadRequestException(
@@ -638,7 +639,7 @@ export class NotificationsAdminController {
     const channel = parseChannel(channelRaw);
     const override = await this.templates.get(me.orgId, type, channel);
     const orgLabel = textEnv(process.env.PORTAL_NAME, 'GratisGIS');
-    const baseUrl = process.env.PORTAL_BASE_URL ?? 'http://localhost:3000';
+    const baseUrl = previewBaseUrl();
     // Always include a preview of the hardcoded default so the
     // editor can show "what you'll get if you click Reset".
     const payload = SAMPLE_PAYLOADS[type];
@@ -724,7 +725,7 @@ export class NotificationsAdminController {
     @Body() dto: PreviewTemplateDto,
   ): Promise<{ subject: string; text: string; html: string }> {
     const orgLabel = textEnv(process.env.PORTAL_NAME, 'GratisGIS');
-    const baseUrl = process.env.PORTAL_BASE_URL ?? 'http://localhost:3000';
+    const baseUrl = previewBaseUrl();
     const rendered = this.templates.previewUnsaved(
       { subject: dto.subject, bodyText: dto.bodyText, bodyHtml: dto.bodyHtml },
       dto.type,
@@ -793,4 +794,15 @@ interface PreviewPayload {
   subject: string;
   text: string;
   html: string;
+}
+
+/**
+ * Origin for the links in a template preview: the address of the
+ * admin's own org on an install that routes by address, the configured
+ * URL otherwise.
+ */
+function previewBaseUrl(): string {
+  return hostRoutingEnabled()
+    ? currentBaseUrl()
+    : (process.env.PORTAL_BASE_URL ?? 'http://localhost:3000');
 }

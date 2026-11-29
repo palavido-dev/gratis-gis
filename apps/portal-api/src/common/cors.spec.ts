@@ -5,6 +5,7 @@ import {
   parseAllowedOrigins,
   PUBLIC_CORS,
 } from './cors.js';
+import { resetTenancyModeForTests } from './tenancy.js';
 
 describe('isPublicCorsPath', () => {
   it('matches the open-data prefixes and the health probe', () => {
@@ -75,5 +76,37 @@ describe('corsOptionsFor', () => {
     const opts = corsOptionsFor({ url: '/api/items' }, allowed);
     (opts.origin as string[]).push('https://evil.example');
     expect(allowed).toEqual(['https://a.example']);
+  });
+});
+
+describe('corsOptionsFor, routed by address', () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+    resetTenancyModeForTests();
+  });
+
+  it('allows exactly the origin of the address the request was sent to', () => {
+    process.env.GRATIS_TENANCY = 'multi';
+    process.env.CLOUD_BASE_DOMAIN = 'cloud.test';
+    resetTenancyModeForTests();
+    const opts = corsOptionsFor(
+      { url: '/api/items', headers: { 'x-forwarded-host': 'acme.cloud.test' } },
+      [],
+    );
+    expect(opts).toEqual({ origin: ['https://acme.cloud.test'] });
+    // Another org's address, or a stranger's, is never added.
+    expect(
+      corsOptionsFor({ url: '/api/items', headers: { 'x-forwarded-host': 'evil.example' } }, []),
+    ).toEqual({ origin: [] });
+    expect(
+      corsOptionsFor({ url: '/api/items', headers: { 'x-forwarded-host': 'app.cloud.test' } }, []),
+    ).toEqual({ origin: [] });
+  });
+
+  it('is unchanged on an install that does not route by address', () => {
+    expect(
+      corsOptionsFor({ url: '/api/items', headers: { 'x-forwarded-host': 'acme.cloud.test' } }, []),
+    ).toEqual({ origin: [] });
   });
 });
