@@ -69,8 +69,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Hosted installs: work run for one organization or as system work now
   sends its database query inside that context. A query written as
   `runAsSystem('x', () => prisma.a.findFirst(...))` used to start after
-  the context had ended, so it ran as whoever was waiting on it. Five
-  places did this (the organization state lookups and the import
+  the context had ended, so it ran as whoever was waiting on it. Eight
+  places did this (organization state, host and link lookups, the org finder and the import
   heartbeat). A new check (`pnpm check:lazy-context`) fails when it comes
   back, and the context now starts such a query itself as a backstop.
 - Hosted installs: the API refuses the array form of
