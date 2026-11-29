@@ -8,6 +8,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- On an install serving more than one organization, org admins now get an email when storage reaches 80, 95 and 100 percent of the limit (once per crossing), and the admin home shows a storage bar for orgs that have a limit. A layer import refused because storage is full now says so in the reader's language. Merging point cloud tiles, building a mosaic and retrying a pyramid build check for room before the job is queued.
 - Switching an existing install to the several-organizations mode (`GRATIS_TENANCY=multi`) now has a required check first: run `node dist/storage/storage-usage-backfill.main.js` as a dry run (then with `--apply`) and review the count of stored files that no organization could be found for, and the examples listed with it. The usage fill now finds the owner of older files that are named only by an item data snapshot, a form response, the parameters of an unfinished analysis job, or deep inside item JSON, so those files stay served to their own organization after the switch. Self-hosted installs in the default mode are unchanged. See docs/UPGRADING.md.
 - On an install set to serve more than one organization and given a
   base domain, each organization can have its own address

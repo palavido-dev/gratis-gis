@@ -70,6 +70,14 @@ export const de: Partial<CatalogShape> = {
     configurationTitle: 'Viewer-Konfiguration',
     removeLayerAria: 'Layer entfernen',
   },
+  storageLimit: {
+    title: 'Speicher',
+    barLabel: 'Belegter Speicher',
+    usage: '{used} von {limit} belegt ({percent} %)',
+    nearly: 'Der Speicher ist fast voll. Löschen Sie nicht mehr benötigte Dateien oder fordern Sie ein höheres Limit an, bevor Uploads abgelehnt werden.',
+    full: 'Der Speicher ist voll. Neue Uploads werden abgelehnt, bis Platz frei ist oder das Limit erhöht wird. Exporte funktionieren weiterhin.',
+    uploadRefused: 'Der Speicher ist voll. Geben Sie Platz frei oder bitten Sie einen Administrator um mehr, und versuchen Sie es dann erneut.',
+  },
   adminHome: {
     title: 'Admin',
     intro: 'Einstellungen und Werkzeuge für den Betrieb dieses Portals, nach Aufgaben gruppiert.',

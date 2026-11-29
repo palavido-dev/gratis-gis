@@ -4,6 +4,7 @@
 import { FileUp, Loader2, XCircle } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api-error';
 import { formatBytes } from '@/lib/format-bytes';
+import { StorageFullError, isStorageFullResponse } from '@/lib/storage-limit';
 import { useT } from '@/lib/i18n/locale-context';
 
 /**
@@ -199,6 +200,9 @@ export async function uploadWithProgress<T>(
             reject(err as Error);
           }
         }
+      } else if (isStorageFullResponse(xhr.status, xhr.responseText)) {
+        // The caller shows its own translated sentence for this.
+        reject(new StorageFullError());
       } else if (errorText) {
         reject(new Error(errorText(xhr.status, xhr.responseText)));
       } else if (xhr.status >= 400 && xhr.status <= 599) {
