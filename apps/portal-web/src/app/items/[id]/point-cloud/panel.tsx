@@ -45,6 +45,7 @@ import {
 } from '@/lib/presign-upload';
 import { useFormat } from '@/lib/i18n/format';
 import { useT } from '@/lib/i18n/locale-context';
+import { isStorageFullFetch } from '@/lib/storage-limit';
 import { itemDataFromBody } from '@/lib/item-response';
 import { formatBytes } from '@/lib/format-bytes';
 
@@ -318,7 +319,11 @@ export function PointCloudPanel({ itemId, initial, canEdit }: Props) {
         },
       );
       if (!res.ok) {
-        setError(await errorMessage(res, 'Could not finalize the upload'));
+        setError(
+          (await isStorageFullFetch(res))
+            ? t('storageLimit.uploadRefused')
+            : await errorMessage(res, 'Could not finalize the upload'),
+        );
         return;
       }
       const body = (await res.json()) as { data: PointCloudData };

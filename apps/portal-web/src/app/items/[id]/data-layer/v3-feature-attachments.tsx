@@ -15,6 +15,7 @@ import { useConfirm } from '@/components/dialog-provider';
 import { formatBytes } from '@/lib/format-bytes';
 import { useT } from '@/lib/i18n/locale-context';
 import { presignErrorText, presignUpload } from '@/lib/presign-upload';
+import { isStorageFullFetch } from '@/lib/storage-limit';
 
 interface Attachment {
   id: string;
@@ -148,7 +149,11 @@ export function V3FeatureAttachments({
         }),
       });
       if (!regRes.ok) {
-        setError(`Could not register attachment: ${regRes.status}`);
+        setError(
+          (await isStorageFullFetch(regRes))
+            ? t('storageLimit.uploadRefused')
+            : `Could not register attachment: ${regRes.status}`,
+        );
         return;
       }
       await reload();

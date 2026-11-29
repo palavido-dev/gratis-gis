@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { isStorageFullResponse, storageBar } from './storage-limit';
+import { isStorageFullFetch, isStorageFullResponse, storageBar } from './storage-limit';
 
 describe('isStorageFullResponse', () => {
   it('matches only a 413 with the storage code', () => {
@@ -23,5 +23,17 @@ describe('storageBar', () => {
   });
   it('is empty for a missing or zero limit', () => {
     expect(storageBar(5, 0)).toEqual({ fill: 0, percent: 0, tone: 'ok' });
+  });
+});
+
+describe('isStorageFullFetch', () => {
+  it('reads a copy, so the caller can still read the body', async () => {
+    const res = new Response(JSON.stringify({ code: 'storage_limit_reached' }), { status: 413 });
+    expect(await isStorageFullFetch(res)).toBe(true);
+    expect(await res.json()).toEqual({ code: 'storage_limit_reached' });
+  });
+  it('is false for any other failure', async () => {
+    expect(await isStorageFullFetch(new Response('{}', { status: 400 }))).toBe(false);
+    expect(await isStorageFullFetch(new Response('<html></html>', { status: 413 }))).toBe(false);
   });
 });
