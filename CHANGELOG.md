@@ -8,6 +8,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- The production compose file can now start a hosted install in multi mode. Setting `APP_DATABASE_URL` in `.env.prod` replaces the table owner login that the API, worker, script runner and point cloud worker use as `DATABASE_URL` (it is empty by default, so self-hosted installs are unchanged). The script runner now also receives `SYSTEM_DATABASE_URL` and `DB_SYSTEM_POOL_MAX`; without them it stopped at boot in multi mode. The header of `create-db-roles.sh` no longer tells you not to use the app login.
 - On an install serving more than one organization, point cloud and other analysis jobs now take turns between organizations and count against the same running limit (`maxConcurrentJobs`) as imports and offline package builds. An organization at its limit no longer takes one of the places the job picker looks at each round, so a crowd of such organizations cannot hide the ones that can run. Self-hosted installs in the default mode are unchanged. The queues for ArcGIS Online imports, tile pyramid builds and notification email are not on the fair queue yet.
 - Row-level security on the organization tables, for the hosted service
   (`GRATIS_TENANCY=multi`). Each database connection is stamped with
