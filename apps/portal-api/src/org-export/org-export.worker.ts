@@ -119,7 +119,7 @@ export class OrgExportWorker implements OnModuleInit {
     }, HEARTBEAT_MS);
     timer.unref();
     try {
-      const org = await this.prisma.organization.findUnique({
+      const org = await this.prisma.organization.findFirst({
         where: { id: job.orgId },
         select: { id: true, name: true, slug: true },
       });

@@ -49,7 +49,7 @@ export async function expressionTimeZone(
   try {
     // A test double without an organization table reads as UTC.
     org = multi
-      ? ((await prisma.organization?.findUnique({
+      ? ((await prisma.organization?.findFirst({
           where: { id: orgId as string },
           select: { timeZone: true },
         })) ?? null)

@@ -1550,7 +1550,7 @@ export class ItemsService {
   }
 
   async get(user: AuthUser, id: string, opts: { includeTrashed?: boolean } = {}) {
-    const item = await this.prisma.item.findUnique({
+    const item = await this.prisma.item.findFirst({
       where: { id },
       include: {
         shares: true,
@@ -2187,7 +2187,7 @@ export class ItemsService {
         visited.add(depId);
         let node = nodes.get(depId);
         if (node === undefined) {
-          node = await this.prisma.item.findUnique({
+          node = await this.prisma.item.findFirst({
             where: { id: depId },
             include: { shares: true },
           });
@@ -2533,7 +2533,7 @@ export class ItemsService {
               changed = true;
               return rest;
             }
-            const item = await this.prisma.item.findUnique({ where: { id: src.itemId } });
+            const item = await this.prisma.item.findFirst({ where: { id: src.itemId } });
             if (!item) return rest;
             const prepared = await prepareExpressionData({
               prisma: this.prisma,
@@ -2645,7 +2645,7 @@ export class ItemsService {
     user: AuthUser,
     itemId: string,
   ): Promise<void> {
-    const node = await this.prisma.item.findUnique({
+    const node = await this.prisma.item.findFirst({
       where: { id: itemId },
       include: { shares: true },
     });
@@ -2690,7 +2690,7 @@ export class ItemsService {
     let immediate: NodeRow | null = null;
     while (currentId !== null) {
       const id: string = currentId;
-      const node: NodeRow | null = await this.prisma.item.findUnique({
+      const node: NodeRow | null = await this.prisma.item.findFirst({
         where: { id },
         include: { shares: true },
       });
@@ -3358,7 +3358,7 @@ export class ItemsService {
       credentialTarget(item.data) !== credentialTarget(nextData) &&
       !this.sharing.canAdmin(user, item)
     ) {
-      const stored = await this.prisma.itemCredential.findUnique({
+      const stored = await this.prisma.itemCredential.findFirst({
         where: { itemId: id },
         select: { itemId: true },
       });
@@ -3574,7 +3574,7 @@ export class ItemsService {
     const out = new Set<string>([ownerId]);
     const others = [...new Set(reported)].filter((id) => id !== ownerId);
     if (others.length === 0 || !this.authSync) return [...out];
-    const item = await this.prisma.item.findUnique({
+    const item = await this.prisma.item.findFirst({
       where: { id: dataCollectionId },
       include: { shares: true },
     });
@@ -3601,7 +3601,7 @@ export class ItemsService {
       // to fan out to deployments the changing admin may not own.
       // Instead, do the same BFS walk against every referencer
       // type in the org, scoped by the changed item's orgId.
-      const target = await this.prisma.item.findUnique({
+      const target = await this.prisma.item.findFirst({
         where: { id: args.dataLayerId },
         select: { orgId: true, title: true },
       });
@@ -3664,7 +3664,7 @@ export class ItemsService {
       // Display name of the admin who made the change. Falls back
       // to "An admin" so the email never reads "undefined just
       // changed...".
-      const changedRow = await this.prisma.user.findUnique({
+      const changedRow = await this.prisma.user.findFirst({
         where: { id: args.changedBy.id },
         select: { fullName: true, username: true },
       });
@@ -3933,19 +3933,19 @@ export class ItemsService {
     // The target is always in restoreIds because canAdmin already
     // passed above; updateMany also clears deletedCohortId so a
     // future redelete starts a fresh cohort.
-    await this.prisma.$transaction([
-      this.prisma.item.updateMany({
+    await this.prisma.$transaction(async (tx) => {
+      await tx.item.updateMany({
         where: { id: { in: [...clash] } },
         data: { seedKind: null },
-      }),
-      this.prisma.item.updateMany({
+      });
+      await tx.item.updateMany({
         where: { id: { in: restoreIds } },
         data: { deletedAt: null, deletedCohortId: null },
-      }),
-    ]);
+      });
+    });
     // Return the originally-requested row in its restored state so
     // the caller sees the same shape `update` would have returned.
-    return this.prisma.item.findUnique({ where: { id } });
+    return this.prisma.item.findFirst({ where: { id } });
   }
 
   /**
@@ -4292,7 +4292,7 @@ export class ItemsService {
       if (typeof sourceId !== 'string' || sourceId.length === 0) {
         return { type: 'FeatureCollection', features: [] };
       }
-      const source = await this.prisma.item.findUnique({
+      const source = await this.prisma.item.findFirst({
         where: { id: sourceId },
         include: { shares: true },
       });
@@ -4311,7 +4311,7 @@ export class ItemsService {
       });
       for (const depId of pipelineDeps.itemIds) {
         if (depId === sourceId) continue;
-        const other = await this.prisma.item.findUnique({
+        const other = await this.prisma.item.findFirst({
           where: { id: depId },
           include: { shares: true },
         });
@@ -4623,7 +4623,7 @@ export class ItemsService {
     // Target user must exist AND be in the same org. Cross-org
     // reassignment is out of scope: that would leak content across
     // org boundaries.
-    const newOwner = await this.prisma.user.findUnique({
+    const newOwner = await this.prisma.user.findFirst({
       where: { id: input.newOwnerId },
       select: {
         id: true,
@@ -4861,13 +4861,11 @@ export class ItemsService {
     // one) so we only notify on first creation. An author tweaking
     // a permission or expiry on an existing share shouldn't spam
     // the recipient with another email.
-    const existing = await this.prisma.itemShare.findUnique({
+    const existing = await this.prisma.itemShare.findFirst({
       where: {
-        itemId_principalType_principalId: {
-          itemId: id,
-          principalType: input.principalType,
-          principalId: input.principalId,
-        },
+        itemId: id,
+        principalType: input.principalType,
+        principalId: input.principalId,
       },
       select: { itemId: true },
     });
@@ -4896,7 +4894,7 @@ export class ItemsService {
         input.principalType,
         input.principalId,
       );
-      const sharer = await this.prisma.user.findUnique({
+      const sharer = await this.prisma.user.findFirst({
         where: { id: user.id },
         select: { fullName: true, username: true },
       });

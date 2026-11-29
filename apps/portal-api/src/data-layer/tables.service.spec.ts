@@ -18,7 +18,7 @@ describe('DataLayerTablesService.stampFeatureCounts', () => {
   }) {
     const updates: unknown[] = [];
     const item = {
-      findUnique: jest.fn().mockResolvedValue({ data: overrides.data }),
+      findFirst: jest.fn().mockResolvedValue({ data: overrides.data }),
       update: jest.fn().mockImplementation((args: unknown) => {
         updates.push(args);
         return Promise.resolve({});

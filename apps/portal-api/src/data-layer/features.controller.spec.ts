@@ -361,7 +361,7 @@ describe('DataLayerFeaturesController.append notifications', () => {
     const notify = jest.fn(async () => undefined);
     const prisma = {
       item: {
-        findUnique: jest.fn(async () => ({
+        findFirst: jest.fn(async () => ({
           id: 'editor-1',
           title: 'Editor',
           ownerId: 'owner',
@@ -369,7 +369,7 @@ describe('DataLayerFeaturesController.append notifications', () => {
           data: {},
         })),
       },
-      user: { findUnique: jest.fn(async () => ({ fullName: 'Field User' })) },
+      user: { findFirst: jest.fn(async () => ({ fullName: 'Field User' })) },
     };
     const v3 = {
       insertFeatures: jest.fn(async () => ({
@@ -423,7 +423,7 @@ describe('DataLayerFeaturesController.append notifications', () => {
     const notify = jest.fn(async () => undefined);
     const prisma = {
       item: {
-        findUnique: jest.fn(async () => ({
+        findFirst: jest.fn(async () => ({
           id: 'editor-1',
           title: 'Editor',
           ownerId: 'owner',
@@ -431,7 +431,7 @@ describe('DataLayerFeaturesController.append notifications', () => {
           data: {},
         })),
       },
-      user: { findUnique: jest.fn(async () => ({ fullName: 'Field User' })) },
+      user: { findFirst: jest.fn(async () => ({ fullName: 'Field User' })) },
     };
     const n = 25;
     const ids = Array.from({ length: n }, (_, i) => `g-${i}`);

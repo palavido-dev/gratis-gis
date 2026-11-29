@@ -41,7 +41,7 @@ function makeUser(overrides: Partial<AuthUser> = {}): AuthUser {
 interface FakePrisma {
   item: {
     findMany: jest.Mock;
-    findUnique: jest.Mock;
+    findFirst: jest.Mock;
     count: jest.Mock;
     update: jest.Mock;
   };
@@ -54,7 +54,7 @@ function makePrisma(): FakePrisma {
   const prisma: FakePrisma = {
     item: {
       findMany: jest.fn().mockResolvedValue([]),
-      findUnique: jest.fn(),
+      findFirst: jest.fn(),
       count: jest.fn().mockResolvedValue(0),
       update: jest.fn(),
     },
@@ -565,7 +565,7 @@ describe('ItemsService update expectedUpdatedAt precondition', () => {
       updatedAt: ROW_UPDATED_AT,
       data: { version: 1, kind: 'tile-url', tileUrl: 'https://x/{z}/{x}/{y}.png' },
     });
-    prisma.item.findUnique.mockResolvedValue(row);
+    prisma.item.findFirst.mockResolvedValue(row);
     prisma.item.update.mockResolvedValue({ ...row, title: 'Renamed' });
     // The row as the write sees it under its lock: unchanged.
     prisma.$queryRaw.mockResolvedValue([
@@ -634,7 +634,7 @@ describe('ItemsService update under the row lock', () => {
     const prisma = makePrisma();
     const stale = folderRow(T1, ['a']);
     const fresh = folderRow(T2, ['a', 'b']);
-    prisma.item.findUnique
+    prisma.item.findFirst
       .mockResolvedValueOnce(stale)
       .mockResolvedValue(fresh);
     prisma.item.findMany.mockResolvedValue([]);
@@ -650,13 +650,13 @@ describe('ItemsService update under the row lock', () => {
 
     // First attempt saw T1, the lock saw T2, so it ran again from the
     // fresh read and wrote once.
-    expect(prisma.item.findUnique).toHaveBeenCalledTimes(2);
+    expect(prisma.item.findFirst).toHaveBeenCalledTimes(2);
     expect(prisma.item.update).toHaveBeenCalledTimes(1);
   });
 
   it('409s under the lock when expectedUpdatedAt passed the early check but the row moved', async () => {
     const prisma = makePrisma();
-    prisma.item.findUnique.mockResolvedValue(folderRow(T1, ['a']));
+    prisma.item.findFirst.mockResolvedValue(folderRow(T1, ['a']));
     prisma.$queryRaw.mockResolvedValue([
       { data: { version: 1, childItemIds: ['a', 'b'] }, updated_at_ms: T2.getTime() },
     ]);
@@ -673,7 +673,7 @@ describe('ItemsService update under the row lock', () => {
 
   it('gives up with a 409 when the row keeps moving', async () => {
     const prisma = makePrisma();
-    prisma.item.findUnique.mockResolvedValue(folderRow(T1, ['a']));
+    prisma.item.findFirst.mockResolvedValue(folderRow(T1, ['a']));
     prisma.$queryRaw.mockResolvedValue([
       { data: { version: 1, childItemIds: ['a'] }, updated_at_ms: T2.getTime() },
     ]);
@@ -690,7 +690,7 @@ describe('ItemsService update under the row lock', () => {
   it('does not retry a metadata-only patch', async () => {
     const prisma = makePrisma();
     const row = folderRow(T1, ['a']);
-    prisma.item.findUnique.mockResolvedValue(row);
+    prisma.item.findFirst.mockResolvedValue(row);
     prisma.item.update.mockResolvedValue(row);
     prisma.$queryRaw.mockResolvedValue([
       { data: { version: 1, childItemIds: ['a'] }, updated_at_ms: T2.getTime() },

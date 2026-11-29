@@ -45,7 +45,7 @@ export class DataSnapshotService {
    * to mutate.
    */
   async snapshot(itemId: string, userId: string, note?: string) {
-    const existing = await this.prisma.item.findUnique({
+    const existing = await this.prisma.item.findFirst({
       where: { id: itemId },
       select: { data: true },
     });
@@ -87,7 +87,7 @@ export class DataSnapshotService {
 
   /** Fetch a single snapshot including the full data blob. */
   async get(snapshotId: string) {
-    const snap = await this.prisma.itemDataSnapshot.findUnique({
+    const snap = await this.prisma.itemDataSnapshot.findFirst({
       where: { id: snapshotId },
     });
     if (!snap) throw new NotFoundException('Snapshot not found');

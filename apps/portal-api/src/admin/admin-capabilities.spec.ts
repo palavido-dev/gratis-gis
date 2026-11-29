@@ -13,7 +13,7 @@ function build(isProtected = false) {
   const upsert = jest.fn(async () => ({}));
   const prisma = {
     user: {
-      findUnique: jest.fn(async () => ({
+      findFirst: jest.fn(async () => ({
         id: 'u-1',
         orgId: 'org-1',
         orgRole: 'contributor',

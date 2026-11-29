@@ -171,7 +171,7 @@ describe('DerivedLayerCacheRefreshService.notifySourceWrite', () => {
     // The service loads {orgId, bbox} from the source upfront so it
     // can scope the dependent search to the same tenant; the stub
     // returns both shapes so individual tests don't have to.
-    const findUnique = jest.fn(async () => ({
+    const findFirst = jest.fn(async () => ({
       orgId: opts.sourceOrgId ?? 'org-1',
       bbox: opts.sourceBbox ?? [-122.5, 37.5, -122.0, 38.0],
     }));
@@ -189,18 +189,18 @@ describe('DerivedLayerCacheRefreshService.notifySourceWrite', () => {
       item: { update },
     };
     const prisma = {
-      item: { findMany, findUnique, update },
+      item: { findMany, findFirst, update },
       $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     };
     // Cast through unknown to the constructor parameter type so
     // PrismaService's massive type doesn't bleed into the test
-    // fixture. We only call `prisma.item.{findMany, findUnique,
+    // fixture. We only call `prisma.item.{findMany, findFirst,
     // update}` from the service so the narrow stub above is
     // sufficient at runtime.
     return {
       updates,
       findMany,
-      findUnique,
+      findFirst,
       update,
       prisma: prisma as unknown as ConstructorParameters<
         typeof DerivedLayerCacheRefreshService
@@ -271,12 +271,12 @@ describe('DerivedLayerCacheRefreshService.notifySourceWrite', () => {
   });
 
   it('swallows errors from the database so a feature write is not rolled back', async () => {
-    // findUnique throws now (it runs before findMany in the
+    // findFirst throws now (it runs before findMany in the
     // refactored service). Whichever query fails first, the
     // service must swallow rather than propagate.
     const prisma = {
       item: {
-        findUnique: jest.fn(async () => {
+        findFirst: jest.fn(async () => {
           throw new Error('oh no');
         }),
         findMany: jest.fn(),
@@ -328,7 +328,7 @@ describe('DerivedLayerCacheRefreshService.notifySourceWrite', () => {
   it('returns silently when the source has been deleted', async () => {
     const prisma = {
       item: {
-        findUnique: jest.fn(async () => null),
+        findFirst: jest.fn(async () => null),
         findMany: jest.fn(),
         update: jest.fn(),
       },
@@ -380,7 +380,7 @@ describe('DerivedLayerCacheRefreshService.notifySourceWrite under the item lock'
     };
     const prisma = {
       item: {
-        findUnique: jest.fn(async () => ({ orgId: 'org-1', bbox: [-122.5, 37.5, -122.0, 38.0] })),
+        findFirst: jest.fn(async () => ({ orgId: 'org-1', bbox: [-122.5, 37.5, -122.0, 38.0] })),
         findMany: jest.fn(async () => [{ id: 'dl-1', data: stale }]),
       },
       $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),

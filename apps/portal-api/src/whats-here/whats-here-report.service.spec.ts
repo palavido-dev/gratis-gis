@@ -32,7 +32,7 @@ const layerData = {
 function setup() {
   const areas = { touch: jest.fn(async (id: string) => id) };
   const prisma = {
-    areaOfInterest: { findUnique: jest.fn(async () => ({ squareMeters: 40_468.564224 })) },
+    areaOfInterest: { findFirst: jest.fn(async () => ({ squareMeters: 40_468.564224 })) },
     item: {
       findFirst: jest.fn(async ({ where }: { where: { id: string; access?: string } }) =>
         where.id === PUBLIC_ITEM && where.access === 'public'

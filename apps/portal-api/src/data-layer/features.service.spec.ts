@@ -97,7 +97,7 @@ function makePrisma(fields: unknown[] | null) {
   // stamps the layer item with it, so the fixture has to as well.
   let updatedAt = new Date('2026-03-01T00:00:00.000Z');
   let syncVersion = 0;
-  const findUnique = jest.fn(async () => ({
+  const findFirst = jest.fn(async () => ({
     data: {
       version: 3,
       layers: [
@@ -122,7 +122,7 @@ function makePrisma(fields: unknown[] | null) {
     updatedAt = new Date(updatedAt.getTime() + 1);
     return { count: 1 };
   });
-  return { item: { findUnique, findMany, updateMany } };
+  return { item: { findFirst, findMany, updateMany } };
 }
 
 function makeService(fields: unknown[] | null = null) {
@@ -1029,7 +1029,7 @@ describe('DataLayerFeaturesService.loadLayerSchema pick-list resolution', () => 
       [ITEM_ID, new Date('2026-03-01T00:00:00.000Z')],
       [PL, new Date('2026-03-02T00:00:00.000Z')],
     ]);
-    const findUnique = jest.fn(async () => ({
+    const findFirst = jest.fn(async () => ({
       ownerId: 'owner-1',
       data: { version: 3, layers: [{ id: LAYER_ID, fields: SCHEMA }] },
       updatedAt: stamps.get(ITEM_ID)!,
@@ -1067,7 +1067,7 @@ describe('DataLayerFeaturesService.loadLayerSchema pick-list resolution', () => 
     const visibleWhere = jest.fn(() => ({ MARKER: 'visible-to-owner' }));
     const principalForUserId = jest.fn(async () => opts.owner);
     const service = new DataLayerFeaturesService(
-      { item: { findUnique, findMany } } as unknown as PrismaService,
+      { item: { findFirst, findMany } } as unknown as PrismaService,
       { notifySourceWrite: jest.fn() } as unknown as DerivedLayerCacheRefreshService,
       {} as unknown as DataLayerEngine,
       { noteFeatureWrite: jest.fn() } as unknown as ItemBboxRefreshService,
@@ -1077,7 +1077,7 @@ describe('DataLayerFeaturesService.loadLayerSchema pick-list resolution', () => 
     return {
       service,
       stamps,
-      findUnique,
+      findFirst,
       findMany,
       pickListReads,
       stampChecks,
@@ -1146,13 +1146,13 @@ describe('DataLayerFeaturesService.loadLayerSchema pick-list resolution', () => 
     it('answers the second call from one stamp read, without the owner or the list', async () => {
       const s = makeSchemaService({ owner: OWNER });
       const first = await s.service.loadLayerSchema(ITEM_ID, LAYER_ID);
-      expect(s.findUnique).toHaveBeenCalledTimes(1);
+      expect(s.findFirst).toHaveBeenCalledTimes(1);
       expect(s.principalForUserId).toHaveBeenCalledTimes(1);
       expect(s.pickListReads()).toHaveLength(1);
 
       const second = await s.service.loadLayerSchema(ITEM_ID, LAYER_ID);
       expect(second).toBe(first);
-      expect(s.findUnique).toHaveBeenCalledTimes(1);
+      expect(s.findFirst).toHaveBeenCalledTimes(1);
       expect(s.principalForUserId).toHaveBeenCalledTimes(1);
       expect(s.pickListReads()).toHaveLength(1);
       expect(s.stampChecks()).toHaveLength(1);
@@ -1177,7 +1177,7 @@ describe('DataLayerFeaturesService.loadLayerSchema pick-list resolution', () => 
 
       s.stamps.set(ITEM_ID, new Date('2026-03-04T00:00:00.000Z'));
       await s.service.loadLayerSchema(ITEM_ID, LAYER_ID);
-      expect(s.findUnique).toHaveBeenCalledTimes(3);
+      expect(s.findFirst).toHaveBeenCalledTimes(3);
       expect(s.pickListReads()).toHaveLength(3);
     });
 
@@ -1188,7 +1188,7 @@ describe('DataLayerFeaturesService.loadLayerSchema pick-list resolution', () => 
       await s.service.loadLayerSchema(ITEM_ID, LAYER_ID);
       s.stamps.delete(PL);
       await s.service.loadLayerSchema(ITEM_ID, LAYER_ID);
-      expect(s.findUnique).toHaveBeenCalledTimes(2);
+      expect(s.findFirst).toHaveBeenCalledTimes(2);
     });
 
     it('rebuilds after the TTL even when every stamp still matches', async () => {
@@ -1211,14 +1211,14 @@ describe('DataLayerFeaturesService.loadLayerSchema pick-list resolution', () => 
     it('does not memoise a layer with no declared fields', async () => {
       // There is nothing to save: the empty answer is one read, the
       // same as the stamp check would be.
-      const findUnique = jest.fn(async () => ({
+      const findFirst = jest.fn(async () => ({
         ownerId: 'owner-1',
         data: { version: 3, layers: [{ id: LAYER_ID }] },
         updatedAt: new Date('2026-03-01T00:00:00.000Z'),
       }));
       const findMany = jest.fn(async () => []);
       const service = new DataLayerFeaturesService(
-        { item: { findUnique, findMany } } as unknown as PrismaService,
+        { item: { findFirst, findMany } } as unknown as PrismaService,
         { notifySourceWrite: jest.fn() } as unknown as DerivedLayerCacheRefreshService,
         {} as unknown as DataLayerEngine,
         { noteFeatureWrite: jest.fn() } as unknown as ItemBboxRefreshService,
@@ -1227,7 +1227,7 @@ describe('DataLayerFeaturesService.loadLayerSchema pick-list resolution', () => 
       );
       await service.loadLayerSchema(ITEM_ID, LAYER_ID);
       await service.loadLayerSchema(ITEM_ID, LAYER_ID);
-      expect(findUnique).toHaveBeenCalledTimes(2);
+      expect(findFirst).toHaveBeenCalledTimes(2);
       expect(findMany).not.toHaveBeenCalled();
     });
   });

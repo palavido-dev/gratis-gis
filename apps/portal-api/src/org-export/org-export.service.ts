@@ -199,7 +199,7 @@ export class OrgExportService {
     return this.prisma.orgExport.findMany({
       where: {
         orgId: user.orgId,
-        ...visibleTo(user),
+        OR: visibleTo(user),
       },
       orderBy: { createdAt: 'desc' },
       take: 50,
@@ -216,7 +216,7 @@ export class OrgExportService {
       where: {
         id,
         orgId: user.orgId,
-        ...visibleTo(user),
+        OR: visibleTo(user),
       },
     });
   }
@@ -233,13 +233,9 @@ export class OrgExportService {
  * an API key, no longer sees it (the role is read on every request, so
  * the change takes effect at once).
  */
-function visibleTo(user: { id: string; isAdmin: boolean }): Prisma.OrgExportWhereInput {
-  return {
-    OR: [
-      { scope: 'user', requestedBy: user.id },
-      ...(user.isAdmin ? [{ scope: 'org' as const }] : []),
-    ],
-  };
+function visibleTo(user: { id: string; isAdmin: boolean }): Prisma.OrgExportWhereInput[] {
+  const own: Prisma.OrgExportWhereInput = { scope: 'user', requestedBy: user.id };
+  return user.isAdmin ? [own, { scope: 'org' }] : [own];
 }
 
 export function exportRetentionMs(): number {

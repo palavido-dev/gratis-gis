@@ -56,7 +56,7 @@ function serviceWith(user: Record<string, unknown> | null, groups: string[][]) {
     groupIds: groups[Math.min(call++, groups.length - 1)],
     capabilities: new Set(),
   }));
-  const prisma = { user: { findUnique: jest.fn(async () => user) } };
+  const prisma = { user: { findFirst: jest.fn(async () => user) } };
   const cfg = { get: (_k: string, d: string) => d };
   const svc = new PrintReadCredentialService(
     prisma as never,

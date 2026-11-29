@@ -99,7 +99,7 @@ describe('AiQuotaService', () => {
             return { count: 0 };
           },
         ),
-        findUnique: jest.fn(
+        findFirst: jest.fn(
           async ({
             where,
           }: {
