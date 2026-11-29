@@ -8,6 +8,21 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- Organization lifecycle states on a hosted install: trial, active, read-only, suspended and deleting. A read-only org can view and export its data but not change it (writes answer 403 `org_read_only`); a suspended org lets only its admins sign in and export; public pages of a suspended org read as not found. Background jobs of an org that is not trial or active wait in the queue. The control plane moves an org with `PATCH /orgs/:id` on the operator API, and only the moves the lifecycle allows are accepted. The web app shows a banner for trial and read-only orgs and a notice for a suspended one, in all five languages. The field apps keep queued edits on the device and retry them when the org answers `org_read_only`. A self-hosted install is unchanged.
+- A separate operator interface for creating and managing
+  organizations, for a control system rather than for people. It has
+  its own credential (a stored hash, never a user sign-in), answers
+  only on the internal network, and is off unless the install is set
+  to serve more than one organization. A new organization is set up in
+  recorded steps that can be repeated safely after a stop at any
+  point, and cannot be signed in to until the last step is done. Also
+  adds an `operator` command for the same job, and
+  `docs/operator-api.yaml`. Installs with one organization are
+  unchanged. The one step that needs to edit the web sign-in client
+  needs a second Keycloak account limited to that client
+  (`infra/keycloak/provisioner-account.py`); the API's own account
+  keeps its current rights and is never used for it. The production
+  compose file now pins Keycloak to 26.0.8.
 - A monthly release schedule: a new version on the second Tuesday of
   each month at 9:00 AM Pacific, starting 2027-01-12, with patch
   releases in between only for security, data loss or blocking bugs.
@@ -134,6 +149,24 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Security
 
+- An anonymous unpaged feature read (`/api/public/items/:id/layers/:layer/features`
+  or `/geojson` with no `limit` or `cursor`) now stops at 64 MiB or 60
+  seconds. Under the limit nothing changes. Over it, the request is
+  refused with a 400 if the first batch is already too big, and
+  otherwise the connection is cut, so the client sees a failed
+  transfer rather than a 200 that does not parse. Paged reads and the
+  csv and geoparquet exports are not affected. Operators can change
+  the public limits with `GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES` and
+  `GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS` (`0` lifts one), and bound
+  signed-in unpaged reads, which are otherwise unlimited, with
+  `GRATIS_FEATURE_QUERY_MAX_BYTES` and `GRATIS_FEATURE_QUERY_MAX_MS`.
+  The signed-in settings can tighten the anonymous limit but never
+  loosen it. The time limit is a timer, so it also stops a client that
+  stops reading and a query that never returns. A read that fails
+  after it has started now also cuts the connection instead of ending
+  a truncated 200.
+  `GRATIS_FEATURE_QUERY_PAGE=required` now also applies to the public
+  routes, which kept streaming whole layers.
 - The offline recovery bundle reader (`infra/field-bundle/read-recovery.mjs`)
   now treats a bundle as untrusted. It refuses compression methods
   other than store and deflate, encrypted and ZIP64 entries, payloads
@@ -208,6 +241,24 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Fixed
 
+- The Build page now says up front when AI build is turned off, instead
+  of showing an enabled button that fails with a 403 after you type a
+  description. The text box and buttons are disabled and a notice
+  explains it. Admins also see why (the `PORTAL_AI_DISABLE_BUILD` flag,
+  or the public-testing default) and how to turn it on. Ask a layer
+  stays usable. (#875)
+- Admin, AI assistant lists each AI feature as on or off, with the
+  reason: no provider, the build flag, the public-testing default, or
+  the daily limit. (#875)
+- When an AI provider refuses a call, the server log now records its
+  error type and message (never the key), and admins see the provider's
+  status and message in the page, so a rejected setting is visible
+  without reading logs. (#875)
+- Editing a boundary or a drawn shape no longer grabs a vertex when you
+  press well away from it. The vertex pick-up radius drops from 40
+  pixels to 12 for a mouse, and is 24 for a finger or stylus so
+  vertices stay easy to hold on a tablet. Dragging the polygon body
+  moves the whole shape again. (#867)
 - pg_partman's background worker, which fails on every run on Postgres
   17.12 (#758), is no longer loaded. portal-api now runs the same
   maintenance once an hour (on the leader replica only), so new
@@ -216,7 +267,6 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   falls behind. After updating, restart the postgres container so it
   starts without the worker; until then the worker's harmless error
   keeps appearing in the log.
-
 - The app designer names layers by their title instead of an internal
   key such as `lyr_jg79qfks`, in the Layers panel and in every widget's
   layer list. A name the author typed still wins. (#838)

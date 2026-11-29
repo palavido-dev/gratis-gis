@@ -13,6 +13,7 @@ PATH both system search path
 SSL_CERT_FILE both system CA bundle path, read by the script executor
 SSL_CERT_DIR both system CA directory, read by the script executor
 TAR_BIN both test hook; the image ships tar on PATH
+ISOLATION_REAL_KEYCLOAK both test only; runs the isolation harness against a real Keycloak
 GG_DEPLOYMENT_ID both generated inside the portal-web Dockerfile build stage
 NEXT_PUBLIC_GG_DEPLOYMENT_ID both generated inside the portal-web Dockerfile build stage
 REQUIRED_COMPOSE_REV both baked into each image by its Dockerfile
@@ -157,6 +158,14 @@ GG_STATUS_FILE prod status page progress file; only the NAS stack has the status
 # which is what these mean when unset.
 GRATIS_TENANCY nas hosted service only; a NAS install is single-org
 GRATIS_TENANCY_STRICT nas debug aid for multi mode, which a NAS install never runs
+OPERATOR_API_TOKEN_SHA256 both portal-api only (prod compose); worker and script runner run tenant code and must not hold it; a NAS install has no operator interface
+CLOUD_BASE_DOMAIN nas hosted service only; a NAS install has one address
+KEYCLOAK_WEB_CLIENT_ID nas hosted service only; read when registering an organization address
+KEYCLOAK_PROVISIONER_CLIENT_ID both hosted service only; narrow account for registering an organization address
+KEYCLOAK_PROVISIONER_CLIENT_SECRET both portal-api only (prod compose); a NAS install does not register addresses
+OPERATOR_TENANT_SCHEME nas hosted service only; local test stacks use http
+OPERATOR_CONFIRM_HOST nas hosted service only; skips the address check on a local stack
+OPERATOR_REQUEST_LEASE_MS nas hosted service only; test hook for the operator interface
 GEOCODER_DIR both managed geocoder data folder; the image default matches the compose volume, override only for local dev
 GEOCODER_PORT both managed geocoder port; MANAGED_GEOCODER_URL in compose assumes the default 8091
 OPEN_GEOCODE_BIN both path to the open-geocode binary; the image installs it at the default, override only for local dev

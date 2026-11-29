@@ -207,7 +207,7 @@ services:
       - gratis-net
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.0.8
     container_name: gratis-gis-prod-keycloak
     restart: unless-stopped
     depends_on:
@@ -231,6 +231,10 @@ services:
       KC_HTTP_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"
       KC_METRICS_ENABLED: "true"
+      # Keycloak feature list; admin-api is already on by default. Add
+      # admin-fine-grained-authz to scope the narrow
+      # provisioning account (infra/keycloak/provisioner-account.py).
+      KC_FEATURES: ${KEYCLOAK_FEATURES:-admin-api}
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD must be set in .env.prod}
       # JVM ceiling + Agroal connection-pool hardening. The validation
@@ -641,10 +645,24 @@ services:
       # GRATIS_TENANCY_STRICT=1 only adds debug logging in multi mode.
       GRATIS_TENANCY: ${GRATIS_TENANCY:-}
       GRATIS_TENANCY_STRICT: ${GRATIS_TENANCY_STRICT:-}
+      OPERATOR_API_TOKEN_SHA256: ${OPERATOR_API_TOKEN_SHA256:-}
+      # Narrow Keycloak account used only to add an address to the web
+      # client. Unset, the API's own account is used instead.
+      KEYCLOAK_PROVISIONER_CLIENT_ID: ${KEYCLOAK_PROVISIONER_CLIENT_ID:-}
+      KEYCLOAK_PROVISIONER_CLIENT_SECRET: ${KEYCLOAK_PROVISIONER_CLIENT_SECRET:-}
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      KEYCLOAK_WEB_CLIENT_ID: ${KEYCLOAK_WEB_CLIENT_ID:-}
+      OPERATOR_TENANT_SCHEME: ${OPERATOR_TENANT_SCHEME:-}
+      OPERATOR_CONFIRM_HOST: ${OPERATOR_CONFIRM_HOST:-}
+      OPERATOR_REQUEST_LEASE_MS: ${OPERATOR_REQUEST_LEASE_MS:-}
       # Unpaged feature reads. Empty keeps the full stream; `required`
       # refuses a read without limit and cursor and points at the csv
       # export instead.
       GRATIS_FEATURE_QUERY_PAGE: ${GRATIS_FEATURE_QUERY_PAGE:-}
+      GRATIS_FEATURE_QUERY_MAX_BYTES: ${GRATIS_FEATURE_QUERY_MAX_BYTES:-}
+      GRATIS_FEATURE_QUERY_MAX_MS: ${GRATIS_FEATURE_QUERY_MAX_MS:-}
+      GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES: ${GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES:-}
+      GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS: ${GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS:-}
       # Notification address. Submissions persist regardless; this only
       # decides whether an email goes out. Note this was never passed
       # through before, which is why the old code path silently fell
@@ -819,6 +837,11 @@ services:
       # Must match portal-api (see the note there).
       GRATIS_TENANCY: ${GRATIS_TENANCY:-}
       GRATIS_TENANCY_STRICT: ${GRATIS_TENANCY_STRICT:-}
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      KEYCLOAK_WEB_CLIENT_ID: ${KEYCLOAK_WEB_CLIENT_ID:-}
+      OPERATOR_TENANT_SCHEME: ${OPERATOR_TENANT_SCHEME:-}
+      OPERATOR_CONFIRM_HOST: ${OPERATOR_CONFIRM_HOST:-}
+      OPERATOR_REQUEST_LEASE_MS: ${OPERATOR_REQUEST_LEASE_MS:-}
       # Cap the Prisma pool below the API default (25). The worker does
       # not serve tiles, so it does not need a wide pool, and this keeps
       # total DB demand (portal-api 2x25 + this + script-runner +
@@ -925,6 +948,11 @@ services:
       # Must match portal-api (see the note there).
       GRATIS_TENANCY: ${GRATIS_TENANCY:-}
       GRATIS_TENANCY_STRICT: ${GRATIS_TENANCY_STRICT:-}
+      CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
+      KEYCLOAK_WEB_CLIENT_ID: ${KEYCLOAK_WEB_CLIENT_ID:-}
+      OPERATOR_TENANT_SCHEME: ${OPERATOR_TENANT_SCHEME:-}
+      OPERATOR_CONFIRM_HOST: ${OPERATOR_CONFIRM_HOST:-}
+      OPERATOR_REQUEST_LEASE_MS: ${OPERATOR_REQUEST_LEASE_MS:-}
       # Small Prisma pool: the script claimer is a light poll loop. See
       # the portal-worker note above on the shared max_connections budget.
       DB_POOL_MAX: "4"

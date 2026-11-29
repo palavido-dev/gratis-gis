@@ -701,6 +701,11 @@ export class AuthSyncService {
    * here; the global OrgStateGuard stops its requests.
    */
   private assertOrgUsable(org: Organization, role: OrgRole): void {
+    // An org still being set up is not usable: nobody signs in until
+    // provisioning has finished every step. Same wording as before.
+    if (org.state === 'provisioning') {
+      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+    }
     if (orgStateAllows(normalizeOrgState(org.state), 'signin', { isAdmin: role === 'admin' })) {
       return;
     }
@@ -802,6 +807,20 @@ export class AuthSyncService {
       groupIds: memberships.map((m) => m.groupId),
       capabilities,
     };
+  }
+
+  /**
+   * Put the built-in starters (basemaps, app templates, themes, print
+   * templates) in an org that has none yet, owned by `ownerId` unless
+   * the org already has an admin. Each seeder skips what is there, so
+   * this is safe to repeat. Multi mode never seeds on sign-in; org
+   * setup calls this instead.
+   */
+  async seedOrgDefaults(orgId: string, ownerId: string): Promise<void> {
+    await this.ensureBuiltinBasemaps(orgId, ownerId);
+    await this.ensureBuiltinAppTemplates(orgId, ownerId);
+    await this.ensureBuiltinThemes(orgId, ownerId);
+    await this.ensureBuiltinPrintTemplates(orgId, ownerId);
   }
 
   /**

@@ -664,7 +664,11 @@ describe('org creation and user moves by tenancy mode', () => {
         const prisma = prismaWithOrgs([{ ...ORG, state } as never], makeUserRow());
         const result = svc(prisma).upsertFromClaims(makeClaims({ org_role: role as never }));
         if (allowed) await expect(result).resolves.toEqual(expect.objectContaining({ orgId: 'org-1' }));
-        else await expect(result).rejects.toThrow('This organization is not available right now.');
+        else {
+          await expect(result).rejects.toThrow(
+            state === 'provisioning' ? NOT_ATTACHED_MESSAGE : 'This organization is not available right now.',
+          );
+        }
       });
 
       it('writes nothing for a refused sign-in', async () => {

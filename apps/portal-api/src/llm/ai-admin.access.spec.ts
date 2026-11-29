@@ -5,6 +5,7 @@ import { ForbiddenException, type ExecutionContext } from '@nestjs/common';
 import { AdminGuard } from '../admin/admin.guard.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AiAdminController } from './ai-admin.controller.js';
+import type { AiQuotaService } from './ai-quota.service.js';
 import { AiConfigService } from './ai-config.service.js';
 import { isAiConfigLocked } from './ai-env.js';
 
@@ -91,6 +92,7 @@ describe('AI admin config lock', () => {
     };
     const controller = new AiAdminController(
       config as unknown as AiConfigService,
+      { snapshot: jest.fn() } as unknown as AiQuotaService,
     );
     // assertAiConfigWritable throws before save returns a Promise, so
     // wrap in an async function for .rejects.

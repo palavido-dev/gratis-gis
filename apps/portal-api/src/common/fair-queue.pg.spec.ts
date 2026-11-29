@@ -171,7 +171,7 @@ d('job queues take turns between organizations', () => {
       await c.query(`DELETE FROM ${queue}`);
       for (const [state, id] of Object.entries(orgs)) {
         await c.query(
-          `INSERT INTO organization (id, slug, name, state) VALUES ($1, $2, $2, $3::"OrgState")`,
+          `INSERT INTO organization (id, slug, name, state) VALUES ($1, $2, $2, $3)`,
           [id, `${state}-${id.slice(0, 8)}`, state],
         );
       }
