@@ -538,6 +538,15 @@ export class StorageService implements OnModuleInit {
   }
 
   /**
+   * Refuse a derived-data job up front when the org cannot hold its
+   * output. No-op without a quota service or for an org with no limit.
+   * Holds nothing; the job takes its hold when it writes the file.
+   */
+  async assertRoom(orgId: string, estimateBytes: number): Promise<void> {
+    await this.quota?.assertRoom(orgId, estimateBytes);
+  }
+
+  /**
    * `settleUpload` for each of `keys` that exists in the store. Makes
    * no request at all when the org has no storage limit.
    */
