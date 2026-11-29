@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createCipheriv, randomBytes } from 'node:crypto';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import {
@@ -133,9 +133,9 @@ describe('credential rekey sources', () => {
     const root = join(__dirname, '..');
     const callers: string[] = [];
     const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
-        const path = join(dir, name);
-        if (statSync(path).isDirectory()) walk(path);
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) walk(path);
         else if (path.endsWith('.ts') && !path.endsWith('.spec.ts')) {
           const text = readFileSync(path, 'utf8');
           if (/\bencryptCredential\(/.test(text) && !path.endsWith('credential-cipher.ts') && !path.endsWith('credential-rekey.ts')) {
