@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import type { OfflinePackage } from '@prisma/client';
 import type { DataCollectionData, OfflineArea } from '@gratis-gis/shared-types';
 import {
@@ -13,6 +13,10 @@ import {
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { StorageQuotaService } from '../storage/storage-quota.service.js';
+
+/** Rough size of one basemap tile in a package, for the storage check before a build. */
+const ESTIMATED_TILE_BYTES = 20 * 1024;
 import { OfflinePackageService } from './offline-package.service.js';
 import { isReachable, resolveBasemapSource } from './basemap-source.js';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
@@ -67,6 +71,7 @@ export class OfflinePackageWorker implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly packages: OfflinePackageService,
+    @Optional() private readonly quota?: StorageQuotaService,
   ) {}
 
   async onModuleInit() {
@@ -166,6 +171,10 @@ export class OfflinePackageWorker implements OnModuleInit {
           'The basemap has no coverage for this area. Check the extent.',
         );
       }
+
+      // Refuse before extracting when the org's storage has no room
+      // for an estimate of the package (a typical tile is a few KB).
+      await this.quota?.assertRoom(job.orgId, tileCount * ESTIMATED_TILE_BYTES);
 
       await this.run('pmtiles', commonArgs, EXTRACT_TIMEOUT_MS);
       await this.packages.beat(job.id);

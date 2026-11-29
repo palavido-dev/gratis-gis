@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 
 import { AdminAuditModule } from '../admin/admin-audit.module.js';
 import { AdminModule } from '../admin/admin.module.js';
+import { StorageQuotaModule } from '../storage/storage-quota.module.js';
 import { IdempotencyService } from './idempotency.service.js';
 import { OperatorAuditService } from './operator-audit.service.js';
 import { OperatorAuthGuard } from './operator-auth.guard.js';
@@ -16,7 +17,7 @@ import { TenantHostService } from './tenant-host.service.js';
  * on an install that serves many organizations; see OperatorAuthGuard.
  */
 @Module({
-  imports: [AdminAuditModule, AdminModule],
+  imports: [AdminAuditModule, AdminModule, StorageQuotaModule],
   controllers: [OperatorController],
   providers: [
     OperatorAuthGuard,

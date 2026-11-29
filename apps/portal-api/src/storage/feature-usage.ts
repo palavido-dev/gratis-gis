@@ -8,8 +8,8 @@ import { Prisma } from '@prisma/client';
  * of each feature that is not deleted), times the average stored size
  * of one feature row in that layer plus the fixed per-row cost of a
  * table row (24-byte tuple header and 4-byte line pointer). Earlier
- * versions kept as edit history, indexes and table bloat are not
- * counted.
+ * versions kept as edit history count too (a different count, same
+ * average row size). Indexes and table bloat are not counted.
  *
  * What it costs: one count over the layer's rows through the
  * (scope, entity, valid_from) index, and, only when the count has moved
@@ -63,6 +63,11 @@ export async function measureLayer(
     ) latest
     WHERE kind <> 'delete'`);
   const featureCount = Number(counted[0]?.n ?? 0n);
+  // Every stored version of every feature, deleted ones included. What
+  // is not the latest live version is edit history.
+  const allRows = await db.$queryRaw<Array<{ n: bigint }>>(Prisma.sql`
+    SELECT COUNT(*)::bigint AS n FROM observation WHERE scope = ${scope}`);
+  const historyCount = Math.max(0, Number(allRows[0]?.n ?? 0n) - featureCount);
   const prev = await db.$queryRaw<
     Array<{ avg_row_bytes: number; sampled_count: bigint; sampled_at: Date | null }>
   >(Prisma.sql`
@@ -76,7 +81,7 @@ export async function measureLayer(
     Date.now() - p.sampled_at.getTime() > RESAMPLE_AGE_MS ||
     Math.abs(featureCount - sampledCount) > RESAMPLE_CHANGE * Math.max(sampledCount, 1);
   let avgRowBytes = p?.avg_row_bytes ?? 0;
-  if (stale && featureCount > 0) {
+  if (stale && featureCount + historyCount > 0) {
     const avg = await db.$queryRaw<Array<{ b: number | null }>>(Prisma.sql`
       SELECT AVG(pg_column_size(s.*))::float8 AS b FROM (
         SELECT o.* FROM observation o WHERE o.scope = ${scope} LIMIT ${SAMPLE_ROWS}
@@ -84,12 +89,14 @@ export async function measureLayer(
     avgRowBytes = Math.round(avg[0]?.b ?? 0);
   }
   const estBytes = featureCount === 0 ? 0 : featureCount * (avgRowBytes + ROW_OVERHEAD_BYTES);
+  const historyBytes = historyCount * (avgRowBytes + ROW_OVERHEAD_BYTES);
   await db.$executeRaw(Prisma.sql`
     INSERT INTO layer_storage_usage
-      (item_id, layer_key, org_id, feature_count, avg_row_bytes, sampled_count, est_bytes, sampled_at, measured_at)
+      (item_id, layer_key, org_id, feature_count, avg_row_bytes, sampled_count, est_bytes,
+       history_count, history_bytes, sampled_at, measured_at)
     VALUES (
       ${layer.itemId}::uuid, ${layer.layerKey}, ${layer.orgId}::uuid, ${featureCount}, ${avgRowBytes},
-      ${stale ? featureCount : sampledCount}, ${estBytes},
+      ${stale ? featureCount : sampledCount}, ${estBytes}, ${historyCount}, ${historyBytes},
       ${stale ? new Date() : (p?.sampled_at ?? null)}, now()
     )
     ON CONFLICT (item_id, layer_key) DO UPDATE SET
@@ -98,6 +105,8 @@ export async function measureLayer(
       avg_row_bytes = EXCLUDED.avg_row_bytes,
       sampled_count = EXCLUDED.sampled_count,
       est_bytes = EXCLUDED.est_bytes,
+      history_count = EXCLUDED.history_count,
+      history_bytes = EXCLUDED.history_bytes,
       sampled_at = EXCLUDED.sampled_at,
       measured_at = EXCLUDED.measured_at,
       measure_error = NULL`);
@@ -108,12 +117,16 @@ export async function measureLayer(
 /** Set one org's feature totals to the sum of its layer rows. */
 export async function refreshOrgFeatureTotals(db: Db, orgId: string): Promise<void> {
   await db.$executeRaw(Prisma.sql`
-    INSERT INTO org_storage_usage (org_id, feature_bytes, feature_count, updated_at)
-    SELECT ${orgId}::uuid, COALESCE(SUM(est_bytes), 0), COALESCE(SUM(feature_count), 0), now()
+    INSERT INTO org_storage_usage
+      (org_id, feature_bytes, feature_count, history_bytes, history_count, updated_at)
+    SELECT ${orgId}::uuid, COALESCE(SUM(est_bytes), 0), COALESCE(SUM(feature_count), 0),
+           COALESCE(SUM(history_bytes), 0), COALESCE(SUM(history_count), 0), now()
       FROM layer_storage_usage WHERE org_id = ${orgId}::uuid
     ON CONFLICT (org_id) DO UPDATE SET
       feature_bytes = EXCLUDED.feature_bytes,
       feature_count = EXCLUDED.feature_count,
+      history_bytes = EXCLUDED.history_bytes,
+      history_count = EXCLUDED.history_count,
       updated_at = now()`);
 }
 

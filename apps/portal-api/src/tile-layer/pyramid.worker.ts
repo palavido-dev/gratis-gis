@@ -6,13 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { TileLayerData, ISODateString } from '@gratis-gis/shared-types';
 import { isTileLayerData } from '@gratis-gis/shared-types';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { StorageQuotaService } from '../storage/storage-quota.service.js';
 import { isOwnStorageUrl, storageBasesFromEnv } from './pyramid-storage-url.js';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
 import { isMultiTenant } from '../common/tenancy.js';
@@ -98,6 +99,7 @@ export class TileLayerPyramidWorker implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    @Optional() private readonly quota?: StorageQuotaService,
   ) {
     const sec = Number(process.env['PYRAMID_CMD_TIMEOUT_SEC'] ?? '');
     this.cmdTimeoutMs =
@@ -327,6 +329,10 @@ export class TileLayerPyramidWorker implements OnModuleInit {
       this.log.log(
         `Building pyramid for item ${itemId} (zoom 0-${maxZoom})`,
       );
+      // The pyramid is stored next to its source. Refuse before any
+      // work when the org's storage has no room for that estimate; a
+      // pyramid that turns out larger is still finished, never deleted.
+      await this.quota?.assertRoom(claim.orgId, Number(data.sizeBytes) || 0);
 
       // Download the COG to local scratch.  The GDAL steps need a
       // local input path.  Prefer the storage KEY through the S3

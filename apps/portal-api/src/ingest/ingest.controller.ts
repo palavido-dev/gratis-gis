@@ -53,6 +53,7 @@ import {
   stagingDiskPath,
 } from './ingest-staging.service.js';
 import { ResourceQuotaService } from '../admin/resource-quota.service.js';
+import { StorageQuotaService } from '../storage/storage-quota.service.js';
 import { CopyWriter } from '../engine/copy-writer.js';
 import {
   INGEST_COLLECT_UPLOAD,
@@ -121,6 +122,7 @@ export class IngestController {
     private readonly staging: IngestStagingService,
     @Optional() private readonly quota?: ResourceQuotaService,
     @Optional() private readonly uploads?: IngestUploadService,
+    @Optional() private readonly storageQuota?: StorageQuotaService,
   ) {}
 
   private requireImportCapability(user: AuthUser): void {
@@ -739,6 +741,11 @@ export class IngestController {
           );
         };
       }
+      // The org's storage limit: refuse before anything is written when
+      // the file is more than is left. The stored size is estimated by
+      // the source size; a layer that turns out larger is finished and
+      // the org is then over its limit until it frees space.
+      await this.storageQuota?.assertRoom(user.orgId, provenanceSizeBytes);
       const quotaPurpose = stagingId ?? `direct-${randomUUID()}`;
       if (!stagingId) {
         await this.quota?.reserve(
