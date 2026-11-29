@@ -352,6 +352,16 @@ export const TOPICS: Topic[] = [
         const aList = await call(fx.A.users.admin, 'GET', '/connections');
         if (!aList.text.includes(host)) p.push(`A does not list the shared row: ${short(aList)}`);
         if (aList.text.includes(`ago-${fx.B.slug}`)) p.push("A's list holds B's connection");
+        const flags = async (who: { token: string }) => {
+          const r = await call(who, 'GET', `/connections/${id}`);
+          return r.body as { canEdit?: boolean; canShare?: boolean };
+        };
+        const opView = await flags(fx.OP.users.admin);
+        if (opView.canEdit !== true || opView.canShare !== true)
+          p.push(`operator's view of its own row: ${JSON.stringify(opView)}`);
+        const aView = await flags(fx.A.users.admin);
+        if (aView.canEdit !== false || aView.canShare !== false)
+          p.push(`A's view of the shared row: ${JSON.stringify(aView)}`);
         const aOauth = await start(fx.A.users.admin, id);
         if (aOauth.status !== 201 && aOauth.status !== 200)
           p.push(`A starts OAuth with the shared row: ${short(aOauth)}`);
