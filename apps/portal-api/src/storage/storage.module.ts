@@ -6,7 +6,8 @@ import { EngineModule } from '../engine/engine.module.js';
 import { StorageController } from './storage.controller.js';
 import { StorageUsageController } from './storage-usage.controller.js';
 import { StorageService } from './storage.service.js';
-import { StorageLedgerService } from './storage-ledger.service.js';
+import { StorageQuotaModule } from './storage-quota.module.js';
+import { StorageHoldSweepService } from './storage-hold-sweep.service.js';
 import { StorageUsageReconcileService } from './storage-usage-reconcile.service.js';
 
 @Module({
@@ -14,9 +15,9 @@ import { StorageUsageReconcileService } from './storage-usage-reconcile.service.
   // (or at least the first two; PrismaService is global anyway).
   // forwardRef avoids the circular-init issue if a future Items submodule
   // imports StorageModule.
-  imports: [forwardRef(() => ItemsModule), EngineModule],
-  providers: [StorageService, StorageLedgerService, StorageUsageReconcileService],
+  imports: [forwardRef(() => ItemsModule), EngineModule, StorageQuotaModule],
+  providers: [StorageService, StorageUsageReconcileService, StorageHoldSweepService],
   controllers: [StorageController, StorageUsageController],
-  exports: [StorageService, StorageLedgerService, StorageUsageReconcileService],
+  exports: [StorageService, StorageUsageReconcileService, StorageQuotaModule],
 })
 export class StorageModule {}
