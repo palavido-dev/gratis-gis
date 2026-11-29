@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 
+import { KeycloakAdminService } from '../admin/keycloak-admin.service.js';
 import { OperatorApi } from '../common/operator-api.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -60,13 +61,14 @@ export class OperatorController {
     private readonly idempotency: IdempotencyService,
     private readonly audit: OperatorAuditService,
     private readonly hosts: TenantHostService,
+    private readonly keycloak: KeycloakAdminService,
   ) {}
 
   @Get('health')
-  async health(): Promise<{ status: 'ok' }> {
+  async health(): Promise<{ status: 'ok'; addressRegistration: boolean }> {
     return runAsSystem('operator:health', async () => {
       await this.prisma.organization.findFirst({ select: { id: true } });
-      return { status: 'ok' };
+      return { status: 'ok', addressRegistration: this.keycloak.addressRegistrationConfigured() };
     });
   }
 

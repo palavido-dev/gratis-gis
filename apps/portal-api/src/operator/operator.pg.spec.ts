@@ -163,6 +163,10 @@ d('operator interface, multi mode', () => {
     it('takes either of two configured tokens', async () => {
       expect((await call(app, 'GET', '/health', { token: OLD_TOKEN })).status).toBe(200);
       expect((await call(app, 'GET', '/health')).status).toBe(200);
+      expect((await call(app, 'GET', '/health')).body).toEqual({
+        status: 'ok',
+        addressRegistration: true,
+      });
     });
   });
 
@@ -613,7 +617,64 @@ d('operator interface, multi mode', () => {
     });
   });
 
+  describe('an owner email taken in the middle of the create call', () => {
+    it('answers 409 on the first call, not 502, and leaves no org behind', async () => {
+      const body = newOrg();
+      app.realm.onCall = (m) => {
+        if (m !== 'createUser') return;
+        app.realm.onCall = undefined;
+        app.realm.add({
+          id: randomUUID(),
+          username: body.ownerEmail,
+          email: body.ownerEmail,
+          org: 'someone-else',
+          orgRole: 'admin',
+        });
+      };
+      const r = await call(app, 'POST', '/orgs', { body, key: `email-mid-${n}-aaaaaaaa` });
+      app.realm.onCall = undefined;
+      expect(r.status).toBe(409);
+      expect(r.body.error.code).toBe('owner_email_unavailable');
+      expect(await count('select count(*) n from organization where slug = $1', [body.slug])).toBe(
+        0,
+      );
+    });
+  });
+
   describe('abandoning a stuck org', () => {
+    it('refuses while a create call for the org still holds its lease', async () => {
+      const body = newOrg();
+      app.realm.onCall = (m) => {
+        if (m === 'ensureWebClientHost') throw new Error('client update refused');
+      };
+      const key = `abandon-lease-${n}-uuuuuu`;
+      const r = await call(app, 'POST', '/orgs', { body, key });
+      app.realm.onCall = undefined;
+      expect(r.status).toBe(502);
+      const orgId = r.body.error.orgId;
+      // The stopped create call is still inside its lease.
+      await pool.query(
+        `update operator_request set status = 'in_progress', lease_until = now() + interval '1 minute' where key = $1`,
+        [key],
+      );
+      const blocked = await call(app, 'DELETE', `/orgs/${orgId}`, {
+        key: `abandon-b-${n}-vvvvvvv`,
+      });
+      expect(blocked.status).toBe(409);
+      expect(blocked.body.error.code).toBe('setup_in_progress');
+      expect(await count('select count(*) n from organization where id = $1', [orgId])).toBe(1);
+      expect([...app.realm.users.values()].filter((u) => u.email === body.ownerEmail)).toHaveLength(
+        1,
+      );
+      // Once the lease has run out, abandon goes through.
+      await pool.query(
+        `update operator_request set lease_until = now() - interval '1 second' where key = $1`,
+        [key],
+      );
+      const ok = await call(app, 'DELETE', `/orgs/${orgId}`, { key: `abandon-o-${n}-wwwwwww` });
+      expect(ok.status).toBe(200);
+    });
+
     it('removes an org that never finished, and its owner account, and nothing else', async () => {
       const body = newOrg();
       app.realm.onCall = (m) => {

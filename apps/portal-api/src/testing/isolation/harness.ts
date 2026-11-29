@@ -39,7 +39,11 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { Pool } from 'pg';
 
 import { AppModule } from '../../app.module.js';
-import { KeycloakAdminService, type KeycloakUserRep } from '../../admin/keycloak-admin.service.js';
+import {
+  AccountExistsException,
+  KeycloakAdminService,
+  type KeycloakUserRep,
+} from '../../admin/keycloak-admin.service.js';
 import { AuthSyncService } from '../../auth/auth-sync.service.js';
 import { SystemSettingsService } from '../../notifications/system-settings.service.js';
 import { LeaderElectionService } from '../../cron/leader-election.service.js';
@@ -304,6 +308,9 @@ export class MemoryRealm {
       // Like Keycloak: read the whole list, wait, write the whole list
       // back. Two overlapping calls lose one address unless the caller
       // serializes them.
+      addressRegistrationConfigured() {
+        return true;
+      },
       async ensureWebClientHosts(origins: string[]) {
         call('ensureWebClientHost');
         const snapshot = [...clientOrigins];
@@ -326,6 +333,10 @@ export class MemoryRealm {
         requiredActions?: string[];
       }) {
         call('createUser');
+        const lower = input.email.toLowerCase();
+        for (const u of users.values()) {
+          if ((u.email ?? '').toLowerCase() === lower) throw new AccountExistsException();
+        }
         const id = randomUUID();
         if (input.requiredActions) requiredActions.set(id, input.requiredActions);
         add({

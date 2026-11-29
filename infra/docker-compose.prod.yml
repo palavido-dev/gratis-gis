@@ -212,7 +212,7 @@ services:
       - gratis-net
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.0.8
     container_name: gratis-gis-prod-keycloak
     restart: unless-stopped
     depends_on:

@@ -349,18 +349,22 @@ export class ProvisioningService {
     return own;
   }
 
+  /**
+   * Another org's account holds the owner email. Nothing of this org
+   * exists yet beyond its row, so remove it and refuse for good.
+   */
+  private async refuseOwnerEmail(org: Organization): Promise<never> {
+    await this.prisma.organization.deleteMany({ where: { id: org.id, state: 'provisioning' } });
+    throw new OperatorError(409, 'owner_email_unavailable', 'That owner email cannot be used.');
+  }
+
   private async makeKeycloakUser(org: Organization, input: ProvisionInput): Promise<void> {
     const found = await this.keycloak.findAccountsByUsernameOrEmail(
       input.ownerEmail,
       input.ownerEmail,
     );
     if (found.some((a) => keycloakOrgAttribute(a) === org.slug)) return;
-    if (found.length > 0) {
-      // Another org's account holds this email. Nothing of this org
-      // exists yet beyond its row, so remove it and refuse for good.
-      await this.prisma.organization.deleteMany({ where: { id: org.id, state: 'provisioning' } });
-      throw new OperatorError(409, 'owner_email_unavailable', 'That owner email cannot be used.');
-    }
+    if (found.length > 0) await this.refuseOwnerEmail(org);
     const [first, ...rest] = input.ownerName.trim().split(/\s+/);
     try {
       await this.keycloak.createUser({
@@ -381,6 +385,7 @@ export class ProvisioningService {
           input.ownerEmail,
         );
         if (again.some((a) => keycloakOrgAttribute(a) === org.slug)) return;
+        if (again.length > 0) await this.refuseOwnerEmail(org);
       }
       throw e;
     }
@@ -434,6 +439,20 @@ export class ProvisioningService {
         409,
         'org_not_abandonable',
         'Only an organization that is still being set up can be abandoned.',
+      );
+    }
+    // A create call for this org may still be running. Removing the
+    // account and the row under it would leave a stray account that a
+    // later org with the same slug adopts.
+    const running = await this.prisma.operatorRequest.findFirst({
+      where: { orgId, status: 'in_progress', leaseUntil: { gt: new Date() } },
+      select: { key: true },
+    });
+    if (running) {
+      throw new OperatorError(
+        409,
+        'setup_in_progress',
+        'A setup call for this organization is still running. Try again when it has finished or its lease has run out.',
       );
     }
     const users = await this.prisma.user.findMany({

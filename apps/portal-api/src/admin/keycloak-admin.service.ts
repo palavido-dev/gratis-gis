@@ -262,16 +262,28 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
-   * Token for the address-registration calls on the web client. Uses the
-   * narrow provisioning account when KEYCLOAK_PROVISIONER_CLIENT_ID and
-   * _SECRET are set (it can edit that one client and nothing else), and
-   * the API's own account otherwise.
+   * Whether the narrow account that edits the web client is set up.
+   * There is no fallback to the API's own account: that account must
+   * never be given client rights, and address registration only runs
+   * in the operator path.
    */
+  addressRegistrationConfigured(): boolean {
+    return Boolean(
+      process.env.KEYCLOAK_PROVISIONER_CLIENT_ID &&
+        process.env.KEYCLOAK_PROVISIONER_CLIENT_SECRET,
+    );
+  }
+
+  /** Token for the address-registration calls on the web client. */
   private async getClientEditToken(): Promise<string> {
     const id = process.env.KEYCLOAK_PROVISIONER_CLIENT_ID;
     const secret = process.env.KEYCLOAK_PROVISIONER_CLIENT_SECRET;
-    if (id && secret) return this.fetchToken(id, secret, 'provisioner');
-    return this.getAccessToken();
+    if (!id || !secret) {
+      throw new ServiceUnavailableException(
+        'Address registration is not configured (KEYCLOAK_PROVISIONER_CLIENT_ID / _SECRET are not set)',
+      );
+    }
+    return this.fetchToken(id, secret, 'provisioner');
   }
 
   private async fetchToken(

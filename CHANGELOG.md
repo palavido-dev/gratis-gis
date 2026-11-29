@@ -18,9 +18,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   adds an `operator` command for the same job, and
   `docs/operator-api.yaml`. Installs with one organization are
   unchanged. The one step that needs to edit the web sign-in client
-  can use an optional second Keycloak account limited to that client
+  needs a second Keycloak account limited to that client
   (`infra/keycloak/provisioner-account.py`); the API's own account
-  keeps its current rights.
+  keeps its current rights and is never used for it. The production
+  compose file now pins Keycloak to 26.0.8.
 - A monthly release schedule: a new version on the second Tuesday of
   each month at 9:00 AM Pacific, starting 2027-01-12, with patch
   releases in between only for security, data loss or blocking bugs.

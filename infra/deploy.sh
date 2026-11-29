@@ -467,14 +467,18 @@ json.dump({"redirectUris": nxt}, sys.stdout)
   # Only when .env.prod carries KEYCLOAK_PROVISIONER_CLIENT_SECRET (and
   # Keycloak runs with admin-fine-grained-authz in KEYCLOAK_FEATURES).
   # Makes a second service account that can edit the web client and
-  # nothing else; portal-api-admin is left as it is. Idempotent.
+  # nothing else; portal-api-admin is left as it is. Idempotent. A
+  # failure stops the run: without this account no organization can be
+  # given its address, and that is better found now than per org.
   if [[ -n "${KEYCLOAK_PROVISIONER_CLIENT_SECRET:-}" ]]; then
     if KC_ADMIN_PASS="$KEYCLOAK_ADMIN_PASSWORD" \
         PROVISIONER_SECRET="$KEYCLOAK_PROVISIONER_CLIENT_SECRET" \
         python3 "infra/keycloak/provisioner-account.py"; then
       :
     else
-      echo "WARN: could not set up the narrow web client account." >&2
+      echo "FATAL: could not set up the narrow web client account." >&2
+      echo "       Check that Keycloak runs with KEYCLOAK_FEATURES=admin-fine-grained-authz." >&2
+      exit 1
     fi
   fi
   # The import may already have dropped them from the first admin.
