@@ -4,7 +4,10 @@ import { Injectable } from '@nestjs/common';
 import { AdminAuditService, type AuditOutcome } from '../admin/admin-audit.service.js';
 
 export type OperatorAuditAction =
-  'operator.org.create' | 'operator.org.update' | 'operator.org.owner_invite';
+  | 'operator.org.create'
+  | 'operator.org.update'
+  | 'operator.org.owner_invite'
+  | 'operator.org.entitlement';
 
 /**
  * One audit row per operator call that targets an org, naming the

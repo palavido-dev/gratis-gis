@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Transform } from 'class-transformer';
 import {
+  IsDefined,
   IsEmail,
   IsIn,
+  IsInt,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }): unknown =>
@@ -31,6 +37,27 @@ export class CreateOrgDto {
   @IsOptional() @IsString() @MaxLength(64) timeZone?: string;
   /** State the org takes when setup finishes. Default `active`. */
   @IsOptional() @IsIn(['trial', 'active']) startState?: 'trial' | 'active';
+}
+
+/**
+ * `PUT /orgs/:id/entitlement` replaces the whole entitlement. The
+ * storage limit must be named (a number, or null for no limit) so a
+ * forgotten field can never lift a limit by accident. Fields left out
+ * are cleared, except the grace, which falls back to 5 percent.
+ */
+export class EntitlementDto {
+  @IsDefined()
+  @ValidateIf((_o, v) => v !== null)
+  @IsInt()
+  @Min(0)
+  @Max(Number.MAX_SAFE_INTEGER)
+  storageBytesLimit!: number | null;
+  @IsOptional() @Matches(LABEL) planCode?: string | null;
+  @IsOptional() @IsInt() @Min(0) @Max(100) storageGracePct?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(1000) maxConcurrentJobs?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) maxUploadBytes?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) aiMonthlyRequests?: number | null;
+  @IsOptional() @IsObject() features?: Record<string, unknown>;
 }
 
 export class UpdateOrgDto {
