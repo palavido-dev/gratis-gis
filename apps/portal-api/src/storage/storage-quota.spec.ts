@@ -88,14 +88,14 @@ describe('single mode', () => {
     const { EntitlementService, UNLIMITED } = await import('./entitlement.service.js');
     const { StorageQuotaService } = await import('./storage-quota.service.js');
     const ent = new EntitlementService(trap as never);
-    const quota = new StorageQuotaService(trap as never, ent, { shouldRun: () => true } as never);
+    const quota = new StorageQuotaService(trap as never, ent);
     expect(await ent.get('o')).toBe(UNLIMITED);
     expect(await quota.reserve('o', 'k', 10 ** 15)).toBe(false);
     await expect(quota.settle('o', 'k', 10 ** 15)).resolves.toBeUndefined();
     await expect(quota.assertRoom('o', 10 ** 15)).resolves.toBeUndefined();
     await expect(quota.isLimited('o')).resolves.toBe(false);
     await expect(quota.evaluateThresholds('o')).resolves.toBeNull();
-    await expect(quota.sweepExpiredHolds()).resolves.toBe(0);
+    await expect(quota.expiredHolds()).resolves.toEqual([]);
     await expect(quota.release('o', 'k')).resolves.toBeUndefined();
     expect(calls).toEqual([]);
   });

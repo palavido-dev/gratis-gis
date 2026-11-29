@@ -7,6 +7,7 @@ import { StorageController } from './storage.controller.js';
 import { StorageUsageController } from './storage-usage.controller.js';
 import { StorageService } from './storage.service.js';
 import { StorageQuotaModule } from './storage-quota.module.js';
+import { StorageHoldSweepService } from './storage-hold-sweep.service.js';
 import { StorageUsageReconcileService } from './storage-usage-reconcile.service.js';
 
 @Module({
@@ -15,7 +16,7 @@ import { StorageUsageReconcileService } from './storage-usage-reconcile.service.
   // forwardRef avoids the circular-init issue if a future Items submodule
   // imports StorageModule.
   imports: [forwardRef(() => ItemsModule), EngineModule, StorageQuotaModule],
-  providers: [StorageService, StorageUsageReconcileService],
+  providers: [StorageService, StorageUsageReconcileService, StorageHoldSweepService],
   controllers: [StorageController, StorageUsageController],
   exports: [StorageService, StorageUsageReconcileService, StorageQuotaModule],
 })

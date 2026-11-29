@@ -217,7 +217,7 @@ describe('generic item writes (failures b and d)', () => {
       sharing: { canEdit: () => true },
       prisma: client,
       // New uploads an item names go into the usage ledger.
-      storage: { recordUploaded: jest.fn(async () => 10), settleUploads: jest.fn(async () => undefined) },
+      storage: { recordUploaded: jest.fn(async () => 10), headObjectSize: jest.fn(async () => 10), recordStoredSize: jest.fn(async () => undefined), settleUploads: jest.fn(async () => undefined) },
     });
     return { svc, update };
   }

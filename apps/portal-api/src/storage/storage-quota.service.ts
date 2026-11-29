@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 
 import { isMultiTenant } from '../common/tenancy.js';
-import { RunAsSystem } from '../common/tenant-context.js';
-import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EntitlementService } from './entitlement.service.js';
 import {
@@ -17,8 +14,20 @@ import {
 
 type Tx = Prisma.TransactionClient;
 
-/** How long a promise of bytes to an unfinished upload is kept. */
-export const HOLD_TTL_MS = 60 * 60 * 1000;
+/**
+ * How long a hold may go unfinished before the sweep looks at it: the
+ * longest presigned URL (10 minutes) plus a margin. The hold keeps
+ * counting after this; the sweep then records the object if it is in
+ * the store, or drops the hold if it is not.
+ */
+export const HOLD_TTL_MS = 15 * 60 * 1000;
+
+export interface ExpiredHold {
+  id: string;
+  orgId: string;
+  key: string;
+  bytes: number;
+}
 
 export interface QuotaOptions {
   /** Field photo attachments may use the grace past the limit. */
@@ -56,7 +65,6 @@ export class StorageQuotaService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementService,
-    private readonly leader: LeaderElectionService,
   ) {}
 
   /** True when this install or org has no storage limit to check. */
@@ -129,9 +137,21 @@ export class StorageQuotaService {
         SELECT bytes FROM storage_object
          WHERE key = ${key} AND org_id = ${orgId}::uuid AND deleted_at IS NULL`);
       const already = Number(recorded[0]?.bytes ?? 0n);
-      return fitsUnder(used, held, Math.max(0, realBytes - already), cap)
-        ? null
-        : { used: used + held };
+      // Bytes not in the ledger yet. Nothing more to find room for
+      // when the ledger already holds the real size.
+      const extra = realBytes - already;
+      if (extra <= 0) return null;
+      if (!fitsUnder(used, held, extra, cap)) return { used: used + held };
+      // Hold the room until the caller has written the ledger, so no
+      // other decision can take it in between, and a second settle for
+      // the same key finds the bytes already held and changes nothing.
+      await tx.$executeRaw(Prisma.sql`
+        INSERT INTO org_storage_hold (org_id, key, bytes, expires_at)
+        VALUES (${orgId}::uuid, ${key}, ${BigInt(extra)},
+                now() + ${HOLD_TTL_MS} * interval '1 millisecond')
+        ON CONFLICT (org_id, key) DO UPDATE
+          SET bytes = EXCLUDED.bytes, expires_at = EXCLUDED.expires_at`);
+      return null;
     });
     if (refused) {
       await this.release(orgId, key);
@@ -165,7 +185,7 @@ export class StorageQuotaService {
       SELECT COALESCE((SELECT bytes + feature_bytes + history_bytes
                          FROM org_storage_usage WHERE org_id = ${orgId}::uuid), 0) AS used,
              COALESCE((SELECT SUM(bytes) FROM org_storage_hold
-                        WHERE org_id = ${orgId}::uuid AND expires_at > now()), 0) AS held`);
+                        WHERE org_id = ${orgId}::uuid), 0) AS held`);
     const used = Number(rows[0]?.used ?? 0n);
     const held = Number(rows[0]?.held ?? 0n);
     if (!fitsUnder(used, held, Math.max(0, Math.trunc(estimateBytes)), cap)) {
@@ -179,7 +199,7 @@ export class StorageQuotaService {
       SELECT COALESCE((SELECT bytes + feature_bytes + history_bytes
                          FROM org_storage_usage WHERE org_id = ${orgId}::uuid), 0) AS used,
              COALESCE((SELECT SUM(bytes) FROM org_storage_hold
-                        WHERE org_id = ${orgId}::uuid AND expires_at > now()), 0) AS held`);
+                        WHERE org_id = ${orgId}::uuid), 0) AS held`);
     const ent = isMultiTenant() ? await this.entitlements.get(orgId) : null;
     const used = Number(rows[0]?.used ?? 0n);
     const limit = ent?.storageBytesLimit ?? null;
@@ -225,27 +245,28 @@ export class StorageQuotaService {
     }
   }
 
-  /** Drop holds that ran out, for every org. System work. */
-  async sweepExpiredHolds(): Promise<number> {
-    if (!isMultiTenant()) return 0;
-    return this.prisma.$executeRaw(Prisma.sql`
-      DELETE FROM org_storage_hold WHERE expires_at < now()`);
+  /**
+   * Holds past their time, oldest first, for every org. System work:
+   * the sweep decides, for each, whether its object exists. They keep
+   * counting until the sweep deals with them.
+   */
+  async expiredHolds(limit = 200): Promise<ExpiredHold[]> {
+    if (!isMultiTenant()) return [];
+    const rows = await this.prisma.$queryRaw<
+      Array<{ id: string; org_id: string; key: string; bytes: bigint }>
+    >(Prisma.sql`
+      SELECT id::text AS id, org_id::text AS org_id, key, bytes FROM org_storage_hold
+       WHERE expires_at < now() ORDER BY expires_at LIMIT ${limit}`);
+    return rows.map((r) => ({ id: r.id, orgId: r.org_id, key: r.key, bytes: Number(r.bytes) }));
   }
 
-  @Cron('0 */10 * * * *', { name: 'storage-hold-sweep', timeZone: 'UTC' })
-  @RunAsSystem('cron:storage-hold-sweep')
-  async handleSweep(): Promise<void> {
-    if (!this.leader.shouldRun()) return;
-    try {
-      await this.sweepExpiredHolds();
-    } catch (err) {
-      this.log.warn(`Storage hold sweep failed: ${err instanceof Error ? err.message : err}`);
-    }
+  /** Drop one hold by id, for the sweep once it has dealt with it. */
+  async dropHold(id: string): Promise<void> {
+    await this.prisma.$executeRaw(Prisma.sql`DELETE FROM org_storage_hold WHERE id = ${id}::uuid`);
   }
 
   /**
-   * Take the org's totals row (creating it when missing), drop the
-   * org's expired holds, and read used bytes, other holds and the
+   * Take the org's totals row (creating it when missing) and read used bytes, other holds and the
    * announced threshold level. `exceptKey` leaves that key's own hold
    * out of the held sum.
    */
@@ -260,8 +281,6 @@ export class StorageQuotaService {
     const row = await tx.$queryRaw<Array<{ used: bigint; level: number }>>(Prisma.sql`
       SELECT bytes + feature_bytes + history_bytes AS used, threshold_level AS level
         FROM org_storage_usage WHERE org_id = ${orgId}::uuid FOR UPDATE`);
-    await tx.$executeRaw(Prisma.sql`
-      DELETE FROM org_storage_hold WHERE org_id = ${orgId}::uuid AND expires_at < now()`);
     const held = await tx.$queryRaw<Array<{ held: bigint }>>(Prisma.sql`
       SELECT COALESCE(SUM(bytes), 0) AS held FROM org_storage_hold
        WHERE org_id = ${orgId}::uuid AND (${exceptKey}::text IS NULL OR key <> ${exceptKey}::text)`);

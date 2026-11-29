@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**288 sites** in 62 files. The guard counts the same 288.
+**289 sites** in 62 files. The guard counts the same 289.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 226 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 227 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 39 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 145 |
-| system | 113 |
+| system | 114 |
 | external | 9 |
 | org-scoped | 21 |
 | user-scoped | 0 |
@@ -446,13 +446,13 @@ the statement they set up.
 | 181 | `items/items.service.ts:1252` | prisma | `queryListRows` | item | ids of rows already returned by the visible list query | **item-scoped** | Decorates list rows (sublayer count, storage type, template). Ids come from `item.findMany({ where: visibleWhere })`. |
 | 182 | `items/items.service.ts:1306` | prisma | `queryListRows` | item | ids of rows already returned by the visible list query | **item-scoped** | Decorates list rows (sublayer count, storage type, template). Ids come from `item.findMany({ where: visibleWhere })`. |
 | 183 | `items/items.service.ts:3732` | prisma | `notifyDataCollectionSchemaBreak` | field_queue_manifest | data_collection id that references the edited layer | **item-scoped** | Runs in ItemsService.update of a layer (get + canEdit). User ids found are filtered by schemaBreakRecipients (canRead on the deployment) before any notification. |
-| 184 | `items/items.service.ts:4144` | prisma | `tearDownItemBackingStorage` | none (SET LOCAL, L3998); observation (L3999); fs_<id> DROP (L4012) | `itemId` of the item being purged | **item-scoped** | ItemsService.purge (get with includeTrashed + canAdmin) and TrashPurgeService.purgeExpired (system cron). Table name from a UUID-shaped id. |
-| 185 | `items/items.service.ts:4145` | prisma | `tearDownItemBackingStorage` | none (SET LOCAL, L3998); observation (L3999); fs_<id> DROP (L4012) | `itemId` of the item being purged | **item-scoped** | ItemsService.purge (get with includeTrashed + canAdmin) and TrashPurgeService.purgeExpired (system cron). Table name from a UUID-shaped id. |
-| 186 | `items/items.service.ts:4160` | prisma | `tearDownItemBackingStorage` | none (SET LOCAL, L3998); observation (L3999); fs_<id> DROP (L4012) | `itemId` of the item being purged | **item-scoped** | ItemsService.purge (get with includeTrashed + canAdmin) and TrashPurgeService.purgeExpired (system cron). Table name from a UUID-shaped id. |
-| 187 | `items/items.service.ts:4303` | prisma | `spliceFromLandingFeatured` | organization | purged item id | **system** | Cross-org cleanup by item id after a purge. Runs in the user purge request. Needs `runAsSystem` under RB-06 or other orgs keep a dead id. |
-| 188 | `items/items.service.ts:4317` | prisma | `spliceFromFolders` | item (folders) | purged item id | **system** | Cross-org cleanup like the row above. |
-| 189 | `items/items.service.ts:4584` | prisma | `getGeoJson` | fs_<id>; item (boundary geometry, via Prisma) | `id` from route; `boundaryClipId` from `?clip=` | item-scoped | Fixed in #800: the clip boundary is resolved through `resolveClipBoundaryGeometry` (caller can read it, or same organization as the layer) before this query runs. |
-| 190 | `items/items.service.ts:4658` | prisma | `getGeoJson` | none (PostGIS on bound values) | none | **system** | Pure computation (geo limit test per feature). Reads no table. |
+| 184 | `items/items.service.ts:4149` | prisma | `tearDownItemBackingStorage` | none (SET LOCAL, L3998); observation (L3999); fs_<id> DROP (L4012) | `itemId` of the item being purged | **item-scoped** | ItemsService.purge (get with includeTrashed + canAdmin) and TrashPurgeService.purgeExpired (system cron). Table name from a UUID-shaped id. |
+| 185 | `items/items.service.ts:4150` | prisma | `tearDownItemBackingStorage` | none (SET LOCAL, L3998); observation (L3999); fs_<id> DROP (L4012) | `itemId` of the item being purged | **item-scoped** | ItemsService.purge (get with includeTrashed + canAdmin) and TrashPurgeService.purgeExpired (system cron). Table name from a UUID-shaped id. |
+| 186 | `items/items.service.ts:4165` | prisma | `tearDownItemBackingStorage` | none (SET LOCAL, L3998); observation (L3999); fs_<id> DROP (L4012) | `itemId` of the item being purged | **item-scoped** | ItemsService.purge (get with includeTrashed + canAdmin) and TrashPurgeService.purgeExpired (system cron). Table name from a UUID-shaped id. |
+| 187 | `items/items.service.ts:4308` | prisma | `spliceFromLandingFeatured` | organization | purged item id | **system** | Cross-org cleanup by item id after a purge. Runs in the user purge request. Needs `runAsSystem` under RB-06 or other orgs keep a dead id. |
+| 188 | `items/items.service.ts:4322` | prisma | `spliceFromFolders` | item (folders) | purged item id | **system** | Cross-org cleanup like the row above. |
+| 189 | `items/items.service.ts:4589` | prisma | `getGeoJson` | fs_<id>; item (boundary geometry, via Prisma) | `id` from route; `boundaryClipId` from `?clip=` | item-scoped | Fixed in #800: the clip boundary is resolved through `resolveClipBoundaryGeometry` (caller can read it, or same organization as the layer) before this query runs. |
+| 190 | `items/items.service.ts:4663` | prisma | `getGeoJson` | none (PostGIS on bound values) | none | **system** | Pure computation (geo limit test per feature). Reads no table. |
 | 191 | `items/last-usage-stamp.ts:62` | prisma | `stamp` | item (last_usage_at) | `itemId` | **item-scoped** | ItemsController GET /items/:id after ItemsService.get; ItemProxyController after its item check. Writes a timestamp only. |
 | 192 | `maintenance/collation-refresh.ts:51` | pg | `refreshCollations` | pg_roles, pg_database (catalog); REINDEX DATABASE; ALTER DATABASE; postgis_extensions_upgrade() | none | **system** | Maintenance CLI (`collation-refresh.main.ts`) with its own admin `pg.Client`. Database names are quoted with quoteIdent. |
 | 193 | `maintenance/collation-refresh.ts:59` | pg | `refreshCollations` | pg_roles, pg_database (catalog); REINDEX DATABASE; ALTER DATABASE; postgis_extensions_upgrade() | none | **system** | Maintenance CLI (`collation-refresh.main.ts`) with its own admin `pg.Client`. Database names are quoted with quoteIdent. |
@@ -518,39 +518,40 @@ the statement they set up.
 | 252 | `storage/storage-ledger.service.ts:409` | prisma | `recordInTx` | storage_object (UPDATE ... FROM a FOR UPDATE subquery) | object key and its owner org | **org-scoped** | Filtered by key and org, so another org's row is never changed. |
 | 253 | `storage/storage-ledger.service.ts:429` | prisma | `markDeletedInTx` | storage_object | object key, plus the owner org unless the caller is system work | **system** | Delete hook. Filtered by org for org callers; sweeps filter by key only. |
 | 254 | `storage/storage-ledger.service.ts:447` | prisma | `addToTotals` | org_storage_usage (INSERT ... ON CONFLICT DO UPDATE) | owner org of the row just changed | **org-scoped** | Increment in the same transaction as the object row. |
-| 255 | `storage/storage-quota.service.ts:94` | prisma | `reserve` | org_storage_hold (INSERT ... ON CONFLICT DO UPDATE) | org id of the signed-in user, key built from it | **org-scoped** | Takes the hold for an upload, inside the org-row lock of `lockAndRead`. |
-| 256 | `storage/storage-quota.service.ts:124` | prisma | `settle` | org_storage_hold | org id and the upload key | **org-scoped** | Reads this upload's own hold. |
-| 257 | `storage/storage-quota.service.ts:128` | prisma | `settle` | storage_object | org id and the upload key | **org-scoped** | Reads the size already recorded for the key, in this org only. |
-| 258 | `storage/storage-quota.service.ts:146` | prisma | `release` | org_storage_hold | org id and key | **org-scoped** | Drops one hold. |
-| 259 | `storage/storage-quota.service.ts:164` | prisma | `assertRoom` | org_storage_usage, org_storage_hold | org id of the signed-in user | **org-scoped** | Used plus held bytes of one org, for a job estimate. Read only. |
-| 260 | `storage/storage-quota.service.ts:178` | prisma | `snapshot` | org_storage_usage, org_storage_hold | org id | **org-scoped** | Used and held bytes of one org. Read only. |
-| 261 | `storage/storage-quota.service.ts:209` | prisma | `evaluateThresholds` | org_storage_usage | org id | **org-scoped** | Stores the announced level, inside the org-row lock. |
-| 262 | `storage/storage-quota.service.ts:214` | prisma | `evaluateThresholds` | org_usage_event | org id | **org-scoped** | Writes one event for a mark crossed. |
-| 263 | `storage/storage-quota.service.ts:231` | prisma | `sweepExpiredHolds` | org_storage_hold | none (every org's expired holds) | **system** | Cron, `runAsSystem`: removes holds that ran out. |
-| 264 | `storage/storage-quota.service.ts:257` | prisma | `lockAndRead` | org_storage_usage (INSERT ... ON CONFLICT DO NOTHING) | org id | **org-scoped** | Makes sure the org's totals row exists before it is locked. |
-| 265 | `storage/storage-quota.service.ts:260` | prisma | `lockAndRead` | org_storage_usage (FOR UPDATE) | org id | **org-scoped** | Locks the org's totals row: every limit decision for one org runs one after another. |
-| 266 | `storage/storage-quota.service.ts:263` | prisma | `lockAndRead` | org_storage_hold | org id | **org-scoped** | Drops this org's expired holds. |
-| 267 | `storage/storage-quota.service.ts:265` | prisma | `lockAndRead` | org_storage_hold | org id, optionally excluding one key | **org-scoped** | Sum of the org's other holds. |
-| 268 | `storage/storage-usage-reconcile.service.ts:427` | prisma | `findMissing` | storage_object | org id from the reconcile | **system** | Count of the org's live rows older than the walk. |
-| 269 | `storage/storage-usage-reconcile.service.ts:477` | prisma | `loadSmallReferenceMaps` | item, group, user, organization | none (URL pattern bound as a parameter) | **system** | Reconcile: which org owns each older public image key. Read once per run; nothing is returned to a user. |
-| 270 | `storage/storage-usage-reconcile.service.ts:517` | prisma | `attribute` | storage_object | keys listed from the bucket | **system** | Reconcile: owner of an older key from a deleted ledger row. |
-| 271 | `storage/storage-usage-reconcile.service.ts:520` | prisma | `attribute` | feature_attachment, item | keys listed from the bucket | **system** | Reconcile: owner of an older attachment key, served by feature_attachment_storage_key_idx. |
-| 272 | `storage/storage-usage-reconcile.service.ts:534` | prisma | `attribute` | item | keys listed from the bucket | **system** | Reconcile: owner of an older file key, one containment probe per key (item_data_gin, storage_ref index). |
-| 273 | `storage/storage.controller.ts:436` | prisma | `findItemIdOwningKey` | item | storage key from the URL | **item-scoped** | StorageController download: the returned id is then checked with ItemsService.get + canRead (signed in) or `access = public` (anonymous) before any bytes are sent. |
-| 274 | `tile-layer/pyramid.worker.ts:169` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
-| 275 | `tile-layer/pyramid.worker.ts:185` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
-| 276 | `tile-layer/pyramid.worker.ts:222` | prisma | `claimNext` | item | none (queue claim) | **system** | Pyramid worker. |
-| 277 | `tile-layer/pyramid.worker.ts:261` | prisma | `beatHeartbeat` | item | claimed item id | **system** | Pyramid worker. |
-| 278 | `tile-layer/pyramid.worker.ts:557` | prisma | `applyPatch` | item | claimed item id | **system** | Pyramid worker. |
-| 279 | `tile-layer/pyramid.worker.ts:565` | prisma | `applyPatch` | item | claimed item id | **system** | Pyramid worker. |
-| 280 | `tile-layer/pyramid.worker.ts:582` | prisma | `clearTilingError` | item | claimed item id | **system** | Pyramid worker. |
-| 281 | `tile-layer/pyramid.worker.ts:590` | prisma | `clearTilingError` | item | claimed item id | **system** | Pyramid worker. |
-| 282 | `tile-layer/pyramid.worker.ts:625` | prisma | `markFailed` | item | claimed item id | **system** | Pyramid worker. |
-| 283 | `tools/recipe-runner.service.ts:546` | prisma | `runSelectionInternal` | observation (through composed CTEs) | target and step source item ids from the recipe | **item-scoped** | items.get(target) + assertFullyReadableLayer on the target and on every step dependency (items.get + isFeatureReadLimited). |
-| 284 | `tools/recipe-runner.service.ts:1174` | prisma | `filterByCorridor` | none (PostGIS on bound values) | none | **system** | Pure computation on request features. Reads no table. |
-| 285 | `tools/recipe-runner.service.ts:1209` | prisma | `buildAnchorBuffers` | none (PostGIS on bound values) | none | **system** | Pure computation. Reads no table. |
-| 286 | `tools/recipe-runner.service.ts:1334` | prisma | `computeAoiBbox` | observation | AOI layer item id from the request | **item-scoped** | Sign-in required, then ItemsService.isFeatureReadLimited (runs items.get, refuses row or area limited shares). |
-| 287 | `tools/recipe-runner.service.ts:1352` | prisma | `computeAoiBbox` | observation | AOI layer item id from the request | **item-scoped** | Sign-in required, then ItemsService.isFeatureReadLimited (runs items.get, refuses row or area limited shares). |
+| 255 | `storage/storage-quota.service.ts:102` | prisma | `reserve` | org_storage_hold (INSERT ... ON CONFLICT DO UPDATE) | org id of the signed-in user, key built from it | **org-scoped** | Takes the hold for an upload, inside the org-row lock of `lockAndRead`. |
+| 256 | `storage/storage-quota.service.ts:132` | prisma | `settle` | org_storage_hold | org id and the upload key | **org-scoped** | Reads this upload's own hold. |
+| 257 | `storage/storage-quota.service.ts:136` | prisma | `settle` | storage_object | org id and the upload key | **org-scoped** | Reads the size already recorded for the key, in this org only. |
+| 258 | `storage/storage-quota.service.ts:148` | prisma | `settle` | org_storage_hold (INSERT ... ON CONFLICT DO UPDATE) | org id and the upload key | **org-scoped** | Holds the extra bytes it found room for, in the same transaction as the check. |
+| 259 | `storage/storage-quota.service.ts:166` | prisma | `release` | org_storage_hold | org id and key | **org-scoped** | Drops one hold. |
+| 260 | `storage/storage-quota.service.ts:184` | prisma | `assertRoom` | org_storage_usage, org_storage_hold | org id of the signed-in user | **org-scoped** | Used plus held bytes of one org, for a job estimate. Read only. |
+| 261 | `storage/storage-quota.service.ts:198` | prisma | `snapshot` | org_storage_usage, org_storage_hold | org id | **org-scoped** | Used and held bytes of one org. Read only. |
+| 262 | `storage/storage-quota.service.ts:229` | prisma | `evaluateThresholds` | org_storage_usage | org id | **org-scoped** | Stores the announced level, inside the org-row lock. |
+| 263 | `storage/storage-quota.service.ts:234` | prisma | `evaluateThresholds` | org_usage_event | org id | **org-scoped** | Writes one event for a mark crossed. |
+| 264 | `storage/storage-quota.service.ts:255` | prisma | `expiredHolds` | org_storage_hold | none (every org's holds past their time) | **system** | Hold sweep, `runAsSystem`: lists holds to settle. Read only. |
+| 265 | `storage/storage-quota.service.ts:265` | prisma | `dropHold` | org_storage_hold | hold id the sweep just read | **system** | Hold sweep: drops a hold whose object is not in the store. |
+| 266 | `storage/storage-quota.service.ts:278` | prisma | `lockAndRead` | org_storage_usage (INSERT ... ON CONFLICT DO NOTHING) | org id | **org-scoped** | Makes sure the org's totals row exists before it is locked. |
+| 267 | `storage/storage-quota.service.ts:281` | prisma | `lockAndRead` | org_storage_usage (FOR UPDATE) | org id | **org-scoped** | Locks the org's totals row: every limit decision for one org runs one after another. |
+| 268 | `storage/storage-quota.service.ts:284` | prisma | `lockAndRead` | org_storage_hold | org id, optionally excluding one key | **org-scoped** | Sum of the org's other holds, expired ones included until the sweep settles them. |
+| 269 | `storage/storage-usage-reconcile.service.ts:427` | prisma | `findMissing` | storage_object | org id from the reconcile | **system** | Count of the org's live rows older than the walk. |
+| 270 | `storage/storage-usage-reconcile.service.ts:477` | prisma | `loadSmallReferenceMaps` | item, group, user, organization | none (URL pattern bound as a parameter) | **system** | Reconcile: which org owns each older public image key. Read once per run; nothing is returned to a user. |
+| 271 | `storage/storage-usage-reconcile.service.ts:517` | prisma | `attribute` | storage_object | keys listed from the bucket | **system** | Reconcile: owner of an older key from a deleted ledger row. |
+| 272 | `storage/storage-usage-reconcile.service.ts:520` | prisma | `attribute` | feature_attachment, item | keys listed from the bucket | **system** | Reconcile: owner of an older attachment key, served by feature_attachment_storage_key_idx. |
+| 273 | `storage/storage-usage-reconcile.service.ts:534` | prisma | `attribute` | item | keys listed from the bucket | **system** | Reconcile: owner of an older file key, one containment probe per key (item_data_gin, storage_ref index). |
+| 274 | `storage/storage.controller.ts:436` | prisma | `findItemIdOwningKey` | item | storage key from the URL | **item-scoped** | StorageController download: the returned id is then checked with ItemsService.get + canRead (signed in) or `access = public` (anonymous) before any bytes are sent. |
+| 275 | `tile-layer/pyramid.worker.ts:169` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
+| 276 | `tile-layer/pyramid.worker.ts:185` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
+| 277 | `tile-layer/pyramid.worker.ts:222` | prisma | `claimNext` | item | none (queue claim) | **system** | Pyramid worker. |
+| 278 | `tile-layer/pyramid.worker.ts:261` | prisma | `beatHeartbeat` | item | claimed item id | **system** | Pyramid worker. |
+| 279 | `tile-layer/pyramid.worker.ts:557` | prisma | `applyPatch` | item | claimed item id | **system** | Pyramid worker. |
+| 280 | `tile-layer/pyramid.worker.ts:565` | prisma | `applyPatch` | item | claimed item id | **system** | Pyramid worker. |
+| 281 | `tile-layer/pyramid.worker.ts:582` | prisma | `clearTilingError` | item | claimed item id | **system** | Pyramid worker. |
+| 282 | `tile-layer/pyramid.worker.ts:590` | prisma | `clearTilingError` | item | claimed item id | **system** | Pyramid worker. |
+| 283 | `tile-layer/pyramid.worker.ts:625` | prisma | `markFailed` | item | claimed item id | **system** | Pyramid worker. |
+| 284 | `tools/recipe-runner.service.ts:546` | prisma | `runSelectionInternal` | observation (through composed CTEs) | target and step source item ids from the recipe | **item-scoped** | items.get(target) + assertFullyReadableLayer on the target and on every step dependency (items.get + isFeatureReadLimited). |
+| 285 | `tools/recipe-runner.service.ts:1174` | prisma | `filterByCorridor` | none (PostGIS on bound values) | none | **system** | Pure computation on request features. Reads no table. |
+| 286 | `tools/recipe-runner.service.ts:1209` | prisma | `buildAnchorBuffers` | none (PostGIS on bound values) | none | **system** | Pure computation. Reads no table. |
+| 287 | `tools/recipe-runner.service.ts:1334` | prisma | `computeAoiBbox` | observation | AOI layer item id from the request | **item-scoped** | Sign-in required, then ItemsService.isFeatureReadLimited (runs items.get, refuses row or area limited shares). |
+| 288 | `tools/recipe-runner.service.ts:1352` | prisma | `computeAoiBbox` | observation | AOI layer item id from the request | **item-scoped** | Sign-in required, then ItemsService.isFeatureReadLimited (runs items.get, refuses row or area limited shares). |
 
 ## Keeping this up to date
 

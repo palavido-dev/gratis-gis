@@ -4079,7 +4079,12 @@ export class ItemsService {
     for (const key of new Set(keys)) {
       if (had.has(key)) continue;
       try {
-        await this.storage.recordUploaded(key, orgOwner(orgId), { itemId });
+        // The size was checked against the limit before the item was
+        // saved (settleNewKeys), so this only records it. Settling
+        // again here could delete a file the saved item points at.
+        const owner = orgOwner(orgId);
+        const size = await this.storage.headObjectSize(key, owner);
+        if (size !== null) await this.storage.recordStoredSize(key, owner, size, itemId);
       } catch (err) {
         this.log.warn(
           `usage ledger: could not record ${key}: ${err instanceof Error ? err.message : err}`,

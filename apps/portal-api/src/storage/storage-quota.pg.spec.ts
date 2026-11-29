@@ -23,8 +23,10 @@ import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import { MemoryS3, withMemoryS3 } from '../testing/memory-s3.js';
 import { EntitlementService } from './entitlement.service.js';
 import { layerScope, measureLayer } from './feature-usage.js';
+import { storageKey } from './object-keys.js';
 import { StorageLedgerService } from './storage-ledger.service.js';
 import { STORAGE_LIMIT_CODE, StorageLimitReachedException } from './storage-quota.js';
+import { StorageHoldSweepService } from './storage-hold-sweep.service.js';
 import { StorageQuotaService } from './storage-quota.service.js';
 import { StorageService } from './storage.service.js';
 
@@ -62,6 +64,7 @@ d('storage hard stop against Postgres (multi mode)', () => {
   let entitlements: EntitlementService;
   let quota: StorageQuotaService;
   let storage: StorageService;
+  let sweeper: StorageHoldSweepService;
   let s3: MemoryS3;
   let before: string | undefined;
 
@@ -121,11 +124,12 @@ d('storage hard stop against Postgres (multi mode)', () => {
     prisma = client as unknown as PrismaService;
     ledger = new StorageLedgerService(prisma);
     entitlements = new EntitlementService(prisma);
-    quota = new StorageQuotaService(prisma, entitlements, {
-      shouldRun: () => true,
-    } as unknown as LeaderElectionService);
+    quota = new StorageQuotaService(prisma, entitlements);
     s3 = new MemoryS3();
     storage = withMemoryS3(new StorageService(new ConfigService(), ledger, quota), s3);
+    sweeper = new StorageHoldSweepService(quota, storage, {
+      shouldRun: () => true,
+    } as unknown as LeaderElectionService);
   });
 
   afterAll(async () => {
@@ -278,24 +282,92 @@ d('storage hard stop against Postgres (multi mode)', () => {
     expect(await heldOf(ORG_A)).toBe(0);
   });
 
-  it('a hold left by a crashed upload is released by the sweep once it runs out', async () => {
+  const K = {
+    crashed: storageKey('item-file', ORG_B),
+    other: storageKey('item-file', ORG_B),
+    old: storageKey('item-file', ORG_B),
+    new: storageKey('item-file', ORG_B),
+    r500: storageKey('item-file', ORG_B),
+    r400: storageKey('item-file', ORG_B),
+    nohold: storageKey('item-file', ORG_B),
+  };
+  const expireHolds = async (org: string): Promise<void> => {
+    await pool.query(
+      "UPDATE org_storage_hold SET expires_at = now() - interval '1 minute' WHERE org_id = $1",
+      [org],
+    );
+  };
+
+  it('a hold whose upload never happened is dropped by the sweep', async () => {
     await setLimit(ORG_B, 1_000_000);
-    await quota.reserve(ORG_B, 'item-file/o/x/crashed', 7_000, { ttlMs: 50 });
+    await quota.reserve(ORG_B, K.crashed, 7_000);
     expect(await heldOf(ORG_B)).toBeGreaterThanOrEqual(7_000);
-    await new Promise((r) => setTimeout(r, 120));
-    await expect(quota.sweepExpiredHolds()).resolves.toBeGreaterThanOrEqual(1);
+    await expireHolds(ORG_B);
+    const out = await sweeper.sweep();
+    expect(out.dropped).toBeGreaterThanOrEqual(1);
     expect(await heldOf(ORG_B)).toBe(0);
   });
 
-  it('an expired hold no longer counts against new uploads even before the sweep', async () => {
-    await setLimit(ORG_B, usedLimitFor(await usedOf(ORG_B), 1_000));
-    await quota.reserve(ORG_B, 'item-file/o/x/old', 900, { ttlMs: 30 });
-    await expect(quota.reserve(ORG_B, 'item-file/o/x/new', 900)).rejects.toBeInstanceOf(
+  it('an upload that landed but was never finalized is counted by the sweep, not lost when its hold expires', async () => {
+    await setLimit(ORG_B, 1_000_000);
+    const startUsed = await usedOf(ORG_B);
+    const signed = await storage.presignUpload('item-file', { orgId: ORG_B }, 'text/plain', 6_000);
+    s3.put(signed.key, Buffer.alloc(6_000)); // the browser PUT, then the tab closed
+    await expireHolds(ORG_B);
+    // Expired, but still counted until the sweep has looked at it.
+    expect(await heldOf(ORG_B)).toBe(6_000);
+    await expect(quota.reserve(ORG_B, K.other, 1)).resolves.toBe(true);
+    await quota.release(ORG_B, K.other);
+    const out = await sweeper.sweep();
+    expect(out.recorded).toBe(1);
+    expect(await heldOf(ORG_B)).toBe(0);
+    expect(await usedOf(ORG_B)).toBe(startUsed + 6_000);
+    // The object is in the ledger, so the daily reconcile has nothing to find.
+    const row = await pool.query('SELECT bytes FROM storage_object WHERE key = $1', [signed.key]);
+    expect(Number(row.rows[0].bytes)).toBe(6_000);
+  });
+
+  it('an expired hold keeps blocking room until the sweep has dealt with it', async () => {
+    await setLimit(ORG_B, (await usedOf(ORG_B)) + 1_000);
+    await quota.reserve(ORG_B, K.old, 900);
+    await expireHolds(ORG_B);
+    await expect(quota.reserve(ORG_B, K.new, 900)).rejects.toBeInstanceOf(
       StorageLimitReachedException,
     );
-    await new Promise((r) => setTimeout(r, 100));
-    await expect(quota.reserve(ORG_B, 'item-file/o/x/new', 900)).resolves.toBe(true);
-    await quota.release(ORG_B, 'item-file/o/x/new');
+    await sweeper.sweep(); // no object under the key: the hold is dropped
+    await expect(quota.reserve(ORG_B, K.new, 900)).resolves.toBe(true);
+    await quota.release(ORG_B, K.new);
+  });
+
+  it('settle holds the extra it found room for, so a second decision cannot take it, and a repeat settle changes nothing', async () => {
+    await setLimit(ORG_B, (await usedOf(ORG_B)) + 1_000);
+    // An object with no hold (it expired and was lost to nothing) and a real size of 600.
+    const key = K.nohold;
+    s3.put(key, Buffer.alloc(600));
+    await quota.settle(ORG_B, key, 600);
+    expect(await heldOf(ORG_B)).toBe(600);
+    // Only 400 is left now: 500 is refused, 400 is not.
+    await expect(quota.reserve(ORG_B, K.r500, 500)).rejects.toBeInstanceOf(
+      StorageLimitReachedException,
+    );
+    await expect(quota.reserve(ORG_B, K.r400, 400)).resolves.toBe(true);
+    // The org is now full, and settling the same key again (an item save
+    // followed by its record step) is a no-op, never a refusal.
+    await expect(quota.settle(ORG_B, key, 600)).resolves.toBeUndefined();
+    expect(await heldOf(ORG_B)).toBe(1_000);
+    await quota.release(ORG_B, key);
+    await quota.release(ORG_B, K.r400);
+  });
+
+  it('a second settle after the ledger has the bytes never refuses, even over the limit', async () => {
+    const signed = await storage.presignUpload('item-file', { orgId: ORG_B }, 'text/plain', 100);
+    s3.put(signed.key, Buffer.alloc(100));
+    await storage.settleUpload(signed.key, { orgId: ORG_B }, 100);
+    await storage.recordStoredSize(signed.key, { orgId: ORG_B }, 100);
+    await setLimit(ORG_B, 1); // now far over
+    await expect(storage.settleUpload(signed.key, { orgId: ORG_B }, 100)).resolves.toBeUndefined();
+    expect(s3.objects.has(signed.key)).toBe(true);
+    await setLimit(ORG_B, 10_000_000);
   });
 
   it("one org's limit and holds never touch another org", async () => {
