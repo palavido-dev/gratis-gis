@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 import { isMultiTenant } from '../common/tenancy.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EntitlementService } from './entitlement.service.js';
 import {
@@ -65,6 +66,7 @@ export class StorageQuotaService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   /** True when this install or org has no storage limit to check. */
@@ -222,7 +224,7 @@ export class StorageQuotaService {
     try {
       const lim = await this.limitOf(orgId);
       if (!lim || lim.limit <= 0) return null;
-      return await this.prisma.$transaction(async (tx) => {
+      const result = await this.prisma.$transaction(async (tx) => {
         const { used, level } = await this.lockAndRead(tx, orgId, null);
         const next = nextThresholdLevel(level, used, lim.limit);
         if (next.level !== level) {
@@ -235,13 +237,42 @@ export class StorageQuotaService {
             INSERT INTO org_usage_event (org_id, threshold, used_bytes, limit_bytes)
             VALUES (${orgId}::uuid, ${next.crossed}, ${BigInt(used)}, ${BigInt(lim.limit)})`);
         }
-        return next.crossed;
+        return { crossed: next.crossed, used };
       });
+      if (result.crossed !== null) {
+        await this.notifyAdmins(orgId, result.crossed, result.used, lim.limit);
+      }
+      return result.crossed;
     } catch (err) {
       this.log.warn(
         `Could not check storage thresholds for ${orgId}: ${err instanceof Error ? err.message : err}`,
       );
       return null;
+    }
+  }
+
+  /** Email the org's admins that a threshold was crossed. Never throws. */
+  private async notifyAdmins(
+    orgId: string,
+    threshold: number,
+    used: number,
+    limit: number,
+  ): Promise<void> {
+    if (!this.notifications) return;
+    try {
+      const admins = await this.prisma.user.findMany({
+        where: { orgId, orgRole: 'admin', deletedAt: null },
+        select: { id: true },
+      });
+      await this.notifications.notifyMany(
+        admins.map((a) => a.id),
+        'storage_threshold',
+        { threshold, usedBytes: used, limitBytes: limit },
+      );
+    } catch (err) {
+      this.log.warn(
+        `Could not queue storage threshold emails for ${orgId}: ${err instanceof Error ? err.message : err}`,
+      );
     }
   }
 

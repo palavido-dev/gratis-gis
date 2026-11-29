@@ -34,6 +34,8 @@ import {
 } from '@/lib/admin-sections';
 import { useT } from '@/lib/i18n/locale-context';
 
+import { StorageUsageBar } from './storage-usage-bar';
+
 const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   users: UserCog,
   sharing: ListChecks,
@@ -94,6 +96,8 @@ export function AdminHome({ operator }: { operator: boolean }) {
         <h1 className="text-2xl font-semibold tracking-tight">{t('adminHome.title')}</h1>
         <p className="mt-0.5 text-sm text-muted">{t('adminHome.intro')}</p>
       </header>
+
+      <StorageUsageBar />
 
       <label className="relative mb-8 block max-w-xl">
         <span className="sr-only">{t('adminHome.searchLabel')}</span>

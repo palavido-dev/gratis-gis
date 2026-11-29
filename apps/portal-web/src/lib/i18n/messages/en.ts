@@ -84,6 +84,14 @@ export const en = {
     configurationTitle: 'Viewer configuration',
     removeLayerAria: 'Remove layer',
   },
+  storageLimit: {
+    title: 'Storage',
+    barLabel: 'Storage used',
+    usage: '{used} of {limit} used ({percent}%)',
+    nearly: 'Storage is nearly full. Delete files you no longer need or ask for a higher limit before uploads are refused.',
+    full: 'Storage is full. New uploads are refused until you free space or the limit is raised. Exports still work.',
+    uploadRefused: 'Storage is full. Free up space or ask an administrator for more, then try again.',
+  },
   adminHome: {
     title: 'Admin',
     intro: 'Settings and tools for running this portal, grouped by what you want to do.',

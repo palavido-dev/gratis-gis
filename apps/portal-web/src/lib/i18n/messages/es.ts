@@ -72,6 +72,14 @@ export const es: Partial<CatalogShape> = {
     configurationTitle: 'Configuración del visor',
     removeLayerAria: 'Quitar capa',
   },
+  storageLimit: {
+    title: 'Almacenamiento',
+    barLabel: 'Almacenamiento en uso',
+    usage: '{used} de {limit} en uso ({percent} %)',
+    nearly: 'El almacenamiento está casi lleno. Elimine los archivos que ya no necesite o solicite un límite mayor antes de que se rechacen las cargas.',
+    full: 'El almacenamiento está lleno. Las cargas nuevas se rechazan hasta que libere espacio o se aumente el límite. Las exportaciones siguen funcionando.',
+    uploadRefused: 'El almacenamiento está lleno. Libere espacio o solicite más a un administrador y vuelva a intentarlo.',
+  },
   adminHome: {
     title: 'Administración',
     intro: 'Ajustes y herramientas para gestionar este portal, agrupados según lo que quiere hacer.',

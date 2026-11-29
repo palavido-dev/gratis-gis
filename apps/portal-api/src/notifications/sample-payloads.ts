@@ -108,4 +108,9 @@ export const SAMPLE_PAYLOADS: { [K in NotificationType]?: unknown } = {
   backup_failed: {
     runId: '00000000-0000-4000-8000-0000000000b1',
   },
+  storage_threshold: {
+    threshold: 95,
+    usedBytes: 9_500_000_000,
+    limitBytes: 10_000_000_000,
+  },
 };
