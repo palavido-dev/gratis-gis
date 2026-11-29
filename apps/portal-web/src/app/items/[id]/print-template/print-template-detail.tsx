@@ -36,6 +36,7 @@ import {
 } from 'react';
 import { useFormat } from '@/lib/i18n/format';
 import { useT } from '@/lib/i18n/locale-context';
+import { profileUnitSystem } from '@/lib/profile-units';
 import { clampPrintMarginIn, maxPrintMarginIn } from '@/lib/print-margin';
 import {
   AlignCenter,
@@ -178,7 +179,7 @@ function defaultElement(kind: PrintElementKind, box: PrintElementBox): PrintElem
         kind: 'scalebar',
         box,
         style: 'bar',
-        units: 'imperial',
+        units: profileUnitSystem(),
       };
     case 'north-arrow':
       return {

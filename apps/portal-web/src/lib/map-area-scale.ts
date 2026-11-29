@@ -21,6 +21,7 @@ import {
   squareMetersPerAreaUnit,
   type AreaUnit,
 } from '@/lib/measure';
+import { profileUnitSystem } from './profile-units';
 import { metersPerPixel as webMercatorMetersPerPixel } from './web-mercator';
 
 /** localStorage key for the area-scale unit preference. */
@@ -152,8 +153,9 @@ export function nextAreaScaleUnit(current: AreaUnit): AreaUnit {
 }
 
 /**
- * Default unit from the profile metric/imperial preference.
- * Imperial (and unset) → acres; metric → hectares.
+ * Default unit from the profile metric/imperial preference, which
+ * follows the locale when nothing is saved. Imperial → acres;
+ * metric → hectares.
  */
 export function defaultAreaScaleUnit(
   profileUnits?: string | null,
@@ -169,11 +171,9 @@ export function readStoredAreaScaleUnit(): AreaUnit {
     if (stored && (AREA_SCALE_UNIT_CYCLE as readonly string[]).includes(stored)) {
       return stored as AreaUnit;
     }
-    return defaultAreaScaleUnit(
-      window.localStorage.getItem('gg-profile-units'),
-    );
+    return defaultAreaScaleUnit(profileUnitSystem());
   } catch {
-    return 'acres';
+    return defaultAreaScaleUnit(profileUnitSystem());
   }
 }
 

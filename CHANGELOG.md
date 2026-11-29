@@ -9,6 +9,15 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ### Added
 
 - Organization lifecycle states on a hosted install: trial, active, read-only, suspended and deleting. A read-only org can view and export its data but not change it (writes answer 403 `org_read_only`); a suspended org lets only its admins sign in and export; public pages of a suspended org read as not found. Background jobs of an org that is not trial or active wait in the queue. The control plane moves an org with `PATCH /orgs/:id` on the operator API, and only the moves the lifecycle allows are accepted. The web app shows a banner for trial and read-only orgs and a notice for a suspended one, in all five languages. The field apps keep queued edits on the device and retry them when the org answers `org_read_only`. A self-hosted install is unchanged.
+- Credential encryption key rotation for the VPS stack. Each stored
+  credential now records which key encrypted it, the portal reads with
+  both the current key and `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` during
+  a rotation, and `credential-rekey.main.js` re-encrypts stored
+  credentials one at a time (dry run by default, `--apply` to write,
+  safe to stop and run again). See `docs/operations/secret-rotation.md`.
+  Keys must now be valid base64 that decodes to 32 bytes, and the
+  portal refuses to start otherwise. Rolling back to an older release
+  loses credentials saved since the upgrade; see `docs/UPGRADING.md`.
 - A separate operator interface for creating and managing
   organizations, for a control system rather than for people. It has
   its own credential (a stored hash, never a user sign-in), answers
@@ -240,7 +249,16 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   shorter side.
 
 ### Fixed
-
+- What's Here, the measure tool, the elevation and visibility tools,
+  the map's area scale and new print scale bars open in metric unless
+  the user's locale is en-US (or another imperial region such as
+  Liberia or Myanmar), instead of always in feet and miles. A choice
+  the user saved still wins. (#859)
+- What's Here shows the size of the area as a readable figure for the
+  user's language and unit family, such as `1,84 km²` in Portuguese or
+  `0.71 mi²` in US English, instead of `1840880.8 m²`. The unit steps
+  up with the size, the PDF report shows the same value, and hovering
+  the figure shows the exact square metres. (#860)
 - The Build page now says up front when AI build is turned off, instead
   of showing an enabled button that fails with a 403 after you type a
   description. The text box and buttons are disabled and a notice
