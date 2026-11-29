@@ -319,6 +319,15 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   400, and an unknown orientation still prints portrait. The
   designer's margin field keeps to zero to a quarter of the sheet's
   shorter side.
+- On a hosted install that serves many organizations
+  (`GRATIS_TENANCY=multi`), AGO import connections now belong to one
+  organization. Before, any org admin could list another org's
+  connections and start a sign-in with them. Now each org's admins
+  create, list, edit, delete and use only their own connections, and
+  the same AGO portal can be registered by more than one org. The
+  operator's own connections stay private unless the operator marks
+  one as shared, and then other orgs can use it but not change it.
+  Self-hosted installs are unchanged.
 
 ### Fixed
 
