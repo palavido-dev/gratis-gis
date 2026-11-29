@@ -280,6 +280,7 @@ jobs:
           bash infra/lib-deploy.test.sh
           bash infra/lib-env.test.sh
           bash infra/install.test.sh
+          bash infra/pitr/lib-pitr.test.sh
           bash infra/restore-from-offsite.test.sh
 
   recovery-integration:
