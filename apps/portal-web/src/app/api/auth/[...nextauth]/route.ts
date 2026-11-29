@@ -2,10 +2,9 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import NextAuth from 'next-auth';
-import { authOptions, sessionWithoutAccessToken } from '@/lib/auth';
+import { authOptionsForHost, sessionWithoutAccessToken } from '@/lib/auth';
+import { hostSlugOf } from '@/lib/tenant-host';
 import { decideSignInOrigin } from '@/lib/auth-origin';
-
-const handler = NextAuth(authOptions);
 
 type RouteContext = { params: Promise<{ nextauth: string[] }> };
 
@@ -30,6 +29,9 @@ function blockOtherSignInHost(req: NextRequest): NextResponse | null {
 async function handle(req: NextRequest, context: RouteContext): Promise<Response> {
   const blocked = blockOtherSignInHost(req);
   if (blocked) return blocked;
+  // Built per request: routed by address, the options carry the
+  // address's org (see authOptionsForHost). Otherwise the same options.
+  const handler = NextAuth(authOptionsForHost(hostSlugOf(req.headers)));
   const res = await handler(req, context);
   if (!req.nextUrl.pathname.endsWith('/session')) return res;
   const type = res.headers.get('content-type') ?? '';

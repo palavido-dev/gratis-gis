@@ -277,6 +277,7 @@ class GratisGIS:
         verify_tls: bool = True,
         user_agent: str = f"gratisgis-python/{__version__}",
         client: Optional[httpx.Client] = None,
+        forwarded_host: Optional[str] = None,
     ) -> None:
         if not api_key:
             raise ValueError(
@@ -302,6 +303,10 @@ class GratisGIS:
                 "Authorization": f"Bearer {api_key}",
                 "Accept": "application/json",
                 "User-Agent": user_agent,
+                # Only for a script run inside the portal's own network
+                # on an install that gives each organization an address:
+                # names the organization's address, as the proxy would.
+                **({"X-Forwarded-Host": forwarded_host} if forwarded_host else {}),
             },
             # A reverse proxy canonicalizing www / no-www or http /
             # https must not break every authenticated call.
@@ -325,6 +330,9 @@ class GratisGIS:
         if missing:
             raise ValueError(f"Missing environment variable(s): {', '.join(missing)}")
         assert url and key  # for type checkers; validated above
+        forwarded = os.environ.get("GRATISGIS_FORWARDED_HOST")
+        if forwarded and "forwarded_host" not in kwargs:
+            kwargs["forwarded_host"] = forwarded
         return cls(url, api_key=key, **kwargs)
 
     # ---------------------------------------------------------------

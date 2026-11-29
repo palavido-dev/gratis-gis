@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { cloudBaseDomain, cloudScheme, hostRoutingOn } from './tenant-host';
+
 /**
  * Canonical public URL for THIS portal deployment.  Used by SEO
  * helpers (sitemap, robots, openGraph, JSON-LD, canonical link
@@ -17,6 +19,10 @@
  * callers can safely concatenate `/path`.
  */
 export function getPortalUrl(env: NodeJS.ProcessEnv = process.env): string {
+  // Routed by address there is no one public URL. Pages that know the
+  // request use its own address; this is the base domain's, for the
+  // few places that do not.
+  if (hostRoutingOn(env)) return `${cloudScheme(env)}://${cloudBaseDomain(env)}`;
   const raw = env.NEXT_PUBLIC_PORTAL_URL?.trim();
   if (raw && raw.length > 0) {
     return raw.replace(/(?<!\/)\/+$/, '');

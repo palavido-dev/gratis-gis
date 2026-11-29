@@ -55,6 +55,18 @@ class TestConstruction:
         assert gg.portal_url == "https://portal.example"
         gg.close()
 
+    def test_from_env_names_the_org_address_when_asked(self, monkeypatch):
+        monkeypatch.setenv("GRATISGIS_URL", "http://portal-api:4000")
+        monkeypatch.setenv("GRATISGIS_API_KEY", "ggk_env")
+        monkeypatch.setenv("GRATISGIS_FORWARDED_HOST", "acme.cloud.example")
+        gg = GratisGIS.from_env()
+        assert gg._client.headers["x-forwarded-host"] == "acme.cloud.example"
+        gg.close()
+        monkeypatch.delenv("GRATISGIS_FORWARDED_HOST")
+        gg = GratisGIS.from_env()
+        assert "x-forwarded-host" not in gg._client.headers
+        gg.close()
+
     def test_sends_the_key_as_a_bearer_token(self, monkeypatch):
         seen = {}
 

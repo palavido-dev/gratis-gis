@@ -11,6 +11,7 @@ import { NotificationTemplateService } from './notification-template.service.js'
 import { renderNotification, type RenderContext } from './templates.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { RunAsSystem, runAsOrg } from '../common/tenant-context.js';
+import { hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { ORG_STATES, orgStateAllows } from '../org-state/org-state.js';
 
@@ -312,19 +313,24 @@ export class NotificationsWorker {
     try {
       const recipient = await this.prisma.user.findFirst({
         where: { id: row.userId },
-        select: { orgId: true },
+        select: { orgId: true, org: { select: { slug: true } } },
       });
+      // Links in the mail point at the address of the recipient's own
+      // org when the install routes by address.
+      const ctx = hostRoutingEnabled()
+        ? { ...this.renderCtx, baseUrl: orgBaseUrl(recipient?.org.slug) }
+        : this.renderCtx;
       if (recipient?.orgId) {
         rendered = await this.templates.renderOverride(
           recipient.orgId,
           row.type,
           row.channel,
           row.payload,
-          this.renderCtx,
+          ctx,
         );
       }
       if (!rendered) {
-        rendered = renderNotification(row.type, row.payload, this.renderCtx);
+        rendered = renderNotification(row.type, row.payload, ctx);
       }
     } catch (err) {
       // A lookup or render that throws (a malformed payload, a
