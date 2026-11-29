@@ -35,6 +35,7 @@ import type {
 import { resolvePaperInches } from '@gratis-gis/shared-types';
 
 import { PrintRenderer } from './print-renderer';
+import { forwardedForHeader } from '@/lib/api';
 import { printLocale, printTimeZone } from '@/lib/print-request-context';
 
 const PRIVATE_API_BASE =
@@ -82,7 +83,9 @@ export default async function PrintPreviewPage(props: Props) {
     `${PRIVATE_API_BASE}/api/print/internal/load-job`,
     {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      // The renderer sends the org's address with every page request;
+      // pass it on so a routed install sees which org this is.
+      headers: { 'content-type': 'application/json', ...(await forwardedForHeader()) },
       body: JSON.stringify({ token: renderToken }),
       cache: 'no-store',
     },

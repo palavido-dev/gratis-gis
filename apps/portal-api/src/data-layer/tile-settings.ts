@@ -18,6 +18,7 @@
  * therefore changes the key, and the old entries age out unread.
  */
 import { BadRequestException } from '@nestjs/common';
+import { currentBaseUrl } from '../common/tenant-host.js';
 import {
   MAX_FEATURES_PER_TILE,
   TILE_CACHE_DEFAULT_PRIVATE,
@@ -430,17 +431,15 @@ export function storedLayerBounds(
 }
 
 /**
- * Absolute origin for URLs in a TileJSON. PORTAL_BASE_URL only: a
+ * Absolute origin for URLs in a TileJSON. The configured URL, or the
+ * address of the org the request is for on an install that routes by
+ * address, and nothing a client sends: a
  * TileJSON is a document clients cache and share, so it must never
  * echo a client-supplied Host or X-Forwarded-Host. Unset falls back to
  * the local dev origin, the same default the mail templates use.
  */
 export function tileJsonBase(): string {
-  const raw = process.env.PORTAL_BASE_URL?.trim();
-  return (raw && raw.length > 0 ? raw : 'http://localhost:3000').replace(
-    /(?<!\/)\/+$/,
-    '',
-  );
+  return currentBaseUrl();
 }
 
 /** The attribution string stored on a layer or its item, if any. */

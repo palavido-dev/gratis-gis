@@ -14,6 +14,7 @@ The files live in `apps/portal-api/src/testing/isolation/`:
 | `routes-coverage.spec.ts`     | Fails when a route is missing from `routes.ts`. Needs no database.   |
 | `isolation.multi.pg.spec.ts`  | The probe with `GRATIS_TENANCY=multi`.                               |
 | `isolation.single.pg.spec.ts` | The same probe in single mode, the self-hosted default.              |
+| `isolation.hosts.pg.spec.ts`  | The multi probe with each org at its own address, plus the address rules. See `org-addresses.md`. |
 | `topics.ts`                   | Cases that are not one route: clips, map extents, sockets and so on. |
 | `storage-topics.ts`           | Object storage: keys, crafted paths and every storage call, per org. |
 | `harness.ts`, `seed.ts`       | Starting the app and creating the two orgs.                          |
