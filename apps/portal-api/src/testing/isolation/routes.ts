@@ -124,6 +124,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/operator/v1/orgs': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
   'PATCH /api/operator/v1/orgs/:id': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
   'POST /api/operator/v1/orgs/:id/owner-invite': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'DELETE /api/operator/v1/orgs/:id': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
+  'POST /api/operator/v1/hosts/reconcile': skip('no-tenant-data', 'operator credential, not an org session; see src/operator/operator.pg.spec.ts'),
   // ---------------------------------------------------------------- health, info
   'GET /health': none(),
   'GET /api/portal-info': pubNone({

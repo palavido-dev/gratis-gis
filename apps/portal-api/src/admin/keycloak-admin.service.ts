@@ -103,6 +103,9 @@ export interface KeycloakUserUpdateInput {
   orgRole?: 'viewer' | 'contributor' | 'admin';
 }
 
+/** Longest any one call to Keycloak may take when provisioning, well under the call lease. */
+const KEYCLOAK_CALL_TIMEOUT_MS = 15_000;
+
 @Injectable()
 export class KeycloakAdminService implements OnApplicationBootstrap {
   private readonly logger = new Logger(KeycloakAdminService.name);
@@ -278,6 +281,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body,
+        signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
       });
     } catch (err) {
       this.logger.error(`Keycloak token endpoint unreachable: ${String(err)}`);
@@ -436,6 +440,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       ]);
       const res = await fetch(this.adminUrl(`/users?${qs.toString()}`), {
         headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
       });
       if (!res.ok) {
         throw new BadGatewayException(
@@ -527,6 +532,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
         'content-type': 'application/json',
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
     });
     if (!res.ok) {
       await res.text();
@@ -655,6 +661,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
           'content-type': 'application/json',
         },
         body: JSON.stringify(actions),
+        signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
       },
     );
     if (!res.ok) {
@@ -944,14 +951,14 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     );
   }
 
-  /** Whether the web client lists this address as a redirect and a web origin. */
-  async webClientHasHost(origin: string): Promise<boolean> {
+  /** The addresses, of those given, that the web client does not yet list. */
+  async webClientMissingHosts(origins: string[]): Promise<string[]> {
     const token = await this.getAccessToken();
     const headers = { authorization: `Bearer ${token}` };
     const clientId = process.env.KEYCLOAK_WEB_CLIENT_ID ?? 'portal-web';
     const listRes = await fetch(
       this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`),
-      { headers, signal: AbortSignal.timeout(20_000) },
+      { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) },
     );
     if (!listRes.ok) {
       throw new BadGatewayException(`Keycloak client lookup failed: ${listRes.status}`);
@@ -960,16 +967,15 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!id) throw new BadGatewayException(`Keycloak has no client named ${clientId}`);
     const getRes = await fetch(this.adminUrl(`/clients/${id}`), {
       headers,
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
     });
     if (!getRes.ok) {
       throw new BadGatewayException(`Keycloak client read failed: ${getRes.status}`);
     }
     const client = (await getRes.json()) as { redirectUris?: string[]; webOrigins?: string[] };
-    return (
-      (client.redirectUris ?? []).includes(`${origin}/*`) &&
-      (client.webOrigins ?? []).includes(origin)
-    );
+    const redirects = new Set(client.redirectUris ?? []);
+    const webOrigins = new Set(client.webOrigins ?? []);
+    return origins.filter((o) => !redirects.has(`${o}/*`) || !webOrigins.has(o));
   }
 
   /**
@@ -981,6 +987,11 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * an organization and must not call it done.
    */
   async ensureWebClientHost(origin: string): Promise<void> {
+    await this.ensureWebClientHosts([origin]);
+  }
+
+  /** Like ensureWebClientHost for several addresses, in one read and one write. */
+  async ensureWebClientHosts(origins: string[]): Promise<void> {
     const token = await this.getAccessToken();
     const headers = {
       authorization: `Bearer ${token}`,
@@ -989,7 +1000,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     const clientId = process.env.KEYCLOAK_WEB_CLIENT_ID ?? 'portal-web';
     const listRes = await fetch(
       this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`),
-      { headers },
+      { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS), },
     );
     if (!listRes.ok) {
       throw new BadGatewayException(`Keycloak client lookup failed: ${listRes.status}`);
@@ -999,7 +1010,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!id) {
       throw new BadGatewayException(`Keycloak has no client named ${clientId}`);
     }
-    const getRes = await fetch(this.adminUrl(`/clients/${id}`), { headers });
+    const getRes = await fetch(this.adminUrl(`/clients/${id}`), { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS), });
     if (!getRes.ok) {
       throw new BadGatewayException(`Keycloak client read failed: ${getRes.status}`);
     }
@@ -1007,16 +1018,18 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       redirectUris?: string[];
       webOrigins?: string[];
     };
-    const redirect = `${origin}/*`;
     const redirectUris = client.redirectUris ?? [];
     const webOrigins = client.webOrigins ?? [];
-    if (redirectUris.includes(redirect) && webOrigins.includes(origin)) return;
-    if (!redirectUris.includes(redirect)) client.redirectUris = [...redirectUris, redirect];
-    if (!webOrigins.includes(origin)) client.webOrigins = [...webOrigins, origin];
+    const newRedirects = origins.map((o) => `${o}/*`).filter((r) => !redirectUris.includes(r));
+    const newOrigins = origins.filter((o) => !webOrigins.includes(o));
+    if (newRedirects.length === 0 && newOrigins.length === 0) return;
+    client.redirectUris = [...redirectUris, ...newRedirects];
+    client.webOrigins = [...webOrigins, ...newOrigins];
     const putRes = await fetch(this.adminUrl(`/clients/${id}`), {
       method: 'PUT',
       headers,
       body: JSON.stringify(client),
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
     });
     if (!putRes.ok) {
       await putRes.text();

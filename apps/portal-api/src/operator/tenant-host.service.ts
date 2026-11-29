@@ -36,6 +36,29 @@ export class TenantHostService {
     if (origin === null) {
       throw new Error('CLOUD_BASE_DOMAIN is not set, so there is no address to register');
     }
+    await this.ensureAll([origin]);
+  }
+
+  /**
+   * Make sure every org that is past setup has its address on the web
+   * client, and add the ones that are missing, in one write. Returns
+   * how many it checked and which it added. For the operator to run
+   * after a change in Keycloak, a restore, or a lost update.
+   */
+  async reconcile(): Promise<{ checked: number; added: string[] }> {
+    const orgs = await this.prisma.organization.findMany({
+      where: { state: { not: 'provisioning' } },
+      select: { slug: true },
+      orderBy: { slug: 'asc' },
+    });
+    const origins = orgs.map((o) => tenantOrigin(o.slug)).filter((o): o is string => o !== null);
+    if (origins.length === 0) return { checked: 0, added: [] };
+    const added = await this.ensureAll(origins);
+    return { checked: origins.length, added };
+  }
+
+  /** The locked read-change-write-verify, for one address or many. Returns what it added. */
+  private async ensureAll(origins: string[]): Promise<string[]> {
     await this.prisma.operatorRequest.createMany({
       data: [
         {
@@ -48,17 +71,21 @@ export class TenantHostService {
       ],
       skipDuplicates: true,
     });
-    await this.prisma.$transaction(
+    return this.prisma.$transaction(
       async (tx) => {
         // Taking the row lock: the next run waits here until this commits.
         await tx.operatorRequest.updateMany({
           where: { key: HOST_LOCK_KEY },
           data: { updatedAt: new Date() },
         });
-        await this.keycloak.ensureWebClientHost(origin);
-        if (!(await this.keycloak.webClientHasHost(origin))) {
-          throw new Error(`Keycloak does not list ${origin} after the update`);
+        const missing = await this.keycloak.webClientMissingHosts(origins);
+        if (missing.length === 0) return [];
+        await this.keycloak.ensureWebClientHosts(missing);
+        const still = await this.keycloak.webClientMissingHosts(missing);
+        if (still.length > 0) {
+          throw new Error(`Keycloak does not list ${still.length} address(es) after the update`);
         }
+        return missing;
       },
       { maxWait: 60_000, timeout: 120_000 },
     );

@@ -304,16 +304,19 @@ export class MemoryRealm {
       // Like Keycloak: read the whole list, wait, write the whole list
       // back. Two overlapping calls lose one address unless the caller
       // serializes them.
-      async ensureWebClientHost(origin: string) {
+      async ensureWebClientHosts(origins: string[]) {
         call('ensureWebClientHost');
         const snapshot = [...clientOrigins];
         await new Promise((r) => setTimeout(r, 40));
         clientOrigins.clear();
-        for (const o of [...snapshot, origin]) clientOrigins.add(o);
+        for (const o of [...snapshot, ...origins]) clientOrigins.add(o);
       },
-      async webClientHasHost(origin: string) {
-        call('webClientHasHost');
-        return clientOrigins.has(origin);
+      async ensureWebClientHost(origin: string) {
+        await (overrides.ensureWebClientHosts as (o: string[]) => Promise<void>)([origin]);
+      },
+      async webClientMissingHosts(origins: string[]) {
+        call('webClientMissingHosts');
+        return origins.filter((o) => !clientOrigins.has(o));
       },
       async createUser(input: {
         username: string;

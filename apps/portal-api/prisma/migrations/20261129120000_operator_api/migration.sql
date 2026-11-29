@@ -27,6 +27,7 @@ CREATE TABLE "operator_request" (
     "request_hash" TEXT NOT NULL,
     "status" TEXT NOT NULL DEFAULT 'in_progress',
     "org_id" UUID,
+    "holder" TEXT,
     "response_code" INTEGER,
     "response" JSONB,
     "lease_until" TIMESTAMPTZ(6),

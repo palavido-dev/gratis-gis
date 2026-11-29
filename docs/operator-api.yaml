@@ -116,6 +116,29 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/OrgDetail' }
         '404': { $ref: '#/components/responses/Error' }
+    delete:
+      summary: Give up on an org that never finished setup
+      description: |
+        Only an org still in state `provisioning` can be removed. It
+        deletes the org, everything its setup wrote, and the owner
+        account it made in the identity provider. A live org gets 409.
+        No audit row is kept, since the org's audit log goes with it;
+        the call itself is kept under its Idempotency-Key.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orgId: { type: string, format: uuid }
+                  removed: { type: boolean }
+                  removedAccounts: { type: integer }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
     patch:
       summary: Change name, plan, region, external reference, or move between trial and active
       description: |
@@ -137,6 +160,22 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '404': { $ref: '#/components/responses/Error' }
         '409': { $ref: '#/components/responses/Error' }
+  /hosts/reconcile:
+    post:
+      summary: Put back any organization address missing from the sign-in client
+      description: |
+        Checks every org that is past setup and adds the addresses that
+        are missing in one update. Safe to repeat.
+      responses:
+        '200':
+          description: What was checked and added
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  checked: { type: integer }
+                  added: { type: array, items: { type: string } }
   /orgs/{id}/owner-invite:
     post:
       summary: Send the first admin the set-password email again

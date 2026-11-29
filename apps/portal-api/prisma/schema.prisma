@@ -2135,6 +2135,10 @@ model OperatorRequest {
   status       String    @default("in_progress")
   /// Org this call created or changed, once known.
   orgId        String?   @map("org_id") @db.Uuid
+  /// Who holds the call now. Only the holder may extend or finish it,
+  /// so a run whose lease was taken over cannot overwrite the new
+  /// holder's answer.
+  holder       String?
   responseCode Int?      @map("response_code")
   response     Json?
   /// An in-progress call that is not finished by this time may be

@@ -11,7 +11,7 @@ import { keycloakOrgAttribute } from '../admin/keycloak-org.js';
 import { AuthSyncService } from '../auth/auth-sync.service.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { hashRequest, IdempotencyService } from './idempotency.service.js';
+import { hashRequest, IdempotencyService, type Lease } from './idempotency.service.js';
 import { OperatorAuditService } from './operator-audit.service.js';
 import { OperatorError } from './operator-error.js';
 import { TenantHostService } from './tenant-host.service.js';
@@ -151,14 +151,18 @@ export class ProvisioningService {
       );
       if (begun.kind === 'replay') return { code: begun.code, body: begun.body };
       try {
-        const out = await this.provision(key, input, begun.kind === 'resume' ? begun.orgId : null);
+        const out = await this.provision(
+          begun.lease,
+          input,
+          begun.kind === 'resume' ? begun.orgId : null,
+        );
         const body = {
           orgId: out.orgId,
           slug: out.slug,
           state: out.state,
           ownerInviteSent: out.ownerInviteSent,
         };
-        await this.idempotency.complete(key, 201, body, out.orgId);
+        await this.idempotency.complete(begun.lease, 201, body, out.orgId);
         await this.audit.record(caller, 'operator.org.create', out.orgId, 'succeeded', {
           slug: out.slug,
           state: out.state,
@@ -167,7 +171,7 @@ export class ProvisioningService {
       } catch (e) {
         if (e instanceof SimulatedCrash) throw e;
         if (e instanceof StepFailed) {
-          await this.idempotency.fail(key);
+          await this.idempotency.fail(begun.lease);
           await this.audit.record(caller, 'operator.org.create', e.orgId, 'failed', {
             step: e.step,
           });
@@ -180,10 +184,10 @@ export class ProvisioningService {
         }
         if (e instanceof OperatorError) {
           // A refusal is a final answer for this key: repeat it as is.
-          await this.idempotency.complete(key, e.getStatus(), e.getResponse());
+          await this.idempotency.complete(begun.lease, e.getStatus(), e.getResponse());
           throw e;
         }
-        await this.idempotency.fail(key);
+        await this.idempotency.fail(begun.lease);
         throw e;
       }
     });
@@ -194,7 +198,7 @@ export class ProvisioningService {
    * an earlier run of the same call already made, if any.
    */
   async provision(
-    key: string,
+    lease: Lease,
     input: ProvisionInput,
     resumeOrgId: string | null,
   ): Promise<ProvisionResult> {
@@ -204,18 +208,18 @@ export class ProvisioningService {
         : null;
       if (!org) {
         await this.validateNew(input);
-        org = await this.createOrgRow(key, input);
+        org = await this.createOrgRow(lease, input);
         await this.afterStep('org_row');
       }
       const o = org;
       const ownerEmail = input.ownerEmail;
 
-      await this.step(key, o.id, 'keycloak_user', () => this.makeKeycloakUser(o, input));
-      await this.step(key, o.id, 'local_user', async () => {
+      await this.step(lease, o.id, 'keycloak_user', () => this.makeKeycloakUser(o, input));
+      await this.step(lease, o.id, 'local_user', async () => {
         const kc = await this.ownerAccount(o.slug, ownerEmail);
         await this.makeLocalUser(o, input, kc.id);
       });
-      await this.step(key, o.id, 'seed_defaults', async () => {
+      await this.step(lease, o.id, 'seed_defaults', async () => {
         const owner = await this.prisma.user.findFirst({
           where: { orgId: o.id, username: ownerEmail },
           select: { id: true },
@@ -224,7 +228,7 @@ export class ProvisioningService {
         await this.authSync.seedOrgDefaults(o.id, owner.id);
       });
       await this.step(
-        key,
+        lease,
         o.id,
         'tenant_host',
         async () => {
@@ -233,13 +237,13 @@ export class ProvisioningService {
         },
         { recheck: true },
       );
-      await this.step(key, o.id, 'activate', async () => {
+      await this.step(lease, o.id, 'activate', async () => {
         await this.prisma.organization.updateMany({
           where: { id: o.id, state: 'provisioning' },
           data: { state: input.startState },
         });
       });
-      await this.step(key, o.id, 'invite_email', async () => {
+      await this.step(lease, o.id, 'invite_email', async () => {
         await this.sendOwnerInvite(o.id, o.slug, ownerEmail, { quiet: true });
       });
 
@@ -255,7 +259,7 @@ export class ProvisioningService {
   }
 
   /** Make the org row, link the call to it and record step one, in one transaction. */
-  private async createOrgRow(key: string, input: ProvisionInput): Promise<Organization> {
+  private async createOrgRow(lease: Lease, input: ProvisionInput): Promise<Organization> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const org = await tx.organization.create({
@@ -272,7 +276,10 @@ export class ProvisioningService {
         await tx.orgProvisioning.create({
           data: { orgId: org.id, step: 'org_row', status: 'done' },
         });
-        await tx.operatorRequest.updateMany({ where: { key }, data: { orgId: org.id } });
+        await tx.operatorRequest.updateMany({
+          where: { key: lease.key, holder: lease.holder },
+          data: { orgId: org.id },
+        });
         return org;
       });
     } catch (e) {
@@ -290,7 +297,7 @@ export class ProvisioningService {
 
   /** Run one step unless it is already recorded as done. */
   private async step(
-    key: string,
+    lease: Lease,
     orgId: string,
     step: ProvisionStep,
     fn: () => Promise<void>,
@@ -302,12 +309,12 @@ export class ProvisioningService {
       // looked at again on a repeat, because something else may have
       // overwritten it since. Its work is a no-op when all is well.
       if (opts.recheck) {
-        await this.idempotency.extend(key);
+        await this.idempotency.extend(lease);
         await fn();
       }
       return;
     }
-    await this.idempotency.extend(key);
+    await this.idempotency.extend(lease);
     await this.prisma.orgProvisioning.upsert({
       where: { orgId_step: { orgId, step } },
       create: { orgId, step, status: 'running' },
@@ -404,6 +411,41 @@ export class ProvisioningService {
       });
       if (again?.orgId !== org.id) throw e;
     }
+  }
+
+  /**
+   * Give up on an org that never finished setup: remove it, its owner
+   * account in the identity provider if one was made, and everything
+   * the steps wrote. Only an org still in `provisioning` can go, so a
+   * live org can never be removed here. Safe to repeat.
+   */
+  async abandon(orgId: string): Promise<{ removedAccounts: number }> {
+    const org = await this.prisma.organization.findFirst({ where: { id: orgId } });
+    if (!org) throw new OperatorError(404, 'org_not_found', 'No such organization.');
+    if (org.state !== 'provisioning') {
+      throw new OperatorError(
+        409,
+        'org_not_abandonable',
+        'Only an organization that is still being set up can be abandoned.',
+      );
+    }
+    const users = await this.prisma.user.findMany({
+      where: { orgId },
+      select: { username: true, email: true },
+    });
+    let removedAccounts = 0;
+    for (const u of users) {
+      const found = await this.keycloak.findAccountsByUsernameOrEmail(u.username, u.email);
+      for (const a of found) {
+        // Only an account this org made: never one that belongs elsewhere.
+        if (keycloakOrgAttribute(a) !== org.slug) continue;
+        await this.keycloak.deleteUser(a.id);
+        removedAccounts += 1;
+      }
+    }
+    // The state is checked again in the delete itself.
+    await this.prisma.organization.deleteMany({ where: { id: orgId, state: 'provisioning' } });
+    return { removedAccounts };
   }
 
   /**

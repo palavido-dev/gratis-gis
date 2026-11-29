@@ -10,6 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 
 import { AuthSyncService } from '../auth/auth-sync.service.js';
+import { hashRequest, IdempotencyService } from './idempotency.service.js';
 import {
   bootIsolationApp,
   createMigratedDatabase,
@@ -556,6 +557,103 @@ d('operator interface, multi mode', () => {
     });
   });
 
+  describe('a call taken over', () => {
+    it('stops the old holder from extending or finishing once a repeat took the call', async () => {
+      const idem = app.app.get(IdempotencyService);
+      const key = `lease-token-${n}-tttttttt`;
+      const hash = hashRequest('org.create', '', { a: 1 });
+      const first = await idem.begin(key, 'org.create', hash);
+      expect(first.kind).toBe('fresh');
+      if (first.kind !== 'fresh') return;
+      await pool.query(
+        `update operator_request set lease_until = now() - interval '1 second' where key = $1`,
+        [key],
+      );
+      const second = await idem.begin(key, 'org.create', hash);
+      expect(second.kind).toBe('resume');
+      if (second.kind !== 'resume') return;
+      expect(second.lease.holder).not.toBe(first.lease.holder);
+      await expect(idem.extend(first.lease)).rejects.toMatchObject({ status: 409 });
+      await expect(idem.complete(first.lease, 201, { stale: true })).rejects.toMatchObject({
+        status: 409,
+      });
+      await idem.complete(second.lease, 201, { fresh: true });
+      const again = await idem.begin(key, 'org.create', hash);
+      expect(again).toMatchObject({ kind: 'replay', code: 201, body: { fresh: true } });
+    });
+  });
+
+  describe('abandoning a stuck org', () => {
+    it('removes an org that never finished, and its owner account, and nothing else', async () => {
+      const body = newOrg();
+      app.realm.onCall = (m) => {
+        if (m === 'ensureWebClientHost') throw new Error('client update refused');
+      };
+      const r = await call(app, 'POST', '/orgs', { body, key: `abandon-c-${n}-uuuuuuu` });
+      app.realm.onCall = undefined;
+      expect(r.status).toBe(502);
+      const orgId = r.body.error.orgId;
+      expect([...app.realm.users.values()].filter((u) => u.email === body.ownerEmail)).toHaveLength(
+        1,
+      );
+      const others = await orgCount();
+
+      const key = `abandon-${n}-vvvvvvvvv`;
+      const del = await call(app, 'DELETE', `/orgs/${orgId}`, { key });
+      expect(del.status).toBe(200);
+      expect(del.body).toMatchObject({ orgId, removed: true, removedAccounts: 1 });
+      expect(await orgCount()).toBe(others - 1);
+      expect(await count('select count(*) n from "user" where org_id = $1', [orgId])).toBe(0);
+      expect(await count('select count(*) n from item where org_id = $1', [orgId])).toBe(0);
+      expect([...app.realm.users.values()].filter((u) => u.email === body.ownerEmail)).toHaveLength(
+        0,
+      );
+      // The same call again gets the same answer.
+      const again = await call(app, 'DELETE', `/orgs/${orgId}`, { key });
+      expect(again.body).toEqual(del.body);
+      // The slug can be used again.
+      const redo = await call(app, 'POST', '/orgs', { body, key: `abandon-redo-${n}-wwwwww` });
+      expect(redo.status).toBe(201);
+    });
+
+    it('refuses to remove an org that is set up', async () => {
+      const r = await call(app, 'POST', '/orgs', {
+        body: newOrg(),
+        key: `abandon-live-${n}-xxxxx`,
+      });
+      const del = await call(app, 'DELETE', `/orgs/${r.body.orgId}`, {
+        key: `abandon-live-d-${n}-yyyy`,
+      });
+      expect(del.status).toBe(409);
+      expect(del.body.error.code).toBe('org_not_abandonable');
+      expect(await orgCount()).toBeGreaterThan(0);
+      expect((await call(app, 'GET', `/orgs/${r.body.orgId}`)).status).toBe(200);
+    });
+  });
+
+  describe('address reconcile', () => {
+    it('adds the address of every finished org that went missing, and says which', async () => {
+      const a = await call(app, 'POST', '/orgs', { body: newOrg(), key: `recon-a-${n}-zzzzzzzz` });
+      const b = await call(app, 'POST', '/orgs', { body: newOrg(), key: `recon-b-${n}-zzzzzzzz` });
+      const originA = `https://${a.body.slug}.example.test`;
+      const originB = `https://${b.body.slug}.example.test`;
+      app.realm.clientOrigins.delete(originA);
+      app.realm.clientOrigins.delete(originB);
+      const r = await call(app, 'POST', '/hosts/reconcile');
+      expect(r.status).toBe(200);
+      expect(r.body.added).toEqual(expect.arrayContaining([originA, originB]));
+      expect(app.realm.clientOrigins.has(originA)).toBe(true);
+      expect(app.realm.clientOrigins.has(originB)).toBe(true);
+      // Nothing missing: nothing added.
+      const again = await call(app, 'POST', '/hosts/reconcile');
+      expect(again.body.added).toEqual([]);
+    });
+
+    it('needs the operator token', async () => {
+      expect((await call(app, 'POST', '/hosts/reconcile', { token: null })).status).toBe(401);
+    });
+  });
+
   describe('reading and changing', () => {
     it('lists, filters and pages', async () => {
       const a = await call(app, 'POST', '/orgs', {
@@ -671,6 +769,8 @@ d('operator interface, single mode', () => {
       ['POST', '/orgs'],
       ['PATCH', `/orgs/${randomUUID()}`],
       ['POST', `/orgs/${randomUUID()}/owner-invite`],
+      ['DELETE', `/orgs/${randomUUID()}`],
+      ['POST', '/hosts/reconcile'],
     ] as const) {
       for (const token of [TOKEN, null]) {
         const r = await call(app, method, path, {

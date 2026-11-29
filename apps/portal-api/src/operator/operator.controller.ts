@@ -2,6 +2,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
@@ -26,6 +27,7 @@ import { OperatorError } from './operator-error.js';
 import { OperatorOrgsService, orgSummary } from './operator-orgs.service.js';
 import { CreateOrgDto, UpdateOrgDto } from './operator.dto.js';
 import { ProvisioningService } from './provisioning.service.js';
+import { TenantHostService } from './tenant-host.service.js';
 
 interface Answer {
   code: number;
@@ -57,6 +59,7 @@ export class OperatorController {
     private readonly provisioning: ProvisioningService,
     private readonly idempotency: IdempotencyService,
     private readonly audit: OperatorAuditService,
+    private readonly hosts: TenantHostService,
   ) {}
 
   @Get('health')
@@ -130,6 +133,34 @@ export class OperatorController {
     });
   }
 
+  /**
+   * Give up on an org stuck in setup. Writes no audit row: the org's
+   * own audit log goes with it. The call is kept under its key.
+   */
+  @Delete('orgs/:id')
+  async abandon(
+    @Param('id') id: string,
+    @Headers('idempotency-key') keyHeader: string | undefined,
+    @Req() req: OperatorRequest,
+    @Res({ passthrough: true }) res: ResLike,
+  ) {
+    return this.once(keyHeader, 'org.abandon', id, {}, req, res, async () => {
+      await this.orgs.find(id);
+      const out = await this.provisioning.abandon(id);
+      return {
+        code: 200,
+        body: { orgId: id, removed: true, removedAccounts: out.removedAccounts },
+      };
+    });
+  }
+
+  /** Put back any organization address missing from the sign-in client. */
+  @Post('hosts/reconcile')
+  @HttpCode(200)
+  async reconcileHosts() {
+    return runAsSystem('operator:hosts.reconcile', () => this.hosts.reconcile());
+  }
+
   @Post('orgs/:id/owner-invite')
   @HttpCode(200)
   async ownerInvite(
@@ -201,19 +232,19 @@ export class OperatorController {
       }
       try {
         const answer = await run();
-        await this.idempotency.complete(key, answer.code, answer.body, answer.orgId);
+        await this.idempotency.complete(begun.lease, answer.code, answer.body, answer.orgId);
         res.status(answer.code);
         return answer.body;
       } catch (e) {
         if (e instanceof RetryableAnswer) {
-          await this.idempotency.fail(key);
+          await this.idempotency.fail(begun.lease);
           throw e.error;
         }
         if (e instanceof OperatorError && e.getStatus() < 500) {
-          await this.idempotency.complete(key, e.getStatus(), e.getResponse());
+          await this.idempotency.complete(begun.lease, e.getStatus(), e.getResponse());
           throw e;
         }
-        await this.idempotency.fail(key);
+        await this.idempotency.fail(begun.lease);
         throw e;
       }
     });

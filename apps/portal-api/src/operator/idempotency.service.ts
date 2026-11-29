@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -46,9 +46,15 @@ function stableJson(v: unknown): string {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(',')}}`;
 }
 
+/** Proof of holding a call: its key and the holder token that only this run knows. */
+export interface Lease {
+  key: string;
+  holder: string;
+}
+
 export type Begun =
-  | { kind: 'fresh' }
-  | { kind: 'resume'; orgId: string | null }
+  | { kind: 'fresh'; lease: Lease }
+  | { kind: 'resume'; lease: Lease; orgId: string | null }
   | { kind: 'replay'; code: number; body: unknown };
 
 /**
@@ -67,12 +73,13 @@ export class IdempotencyService {
   constructor(private readonly prisma: PrismaService) {}
 
   async begin(key: string, action: string, requestHash: string): Promise<Begun> {
-    const lease = new Date(Date.now() + leaseMs());
+    const until = new Date(Date.now() + leaseMs());
+    const lease: Lease = { key, holder: randomUUID() };
     const created = await this.prisma.operatorRequest.createMany({
-      data: [{ key, action, requestHash, leaseUntil: lease }],
+      data: [{ key, action, requestHash, leaseUntil: until, holder: lease.holder }],
       skipDuplicates: true,
     });
-    if (created.count === 1) return { kind: 'fresh' };
+    if (created.count === 1) return { kind: 'fresh', lease };
 
     const row = await this.prisma.operatorRequest.findFirst({ where: { key } });
     if (!row) return this.begin(key, action, requestHash);
@@ -94,7 +101,7 @@ export class IdempotencyService {
         status: { not: 'completed' },
         OR: [{ status: 'failed' }, { leaseUntil: null }, { leaseUntil: { lt: new Date() } }],
       },
-      data: { status: 'in_progress', leaseUntil: lease },
+      data: { status: 'in_progress', leaseUntil: until, holder: lease.holder },
     });
     if (taken.count !== 1) {
       throw new OperatorError(
@@ -103,45 +110,47 @@ export class IdempotencyService {
         'That call is still running. Try again shortly.',
       );
     }
-    return { kind: 'resume', orgId: row.orgId };
+    return { kind: 'resume', lease, orgId: row.orgId };
   }
 
-  /** Keep the lease going while a long call works. */
-  async extend(key: string): Promise<void> {
-    await this.prisma.operatorRequest.updateMany({
-      where: { key, status: 'in_progress' },
+  /** Keep the lease going while a long call works. Fails if it was taken over. */
+  async extend(lease: Lease): Promise<void> {
+    const r = await this.prisma.operatorRequest.updateMany({
+      where: { key: lease.key, holder: lease.holder, status: 'in_progress' },
       data: { leaseUntil: new Date(Date.now() + leaseMs()) },
     });
-  }
-
-  async attachOrg(key: string, orgId: string): Promise<void> {
-    await this.prisma.operatorRequest.updateMany({ where: { key }, data: { orgId } });
+    if (r.count !== 1) throw leaseLost();
   }
 
   /** Store the final answer. A repeat of the call gets exactly this. */
-  async complete(key: string, code: number, body: unknown, orgId?: string): Promise<void> {
-    await this.prisma.operatorRequest.updateMany({
-      where: { key },
+  async complete(lease: Lease, code: number, body: unknown, orgId?: string): Promise<void> {
+    const r = await this.prisma.operatorRequest.updateMany({
+      where: { key: lease.key, holder: lease.holder },
       data: {
         status: 'completed',
         responseCode: code,
         response: body as Prisma.InputJsonValue,
         leaseUntil: null,
+        holder: null,
         ...(orgId ? { orgId } : {}),
       },
     });
+    if (r.count !== 1) throw leaseLost();
   }
 
   /** Mark a call as stopped so a repeat may continue it at once. */
-  async fail(key: string): Promise<void> {
+  async fail(lease: Lease): Promise<void> {
     await this.prisma.operatorRequest.updateMany({
-      where: { key, status: 'in_progress' },
-      data: { status: 'failed', leaseUntil: null },
+      where: { key: lease.key, holder: lease.holder, status: 'in_progress' },
+      data: { status: 'failed', leaseUntil: null, holder: null },
     });
   }
+}
 
-  /** Forget a key whose call never wrote anything (a refused call). */
-  async forget(key: string): Promise<void> {
-    await this.prisma.operatorRequest.deleteMany({ where: { key, status: { not: 'completed' } } });
-  }
+function leaseLost(): OperatorError {
+  return new OperatorError(
+    409,
+    'request_taken_over',
+    'This call was taken over by a repeat of it. Send it again to see the result.',
+  );
 }
