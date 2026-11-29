@@ -101,7 +101,11 @@ import {
   parseDeltaLimit,
   parseSinceParam,
 } from './layer-delta.js';
-import { parsePagingParams, unpagedFeatureReadAllowed } from './feature-paging.js';
+import {
+  featureStreamBudget,
+  parsePagingParams,
+  unpagedFeatureReadAllowed,
+} from './feature-paging.js';
 import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
@@ -398,6 +402,7 @@ export class DataLayerFeaturesController {
     await streamFeatureCollection(
       res,
       this.v3.iterateFeatures(itemId, layerId, iterOpts),
+      featureStreamBudget('signed-in'),
     );
   }
 

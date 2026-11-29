@@ -134,6 +134,24 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Security
 
+- An anonymous unpaged feature read (`/api/public/items/:id/layers/:layer/features`
+  or `/geojson` with no `limit` or `cursor`) now stops at 64 MiB or 60
+  seconds. Under the limit nothing changes. Over it, the request is
+  refused with a 400 if the first batch is already too big, and
+  otherwise the connection is cut, so the client sees a failed
+  transfer rather than a 200 that does not parse. Paged reads and the
+  csv and geoparquet exports are not affected. Operators can change
+  the public limits with `GRATIS_PUBLIC_FEATURE_QUERY_MAX_BYTES` and
+  `GRATIS_PUBLIC_FEATURE_QUERY_MAX_MS` (`0` lifts one), and bound
+  signed-in unpaged reads, which are otherwise unlimited, with
+  `GRATIS_FEATURE_QUERY_MAX_BYTES` and `GRATIS_FEATURE_QUERY_MAX_MS`.
+  The signed-in settings can tighten the anonymous limit but never
+  loosen it. The time limit is a timer, so it also stops a client that
+  stops reading and a query that never returns. A read that fails
+  after it has started now also cuts the connection instead of ending
+  a truncated 200.
+  `GRATIS_FEATURE_QUERY_PAGE=required` now also applies to the public
+  routes, which kept streaming whole layers.
 - The offline recovery bundle reader (`infra/field-bundle/read-recovery.mjs`)
   now treats a bundle as untrusted. It refuses compression methods
   other than store and deflate, encrypted and ZIP64 entries, payloads
