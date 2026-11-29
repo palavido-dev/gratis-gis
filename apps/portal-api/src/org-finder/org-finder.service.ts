@@ -64,8 +64,8 @@ export class OrgFinderService {
 
   private async run(email: string): Promise<void> {
     if (!hostRoutingEnabled()) return;
-    const rows = await runAsSystem('org-finder', () =>
-      this.prisma.user.findMany({
+    const rows = await runAsSystem('org-finder', async () =>
+      await this.prisma.user.findMany({
         where: {
           email: { equals: email.trim(), mode: 'insensitive' },
           deletedAt: null,
