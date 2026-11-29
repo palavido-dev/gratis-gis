@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import {
+  currentCredentialKeyId,
+  decryptCredential,
+  encryptCredential,
+  isCurrentCredentialKey,
+} from './credential-cipher.js';
+
+/**
+ * Re-encrypt every stored credential with the current key
+ * (CREDENTIAL_ENCRYPTION_KEY), reading old rows with the retired keys
+ * in CREDENTIAL_ENCRYPTION_KEY_PREVIOUS.
+ *
+ * Crash safety comes from doing one row per statement, each a
+ * compare-and-set on the old payload: at any instant a row holds either
+ * its old payload (readable with a retired key) or its new one
+ * (readable with the current key). There is no third state, so a crash
+ * at any point leaves every row readable while both keys are set, and a
+ * second run picks up where the first stopped. The compare-and-set also
+ * means a credential the app rewrote in the meantime (already under the
+ * current key) is left alone.
+ *
+ * Never logs plaintext or key material.
+ */
+
+/** Where credentials live, and the AAD each one was encrypted with. */
+export interface CredentialSource {
+  table: string;
+  pk: string;
+  ciphertext: string;
+  iv: string;
+  /** SQL for the AAD the writer bound, as a text expression on the row. */
+  aadSql: string;
+}
+
+/**
+ * Every table that stores encryptCredential output. A new caller of
+ * encryptCredential must be added here, or rotation will leave its rows
+ * on the retired key (the rekey spec checks this list against the code).
+ */
+export const CREDENTIAL_SOURCES: readonly CredentialSource[] = [
+  // credential.service.ts: AAD is the item id.
+  { table: 'item_credential', pk: 'id', ciphertext: 'encrypted_payload', iv: 'iv', aadSql: 'item_id::text' },
+  // ai-config.service.ts: AAD is `ai-provider:<org id>`.
+  {
+    table: 'org_ai_provider',
+    pk: 'org_id',
+    ciphertext: 'encrypted_secret',
+    iv: 'encrypted_secret_iv',
+    aadSql: "'ai-provider:' || org_id::text",
+  },
+  // system-settings.service.ts (smtp) and geocoder-settings.ts
+  // (managed-geocoder): AAD is the setting key.
+  { table: 'system_setting', pk: 'key', ciphertext: 'encrypted_secret', iv: 'encrypted_secret_iv', aadSql: 'key' },
+];
+
+/** The subset of a pg client this needs. */
+export interface Queryable {
+  query<R = Record<string, unknown>>(
+    text: string,
+    values?: unknown[],
+  ): Promise<{ rows: R[]; rowCount: number | null }>;
+}
+
+export interface TableReport {
+  table: string;
+  total: number;
+  /** Already on the current key before this run. */
+  current: number;
+  /** Re-encrypted by this run (0 on a dry run). */
+  rekeyed: number;
+  /** Would be re-encrypted (dry run), or changed underneath this run. */
+  pending: number;
+  /** No known key decrypts it. Left untouched. */
+  unreadable: number;
+}
+
+export interface RekeyOptions {
+  apply: boolean;
+  /** Test hook: throw after this many rows have been rewritten. */
+  crashAfterRows?: number;
+}
+
+export interface RekeyReport {
+  keyId: string;
+  apply: boolean;
+  tables: TableReport[];
+  /** True when every row is on the current key and none is unreadable. */
+  done: boolean;
+}
+
+export class SimulatedCrash extends Error {}
+
+export async function rekeyCredentials(client: Queryable, opts: RekeyOptions): Promise<RekeyReport> {
+  const keyId = currentCredentialKeyId();
+  const tables: TableReport[] = [];
+  let rewritten = 0;
+  for (const src of CREDENTIAL_SOURCES) {
+    const report: TableReport = { table: src.table, total: 0, current: 0, rekeyed: 0, pending: 0, unreadable: 0 };
+    tables.push(report);
+    // Identifiers come from the constant list above, never from input.
+    const { rows } = await client.query<{ pk: string; ct: string; iv: string; aad: string }>(
+      `SELECT ${src.pk}::text AS pk, ${src.ciphertext} AS ct, ${src.iv} AS iv, ${src.aadSql} AS aad
+       FROM ${src.table}
+       WHERE ${src.ciphertext} IS NOT NULL AND ${src.iv} IS NOT NULL
+       ORDER BY 1`,
+    );
+    for (const row of rows) {
+      report.total += 1;
+      if (isCurrentCredentialKey(row.ct)) {
+        report.current += 1;
+        continue;
+      }
+      let plaintext: string;
+      try {
+        plaintext = decryptCredential(row.ct, row.iv, row.aad);
+      } catch {
+        report.unreadable += 1;
+        continue;
+      }
+      if (!opts.apply) {
+        report.pending += 1;
+        continue;
+      }
+      const next = encryptCredential(plaintext, row.aad);
+      const updated = await client.query(
+        `UPDATE ${src.table} SET ${src.ciphertext} = $1, ${src.iv} = $2
+         WHERE ${src.pk}::text = $3 AND ${src.ciphertext} = $4 AND ${src.iv} = $5`,
+        [next.ciphertext, next.iv, row.pk, row.ct, row.iv],
+      );
+      if (updated.rowCount === 1) {
+        report.rekeyed += 1;
+        rewritten += 1;
+        if (opts.crashAfterRows !== undefined && rewritten >= opts.crashAfterRows) {
+          throw new SimulatedCrash(`stopped after ${rewritten} rows`);
+        }
+      } else {
+        // Rewritten or deleted since the SELECT. A rerun checks it again.
+        report.pending += 1;
+      }
+    }
+  }
+  const done = tables.every((t) => t.pending === 0 && t.unreadable === 0 && t.current + t.rekeyed === t.total);
+  return { keyId, apply: opts.apply, tables, done };
+}
+
+/** Lines for the CLI. Counts and table names only. */
+export function formatRekeyReport(report: RekeyReport): string[] {
+  const lines = [
+    `${report.apply ? 'Rekey' : 'Dry run (pass --apply to write)'}: current key ${report.keyId}`,
+  ];
+  for (const t of report.tables) {
+    lines.push(
+      `  ${t.table}: ${t.total} stored, ${t.current} already current, ` +
+        (report.apply ? `${t.rekeyed} re-encrypted, ${t.pending} changed during the run, ` : `${t.pending} to re-encrypt, `) +
+        `${t.unreadable} unreadable`,
+    );
+  }
+  if (report.done) {
+    lines.push('Every stored credential uses the current key. CREDENTIAL_ENCRYPTION_KEY_PREVIOUS can be removed.');
+  } else if (report.tables.some((t) => t.unreadable > 0)) {
+    lines.push(
+      'Some credentials cannot be read with any configured key. They were not changed. ' +
+        'Add the key they were written with to CREDENTIAL_ENCRYPTION_KEY_PREVIOUS, or re-enter them.',
+    );
+  } else {
+    lines.push('Keep CREDENTIAL_ENCRYPTION_KEY_PREVIOUS set. Run again with --apply until this says every credential is current.');
+  }
+  return lines;
+}

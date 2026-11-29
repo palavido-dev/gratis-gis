@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**240 sites** in 56 files. The guard counts the same 240.
+**242 sites** in 57 files. The guard counts the same 242.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
 | `prisma` | 161 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
-| `pg` | 37 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
+| `pg` | 39 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 17 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 124 |
-| system | 79 |
+| system | 81 |
 | external | 9 |
 | org-scoped | 3 |
 | user-scoped | 0 |
@@ -503,6 +503,8 @@ the statement they set up.
 | 238 | `engine/data-layer.ts:1276` | prisma | `commitLayersSync` | item (FOR UPDATE) | `itemId` from FeatureServerAccessService | **item-scoped** | As rows 59 and 60, for several sublayers in one transaction. Callers checked edit rights first (access.layer(..., 'edit'): ItemsService.assertCanEdit, assertLayerEditingEnabled, featureScopeFor edit). |
 | 239 | `engine/data-layer.ts:1307` | prisma | `commitLayersSync` | item (UPDATE data_json) | as row 237 | **item-scoped** | As row 237. |
 | 240 | `featureserver/feature-oid.service.ts:159` | prisma | `backfill` | none (pg_advisory_xact_lock) | scope as row 215, bound as a parameter | **system** | Lets one replica at a time backfill a scope. Takes a lock and reads no table. |
+| 241 | `items/credential-rekey.ts:102` | pg | `rekeyCredentials` | item_credential, org_ai_provider, system_setting (SELECT stored ciphertext) | none; table and column names come from the constant `CREDENTIAL_SOURCES` | **system** | Operator CLI (`credential-rekey.main.ts`) on its own `pg.Client`. Reads every stored credential to re-encrypt it with the current key. No request input reaches it. |
+| 242 | `items/credential-rekey.ts:126` | pg | `rekeyCredentials` | item_credential, org_ai_provider, system_setting (UPDATE ciphertext, iv) | primary key read by row 241, bound as a parameter | **system** | As row 241. Compare-and-set on the old ciphertext and IV, so a credential rewritten since the read is left alone. |
 
 ## Keeping this up to date
 
