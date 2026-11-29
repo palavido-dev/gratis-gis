@@ -71,10 +71,14 @@ function describe(err: unknown, secret: string | null | undefined): string {
 
 async function get(url: URL, source: FeedSource, accept: string): Promise<string> {
   const target = new URL(url);
-  const headers: Record<string, string> = { accept, 'user-agent': 'GratisGIS-feed-refresh' };
+  const headers = new Headers({ accept, 'user-agent': 'GratisGIS-feed-refresh' });
   if (source.secret) {
-    if (source.secret.placement === 'header') headers[source.secret.name] = source.secret.value;
-    else target.searchParams.set(source.secret.name, source.secret.value);
+    if (source.secret.placement === 'header') {
+      if (!/^[A-Za-z0-9-]{1,64}$/.test(source.secret.name)) {
+        throw new FeedFetchError('The access key header name is not valid.');
+      }
+      headers.set(source.secret.name, source.secret.value);
+    } else target.searchParams.set(source.secret.name, source.secret.value);
   }
   let res: Response;
   try {
