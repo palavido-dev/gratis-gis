@@ -161,6 +161,13 @@ class PitrOverlayTests(unittest.TestCase):
         common = uncommented((INFRA / "pitr" / "common.sh").read_text(encoding="utf-8"))
         self.assertIn("pg_isready -q -h 127.0.0.1", common)
 
+    def test_setup_and_restore_wake_the_archive_timer(self):
+        # After a start, archive_timeout is ignored for 5 minutes unless
+        # postgres is reloaded.
+        for name in ("pitr-setup.sh", "pitr-restore.sh"):
+            script = uncommented((INFRA / name).read_text(encoding="utf-8"))
+            self.assertRegex(script, r"\bpitr_wake_archive_timer\b", name)
+
     def test_base_file_does_not_archive(self):
         # Self-host without the overlay must not change.
         self.assertNotIn("archive_mode", uncommented(service_block("postgres")))

@@ -31,6 +31,19 @@ pitr_psql() {
   docker exec -u postgres "$PITR_CONTAINER" sh -c 'psql -X -v ON_ERROR_STOP=1 -At -U "$POSTGRES_USER" -d postgres "$@"' psql "$@"
 }
 
+# Make archive_timeout count from now. The checkpointer starts while
+# postgres is still in recovery (every start, and every restore) and
+# then sleeps for checkpoint_timeout, 5 minutes, before it looks at
+# archive_timeout. Until then a part-filled WAL file stays on this
+# server only, and losing the disk loses it. A reload wakes it. Call
+# this once the database is open for writes.
+pitr_wake_archive_timer() {
+  sleep 5
+  if ! pitr_psql -c 'SELECT pg_reload_conf()' >/dev/null; then
+    echo "pitr: could not reload postgres. For about 5 minutes new writes may not reach the bucket." >&2
+  fi
+}
+
 pitr_require_project() {
   if [[ "${1:-}" != "$PITR_PROJECT" ]]; then
     echo "pitr: pass --confirm-project $PITR_PROJECT. This only works on the VPS stack." >&2

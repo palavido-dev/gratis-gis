@@ -102,6 +102,8 @@ if [[ "$mode" != "on" ]]; then
   exit 1
 fi
 
+pitr_wake_archive_timer
+
 echo "=== Creating the stanza ==="
 pitr_pgbackrest stanza-create
 

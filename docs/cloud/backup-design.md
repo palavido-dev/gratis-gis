@@ -345,6 +345,14 @@ an idle system is mostly empty and compresses to almost nothing.
 
 ## Known limits
 
+- For 5 minutes after Postgres starts, `archive_timeout` is not applied:
+  the checkpointer started during recovery and sleeps for
+  `checkpoint_timeout`. Measured on 2026-11-29: first timed WAL file 300
+  to 301 seconds after a restart or restore, 60 seconds when the config
+  was reloaded after opening. Setup and restore reload; a paused restore
+  needs the reload by hand (runbook). An ordinary restart (deploy,
+  reboot, crash) does not, so a disk lost in those first minutes loses
+  them.
 - One repository. A second in another region is optional later.
 - Restore time is unknown until the first drill. The 2-hour target in
   D10 is a guess until then.

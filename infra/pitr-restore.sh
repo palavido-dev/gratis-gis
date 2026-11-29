@@ -173,6 +173,10 @@ if [[ "$state" != "done" && "$state" != "paused" ]]; then
 fi
 echo "Restore and replay took $(( ($(date -u +%s) - started) / 60 )) minutes. State: $state."
 
+# Open for writes already (--latest, --promote): see common.sh. A paused
+# restore needs the same after pg_wal_replay_resume(), shown below.
+if [[ "$state" == "done" ]]; then pitr_wake_archive_timer; fi
+
 db="$(docker exec "$PITR_CONTAINER" printenv POSTGRES_DB 2>/dev/null || echo gratisgis)"
 pg_user="$(docker exec "$PITR_CONTAINER" printenv POSTGRES_USER 2>/dev/null || echo gratisgis)"
 q() { docker exec -u postgres "$PITR_CONTAINER" sh -c 'psql -X -At -U "$POSTGRES_USER" -d "$1" -c "$2"' q "$@" 2>&1 || true; }
@@ -196,6 +200,9 @@ of the stack is still stopped. Nothing has been written yet.
 2. If right, open the database for writes. This ends recovery and
    starts a new timeline; it cannot be paused again:
      docker exec -u postgres $PITR_CONTAINER psql -U $pg_user -d postgres -c 'SELECT pg_wal_replay_resume()'
+   A few seconds later, always run this. Without it new writes may not
+   reach the bucket for 5 minutes:
+     docker exec -u postgres $PITR_CONTAINER psql -U $pg_user -d postgres -c 'SELECT pg_reload_conf()'
    If wrong, run this script again with another --time. Nothing is lost.
 3. Then: start the stack (infra/deploy.sh), tombstones (RB-21), the
    missing-objects check, and a new full backup: infra/pitr-backup.sh full

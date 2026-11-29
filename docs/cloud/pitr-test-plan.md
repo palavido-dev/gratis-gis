@@ -110,6 +110,7 @@ P "SELECT pg_get_wal_replay_pause_state()"                              # expect
 P "SELECT count(*), max(id) FROM pitr_mark"                             # expect 50|50
 P "SELECT pg_wal_replay_resume()"
 sleep 5; P "SELECT pg_is_in_recovery()"                                 # expect f
+P "SELECT pg_reload_conf()"                # as the restore script says to
 P "INSERT INTO pitr_mark (id) VALUES (51)"                              # writes work again
 ```
 
@@ -133,8 +134,11 @@ PITR_PROD_ENV=/tmp/pitr-proof/env.prod infra/pitr-restore.sh \
 P "SELECT extract(epoch FROM max(at))::bigint FROM pitr_loss"
 ```
 
-Pass: `LAST_WRITE` minus that value is under 300 seconds. Record it.
-(Expected: up to about 60 seconds, from `archive_timeout`.)
+Pass: `LAST_WRITE` minus that value is under 120 seconds. Record it.
+(Expected: up to about 60 seconds, from `archive_timeout`.) Run it
+straight after B1: that also checks that timed archiving works right
+after a restore. A missing `pitr_loss` table or a loss near 300 seconds
+means it did not.
 
 ### B3. Stalled archiving alerts
 
