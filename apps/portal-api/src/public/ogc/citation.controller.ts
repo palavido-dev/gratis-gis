@@ -24,6 +24,7 @@ import {
   mediaTypeFor,
   type CitationFormat,
 } from './citation-core.js';
+import { fillPublicCredits } from '../../common/public-credits.js';
 
 /**
  * Citation export for public items (research cycle 2 / #116 follow-up).
@@ -118,6 +119,6 @@ export class OgcCitationController {
       },
     });
     if (!row) throw new NotFoundException('Record not found.');
-    return row;
+    return (await fillPublicCredits(this.prisma, [row]))[0] as typeof row;
   }
 }

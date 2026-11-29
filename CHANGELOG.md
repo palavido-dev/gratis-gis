@@ -28,6 +28,22 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   Self-hosted installs are not changed: they keep one login, and
   production and staging stay on the owner login until the hosted
   switch. The test suites run with the lock on.
+- Row-level security on the four core tables, for the hosted service
+  (`GRATIS_TENANCY=multi`): items, groups, users and organizations.
+  An organization sees its own items, groups and users, plus other
+  organizations' public items that are not in the trash. Another
+  organization's public groups stay hidden on a hosted install. A connection that was never stamped sees none of them, public
+  or not. An organization reads and changes only its own row. Public
+  pages that show another organization's name, landing page or an item's
+  owner now read those through three narrow database functions that
+  return only public fields. Storage key lookups run as system work so
+  they keep their index. The bulk import writer, which opens its own
+  connection, is now stamped with the organization it imports for. The
+  test suite's tripwire also checks the organization id inside a whole
+  compound key. Self-hosted installs are not changed: they connect as
+  the table owner, which the lock does not apply to. With this, 29
+  tables are locked; the child tables and feature rows stay outside the
+  lock by earlier decision.
 - On an install serving more than one organization, one organization's burst of background work no longer holds up the others. The operator interface's `maxConcurrentJobs` on an org's entitlement now takes effect: imports and offline package builds count together, script runs and search index builds count together, and an org at its limit waits while the others carry on (leaving it out means no limit; 0 holds the org's jobs). Organizations still take turns, so an org that queues 100 imports does not push another org's one import behind them. An org may have at most 200 jobs waiting in a queue (`JOB_QUEUE_MAX_PER_ORG`); beyond that new imports, offline package builds and script runs are refused with a clear message. No organization can hold more than half of the print render, report render or GeoParquet export slots at once, so the rest stay free for others. The operator usage view (`GET /operator/v1/orgs/:id/usage`) lists each queue's waiting and running counts. `scripts/load/fair-queue.mjs` checks it against a scratch database. Self-hosted installs in the default mode are unchanged.
 - On an install serving more than one organization, the operator interface can set `historyRetentionDays` on an org's entitlement (7 or more). Each night, earlier versions of features that were replaced before that many days ago are deleted, and the org's storage count goes down with them. The version that was current at the cutoff, the latest version and every create row (who made the feature and when) are always kept. Leaving it out keeps all history, as before.
 - On an install serving more than one organization, org admins now get an email when storage reaches 80, 95 and 100 percent of the limit (once per crossing), and the admin home shows a storage bar for orgs that have a limit. A layer import refused because storage is full now says so in the reader's language. Merging point cloud tiles, building a mosaic and retrying a pyramid build check for room before the job is queued.

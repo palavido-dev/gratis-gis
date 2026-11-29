@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { AssetKind } from './storage.service.js';
 import { keyOrgId, type ObjectOwner } from './object-keys.js';
+import { runAsSystem } from '../common/tenant-context.js';
 
 /**
  * Ownership of client-supplied storage keys.
@@ -164,7 +165,12 @@ export async function isKeyReferencedElsewhere(
   const attachmentId = except.attachmentId ?? none;
   // @> containment so the item_data_gin (jsonb_path_ops) index serves
   // the item side.
-  const rows = await prisma.$queryRaw<{ found: boolean }[]>(Prisma.sql`
+  // System work, on purpose. A key another org's private item still
+  // references must count, or this org's delete would remove an object
+  // that other item needs. The org lock would hide that item, and its
+  // jsonb containment test could not use an index through a policy.
+  const rows = await runAsSystem('key-referenced-elsewhere', async () =>
+    await prisma.$queryRaw<{ found: boolean }[]>(Prisma.sql`
     SELECT (
       EXISTS (
         SELECT 1 FROM item
@@ -187,7 +193,8 @@ export async function isKeyReferencedElsewhere(
            AND id <> ${attachmentId}::uuid
       )
     ) AS found
-  `);
+  `),
+  );
   return rows[0]?.found === true;
 }
 

@@ -20,19 +20,27 @@ import { Client, Pool } from 'pg';
 import type { Fixtures } from './seed.js';
 
 /**
- * Tables that carry an org id and are locked later. Step 6 locks them
- * with their own rules (public items, org-wide groups, the user's own
- * row); until then the app login still sees them whole.
+ * Tables that read beyond the caller's own org on purpose, with the
+ * rule. Another org's rows are visible only when they match the rule
+ * and the connection carries a stamp (anything but `none`).
  */
-export const LOCK_PENDING_STEP_6: Record<string, string> = {
-  item: 'public items are readable by anyone, with a gated branch; step 6',
-  group: 'step 6',
-  user: 'sign-in lookups and the user list; step 6',
+export const PUBLIC_BRANCH: Record<string, { rule: string; where: string }> = {
+  item: {
+    rule: "another org's public items that are not in the trash",
+    where: "access = 'public' AND deleted_at IS NULL",
+  },
+};
+
+/**
+ * Locked tables with no org id column: the policy compares the row's
+ * own id to the stamp.
+ */
+export const LOCKED_BY_OWN_ID: Record<string, string> = {
+  organization: 'an org reads and changes its own row; the public fields of another come from gg_org_by_slug',
 };
 
 /** Tables with no org id column, each with the reason the lock does not cover it. */
 export const NOT_LOCKED: Record<string, string> = {
-  organization: 'has no org id (its own id is the org); the own-row rule and the slug lookup are step 6',
   observation: 'feature rows stay outside the lock for reads and writes (Nov 25 decision 12); the nightly feature audit covers them',
   spatial_ref_sys: 'PostGIS reference data, shared by every org',
   system_setting: 'install-wide settings, no org',
@@ -70,7 +78,14 @@ export const NOT_LOCKED: Record<string, string> = {
  * reason. A function that runs with its owner's rights skips the lock
  * for whatever it reads, so each one is a hole someone chose.
  */
-export const OWNER_RIGHTS_FUNCTIONS: Record<string, string> = {};
+export const OWNER_RIGHTS_FUNCTIONS: Record<string, string> = {
+  gg_org_by_id:
+    'the public fields of one org by id (the state check of a public list): one id in, at most one row out, named columns only, nothing for an unstamped connection',
+  gg_public_item_credits:
+    'the owner name and org name of public items, for public pages that cross orgs: item ids in, rows only for public items that are not in the trash, named columns only (no email, no role), nothing for an unstamped connection',
+  gg_org_by_slug:
+    'the one way to read another org\'s public fields (landing page, public catalog): one slug in, at most one row out, named columns only, nothing for an unstamped connection',
+};
 
 /** Views allowed in the public schema (PostGIS creates two). */
 export const ALLOWED_VIEWS: Record<string, string> = {
@@ -120,16 +135,14 @@ export async function catalogProblems(owner: Pool): Promise<string[]> {
       problems.push(`${t.table}: FORCE ROW LEVEL SECURITY is on. The owner must skip the lock (decision 6)`);
     }
     if (t.has_org_id) {
-      if (t.table in LOCK_PENDING_STEP_6) {
-        if (t.rls) {
-          problems.push(`${t.table}: locked now, remove it from LOCK_PENDING_STEP_6`);
-        }
-        continue;
-      }
       if (!t.rls) {
-        problems.push(`${t.table}: has an org id and no row-level security. Lock it, or list it in LOCK_PENDING_STEP_6 / NOT_LOCKED with the reason`);
+        problems.push(`${t.table}: has an org id and no row-level security. Lock it, or list it in NOT_LOCKED with the reason`);
       } else if (t.policies === 0) {
         problems.push(`${t.table}: row-level security is on with no policy, so the app login sees nothing`);
+      }
+    } else if (t.table in LOCKED_BY_OWN_ID) {
+      if (!t.rls || t.policies === 0) {
+        problems.push(`${t.table}: must be locked by its own id (${LOCKED_BY_OWN_ID[t.table]}) and is not`);
       }
     } else if (!(t.table in NOT_LOCKED)) {
       problems.push(`${t.table}: not locked and not in NOT_LOCKED. Give it an org id and a policy, or list it with the reason`);
@@ -137,8 +150,12 @@ export async function catalogProblems(owner: Pool): Promise<string[]> {
       problems.push(`${t.table}: locked now, remove it from NOT_LOCKED (${NOT_LOCKED[t.table]})`);
     }
   }
-  for (const name of [...Object.keys(NOT_LOCKED), ...Object.keys(LOCK_PENDING_STEP_6)]) {
-    if (!names.has(name)) problems.push(`${name}: listed as not locked but the table does not exist; remove it`);
+  for (const name of [...Object.keys(NOT_LOCKED), ...Object.keys(LOCKED_BY_OWN_ID), ...Object.keys(PUBLIC_BRANCH)]) {
+    if (!names.has(name)) problems.push(`${name}: listed here but the table does not exist; remove it`);
+  }
+  for (const name of Object.keys(PUBLIC_BRANCH)) {
+    const t = tables.find((x) => x.table === name);
+    if (t && !t.has_org_id) problems.push(`${name}: listed in PUBLIC_BRANCH but has no org id`);
   }
 
   // Every policy on a locked table reads the stamp, and every write
@@ -157,6 +174,10 @@ export async function catalogProblems(owner: Pool): Promise<string[]> {
     const text = `${p.qual ?? ''} ${p.check ?? ''}`;
     if (!text.includes('gg_org_id()')) {
       problems.push(`${p.table}.${p.name}: policy does not compare to gg_org_id(), so it is not an org rule`);
+    }
+    // A public branch must not open for a connection that was never stamped.
+    if (p.table in PUBLIC_BRANCH && /access/.test(text) && !text.includes('gg_ctx()')) {
+      problems.push(`${p.table}.${p.name}: a public branch without the gg_ctx() gate shows public rows to an unstamped connection`);
     }
     if ((p.cmd === 'ALL' || p.cmd === 'INSERT' || p.cmd === 'UPDATE') && !p.check) {
       problems.push(`${p.table}.${p.name}: ${p.cmd} policy has no WITH CHECK, so a row could be written into another org`);
@@ -227,7 +248,15 @@ export async function behaviourProblems(
   const A = fx.A.orgId;
   const B = fx.B.orgId;
   const C = randomUUID();
-  const tables = await lockedTables(owner);
+  // The tables with an org id, plus the ones locked by their own id.
+  const targets = [
+    ...(await lockedTables(owner)).map((t) => ({
+      table: t.table,
+      col: 'org_id',
+      nullable: t.org_id_nullable,
+    })),
+    ...Object.keys(LOCKED_BY_OWN_ID).map((table) => ({ table, col: 'id', nullable: false })),
+  ];
   // Pool and Client both answer query(); this file only reads counts.
   const ownerQ = owner as unknown as Client;
   const asA = await stamped(logins.appUrl, A, 'org');
@@ -238,36 +267,49 @@ export async function behaviourProblems(
   const system = new Client({ connectionString: logins.systemUrl });
   await system.connect();
   try {
-    for (const t of tables) {
+    for (const t of targets) {
       const q = `"${t.table}"`;
+      const branch = PUBLIC_BRANCH[t.table]?.where;
       const total = await count(ownerQ, `SELECT count(*)::int AS n FROM ${q}`);
       const ownRows = async (org: string): Promise<number> =>
-        count(ownerQ, `SELECT count(*)::int AS n FROM ${q} WHERE org_id = $1`, [org]);
-      // A table that allows shared rows with no org shows them to everyone.
-      const shared = t.org_id_nullable && t.table === 'ago_oauth_connection'
-        ? await count(ownerQ, `SELECT count(*)::int AS n FROM ${q} WHERE org_id IS NULL`)
-        : 0;
-      const expectA = (await ownRows(A)) + shared;
-      const expectB = (await ownRows(B)) + shared;
+        count(ownerQ, `SELECT count(*)::int AS n FROM ${q} WHERE ${t.col} = $1`, [org]);
+      // Rows another org shows to every stamped connection: shared rows
+      // with no org, or a public branch.
+      const sharedWhere =
+        t.nullable && t.table === 'ago_oauth_connection' ? `${t.col} IS NULL` : branch;
+      const visibleTo = async (org: string | null): Promise<number> => {
+        if (!sharedWhere) return org ? ownRows(org) : 0;
+        return count(
+          ownerQ,
+          `SELECT count(*)::int AS n FROM ${q} WHERE ${org ? `${t.col} = $1 OR ` : ''}(${sharedWhere})`,
+          org ? [org] : [],
+        );
+      };
+      const expectA = await visibleTo(A);
+      const expectB = await visibleTo(B);
+      const expectStrangerOrAnon = await visibleTo(null);
       const seen = async (c: Client): Promise<number> =>
         count(c, `SELECT count(*)::int AS n FROM ${q}`);
       const check = (who: string, got: number, want: number): void => {
         if (got !== want) problems.push(`${t.table}: ${who} sees ${got} row(s), expected ${want}`);
       };
-      if (expectA - shared === 0 || expectB - shared === 0) {
+      if ((await ownRows(A)) === 0 || (await ownRows(B)) === 0) {
         problems.push(`${t.table}: the seed holds no rows for org A or B, so this proves nothing`);
+      }
+      if (branch && expectStrangerOrAnon === 0) {
+        problems.push(`${t.table}: the seed holds no public rows, so the public branch proves nothing`);
       }
       check('org A', await seen(asA), expectA);
       check('org B', await seen(asB), expectB);
-      check('an empty third org', await seen(asC), shared);
+      check('an empty third org', await seen(asC), expectStrangerOrAnon);
       check('a connection stamped none', await seen(none), 0);
-      check('an anonymous connection', await seen(anon), 0);
+      check('an anonymous connection', await seen(anon), expectStrangerOrAnon);
       check('the system login', await seen(system), total);
 
       // A write may not move a row to another org.
       await asA.query('BEGIN');
       try {
-        await asA.query(`UPDATE ${q} SET org_id = $2 WHERE org_id = $1`, [A, B]);
+        await asA.query(`UPDATE ${q} SET ${t.col} = $2 WHERE ${t.col} = $1`, [A, B]);
         problems.push(`${t.table}: org A moved its rows to org B without an error`);
       } catch (err) {
         if ((err as { code?: string }).code !== '42501') {
@@ -279,7 +321,7 @@ export async function behaviourProblems(
       // A delete aimed at another org's rows removes nothing.
       await asB.query('BEGIN');
       try {
-        const res = await asB.query(`DELETE FROM ${q} WHERE org_id = $1`, [A]);
+        const res = await asB.query(`DELETE FROM ${q} WHERE ${t.col} = $1`, [A]);
         if ((res.rowCount ?? 0) !== 0) {
           problems.push(`${t.table}: org B deleted ${res.rowCount} of org A's rows`);
         }
