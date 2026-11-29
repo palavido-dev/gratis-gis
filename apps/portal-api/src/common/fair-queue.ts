@@ -85,7 +85,7 @@ const ONE_ORG: Record<JobQueue, Prisma.Sql> = {
 
 /**
  * The four worker queues pick through the database function
- * `claim_next_job` (migration 20261130120000), which takes turns between
+ * `claim_next_job` (migration 20261130130000), which takes turns between
  * organizations and skips an organization at its running cap. Its result
  * is the claimed row's id, locked, or no row.
  */
