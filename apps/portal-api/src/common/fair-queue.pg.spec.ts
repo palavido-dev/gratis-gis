@@ -72,6 +72,13 @@ async function insertJob(c: PoolClient, queue: JobQueue, row: Row): Promise<stri
         [id, row.org, someone, statusFor('offline_package', row.status), ...minutes],
       );
       break;
+    case 'analysis_job':
+      await c.query(
+        `INSERT INTO analysis_job (id, org_id, user_id, kind, source_item_id, state, created_at, started_at)
+         VALUES ($1, $2, $3, 'contours', $3, $4, ${created}, ${started})`,
+        [id, row.org, someone, statusFor('analysis_job', row.status), ...minutes],
+      );
+      break;
     case 'script_run':
       await c.query(
         `INSERT INTO script_run (id, script_id, org_id, user_id, state, created_at, started_at)
@@ -129,6 +136,7 @@ d('job queues take turns between organizations', () => {
   const QUEUES: JobQueue[] = [
     'import_job',
     'offline_package',
+    'analysis_job',
     'script_run',
     'search_index_build',
     'org_export',
@@ -305,16 +313,24 @@ d('job queues take turns between organizations', () => {
 
   // ----- caps (RB-14) -----
 
-  const CAPPED: JobQueue[] = ['import_job', 'offline_package', 'script_run', 'search_index_build'];
+  const CAPPED: JobQueue[] = [
+    'import_job',
+    'offline_package',
+    'analysis_job',
+    'script_run',
+    'search_index_build',
+  ];
   const RUNNING_VALUE: Record<string, string> = {
     import_job: 'running',
     offline_package: 'building',
+    analysis_job: 'running',
     script_run: 'running',
     search_index_build: 'running',
   };
   const STATE_COL: Record<string, string> = {
     import_job: 'status',
     offline_package: 'status',
+    analysis_job: 'state',
     script_run: 'state',
     search_index_build: 'status',
   };
@@ -422,6 +438,49 @@ d('job queues take turns between organizations', () => {
       resetTenancyModeForTests();
       expect(await claim('import_job')).toBeUndefined();
       expect(await claim('offline_package')).toBeUndefined();
+    } finally {
+      c.release();
+    }
+  });
+
+  it('an analysis job counts against the same heavy cap as imports', async () => {
+    const c = await pool.connect();
+    try {
+      await c.query(`SET session_replication_role = replica`);
+      for (const t of ['import_job', 'offline_package', 'analysis_job']) {
+        await c.query(`DELETE FROM ${t}`);
+      }
+      const a = await newOrg(c, 2);
+      await insertJob(c, 'import_job', { org: a, status: 'running', createdMinutesAgo: 9, startedMinutesAgo: 9 });
+      await insertJob(c, 'analysis_job', { org: a, status: 'running', createdMinutesAgo: 9, startedMinutesAgo: 9 });
+      await insertJob(c, 'import_job', { org: a, status: 'queued', createdMinutesAgo: 5 });
+      await insertJob(c, 'analysis_job', { org: a, status: 'queued', createdMinutesAgo: 5 });
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+      expect(await claim('import_job')).toBeUndefined();
+      expect(await claim('analysis_job')).toBeUndefined();
+    } finally {
+      c.release();
+    }
+  });
+
+  it('50 organizations at their cap do not hide an org that can run', async () => {
+    const c = await pool.connect();
+    try {
+      await c.query(`SET session_replication_role = replica`);
+      await c.query(`DELETE FROM import_job`);
+      for (let i = 0; i < 55; i++) {
+        const org = await newOrg(c, 1);
+        // A job started two days ago and still running: no start in the
+        // last day, so such an org used to sort first every round.
+        await insertJob(c, 'import_job', { org, status: 'running', createdMinutesAgo: 3000, startedMinutesAgo: 2900 });
+        await insertJob(c, 'import_job', { org, status: 'queued', createdMinutesAgo: 2000 });
+      }
+      const free = await newOrg(c, undefined);
+      const job = await insertJob(c, 'import_job', { org: free, status: 'queued', createdMinutesAgo: 1 });
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+      expect(await claim('import_job')).toBe(job);
     } finally {
       c.release();
     }

@@ -45,7 +45,12 @@ import { isMultiTenant } from './tenancy.js';
  * here, never taken from input.
  */
 export type JobQueue =
-  'import_job' | 'offline_package' | 'script_run' | 'search_index_build' | 'org_export';
+  'import_job'
+  | 'offline_package'
+  | 'analysis_job'
+  | 'script_run'
+  | 'search_index_build'
+  | 'org_export';
 
 const ONE_ORG: Record<JobQueue, Prisma.Sql> = {
   import_job: Prisma.sql`
@@ -60,6 +65,13 @@ const ONE_ORG: Record<JobQueue, Prisma.Sql> = {
           FROM offline_package
           WHERE status = 'queued'
           ORDER BY created_at ASC
+          LIMIT 1
+          FOR UPDATE SKIP LOCKED`,
+  analysis_job: Prisma.sql`
+          SELECT id
+          FROM analysis_job
+          WHERE state = 'queued'
+          ORDER BY created_at
           LIMIT 1
           FOR UPDATE SKIP LOCKED`,
   script_run: Prisma.sql`
@@ -84,14 +96,15 @@ const ONE_ORG: Record<JobQueue, Prisma.Sql> = {
 };
 
 /**
- * The four worker queues pick through the database function
- * `claim_next_job` (migration 20261130130000), which takes turns between
+ * The worker queues pick through the database function
+ * `claim_next_job` (migrations 20261130130000 and 20261130140000), which takes turns between
  * organizations and skips an organization at its running cap. Its result
  * is the claimed row's id, locked, or no row.
  */
 const CLAIM_FN: ReadonlySet<JobQueue> = new Set<JobQueue>([
   'import_job',
   'offline_package',
+  'analysis_job',
   'script_run',
   'search_index_build',
 ]);

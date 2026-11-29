@@ -722,15 +722,26 @@ def reclaim_abandoned_scratch(conn) -> int:
 
 def claim_job(conn):
     with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-        cur.execute(
-            """
-            SELECT * FROM analysis_job
-            WHERE state = 'queued'
-            ORDER BY created_at
-            LIMIT 1
-            FOR UPDATE SKIP LOCKED
-            """
-        )
+        if os.environ.get("GRATIS_TENANCY", "").strip().lower() == "multi":
+            # Many orgs on one install: claim_next_job takes turns between
+            # orgs and skips an org at its running cap. It returns the id
+            # of a row it has locked in this transaction.
+            cur.execute("SELECT claim_next_job('analysis_job') AS id")
+            picked = cur.fetchone()
+            if picked is None or picked["id"] is None:
+                conn.commit()
+                return None
+            cur.execute("SELECT * FROM analysis_job WHERE id = %s", (picked["id"],))
+        else:
+            cur.execute(
+                """
+                SELECT * FROM analysis_job
+                WHERE state = 'queued'
+                ORDER BY created_at
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+                """
+            )
         job = cur.fetchone()
         if job is None:
             conn.commit()
