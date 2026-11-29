@@ -60,8 +60,8 @@ export class OrgStateService {
     if (hit !== undefined) return hit;
     // An org that is not there answers like any other lookup of it.
     if (this.missed(`org:${orgId}`)) return 'active';
-    const row = await runAsSystem('org-state', () =>
-      this.prisma.organization.findFirst({ where: { id: orgId }, select: { state: true } }),
+    const row = await runAsSystem('org-state', async () =>
+      await this.prisma.organization.findFirst({ where: { id: orgId }, select: { state: true } }),
     );
     if (!row) {
       this.miss(`org:${orgId}`);
@@ -77,8 +77,8 @@ export class OrgStateService {
     const hit = this.recall(this.itemOrgs, itemId);
     if (hit !== undefined) return hit;
     if (this.missed(`item:${itemId}`)) return null;
-    const row = await runAsSystem('org-state', () =>
-      this.prisma.item.findFirst({ where: { id: itemId }, select: { orgId: true } }),
+    const row = await runAsSystem('org-state', async () =>
+      await this.prisma.item.findFirst({ where: { id: itemId }, select: { orgId: true } }),
     );
     const value = row?.orgId ?? null;
     if (value === null) this.miss(`item:${itemId}`);
@@ -91,8 +91,8 @@ export class OrgStateService {
     const hit = this.recall(this.slugOrgs, slug);
     if (hit !== undefined) return hit;
     if (this.missed(`slug:${slug}`)) return null;
-    const row = await runAsSystem('org-state', () =>
-      this.prisma.organization.findFirst({ where: { slug }, select: { id: true } }),
+    const row = await runAsSystem('org-state', async () =>
+      await this.prisma.organization.findFirst({ where: { slug }, select: { id: true } }),
     );
     const value = row?.id ?? null;
     if (value === null) this.miss(`slug:${slug}`);

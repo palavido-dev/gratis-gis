@@ -27,8 +27,8 @@ export class OrgStateController {
   @AllowWhenSuspended()
   async get(@Req() req: { user: AuthUser }): Promise<OrgStateNotice> {
     if (!isMultiTenant()) return { state: 'active', changedAt: null };
-    const row = await runAsSystem('org-state', () =>
-      this.prisma.organization.findFirst({
+    const row = await runAsSystem('org-state', async () =>
+      await this.prisma.organization.findFirst({
         where: { id: req.user.orgId },
         select: { state: true, stateChangedAt: true },
       }),

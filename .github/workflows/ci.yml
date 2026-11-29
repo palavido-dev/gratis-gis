@@ -103,6 +103,12 @@ jobs:
       - name: findFirst where guard
         run: node scripts/check-find-where.mjs --self-test
 
+      # A Prisma call starts at its first .then(). A function passed to
+      # runAsOrg, runAsSystem, runAsAnonymous or runInTenantContext must
+      # await it inside, or the query runs in the caller's context.
+      - name: Lazy context guard
+        run: node scripts/check-lazy-context.mjs --self-test
+
       # The pg-backed suites (engine observation-log, search-index)
       # get their own database on the same PostGIS service so their
       # DDL (DROP TABLE observation CASCADE, scratch databases) can
