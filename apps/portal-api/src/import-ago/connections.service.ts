@@ -29,6 +29,10 @@ export interface AgoConnectionDto {
   createdById: string;
   /** Multi mode: an operator row other orgs may use. */
   shared: boolean;
+  /** Whether the caller may edit or remove this row. */
+  canEdit: boolean;
+  /** Whether the caller may change `shared` (multi mode, operator, row with no owner). */
+  canShare: boolean;
 }
 
 /**
@@ -64,6 +68,19 @@ export class AgoConnectionsService {
     return opId !== null && user.orgId === opId;
   }
 
+  /** What the caller may do with a row, for the admin page. */
+  private async viewFor(user: AuthUser): Promise<(row: ConnectionRow) => ConnectionView> {
+    if (!isMultiTenant()) return () => ({ canEdit: true, canShare: false });
+    const operator = await this.isOperator(user);
+    return (row) => {
+      const operatorRow = row.orgId === null && operator;
+      return {
+        canEdit: row.orgId === user.orgId || operatorRow,
+        canShare: operatorRow,
+      };
+    };
+  }
+
   /** The rows the caller may see: no filter in single mode. */
   private async visibleWhere(user: AuthUser): Promise<Prisma.AgoOauthConnectionWhereInput> {
     if (!isMultiTenant()) return {};
@@ -78,7 +95,8 @@ export class AgoConnectionsService {
       where: await this.visibleWhere(user),
       orderBy: { displayName: 'asc' },
     });
-    return rows.map(toDto);
+    const view = await this.viewFor(user);
+    return rows.map((r) => toDto(r, view(r)));
   }
 
   private async findVisible(user: AuthUser, id: string) {
@@ -90,7 +108,8 @@ export class AgoConnectionsService {
   }
 
   async getById(user: AuthUser, id: string): Promise<AgoConnectionDto> {
-    return toDto(await this.findVisible(user, id));
+    const row = await this.findVisible(user, id);
+    return toDto(row, (await this.viewFor(user))(row));
   }
 
   /**
@@ -164,7 +183,7 @@ export class AgoConnectionsService {
           createdById: user.id,
         },
       });
-      return toDto(row);
+      return toDto(row, (await this.viewFor(user))(row));
     } catch (err) {
       // P2002 = unique constraint violation on (org_id, org_host).
       // Surface as a 400 with a clear hint so the UI can offer to
@@ -206,13 +225,13 @@ export class AgoConnectionsService {
       data.shared = patch.shared;
     }
     if (Object.keys(data).length === 0) {
-      return toDto(existing);
+      return toDto(existing, (await this.viewFor(user))(existing));
     }
     const row = await this.prisma.agoOauthConnection.update({
       where: { id: existing.id },
       data,
     });
-    return toDto(row);
+    return toDto(row, (await this.viewFor(user))(row));
   }
 
   async delete(user: AuthUser, id: string): Promise<void> {
@@ -237,7 +256,10 @@ function duplicate(orgHost: string): BadRequestException {
   );
 }
 
-function toDto(row: Prisma.AgoOauthConnectionGetPayload<object>): AgoConnectionDto {
+type ConnectionRow = Prisma.AgoOauthConnectionGetPayload<object>;
+type ConnectionView = { canEdit: boolean; canShare: boolean };
+
+function toDto(row: ConnectionRow, view: ConnectionView): AgoConnectionDto {
   return {
     id: row.id,
     orgUrl: row.orgUrl,
@@ -247,6 +269,8 @@ function toDto(row: Prisma.AgoOauthConnectionGetPayload<object>): AgoConnectionD
     createdAt: row.createdAt.toISOString(),
     createdById: row.createdById,
     shared: row.shared,
+    canEdit: view.canEdit,
+    canShare: view.canShare,
   };
 }
 

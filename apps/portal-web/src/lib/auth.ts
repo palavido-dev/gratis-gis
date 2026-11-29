@@ -2,8 +2,18 @@
 import type { JWT } from 'next-auth/jwt';
 import type { NextAuthOptions } from 'next-auth';
 import KeycloakProvider from 'next-auth/providers/keycloak';
-import { authCookieNaming } from './auth-cookies';
+import { currentCookieNaming, hostRoutingOn, isSlugShape, orgClaimOf } from './tenant-host';
 import { sessionIdleSeconds, sessionMaxAgeSeconds } from './session-duration';
+
+// Routed by address, NextAuth must take the origin of each request from
+// the address the proxy forwarded (the org's own), not from one fixed
+// URL. A fixed NEXTAUTH_URL would pin every org to one address, so it
+// is dropped, and the forwarded address is trusted: only the proxy in
+// front of this app sets it.
+if (hostRoutingOn()) {
+  delete process.env.NEXTAUTH_URL;
+  process.env.AUTH_TRUST_HOST = 'true';
+}
 
 const keycloakUrl = (process.env.KEYCLOAK_URL ?? 'http://localhost:8080').replace(
   /\/$/,
@@ -22,7 +32,7 @@ const keycloakInternalDiffers = keycloakInternal !== keycloakUrl;
 
 // Cookie naming lives in its own module because middleware has to
 // derive the same names independently. See lib/auth-cookies.ts.
-const cookieNaming = authCookieNaming(process.env.NEXTAUTH_URL);
+const cookieNaming = currentCookieNaming();
 
 /** Refresh `expires_at` 30 seconds before the actual expiry so an in-flight
  *  request doesn't race the boundary and end up with an expired token. */
@@ -394,6 +404,34 @@ export const authOptions: NextAuthOptions = {
     },
   },
 };
+
+/**
+ * The options for one request. Same as `authOptions`, except that on
+ * an install routed by address the sign-in itself checks that the
+ * person belongs to the org of the address they are signing in at.
+ *
+ * Keycloak's single sign-on session is shared across every address, so
+ * a person of org B who opens org A's address is sent straight back
+ * with a valid token. The token must not become a session at A: the
+ * `org` claim has to name the org of the address, or sign-in ends on
+ * the mismatch page (which names the right address). The API checks
+ * the same on every request; this keeps the mismatch out of the
+ * session in the first place.
+ */
+export function authOptionsForHost(hostSlug: string | null): NextAuthOptions {
+  if (hostSlug === null) return authOptions;
+  return {
+    ...authOptions,
+    callbacks: {
+      ...authOptions.callbacks,
+      async signIn({ account }) {
+        const org = orgClaimOf(account?.access_token);
+        if (org === hostSlug) return true;
+        return `/org-mismatch${org && isSlugShape(org) ? `?org=${encodeURIComponent(org)}` : ''}`;
+      },
+    },
+  };
+}
 
 /**
  * Drop the Keycloak access token before a session JSON body is sent

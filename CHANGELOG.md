@@ -8,6 +8,39 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- Switching an existing install to the several-organizations mode (`GRATIS_TENANCY=multi`) now has a required check first: run `node dist/storage/storage-usage-backfill.main.js` as a dry run (then with `--apply`) and review the count of stored files that no organization could be found for, and the examples listed with it. The usage fill now finds the owner of older files that are named only by an item data snapshot, a form response, the parameters of an unfinished analysis job, or deep inside item JSON, so those files stay served to their own organization after the switch. Self-hosted installs in the default mode are unchanged. See docs/UPGRADING.md.
+- On an install set to serve more than one organization and given a
+  base domain, each organization can have its own address
+  (`<name>.<base domain>`). The address says which organization a
+  request is for: pages, sign-in, the API, public catalogs and every
+  link in mail and documents use it. A sign-in, API key or token that
+  belongs to another organization is refused at an address, with a
+  message that names the right one. Cookies belong to one address only.
+  Names that belong to no organization, and organizations still being
+  set up, answer "not found". A shared address offers to email people
+  the address of their organization. Installs with one organization
+  are not changed. The shared address mails each person at most one
+  list of addresses every 15 minutes.
+- `infra/postgres/create-db-roles.sh` creates two restricted database
+  logins: one for request handling that row-level security applies to,
+  and one for work that has no single organization. Run it as a
+  database superuser. Self-hosted installs do not need it and keep
+  using one login. Do not point `DATABASE_URL` at the restricted app
+  login yet: run-time table changes, partition maintenance and in-app
+  backup and restore still need the owner login.
+- New optional settings `MIGRATE_DATABASE_URL` (the owner login used
+  for migrations when the app runs on a restricted login) and
+  `SYSTEM_DATABASE_URL`. Unset, nothing changes.
+- When an install is set to serve several organizations, the API now
+  refuses to start if its database login owns the tables (or is a
+  member of the role that does), is a superuser (or a member of a
+  superuser role), or can bypass row-level security.
+- The AGO connections page shows which connections the operator
+  shared with other organizations and lets the operator share or
+  unshare one. An organization cannot edit or remove a connection
+  that is not its own. `docs/UPGRADING.md` says what happens to
+  existing connections when an install switches to many
+  organizations.
 - A suspended, provisioning or deleting org on a hosted install no longer shows its public data through an org id in a list link, the file download route or an elevation stack, and sends no email while it is read-only, suspended or being set up.
 - Export all of an organization's data to one zip (#869). An admin
   asks for it (or anyone, for their own items), picks the layer

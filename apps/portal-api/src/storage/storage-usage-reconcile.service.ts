@@ -3,11 +3,18 @@ import { Injectable, Logger, type OnApplicationBootstrap, Optional } from '@nest
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 
+import { isMultiTenant } from '../common/tenancy.js';
 import { RunAsSystem } from '../common/tenant-context.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { runFeatureUsagePass } from './feature-usage.js';
-import { isLowerUuid, objectKeyInStoredUrl, parseObjectKey, systemOwner } from './object-keys.js';
+import {
+  STORAGE_KEY_REF_PATTERN,
+  isLowerUuid,
+  objectKeyInStoredUrl,
+  parseObjectKey,
+  systemOwner,
+} from './object-keys.js';
 import { StorageLedgerService, isCountedKind } from './storage-ledger.service.js';
 import { StorageService } from './storage.service.js';
 
@@ -67,8 +74,10 @@ type Attribution = { orgId: string; itemId: string | null };
  *    references the object: the ledger itself, a feature attachment, an
  *    item's file fields, a map icon, an offline package, a feedback
  *    row, a thumbnail or avatar URL, or the item an older cached
- *    embedding is named after. Objects with no such row are counted and
- *    reported, never deleted.
+ *    embedding is named after. Keys still unplaced are looked up in the
+ *    wider scan the orphan sweep uses (any string in item JSON, item
+ *    data snapshots, form responses, open job params). Objects with no
+ *    such row are counted and reported, never deleted.
  * 2. Per org, live ledger rows older than the walk whose object was not
  *    listed are marked deleted.
  * 3. Per org, the totals are set to the sum of the live rows, and the
@@ -155,6 +164,8 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
         dryRun: false,
         progress: true,
         saveCursor: FIRST_FILL_CURSOR_SETTING,
+        // Once organizations are kept apart a later row must not claim a file.
+        wide: !isMultiTenant(),
         ...(startAfter ? { startAfter } : {}),
       });
       await this.prisma.systemSetting.deleteMany({ where: { key: FIRST_FILL_CURSOR_SETTING } });
@@ -223,6 +234,15 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
      * earlier pages, so step 2 checks those orgs' rows against the store.
      */
     saveCursor?: string;
+    /**
+     * Also look for owners of older keys in the wide scan (item JSON,
+     * snapshots, form responses, open job params). Only the first fill
+     * and an explicit backfill before the switch to several
+     * organizations ask for it: those rows were written before any
+     * org could name a key it does not own. The nightly run never does,
+     * so a later row cannot claim a file that had no owner.
+     */
+    wide?: boolean;
   }): Promise<ReconcileSummary> {
     if (this.running)
       throw new Error('A storage usage reconcile is already running in this process.');
@@ -242,6 +262,7 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
     log?: (line: string) => void;
     progress?: boolean;
     saveCursor?: string;
+    wide?: boolean;
   }): Promise<ReconcileSummary> {
     const started = new Date();
     const say = opts.log ?? ((l: string) => this.log.log(l));
@@ -272,6 +293,40 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
     };
     let pages = 0;
     let lastKey: string | null = null;
+    // Objects no cheap lookup could place, with the size the store reported.
+    let pending: Array<{ key: string; sizeBytes: number }> = [];
+    // Built once per run, on the first page that needs it.
+    const wideMap: { map: Map<string, Attribution> | null } = { map: null };
+    const saveCursorAt = async (key: string | null): Promise<void> => {
+      if (!opts.saveCursor || opts.dryRun || key === null) return;
+      const value = { after: key } as Prisma.InputJsonValue;
+      await this.prisma.systemSetting.upsert({
+        where: { key: opts.saveCursor },
+        create: { key: opts.saveCursor, value },
+        update: { value },
+      });
+    };
+    const flushPending = async (): Promise<void> => {
+      if (pending.length === 0) return;
+      const batch = pending;
+      pending = [];
+      const found = await this.attributeWide(
+        batch.map((o) => o.key),
+        wideMap,
+      );
+      for (const o of batch) {
+        const owner = found.get(o.key);
+        if (!owner) {
+          s.unattributed += 1;
+          if (s.unattributedSample.length < UNATTRIBUTED_SAMPLE) s.unattributedSample.push(o.key);
+          continue;
+        }
+        s.recorded += 1;
+        orgsTouched.add(owner.orgId);
+        addDrift(owner.orgId, o.sizeBytes, 1);
+        if (!opts.dryRun) await this.recordListed(o.key, owner.orgId, o.sizeBytes, owner.itemId);
+      }
+    };
 
     for await (const page of this.storage.listObjectPages('', OWNER, opts.startAfter)) {
       pages += 1;
@@ -299,6 +354,10 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
         }
         const owner = owners.get(obj.key);
         const parsed = parseObjectKey(obj.key);
+        if (opts.wide && parsed && !owner && !parsed.orgId) {
+          pending.push({ key: obj.key, sizeBytes: obj.sizeBytes });
+          continue;
+        }
         if (!owner || !parsed) {
           s.unattributed += 1;
           if (s.unattributedSample.length < UNATTRIBUTED_SAMPLE) s.unattributedSample.push(obj.key);
@@ -311,20 +370,15 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
           await this.recordListed(obj.key, owner.orgId, obj.sizeBytes, owner.itemId);
       }
       lastKey = page.length > 0 ? page[page.length - 1]!.key : lastKey;
-      if (opts.saveCursor && !opts.dryRun && lastKey !== null) {
-        const value = { after: lastKey } as Prisma.InputJsonValue;
-        await this.prisma.systemSetting.upsert({
-          where: { key: opts.saveCursor },
-          create: { key: opts.saveCursor, value },
-          update: { value },
-        });
-      }
+      const stopping = opts.maxPages !== undefined && pages >= opts.maxPages;
+      await flushPending();
+      await saveCursorAt(lastKey);
       if (opts.progress && pages % PROGRESS_EVERY_PAGES === 0) {
         say(
           `storage usage reconcile running: ${s.objectsSeen} objects so far, ${s.recorded} recorded`,
         );
       }
-      if (opts.maxPages !== undefined && pages >= opts.maxPages) {
+      if (stopping) {
         s.resumeAfter = lastKey;
         break;
       }
@@ -388,6 +442,65 @@ export class StorageUsageReconcileService implements OnApplicationBootstrap {
       await this.ledger.markFilled();
     }
     return s;
+  }
+
+  /**
+   * The org (and item) of keys the cheap lookups left over, found
+   * wherever the orphan sweep looks for references: any string in item
+   * JSON, item data snapshots, form responses, and the params of jobs
+   * that have not finished. Each key goes to the org of the oldest row
+   * that names it. The four tables are scanned once per run, on the
+   * first call, and every later page looks its keys up in that map.
+   * Only the first fill and an explicit backfill call this (see `wide`).
+   */
+  private async attributeWide(
+    keys: string[],
+    cache: { map: Map<string, Attribution> | null },
+  ): Promise<Map<string, Attribution>> {
+    const out = new Map<string, Attribution>();
+    if (keys.length === 0) return out;
+    cache.map ??= await this.loadWideMap();
+    for (const k of keys) {
+      const a = cache.map.get(k);
+      if (a) out.set(k, a);
+    }
+    return out;
+  }
+
+  private async loadWideMap(): Promise<Map<string, Attribution>> {
+    const pattern = STORAGE_KEY_REF_PATTERN;
+    const rows = await this.prisma.$transaction(
+      async (tx) => {
+        // A full pass over item JSON can pass the owner role's 30 s limit.
+        await tx.$executeRaw`SET LOCAL statement_timeout = '15min'`;
+        return tx.$queryRaw<
+          Array<{ k: string; org_id: string; item_id: string | null }>
+        >(Prisma.sql`
+      SELECT DISTINCT ON (k) k, org_id, item_id FROM (
+        SELECT (regexp_matches(i.data_json::text, ${pattern}, 'g'))[1] AS k,
+               i.org_id::text AS org_id, i.id::text AS item_id, i.created_at AS at
+          FROM item i
+        UNION ALL
+        SELECT (regexp_matches(sn.data::text, ${pattern}, 'g'))[1],
+               i.org_id::text, i.id::text, sn.created_at
+          FROM item_data_snapshot sn JOIN item i ON i.id = sn.item_id
+        UNION ALL
+        SELECT (regexp_matches(a.params::text, ${pattern}, 'g'))[1],
+               a.org_id::text, a.source_item_id::text, a.created_at
+          FROM analysis_job a
+         WHERE a.state NOT IN ('done', 'failed', 'cancelled')
+        UNION ALL
+        SELECT (regexp_matches(f.response::text, ${pattern}, 'g'))[1],
+               f.org_id::text, f.form_id::text, f.created_at
+          FROM form_submission f
+      ) u
+      ORDER BY k, at`);
+      },
+      { timeout: 16 * 60_000 },
+    );
+    const map = new Map<string, Attribution>();
+    for (const r of rows) map.set(r.k, { orgId: r.org_id, itemId: r.item_id });
+    return map;
   }
 
   /** The last saved summary, for the operator page and metrics. */

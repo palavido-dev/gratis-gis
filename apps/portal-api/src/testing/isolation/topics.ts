@@ -13,7 +13,7 @@ import { changedTables, fingerprint } from './fingerprint.js';
 import { AppModule } from '../../app.module.js';
 import { discoverRoutes } from './route-discovery.js';
 import { STORAGE_TOPICS } from './storage-topics.js';
-import { AREAS, LAYER_ID, api, mapLayer, tokenFor, type ApiResult } from './seed.js';
+import { AREAS, LAYER_ID, api, hostOf, mapLayer, tokenFor, type ApiResult } from './seed.js';
 import type { SuiteState, Verdict } from './suite.js';
 
 type Topic = {
@@ -96,10 +96,11 @@ async function joinRoom(
   baseUrl: string,
   mapId: string,
   ticket: string,
+  headers: Record<string, string> = {},
 ): Promise<'joined' | 'closed'> {
   const url = `${baseUrl.replace('http', 'ws')}/api/realtime/ws?mapId=${encodeURIComponent(mapId)}&ticket=${encodeURIComponent(ticket)}`;
   return new Promise((resolve) => {
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(url, { headers });
     const done = (v: 'joined' | 'closed'): void => {
       clearTimeout(timer);
       ws.removeAllListeners();
@@ -249,7 +250,7 @@ export const TOPICS: Topic[] = [
   {
     name: "embed origins are each org's own, and public only for the named org",
     modes: BOTH,
-    async run({ app, fx, mode }) {
+    async run({ app, fx, mode, hosts }) {
       const p: string[] = [];
       const put = await api(
         app.baseUrl,
@@ -292,7 +293,10 @@ export const TOPICS: Topic[] = [
       }
       if (mode === 'single' && !pubB.text.includes('a-only'))
         p.push(`single mode, ?org=B: ${short(pubB)}`);
-      if (mode === 'multi' && none.status !== 404) p.push(`no ?org= in multi mode: ${short(none)}`);
+      // Routed by address, the address names the org: org A's list here.
+      if (mode === 'multi' && !hosts && none.status !== 404)
+        p.push(`no ?org= in multi mode: ${short(none)}`);
+      if (hosts && !none.text.includes('a-only')) p.push(`no ?org= at A's address: ${short(none)}`);
       return verdict(p);
     },
   },
@@ -348,6 +352,16 @@ export const TOPICS: Topic[] = [
         const aList = await call(fx.A.users.admin, 'GET', '/connections');
         if (!aList.text.includes(host)) p.push(`A does not list the shared row: ${short(aList)}`);
         if (aList.text.includes(`ago-${fx.B.slug}`)) p.push("A's list holds B's connection");
+        const flags = async (who: { token: string }) => {
+          const r = await call(who, 'GET', `/connections/${id}`);
+          return r.body as { canEdit?: boolean; canShare?: boolean };
+        };
+        const opView = await flags(fx.OP.users.admin);
+        if (opView.canEdit !== true || opView.canShare !== true)
+          p.push(`operator's view of its own row: ${JSON.stringify(opView)}`);
+        const aView = await flags(fx.A.users.admin);
+        if (aView.canEdit !== false || aView.canShare !== false)
+          p.push(`A's view of the shared row: ${JSON.stringify(aView)}`);
         const aOauth = await start(fx.A.users.admin, id);
         if (aOauth.status !== 201 && aOauth.status !== 200)
           p.push(`A starts OAuth with the shared row: ${short(aOauth)}`);
@@ -709,11 +723,13 @@ export const TOPICS: Topic[] = [
       const ticketA = await ticketFor(state, fx.A.users.admin, mapA);
       const ticketB = await ticketFor(state, fx.B.users.admin, mapB);
       if (!ticketA || !ticketB) return verdict(['could not get tickets for own maps']);
-      if ((await joinRoom(app.baseUrl, mapA, ticketB)) !== 'closed')
+      // Routed by address, the socket is opened at the address of the map's org.
+      const at = state.hosts ? { 'x-forwarded-host': hostOf(fx.A.slug) } : {};
+      if ((await joinRoom(app.baseUrl, mapA, ticketB, at)) !== 'closed')
         p.push("B joined A's room with its own ticket");
-      if ((await joinRoom(app.baseUrl, mapA, 'not-a-ticket')) !== 'closed')
+      if ((await joinRoom(app.baseUrl, mapA, 'not-a-ticket', at)) !== 'closed')
         p.push("a made-up ticket joined A's room");
-      if ((await joinRoom(app.baseUrl, mapA, ticketA)) !== 'joined')
+      if ((await joinRoom(app.baseUrl, mapA, ticketA, at)) !== 'joined')
         p.push('control: A could not join its own room');
       return verdict(p);
     },
@@ -1198,7 +1214,7 @@ function ownOrgListTopics(): Topic[] {
     {
       name: "org B's lists, counts, searches and feeds never hold org A's public items",
       modes: ['multi'],
-      async run({ app, fx }) {
+      async run({ app, fx, hosts }) {
         const p: string[] = [];
         const { A, B } = fx;
         for (const path of SIGNED_IN_LISTS) {
@@ -1225,18 +1241,31 @@ function ownOrgListTopics(): Topic[] {
             [A.users.admin, 'A'],
           ] as const) {
             const r = await api(app.baseUrl, who, 'GET', orgQuery(path, B.slug));
+            // Routed by address, A's own address does not serve B's feed.
+            if (hosts && who !== null) {
+              if (r.status !== 404) p.push(`${label} ${path} for B: expected 404, got ${short(r)}`);
+              continue;
+            }
             if (r.status !== 200) p.push(`${label} ${path} for B: expected 200, got ${short(r)}`);
             const seen = holds(r, [...A.publicIds, ...Object.values(A.items)]);
             if (seen.length) p.push(`${label} ${path} for B holds A's items: ${seen.join(', ')}`);
           }
           const none = await api(app.baseUrl, null, 'GET', path);
-          if (none.status !== 404) p.push(`${path} with no org: expected 404, got ${short(none)}`);
+          // Routed by address, no ?org= means the org of the address (A here).
+          if (hosts) {
+            if (none.status !== 200 || holds(none, B.publicIds).length)
+              p.push(`${path} at A's address: expected A's feed only, got ${short(none)}`);
+          } else if (none.status !== 404)
+            p.push(`${path} with no org: expected 404, got ${short(none)}`);
         }
         const search = await api(app.baseUrl, null, 'POST', orgQuery('/api/public/stac/search', B.slug), {});
         if (search.status !== 200) p.push(`POST stac search for B: expected 200, got ${short(search)}`);
         if (holds(search, A.publicIds).length) p.push("POST stac search for B holds A's public items");
         const noOrgSearch = await api(app.baseUrl, null, 'POST', '/api/public/stac/search', {});
-        if (noOrgSearch.status !== 404)
+        if (hosts) {
+          if (noOrgSearch.status !== 200 || holds(noOrgSearch, B.publicIds).length)
+            p.push(`POST stac search at A's address: expected A's items only, got ${short(noOrgSearch)}`);
+        } else if (noOrgSearch.status !== 404)
           p.push(`POST stac search with no org: expected 404, got ${short(noOrgSearch)}`);
         // Feeds that list items do list the named org's own public items.
         const layerB = B.items['data_layer:public']!;

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Request } from 'express';
 
+import { currentHost, orgBaseUrl } from '../../common/tenant-host.js';
+
 /**
  * The absolute `scheme://host` to put in OGC link documents.
  *
@@ -13,6 +15,10 @@ import type { Request } from 'express';
  * set on portal-api in prod, so the header path never runs there.
  */
 export function absoluteBase(req: Request): string {
+  // An org's own address: links point back at that address, built
+  // from the org the address was resolved to, never from the header.
+  const routed = currentHost();
+  if (routed !== undefined) return orgBaseUrl(routed.slug);
   const configured = process.env.PORTAL_BASE_URL?.trim();
   if (configured) return configured.replace(/(?<!\/)\/+$/, '');
 

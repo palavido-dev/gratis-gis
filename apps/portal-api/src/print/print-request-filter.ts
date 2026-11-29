@@ -87,6 +87,10 @@ const DROP_REQUEST_HEADERS = new Set([
   'host',
   'connection',
   'content-length',
+  // Set on the render's own page to name the org's address; not for
+  // a third party.
+  'x-forwarded-host',
+  'x-forwarded-proto',
 ]);
 
 /**
@@ -98,6 +102,8 @@ const DROP_RESPONSE_HEADERS = new Set([
   'set-cookie',
   'content-encoding',
   'content-length',
+  'x-forwarded-host',
+  'x-forwarded-proto',
   'transfer-encoding',
   'connection',
   'keep-alive',
