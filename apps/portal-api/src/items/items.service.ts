@@ -17,6 +17,9 @@ import {
   safeNavigationUrl,
   isShareClipGeometry,
   sanitizeAttributionHtml,
+  stripBasemapServerFields,
+  BASEMAP_KEY_PLACEHOLDER,
+  BASEMAP_KEY_PARAM_PATTERN,
   unsafeAppThemeTokenKeys,
   collectDataRefs,
   parseExpression,
@@ -742,6 +745,37 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
  * rather than refused so a theme that already holds a bad token can
  * still be saved. The appliers skip the same tokens on read.
  */
+/**
+ * Drop the fields only the server sets on a basemap (`keyConfigured`,
+ * `resolvedTileUrl`, `resolvedStyleUrl`, #854). An editor reads a
+ * keyed basemap with the key filled into `resolved*` and saves the
+ * whole data object back; without this the key would be written into
+ * item data in plain text.
+ */
+export function stripServerBasemapFields(itemType: string, data: unknown): unknown {
+  if (itemType !== 'basemap') return data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  const out = stripBasemapServerFields(data as Record<string, unknown>);
+  // `keyed` is only meaningful while a URL still carries `{key}`; an
+  // admin who pastes a plain URL over a preset leaves a basemap that
+  // is no longer keyed, and must not look like one.
+  const keyed = out.keyed;
+  if (keyed !== undefined) {
+    const carries = [out.tileUrl, out.styleUrl].some(
+      (u) => typeof u === 'string' && u.includes(BASEMAP_KEY_PLACEHOLDER),
+    );
+    const param = (keyed as { param?: unknown } | null)?.param;
+    if (
+      !carries ||
+      typeof param !== 'string' ||
+      !BASEMAP_KEY_PARAM_PATTERN.test(param)
+    ) {
+      delete out.keyed;
+    }
+  }
+  return out;
+}
+
 export function stripUnsafeThemeTokens(itemType: string, data: unknown): unknown {
   if (itemType !== 'theme' || !data || typeof data !== 'object') return data;
   const tokens = (data as { tokens?: unknown }).tokens;
@@ -1964,6 +1998,10 @@ export class ItemsService {
         resolvedData,
       ) as Prisma.InputJsonValue;
       resolvedData = stripUnsafeThemeTokens(
+        input.type,
+        resolvedData,
+      ) as Prisma.InputJsonValue;
+      resolvedData = stripServerBasemapFields(
         input.type,
         resolvedData,
       ) as Prisma.InputJsonValue;
@@ -3380,6 +3418,7 @@ export class ItemsService {
     if (nextData !== undefined) {
       nextData = sanitizeAttributionInData(nextData) as Prisma.InputJsonValue;
       nextData = stripUnsafeThemeTokens(item.type, nextData) as Prisma.InputJsonValue;
+      nextData = stripServerBasemapFields(item.type, nextData) as Prisma.InputJsonValue;
     }
     if (item.type === 'service' && nextData !== undefined) {
       await assertPostgisHostOnSave(item.data, nextData);
@@ -3403,6 +3442,19 @@ export class ItemsService {
           'This item has a stored credential. Only its owner or an org admin can change where it connects.',
         );
       }
+    }
+
+    // A basemap's provider key goes to the host its URL names. When that
+    // host changes, the stored key is dropped so it is not sent to a new
+    // host; whoever moved it enters the key again for the new provider.
+    if (
+      item.type === 'basemap' &&
+      nextData !== undefined &&
+      credentialTarget(item.data) !== credentialTarget(nextData)
+    ) {
+      await this.prisma.itemCredential.deleteMany({
+        where: { itemId: id, authKind: 'api_key' },
+      });
     }
 
     // The cached extent is rewritten from the data blob only when the

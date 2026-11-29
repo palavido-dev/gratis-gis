@@ -1724,6 +1724,46 @@ export const fr: Partial<CatalogShape> = {
     removeParameterAria: 'Supprimer le paramètre',
     removeStepAria: 'Supprimer l’étape',
   },
+  basemapProviders: {
+    title:
+      'Imagerie mondiale d\'un fournisseur',
+    hint:
+      'Choisissez un fournisseur, puis collez la clé de votre propre compte chez lui. Chaque organisation utilise sa propre clé et accepte elle-même les conditions du fournisseur.',
+    keyLabel:
+      'Clé du fournisseur',
+    keyPlaceholderNew:
+      'Collez votre clé',
+    keyPlaceholderStored:
+      'Une clé est enregistrée. Collez-en une nouvelle pour la remplacer.',
+    saveKey:
+      'Enregistrer la clé',
+    saving:
+      'Enregistrement...',
+    removeKey:
+      'Supprimer la clé',
+    keyStored:
+      'Clé enregistrée pour votre organisation.',
+    keyMissing:
+      'Pas encore de clé. Ce fond de carte ne s\'affichera pas tant que vous n\'en ajoutez pas une.',
+    keyPending:
+      'La clé est enregistrée lorsque vous créez le fond de carte.',
+    restrictHint:
+      'Chez le fournisseur, limitez la clé à l\'adresse de ce site. Un navigateur qui utilise une clé peut la voir, et sur une carte publique tout le monde peut la voir.',
+    terms:
+      'Conditions du fournisseur',
+    keySaved:
+      'Clé enregistrée.',
+    keyRemoved:
+      'Clé supprimée.',
+    keyError:
+      'Impossible d\'enregistrer la clé (HTTP {status}).',
+    savedFirst:
+      'Enregistrez d\'abord le fond de carte, puis ajoutez la clé.',
+    pickPreset:
+      'Partir d\'un fournisseur',
+    keyNotVisible:
+      'La clé n\'est plus jamais affichée après l\'enregistrement.',
+  },
   basemapEditor: {
     source: 'Source du fond de carte',
     sourceHintEdit:

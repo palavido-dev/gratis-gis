@@ -314,13 +314,17 @@ export function basemapDataToStyle(d: BasemapData): CustomStyle | null {
   // same renderer, taken by any surface that already holds an item's
   // BasemapData rather than a CustomBasemap row.
   const attribution = sanitizeAttributionHtml(d.attribution) || undefined;
+  // A keyed basemap (#854) stores `{key}` in its URL. It draws only
+  // from the copy the server filled the key into, never the template.
+  const tileUrl = d.keyed ? d.resolvedTileUrl : d.tileUrl;
+  const styleUrl = d.keyed ? d.resolvedStyleUrl : d.styleUrl;
   if (d.kind === 'style-url') {
-    if (!d.styleUrl) return null;
-    return { kind: 'url', url: d.styleUrl };
+    if (!styleUrl) return null;
+    return { kind: 'url', url: styleUrl };
   }
   if (d.kind === 'tile-url') {
-    if (!d.tileUrl) return null;
-    if (d.tileUrl.startsWith('pmtiles://')) {
+    if (!tileUrl) return null;
+    if (tileUrl.startsWith('pmtiles://')) {
       return {
         kind: 'inline',
         style: {
@@ -329,7 +333,7 @@ export function basemapDataToStyle(d: BasemapData): CustomStyle | null {
           sources: {
             raster: {
               type: 'raster',
-              url: d.tileUrl,
+              url: tileUrl,
               tileSize: 256,
               attribution,
             },
@@ -338,7 +342,7 @@ export function basemapDataToStyle(d: BasemapData): CustomStyle | null {
         } as StyleSpecification,
       };
     }
-    if (d.tileUrl.startsWith('cog://')) {
+    if (tileUrl.startsWith('cog://')) {
       // cog:// URLs are handled by the @geomatico cog protocol
       // plugin registered at module load.  MapLibre treats this
       // as a raster source whose `url` returns a tile-json shape;
@@ -351,7 +355,7 @@ export function basemapDataToStyle(d: BasemapData): CustomStyle | null {
           sources: {
             raster: {
               type: 'raster',
-              url: d.tileUrl,
+              url: tileUrl,
               tileSize: 256,
               attribution,
             },
@@ -368,7 +372,7 @@ export function basemapDataToStyle(d: BasemapData): CustomStyle | null {
         sources: {
           raster: {
             type: 'raster',
-            tiles: [d.tileUrl],
+            tiles: [tileUrl],
             tileSize: 256,
             attribution,
           },

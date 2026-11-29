@@ -1724,6 +1724,46 @@ export const es: Partial<CatalogShape> = {
     removeParameterAria: 'Quitar parámetro',
     removeStepAria: 'Quitar paso',
   },
+  basemapProviders: {
+    title:
+      'Imágenes de todo el mundo de un proveedor',
+    hint:
+      'Elija un proveedor y pegue la clave de su propia cuenta con él. Cada organización usa su propia clave y acepta por sí misma las condiciones del proveedor.',
+    keyLabel:
+      'Clave del proveedor',
+    keyPlaceholderNew:
+      'Pegue su clave',
+    keyPlaceholderStored:
+      'Hay una clave guardada. Pegue una nueva para reemplazarla.',
+    saveKey:
+      'Guardar clave',
+    saving:
+      'Guardando...',
+    removeKey:
+      'Quitar clave',
+    keyStored:
+      'Clave guardada para su organización.',
+    keyMissing:
+      'Aún no hay clave. Este mapa base no se mostrará hasta que añada una.',
+    keyPending:
+      'La clave se guarda al crear el mapa base.',
+    restrictHint:
+      'En el proveedor, limite la clave a la dirección de este sitio. Un navegador que usa una clave puede verla, y en un mapa público la puede ver cualquiera.',
+    terms:
+      'Condiciones del proveedor',
+    keySaved:
+      'Clave guardada.',
+    keyRemoved:
+      'Clave quitada.',
+    keyError:
+      'No se pudo guardar la clave (HTTP {status}).',
+    savedFirst:
+      'Guarde primero el mapa base y luego añada la clave.',
+    pickPreset:
+      'Empezar con un proveedor',
+    keyNotVisible:
+      'La clave no se vuelve a mostrar después de guardarla.',
+  },
   basemapEditor: {
     source: 'Fuente del mapa base',
     sourceHintEdit:

@@ -1783,6 +1783,46 @@ export const en = {
     removeStepAria: 'Remove step',
   },
   /** Basemap item editor chrome (#162 / R15-i18n-basemap-editor-chrome). */
+  basemapProviders: {
+    title:
+      'Worldwide imagery from a provider',
+    hint:
+      'Pick a provider, then paste the key from your own account with them. Each organization uses its own key and agrees to the provider terms itself.',
+    keyLabel:
+      'Provider key',
+    keyPlaceholderNew:
+      'Paste your key',
+    keyPlaceholderStored:
+      'A key is stored. Paste a new one to replace it.',
+    saveKey:
+      'Save key',
+    saving:
+      'Saving...',
+    removeKey:
+      'Remove key',
+    keyStored:
+      'Key stored for your organization.',
+    keyMissing:
+      'No key yet. This basemap will not draw until you add one.',
+    keyPending:
+      'The key is saved when you create the basemap.',
+    restrictHint:
+      'At the provider, limit the key to this site\'s address. A key that a browser uses can be seen in that browser, and in a public map it can be seen by anyone.',
+    terms:
+      'Provider terms',
+    keySaved:
+      'Key saved.',
+    keyRemoved:
+      'Key removed.',
+    keyError:
+      'Could not save the key (HTTP {status}).',
+    savedFirst:
+      'Save the basemap first, then add the key.',
+    pickPreset:
+      'Start from a provider',
+    keyNotVisible:
+      'The key is never shown again after you save it.',
+  },
   basemapEditor: {
     source: 'Basemap source',
     sourceHintEdit:

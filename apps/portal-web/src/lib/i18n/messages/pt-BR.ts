@@ -1721,6 +1721,46 @@ export const ptBR: Partial<CatalogShape> = {
     removeParameterAria: 'Remover parâmetro',
     removeStepAria: 'Remover etapa',
   },
+  basemapProviders: {
+    title:
+      'Imagens do mundo todo de um provedor',
+    hint:
+      'Escolha um provedor e cole a chave da sua própria conta com ele. Cada organização usa a própria chave e aceita por conta própria os termos do provedor.',
+    keyLabel:
+      'Chave do provedor',
+    keyPlaceholderNew:
+      'Cole sua chave',
+    keyPlaceholderStored:
+      'Há uma chave salva. Cole uma nova para substituí-la.',
+    saveKey:
+      'Salvar chave',
+    saving:
+      'Salvando...',
+    removeKey:
+      'Remover chave',
+    keyStored:
+      'Chave salva para a sua organização.',
+    keyMissing:
+      'Ainda não há chave. Este mapa base não será exibido até que você adicione uma.',
+    keyPending:
+      'A chave é salva quando você cria o mapa base.',
+    restrictHint:
+      'No provedor, limite a chave ao endereço deste site. Um navegador que usa uma chave pode vê-la, e em um mapa público qualquer pessoa pode vê-la.',
+    terms:
+      'Termos do provedor',
+    keySaved:
+      'Chave salva.',
+    keyRemoved:
+      'Chave removida.',
+    keyError:
+      'Não foi possível salvar a chave (HTTP {status}).',
+    savedFirst:
+      'Salve primeiro o mapa base e depois adicione a chave.',
+    pickPreset:
+      'Começar por um provedor',
+    keyNotVisible:
+      'A chave nunca é exibida de novo depois de salva.',
+  },
   basemapEditor: {
     source: 'Fonte do mapa base',
     sourceHintEdit:

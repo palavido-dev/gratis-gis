@@ -8,6 +8,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- Worldwide satellite basemaps from your own provider account. When you add a basemap, you can now start from MapTiler Satellite or Hybrid, Esri World Imagery, or Mapbox Satellite or Satellite Streets. Each fills in the tile address and the credit the provider asks for, and you paste the key from your own account with them. The key is stored encrypted for your organization with the other stored credentials, is never part of the basemap's data, never appears in an export, a copy or a list for another organization, and is dropped if someone points the basemap at a different host. Your members and the people who open a public map with that basemap get the key in their browser's tile requests, because the providers require it there, so limit the key to your site's address at the provider. GratisGIS ships no provider keys, and each organization agrees to the provider's terms itself. Nothing changes for installs that do not add one of these.
 - The production compose file can now start a hosted install in multi mode. Setting `APP_DATABASE_URL` in `.env.prod` replaces the table owner login that the API, worker, script runner and point cloud worker use as `DATABASE_URL` (it is empty by default, so self-hosted installs are unchanged). The script runner now also receives `SYSTEM_DATABASE_URL` and `DB_SYSTEM_POOL_MAX`; without them it stopped at boot in multi mode. The header of `create-db-roles.sh` no longer tells you not to use the app login.
 - The public area endpoint behind What's Here can no longer be used to fill the database. The table holds no organization, so it counted against nobody's storage. It now stops taking new shapes past a row and size ceiling (`AOI_MAX_ROWS`, default 50,000, and `AOI_MAX_BYTES`, default 512 MiB), drops shapes nobody read back after six hours instead of a week, and allows one address 1,000 registrations and 16 MiB of shapes a day. Reading an area also no longer writes to the row on every layer, only on the first read and about once an hour after.
 - On an install serving more than one organization, an organization can no longer queue analysis jobs without limit. Derived layers (hillshade, contours, viewshed and the rest), imagery mosaics, point cloud builds and imagery outline preparation now stop at the same waiting limit as imports (200 per organization, `JOB_QUEUE_MAX_PER_ORG`) with a plain message. The operator usage view now also counts an organization's analysis jobs. Self-hosted installs in the default mode are unchanged.
@@ -407,6 +408,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Changed
 
+- The built-in Satellite basemap is now named "Satellite (US only)" and says so in its description, since it is USGS imagery. Its id is unchanged, so saved maps keep using it, and organizations that already renamed it keep their name.
 - New uploads are stored under a key that names their organization
   (`<kind>/o/<orgId>/<id>`). Existing files keep their keys and stay
   readable; nothing is moved.
