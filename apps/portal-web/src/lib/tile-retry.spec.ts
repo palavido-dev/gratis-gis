@@ -72,7 +72,7 @@ describe('MapLibre as shipped', () => {
   );
 
   function declaration(name: string): string {
-    const match = new RegExp(`declare class ${name.replace('$', '\\$')}\\b`).exec(dts);
+    const match = new RegExp(`declare class ${name.replace(/[$]/g, '\\$&')}\\b`).exec(dts);
     expect(match).not.toBeNull();
     const start = match!.index;
     const end = dts.indexOf('\n}\n', start);
