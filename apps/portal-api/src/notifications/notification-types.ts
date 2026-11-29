@@ -155,6 +155,15 @@ export const NOTIFICATION_TYPES: NotificationTypeMeta[] = [
     channels: ALL_CHANNELS,
     defaultByChannel: ALL_DEFAULT_ON,
   },
+  {
+    type: 'storage_threshold',
+    category: 'account',
+    label: 'Storage nearly full',
+    description:
+      "Your organization's storage reached 80, 95 or 100 percent of its limit. Sent to organization admins.",
+    channels: ALL_CHANNELS,
+    defaultByChannel: ALL_DEFAULT_ON,
+  },
 ];
 
 /** Lookup by NotificationType. */

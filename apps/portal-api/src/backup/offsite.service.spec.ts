@@ -1508,6 +1508,10 @@ describe('OffsiteService', () => {
 
     it('a reused copy is not a sample', async () => {
       svc.minSampleBytes = 1;
+      // A clock that moves on every read: with the real one, a fast
+      // upload can finish inside one millisecond and have no duration to count.
+      let t = 0;
+      svc.clock = () => (t += 1000);
       await runUpload();
       expect(Number(runs[0]!.offsiteSampleBytes)).toBe(Number(runs[0]!.offsiteBytes));
       expect(await svc.uploadSpeed()).not.toBeNull();

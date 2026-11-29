@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**294 sites** in 64 files. The guard counts the same 294.
+**296 sites** in 65 files. The guard counts the same 296.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 232 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 234 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 39 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 145 |
-| system | 116 |
+| system | 120 |
 | external | 9 |
 | org-scoped | 21 |
 | user-scoped | 0 |
@@ -533,7 +533,7 @@ the statement they set up.
 | 267 | `storage/storage-quota.service.ts:278` | prisma | `lockAndRead` | org_storage_usage (INSERT ... ON CONFLICT DO NOTHING) | org id | **org-scoped** | Makes sure the org's totals row exists before it is locked. |
 | 268 | `storage/storage-quota.service.ts:281` | prisma | `lockAndRead` | org_storage_usage (FOR UPDATE) | org id | **org-scoped** | Locks the org's totals row: every limit decision for one org runs one after another. |
 | 290 | `storage/history-retention.service.ts:98` | prisma | `runOrg` | layer_storage_usage | org id read from org_entitlement | **system** | Nightly history retention: the org's layers that hold earlier versions. |
-| 291 | `storage/history-retention.service.ts:125` | prisma | `trimLayer` | observation (DELETE) | layer scope built from a layer_storage_usage row of an org with a retention setting | **system** | Deletes versions older than the cutoff that a newer version already replaced, in batches. Never the latest version. |
+| 291 | `storage/history-retention.service.ts:125` | prisma | `trimLayer` | observation (DELETE) | layer scope built from a layer_storage_usage row of an org with a retention setting | **system** | Deletes versions older than the cutoff that a newer version already replaced, in batches. Never the latest version and never a create row. |
 | 269 | `storage/storage-quota.service.ts:284` | prisma | `lockAndRead` | org_storage_hold | org id, optionally excluding one key | **org-scoped** | Sum of the org's other holds, expired ones included until the sweep settles them. |
 | 270 | `storage/storage-usage-reconcile.service.ts:540` | prisma | `findMissing` | storage_object | org id from the reconcile | **system** | Count of the org's live rows older than the walk. |
 | 271 | `storage/storage-usage-reconcile.service.ts:590` | prisma | `loadSmallReferenceMaps` | item, group, user, organization | none (URL pattern bound as a parameter) | **system** | Reconcile: which org owns each older public image key. Read once per run; nothing is returned to a user. |

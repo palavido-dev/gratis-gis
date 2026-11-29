@@ -5,6 +5,7 @@ import type { OrgExport } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { nextQueuedJobSql } from '../common/fair-queue.js';
+import { ARCHIVE_EXPORT_FORMAT } from '../org-archive/archive-format.js';
 import { isExportFormat, type ExportFormat } from './layer-sinks.js';
 
 /**
@@ -24,7 +25,8 @@ export const EXPORT_RETENTION_DAYS = 7;
 export interface OrgExportWire {
   id: string;
   scope: 'org' | 'user';
-  formats: ExportFormat[];
+  /** Layer formats of a data export, or `archive` for the organization archive. */
+  formats: Array<ExportFormat | typeof ARCHIVE_EXPORT_FORMAT>;
   status: 'queued' | 'building' | 'ready' | 'failed' | 'expired';
   progress: { done: number; total: number; note: string | null };
   sizeBytes: number | null;
@@ -44,7 +46,10 @@ export class OrgExportService {
     return {
       id: row.id,
       scope: row.scope,
-      formats: row.formats.filter(isExportFormat),
+      formats: row.formats.filter(
+        (f): f is ExportFormat | typeof ARCHIVE_EXPORT_FORMAT =>
+          isExportFormat(f) || f === ARCHIVE_EXPORT_FORMAT,
+      ),
       status: row.status,
       progress: { done: row.progressDone, total: row.progressTotal, note: row.progressNote },
       sizeBytes: row.sizeBytes === null ? null : Number(row.sizeBytes),
@@ -64,7 +69,7 @@ export class OrgExportService {
     orgId: string;
     requestedBy: string;
     scope: 'org' | 'user';
-    formats: ExportFormat[];
+    formats: Array<ExportFormat | typeof ARCHIVE_EXPORT_FORMAT>;
   }): Promise<{ export: OrgExport; alreadyQueued: boolean }> {
     const data = {
       orgId: input.orgId,

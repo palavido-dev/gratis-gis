@@ -1007,6 +1007,9 @@ export class TileLayerService {
           'longer builds.',
       );
     }
+    // The mosaic COG is about as big as its sources; refuse before
+    // queueing when the org's storage limit cannot hold it.
+    await this.storage.assertRoom(item.orgId, totalBytes);
     const prev = isTileLayerData(item.data) ? item.data : null;
     const data: TileLayerData = {
       // Preserve the currently-served file + metadata during a
@@ -1218,6 +1221,8 @@ export class TileLayerService {
       // Idempotent: just return the current state.
       return data;
     }
+    // The pyramid is written next to the COG; check room before retrying.
+    await this.storage.assertRoom(item.orgId, Number(data.sizeBytes) || 0);
     const patch: Partial<TileLayerData> = {
       processingState: 'cog-ready',
     };

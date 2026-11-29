@@ -56,6 +56,7 @@ function service(
   const storage = {
     recordStoredSize: jest.fn(async () => undefined),
     settleUpload: jest.fn(async () => undefined),
+    assertRoom: jest.fn(async () => undefined),
     headObjectSize: jest.fn(async () =>
       opts.storedSize === undefined ? 5 * 1024 ** 4 : opts.storedSize,
     ),
