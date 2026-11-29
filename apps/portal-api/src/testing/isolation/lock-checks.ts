@@ -29,10 +29,6 @@ export const PUBLIC_BRANCH: Record<string, { rule: string; where: string }> = {
     rule: "another org's public items that are not in the trash",
     where: "access = 'public' AND deleted_at IS NULL",
   },
-  group: {
-    rule: "another org's public groups that are not in the trash",
-    where: "access = 'public' AND deleted_at IS NULL",
-  },
 };
 
 /**

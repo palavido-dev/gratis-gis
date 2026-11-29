@@ -208,19 +208,17 @@ d('item, group, user and organization lock, as the app login', () => {
   });
 
   describe('group', () => {
-    it('an org reads its own groups and other orgs live public groups', async () => {
+    it('an org reads its own groups only, public or not', async () => {
       const a = await as(A, 'org');
-      expect(await ids(a, 'group')).toEqual([GROUP.aOrg, GROUP.aPublic, GROUP.bPublic].sort());
+      expect(await ids(a, 'group')).toEqual([GROUP.aOrg, GROUP.aPublic].sort());
       const b = await as(B, 'org');
       expect(await ids(b, 'group')).toEqual(
-        [GROUP.aPublic, GROUP.bPublic, GROUP.bTrashedPublic, GROUP.bPrivate].sort(),
+        [GROUP.bPublic, GROUP.bTrashedPublic, GROUP.bPrivate].sort(),
       );
     });
 
-    it('an anonymous caller sees live public groups; an unstamped one sees none', async () => {
-      expect(await ids(await as(null, 'anonymous'), 'group')).toEqual(
-        [GROUP.aPublic, GROUP.bPublic].sort(),
-      );
+    it('an anonymous caller and an unstamped one see no groups', async () => {
+      expect(await ids(await as(null, 'anonymous'), 'group')).toEqual([]);
       expect(await ids(await as(null, 'none'), 'group')).toEqual([]);
     });
 

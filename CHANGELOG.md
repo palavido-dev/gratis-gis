@@ -27,8 +27,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Row-level security on the four core tables, for the hosted service
   (`GRATIS_TENANCY=multi`): items, groups, users and organizations.
   An organization sees its own items, groups and users, plus other
-  organizations' public items and public groups that are not in the
-  trash. A connection that was never stamped sees none of them, public
+  organizations' public items that are not in the trash. Another
+  organization's public groups stay hidden on a hosted install. A connection that was never stamped sees none of them, public
   or not. An organization reads and changes only its own row. Public
   pages that show another organization's name, landing page or an item's
   owner now read those through three narrow database functions that

@@ -313,8 +313,8 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     'group member',
   );
 
-  // A public group too. Another org may read it by its id (by design),
-  // which the lock check on the group table relies on.
+  // A public group too. Only a single-org install shows it to other orgs;
+  // a hosted install hides it, which the group isolation topic checks.
   must(
     await api(baseUrl, admin, 'POST', '/api/groups', {
       title: 'Open crew',

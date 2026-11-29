@@ -5,7 +5,8 @@
 --   item          your org's rows, plus another org's PUBLIC items
 --                 (not in the trash) for any caller that carries a
 --                 stamp. Writes: your org only.
---   group         the same shape, for public groups.
+--   group         your org's rows only. Another org's public groups
+--                 stay hidden on a hosted install (Matt, Nov 29).
 --   user          your org only.
 --   organization  your own row only. A public page that must find an
 --                 org by its slug uses gg_org_by_slug(), which hands
@@ -43,10 +44,7 @@ CREATE INDEX "item_org_public_idx" ON "item" ("org_id")
 -- group --------------------------------------------------------------
 ALTER TABLE "group" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "group_read" ON "group" FOR SELECT
-  USING (
-    org_id = (SELECT gg_org_id())
-    OR (access = 'public' AND deleted_at IS NULL AND (SELECT gg_ctx()) <> 'none')
-  );
+  USING (org_id = (SELECT gg_org_id()));
 CREATE POLICY "group_insert" ON "group" FOR INSERT
   WITH CHECK (org_id = (SELECT gg_org_id()));
 CREATE POLICY "group_update" ON "group" FOR UPDATE

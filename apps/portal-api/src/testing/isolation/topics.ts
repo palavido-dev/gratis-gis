@@ -1461,7 +1461,7 @@ function ownOrgListTopics(): Topic[] {
       },
     },
     {
-      name: "org B's group lists never hold org A's public group, which stays readable by its link",
+      name: "org B never sees org A's public group in hosted mode, by list or by link",
       modes: BOTH,
       async run({ app, fx, mode }) {
         const p: string[] = [];
@@ -1483,8 +1483,9 @@ function ownOrgListTopics(): Topic[] {
             p.push("single mode: B's group list no longer shows A's public group");
           if (!list.text.includes(B.groupId)) p.push("control: B's group list misses B's own group");
           const direct = await api(app.baseUrl, B.users.admin, 'GET', `/api/groups/${groupId}`);
-          if (direct.status !== 200)
-            p.push(`B reading A's public group by id: expected 200, got ${short(direct)}`);
+          const wantDirect = mode === 'multi' ? 404 : 200;
+          if (direct.status !== wantDirect)
+            p.push(`B reading A's public group by id: expected ${wantDirect}, got ${short(direct)}`);
           const priv = await api(app.baseUrl, B.users.admin, 'GET', `/api/groups/${A.groupId}`);
           if (priv.status !== 404)
             p.push(`B reading A's non-public group by id: expected 404, got ${short(priv)}`);
