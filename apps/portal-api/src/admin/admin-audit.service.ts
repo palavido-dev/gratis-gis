@@ -50,6 +50,7 @@ export const AUDIT_ACTIONS = [
   'operator.org.update',
   'operator.org.owner_invite',
   'operator.org.entitlement',
+  'feature_audit.flag',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

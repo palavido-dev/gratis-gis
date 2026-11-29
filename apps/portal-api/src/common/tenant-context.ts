@@ -93,9 +93,36 @@ export function tenantContextForCaller(
   return { kind: 'anonymous' };
 }
 
-/** Run `fn` with the given context. The outer context returns after. */
+function isLazyThenable(v: unknown): v is PromiseLike<unknown> {
+  return (
+    v !== null &&
+    (typeof v === 'object' || typeof v === 'function') &&
+    !(v instanceof Promise) &&
+    typeof (v as { then?: unknown }).then === 'function'
+  );
+}
+
+/**
+ * Run `fn` with the given context. The outer context returns after.
+ *
+ * A Prisma call does not start when it is written. It is a thenable
+ * that sends its query on the first `.then()`. `runAsSystem('x', () =>
+ * prisma.a.updateMany(...))` would return that unstarted call, the
+ * caller's `await` would start it after this function returned, and
+ * the query would run in the caller's context instead of this one. So
+ * when `fn` returns a thenable that is not a native Promise, start it
+ * here, inside the context, and return the resulting Promise.
+ */
 export function runInTenantContext<T>(ctx: TenantContext, fn: () => T): T {
-  return storage.run(Object.freeze({ ...ctx }), fn);
+  return storage.run(Object.freeze({ ...ctx }), () => {
+    const out = fn();
+    if (!isLazyThenable(out)) return out;
+    // The executor runs now, inside the context, so `.then` starts the
+    // query here.
+    return new Promise((resolve, reject) => {
+      out.then(resolve, reject);
+    }) as T;
+  });
 }
 
 /**

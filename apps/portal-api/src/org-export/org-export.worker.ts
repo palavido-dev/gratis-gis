@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -10,6 +10,9 @@ import { DataLayerEngine } from '../engine/data-layer.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
+import { ARCHIVE_EXPORT_FORMAT } from '../org-archive/archive-format.js';
+import { buildArchive } from '../org-archive/archive-builder.js';
+import { createArchiveSource } from '../org-archive/archive-source.js';
 import { buildExport } from './export-builder.js';
 import { createExportSource } from './org-export-source.js';
 import { isExportFormat } from './layer-sinks.js';
@@ -109,6 +112,7 @@ export class OrgExportWorker implements OnModuleInit {
   }
 
   async build(job: OrgExport): Promise<void> {
+    if (job.formats.includes(ARCHIVE_EXPORT_FORMAT)) return this.buildOrgArchive(job);
     const root = process.env.ORG_EXPORT_WORK_DIR || tmpdir();
     const workDir = await mkdtemp(join(root, 'org-export-'));
     const zipPath = join(workDir, 'export.zip');
@@ -182,6 +186,97 @@ export class OrgExportWorker implements OnModuleInit {
     } finally {
       clearInterval(timer);
       await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * The organization archive (RB-20). Same job table, queue, claim,
+   * heartbeat, upload and delivery as a data export; only the build
+   * differs. Work is staged in a directory named after the job, so a
+   * job that is picked up again after a crash (the worker was killed, or
+   * the stale sweep re-queued it) carries on from the items already
+   * staged. The directory is removed when the job ends, finished or
+   * failed. It survives a restart only when ORG_EXPORT_WORK_DIR points
+   * at a volume that does.
+   */
+  async buildOrgArchive(job: OrgExport): Promise<void> {
+    const root = process.env.ORG_EXPORT_WORK_DIR || tmpdir();
+    // The staged items live in a directory named for the job, so a killed
+    // build carries on from them. The zip itself is rebuilt each attempt, in
+    // a fresh private directory.
+    const stateDir = join(root, `org-archive-${job.id}`);
+    await mkdir(stateDir, { recursive: true, mode: 0o700 });
+    // Staged files in an old directory are trusted on resume, so the
+    // directory must belong to this service and be closed to others.
+    const dirStat = await stat(stateDir);
+    const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+    if ((uid !== null && dirStat.uid !== uid) || (dirStat.mode & 0o077) !== 0) {
+      await rm(stateDir, { recursive: true, force: true });
+      await mkdir(stateDir, { recursive: true, mode: 0o700 });
+    }
+    const zipDir = await mkdtemp(join(root, 'org-archive-zip-'));
+    const zipPath = join(zipDir, 'archive.zip');
+    const timer = setInterval(() => {
+      this.exports.heartbeat(job.id).catch((err) => {
+        this.log.warn(`Archive ${job.id} heartbeat failed: ${msg(err)}`);
+      });
+    }, HEARTBEAT_MS);
+    timer.unref();
+    try {
+      const requester = await this.prisma.user.findFirst({
+        where: { id: job.requestedBy, orgId: job.orgId },
+        select: { orgRole: true, deletedAt: true },
+      });
+      if (!requester || requester.deletedAt)
+        throw new Error('The person who asked is no longer in this organization.');
+      if (job.scope !== 'org' || requester.orgRole !== 'admin') {
+        throw new Error('Only an admin can export the whole organization.');
+      }
+      const source = createArchiveSource(
+        this.prisma,
+        this.engine,
+        async (key) => {
+          const obj = await this.storage.streamObject(key, orgOwner(job.orgId));
+          return { body: obj.body, size: obj.contentLength ?? null };
+        },
+        job.orgId,
+      );
+      let lastBeat = 0;
+      // A zip left by an earlier attempt is rebuilt from the staged items.
+      await rm(zipPath, { force: true });
+      const result = await buildArchive({
+        source,
+        stateDir,
+        zipPath,
+        portalVersion: process.env.PORTAL_VERSION ?? process.env.npm_package_version ?? null,
+        progress: async (done, total, note) => {
+          const now = Date.now();
+          if (now - lastBeat < BEAT_EVERY_MS && done < total) return;
+          lastBeat = now;
+          await this.exports.beat(job.id, done, total, note);
+        },
+      });
+      const size = (await stat(zipPath)).size;
+      const { key } = await this.storage.uploadExportArchive(job.orgId, zipPath);
+      if (!(await this.exports.markReady(job.id, key, size))) {
+        await this.storage.deleteObject(key, orgOwner(job.orgId)).catch(() => undefined);
+        this.log.warn(`Archive ${job.id} was no longer building when it finished; zip removed.`);
+        return;
+      }
+      const c = result.manifest.counts;
+      this.log.log(
+        `Archive ${job.id} ready: ${c.items} items, ${c.layers} layers, ${c.features} features, ${c.objects} files, ${size} bytes` +
+          (result.itemsResumed > 0
+            ? ` (${result.itemsResumed} items carried over from an earlier attempt).`
+            : '.'),
+      );
+    } catch (err) {
+      this.log.warn(`Archive ${job.id} failed: ${msg(err)}`);
+      await this.exports.markFailed(job.id, publicMessage(err));
+    } finally {
+      clearInterval(timer);
+      await rm(stateDir, { recursive: true, force: true }).catch(() => undefined);
+      await rm(zipDir, { recursive: true, force: true }).catch(() => undefined);
     }
   }
 }

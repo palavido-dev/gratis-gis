@@ -158,8 +158,8 @@ export class AgoImportJobsService
   private async beatWaiting(): Promise<void> {
     if (this.waiting.length === 0) return;
     // The waiting list can hold jobs of several orgs.
-    await runAsSystem('job-heartbeat', () =>
-      this.prisma.agoImportJob.updateMany({
+    await runAsSystem('job-heartbeat', async () =>
+      await this.prisma.agoImportJob.updateMany({
         where: { id: { in: this.waiting.map((w) => w.id) }, status: 'queued' },
         data: { lastHeartbeatAt: new Date() },
       }),
