@@ -555,7 +555,7 @@ export interface ShareItemInput {
  * See `storage/asset-keys.ts` for why this is enforced rather than
  * trusted.
  */
-function assertItemAssetKey(
+export function assertItemAssetKey(
   itemType: string,
   data: unknown,
   prevData?: unknown,
@@ -698,7 +698,7 @@ export function findUnsafeItemRefs(data: unknown): string[] {
   return out;
 }
 
-function assertRenderSafeData(itemType: string, data: unknown): void {
+export function assertRenderSafeData(itemType: string, data: unknown): void {
   if (data === undefined || data === null || typeof data !== 'object') return;
   const badRefs = findUnsafeItemRefs(data);
   if (badRefs.length > 0) {
@@ -787,7 +787,7 @@ const ATTRIBUTION_WALK_MAX_DEPTH = 32;
  * Returns the ORIGINAL object when nothing needed changing, so a save
  * that touches no attribution does not pay for a deep copy.
  */
-function sanitizeAttributionInData(data: unknown, depth = 0): unknown {
+export function sanitizeAttributionInData(data: unknown, depth = 0): unknown {
   if (depth > ATTRIBUTION_WALK_MAX_DEPTH) return data;
   if (Array.isArray(data)) {
     let changed = false;
@@ -5759,7 +5759,7 @@ export function keepTileWorkerFields(prev: unknown, next: unknown): unknown {
 }
 
 /** A report template's data, checked, or a 400. */
-function reportTemplateDataOrThrow(data: unknown) {
+export function reportTemplateDataOrThrow(data: unknown) {
   const r = normalizeReportTemplate(data);
   if ('error' in r) throw new BadRequestException(r.error);
   return r.data;

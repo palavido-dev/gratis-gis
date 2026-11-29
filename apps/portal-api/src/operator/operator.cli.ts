@@ -17,6 +17,8 @@ import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 
 import { AppModule } from '../app.module.js';
+import { ArchiveError } from '../org-archive/archive-format.js';
+import { ArchiveImportService } from '../org-archive/archive-importer.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { createInputFrom } from './create-input.js';
 import { CreateOrgDto } from './operator.dto.js';
@@ -30,8 +32,48 @@ const USAGE = `Usage:
                       [--time-zone <IANA zone>] [--start-state trial|active] [--key <idempotency key>]
   operator org:list
   operator org:get <org id>
+  operator org:import --archive <file.zip> [--into-org <org id>] [--apply] [--again] [--json] [--work-dir <dir>]
 
-Needs GRATIS_TENANCY=multi and the same environment as the API.`;
+org:create, org:list and org:get need GRATIS_TENANCY=multi and the same
+environment as the API. org:import works on any install, including a
+single-org one: it checks the archive, then prints what it would do. It
+writes nothing until you add --apply. Without --into-org it uses the only
+organization of a single-org install. An archive that this organization
+already took in is refused unless you add --again. If an import is killed,
+run the same command again: it removes what the killed run left, then
+imports.`;
+
+function formatReport(r: import('../org-archive/archive-importer.js').ImportReport): string {
+  const c = r.willCreate;
+  const out: string[] = [
+    r.dryRun ? 'DRY RUN. Nothing was written. Add --apply to import.' : 'IMPORT DONE.',
+    '',
+    `Archive: ${r.archive.sourceOrg.name} (${r.archive.sourceOrg.slug}), format ${r.archive.version}, made ${r.archive.createdAt}`,
+    `Target:  ${r.target.name} (${r.target.slug}), ${r.target.tenancy}-org install, ${r.target.itemsBefore} item(s) now`,
+    `Checks:  ${r.checksums.filesChecked} files, all checksums match`,
+    '',
+    r.dryRun ? 'Would create:' : 'Created:',
+    `  ${c.users} people (${r.usersCreatedDisabled} disabled until invited), ${c.groups} groups, ${c.groupMembers} group memberships`,
+    `  ${c.items} items, ${c.layers} layers, ${c.features} features`,
+    `  ${c.attachments} attachments, ${c.objects} stored files (${c.objectBytes} bytes), ${c.mapIcons} map icons`,
+    `  ${c.shares} shares, ${c.commentThreads} comment threads, ${c.formSubmissions} form answers`,
+    '',
+    `Matched to existing: ${r.matched.users} people by email, ${r.matched.starterItems} built-in starter items`,
+    `Id clashes remapped: ${r.idClashes.items} items, ${r.idClashes.groups} groups, ${r.idClashes.users} people; ${r.renamedUsernames} usernames renamed`,
+    `Organization settings: ${r.organizationSettings.applied ? 'applied' : 'kept'}. ${r.organizationSettings.reason}`,
+  ];
+  if (r.skipped.length > 0) {
+    out.push('', 'Not imported:');
+    for (const s of r.skipped) out.push(`  ${s.count > 0 ? `${s.count} ` : ''}${s.what}: ${s.why}`);
+  }
+  if (r.warnings.length > 0) {
+    out.push('', 'Warnings:');
+    for (const w of r.warnings.slice(0, 50)) out.push(`  ${w}`);
+    if (r.warnings.length > 50) out.push(`  ...and ${r.warnings.length - 50} more (use --json).`);
+  }
+  if (r.result) out.push('', `Features loaded: ${r.result.featuresLoaded}`);
+  return out.join('\n');
+}
 
 async function main(): Promise<number> {
   const [command, ...rest] = process.argv.slice(2);
@@ -39,7 +81,7 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return command ? 0 : 2;
   }
-  if (!isMultiTenant()) {
+  if (!isMultiTenant() && command !== 'org:import') {
     console.error('This install is not set to serve many organizations (GRATIS_TENANCY=multi).');
     return 2;
   }
@@ -101,9 +143,40 @@ async function main(): Promise<number> {
       console.log(JSON.stringify(await app.get(OperatorOrgsService).detail(id), null, 2));
       return 0;
     }
+    if (command === 'org:import') {
+      const { values } = parseArgs({
+        args: rest,
+        options: {
+          archive: { type: 'string' },
+          'into-org': { type: 'string' },
+          apply: { type: 'boolean' },
+          again: { type: 'boolean' },
+          json: { type: 'boolean' },
+          'work-dir': { type: 'string' },
+        },
+      });
+      if (!values.archive) {
+        console.error(USAGE);
+        return 2;
+      }
+      const report = await app.get(ArchiveImportService).run({
+        archivePath: values.archive,
+        apply: values.apply === true,
+        ...(values.again === true ? { allowRepeat: true } : {}),
+        ...(values['into-org'] ? { intoOrgId: values['into-org'] } : {}),
+        ...(values['work-dir'] ? { workDir: values['work-dir'] } : {}),
+        log: (m) => console.error(m),
+      });
+      console.log(values.json ? JSON.stringify(report, null, 2) : formatReport(report));
+      return 0;
+    }
     console.error(`Unknown command: ${command}\n${USAGE}`);
     return 2;
   } catch (e) {
+    if (e instanceof ArchiveError) {
+      console.error(`${e.message}`);
+      return 1;
+    }
     if (e instanceof OperatorError) {
       console.error(JSON.stringify(e.getResponse(), null, 2));
       return 1;
