@@ -30,7 +30,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { GoneException } from '@nestjs/common';
+import { GoneException, ServiceUnavailableException } from '@nestjs/common';
 import { Client as PgClient, Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
@@ -3673,6 +3673,56 @@ d('observation-log read paths against real PostGIS', () => {
         GoneException,
       );
       await expect(areas.touch(areaId)).resolves.toBe(areaId);
+    });
+
+    it('touch writes only the first read and then about once an hour', async () => {
+      const fresh = (await areas.register({ geometry: box(20, 20, 20.01, 20.01) })).id;
+      const stamp = async () =>
+        (await pool.query<{ t: Date }>('SELECT last_used_at AS t FROM area_of_interest WHERE id = $1', [fresh]))
+          .rows[0]!.t.getTime();
+      await areas.touch(fresh);
+      const first = await stamp();
+      await areas.touch(fresh);
+      expect(await stamp()).toBe(first);
+      await pool.query(
+        "UPDATE area_of_interest SET last_used_at = now() - interval '2 hours' WHERE id = $1",
+        [fresh],
+      );
+      await areas.touch(fresh);
+      expect(await stamp()).toBeGreaterThan(Date.now() - 60_000);
+    });
+
+    it('prune drops a shape nobody read back after six hours, and keeps a read one', async () => {
+      const unread = (await areas.register({ geometry: box(30, 30, 30.01, 30.01) })).id;
+      const read = (await areas.register({ geometry: box(31, 31, 31.01, 31.01) })).id;
+      await areas.touch(read);
+      await pool.query(
+        "UPDATE area_of_interest SET created_at = now() - interval '7 hours' WHERE id = ANY($1)",
+        [[unread, read]],
+      );
+      await pool.query(
+        "UPDATE area_of_interest SET last_used_at = created_at WHERE id = $1",
+        [unread],
+      );
+      await areas.prune();
+      const left = await pool.query<{ id: string }>(
+        'SELECT id FROM area_of_interest WHERE id = ANY($1)',
+        [[unread, read]],
+      );
+      expect(left.rows.map((r) => r.id)).toEqual([read]);
+    });
+
+    it('refuses a new shape at the row ceiling but still serves a stored one', async () => {
+      const { rows } = await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM area_of_interest');
+      process.env.AOI_MAX_ROWS = String(rows[0]!.n);
+      try {
+        await expect(areas.register({ geometry: box(40, 40, 40.01, 40.01) })).rejects.toBeInstanceOf(
+          ServiceUnavailableException,
+        );
+        await expect(areas.register({ geometry: AOI })).resolves.toMatchObject({ id: areaId });
+      } finally {
+        delete process.env.AOI_MAX_ROWS;
+      }
     });
 
     it('counts live features touching the area and cuts their area to it', async () => {
