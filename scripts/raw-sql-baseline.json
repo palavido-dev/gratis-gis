@@ -161,6 +161,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/items/credential-rekey.ts": {
+      "prisma": 0,
+      "pg": 2,
+      "raw": 0
+    },
     "apps/portal-api/src/items/data-snapshot.service.ts": {
       "prisma": 1,
       "pg": 0,
