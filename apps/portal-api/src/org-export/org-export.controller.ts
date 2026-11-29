@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsIn, IsString } from 'class-validator';
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -19,6 +20,7 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AllowWhenReadOnly, AllowWhenSuspended } from '../org-state/allow-when.decorator.js';
 import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
+import { ARCHIVE_EXPORT_FORMAT } from '../org-archive/archive-format.js';
 import { EXPORT_FORMATS, type ExportFormat } from './layer-sinks.js';
 import { OrgExportService, type OrgExportWire } from './org-export.service.js';
 
@@ -32,8 +34,8 @@ class CreateOrgExportDto {
   @ArrayMaxSize(EXPORT_FORMATS.length)
   @ArrayUnique()
   @IsString({ each: true })
-  @IsIn([...EXPORT_FORMATS], { each: true })
-  formats!: ExportFormat[];
+  @IsIn([...EXPORT_FORMATS, ARCHIVE_EXPORT_FORMAT], { each: true })
+  formats!: Array<ExportFormat | typeof ARCHIVE_EXPORT_FORMAT>;
 }
 
 /**
@@ -86,12 +88,27 @@ export class OrgExportController {
         );
       }
     }
+    const formats = [...new Set(dto.formats)];
+    // The organization archive stands alone: it is the whole organization,
+    // not a choice of layer formats.
+    if (formats.includes(ARCHIVE_EXPORT_FORMAT) && (formats.length !== 1 || dto.scope !== 'org')) {
+      throw new BadRequestException(
+        'The organization archive is a whole-organization export and cannot be combined with layer formats.',
+      );
+    }
     const { export: row, alreadyQueued } = await this.exports.enqueue({
       orgId: user.orgId,
       requestedBy: user.id,
       scope: dto.scope,
-      formats: [...new Set(dto.formats)],
+      formats,
     });
+    // One export at a time per person and scope: a different kind that is
+    // already running is reported, not silently returned as this one.
+    if (alreadyQueued && row.formats.slice().sort().join() !== formats.slice().sort().join()) {
+      throw new ConflictException(
+        'Another export of yours is still running. Wait for it to finish, then start this one.',
+      );
+    }
     return { export: this.exports.toWire(row), alreadyQueued };
   }
 
@@ -131,9 +148,14 @@ export class OrgExportController {
       );
     }
     const stamp = row.createdAt.toISOString().slice(0, 10);
+    const kind = row.formats.includes(ARCHIVE_EXPORT_FORMAT)
+      ? 'org-archive'
+      : row.scope === 'org'
+        ? 'org-export'
+        : 'my-export';
     const url = await this.storage.presignDownload(row.storageKey, orgOwner(user.orgId), {
       expiresIn: DOWNLOAD_LINK_SECONDS,
-      filename: `gratisgis-${row.scope === 'org' ? 'org' : 'my'}-export-${stamp}.zip`,
+      filename: `gratisgis-${kind}-${stamp}.zip`,
       contentType: 'application/zip',
     });
     return { url, expiresInSeconds: DOWNLOAD_LINK_SECONDS };
