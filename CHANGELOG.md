@@ -298,6 +298,14 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   counted in the free disk space check, work on MinIO and Silo. Those
   stores list no open uploads for a folder prefix, so the count was
   always zero.
+- Charts, indicators and the filter widget in custom apps no longer
+  show English from GratisGIS itself when the app runs in another
+  language: the "(no value)" and "All" categories, chart titles such
+  as "Sum of x by y", the "current map view" note, and the area
+  buttons in the tool panel. Portuguese, Spanish, French and German
+  text is added for these and for the rest of the chart widget. A new
+  test stops fresh hard-coded text from being added to the runtime
+  files. (#861)
 - What's Here, the measure tool, the elevation and visibility tools,
   the map's area scale and new print scale bars open in metric unless
   the user's locale is en-US (or another imperial region such as
