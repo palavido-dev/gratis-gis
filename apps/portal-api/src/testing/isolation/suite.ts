@@ -12,6 +12,8 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 
 import type { TenancyMode } from '../../common/tenancy.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import { installQueryTripwire, type Tripwire } from '../query-tripwire.js';
 import {
   changedTables,
   fingerprint,
@@ -36,6 +38,8 @@ export type SuiteState = {
   fx: Fixtures;
   pool: Pool;
   databaseUrl: string;
+  /** Multi mode only: watches every org-context query on an org table. */
+  tripwire?: Tripwire;
 };
 
 const is2xx = (s: number): boolean => s >= 200 && s < 300;
@@ -449,9 +453,14 @@ export async function startSuite(mode: TenancyMode, baseUrl: string): Promise<Su
     databaseUrl,
     operatorOrgId: mode === 'multi' ? orgId('OP') : undefined,
   });
+  // Before seeding, so the queries the seeding calls make are watched too.
+  const tripwire =
+    mode === 'multi'
+      ? installQueryTripwire(app.app.get(PrismaService) as unknown as Record<string, unknown>)
+      : undefined;
   const fx = await seedTwoOrgs(databaseUrl, app.baseUrl, app.realm);
   const pool = new Pool({ connectionString: databaseUrl, max: 2 });
-  return { mode, app, fx, pool, databaseUrl };
+  return { mode, app, fx, pool, databaseUrl, ...(tripwire ? { tripwire } : {}) };
 }
 
 export async function stopSuite(

@@ -468,6 +468,51 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'feature-attachment', 5, $3) RETURNING key AS id`,
     [`feature-attachment/${fx.attachmentKey}`, id, layer],
   );
+  // One row of every other table that carries an org id, so a list or
+  // lookup probe on it cannot pass because the table is empty (see
+  // seed-coverage.ts). The values are inert placeholders.
+  const form = fx.items['form:private'];
+  const rows: Array<[string, unknown[]]> = [
+    [
+      `INSERT INTO org_ai_provider (org_id, provider, model, encrypted_secret, encrypted_secret_iv, updated_by)
+       VALUES ($1, 'openai', 'seed-model', 'seed-not-a-secret', 'seed-iv', $2)`,
+      [id, admin.id],
+    ],
+    [`INSERT INTO ai_usage_daily (org_id, user_id, day, calls) VALUES ($1, $2, current_date, 1)`, [id, admin.id]],
+    [`INSERT INTO storage_reservation (id, org_id, bytes, purpose) VALUES (gen_random_uuid(), $1, 1, 'seed')`, [id]],
+    [`INSERT INTO org_storage_usage (org_id) VALUES ($1) ON CONFLICT (org_id) DO NOTHING`, [id]],
+    [
+      `INSERT INTO layer_storage_usage (item_id, layer_key, org_id) VALUES ($1, $2, $3)
+       ON CONFLICT (item_id, layer_key) DO NOTHING`,
+      [layer, LAYER_ID, id],
+    ],
+    [`INSERT INTO search_index_build (org_id, status) VALUES ($1, 'succeeded')`, [id]],
+    [
+      `INSERT INTO notification_template (org_id, type, channel, subject, body_text, body_html)
+       VALUES ($1, 'share-created', 'email', 'seed', 'seed', '<p>seed</p>')`,
+      [id],
+    ],
+    [
+      `INSERT INTO map_icon_upload (storage_key, storage_url, label, file_name, size_bytes, org_id, created_by)
+       VALUES ($1, '/seed', 'seed', 'seed.png', 1, $2, $3)`,
+      [`map-icon/${randomUUID()}`, id, admin.id],
+    ],
+    [`INSERT INTO feedback (id, message, org_id, user_id) VALUES (gen_random_uuid(), 'seed feedback', $1, $2)`, [id, admin.id]],
+    [`INSERT INTO org_provisioning (org_id, step, status) VALUES ($1, 'seed', 'done')`, [id]],
+    [
+      `INSERT INTO operator_request (key, action, request_hash, status, org_id)
+       VALUES ($1, 'seed', 'seed', 'done', $2)`,
+      [`seed-${randomUUID()}`, id],
+    ],
+  ];
+  if (form) {
+    rows.push([
+      `INSERT INTO form_submission (form_id, org_id, client_id, schema_version, response, submitted_by, captured_at)
+       VALUES ($1, $2, $3, 1, '{}'::jsonb, $4, now())`,
+      [form, id, randomUUID(), admin.id],
+    ]);
+  }
+  for (const [sql, params] of rows) await pool.query(sql, params);
   // The ledger has been filled once, as after the first fill on a
   // real install, so the strict rule for older keys applies.
   await ins(
