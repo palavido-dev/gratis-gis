@@ -27,8 +27,8 @@ export async function orgBaseUrlForOrgId(
   if (hit && Date.now() - hit.at < CACHE_MS) {
     slug = hit.slug;
   } else {
-    const row = await runAsSystem('org-links', () =>
-      prisma.organization.findFirst({ where: { id: orgId }, select: { slug: true } }),
+    const row = await runAsSystem('org-links', async () =>
+      await prisma.organization.findFirst({ where: { id: orgId }, select: { slug: true } }),
     );
     slug = row?.slug ?? null;
     if (slugs.size >= CACHE_MAX) slugs.clear();

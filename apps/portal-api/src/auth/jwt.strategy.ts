@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { passportJwtSecret } from 'jwks-rsa';
@@ -59,7 +59,24 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
   async validate(payload: KeycloakClaims): Promise<AuthUser> {
     assertAllowedAzp(payload.azp, this.allowedAzp);
+    assertIdentityClaims(payload);
     return this.authSync.upsertFromClaims(payload);
+  }
+}
+
+/**
+ * Reject a token whose `sub` or `preferred_username` is missing, empty
+ * or not a string. The user lookup filters on them, and Prisma treats
+ * an undefined filter value as "no filter", so a payload without
+ * `preferred_username` would match the first user in the table.
+ */
+export function assertIdentityClaims(payload: unknown): void {
+  const p = (payload ?? {}) as Record<string, unknown>;
+  for (const claim of ['sub', 'preferred_username'] as const) {
+    const v = p[claim];
+    if (typeof v !== 'string' || v.trim().length === 0) {
+      throw new UnauthorizedException('Invalid token.');
+    }
   }
 }
 

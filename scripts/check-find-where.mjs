@@ -14,13 +14,21 @@
 // at nested object literals too (relation filters) and inside AND, OR
 // and NOT, where an undefined value matches every row. A spread inside
 // `where` fails, since its keys are unknown.
-// A call whose argument or `where` is not an object literal is listed
-// but does not fail; review those by hand.
+// A call whose argument is not an object literal fails, since its keys
+// cannot be read here. A `where` that is a variable or a call passes
+// only when its type proves every key is present and defined (for
+// example `{ tokenHash: string } | { id: string }`); a type with
+// optional keys, such as Prisma's own `UserWhereInput`, fails. Build
+// the filter inline, or give the helper an exact return type.
+//
+// It also fails any `$transaction` whose first argument is typed as an
+// array. Prisma batches the array form across requests, and the text
+// check in check-prisma-batching.mjs cannot tell an array variable from
+// a function. Test files and src/testing/ are skipped.
 //
 // To pass a value that may be missing on purpose, build the filter
 // without the key (`...(x ? { orgId: x } : {})` is a spread, so write
 // two branches or use a typed helper) or narrow it first.
-// Test files and src/testing/ are skipped.
 
 import { createRequire } from 'node:module';
 import { dirname, join, relative } from 'node:path';
@@ -84,6 +92,32 @@ export function analyze(program, include) {
         checkByType(value, label);
       }
     };
+    // A `where` that is not a literal: every property of every member of
+    // its type must be required and defined, one object level down.
+    const checkWhereType = (node, depth = 0, type = tc.getTypeAtLocation(node), prefix = '') => {
+      const bad = weak(type);
+      if (bad) {
+        problems.push(`${where(node)} where${prefix} ${bad}: ${tc.typeToString(type)}`);
+        return;
+      }
+      for (const t of type.isUnion() ? type.types : [type]) {
+        if (t.flags & ts.TypeFlags.Object && !tc.isArrayType(t)) {
+          for (const prop of t.getProperties()) {
+            const name = `${prefix}.${prop.getName()}`;
+            const pt = tc.getTypeOfSymbolAtLocation(prop, node);
+            if (prop.flags & ts.SymbolFlags.Optional) {
+              problems.push(`${where(node)} where${name} is optional: ${tc.typeToString(pt)}`);
+            } else if (LOGICAL_KEYS.has(prop.getName())) {
+              problems.push(`${where(node)} where${name} in a non-literal where (cannot be read)`);
+            } else if (weak(pt)) {
+              problems.push(`${where(node)} where${name} ${weak(pt)}: ${tc.typeToString(pt)}`);
+            } else if (depth < 3 && pt.flags & ts.TypeFlags.Object) {
+              checkWhereType(node, depth + 1, pt, name);
+            }
+          }
+        }
+      }
+    };
     const checkObject = (obj, prefix) => {
       for (const p of obj.properties) {
         if (ts.isSpreadAssignment(p)) {
@@ -118,13 +152,33 @@ export function analyze(program, include) {
       ) {
         const arg = n.arguments[0];
         if (!arg || !ts.isObjectLiteralExpression(arg)) {
-          if (arg) notes.push(`${where(n)} argument is not an object literal`);
+          if (arg) problems.push(`${where(n)} argument is not an object literal (keys unknown)`);
         } else {
           const w = arg.properties.find((p) => p.name && p.name.getText() === 'where');
           if (w && ts.isPropertyAssignment(w)) {
             if (ts.isObjectLiteralExpression(w.initializer)) checkObject(w.initializer, '');
-            else notes.push(`${where(n)} where is not an object literal`);
+            else checkWhereType(w.initializer);
+          } else if (w && ts.isShorthandPropertyAssignment(w)) {
+            checkWhereType(w.name);
           }
+        }
+      }
+      if (
+        ts.isCallExpression(n) &&
+        ts.isPropertyAccessExpression(n.expression) &&
+        n.expression.name.text === '$transaction' &&
+        n.arguments[0]
+      ) {
+        const first = n.arguments[0];
+        const t = tc.getTypeAtLocation(first);
+        const parts = t.isUnion() ? t.types : [t];
+        if (
+          ts.isArrayLiteralExpression(first) ||
+          parts.some((x) => tc.isArrayType(x) || tc.isTupleType(x))
+        ) {
+          problems.push(
+            `${where(n)} $transaction with an array (Prisma batches it across requests; use the callback form)`,
+          );
         }
       }
       ts.forEachChild(n, visit);
@@ -196,12 +250,74 @@ function selfTest() {
       'declare const c: (object | undefined)[];\nr.findFirst({ where: { AND: c } });',
       1,
     ],
+    [
+      'where variable with required keys passes',
+      'declare const w: { id: string } | { hash: string };\nr.findFirst({ where: w });',
+      0,
+    ],
+    [
+      'where variable with an optional key fails',
+      'declare const w: { id?: string };\nr.findFirst({ where: w });',
+      1,
+    ],
+    [
+      'where variable with an undefined key fails',
+      'declare const w: { id: string | undefined };\nr.findFirst({ where: w });',
+      1,
+    ],
+    [
+      'where shorthand with an optional key fails',
+      'declare const where: { id?: string };\nr.findFirst({ where });',
+      1,
+    ],
+    [
+      'where shorthand with required keys passes',
+      'declare const where: { id: string };\nr.findFirst({ where });',
+      0,
+    ],
+    [
+      'where variable holding OR fails',
+      'declare const w: { OR: object[] };\nr.findFirst({ where: w });',
+      1,
+    ],
+    [
+      'where variable that may be undefined fails',
+      'declare const w: { id: string } | undefined;\nr.findFirst({ where: w });',
+      1,
+    ],
+    [
+      'where from a call with an optional key fails',
+      'declare function f(): { orgId?: string };\nr.findFirst({ where: f() });',
+      1,
+    ],
+    ['argument variable fails', 'declare const a: { where: { id: string } };\nr.findFirst(a);', 1],
+    [
+      'array literal transaction fails',
+      'declare const p: Promise<number>;\nr.$transaction([p]);',
+      1,
+    ],
+    [
+      'array variable transaction fails',
+      'declare const ops: Promise<number>[];\nr.$transaction(ops);',
+      1,
+    ],
+    [
+      'tuple variable transaction fails',
+      'declare const ops: [Promise<number>, Promise<string>];\nr.$transaction(ops);',
+      1,
+    ],
+    ['callback transaction passes', 'r.$transaction(async (tx: unknown) => { void tx; });', 0],
+    [
+      'function variable transaction passes',
+      'declare const run: (tx: unknown) => Promise<void>;\nr.$transaction(run);',
+      0,
+    ],
     ['no where passes', 'r.findFirst({ orderBy: { id: "asc" } });', 0],
     ['literal values pass', 'r.findFirst({ where: { id: "x", n: 1, d: null } });', 0],
   ];
   let failed = 0;
   for (const [label, body, want] of cases) {
-    const src = `declare const r: { findFirst(a: object): unknown; findFirstOrThrow(a: object): unknown };\n${body}`;
+    const src = `declare const r: { findFirst(a: object): unknown; findFirstOrThrow(a: object): unknown; $transaction(a: unknown): unknown };\n${body}`;
     const options = { strict: true, noEmit: true, target: ts.ScriptTarget.ES2022, types: [] };
     const host = ts.createCompilerHost(options);
     const read = host.getSourceFile.bind(host);

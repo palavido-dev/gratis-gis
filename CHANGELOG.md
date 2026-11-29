@@ -65,6 +65,25 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - A second check (`pnpm check:find-where`) reads the types and fails when
   a `findFirst` filter can get `undefined` or an untyped value, because
   Prisma treats that as "no filter" and returns the first row.
+  It now also fails a `findFirst` whose filter is a variable it cannot
+  read (unless the variable's type has only required keys) and any
+  `$transaction` called with an array.
+- Hosted installs: work run for one organization or as system work now
+  sends its database query inside that context. A query written as
+  `runAsSystem('x', () => prisma.a.findFirst(...))` used to start after
+  the context had ended, so it ran as whoever was waiting on it. Eight
+  places did this (organization state, host and link lookups, the org finder and the import
+  heartbeat). A new check (`pnpm check:lazy-context`) fails when it comes
+  back, and the context now starts such a query itself as a backstop.
+- Hosted installs: the API refuses the array form of
+  `$transaction([...])` at run time, as a second guard behind the CI
+  check. A sign-in token with no `sub` or no `preferred_username` is
+  refused before any user lookup. Self-hosted installs are unchanged.
+- Hosted installs: a nightly check (4:10 UTC, on the leader) reads the
+  feature rows written since its last run and records a flag in the
+  organization's admin audit log when a layer names no item, names an
+  item that has been in the trash past its retention window, or has rows
+  written by a user of another organization who has no share on it.
 - Credential encryption key rotation for the VPS stack. Each stored
   credential now records which key encrypted it, the portal reads with
   both the current key and `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` during

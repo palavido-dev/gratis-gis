@@ -27,6 +27,64 @@ function orgNow(): string | undefined {
   return tenantOrgId(currentTenant());
 }
 
+/**
+ * Stands in for a Prisma call: nothing happens until `.then`, and the
+ * org is read at that moment, as the query would be.
+ */
+function lazyQuery() {
+  const seen: { org?: string | undefined } = {};
+  const q = {
+    seen,
+    then(onOk: (v: string | undefined) => unknown, onErr?: (e: unknown) => unknown) {
+      seen.org = orgNow();
+      return Promise.resolve(seen.org).then(onOk, onErr);
+    },
+  };
+  return q;
+}
+
+describe('lazy queries', () => {
+  it('start inside runAsOrg, not at the await', async () => {
+    const q = lazyQuery();
+    const out = runAsOrg(ORG_A, () => q);
+    // Started already, before anyone awaited it.
+    expect(q.seen.org).toBe(ORG_A);
+    await expect(out).resolves.toBe(ORG_A);
+  });
+
+  it('start inside runAsSystem and runAsAnonymous too', async () => {
+    const s = lazyQuery();
+    await runAsSystem('x', () => s);
+    expect(s.seen.org).toBeUndefined();
+    expect(s.seen).toHaveProperty('org');
+  });
+
+  it('run as the org even when awaited from another org', async () => {
+    const q = lazyQuery();
+    const result = await runAsOrg(ORG_B, async () => {
+      // The caller sits in org B and awaits an org A query.
+      return runAsOrg(ORG_A, () => q);
+    });
+    expect(result).toBe(ORG_A);
+  });
+
+  it('pass a rejection through', async () => {
+    const failing = {
+      then(_ok: unknown, onErr: (e: unknown) => unknown) {
+        return Promise.resolve().then(() => onErr(new Error('boom')));
+      },
+    };
+    await expect(runAsOrg(ORG_A, () => failing)).rejects.toThrow('boom');
+  });
+
+  it('leave a native promise and plain values alone', async () => {
+    const p = Promise.resolve(7);
+    expect(runAsOrg(ORG_A, () => p)).toBe(p);
+    expect(runAsOrg(ORG_A, () => 'plain')).toBe('plain');
+    expect(runAsOrg(ORG_A, () => null)).toBeNull();
+  });
+});
+
 describe('tenant context', () => {
   it('is undefined outside any run', () => {
     expect(currentTenant()).toBeUndefined();
