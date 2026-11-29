@@ -15,7 +15,9 @@
 # Logins:
 #   gratisgis_app     Reads and writes rows, cannot change tables, and
 #                     does NOT bypass row-level security. It is the
-#                     login for request handling (DATABASE_URL).
+#                     login for request handling. In the production
+#                     compose, set APP_DATABASE_URL to it; the services
+#                     receive it as DATABASE_URL.
 #   gratisgis_system  Reads and writes rows, cannot change tables, and
 #                     DOES bypass row-level security. It is for work
 #                     that has no single organization: sign-in lookups,
@@ -27,11 +29,15 @@
 # maintenance (MIGRATE_DATABASE_URL). Self-hosted installs do not run
 # this script. They keep using the owner for everything.
 #
-# NOT YET SUPPORTED as the app's login: run-time DDL (search index,
-# feature tables, geocoder indexes), partition maintenance and in-app
-# backup and restore still need the owner login. Do not point
-# DATABASE_URL at gratisgis_app until the database lock work (RB-06
-# step 5) moves them.
+# In multi mode (GRATIS_TENANCY=multi) the API, worker and script
+# runner refuse to start unless DATABASE_URL is gratisgis_app and
+# SYSTEM_DATABASE_URL is gratisgis_system. Partition maintenance and
+# pg_dump/pg_restore use the owner login through MIGRATE_DATABASE_URL.
+#
+# NOT YET SUPPORTED on the app login: run-time DDL (search index builds,
+# feature tables, geocoder indexes). It still needs the owner login, and
+# moving it is part of the hosted login switch (RB-06 step 8). Until that
+# lands, a hosted install cannot use those features.
 #
 # Default privileges are set for the role that owns the schema's
 # tables (the owner of _prisma_migrations, else the database owner),

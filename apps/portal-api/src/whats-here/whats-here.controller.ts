@@ -35,7 +35,7 @@ export class WhatsHereController {
     @Body() body: unknown,
     @Res() res: Response,
   ): Promise<void> {
-    const { pdf, fileName } = await this.reports.pdf(req.user ?? null, body);
+    const { pdf, fileName } = await this.reports.pdf(req.user ?? null, body, req.ip);
     const name = reportFileName(fileName);
     res.setHeader('content-type', 'application/pdf');
     res.setHeader('content-length', String(pdf.byteLength));

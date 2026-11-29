@@ -966,14 +966,18 @@ if __name__ == "__main__":
 
 
 
-def test_tenancy_mismatch_warning(monkeypatch):
-    monkeypatch.delenv("SYSTEM_DATABASE_URL", raising=False)
-    monkeypatch.delenv("GRATIS_TENANCY", raising=False)
-    assert runner.tenancy_mismatch_warning() is None
+def test_tenancy_config_error(monkeypatch):
+    for k in ("SYSTEM_DATABASE_URL", "CLOUD_BASE_DOMAIN", "GRATIS_TENANCY"):
+        monkeypatch.delenv(k, raising=False)
+    assert runner.tenancy_config_error() is None
     monkeypatch.setenv("SYSTEM_DATABASE_URL", "postgresql://system@db/x")
-    assert "GRATIS_TENANCY" in runner.tenancy_mismatch_warning()
+    assert "GRATIS_TENANCY" in runner.tenancy_config_error()
     monkeypatch.setenv("GRATIS_TENANCY", "multi")
-    assert runner.tenancy_mismatch_warning() is None
+    assert runner.tenancy_config_error() is None
     monkeypatch.setenv("SYSTEM_DATABASE_URL", "  ")
     monkeypatch.delenv("GRATIS_TENANCY")
-    assert runner.tenancy_mismatch_warning() is None
+    assert runner.tenancy_config_error() is None
+    monkeypatch.setenv("GRATIS_TENANCY", "mutli")
+    assert "must be" in runner.tenancy_config_error()
+    monkeypatch.setenv("GRATIS_TENANCY", " Single ")
+    assert runner.tenancy_config_error() is None

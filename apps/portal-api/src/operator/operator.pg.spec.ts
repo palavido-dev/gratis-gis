@@ -886,6 +886,7 @@ d('operator interface, multi mode', () => {
         { queue: 'script_run', queued: 0, running: 0 },
         { queue: 'search_index_build', queued: 0, running: 0 },
         { queue: 'org_export', queued: 0, running: 0 },
+        { queue: 'analysis_job', queued: 0, running: 0 },
       ]);
       // A second put replaces the first: the fields left out are cleared.
       const second = await put({ storageBytesLimit: null });

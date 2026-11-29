@@ -52,6 +52,43 @@ class ProdComposeTests(unittest.TestCase):
     def test_api_replicas_follow_the_env_file(self):
         self.assertIn("replicas: ${GG_API_REPLICAS:-2}", service_block("portal-api"))
 
+    def test_multi_mode_can_start(self):
+        # In multi mode the API refuses to boot unless DATABASE_URL is the
+        # restricted app login and SYSTEM_DATABASE_URL is set. The shipped
+        # file must let a hosted install supply both to every service that
+        # builds a PrismaService, and must still default to the owner login
+        # so a self-hosted install is unchanged.
+        for name in ("portal-api", "portal-worker", "script-runner", "pointcloud-worker"):
+            block = uncommented(service_block(name))
+            self.assertRegex(
+                block,
+                r"DATABASE_URL: \$\{APP_DATABASE_URL:-postgresql://\$\{POSTGRES_USER:-gratisgis\}:",
+                name,
+            )
+            self.assertIn("GRATIS_TENANCY: ${GRATIS_TENANCY:-}", block, name)
+            self.assertIn("SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL:-}", block, name)
+        # Migrations always run as the owner.
+        migrate = uncommented(service_block("portal-migrate"))
+        self.assertNotIn("APP_DATABASE_URL", migrate)
+        self.assertIn("DB_SYSTEM_POOL_MAX", uncommented(service_block("script-runner")))
+
+    def test_role_script_header_matches_the_boot_check(self):
+        header = (INFRA / "postgres" / "create-db-roles.sh").read_text(encoding="utf-8")
+        self.assertNotIn("Do not point", header)
+        self.assertIn("APP_DATABASE_URL", header)
+
+    def test_services_with_hosted_settings_also_get_the_mode(self):
+        # A service that gets CLOUD_BASE_DOMAIN or SYSTEM_DATABASE_URL but
+        # no GRATIS_TENANCY refuses to start (single mode with hosted
+        # settings is an error), so they must travel together.
+        names = re.findall(r"(?m)^  ([A-Za-z0-9_-]+):\n", PROD[: PROD.index("\nvolumes:")])
+        for name in names:
+            if name == "caddy":
+                continue
+            block = uncommented(service_block(name))
+            if "CLOUD_BASE_DOMAIN:" in block or "SYSTEM_DATABASE_URL:" in block:
+                self.assertIn("GRATIS_TENANCY: ${GRATIS_TENANCY:-}", block, name)
+
     def test_signing_secret_reaches_portal_api_only(self):
         # It signs ArcGIS Pro sign-ins for any user. Services that parse
         # untrusted files or run user code must not hold it. The default
