@@ -101,7 +101,11 @@ import {
   parseDeltaLimit,
   parseSinceParam,
 } from './layer-delta.js';
-import { parsePagingParams, unpagedFeatureReadAllowed } from './feature-paging.js';
+import {
+  featureStreamBudget,
+  parsePagingParams,
+  unpagedFeatureReadAllowed,
+} from './feature-paging.js';
 import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
@@ -397,6 +401,7 @@ export class DataLayerFeaturesController {
     await streamFeatureCollection(
       res,
       this.v3.iterateFeatures(itemId, layerId, iterOpts),
+      featureStreamBudget('signed-in'),
     );
   }
 
@@ -1872,19 +1877,19 @@ export class DataLayerFeaturesController {
     creator: AuthUser;
   }): Promise<void> {
     try {
-      const editor = await this.prisma.item.findUnique({
+      const editor = await this.prisma.item.findFirst({
         where: { id: args.editorId },
         select: { id: true, title: true, ownerId: true, type: true, data: true },
       });
       // #258: accept both legacy type='editor' and migrated
       // type='web_app' + data.template='editor'.
       if (!editor || !isEditorItem(editor)) return;
-      const dataLayer = await this.prisma.item.findUnique({
+      const dataLayer = await this.prisma.item.findFirst({
         where: { id: args.dataLayerId },
         select: { title: true },
       });
       const dataLayerTitle = dataLayer?.title ?? args.layerKey;
-      const creatorRow = await this.prisma.user.findUnique({
+      const creatorRow = await this.prisma.user.findFirst({
         where: { id: args.creator.id },
         select: { fullName: true, username: true },
       });
@@ -1975,12 +1980,12 @@ export class DataLayerFeaturesController {
         args.dataLayerId,
       );
       if (!dc) return;
-      const dataLayer = await this.prisma.item.findUnique({
+      const dataLayer = await this.prisma.item.findFirst({
         where: { id: args.dataLayerId },
         select: { title: true },
       });
       const dataLayerTitle = dataLayer?.title ?? args.layerKey;
-      const creatorRow = await this.prisma.user.findUnique({
+      const creatorRow = await this.prisma.user.findFirst({
         where: { id: args.creator.id },
         select: { fullName: true, username: true },
       });

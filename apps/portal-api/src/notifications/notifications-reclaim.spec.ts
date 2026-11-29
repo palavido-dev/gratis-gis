@@ -107,10 +107,10 @@ describe('NotificationsWorker.processOne render failures', () => {
     const prisma = {
       notification: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        findUnique: jest.fn().mockResolvedValue(row),
+        findFirst: jest.fn().mockResolvedValue(row),
         update,
       },
-      user: { findUnique: jest.fn().mockRejectedValue(new Error('connection reset')) },
+      user: { findFirst: jest.fn().mockRejectedValue(new Error('connection reset')) },
     } as unknown as PrismaService;
     const cfg = { get: () => undefined } as unknown as ConfigService;
     const worker = new NotificationsWorker(

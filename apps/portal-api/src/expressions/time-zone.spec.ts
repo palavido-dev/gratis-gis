@@ -13,10 +13,13 @@ const B = 'org-b';
 function prismaWith(zones: Record<string, string | null>, oldest: string) {
   return {
     organization: {
-      findUnique: jest.fn(async (args: { where: { id: string } }) =>
-        args.where.id in zones ? { timeZone: zones[args.where.id] } : null,
+      findFirst: jest.fn(async (args?: { where?: { id?: string } }) =>
+        args?.where?.id !== undefined
+          ? args.where.id in zones
+            ? { timeZone: zones[args.where.id] }
+            : null
+          : { timeZone: zones[oldest] },
       ),
-      findFirst: jest.fn(async () => ({ timeZone: zones[oldest] })),
     },
   };
 }
@@ -44,8 +47,11 @@ describe('expressionTimeZone', () => {
     expect(await expressionTimeZone(p, A)).toBe('Europe/Paris');
     expect(await expressionTimeZone(p, B)).toBe('America/Denver');
     expect(await expressionTimeZone(p, A)).toBe('Europe/Paris');
-    expect(prisma.organization.findUnique).toHaveBeenCalledTimes(2);
-    expect(prisma.organization.findFirst).not.toHaveBeenCalled();
+    expect(prisma.organization.findFirst).toHaveBeenCalledTimes(2);
+    // Every lookup names an org; none asks for the oldest one.
+    for (const [args] of prisma.organization.findFirst.mock.calls) {
+      expect(args?.where?.id).toBeDefined();
+    }
   });
 
   it('multi mode: clearing one org leaves the other cached', async () => {
@@ -57,7 +63,7 @@ describe('expressionTimeZone', () => {
     clearExpressionTimeZoneCache(A);
     await expressionTimeZone(p, A);
     await expressionTimeZone(p, B);
-    expect(prisma.organization.findUnique).toHaveBeenCalledTimes(3);
+    expect(prisma.organization.findFirst).toHaveBeenCalledTimes(3);
   });
 
   it('multi mode: no org, an unknown org or a bad zone read as UTC', async () => {

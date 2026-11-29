@@ -78,7 +78,7 @@ function build(f: Fixture) {
       }),
     },
     organization: {
-      findUnique: jest.fn(async () => ({
+      findFirst: jest.fn(async () => ({
         landingFeaturedItemIds: f.featured ?? [],
       })),
     },

@@ -14,14 +14,6 @@ services:
     command:
       - postgres
       - -c
-      - shared_preload_libraries=pg_partman_bgw
-      - -c
-      - pg_partman_bgw.interval=3600
-      - -c
-      - pg_partman_bgw.role=gratisgis
-      - -c
-      - pg_partman_bgw.dbname=gratisgis
-      - -c
       - shared_buffers=128MB
     ports:
       - "127.0.0.1:55435:5432"

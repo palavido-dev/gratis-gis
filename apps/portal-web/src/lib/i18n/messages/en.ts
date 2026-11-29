@@ -1888,6 +1888,11 @@ export const en = {
     notConfigured:
       "Build needs an AI provider, and none is connected for this organization.",
     connectProvider: "Connect a provider in Admin, AI assistant",
+    buildOff: "AI build is turned off on this portal.",
+    buildOffEnv: "It was turned off with PORTAL_AI_DISABLE_BUILD. Set PORTAL_AI_DISABLE_BUILD=0 in the server environment and restart portal-api to turn it on.",
+    buildOffPublicTesting: "It is off by default under the public-testing settings. Set PORTAL_AI_DISABLE_BUILD=0 in the server environment and restart portal-api to turn it on.",
+    buildOffDocs: "AI setup guide",
+    providerSaid: "The provider said: {message} (HTTP {status})",
   },
   // Offline queue rows the server refused for a reason a retry cannot
   // change. Shown from the field runtime header chip.
@@ -4767,6 +4772,16 @@ export const en = {
       'AI provider settings are locked on this public-testing portal. The key is applied from the host environment on each deploy and cannot be changed here.',
     errConfigLocked:
       'AI provider settings are locked on this public-testing portal.',
+    featuresHeading: "AI features",
+    featureBuild: "Build from a description",
+    featureDraft: "Draft for an item",
+    featureAsk: "Ask a layer",
+    featureOn: "On",
+    featureOff: "Off",
+    reasonNoProvider: "No provider is connected.",
+    reasonEnvFlag: "Turned off by PORTAL_AI_DISABLE_BUILD. Set it to 0 and restart portal-api to allow it.",
+    reasonPublicTesting: "Off by the public-testing default. Set PORTAL_AI_DISABLE_BUILD=0 and restart portal-api to allow it.",
+    reasonDailyCap: "The organization's daily call limit is used up. It resets at 00:00 UTC.",
   },
 
   /** Admin → Migrations (#162). */
@@ -5456,8 +5471,15 @@ export const en = {
       currentMapView: "Current map view.",
       currentMapViewShort: "current map view",
       filteredTo: "Filtered to {note}.",
+      measureAvg: "Average of {field}",
       measureBy: "{measure} by {field}",
+      measureCount: "Count",
+      measureCountDistinct: "Distinct count of {field}",
+      measureMax: "Maximum of {field}",
+      measureMin: "Minimum of {field}",
+      measureSum: "Sum of {field}",
       noDataHint: "No data to chart. Bind a target with at least one feature and pick a group-by field.",
+      pickNumberField: "Pick a number field for this chart.",
       showingOnly: "Showing only",
       truncatedBins: "Showing the first 250 ranges.",
       truncatedGroups: "Showing the 50 largest groups.",
@@ -5632,6 +5654,14 @@ export const en = {
     },
     osm: {
       defaultTitle: "OSM",
+    },
+    recipe: {
+      aoiHint: "Draw an area on the map, snap the current view as a rectangle, or paste GeoJSON.",
+      aoiSet: "AOI set",
+      drawOnMap: "Draw on map",
+      pasteGeoJson: "Paste GeoJSON (advanced)",
+      useCurrentMapView: "Use current map view",
+      useSelection: "Uses the current selection on the chosen layer.",
     },
     select: {
       box: "Box",

@@ -91,6 +91,7 @@ describe('script child environment', () => {
     ['MINIO_ACCESS_KEY', 'root-object-storage-user'],
     ['KEYCLOAK_ADMIN_CLIENT_SECRET', 'keycloak-admin-secret'],
     ['CREDENTIAL_ENCRYPTION_KEY', 'credential-encryption-key'],
+    ['CREDENTIAL_ENCRYPTION_KEY_PREVIOUS', 'retired-credential-encryption-key'],
     ['FEEDBACK_IP_SALT', 'ip-hash-salt'],
     ['NEXTAUTH_SECRET', 'session-signing-secret'],
   ])('never leaks %s into the script process', (name, value) => {

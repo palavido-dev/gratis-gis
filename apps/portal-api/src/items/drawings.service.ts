@@ -321,7 +321,7 @@ export class DrawingsService {
     if (author.kind === 'anonymous') return author.anon.display;
     if (author.kind === 'unknown') return 'Reviewer';
     const user = author.user;
-    const row = await this.prisma.user.findUnique({
+    const row = await this.prisma.user.findFirst({
       where: { id: user.id },
       select: { fullName: true, username: true },
     });

@@ -30,7 +30,7 @@ export async function resolvePublicOrg(
   lookup: PublicOrgLookup,
 ): Promise<Organization | null> {
   const slug = typeof lookup.slug === 'string' ? lookup.slug.trim() : '';
-  if (slug.length > 0) return prisma.organization.findUnique({ where: { slug } });
+  if (slug.length > 0) return prisma.organization.findFirst({ where: { slug } });
   if (isMultiTenant()) return null;
   return installOrg(prisma);
 }

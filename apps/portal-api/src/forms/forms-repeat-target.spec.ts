@@ -37,7 +37,7 @@ describe('repeat group mirror on an existing layer', () => {
     const insertFeatures = jest.fn(async () => undefined);
     const prisma = {
       item: {
-        findUnique: jest.fn(async () => ({
+        findFirst: jest.fn(async () => ({
           data: {
             layers: [
               { id: 'facilities', geometryType: 'point' },

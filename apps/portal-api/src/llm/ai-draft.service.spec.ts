@@ -115,7 +115,7 @@ describe('AiDraftService', () => {
     const itemWrites: string[] = [];
     const prisma = {
       orgAiProvider: {
-        findUnique: jest.fn(async () => (opts.row === undefined ? providerRow() : opts.row)),
+        findFirst: jest.fn(async () => (opts.row === undefined ? providerRow() : opts.row)),
         upsert: jest.fn(async () => {
           throw new Error('config write during draft');
         }),
@@ -233,7 +233,7 @@ describe('AiDraftService', () => {
       service.draft(user(), ITEM, 'Summarize this map'),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect(prisma.orgAiProvider.findUnique).not.toHaveBeenCalled();
+    expect(prisma.orgAiProvider.findFirst).not.toHaveBeenCalled();
   });
 
   it('returns 404 when the item belongs to another org', async () => {

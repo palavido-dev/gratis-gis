@@ -11,6 +11,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY } from './public.decorator.js';
+import { OPERATOR_API_KEY } from '../common/operator-api.js';
 import { isReadOnlySafeMethod, looksLikeApiKey } from './api-key-token.js';
 import { ApiKeyService } from './api-key.service.js';
 import { presentedEsriToken } from './esri-token.js';
@@ -56,6 +57,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
   }
 
   override async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    // The operator interface has its own credential and its own guard.
+    // Nothing here may read or reject the Authorization header there.
+    const handlerClass = typeof ctx.getClass === 'function' ? ctx.getClass() : undefined;
+    if (handlerClass && Reflect.getMetadata(OPERATOR_API_KEY, handlerClass) === true) {
+      return true;
+    }
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       ctx.getHandler(),
       ctx.getClass(),

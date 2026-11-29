@@ -55,16 +55,18 @@ function service(opts: {
       itemShare: {
         upsert,
         findMany: jest.fn(async () => []),
-        findUnique: jest.fn(async () => ({ itemId: 'item-1' })),
+        findFirst: jest.fn(async () => ({ itemId: 'item-1' })),
       },
       user: {
-        findFirst: jest.fn(async ({ where }: { where: { id: string; orgId?: string } }) =>
-          match(users, where),
+        findFirst: jest.fn(
+          async ({ where, select }: { where: { id: string; orgId?: string }; select?: { capabilityOverrides?: unknown } }) => {
+            if (select?.capabilityOverrides) {
+              const u = users.find((x) => x.id === where.id);
+              return u ? { ...u, capabilityOverrides: [] } : null;
+            }
+            return match(users, where);
+          },
         ),
-        findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
-          const u = users.find((x) => x.id === where.id);
-          return u ? { ...u, capabilityOverrides: [] } : null;
-        }),
       },
       group: {
         findFirst: jest.fn(async ({ where }: { where: { id: string; orgId?: string } }) =>
