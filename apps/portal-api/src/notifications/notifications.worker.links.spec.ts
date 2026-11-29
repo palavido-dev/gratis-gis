@@ -17,7 +17,7 @@ function linkType(): string {
       orgLabel: 'X',
       baseUrl: 'https://MARK.example',
     });
-    if (r && r.text.includes('https://MARK.example')) return type;
+    if (r && /https:\/\/MARK\.example(?![\w.-])/.test(r.text)) return type;
   }
   throw new Error('no notification type writes a link');
 }
