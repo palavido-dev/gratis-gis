@@ -8,6 +8,7 @@ import type { OrgExport } from '@prisma/client';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
 import { DataLayerEngine } from '../engine/data-layer.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
 import { buildExport } from './export-builder.js';
 import { createExportSource } from './org-export-source.js';
@@ -98,7 +99,7 @@ export class OrgExportWorker implements OnModuleInit {
   async expireDue(): Promise<void> {
     for (const row of await this.exports.dueForExpiry()) {
       if (row.storageKey) {
-        const gone = await this.storage.deleteObject(row.storageKey);
+        const gone = await this.storage.deleteObject(row.storageKey, orgOwner(row.orgId));
         // Leave the row for the next sweep if the delete failed: the
         // bytes are what must not outlive the promise.
         if (!gone) continue;
@@ -140,7 +141,7 @@ export class OrgExportWorker implements OnModuleInit {
         this.prisma,
         this.engine,
         async (key) => {
-          const obj = await this.storage.streamObject(key);
+          const obj = await this.storage.streamObject(key, orgOwner(job.orgId));
           return { body: obj.body, size: obj.contentLength ?? null };
         },
         { orgId: job.orgId, scope: job.scope, requestedBy: job.requestedBy },
@@ -168,7 +169,7 @@ export class OrgExportWorker implements OnModuleInit {
       if (!(await this.exports.markReady(job.id, key, size))) {
         // The row was taken back (for example re-queued after a long pause).
         // Do not leave an unowned zip behind past its retention.
-        await this.storage.deleteObject(key).catch(() => undefined);
+        await this.storage.deleteObject(key, orgOwner(job.orgId)).catch(() => undefined);
         this.log.warn(`Export ${job.id} was no longer building when it finished; zip removed.`);
         return;
       }

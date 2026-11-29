@@ -16,6 +16,7 @@ import { Throttle } from '@nestjs/throttler';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
 import { EXPORT_FORMATS, type ExportFormat } from './layer-sinks.js';
 import { OrgExportService, type OrgExportWire } from './org-export.service.js';
@@ -126,7 +127,7 @@ export class OrgExportController {
       );
     }
     const stamp = row.createdAt.toISOString().slice(0, 10);
-    const url = await this.storage.presignDownload(row.storageKey, {
+    const url = await this.storage.presignDownload(row.storageKey, orgOwner(user.orgId), {
       expiresIn: DOWNLOAD_LINK_SECONDS,
       filename: `gratisgis-${row.scope === 'org' ? 'org' : 'my'}-export-${stamp}.zip`,
       contentType: 'application/zip',
@@ -144,7 +145,7 @@ export class OrgExportController {
       throw new ConflictException('This export is still running.');
     }
     if (row.storageKey) {
-      const gone = await this.storage.deleteObject(row.storageKey);
+      const gone = await this.storage.deleteObject(row.storageKey, orgOwner(user.orgId));
       if (!gone) throw new ConflictException('The stored file could not be removed. Try again.');
     }
     await this.exports.delete(user.orgId, row.id);
