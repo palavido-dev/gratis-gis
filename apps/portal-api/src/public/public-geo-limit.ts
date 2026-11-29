@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
+import { runAsSystem } from '../common/tenant-context.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
 /**
@@ -33,10 +34,16 @@ export async function publicTierGeoLimit(
   if (typeof boundaryId !== 'string' || boundaryId.length === 0) {
     return undefined;
   }
-  const row = await prisma.item.findFirst({
-    where: { id: boundaryId, type: 'geo_boundary', deletedAt: null },
-    select: { data: true },
-  });
+  // System work: the id comes from the layer the caller may already
+  // read, and only its geometry is used. A boundary that is private to
+  // the layer's org is hidden from a reader in another org, which would
+  // close the clip and hide every feature.
+  const row = await runAsSystem('public-tier-boundary', async () =>
+    await prisma.item.findFirst({
+      where: { id: boundaryId, type: 'geo_boundary', deletedAt: null },
+      select: { data: true },
+    }),
+  );
   const geom = (row?.data as { geometry?: unknown } | null)?.geometry;
   return geom && typeof geom === 'object' ? geom : CLOSED_GEO_LIMIT;
 }

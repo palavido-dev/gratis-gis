@@ -455,6 +455,49 @@ export const TOPICS: Topic[] = [
     },
   },
   {
+    // The lock hides a boundary that is private to the layer's org from
+    // a reader in another org. The public tier clip reads it as system
+    // work; if it were read as the caller, the clip would close and a
+    // public layer would show no features to everyone outside its org.
+    name: "a public layer clipped to its org's private boundary still serves its features",
+    modes: BOTH,
+    async run(state) {
+      const { app, fx, hosts } = state;
+      const p: string[] = [];
+      const layer = fx.A.items['data_layer:public'];
+      if (!layer) return verdict(['seed has no public data layer for org A']);
+      // A boundary around the public rows of org A (see AREAS in the seed).
+      const around = await createItem(state, fx.A.users.admin, {
+        type: 'geo_boundary',
+        title: 'A private tier boundary',
+        access: 'private',
+        data: { geometry: square([-116.95, 34.05], 1) },
+      });
+      if (!around.id) return verdict([`could not create the boundary: ${short(around.res)}`]);
+      const set = await api(app.baseUrl, fx.A.users.admin, 'PATCH', `/api/items/${layer}`, {
+        publicGeoBoundaryId: around.id,
+      });
+      if (set.status !== 200) return verdict([`could not set the tier boundary: ${short(set)}`]);
+      try {
+        const path = `/api/public/items/${layer}/layers/${LAYER_ID}/geojson?org=${fx.A.slug}`;
+        const readers: Array<[string, { token: string } | null]> = [
+          ['signed out', null],
+          ...(hosts ? [] : ([["B's admin", fx.B.users.admin]] as Array<[string, { token: string }]>)),
+          ["A's admin", fx.A.users.admin],
+        ];
+        for (const [label, who] of readers) {
+          const n = featureCount(await api(app.baseUrl, who, 'GET', path));
+          if (n !== 2) p.push(`${label}: public layer behind a private tier boundary shows ${n} features, expected 2`);
+        }
+      } finally {
+        await api(app.baseUrl, fx.A.users.admin, 'PATCH', `/api/items/${layer}`, {
+          publicGeoBoundaryId: null,
+        });
+      }
+      return verdict(p);
+    },
+  },
+  {
     name: 'a boundary clip from another org applies only when it is public',
     modes: BOTH,
     async run(state) {
