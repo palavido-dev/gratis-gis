@@ -206,6 +206,14 @@ export class OrgExportWorker implements OnModuleInit {
     // a fresh private directory.
     const stateDir = join(root, `org-archive-${job.id}`);
     await mkdir(stateDir, { recursive: true, mode: 0o700 });
+    // Staged files in an old directory are trusted on resume, so the
+    // directory must belong to this service and be closed to others.
+    const dirStat = await stat(stateDir);
+    const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+    if ((uid !== null && dirStat.uid !== uid) || (dirStat.mode & 0o077) !== 0) {
+      await rm(stateDir, { recursive: true, force: true });
+      await mkdir(stateDir, { recursive: true, mode: 0o700 });
+    }
     const zipDir = await mkdtemp(join(root, 'org-archive-zip-'));
     const zipPath = join(zipDir, 'archive.zip');
     const timer = setInterval(() => {

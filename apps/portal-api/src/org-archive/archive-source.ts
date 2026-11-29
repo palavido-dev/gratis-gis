@@ -2,7 +2,9 @@
 import type { Prisma } from '@prisma/client';
 
 import type { DataLayerEngine } from '../engine/data-layer.js';
+import { isMultiTenant } from '../common/tenancy.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { ObjectKeyRefusedError, parseObjectKey } from '../storage/object-keys.js';
 import type { ArchiveSource } from './archive-builder.js';
 import { ARCHIVED_OBJECT_KINDS } from './object-refs.js';
 import type { LayerBatchFeature } from './layer-parquet.js';
@@ -342,6 +344,21 @@ export function createArchiveSource(
       return rows.map((r) => r.id);
     },
 
-    openObject,
+    async openObject(key) {
+      // An older-layout key (no org in its path) is the usage ledger's to
+      // attribute. On a multi-org install it goes in the archive only when
+      // the ledger records it under this org. The general owner check lets
+      // an unrecorded older key through until the ledger's first fill; an
+      // archive is stricter, because the key may come from any text field.
+      const parsed = parseObjectKey(key);
+      if (parsed && parsed.orgId === null && isMultiTenant()) {
+        const row = await prisma.storageObject.findFirst({
+          where: { key, orgId, deletedAt: null },
+          select: { key: true },
+        });
+        if (!row) throw new ObjectKeyRefusedError();
+      }
+      return openObject(key);
+    },
   };
 }

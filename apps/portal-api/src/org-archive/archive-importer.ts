@@ -24,8 +24,10 @@ import {
   ArchiveError,
   checkReadableVersion,
   isSafeEntryPath,
+  sha256Hex,
   type ArchiveManifest,
 } from './archive-format.js';
+import { checkImportedItem, cleanImportedItemData } from './archive-item-check.js';
 import type {
   ArchiveAttachmentRow,
   ArchiveGroup,
@@ -87,6 +89,8 @@ export interface ImportOptions {
   apply: boolean;
   workDir?: string;
   log?: (message: string) => void;
+  /** Import an archive again although this organization already took it in. */
+  allowRepeat?: boolean;
 }
 
 export interface ImportCounts {
@@ -163,6 +167,10 @@ interface IdMaps {
   examples: string[];
 }
 
+/** An import with no heartbeat for this long is taken to have been killed. */
+const IMPORT_STALE_MS = 5 * 60 * 1000;
+const IMPORT_BEAT_MS = 30 * 1000;
+
 interface Created {
   userIds: string[];
   groupIds: string[];
@@ -170,6 +178,22 @@ interface Created {
   keys: string[];
   scopes: string[];
   mapIconIds: string[];
+}
+
+function normalizeCreated(raw: unknown): Created {
+  const rec = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const list = (k: string): string[] =>
+    Array.isArray(rec[k])
+      ? (rec[k] as unknown[]).filter((x): x is string => typeof x === 'string')
+      : [];
+  return {
+    userIds: list('userIds'),
+    groupIds: list('groupIds'),
+    itemIds: list('itemIds'),
+    keys: list('keys'),
+    scopes: list('scopes'),
+    mapIconIds: list('mapIconIds'),
+  };
 }
 
 function sniffContentType(head: Buffer): string {
@@ -495,6 +519,14 @@ export class ArchiveImportService {
     const ownsWorkDir = opts.workDir === undefined;
     try {
       const target = await this.resolveTarget(opts.intoOrgId);
+      const sourceHash = sha256Hex(
+        JSON.stringify([
+          manifest.createdAt,
+          manifest.organization.id,
+          manifest.entries.map((e) => e.sha256),
+        ]),
+      );
+      const journalNote = await this.settlePriorRuns(target.org.id, sourceHash, opts, say);
       const maps = await this.buildIdMaps(loaded, target.org.id);
 
       // Per-item counts, from the files themselves.
@@ -521,7 +553,13 @@ export class ArchiveImportService {
       }
 
       const warnings = [...manifest.warnings];
+      if (journalNote) warnings.push(journalNote);
       const created = loaded.items.filter((i) => !maps.skipItems.has(i.file.id));
+      // The same checks a person's save goes through. A forged archive is
+      // refused here, in the dry run too, before anything is written.
+      for (const it of created) {
+        await checkImportedItem({ type: it.file.type, title: it.file.title, data: it.file.data });
+      }
       const sum = (f: (i: Loaded['items'][number]) => number) =>
         created.reduce((n, i) => n + f(i), 0);
       const sharesCount = sum((i) => i.file.shares.length);
@@ -603,6 +641,7 @@ export class ArchiveImportService {
         loaded,
         maps,
         target.org.id,
+        sourceHash,
         settingsApply,
         workDir,
         say,
@@ -632,10 +671,62 @@ export class ArchiveImportService {
 
   // ---- writing ----
 
+  /**
+   * Look at earlier runs of this same archive into this organization.
+   * A finished one stops a second copy by accident. One still marked
+   * running with a live heartbeat stops two imports at once. One that
+   * stopped beating was killed, and what it left is removed first (when
+   * applying) so the rerun does not duplicate it.
+   */
+  private async settlePriorRuns(
+    orgId: string,
+    sourceHash: string,
+    opts: ImportOptions,
+    say: (m: string) => void,
+  ): Promise<string | null> {
+    const rows = await runAsOrg(orgId, () =>
+      this.prisma.orgImport.findMany({
+        where: { orgId, sourceHash },
+        orderBy: { startedAt: 'asc' },
+      }),
+    );
+    const done = rows.find((r) => r.state === 'complete');
+    if (done && !opts.allowRepeat) {
+      throw new ArchiveError(
+        `This archive was already imported into this organization on ${done.finishedAt?.toISOString() ?? done.startedAt.toISOString()}. Importing it again makes a second copy. Add --again to do that on purpose.`,
+        'target',
+      );
+    }
+    const running = rows.filter((r) => r.state === 'running');
+    const live = running.find((r) => Date.now() - r.heartbeatAt.getTime() < IMPORT_STALE_MS);
+    if (live) {
+      throw new ArchiveError(
+        'An import of this archive into this organization started less than five minutes ago and may still be running. Wait for it, or try again later.',
+        'target',
+      );
+    }
+    if (running.length === 0) return null;
+    if (!opts.apply) {
+      return 'An earlier import of this archive was interrupted. Applying this one removes what it left behind first.';
+    }
+    for (const r of running) {
+      say('An earlier import of this archive was interrupted. Removing what it left behind.');
+      await this.rollback(orgId, normalizeCreated(r.created), say);
+      await runAsOrg(orgId, () =>
+        this.prisma.orgImport.update({
+          where: { id: r.id },
+          data: { state: 'rolled_back', finishedAt: new Date() },
+        }),
+      );
+    }
+    return null;
+  }
+
   private async apply(
     l: Loaded,
     maps: IdMaps,
     orgId: string,
+    sourceHash: string,
     applySettings: boolean,
     workDir: string,
     say: (m: string) => void,
@@ -649,9 +740,45 @@ export class ArchiveImportService {
       scopes: [],
       mapIconIds: [],
     };
+    // What the journal lists is everything this run could have created. It
+    // is written before anything else is, so a kill at any point leaves a
+    // list that the next run can remove. Ids were chosen free, so removing
+    // them by id removes only what this run made.
+    const fresh = l.items.filter((i) => !maps.skipItems.has(i.file.id));
+    const journalState: Created = {
+      userIds: maps.newUsers.map((u) => u.id),
+      groupIds: l.groups.map((g) => maps.ids.get(g.id) ?? g.id),
+      itemIds: fresh.map((i) => maps.ids.get(i.file.id) ?? i.file.id),
+      keys: [],
+      scopes: fresh.flatMap((i) =>
+        i.file.layers
+          .filter((layer) => layer.featureCount > 0)
+          .map((layer) => this.engine.scope(maps.ids.get(i.file.id) ?? i.file.id, layer.id)),
+      ),
+      mapIconIds: [],
+    };
+    const journal = await runAsOrg(orgId, () =>
+      this.prisma.orgImport.create({
+        data: { orgId, sourceHash, state: 'running', created: journalState as never },
+      }),
+    );
+    const beat = setInterval(() => {
+      runAsOrg(orgId, () =>
+        this.prisma.orgImport.update({
+          where: { id: journal.id },
+          data: { heartbeatAt: new Date() },
+        }),
+      ).catch(() => undefined);
+    }, IMPORT_BEAT_MS);
+    beat.unref();
     try {
-      return await runAsOrg(orgId, async () => {
+      const result = await runAsOrg(orgId, async () => {
         const objects = await this.uploadObjects(l, maps, orgId, workDir, created, say);
+        journalState.keys = [...created.keys];
+        await this.prisma.orgImport.update({
+          where: { id: journal.id },
+          data: { created: journalState as never },
+        });
         const rw: Rewriter = { objects, ids: maps.ids };
         const counts = await this.writeRows(
           l,
@@ -662,18 +789,34 @@ export class ArchiveImportService {
           created,
           say,
           report,
+          { id: journal.id, state: journalState },
         );
         const featuresLoaded = await this.loadFeatures(l, maps, orgId, created, say);
         counts.features = featuresLoaded;
         counts.objects = objects.size;
         return { created: counts, featuresLoaded };
       });
+      await runAsOrg(orgId, () =>
+        this.prisma.orgImport.update({
+          where: { id: journal.id },
+          data: { state: 'complete', finishedAt: new Date() },
+        }),
+      );
+      return result;
     } catch (err) {
       say(
         `The import failed (${err instanceof Error ? err.message : String(err)}). Removing what it created.`,
       );
       await this.rollback(orgId, created, say);
+      await runAsOrg(orgId, () =>
+        this.prisma.orgImport.update({
+          where: { id: journal.id },
+          data: { state: 'rolled_back', finishedAt: new Date() },
+        }),
+      ).catch(() => undefined);
       throw err;
+    } finally {
+      clearInterval(beat);
     }
   }
 
@@ -787,6 +930,7 @@ export class ArchiveImportService {
     created: Created,
     say: (m: string) => void,
     report: ImportReport,
+    journal: { id: string; state: Created },
   ): Promise<ImportCounts> {
     const counts: ImportCounts = {
       users: 0,
@@ -833,6 +977,23 @@ export class ArchiveImportService {
     const rewriteStr = (s: string | null): string | null =>
       s === null ? null : rewriteString(s, rw);
     const itemIdOf = (old: string): string => maps.ids.get(old) ?? old;
+    const uploadedKeys = new Set([...rw.objects.values()].map((o) => o.key));
+    const cleanData = (f: {
+      type: string;
+      title: string;
+      data: unknown;
+    }): Prisma.InputJsonValue => {
+      const { data, clearedKeys } = cleanImportedItemData(
+        { type: f.type, data: rewrite(f.data) },
+        uploadedKeys,
+      );
+      if (clearedKeys > 0) {
+        warn(
+          `"${f.title}" named ${clearedKeys} stored file(s) that are not in the archive. The reference was cleared.`,
+        );
+      }
+      return data;
+    };
 
     await this.prisma.$transaction(
       async (tx) => {
@@ -958,7 +1119,7 @@ export class ArchiveImportService {
               thumbnailUrl: rewriteStr(f.thumbnailUrl),
               thumbnailDesign: jsonOrNull(f.thumbnailDesign),
               license: f.license,
-              data: rewrite(f.data) as Prisma.InputJsonValue,
+              data: cleanData(f),
               storageRef: rewriteStr(f.storageRef),
               access: f.access,
               createdAt: new Date(f.createdAt),
@@ -1165,6 +1326,12 @@ export class ArchiveImportService {
           created.mapIconIds.push(id);
           counts.mapIcons += 1;
         }
+        // Saved in the same transaction as the rows, so the journal names the
+        // map icons exactly when they exist.
+        await tx.orgImport.update({
+          where: { id: journal.id },
+          data: { created: { ...journal.state, mapIconIds: [...created.mapIconIds] } as never },
+        });
       },
       { timeout: 6 * 60 * 60 * 1000, maxWait: 60_000 },
     );

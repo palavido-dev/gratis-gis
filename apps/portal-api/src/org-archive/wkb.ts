@@ -64,14 +64,15 @@ class Sink {
 }
 
 function hasZ(g: GeoJsonGeometry): boolean {
-  const first = (c: unknown): unknown[] | null => {
-    let cur: unknown = c;
-    while (Array.isArray(cur) && Array.isArray(cur[0])) cur = cur[0];
-    return Array.isArray(cur) ? cur : null;
+  // Any position with a third number makes the whole geometry 3D, so a
+  // later Z value is not lost because the first position had none.
+  const any = (c: unknown): boolean => {
+    if (!Array.isArray(c)) return false;
+    if (c.length > 0 && typeof c[0] === 'number') return c.length >= 3 && typeof c[2] === 'number';
+    return c.some(any);
   };
   if (g.type === 'GeometryCollection') return g.geometries.some(hasZ);
-  const pos = first(g.coordinates);
-  return pos !== null && pos.length >= 3 && typeof pos[2] === 'number';
+  return any(g.coordinates);
 }
 
 function writePosition(s: Sink, p: number[], z: boolean): void {
@@ -180,6 +181,7 @@ function readPosition(src: Source, le: boolean, z: boolean, m: boolean): number[
   const out = [x, y];
   if (z) out.push(src.f64(le));
   if (m) src.f64(le);
+  if (!out.every((n) => Number.isFinite(n))) throw new Error('A coordinate is not a number.');
   return out;
 }
 
@@ -235,7 +237,21 @@ function readGeometry(src: Source, depth: number): GeoJsonGeometry {
       const n = src.u32(le);
       checkCount(src, n, 5);
       const parts: GeoJsonGeometry[] = [];
-      for (let i = 0; i < n; i++) parts.push(readGeometry(src, depth + 1));
+      const partType =
+        name === 'MultiPoint'
+          ? 'Point'
+          : name === 'MultiLineString'
+            ? 'LineString'
+            : name === 'MultiPolygon'
+              ? 'Polygon'
+              : null;
+      for (let i = 0; i < n; i++) {
+        const part = readGeometry(src, depth + 1);
+        if (partType !== null && part.type !== partType) {
+          throw new Error(`A ${name} holds a ${part.type}.`);
+        }
+        parts.push(part);
+      }
       if (name === 'GeometryCollection') return { type: 'GeometryCollection', geometries: parts };
       if (name === 'MultiPoint') {
         return {
@@ -261,5 +277,6 @@ function readGeometry(src: Source, depth: number): GeoJsonGeometry {
 export function wkbToGeometry(bytes: Uint8Array): GeoJsonGeometry {
   const src = new Source(bytes);
   const g = readGeometry(src, 0);
+  if (src.remaining() !== 0) throw new Error('The geometry has bytes after its end.');
   return g;
 }

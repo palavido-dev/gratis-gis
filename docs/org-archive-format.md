@@ -129,7 +129,11 @@ form answers and attachments name files by those keys. The archive finds them by
 reading every string in those rows and also takes every file the storage ledger lists
 for the organization, so a file that only an older row names is not missed. A key that
 names another organization, or a file that is missing or that the organization is not
-recorded as owning, is left out with a warning.
+recorded as owning, is left out with a warning. On an install that serves many
+organizations, a key in the older layout goes in only when the storage ledger records it
+under this organization. A key with no ledger row is left out, even before the ledger's
+first fill, because an archive reads keys from any text in an item and must not take
+another organization's file that way.
 
 Kinds carried: `feature-attachment`, `item-file`, `item-tile-layer`,
 `item-point-cloud`, `item-thumb`, `group-thumb`, `user-avatar`, `org-hero`,
@@ -188,7 +192,8 @@ pnpm --filter portal-api operator org:import --archive acme.zip --apply         
 
 Options: `--into-org <id>` (needed unless the install has exactly one
 organization), `--json` (the report as JSON), `--work-dir <dir>` (scratch space
-for stored files, about the size of the largest one).
+for stored files, about the size of the largest one), `--again` (import an archive
+that this organization already took in; without it that is refused).
 
 Without `--apply` the command checks the archive and prints what it would do,
 and writes nothing. It works on a single-org install, which is how a hosted
@@ -197,7 +202,13 @@ organization moves to a self-hosted install, and on a multi-org install.
 What it does, in order:
 
 1. Refuses a newer major version, checks the SHA-256 of every file and the
-   shape of every JSON file. A damaged or cut-short archive stops here.
+   shape of every JSON file. A damaged or cut-short archive stops here. Then every
+   item's data goes through the checks that run when a person saves an item
+   (references that are not plain ids, unsafe URLs and colours, storage key
+   prefixes, form and template limits, PostGIS hosts). The checksums in an archive
+   can be recomputed by whoever wrote it, so item data in it is as untrusted as
+   data in a request. An item that fails is a reason to refuse the archive, in the
+   dry run too, and nothing is written.
 2. Builds the id map before writing. Item, group and person ids are kept where
    free and given a new id on a clash, and every reference (item settings,
    folder contents, shares, comments, thumbnails, stored-file keys) is rewritten
@@ -216,6 +227,25 @@ What it does, in order:
 6. If anything fails after writing began, what the import created is removed
    again (items, groups, people, features, uploaded files). A failure leaves the
    install as it was.
+7. A journal row (`org_import`) is written before anything else and names every
+   id, layer scope and stored file the run may create. It is marked complete at
+   the end. If the process is killed, the row stays `running` and its heartbeat
+   stops. Running the same command again removes what the killed run left and
+   imports once, so a rerun never makes a second copy. It starts over; it does
+   not pick up in the middle of a layer. A run whose heartbeat is under five
+   minutes old is taken to be alive and the command refuses. A finished import
+   of the same archive into the same organization is refused unless `--again`.
+
+Two things are set by the importer, never taken from the archive:
+
+- **Scripts.** A script's record of who last edited its code is dropped. The
+  scheduler runs code on a timer only when that record names the script's owner,
+  so an imported script waits for its owner to open and save it. Without this, an
+  archive could schedule code that runs with the key of an existing member who
+  was matched by email.
+- **Stored files.** A storage key in item data that the import did not upload is
+  cleared and reported as a warning, so an item never points at a file it was
+  not given.
 
 Organization settings in the archive are applied only when the target has no
 items yet. Secrets are never in an archive, so credentials, AI keys and

@@ -32,13 +32,16 @@ const USAGE = `Usage:
                       [--time-zone <IANA zone>] [--start-state trial|active] [--key <idempotency key>]
   operator org:list
   operator org:get <org id>
-  operator org:import --archive <file.zip> [--into-org <org id>] [--apply] [--json] [--work-dir <dir>]
+  operator org:import --archive <file.zip> [--into-org <org id>] [--apply] [--again] [--json] [--work-dir <dir>]
 
 org:create, org:list and org:get need GRATIS_TENANCY=multi and the same
 environment as the API. org:import works on any install, including a
 single-org one: it checks the archive, then prints what it would do. It
 writes nothing until you add --apply. Without --into-org it uses the only
-organization of a single-org install.`;
+organization of a single-org install. An archive that this organization
+already took in is refused unless you add --again. If an import is killed,
+run the same command again: it removes what the killed run left, then
+imports.`;
 
 function formatReport(r: import('../org-archive/archive-importer.js').ImportReport): string {
   const c = r.willCreate;
@@ -147,6 +150,7 @@ async function main(): Promise<number> {
           archive: { type: 'string' },
           'into-org': { type: 'string' },
           apply: { type: 'boolean' },
+          again: { type: 'boolean' },
           json: { type: 'boolean' },
           'work-dir': { type: 'string' },
         },
@@ -158,6 +162,7 @@ async function main(): Promise<number> {
       const report = await app.get(ArchiveImportService).run({
         archivePath: values.archive,
         apply: values.apply === true,
+        ...(values.again === true ? { allowRepeat: true } : {}),
         ...(values['into-org'] ? { intoOrgId: values['into-org'] } : {}),
         ...(values['work-dir'] ? { workDir: values['work-dir'] } : {}),
         log: (m) => console.error(m),

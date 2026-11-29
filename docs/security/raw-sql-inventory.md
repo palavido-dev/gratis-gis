@@ -16,11 +16,11 @@ builds on it.
 
 ## Totals
 
-**276 sites** in 62 files. The guard counts the same 276.
+**278 sites** in 62 files. The guard counts the same 278.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 214 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 216 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 39 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
@@ -472,8 +472,8 @@ the statement they set up.
 | 207 | `metrics/job-metrics.ts:163` | prisma | `query` | none (SET LOCAL, L162); job tables (L163) | none | **system** | Prometheus job queue gauges, install-wide counts. |
 | 208 | `notifications/notifications-cron.service.ts:111` | prisma | `prune` | notification | none (retention sweep) | **system** | Retention cron. |
 | 208a | `org-export/org-export.service.ts:98` | prisma | `claimNext` | org_export | none (queue claim) | **system** | Data export worker claim (#869). The statement comes from `common/fair-queue.ts`, same as the other job queues. Added without renumbering the rows below. |
-| 208b | `org-archive/archive-importer.ts:1088` | prisma | `rollback` | observation | scopes `<item id>:<layer id>` of the layers this import just created, under runAsOrg for the target org | **system** | Undo of a failed organization import. Only scopes the same run created are named. Best effort, and a failure is reported to the operator. |
-| 208c | `org-archive/archive-importer.ts:1091` | prisma | `rollback` | feature_oid | same scopes as 208b | **system** | Same undo, for the feature id rows of those scopes. |
+| 208b | `org-archive/archive-importer.ts:1440` | prisma | `rollback` | observation | scopes `data_layer:<item id>:<layer id>` of the layers this import just created, under runAsOrg for the target org | **system** | Undo of a failed organization import. Only scopes the same run created are named. Best effort, and a failure is reported to the operator. |
+| 208c | `org-archive/archive-importer.ts:1445` | prisma | `rollback` | feature_oid | same scopes as 208b | **system** | Same undo, for the feature id rows of those scopes. |
 | 209 | `offline-package/offline-package.service.ts:126` | prisma | `claimNext` | offline_package | none (queue claim) | **system** | Worker claim. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
 | 210 | `osm/osm-scrub.service.ts:167` | prisma | `purgeScope` | observation | scope `osm:<hash>` from osm_query_cache | **system** | OSM cache scrub cron. Refuses any scope not matching `^osm:[A-Za-z0-9_-]+$`. |
 | 211 | `osm/osm.service.ts:578` | prisma | `writeFeaturesToScope` | observation | scope `osm:<hash>` of the query | **system** | Shared OSM cache, content-addressed, public OpenStreetMap data. Not tenant data. |

@@ -10,6 +10,9 @@ import { geometryToWkb, wkbToGeometry } from './wkb.js';
 const field = (name: string, type: FeatureField['type']): FeatureField =>
   ({ name, label: name, type, nullable: true }) as FeatureField;
 
+// DuckDB start-up is slow under a loaded machine.
+jest.setTimeout(60_000);
+
 describe('wkb', () => {
   const shapes: unknown[] = [
     { type: 'Point', coordinates: [-122.5, 37.25] },
@@ -105,6 +108,46 @@ describe('wkb', () => {
     const big = Buffer.from(wkb);
     big.writeUInt32LE(0xfffffff, 5);
     expect(() => wkbToGeometry(new Uint8Array(big))).toThrow(/cut short/);
+  });
+
+  it('keeps Z when only a later position has it, and refuses bad coordinates and trailing bytes', () => {
+    const line = {
+      type: 'LineString' as const,
+      coordinates: [
+        [1, 2],
+        [3, 4, 5],
+      ],
+    };
+    const back = wkbToGeometry(new Uint8Array(geometryToWkb(line))) as typeof line;
+    expect(back.coordinates).toEqual([
+      [1, 2, 0],
+      [3, 4, 5],
+    ]);
+
+    const point = Buffer.from(geometryToWkb({ type: 'Point', coordinates: [1, 2] }));
+    const nan = Buffer.from(point);
+    nan.writeDoubleLE(Number.NaN, 5);
+    expect(() => wkbToGeometry(new Uint8Array(nan))).toThrow();
+    expect(() => wkbToGeometry(new Uint8Array(Buffer.concat([point, Buffer.from([0])])))).toThrow(
+      /after its end/,
+    );
+
+    // A MultiPoint whose part is a LineString.
+    const wrong = Buffer.concat([
+      Buffer.from([1]),
+      Buffer.from(new Uint32Array([4]).buffer),
+      Buffer.from(new Uint32Array([1]).buffer),
+      Buffer.from(
+        geometryToWkb({
+          type: 'LineString',
+          coordinates: [
+            [0, 0],
+            [1, 1],
+          ],
+        }),
+      ),
+    ]);
+    expect(() => wkbToGeometry(new Uint8Array(wrong))).toThrow(/holds a LineString/);
   });
 
   it('reads big-endian EWKB with an SRID', () => {

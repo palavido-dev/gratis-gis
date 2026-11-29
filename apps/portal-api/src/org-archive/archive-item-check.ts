@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { Prisma } from '@prisma/client';
+
+import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
+import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
+import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
+import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
+import { assertCurrentDataLayerVersion } from '../features/legacy-feature-tables.js';
+import {
+  assertItemAssetKey,
+  assertRenderSafeData,
+  reportTemplateDataOrThrow,
+  sanitizeAttributionInData,
+} from '../items/items.service.js';
+import {
+  assertPostgisHostOnSave,
+  assertPostgisLayersOnSave,
+} from '../postgis-live/postgis-host.js';
+import { assertPrintTemplateData } from '../print/print-paper.js';
+import { SOURCE_EDITED_BY } from '../scripts/script-provenance.js';
+import { ArchiveError } from './archive-format.js';
+import { findObjectKeys, walkStrings } from './object-refs.js';
+
+/**
+ * The checks an item's data passes when a person saves it, applied to
+ * the data an archive carries.
+ *
+ * An archive is a plain zip, and the checksums in it can be recomputed by
+ * whoever wrote it, so item data in an archive is as untrusted as data in
+ * a request. This runs the same validators the item write path runs
+ * (render safety, storage key prefixes, tile settings, form limits,
+ * templates, PostGIS hosts). The ones that need the database, such as
+ * "can this person read the item it names", are not repeated: an import
+ * is an operator action and its references are remapped to items that
+ * are in the same archive.
+ *
+ * Two server-owned things are set here, never taken from the archive:
+ *
+ * - A script's record of who last edited its code is dropped. The
+ *   scheduler refuses to run code with no such record until the owner
+ *   saves the script, so an imported script never runs with its owner's
+ *   key before the owner has seen it.
+ * - Storage keys that were not uploaded by this import are cleared, so
+ *   an item never points at a file it was not given.
+ */
+
+type Json = Prisma.InputJsonValue;
+
+function asRecord(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+function refuse(title: string, err: unknown): never {
+  const why = err instanceof Error ? err.message : String(err);
+  throw new ArchiveError(
+    `The item "${title}" has data that this portal would not accept if someone saved it: ${why}`,
+    'unsafe',
+  );
+}
+
+/** Throws an ArchiveError when the item's data fails the normal save checks. */
+export async function checkImportedItem(item: {
+  type: string;
+  title: string;
+  data: unknown;
+}): Promise<void> {
+  const { type, title, data } = item;
+  try {
+    assertCurrentDataLayerVersion(type, data);
+    assertItemAssetKey(type, data);
+    assertRenderSafeData(type, data);
+    if (type === 'form') {
+      const stamped = stampFormEngineVersion(data as Json);
+      assertFormPatternsCompile(stamped);
+      assertFormNotifyLimits(stamped);
+    }
+    if (type === 'report_template') reportTemplateDataOrThrow(data ?? {});
+    if (type === 'print_template') assertPrintTemplateData(data);
+    if (type === 'service') {
+      await assertPostgisHostOnSave(null, data);
+      assertPostgisLayersOnSave(data);
+    }
+  } catch (err) {
+    if (err instanceof ArchiveError) throw err;
+    refuse(title, err);
+  }
+}
+
+/** Remove every storage key not in `uploaded`, returning how many were cleared. */
+function clearUnresolvedKeys(
+  value: unknown,
+  uploaded: ReadonlySet<string>,
+): { value: unknown; cleared: number } {
+  let cleared = 0;
+  const clean = (v: unknown, depth: number): unknown => {
+    if (depth > 64) return v;
+    if (typeof v === 'string') {
+      let out = v;
+      for (const key of findObjectKeys(v)) {
+        if (uploaded.has(key)) continue;
+        cleared += 1;
+        out = out.split(key).join('');
+      }
+      return out;
+    }
+    if (Array.isArray(v)) return v.map((x) => clean(x, depth + 1));
+    const rec = asRecord(v);
+    if (rec) {
+      const next: Record<string, unknown> = {};
+      for (const [k, x] of Object.entries(rec)) next[k] = clean(x, depth + 1);
+      return next;
+    }
+    return v;
+  };
+  return { value: clean(value, 0), cleared };
+}
+
+/**
+ * The data to store for an imported item, after its ids and keys have
+ * been rewritten to the new ones. `uploaded` is every key this import
+ * stored.
+ */
+export function cleanImportedItemData(
+  item: { type: string; data: unknown },
+  uploaded: ReadonlySet<string>,
+): { data: Json; clearedKeys: number } {
+  const swept = clearUnresolvedKeys(item.data, uploaded);
+  let data = swept.value;
+  if (item.type === 'data_layer') data = normalizeTileSettingsInData(data);
+  data = sanitizeAttributionInData(data);
+  if (item.type === 'form') data = stampFormEngineVersion(data as Json);
+  if (item.type === 'script') {
+    const rec = { ...(asRecord(data) ?? {}) };
+    delete rec[SOURCE_EDITED_BY];
+    data = rec;
+  }
+  return { data: data as Json, clearedKeys: swept.cleared };
+}
+
+/** Test and tooling helper: every object key named anywhere in `value`. */
+export function keysNamedIn(value: unknown): string[] {
+  const out: string[] = [];
+  walkStrings(value, (s) => out.push(...findObjectKeys(s)));
+  return out;
+}
