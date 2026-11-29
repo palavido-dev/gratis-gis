@@ -1,6 +1,7 @@
 # Continuous backup test plan
 
-Status: draft (RB-18 stage 1). Parts B to E have **not been run yet**.
+Status: draft (RB-18 stage 1). Part B passed on 2026-11-29 on one
+Windows PC with Docker. Parts C to E have **not been run yet**.
 Run them in order before turning this on for any client. Record
 results and times at the bottom.
 
@@ -265,4 +266,24 @@ A drill that has not passed in 35 days is an alert (RB-24).
 
 | Date | Part | Result | Restore time | Data lost | Who |
 | --- | --- | --- | --- | --- | --- |
-| | | | | | |
+| 2026-11-29 | B | Pass, see notes | under 1 minute (66 MB test database) | B2: about 30 seconds | Local Docker, Windows PC |
+
+Notes on the 2026-11-29 run:
+
+- Run from a Linux `docker:28-cli` container with the Docker socket,
+  block for block from this plan, with the typed confirmations piped
+  in. The test database has no app tables.
+- B2: newest restored write 22:47:24 UTC; the restore began 22:47:55.
+  The loss is taken from those two times.
+- B3: alert and exit 1 after 11 minutes, no database restart. The
+  return to OK was seen in an earlier run the same day (30 seconds),
+  not in this one.
+- B4: the first `.zst` object starts `Salted__`. The passphrase search
+  found nothing, but its copy folder was left over from earlier runs,
+  so 7 changed files were not copied again. An earlier run the same
+  day searched a fresh copy and found nothing.
+- Clean up: the final `rm` line was not run.
+- Earlier runs that day found the problems fixed since: a database
+  restart loop while the bucket was away, a failed first backup on an
+  empty volume, and writes right after a restore not reaching the
+  bucket for 5 minutes.

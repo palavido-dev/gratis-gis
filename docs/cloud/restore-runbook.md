@@ -1,8 +1,9 @@
 # Restore runbook: database point-in-time recovery
 
-> **Status: draft. No backup or restore has been executed. Do not rely
-> on this until [pitr-test-plan.md](pitr-test-plan.md) part B has
-> passed on a staging server.**
+> **Status: draft. Backup and restore have run only in the local proof
+> ([pitr-test-plan.md](pitr-test-plan.md) part B, 2026-11-29), never
+> on a server or against a real bucket. Do not rely on this until the
+> staging runs in that plan have passed.**
 
 RB-18 stage 1. Design: [backup-design.md](backup-design.md).
 
