@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -201,9 +201,12 @@ export class OrgExportWorker implements OnModuleInit {
    */
   async buildOrgArchive(job: OrgExport): Promise<void> {
     const root = process.env.ORG_EXPORT_WORK_DIR || tmpdir();
-    const stateDir = join(root, `org-archive-${job.id}`);
+    // A work directory left by an earlier attempt is found by name and reused,
+    // so a killed build carries on; otherwise a fresh private one is made.
+    const prefix = `org-archive-${job.id}-`;
+    const existing = (await readdir(root)).find((d) => d.startsWith(prefix));
+    const stateDir = existing ? join(root, existing) : await mkdtemp(join(root, prefix));
     const zipPath = join(stateDir, 'archive.zip');
-    await mkdir(stateDir, { recursive: true, mode: 0o700 });
     const timer = setInterval(() => {
       this.exports.heartbeat(job.id).catch((err) => {
         this.log.warn(`Archive ${job.id} heartbeat failed: ${msg(err)}`);
