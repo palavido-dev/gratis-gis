@@ -13,12 +13,15 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import puppeteer, { type Browser } from 'puppeteer-core';
+import { OrgSlots } from '../common/org-slots.js';
 import sharp from 'sharp';
 import {
   MAX_REPORT_BODY,
@@ -120,6 +123,8 @@ export function readReportTemplate(data: unknown): ReportTemplateData {
 export class ReportsService {
   private readonly log = new Logger(ReportsService.name);
   private signedInRenders = 0;
+  /** Who holds the render slots, so one org cannot take them all. */
+  private readonly orgRenders = new OrgSlots(MAX_SIGNED_IN_RENDERS);
   private anonymousRenders = 0;
 
   constructor(
@@ -402,7 +407,7 @@ export class ReportsService {
   async pdf(
     html: string,
     page: ReportTemplateData['page'],
-    opts: { anonymous?: boolean } = {},
+    opts: { anonymous?: boolean; orgId?: string } = {},
   ): Promise<Buffer> {
     const endpoints = (process.env.CHROMIUM_WS_ENDPOINTS ?? '')
       .split(',')
@@ -418,10 +423,18 @@ export class ReportsService {
     if (inUse >= (anonymous ? MAX_ANONYMOUS_RENDERS : MAX_SIGNED_IN_RENDERS)) {
       throw new ServiceUnavailableException('The report service is busy. Try again in a minute.');
     }
+    const orgId = opts.orgId;
+    if (orgId && this.orgRenders.atShare(orgId)) {
+      throw new HttpException(
+        'Your organization has its share of report renders running. Try again in a minute.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     const timeouts = anonymous ? ANONYMOUS_TIMEOUTS : SIGNED_IN_TIMEOUTS;
     // Taken with no await before the try, so every path below gives it back.
     if (anonymous) this.anonymousRenders += 1;
     else this.signedInRenders += 1;
+    if (orgId) this.orgRenders.take(orgId);
     try {
       const browser = await this.connect(endpoints[Math.floor(Math.random() * endpoints.length)]!);
       try {
@@ -456,6 +469,7 @@ export class ReportsService {
     } finally {
       if (anonymous) this.anonymousRenders -= 1;
       else this.signedInRenders -= 1;
+      if (orgId) this.orgRenders.release(orgId);
     }
   }
 }

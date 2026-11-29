@@ -87,6 +87,7 @@ export class ReportsController {
     const pdf = await this.reports.pdf(
       this.reports.document(item.title, filled.features),
       tpl.page,
+      { orgId: user.orgId },
     );
     const name = reportFileName(tpl.fileName?.trim() || item.title);
     res.setHeader('content-type', 'application/pdf');

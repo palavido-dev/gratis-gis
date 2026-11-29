@@ -54,6 +54,7 @@ AGGREGATE_CACHE_TTL_MS both tuning knob with a code default
 AGGREGATE_MAX_CONCURRENT both tuning knob with a code default
 AGGREGATE_MAX_QUEUED both tuning knob with a code default
 AUTH_USER_CACHE_TTL_MS both tuning knob with a code default
+JOB_QUEUE_MAX_PER_ORG both tuning knob with a code default (200 waiting jobs per org per queue, many-org mode only)
 LAYER_SCHEMA_CACHE_TTL_MS both tuning knob with a code default
 TILE_CACHE_COMPUTE_TIMEOUT_MS both tuning knob with a code default
 TILE_CACHE_MAX_BYTES both tuning knob with a code default

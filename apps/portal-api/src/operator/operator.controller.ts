@@ -18,6 +18,7 @@ import {
 import { ApiExcludeController } from '@nestjs/swagger';
 
 import { KeycloakAdminService } from '../admin/keycloak-admin.service.js';
+import { orgJobCounts } from '../common/fair-queue.js';
 import { OperatorApi } from '../common/operator-api.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -162,7 +163,7 @@ export class OperatorController {
   async usage(@Param('id') id: string) {
     return runAsSystem('operator:org.usage', async () => {
       const org = await this.orgs.find(id);
-      const [usage, snap, ent, events] = await Promise.all([
+      const [usage, snap, ent, events, jobs] = await Promise.all([
         this.ledger.usage(org.id),
         this.quota.snapshot(org.id),
         this.entitlements.find(org.id),
@@ -171,9 +172,11 @@ export class OperatorController {
           orderBy: { createdAt: 'desc' },
           take: 50,
         }),
+        orgJobCounts(this.prisma, org.id),
       ]);
       return {
         orgId: org.id,
+        jobs,
         entitlement: ent ? entitlementBody(org.id, ent) : null,
         storage: {
           usedBytes: snap.usedBytes,

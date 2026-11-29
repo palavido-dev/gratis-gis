@@ -879,6 +879,13 @@ d('operator interface, multi mode', () => {
         storage: { usedBytes: 0, limitBytes: 5_000_000_000, percent: 0 },
         events: [],
       });
+      expect((usage.body as { jobs: unknown }).jobs).toEqual([
+        { queue: 'import_job', queued: 0, running: 0 },
+        { queue: 'offline_package', queued: 0, running: 0 },
+        { queue: 'script_run', queued: 0, running: 0 },
+        { queue: 'search_index_build', queued: 0, running: 0 },
+        { queue: 'org_export', queued: 0, running: 0 },
+      ]);
       // A second put replaces the first: the fields left out are cleared.
       const second = await put({ storageBytesLimit: null });
       expect(second.body).toMatchObject({

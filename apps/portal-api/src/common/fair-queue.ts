@@ -24,6 +24,13 @@ import { isMultiTenant } from './tenancy.js';
  * (SKIP LOCKED), so no job runs twice; the turn order is only a little
  * less even for that moment.
  *
+ * An organization whose entitlement sets `max_concurrent_jobs` is
+ * skipped while that many of its jobs run (heavy queues together, light
+ * queues together; no entitlement or a null limit means no cap). The
+ * claim takes an advisory lock per organization and class and counts
+ * again, so workers claiming at once cannot push it over the cap. Data
+ * exports are not capped.
+ *
  * Only jobs of an organization whose state lets jobs run (`trial` or
  * `active`, see org-state/org-state.ts) are claimed. A job of a
  * read-only or suspended org stays queued and runs after the org is
@@ -76,52 +83,20 @@ const ONE_ORG: Record<JobQueue, Prisma.Sql> = {
           FOR UPDATE SKIP LOCKED`,
 };
 
-const TAKING_TURNS: Record<JobQueue, Prisma.Sql> = {
-  import_job: Prisma.sql`
-    SELECT q.id FROM import_job q
-    JOIN organization o ON o.id = q.org_id AND o.state IN ('trial', 'active')
-    LEFT JOIN LATERAL (
-      SELECT max(s.started_at) AS at FROM import_job s
-      WHERE s.org_id = q.org_id AND s.started_at > now() - interval '1 day'
-    ) l ON true
-    WHERE q.status = 'queued'
-    ORDER BY l.at ASC NULLS FIRST, q.created_at ASC
-    LIMIT 1
-    FOR UPDATE OF q SKIP LOCKED`,
-  offline_package: Prisma.sql`
-    SELECT q.id FROM offline_package q
-    JOIN organization o ON o.id = q.org_id AND o.state IN ('trial', 'active')
-    LEFT JOIN LATERAL (
-      SELECT max(s.started_at) AS at FROM offline_package s
-      WHERE s.org_id = q.org_id AND s.started_at > now() - interval '1 day'
-    ) l ON true
-    WHERE q.status = 'queued'
-    ORDER BY l.at ASC NULLS FIRST, q.created_at ASC
-    LIMIT 1
-    FOR UPDATE OF q SKIP LOCKED`,
-  script_run: Prisma.sql`
-    SELECT q.id FROM script_run q
-    JOIN organization o ON o.id = q.org_id AND o.state IN ('trial', 'active')
-    LEFT JOIN LATERAL (
-      SELECT max(s.started_at) AS at FROM script_run s
-      WHERE s.org_id = q.org_id AND s.started_at > now() - interval '1 day'
-    ) l ON true
-    WHERE q.state = 'queued'
-    ORDER BY l.at ASC NULLS FIRST, q.created_at ASC
-    LIMIT 1
-    FOR UPDATE OF q SKIP LOCKED`,
-  search_index_build: Prisma.sql`
-    SELECT q.id FROM search_index_build q
-    JOIN organization o ON o.id = q.org_id AND o.state IN ('trial', 'active')
-    LEFT JOIN LATERAL (
-      SELECT max(s.started_at) AS at FROM search_index_build s
-      WHERE s.org_id = q.org_id AND s.started_at > now() - interval '1 day'
-    ) l ON true
-    WHERE q.status = 'queued'
-    ORDER BY l.at ASC NULLS FIRST, q.created_at ASC
-    LIMIT 1
-    FOR UPDATE OF q SKIP LOCKED`,
-  org_export: Prisma.sql`
+/**
+ * The four worker queues pick through the database function
+ * `claim_next_job` (migration 20261130130000), which takes turns between
+ * organizations and skips an organization at its running cap. Its result
+ * is the claimed row's id, locked, or no row.
+ */
+const CLAIM_FN: ReadonlySet<JobQueue> = new Set<JobQueue>([
+  'import_job',
+  'offline_package',
+  'script_run',
+  'search_index_build',
+]);
+
+const TAKING_TURNS_EXPORT = Prisma.sql`
     SELECT q.id FROM org_export q
     JOIN organization o ON o.id = q.org_id AND o.state IN ('trial', 'active', 'read_only', 'suspended')
     LEFT JOIN LATERAL (
@@ -131,10 +106,60 @@ const TAKING_TURNS: Record<JobQueue, Prisma.Sql> = {
     WHERE q.status = 'queued'
     ORDER BY l.at ASC NULLS FIRST, q.created_at ASC
     LIMIT 1
-    FOR UPDATE OF q SKIP LOCKED`,
-};
+    FOR UPDATE OF q SKIP LOCKED`;
 
 /** The statement that picks the next job of `queue` (see above). */
 export function nextQueuedJobSql(queue: JobQueue): Prisma.Sql {
-  return isMultiTenant() ? TAKING_TURNS[queue] : ONE_ORG[queue];
+  if (!isMultiTenant()) return ONE_ORG[queue];
+  if (CLAIM_FN.has(queue)) {
+    return Prisma.sql`SELECT c AS id FROM (SELECT claim_next_job(${queue}::text) AS c) s WHERE c IS NOT NULL`;
+  }
+  return TAKING_TURNS_EXPORT;
+}
+
+/** Queued and running jobs of one organization, per queue. */
+export interface OrgJobCounts {
+  queue: JobQueue;
+  queued: number;
+  running: number;
+}
+
+type RawCounts = { queue: string; queued: number; running: number };
+
+/**
+ * What an organization has waiting and running in each queue, for the
+ * operator's usage view. The statuses that count as running are the
+ * ones the claim counts against the cap.
+ */
+export async function orgJobCounts(
+  prisma: { $queryRaw: <T>(q: Prisma.Sql) => Promise<T> },
+  orgId: string,
+): Promise<OrgJobCounts[]> {
+  const rows = await prisma.$queryRaw<RawCounts[]>(Prisma.sql`
+    SELECT 'import_job' AS queue,
+           count(*) FILTER (WHERE status = 'queued')::int AS queued,
+           count(*) FILTER (WHERE status = 'running')::int AS running
+      FROM import_job WHERE org_id = ${orgId}::uuid AND status IN ('queued', 'running')
+    UNION ALL
+    SELECT 'offline_package',
+           count(*) FILTER (WHERE status = 'queued')::int,
+           count(*) FILTER (WHERE status = 'building')::int
+      FROM offline_package WHERE org_id = ${orgId}::uuid AND status IN ('queued', 'building')
+    UNION ALL
+    SELECT 'script_run',
+           count(*) FILTER (WHERE state = 'queued')::int,
+           count(*) FILTER (WHERE state = 'running')::int
+      FROM script_run WHERE org_id = ${orgId}::uuid AND state IN ('queued', 'running')
+    UNION ALL
+    SELECT 'search_index_build',
+           count(*) FILTER (WHERE status = 'queued')::int,
+           count(*) FILTER (WHERE status = 'running')::int
+      FROM search_index_build WHERE org_id = ${orgId}::uuid AND status IN ('queued', 'running')
+    UNION ALL
+    SELECT 'org_export',
+           count(*) FILTER (WHERE status = 'queued')::int,
+           count(*) FILTER (WHERE status = 'building')::int
+      FROM org_export WHERE org_id = ${orgId}::uuid AND status IN ('queued', 'building')
+  `);
+  return rows.map((r) => ({ queue: r.queue as JobQueue, queued: r.queued, running: r.running }));
 }

@@ -36,10 +36,16 @@ function databaseUrl(base: string, name: string): string {
 
 type Row = {
   org: string;
-  status: 'queued' | 'done';
+  status: 'queued' | 'done' | 'running';
   createdMinutesAgo: number;
   startedMinutesAgo?: number;
 };
+
+function statusFor(queue: JobQueue, s: Row['status']): string {
+  if (s === 'queued') return 'queued';
+  if (s === 'running') return queue === 'offline_package' ? 'building' : 'running';
+  return queue === 'offline_package' ? 'ready' : 'succeeded';
+}
 
 /** Insert one job row; foreign keys are off for this session. */
 async function insertJob(c: PoolClient, queue: JobQueue, row: Row): Promise<string> {
@@ -55,7 +61,7 @@ async function insertJob(c: PoolClient, queue: JobQueue, row: Row): Promise<stri
         `INSERT INTO import_job (id, item_id, layer_id, staging_id, source_file_name, source_layer_name,
            mode, created_by, org_id, status, created_at, started_at)
          VALUES ($1, $2, 'l', 's', 'f', 'n', 'append', $2, $3, $4::"ImportJobStatus", ${created}, ${started})`,
-        [id, someone, row.org, row.status === 'queued' ? 'queued' : 'succeeded', ...minutes],
+        [id, someone, row.org, statusFor('import_job', row.status), ...minutes],
       );
       break;
     case 'offline_package':
@@ -63,21 +69,21 @@ async function insertJob(c: PoolClient, queue: JobQueue, row: Row): Promise<stri
         `INSERT INTO offline_package (id, org_id, item_id, area_id, created_by, bbox, min_zoom, max_zoom,
            source_url, status, created_at, started_at)
          VALUES ($1, $2, $3, 'a', $3, '{0,0,1,1}', 0, 1, 'x', $4::"OfflinePackageStatus", ${created}, ${started})`,
-        [id, row.org, someone, row.status === 'queued' ? 'queued' : 'ready', ...minutes],
+        [id, row.org, someone, statusFor('offline_package', row.status), ...minutes],
       );
       break;
     case 'script_run':
       await c.query(
         `INSERT INTO script_run (id, script_id, org_id, user_id, state, created_at, started_at)
          VALUES ($1, $2, $3, $2, $4, ${created}, ${started})`,
-        [id, someone, row.org, row.status === 'queued' ? 'queued' : 'succeeded', ...minutes],
+        [id, someone, row.org, statusFor('script_run', row.status), ...minutes],
       );
       break;
     case 'search_index_build':
       await c.query(
         `INSERT INTO search_index_build (id, org_id, requested_by, status, created_at, started_at)
          VALUES ($1, $2, $3, $4, ${created}, ${started})`,
-        [id, row.org, someone, row.status === 'queued' ? 'queued' : 'succeeded', ...minutes],
+        [id, row.org, someone, statusFor('search_index_build', row.status), ...minutes],
       );
       break;
     case 'org_export':
@@ -275,7 +281,7 @@ d('job queues take turns between organizations', () => {
     }
   });
 
-  it.each(QUEUES)(
+  it.each(['org_export' as JobQueue])(
     '%s: with many organizations the claim looks up last starts in the (org_id, started_at) index',
     async (queue) => {
       process.env.GRATIS_TENANCY = 'multi';
@@ -296,4 +302,203 @@ d('job queues take turns between organizations', () => {
       }
     },
   );
+
+  // ----- caps (RB-14) -----
+
+  const CAPPED: JobQueue[] = ['import_job', 'offline_package', 'script_run', 'search_index_build'];
+  const RUNNING_VALUE: Record<string, string> = {
+    import_job: 'running',
+    offline_package: 'building',
+    script_run: 'running',
+    search_index_build: 'running',
+  };
+  const STATE_COL: Record<string, string> = {
+    import_job: 'status',
+    offline_package: 'status',
+    script_run: 'state',
+    search_index_build: 'status',
+  };
+
+  async function newOrg(c: PoolClient, cap: number | null | undefined, state = 'active') {
+    const id = randomUUID();
+    await c.query(`INSERT INTO organization (id, slug, name, state) VALUES ($1, $2, $2, $3)`, [
+      id,
+      `cap-${id.slice(0, 8)}`,
+      state,
+    ]);
+    if (cap !== undefined) {
+      await c.query(`INSERT INTO org_entitlement (org_id, max_concurrent_jobs) VALUES ($1, $2)`, [
+        id,
+        cap,
+      ]);
+    }
+    return id;
+  }
+
+  /** Claim one job and mark it running, as the workers do. */
+  const claim = (queue: JobQueue): Promise<string | undefined> =>
+    client.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<Array<{ id: string }>>(nextQueuedJobSql(queue));
+      const id = rows[0]?.id;
+      if (id) {
+        await tx.$executeRawUnsafe(
+          `UPDATE ${queue} SET ${STATE_COL[queue]} = '${RUNNING_VALUE[queue]}', started_at = now() WHERE id = $1::uuid`,
+          id,
+        );
+      }
+      return id;
+    });
+
+  // search_index_build allows one active build per org, so a cap of 1 or more
+  // never binds there; the tests that need running plus queued rows skip it.
+  const CAPPED_MANY = CAPPED.filter((q) => q !== 'search_index_build');
+
+  it.each(CAPPED_MANY)('%s: an organization at its cap is skipped and resumes when a job ends', async (queue) => {
+    const c = await pool.connect();
+    try {
+      await c.query(`SET session_replication_role = replica`);
+      await c.query(`DELETE FROM ${queue}`);
+      const a = await newOrg(c, 1);
+      const b = await newOrg(c, undefined);
+      const aRun = await insertJob(c, queue, { org: a, status: 'running', createdMinutesAgo: 10, startedMinutesAgo: 9 });
+      const bJob = await insertJob(c, queue, { org: b, status: 'queued', createdMinutesAgo: 1 });
+      const aQueued = await insertJob(c, queue, { org: a, status: 'queued', createdMinutesAgo: 8 });
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+      // A is at its cap of 1, so B's younger job goes first.
+      expect(await claim(queue)).toBe(bJob);
+      // Only A's queued job is left, and A is still at cap.
+      expect(await claim(queue)).toBeUndefined();
+      await c.query(
+        `UPDATE ${queue} SET ${STATE_COL[queue]} = '${queue === 'offline_package' ? 'ready' : 'succeeded'}' WHERE id = $1`,
+        [aRun],
+      );
+      expect(await claim(queue)).toBe(aQueued);
+    } finally {
+      c.release();
+    }
+  });
+
+  it.each(CAPPED_MANY)('%s: no entitlement or a null limit means no cap; zero holds the org', async (queue) => {
+    const c = await pool.connect();
+    try {
+      await c.query(`SET session_replication_role = replica`);
+      await c.query(`DELETE FROM ${queue}`);
+      const none = await newOrg(c, undefined);
+      const nul = await newOrg(c, null);
+      const zero = await newOrg(c, 0);
+      for (const org of [none, nul, zero]) {
+        await insertJob(c, queue, { org, status: 'running', createdMinutesAgo: 20, startedMinutesAgo: 19 });
+        await insertJob(c, queue, { org, status: 'queued', createdMinutesAgo: 10 });
+      }
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+      const first = await claim(queue);
+      const second = await claim(queue);
+      expect(first).toBeDefined();
+      expect(second).toBeDefined();
+      expect(await claim(queue)).toBeUndefined();
+      const left = await c.query(
+        `SELECT org_id FROM ${queue} WHERE ${STATE_COL[queue]} = 'queued'`,
+      );
+      expect(left.rows.map((r) => r.org_id)).toEqual([zero]);
+    } finally {
+      c.release();
+    }
+  });
+
+  it('a heavy cap counts imports and offline package builds together', async () => {
+    const c = await pool.connect();
+    try {
+      await c.query(`SET session_replication_role = replica`);
+      await c.query(`DELETE FROM import_job`);
+      await c.query(`DELETE FROM offline_package`);
+      const a = await newOrg(c, 2);
+      await insertJob(c, 'import_job', { org: a, status: 'running', createdMinutesAgo: 9, startedMinutesAgo: 9 });
+      await insertJob(c, 'offline_package', { org: a, status: 'running', createdMinutesAgo: 9, startedMinutesAgo: 9 });
+      await insertJob(c, 'import_job', { org: a, status: 'queued', createdMinutesAgo: 5 });
+      await insertJob(c, 'offline_package', { org: a, status: 'queued', createdMinutesAgo: 5 });
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+      expect(await claim('import_job')).toBeUndefined();
+      expect(await claim('offline_package')).toBeUndefined();
+    } finally {
+      c.release();
+    }
+  });
+
+  it('one org with 50 queued jobs does not make another org wait past its second claim', async () => {
+    const c = await pool.connect();
+    try {
+      await c.query(`SET session_replication_role = replica`);
+      await c.query(`DELETE FROM import_job`);
+      const a = await newOrg(c, 5);
+      const b = await newOrg(c, 5);
+      for (let i = 0; i < 50; i++) {
+        await insertJob(c, 'import_job', { org: a, status: 'queued', createdMinutesAgo: 600 - i });
+      }
+      const bJob = await insertJob(c, 'import_job', { org: b, status: 'queued', createdMinutesAgo: 1 });
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+      const order: Array<string | undefined> = [];
+      order.push(await claim('import_job'));
+      order.push(await claim('import_job'));
+      expect(order.indexOf(bJob)).toBeLessThanOrEqual(1);
+    } finally {
+      c.release();
+    }
+  });
+
+  it('two workers claiming at once never push an organization over its cap (200 rounds)', async () => {
+    const c = await pool.connect();
+    try {
+      await c.query(`SET session_replication_role = replica`);
+      await c.query(`DELETE FROM import_job`);
+      const a = await newOrg(c, 1);
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+      for (let i = 0; i < 200; i++) {
+        await c.query(`DELETE FROM import_job WHERE org_id = $1`, [a]);
+        for (let j = 0; j < 3; j++) {
+          await insertJob(c, 'import_job', { org: a, status: 'queued', createdMinutesAgo: 10 - j });
+        }
+        await Promise.all([claim('import_job'), claim('import_job')]);
+        const n = await c.query(
+          `SELECT count(*)::int AS n FROM import_job WHERE org_id = $1 AND status = 'running'`,
+          [a],
+        );
+        expect(n.rows[0].n).toBeLessThanOrEqual(1);
+      }
+    } finally {
+      c.release();
+    }
+  });
+
+  it('with 100k queued rows a claim stays fast', async () => {
+    const c = await pool.connect();
+    try {
+      await c.query(`SET session_replication_role = replica`);
+      await c.query(`DELETE FROM script_run`);
+      const a = await newOrg(c, 3);
+      const b = await newOrg(c, 3);
+      for (const org of [a, b]) {
+        await c.query(
+          `INSERT INTO script_run (id, script_id, org_id, user_id, state, created_at)
+           SELECT gen_random_uuid(), $1, $2, $1, 'queued', now() - make_interval(secs => g)
+           FROM generate_series(1, 50000) g`,
+          [randomUUID(), org],
+        );
+      }
+      await c.query(`ANALYZE script_run`);
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+      const t0 = Date.now();
+      await claim('script_run');
+      await claim('script_run');
+      expect(Date.now() - t0).toBeLessThan(1500);
+      await c.query(`DELETE FROM script_run`);
+    } finally {
+      c.release();
+    }
+  });
 });

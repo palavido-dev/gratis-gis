@@ -1307,6 +1307,7 @@ model SearchIndexBuild {
   @@index([orgId, createdAt])
   @@index([status, createdAt])
   @@index([orgId, startedAt], map: "search_index_build_org_id_started_at_idx")
+  @@index([orgId, status, createdAt], map: "search_index_build_org_status_created_idx")
   @@map("search_index_build")
 }
 
@@ -1818,6 +1819,7 @@ model ImportJob {
   @@index([orgId, itemId, status], map: "import_job_org_item_status_idx")
   @@index([status, createdAt], map: "import_job_status_created_idx")
   @@index([orgId, startedAt], map: "import_job_org_id_started_at_idx")
+  @@index([orgId, status, createdAt], map: "import_job_org_status_created_idx")
   @@map("import_job")
 }
 
@@ -2194,6 +2196,7 @@ model ScriptRun {
   /// Run history for one script, newest first.
   @@index([scriptId, createdAt])
   @@index([orgId, startedAt], map: "script_run_org_id_started_at_idx")
+  @@index([orgId, state, createdAt], map: "script_run_org_state_created_idx")
   @@map("script_run")
 }
 
@@ -2355,6 +2358,7 @@ model OfflinePackage {
 
   /// Serves the claim poll.
   @@index([status, createdAt], map: "offline_package_status_created_idx")
+  @@index([orgId, status, createdAt], map: "offline_package_org_status_created_idx")
   @@index([orgId, startedAt], map: "offline_package_org_id_started_at_idx")
   /// Serves "the current package for this area".
   @@index([itemId, areaId, status], map: "offline_package_item_area_status_idx")
