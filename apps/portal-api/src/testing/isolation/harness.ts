@@ -396,8 +396,12 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
   setEnv('BACKUP_DIR', join(stagingDir, 'backups'));
   setEnv('GRATIS_TENANCY', opts.mode === 'multi' ? 'multi' : undefined);
   setEnv('GRATIS_OPERATOR_ORG_ID', opts.operatorOrgId);
-  setEnv('CLOUD_BASE_DOMAIN', opts.baseDomain);
-  setEnv('OPERATOR_TENANT_SCHEME', opts.baseDomain === undefined ? undefined : 'http');
+  // Left alone unless the caller asks for address routing, so a spec
+  // that sets its own base domain (the operator spec) keeps it.
+  if (opts.baseDomain !== undefined) {
+    setEnv('CLOUD_BASE_DOMAIN', opts.baseDomain);
+    setEnv('OPERATOR_TENANT_SCHEME', 'http');
+  }
   resetTenancyModeForTests();
 
   const realm = new MemoryRealm();

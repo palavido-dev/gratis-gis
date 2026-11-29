@@ -28,7 +28,7 @@ async function mailFor(orgSlug: string): Promise<string> {
   const prisma = {
     notification: {
       updateMany: async () => ({ count: 1 }),
-      findUnique: async () => ({
+      findFirst: async () => ({
         id: 'n1',
         userId: 'u1',
         type,
@@ -41,7 +41,7 @@ async function mailFor(orgSlug: string): Promise<string> {
       update: async () => ({}),
     },
     user: {
-      findUnique: async () => ({ orgId: 'o1', org: { slug: orgSlug } }),
+      findFirst: async () => ({ orgId: 'o1', org: { slug: orgSlug } }),
     },
   };
   const worker = new NotificationsWorker(

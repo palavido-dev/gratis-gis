@@ -120,7 +120,10 @@ export class HostContextMiddleware implements NestMiddleware {
   constructor(private readonly resolver: HostOrgResolver) {}
 
   use(req: Request, res: Response, next: NextFunction): void {
-    if (!hostRoutingEnabled() || isHostExemptPath(req.path)) {
+    // The whole path, not `req.path`: mounted under the global prefix,
+    // Express may hand this middleware the path with the mount removed.
+    const path = fullPath(req);
+    if (!hostRoutingEnabled() || isHostExemptPath(path)) {
       // Make sure work started here never inherits a host from an
       // outer store (a test calling the app in-process, for one).
       runWithHost(null, next);
@@ -133,7 +136,7 @@ export class HostContextMiddleware implements NestMiddleware {
       kind.kind === 'reserved' &&
       kind.label === 'app' &&
       req.method === 'POST' &&
-      req.path === '/api/public/org-finder'
+      path === '/api/public/org-finder'
     ) {
       runWithHost(null, next);
       return;
@@ -168,6 +171,11 @@ export class HostContextMiddleware implements NestMiddleware {
       },
     );
   }
+}
+
+function fullPath(req: Request): string {
+  const url = typeof req.originalUrl === 'string' && req.originalUrl.length > 0 ? req.originalUrl : req.path;
+  return url.split('?')[0] ?? '';
 }
 
 function notFound(res: Response): void {

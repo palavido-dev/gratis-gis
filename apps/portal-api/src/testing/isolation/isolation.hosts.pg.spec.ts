@@ -23,7 +23,7 @@ import {
   SUITE_BASE_DOMAIN,
   type SuiteState,
 } from './suite.js';
-import { HostOrgResolver } from '../../common/host-context.middleware.js';
+import { HostOrgResolver, isHostExemptPath } from '../../common/host-context.middleware.js';
 import { api, hostOf } from './seed.js';
 import { topicsFor } from './topics.js';
 
@@ -69,6 +69,8 @@ d(
         const failures: string[] = [];
         for (const [key, entry] of probeOrder()) {
           const req = buildRequest(key, entry, state.fx.A, state.fx.B);
+          // Probes and the control plane belong to no org (no address check).
+          if (isHostExemptPath(req.path.split('?')[0] ?? '')) continue;
           const r = await api(
             state.app.baseUrl,
             state.fx.B.users.admin,
@@ -180,6 +182,27 @@ d(
           forgetAddresses();
         }
         expect((await at(hostOf(slug))).status).toBe(200);
+      });
+
+      it('answer the organization finder on the shared address only', async () => {
+        const ask = (host: string) =>
+          api(
+            state.app.baseUrl,
+            null,
+            'POST',
+            '/api/public/org-finder',
+            { email: 'nobody@example.org' },
+            { 'x-forwarded-host': host },
+          );
+        expect((await ask(`app.${SUITE_BASE_DOMAIN}`)).status).toBe(202);
+        expect((await ask(`auth.${SUITE_BASE_DOMAIN}`)).status).toBe(404);
+        expect((await ask('evil.example')).status).toBe(404);
+      });
+
+      it('leave the operator interface alone', async () => {
+        const r = await api(state.app.baseUrl, null, 'GET', '/api/operator/v1/health');
+        // Its own answer (it has no token here), not the address check's.
+        expect(r.text).toContain('requestId');
       });
 
       it('leave the health probe alone', async () => {
