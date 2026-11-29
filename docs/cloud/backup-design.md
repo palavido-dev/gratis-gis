@@ -151,9 +151,15 @@ Set by the overlay on the postgres command line:
   when anything was written. Worst-case loss on a quiet system is
   about a minute plus upload time.
 - All other flags from `docker-compose.prod.yml` are repeated,
-  including `shared_preload_libraries=pg_partman_bgw,pg_stat_statements`.
+  including `shared_preload_libraries=pg_stat_statements`.
   Compose replaces `command` instead of merging it, so
   `infra/test_prod_config.py` fails when the two drift.
+
+The overlay also sets `init: true` on the postgres service. Without it
+postgres is PID 1 and adopts the background process that pgBackRest's
+async push leaves behind. In the local proof on 2026-11-29, an 11
+minute bucket outage then restarted the database 64 times. With the
+init process, a 200 second outage caused no restart.
 
 pgBackRest settings (`infra/pitr/pgbackrest.conf`):
 

@@ -35,7 +35,7 @@ pull request touches `infra/postgres/**`; only its YAML was parsed).
 
 Needs Docker, about 2 GB of disk, and a checkout of this branch. Uses
 only the postgres service of the prod compose file and a throwaway
-MinIO. Nothing here touches B2 or a real server.
+S3 server (the MinIO fork the stack already uses). Nothing here touches B2 or a real server.
 
 ```sh
 cd gratis-gis               # this branch
@@ -50,16 +50,23 @@ grep -oE '\$\{[A-Z0-9_]+:\?' infra/docker-compose.prod.yml | sort -u \
 $C build postgres
 docker run --rm -u postgres gratis-gis-postgres:prod pgbackrest version   # 2.59.3 or newer
 
-# 3. MinIO with TLS (pgBackRest's S3 driver connects over HTTPS).
+# 3. S3 server with TLS (pgBackRest's S3 driver connects over HTTPS).
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=pitr-minio \
   -addext subjectAltName=DNS:pitr-minio \
   -keyout /tmp/pitr-proof/certs/private.key -out /tmp/pitr-proof/certs/public.crt
-docker network create gratis-gis-prod_gratis-net 2>/dev/null || true
+# The labels let compose use this network later instead of refusing it.
+docker network create \
+  --label com.docker.compose.project=gratis-gis-prod \
+  --label com.docker.compose.network=gratis-net \
+  gratis-gis-prod_gratis-net
+export S3_IMAGE=pgsty/silo:RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
+export MC_IMAGE=pgsty/mc@sha256:b532278b7a3747dbab6fe45eebb40a653efa704e6758e24e9d9ec54fc96c1800
 docker run -d --name pitr-minio --network gratis-gis-prod_gratis-net \
   -e MINIO_ROOT_USER=proofadmin -e MINIO_ROOT_PASSWORD=proof-password-123 \
-  -v /tmp/pitr-proof/certs:/root/.minio/certs:ro \
-  minio/minio server /data
-docker run --rm --network gratis-gis-prod_gratis-net --entrypoint sh minio/mc -c \
+  -v /tmp/pitr-proof/certs:/certs:ro \
+  "$S3_IMAGE" server --certs-dir /certs /data
+sleep 5
+docker run --rm --network gratis-gis-prod_gratis-net --entrypoint sh "$MC_IMAGE" -c \
   'mc --insecure alias set p https://pitr-minio:9000 proofadmin proof-password-123 && mc --insecure mb p/pitr-proof'
 
 # 4. .env.pitr pointing at MinIO. VERIFY_TLS=n is for this proof only.
@@ -81,6 +88,8 @@ PITR_PROD_ENV=/tmp/pitr-proof/env.prod infra/pitr-status.sh         # expect OK
 ```
 
 Pass: setup ends with `info` showing one full backup; status prints OK.
+This is a first run on an empty volume, so it also covers the wait for
+the image's first-boot init.
 
 ### B1. Restore to a time returns exactly the rows before it
 
@@ -107,6 +116,9 @@ P "INSERT INTO pitr_mark (id) VALUES (51)"                              # writes
 Pass: paused at the target, exactly `50|50` while paused, and writable
 after resume. Any row 51 or above before the insert is a failure.
 
+The restore script's quick checks print `relation ... does not exist`
+in this proof, because only postgres runs and no app tables exist.
+
 ### B2. Losing the volume and the server process loses under 5 minutes
 
 ```sh
@@ -127,34 +139,51 @@ Pass: `LAST_WRITE` minus that value is under 300 seconds. Record it.
 ### B3. Stalled archiving alerts
 
 ```sh
+SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 docker stop pitr-minio
 P "SELECT pg_switch_wal()"; P "INSERT INTO pitr_loss DEFAULT VALUES"; P "SELECT pg_switch_wal()"
 sleep 660
 PITR_PROD_ENV=/tmp/pitr-proof/env.prod infra/pitr-status.sh; echo "exit=$?"
+docker logs --since "$SINCE" gratis-gis-prod-postgres 2>&1 | grep -c 'server process .* exited with exit code'
 docker start pitr-minio
 ```
 
-Pass: an `ALERT ... WAL file(s) waiting` line and `exit=1`. After
-MinIO is back, status returns to OK within a few minutes.
+Pass: an `ALERT ... WAL file(s) waiting` line and `exit=1`; the crash
+count is `0` (the database did not restart).
+After the S3 server is back, status returns to OK within a few minutes.
+While it is away, status may also say there is no full backup, because
+it cannot read the repository.
 
 ### B4. Repository is encrypted
 
 ```sh
-docker run --rm --network gratis-gis-prod_gratis-net --entrypoint sh minio/mc -c \
+docker run --rm --network gratis-gis-prod_gratis-net --entrypoint sh "$MC_IMAGE" -c \
   'mc --insecure alias set p https://pitr-minio:9000 proofadmin proof-password-123 >/dev/null &&
-   mc --insecure find p/pitr-proof --name "*.zst" | head -n 1 | xargs -I{} mc --insecure cat {} | head -c 8 | od -c'
+   f="$(mc --insecure find p/pitr-proof --name "*.zst" | head -n 1)" && echo "$f" &&
+   mc --insecure cat "$f" | head -c 8 | od -c'
+
+# Search a copy of the bucket for the passphrase.
+mkdir -p /tmp/pitr-proof/copy
+docker run --rm --network gratis-gis-prod_gratis-net -v /tmp/pitr-proof/copy:/copy \
+  --entrypoint sh "$MC_IMAGE" -c \
+  'mc --insecure alias set p https://pitr-minio:9000 proofadmin proof-password-123 >/dev/null &&
+   mc --insecure mirror --quiet p/pitr-proof /copy >/dev/null'
+find /tmp/pitr-proof/copy -type f | wc -l          # more than 0
+key="$(sed -n 's/^PGBACKREST_REPO1_CIPHER_PASS=//p' infra/.env.pitr)"
+grep -rqF -- "$key" /tmp/pitr-proof/copy && echo "FOUND (fail)" || echo "not found"
 ```
 
 Pass: the first 8 bytes are `Salted__` (OpenSSL-style encrypted
-file), not a zstd header. Also `grep -r` for the passphrase in a copy
-of the bucket finds nothing.
+file), not a zstd header. The search prints `not found`. Only the
+`.zst` files are checked for the header: bundle and `.pgbi` files have
+none.
 
 ### Clean up
 
 ```sh
+docker rm -f -v pitr-minio                 # first, or the network stays in use
 $C down -v
-docker rm -f pitr-minio
-docker network rm gratis-gis-prod_gratis-net
+docker network rm gratis-gis-prod_gratis-net 2>/dev/null || true
 rm -f infra/.env.pitr; rm -rf /tmp/pitr-proof
 ```
 

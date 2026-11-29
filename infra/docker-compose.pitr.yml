@@ -12,6 +12,13 @@
 
 services:
   postgres:
+    # A small init process runs as PID 1 and postgres runs under it.
+    # pgBackRest's async push leaves a background process behind, and
+    # when postgres is PID 1 it adopts that process. When the push
+    # fails (bucket unreachable), postgres takes the exit for a crashed
+    # backend and restarts the whole database, again and again for as
+    # long as the bucket is away. Do not remove.
+    init: true
     # Compose replaces `command` as a whole; it does not merge lists.
     # Everything from docker-compose.prod.yml is repeated below, then
     # the archive settings are added at the end. Keep the two in step:
@@ -20,13 +27,7 @@ services:
     command:
       - postgres
       - -c
-      - shared_preload_libraries=pg_partman_bgw,pg_stat_statements
-      - -c
-      - pg_partman_bgw.interval=3600
-      - -c
-      - pg_partman_bgw.role=${POSTGRES_USER:-gratisgis}
-      - -c
-      - pg_partman_bgw.dbname=${POSTGRES_DB:-gratisgis}
+      - shared_preload_libraries=pg_stat_statements
       - -c
       - shared_buffers=1GB
       - -c

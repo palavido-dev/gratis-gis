@@ -194,7 +194,7 @@ Use when the server is lost. D12: expect hours, not minutes.
    SELECT count(*) FROM "item";
    SELECT ST_AsText(ST_Buffer(ST_MakePoint(0,0), 1));   -- PostGIS works
    SELECT name FROM pg_available_extensions WHERE installed_version IS NOT NULL;
-   SHOW shared_preload_libraries;      -- must list pg_partman_bgw
+   SHOW shared_preload_libraries;      -- must list pg_stat_statements
    SHOW archive_mode;                  -- on (except on a drill server)
    ```
 3. **Pause destructive housekeeping.** If an admin housekeeping

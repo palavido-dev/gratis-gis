@@ -38,10 +38,14 @@ pitr_require_project() {
   fi
 }
 
+# Asks over TCP on purpose. On an empty data volume the image first
+# runs a temporary server for its init scripts, which listens on the
+# local socket only and is then shut down. A socket check passes
+# against it, and the first backup dies with it.
 pitr_wait_ready() {
   local i
   for i in $(seq 1 90); do
-    if docker exec -u postgres "$PITR_CONTAINER" pg_isready -q -h /var/run/postgresql >/dev/null 2>&1; then
+    if docker exec -u postgres "$PITR_CONTAINER" pg_isready -q -h 127.0.0.1 >/dev/null 2>&1; then
       return 0
     fi
     sleep 2

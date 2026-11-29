@@ -152,6 +152,15 @@ class PitrOverlayTests(unittest.TestCase):
         self.assertIn("archive_command=pgbackrest --stanza=gratisgis archive-push %p", extra)
         self.assertIn("archive_timeout=60", extra)
 
+    def test_overlay_runs_postgres_under_an_init_process(self):
+        # Without it a failed archive push restarts the database.
+        self.assertRegex(uncommented(self.overlay_postgres()), r"(?m)^    init: true$")
+
+    def test_ready_check_skips_the_first_boot_server(self):
+        # The image's temporary init server answers on the socket only.
+        common = uncommented((INFRA / "pitr" / "common.sh").read_text(encoding="utf-8"))
+        self.assertIn("pg_isready -q -h 127.0.0.1", common)
+
     def test_base_file_does_not_archive(self):
         # Self-host without the overlay must not change.
         self.assertNotIn("archive_mode", uncommented(service_block("postgres")))
