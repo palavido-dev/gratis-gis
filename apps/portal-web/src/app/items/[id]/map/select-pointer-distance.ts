@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 /**
  * Hit radius, in pixels, that terra-draw's select mode uses to decide whether
  * a press is "on" a vertex or midpoint. terra-draw's own default is 40 px,
