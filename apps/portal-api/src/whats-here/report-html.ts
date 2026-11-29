@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatAreaAuto, isImperialAreaUnit } from '@gratis-gis/shared-types';
 import type {
   ReportAreaUnit,
   ReportLabels,
@@ -164,7 +165,14 @@ export function renderWhatsHereReport(doc: ReportDoc): string {
   }).format(doc.generatedAt);
 
   const facts: Array<[string, string]> = [
-    [L.area, formatArea(doc.areaSquareMeters, doc.areaUnit, doc.locale)],
+    [
+      L.area,
+      formatAreaAuto(
+        doc.areaSquareMeters,
+        isImperialAreaUnit(doc.areaUnit) ? 'imperial' : 'metric',
+        doc.locale,
+      ),
+    ],
     [
       L.distance,
       doc.distanceMeters > 0 ? formatLength(doc.distanceMeters, doc.lengthUnit, doc.locale) : L.onlyInside,

@@ -18,6 +18,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChartSpline, Loader2, Mountain, Shapes, Waves } from 'lucide-react';
 import { useT } from '@/lib/i18n/locale-context';
+import { profileUnitSystem } from '@/lib/profile-units';
 
 const M_TO_FT = 3.28084;
 /** The API clamps the contour interval to at least 0.5 m
@@ -53,7 +54,7 @@ export function DemAnalysisSection({
   useEffect(() => {
     let isMetric = false;
     try {
-      isMetric = window.localStorage.getItem('gg-profile-units') === 'metric';
+      isMetric = profileUnitSystem() === 'metric';
     } catch {
       /* storage blocked: keep imperial */
     }
