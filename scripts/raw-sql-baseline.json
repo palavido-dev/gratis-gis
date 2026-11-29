@@ -196,6 +196,11 @@
       "pg": 6,
       "raw": 0
     },
+    "apps/portal-api/src/maintenance/partition-maintenance.service.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/maintenance/partition-runway.service.ts": {
       "prisma": 4,
       "pg": 0,

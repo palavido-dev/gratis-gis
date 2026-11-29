@@ -285,9 +285,9 @@ maintain.
       interval, premake=24, retention=NULL), copies the existing
       rows into the appropriate month partitions, and drops the
       old table. Future-partition rollover and old-partition
-      pruning run through pg_partman's background worker, which the
-      compose files start with `pg_partman_bgw.interval=3600`
-      (hourly).
+      pruning run hourly from portal-api
+      (`partman.run_maintenance_proc()`), not from pg_partman's own
+      background worker, which fails on Postgres 17.12 (#758).
 - [ ] Verify Postgres page-level checksums are enabled on the prod
       cluster. The engine concentrates feature data into one table,
       so page checksums are now load-bearing for catastrophic-
