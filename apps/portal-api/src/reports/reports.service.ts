@@ -75,6 +75,7 @@ const MAX_SIGNED_IN_RENDERS = 2;
  * other organization on the install.
  */
 const MAX_ANONYMOUS_RENDERS_MULTI = 2;
+const UNATTRIBUTED = 'unattributed';
 function maxAnonymousRenders(): number {
   return isMultiTenant() ? MAX_ANONYMOUS_RENDERS_MULTI : 1;
 }
@@ -436,10 +437,14 @@ export class ReportsService {
     if (inUse >= (anonymous ? maxAnonymousRenders() : MAX_SIGNED_IN_RENDERS)) {
       throw new ServiceUnavailableException('The report service is busy. Try again in a minute.');
     }
-    // An anonymous render is charged to the organization whose public
-    // map it came from: the caller's own address when that names one,
-    // else the org the caller says (the layer's owner).
-    const orgId = opts.orgId ?? (anonymous ? currentHost()?.orgId : undefined);
+    // An anonymous render is charged to the organization of the address
+    // it was sent to when that names one (the caller cannot pick it), else
+    // to the org that owns the layer, else to one shared "unattributed"
+    // bucket. That bucket has a share like any org, so a request whose
+    // layers do not resolve cannot take both slots.
+    const orgId = anonymous
+      ? (currentHost()?.orgId ?? opts.orgId ?? UNATTRIBUTED)
+      : opts.orgId;
     const orgSlots = anonymous ? this.orgAnonymousRenders : this.orgRenders;
     if (orgId && orgSlots.atShare(orgId)) {
       throw new HttpException(
