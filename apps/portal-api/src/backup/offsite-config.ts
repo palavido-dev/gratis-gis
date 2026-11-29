@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { OffsiteCryptoError, parsePublicKey, type OffsitePublicKey } from './offsite-crypto.js';
@@ -113,6 +114,49 @@ export interface OffsiteRow {
 }
 
 export type EnvReader = (name: string) => string | undefined;
+
+/** AAD prefix for the stored secret access key; a value cannot move between uses. */
+export const AAD_SECRET = 'backup-offsite:secret-access-key';
+
+/**
+ * What the stored secret access key is bound to: the endpoint and key id
+ * it was saved with, so a changed endpoint cannot take it along. The
+ * inputs are the effective values (the saved ones, else the environment's).
+ */
+export function offsiteSecretAad(endpoint: string | null, keyId: string | null): string {
+  const bind = createHash('sha256')
+    .update(`${endpoint ?? ''}\n${keyId ?? ''}`)
+    .digest('hex');
+  return `${AAD_SECRET}:${bind}`;
+}
+
+/**
+ * The AAD for a stored secret, from the saved endpoint and key id and
+ * the server environment, resolved the same way the service resolves
+ * them. The key rotation uses this so a secret saved next to an endpoint
+ * or key id from the environment can still be opened.
+ */
+export function offsiteSecretAadForRow(
+  saved: { offsiteEndpoint: string | null; offsiteAccessKeyId: string | null },
+  env: EnvReader,
+  policy: EndpointPolicy,
+): string {
+  const row: OffsiteRow = {
+    offsiteEnabled: null,
+    offsiteEndpoint: saved.offsiteEndpoint,
+    offsiteRegion: null,
+    offsiteBucket: null,
+    offsitePrefix: null,
+    offsitePathStyle: null,
+    offsiteAccessKeyId: saved.offsiteAccessKeyId,
+    offsitePublicKey: null,
+    offsiteInstallId: null,
+    offsiteRetentionDays: null,
+    offsiteAlertDays: null,
+  };
+  const plain = resolveOffsiteSettings(row, { secretFromDb: null }, env, policy);
+  return offsiteSecretAad(plain.endpoint, plain.accessKeyId);
+}
 
 function envText(env: EnvReader, name: string): string | null {
   const v = env(name)?.trim();

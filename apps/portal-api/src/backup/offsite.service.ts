@@ -32,6 +32,7 @@ import {
   missingSettings,
   normalizePrefix,
   OFFSITE_ENV,
+  offsiteSecretAad,
   OffsiteValidationError,
   redactSecrets,
   resolveOffsiteSettings,
@@ -95,7 +96,6 @@ import {
 } from './offsite-store.js';
 
 /** AAD prefixes for the stored secrets; a value cannot move between them. */
-const AAD_SECRET = 'backup-offsite:secret-access-key';
 const AAD_SIGNING_KEY = 'backup-offsite:signing-key';
 /** Earlier verify keys kept, newest last. */
 const MAX_PREVIOUS_VERIFY_KEYS = 20;
@@ -259,17 +259,6 @@ export interface OffsiteStatusSummary {
 }
 
 /**
- * The stored secret only opens for the endpoint and access key id it
- * was saved with, so a changed endpoint cannot take it along.
- */
-function secretAad(endpoint: string | null, keyId: string | null): string {
-  const bind = createHash('sha256')
-    .update(`${endpoint ?? ''}\n${keyId ?? ''}`)
-    .digest('hex');
-  return `${AAD_SECRET}:${bind}`;
-}
-
-/**
  * Sends each successful backup to an S3-compatible bucket at another
  * provider, encrypted before it leaves this server.
  *
@@ -366,7 +355,7 @@ export class OffsiteService implements OnModuleInit, OnApplicationBootstrap, OnM
     const secretFromDb = this.tryDecrypt(
       row.offsiteSecretEncrypted,
       row.offsiteSecretIv,
-      secretAad(plain.endpoint, plain.accessKeyId),
+      offsiteSecretAad(plain.endpoint, plain.accessKeyId),
       'secret access key',
     );
     // A saved secret that no longer opens is not replaced by the
@@ -882,7 +871,7 @@ export class OffsiteService implements OnModuleInit, OnApplicationBootstrap, OnM
       }
       const enc = encryptCredential(
         patch.secretAccessKey as string,
-        secretAad(after.endpoint, after.accessKeyId),
+        offsiteSecretAad(after.endpoint, after.accessKeyId),
       );
       data.offsiteSecretEncrypted = enc.ciphertext;
       data.offsiteSecretIv = enc.iv;
