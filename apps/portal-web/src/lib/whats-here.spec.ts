@@ -225,10 +225,16 @@ describe('screen units', () => {
     delete (globalThis as { window?: unknown }).window;
   });
 
-  it('follows the profile system, imperial when unset', () => {
-    expect(profileUnitSystem()).toBe('imperial');
+  it('follows the profile system, and the locale when nothing is saved', () => {
+    expect(profileUnitSystem('en-US')).toBe('imperial');
+    expect(profileUnitSystem('en')).toBe('imperial');
+    expect(profileUnitSystem('pt-BR')).toBe('metric');
+    expect(profileUnitSystem('de')).toBe('metric');
     store.set('gg-profile-units', 'metric');
-    expect(profileUnitSystem()).toBe('metric');
+    expect(profileUnitSystem('en-US')).toBe('metric');
+    store.set('gg-profile-units', 'imperial');
+    expect(profileUnitSystem('pt-BR')).toBe('imperial');
+    store.set('gg-profile-units', 'metric');
     expect(initialUnits({ system: 'metric' })).toEqual({
       areaUnit: 'hectares',
       lengthUnit: 'meters',

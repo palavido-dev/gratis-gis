@@ -20,8 +20,9 @@ Before any upgrade:
    backup archive (database plus uploaded files). Download it off the
    host.
 2. Keep a copy of `infra/.env.prod` somewhere safe.
-   `CREDENTIAL_ENCRYPTION_KEY` cannot be regenerated without losing
-   encrypted credentials.
+   `CREDENTIAL_ENCRYPTION_KEY` cannot simply be replaced without losing
+   encrypted credentials. To change it, follow
+   [secret-rotation.md](./operations/secret-rotation.md).
 3. Optionally, for extra safety on big jumps: stop the stack and
    snapshot the PostgreSQL and MinIO Docker volumes at the host level.
 
@@ -215,6 +216,16 @@ restore the data. In order:
 Anything written between the upgrade and the restore is lost with the
 restore. If users worked on the new release before you decided to roll
 back, export what they need first.
+
+**Credentials saved after the upgrade.** From the release that added
+`CREDENTIAL_ENCRYPTION_KEY_PREVIOUS`, stored credentials (saved service
+connections, AI provider keys, the SMTP password and the OpenAddresses
+token) are written in a new format that older releases cannot read. If
+you redeploy an older tag without restoring a backup, every credential
+saved or changed since the upgrade, and all of them after a key
+rotation, reads as missing and has to be entered again. A restored
+backup from before the upgrade brings back the old format, so it is not
+affected.
 
 When a rollback keeps failing, or you are unsure whether the schema
 moved, open an issue with the output of `./infra/doctor.sh` and the
