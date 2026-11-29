@@ -242,7 +242,7 @@ export class AreaOfInterestService {
     const now = Date.now();
     // Expiry is install-wide work (it covers every org's rows, and
     // rows from before the table carried an org), so it runs as system.
-    return runAsSystem('aoi-prune', () => this.prisma.$executeRaw`
+    return runAsSystem('aoi-prune', async () => await this.prisma.$executeRaw`
       DELETE FROM area_of_interest
       WHERE last_used_at < ${new Date(now - UNUSED_TTL_MS)}
          OR (last_used_at = created_at
@@ -392,8 +392,8 @@ export class AreaOfInterestService {
     if (!isMultiTenant() || tenantOrgId(currentTenant()) !== undefined) {
       return { id: (await this.touch(id))! };
     }
-    const [owner] = await runAsSystem('aoi-org', () =>
-      this.prisma.$queryRaw<Array<{ org: string | null }>>`
+    const [owner] = await runAsSystem('aoi-org', async () =>
+      await this.prisma.$queryRaw<Array<{ org: string | null }>>`
         SELECT org_id::text AS org FROM area_of_interest WHERE id = ${id}
       `,
     );
