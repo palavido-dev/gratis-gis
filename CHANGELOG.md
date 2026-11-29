@@ -487,6 +487,9 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Fixed
 
+- Putting the stored files back from an off-site copy (`offsite-cli.js
+  put-objects`) now unpacks only the stored files, not the database dump
+  in the same archive, so it needs far less disk.
 - Deleting a feature attachment no longer answers 404 after the row was
   already deleted, when the stored file's key names another organization.
   The file is left in storage and a warning is logged.

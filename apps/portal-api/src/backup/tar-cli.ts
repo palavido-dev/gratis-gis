@@ -98,13 +98,20 @@ function runTar(
 /**
  * Extract a gzipped tar archive into `cwd`.
  *
- *   tar -xzf <file> -C <cwd>
+ *   tar -xzf <file> -C <cwd> [members...]
  */
 export async function extractTarGz(
   file: string,
   cwd: string,
+  /** Only these members (a folder takes everything under it). */
+  members: readonly string[] = [],
 ): Promise<void> {
-  await runTar(['-xzf', file, '-C', cwd]);
+  await runTar(['-xzf', file, '-C', cwd, ...members]);
+}
+
+/** tar's message for a named member the archive does not hold. */
+export function isTarMemberMissing(err: unknown): boolean {
+  return /not found in archive/i.test(err instanceof Error ? err.message : String(err));
 }
 
 let firstMatchFlags: Promise<string[]> | null = null;
