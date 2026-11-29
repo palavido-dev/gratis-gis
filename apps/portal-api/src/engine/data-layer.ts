@@ -5049,6 +5049,35 @@ export class DataLayerEngine {
     }
     return Buffer.alloc(0);
   }
+
+  /**
+   * Bulk variant of `writeFeatureDelete`, last writer wins: one batched
+   * insert of tombstones. For callers that remove many features at once
+   * inside a transaction of their own (a feed refresh).
+   */
+  async writeFeaturesDelete(
+    inputs: DeleteFeatureArgs[],
+    db?: Prisma.TransactionClient,
+  ): Promise<Array<{ globalId: string; observationId: string }>> {
+    if (inputs.length === 0) return [];
+    const observations: Observation[] = inputs.map((args) => ({
+      scope: this.scope(args.itemId, args.layerId),
+      entity: args.globalId,
+      kind: 'delete',
+      validFrom: new Date(),
+      validTo: null,
+      attrs: null,
+      geom: null,
+      author: args.principal,
+      source: args.source ?? DEFAULT_SOURCE,
+      parents: [],
+    }));
+    const written = await this.engine.writeMany(observations, db);
+    return written.map((obs) => ({
+      globalId: obs.entity,
+      observationId: requireId(obs.id),
+    }));
+  }
 }
 
 /**
