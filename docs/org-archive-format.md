@@ -230,15 +230,19 @@ What it does, in order:
    again (items, groups, people, features, uploaded files). A failure leaves the
    install as it was.
 7. A journal row (`org_import`) is written before anything else and names every
-   id, layer scope and stored file the run may create. It is marked complete at
-   the end. If the process is killed, the row stays `running` and its heartbeat
+   id, layer scope and stored file the run has created, and nothing else. It
+   starts empty. People, groups, items and map icons are added in the same
+   transaction that creates them, a layer's scope just before its features are
+   copied, and each stored file (`org_import_key`) as it goes up, thumbnails and
+   avatars included. A killed run therefore never lists a row it did not make, so
+   cleaning it up cannot remove another import's rows that hold the same ids. It
+   is marked complete at the end. If the process is killed, the row stays `running` and its heartbeat
    stops. Running the same command again removes what the killed run left and
    imports once, so a rerun never makes a second copy. It starts over; it does
    not pick up in the middle of a layer. A run whose heartbeat is under five
    minutes old is taken to be alive and the command refuses. A finished import
    of the same archive into the same organization is refused unless `--again`.
-   Uploaded files are added to the journal as they go up (every 25 files), so a
-   kill during the uploads does not lose track of them. A killed import of a
+   A kill can leave at most the one file that was going up at that moment. A killed import of a
    different archive is not removed by this run. The dry run and the report name
    it, and `--apply --resume` removes it.
 

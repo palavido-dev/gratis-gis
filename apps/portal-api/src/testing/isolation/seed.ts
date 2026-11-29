@@ -542,6 +542,11 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     [`INSERT INTO org_entitlement (org_id) VALUES ($1) ON CONFLICT (org_id) DO NOTHING`, [id]],
     [`INSERT INTO org_import (org_id, source_hash, state) VALUES ($1, 'seed', 'complete')`, [id]],
     [
+      `INSERT INTO org_import_key (import_id, org_id, key)
+       VALUES ((SELECT id FROM org_import WHERE org_id = $1 LIMIT 1), $1, $2)`,
+      [id, `seed-${randomUUID()}`],
+    ],
+    [
       `INSERT INTO org_storage_hold (org_id, key, bytes, expires_at) VALUES ($1, $2, 1, now() + interval '1 day')`,
       [id, `seed-${randomUUID()}`],
     ],

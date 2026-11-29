@@ -1166,7 +1166,7 @@ d('org archive', () => {
     expect(states).toEqual(['complete', 'rolled_back']);
   });
 
-  it('writes uploaded file keys to the journal as they go up, so a kill during uploads can be cleaned up', async () => {
+  it('names every uploaded file in the journal as it goes up, so a kill during uploads can be cleaned up', async () => {
     const forged = join(work, 'forged-uploads.zip');
     await forge(archivePath, forged, (_files, manifest) => {
       manifest.createdAt = '2026-02-02T00:00:00.000Z';
@@ -1177,13 +1177,13 @@ d('org archive', () => {
     const spy = jest.spyOn(fakeStorage, 'uploadLocalFile').mockImplementation(async (...args) => {
       uploads += 1;
       if (uploads === 4) {
-        // Before the fourth file goes up, the first three are already in the journal.
-        const row = (
+        // Before the fourth file goes up, the first three are already named.
+        seenInJournal = (
           await dst.query(
-            `SELECT created FROM org_import WHERE state = 'running' ORDER BY started_at DESC LIMIT 1`,
+            `SELECT count(*)::int n FROM org_import_key k JOIN org_import i ON i.id = k.import_id
+             WHERE i.state = 'running'`,
           )
-        ).rows[0];
-        seenInJournal = row.created.keys.length;
+        ).rows[0].n;
       }
       return realUpload(...args);
     });
@@ -1192,14 +1192,76 @@ d('org archive', () => {
         archivePath: forged,
         apply: true,
         allowRepeat: true,
-        uploadJournalEvery: 1,
         log: () => undefined,
       });
     } finally {
       spy.mockRestore();
     }
     expect(uploads).toBeGreaterThanOrEqual(4);
-    expect(seenInJournal).toBeGreaterThanOrEqual(3);
+    expect(seenInJournal).toBe(3);
+  });
+
+  it('never deletes a later import when it cleans up a killed one that created nothing', async () => {
+    const x = join(work, 'forged-kill-x.zip');
+    const y = join(work, 'forged-kill-y.zip');
+    await forge(archivePath, x, (_files, manifest) => {
+      manifest.createdAt = '2026-06-06T00:00:00.000Z';
+    });
+    await forge(archivePath, y, (_files, manifest) => {
+      manifest.createdAt = '2026-07-07T00:00:00.000Z';
+    });
+    // X is killed during its uploads: before its rows exist.
+    const realUpload = fakeStorage.uploadLocalFile.bind(fakeStorage);
+    let n = 0;
+    const spy = jest.spyOn(fakeStorage, 'uploadLocalFile').mockImplementation(async (...args) => {
+      n += 1;
+      if (n === 2) throw new Error('killed');
+      return realUpload(...args);
+    });
+    await expect(
+      importer().run({ archivePath: x, apply: true, allowRepeat: true, log: () => undefined }),
+    ).rejects.toThrow(/killed/);
+    spy.mockRestore();
+    const killedX = (
+      await dst.query(
+        `UPDATE org_import SET state = 'running', finished_at = NULL, heartbeat_at = now() - interval '1 hour'
+         WHERE id = (SELECT id FROM org_import ORDER BY started_at DESC LIMIT 1)
+         RETURNING id, created`,
+      )
+    ).rows[0];
+    // The journal names nothing it did not make.
+    for (const k of ['userIds', 'groupIds', 'itemIds', 'scopes', 'mapIconIds']) {
+      expect(killedX.created[k] ?? []).toEqual([]);
+    }
+
+    // Y, a fresher export of the same organization, imports in full.
+    const yr = await importer().run({
+      archivePath: y,
+      apply: true,
+      allowRepeat: true,
+      log: () => undefined,
+    });
+    const afterY = await itemRows();
+    const featuresOf = async () =>
+      (await dst.query(`SELECT count(*)::int n FROM observation`)).rows[0].n as number;
+    const featuresAfterY = await featuresOf();
+
+    // Rerunning X, then a resume run, both clean X's journal and leave Y whole.
+    await importer().run({ archivePath: x, apply: true, allowRepeat: true, log: () => undefined });
+    await importer().run({
+      archivePath: y,
+      apply: true,
+      allowRepeat: true,
+      resume: true,
+      log: () => undefined,
+    });
+    const afterAll = await itemRows();
+    for (const id of afterY) expect(afterAll).toContain(id);
+    expect(afterAll.length).toBeGreaterThanOrEqual(afterY.length + yr.result!.created.items);
+    expect(await featuresOf()).toBeGreaterThanOrEqual(featuresAfterY);
+    expect(
+      (await dst.query('SELECT state FROM org_import WHERE id = $1', [killedX.id])).rows[0].state,
+    ).toBe('rolled_back');
   });
 
   it('lists a killed import of another archive, and removes it only with resume', async () => {

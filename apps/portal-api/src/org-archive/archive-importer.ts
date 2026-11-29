@@ -97,8 +97,6 @@ export interface ImportOptions {
    * in the report and left alone.
    */
   resume?: boolean;
-  /** Test hook: how many uploads between journal updates. */
-  uploadJournalEvery?: number;
 }
 
 export interface ImportCounts {
@@ -178,8 +176,6 @@ interface IdMaps {
 /** An import with no heartbeat for this long is taken to have been killed. */
 const IMPORT_STALE_MS = 5 * 60 * 1000;
 const IMPORT_BEAT_MS = 30 * 1000;
-/** The journal is updated with uploaded keys after this many files. */
-const UPLOAD_JOURNAL_EVERY = 25;
 
 interface Created {
   userIds: string[];
@@ -667,7 +663,6 @@ export class ArchiveImportService {
         workDir,
         say,
         report,
-        Math.max(1, opts.uploadJournalEvery ?? UPLOAD_JOURNAL_EVERY),
       );
       report.result = outcome;
       return report;
@@ -778,7 +773,17 @@ export class ArchiveImportService {
     r: { id: string; created: unknown },
     say: (m: string) => void,
   ): Promise<void> {
-    await this.rollback(orgId, normalizeCreated(r.created), say);
+    const c = normalizeCreated(r.created);
+    const keys = await runAsOrg(
+      orgId,
+      async () =>
+        await this.prisma.orgImportKey.findMany({
+          where: { importId: r.id, orgId },
+          select: { key: true },
+        }),
+    );
+    c.keys = [...new Set([...c.keys, ...keys.map((k) => k.key)])];
+    await this.rollback(orgId, c, say);
     await runAsOrg(
       orgId,
       async () =>
@@ -798,7 +803,6 @@ export class ArchiveImportService {
     workDir: string,
     say: (m: string) => void,
     report: ImportReport,
-    journalEvery: number,
   ): Promise<{ created: ImportCounts; featuresLoaded: number }> {
     const created: Created = {
       userIds: [],
@@ -808,21 +812,18 @@ export class ArchiveImportService {
       scopes: [],
       mapIconIds: [],
     };
-    // What the journal lists is everything this run could have created. It
-    // is written before anything else is, so a kill at any point leaves a
-    // list that the next run can remove. Ids were chosen free, so removing
-    // them by id removes only what this run made.
-    const fresh = l.items.filter((i) => !maps.skipItems.has(i.file.id));
+    // The journal names only what exists. It starts empty. People, groups,
+    // items and map icons are added in the transaction that creates them,
+    // layer scopes just before a layer's features are copied, and every
+    // stored file as it goes up. The ids an import plans to use are not
+    // listed: a killed run never made them, and another import may hold
+    // them by the time this one is cleaned up.
     const journalState: Created = {
-      userIds: maps.newUsers.map((u) => u.id),
-      groupIds: l.groups.map((g) => maps.ids.get(g.id) ?? g.id),
-      itemIds: fresh.map((i) => maps.ids.get(i.file.id) ?? i.file.id),
+      userIds: [],
+      groupIds: [],
+      itemIds: [],
       keys: [],
-      scopes: fresh.flatMap((i) =>
-        i.file.layers
-          .filter((layer) => layer.featureCount > 0)
-          .map((layer) => this.engine.scope(maps.ids.get(i.file.id) ?? i.file.id, layer.id)),
-      ),
+      scopes: [],
       mapIconIds: [],
     };
     const journal = await runAsOrg(
@@ -845,16 +846,7 @@ export class ArchiveImportService {
     beat.unref();
     try {
       const result = await runAsOrg(orgId, async () => {
-        const saveKeys = async (force: boolean) => {
-          if (!force && created.keys.length % journalEvery !== 0) return;
-          journalState.keys = [...created.keys];
-          await this.prisma.orgImport.update({
-            where: { id: journal.id },
-            data: { created: journalState as never },
-          });
-        };
-        const objects = await this.uploadObjects(l, maps, orgId, workDir, created, say, saveKeys);
-        await saveKeys(true);
+        const objects = await this.uploadObjects(l, maps, orgId, workDir, created, say, journal.id);
         const rw: Rewriter = { objects, ids: maps.ids };
         const counts = await this.writeRows(
           l,
@@ -867,7 +859,10 @@ export class ArchiveImportService {
           report,
           { id: journal.id, state: journalState },
         );
-        const featuresLoaded = await this.loadFeatures(l, maps, orgId, created, say);
+        const featuresLoaded = await this.loadFeatures(l, maps, orgId, created, say, {
+          id: journal.id,
+          state: journalState,
+        });
         counts.features = featuresLoaded;
         counts.objects = objects.size;
         return { created: counts, featuresLoaded };
@@ -907,7 +902,7 @@ export class ArchiveImportService {
     workDir: string,
     created: Created,
     say: (m: string) => void,
-    saveKeys: (force: boolean) => Promise<void>,
+    journalId: string,
   ): Promise<Map<string, { key: string; url: string }>> {
     const out = new Map<string, { key: string; url: string }>();
     // Which item an attachment belongs to, so storage use is counted against it.
@@ -965,11 +960,11 @@ export class ArchiveImportService {
         }
         created.keys.push(res.key);
         out.set(obj.key, { key: res.key, url: res.publicUrl });
-        // The journal learns about uploaded files as they go, so a kill in
-        // the middle of the uploads does not leave files it cannot name. A
-        // kill within the last UPLOAD_JOURNAL_EVERY files can still orphan
-        // them; the storage orphan sweep removes those.
-        await saveKeys(false);
+        // Named in the journal as soon as it is stored, so a kill leaves at
+        // most the one file that was going up at that moment.
+        await this.prisma.orgImportKey.create({
+          data: { importId: journalId, orgId, key: res.key },
+        });
       } finally {
         await rm(local, { force: true });
       }
@@ -1081,346 +1076,367 @@ export class ArchiveImportService {
       return data;
     };
 
-    await this.prisma.$transaction(
-      async (tx) => {
-        // Organization settings.
-        if (applySettings) {
-          const s = l.org.settings;
-          await tx.organization.update({
-            where: { id: orgId },
-            data: {
-              landingTitle: s.landingTitle,
-              landingSubtitle: s.landingSubtitle,
-              landingHeroImageUrl: rewriteStr(s.landingHeroImageUrl),
-              landingShowPublicItems: s.landingShowPublicItems,
-              landingFeaturedItemIds: s.landingFeaturedItemIds.map((x) => maps.ids.get(x) ?? x),
-              osmOverpassEndpoint: s.osmOverpassEndpoint,
-              timeZone: s.timeZone,
-              embedOrigins: s.embedOrigins,
-              onboarding: jsonOrNull(s.onboarding) as Prisma.InputJsonValue,
-              dismissedSeedKinds: s.dismissedSeedKinds,
-            },
-          });
-          for (const t of l.org.notificationTemplates) {
-            await tx.notificationTemplate.upsert({
-              where: {
-                orgId_type_channel: { orgId, type: t.type as never, channel: t.channel as never },
+    try {
+      await this.prisma.$transaction(
+        async (tx) => {
+          // Organization settings.
+          if (applySettings) {
+            const s = l.org.settings;
+            await tx.organization.update({
+              where: { id: orgId },
+              data: {
+                landingTitle: s.landingTitle,
+                landingSubtitle: s.landingSubtitle,
+                landingHeroImageUrl: rewriteStr(s.landingHeroImageUrl),
+                landingShowPublicItems: s.landingShowPublicItems,
+                landingFeaturedItemIds: s.landingFeaturedItemIds.map((x) => maps.ids.get(x) ?? x),
+                osmOverpassEndpoint: s.osmOverpassEndpoint,
+                timeZone: s.timeZone,
+                embedOrigins: s.embedOrigins,
+                onboarding: jsonOrNull(s.onboarding) as Prisma.InputJsonValue,
+                dismissedSeedKinds: s.dismissedSeedKinds,
               },
-              create: {
-                orgId,
-                type: t.type as never,
-                channel: t.channel as never,
-                subject: t.subject,
-                bodyText: t.bodyText,
-                bodyHtml: t.bodyHtml,
-              },
-              update: { subject: t.subject, bodyText: t.bodyText, bodyHtml: t.bodyHtml },
             });
+            for (const t of l.org.notificationTemplates) {
+              await tx.notificationTemplate.upsert({
+                where: {
+                  orgId_type_channel: { orgId, type: t.type as never, channel: t.channel as never },
+                },
+                create: {
+                  orgId,
+                  type: t.type as never,
+                  channel: t.channel as never,
+                  subject: t.subject,
+                  bodyText: t.bodyText,
+                  bodyHtml: t.bodyHtml,
+                },
+                update: { subject: t.subject, bodyText: t.bodyText, bodyHtml: t.bodyHtml },
+              });
+            }
           }
-        }
 
-        // People: created disabled, until someone invites them.
-        for (let i = 0; i < maps.newUsers.length; i += BATCH) {
-          const chunk = maps.newUsers.slice(i, i + BATCH);
-          await tx.user.createMany({
-            data: chunk.map(({ user: u, id, username }) => ({
-              id,
-              orgId,
-              username,
-              email: u.email,
-              fullName: u.fullName,
-              orgRole: u.orgRole,
-              avatarUrl: rewriteStr(u.avatarUrl),
-              createdAt: new Date(u.createdAt),
-              lastSeenAt: null,
-              disabledAt: u.deletedAt ? null : now,
-              deletedAt: u.deletedAt ? new Date(u.deletedAt) : null,
+          // People: created disabled, until someone invites them.
+          for (let i = 0; i < maps.newUsers.length; i += BATCH) {
+            const chunk = maps.newUsers.slice(i, i + BATCH);
+            await tx.user.createMany({
+              data: chunk.map(({ user: u, id, username }) => ({
+                id,
+                orgId,
+                username,
+                email: u.email,
+                fullName: u.fullName,
+                orgRole: u.orgRole,
+                avatarUrl: rewriteStr(u.avatarUrl),
+                createdAt: new Date(u.createdAt),
+                lastSeenAt: null,
+                disabledAt: u.deletedAt ? null : now,
+                deletedAt: u.deletedAt ? new Date(u.deletedAt) : null,
+              })),
+            });
+            created.userIds.push(...chunk.map((c) => c.id));
+          }
+          counts.users = maps.newUsers.length;
+          const overrides = maps.newUsers.flatMap(({ user: u, id }) =>
+            u.capabilityOverrides.map((c) => ({
+              userId: id,
+              capability: c.capability,
+              enabled: c.enabled,
+              note: c.note,
+              grantedBy: fallbackOwner!,
             })),
-          });
-          created.userIds.push(...chunk.map((c) => c.id));
-        }
-        counts.users = maps.newUsers.length;
-        const overrides = maps.newUsers.flatMap(({ user: u, id }) =>
-          u.capabilityOverrides.map((c) => ({
-            userId: id,
-            capability: c.capability,
-            enabled: c.enabled,
-            note: c.note,
-            grantedBy: fallbackOwner!,
-          })),
-        );
-        for (let i = 0; i < overrides.length; i += BATCH) {
-          await tx.userCapabilityOverride.createMany({ data: overrides.slice(i, i + BATCH) });
-        }
+          );
+          for (let i = 0; i < overrides.length; i += BATCH) {
+            await tx.userCapabilityOverride.createMany({ data: overrides.slice(i, i + BATCH) });
+          }
 
-        // Groups.
-        for (let i = 0; i < l.groups.length; i += BATCH) {
-          const chunk = l.groups.slice(i, i + BATCH);
-          await tx.group.createMany({
-            data: chunk.map((g) => ({
-              id: itemIdOf(g.id),
-              orgId,
-              title: g.title,
-              description: g.description,
-              access: g.access,
-              ownerId: owner(g.ownerId),
-              thumbnailUrl: rewriteStr(g.thumbnailUrl),
-              createdAt: new Date(g.createdAt),
-            })),
-          });
-          created.groupIds.push(...chunk.map((g) => itemIdOf(g.id)));
-        }
-        counts.groups = l.groups.length;
-        const members = l.groups.flatMap((g) =>
-          g.members
-            .filter((m) => mapUser(m.userId) !== null)
-            .map((m) => ({
-              groupId: itemIdOf(g.id),
-              userId: mapUser(m.userId)!,
-              role: m.role,
-              joinedAt: new Date(m.joinedAt),
-            })),
-        );
-        for (let i = 0; i < members.length; i += BATCH) {
-          await tx.groupMember.createMany({
-            data: members.slice(i, i + BATCH),
-            skipDuplicates: true,
-          });
-        }
-        counts.groupMembers = members.length;
-
-        // Items. Their settings are rewritten so every reference points at the new ids and keys.
-        const fresh = l.items.filter((i) => !maps.skipItems.has(i.file.id));
-        for (let i = 0; i < fresh.length; i += BATCH) {
-          const chunk = fresh.slice(i, i + BATCH);
-          await tx.item.createMany({
-            data: chunk.map(({ file: f }) => ({
-              id: itemIdOf(f.id),
-              orgId,
-              ownerId: owner(f.ownerId),
-              type: f.type as never,
-              title: f.title,
-              description: f.description,
-              tags: f.tags,
-              thumbnailUrl: rewriteStr(f.thumbnailUrl),
-              thumbnailDesign: jsonOrNull(f.thumbnailDesign),
-              license: f.license,
-              data: cleanData(f),
-              storageRef: rewriteStr(f.storageRef),
-              access: f.access,
-              createdAt: new Date(f.createdAt),
-              updatedAt: new Date(f.updatedAt),
-              bbox: f.bbox,
-              bboxSrs: f.bboxSrs,
-              publicGeoBoundaryId: f.publicGeoBoundaryId ? itemIdOf(f.publicGeoBoundaryId) : null,
-              orgGeoBoundaryId: f.orgGeoBoundaryId ? itemIdOf(f.orgGeoBoundaryId) : null,
-              seedKind: f.seedKind,
-            })),
-          });
-          created.itemIds.push(...chunk.map((c) => itemIdOf(c.file.id)));
-        }
-        counts.items = fresh.length;
-        say(`Created ${counts.users} people, ${counts.groups} groups, ${counts.items} items.`);
-
-        // Sharing, attachments, comments and form answers, item by item.
-        const shareRows: Prisma.ItemShareCreateManyInput[] = [];
-        const flushShares = async () => {
-          for (let i = 0; i < shareRows.length; i += BATCH) {
-            await tx.itemShare.createMany({
-              data: shareRows.slice(i, i + BATCH),
+          // Groups.
+          for (let i = 0; i < l.groups.length; i += BATCH) {
+            const chunk = l.groups.slice(i, i + BATCH);
+            await tx.group.createMany({
+              data: chunk.map((g) => ({
+                id: itemIdOf(g.id),
+                orgId,
+                title: g.title,
+                description: g.description,
+                access: g.access,
+                ownerId: owner(g.ownerId),
+                thumbnailUrl: rewriteStr(g.thumbnailUrl),
+                createdAt: new Date(g.createdAt),
+              })),
+            });
+            created.groupIds.push(...chunk.map((g) => itemIdOf(g.id)));
+          }
+          counts.groups = l.groups.length;
+          const members = l.groups.flatMap((g) =>
+            g.members
+              .filter((m) => mapUser(m.userId) !== null)
+              .map((m) => ({
+                groupId: itemIdOf(g.id),
+                userId: mapUser(m.userId)!,
+                role: m.role,
+                joinedAt: new Date(m.joinedAt),
+              })),
+          );
+          for (let i = 0; i < members.length; i += BATCH) {
+            await tx.groupMember.createMany({
+              data: members.slice(i, i + BATCH),
               skipDuplicates: true,
             });
           }
-          counts.shares += shareRows.length;
-          shareRows.length = 0;
-        };
-        for (const it of fresh) {
-          const f = it.file;
-          const newItemId = itemIdOf(f.id);
-          for (const s of f.shares) {
-            const principal = maps.ids.get(s.principalId);
-            if (!principal) {
-              warn(
-                `A share of "${f.title}" names someone who is not in the archive and was skipped.`,
-              );
-              continue;
-            }
-            shareRows.push({
-              itemId: newItemId,
-              principalType: s.principalType,
-              principalId: principal,
-              permission: s.permission,
-              createdAt: new Date(s.createdAt),
-              geoLimit: jsonOrNull(s.geoLimit),
-              geoBoundaryId: s.geoBoundaryId ? itemIdOf(s.geoBoundaryId) : null,
-              rowScope: s.rowScope,
-              editRowScope: s.editRowScope,
-              expiresAt: s.expiresAt ? new Date(s.expiresAt) : null,
+          counts.groupMembers = members.length;
+
+          // Items. Their settings are rewritten so every reference points at the new ids and keys.
+          const fresh = l.items.filter((i) => !maps.skipItems.has(i.file.id));
+          for (let i = 0; i < fresh.length; i += BATCH) {
+            const chunk = fresh.slice(i, i + BATCH);
+            await tx.item.createMany({
+              data: chunk.map(({ file: f }) => ({
+                id: itemIdOf(f.id),
+                orgId,
+                ownerId: owner(f.ownerId),
+                type: f.type as never,
+                title: f.title,
+                description: f.description,
+                tags: f.tags,
+                thumbnailUrl: rewriteStr(f.thumbnailUrl),
+                thumbnailDesign: jsonOrNull(f.thumbnailDesign),
+                license: f.license,
+                data: cleanData(f),
+                storageRef: rewriteStr(f.storageRef),
+                access: f.access,
+                createdAt: new Date(f.createdAt),
+                updatedAt: new Date(f.updatedAt),
+                bbox: f.bbox,
+                bboxSrs: f.bboxSrs,
+                publicGeoBoundaryId: f.publicGeoBoundaryId ? itemIdOf(f.publicGeoBoundaryId) : null,
+                orgGeoBoundaryId: f.orgGeoBoundaryId ? itemIdOf(f.orgGeoBoundaryId) : null,
+                seedKind: f.seedKind,
+              })),
             });
+            created.itemIds.push(...chunk.map((c) => itemIdOf(c.file.id)));
           }
-          if (shareRows.length >= BATCH) await flushShares();
+          counts.items = fresh.length;
+          say(`Created ${counts.users} people, ${counts.groups} groups, ${counts.items} items.`);
 
-          const base = `items/${f.id}`;
-          // Attachments.
-          if (l.reader.has(`${base}/attachments.jsonl`)) {
-            let page: ArchiveAttachmentRow[] = [];
-            const flush = async () => {
-              if (page.length === 0) return;
-              const pick = await this.freeRowIds(
-                'featureAttachment',
-                page.map((r) => r.id),
-              );
-              const rows: Prisma.FeatureAttachmentCreateManyInput[] = [];
-              for (const r of page) {
-                const obj = rw.objects.get(r.storageKey);
-                if (!obj) {
-                  warn(
-                    `An attachment of "${f.title}" (${r.fileName}) has no file in the archive and was skipped.`,
-                  );
-                  continue;
-                }
-                rows.push({
-                  id: pick(r.id),
-                  itemId: newItemId,
-                  layerId: r.layerId,
-                  featureId: r.featureId,
-                  fileName: r.fileName,
-                  mime: r.mime,
-                  sizeBytes: r.sizeBytes,
-                  storageKey: obj.key,
-                  storageUrl: obj.url,
-                  createdAt: new Date(r.createdAt),
-                  createdBy: owner(r.createdBy),
-                });
-              }
-              await tx.featureAttachment.createMany({ data: rows });
-              counts.attachments += rows.length;
-              page = [];
-            };
-            for await (const raw of this.lines(l.reader, `${base}/attachments.jsonl`)) {
-              page.push(parseAttachmentRow(raw, `${base}/attachments.jsonl`));
-              if (page.length >= BATCH) await flush();
-            }
-            await flush();
-          }
-
-          // Comments.
-          if (l.reader.has(`${base}/comments.json`)) {
-            const threads = parseThreads(
-              await l.reader.json(`${base}/comments.json`),
-              `${base}/comments.json`,
-            );
-            const tPick = await this.freeRowIds(
-              'commentThread',
-              threads.map((t) => t.id),
-            );
-            const cPick = await this.freeRowIds(
-              'comment',
-              threads.flatMap((t) => t.comments.map((c) => c.id)),
-            );
-            for (const t of threads) {
-              const tid = tPick(t.id);
-              await tx.commentThread.create({
-                data: {
-                  id: tid,
-                  itemId: newItemId,
-                  parentKind: t.parentKind,
-                  parentId: rewriteString(t.parentId, rw),
-                  resolved: t.resolved,
-                  resolvedBy: t.resolvedBy ? owner(t.resolvedBy) : null,
-                  resolvedAt: t.resolvedAt ? new Date(t.resolvedAt) : null,
-                  createdBy: owner(t.createdBy),
-                  createdAt: new Date(t.createdAt),
-                  updatedAt: new Date(t.updatedAt),
-                  comments: {
-                    create: t.comments.map((c) => ({
-                      id: cPick(c.id),
-                      authorId: owner(c.authorId),
-                      body: c.body,
-                      createdAt: new Date(c.createdAt),
-                      editedAt: c.editedAt ? new Date(c.editedAt) : null,
-                    })),
-                  },
-                },
-              });
-              counts.commentThreads += 1;
-              counts.comments += t.comments.length;
-            }
-          }
-
-          // Form answers.
-          if (l.reader.has(`${base}/submissions.jsonl`)) {
-            let page: ArchiveSubmissionRow[] = [];
-            const flush = async () => {
-              if (page.length === 0) return;
-              const pick = await this.freeRowIds(
-                'formSubmission',
-                page.map((r) => r.id),
-              );
-              await tx.formSubmission.createMany({
-                data: page.map((r) => ({
-                  id: pick(r.id),
-                  formId: newItemId,
-                  orgId,
-                  clientId: r.clientId,
-                  schemaVersion: r.schemaVersion,
-                  response: rewrite(r.response) as Prisma.InputJsonValue,
-                  submittedBy: mapUser(r.submittedBy),
-                  capturedAt: new Date(r.capturedAt),
-                  createdAt: new Date(r.createdAt),
-                  verifiedAttachmentKeys: [],
-                })),
+          // Sharing, attachments, comments and form answers, item by item.
+          const shareRows: Prisma.ItemShareCreateManyInput[] = [];
+          const flushShares = async () => {
+            for (let i = 0; i < shareRows.length; i += BATCH) {
+              await tx.itemShare.createMany({
+                data: shareRows.slice(i, i + BATCH),
                 skipDuplicates: true,
               });
-              counts.formSubmissions += page.length;
-              page = [];
-            };
-            for await (const raw of this.lines(l.reader, `${base}/submissions.jsonl`)) {
-              page.push(parseSubmissionRow(raw, `${base}/submissions.jsonl`));
-              if (page.length >= BATCH) await flush();
             }
-            await flush();
-          }
-        }
-        await flushShares();
+            counts.shares += shareRows.length;
+            shareRows.length = 0;
+          };
+          for (const it of fresh) {
+            const f = it.file;
+            const newItemId = itemIdOf(f.id);
+            for (const s of f.shares) {
+              const principal = maps.ids.get(s.principalId);
+              if (!principal) {
+                warn(
+                  `A share of "${f.title}" names someone who is not in the archive and was skipped.`,
+                );
+                continue;
+              }
+              shareRows.push({
+                itemId: newItemId,
+                principalType: s.principalType,
+                principalId: principal,
+                permission: s.permission,
+                createdAt: new Date(s.createdAt),
+                geoLimit: jsonOrNull(s.geoLimit),
+                geoBoundaryId: s.geoBoundaryId ? itemIdOf(s.geoBoundaryId) : null,
+                rowScope: s.rowScope,
+                editRowScope: s.editRowScope,
+                expiresAt: s.expiresAt ? new Date(s.expiresAt) : null,
+              });
+            }
+            if (shareRows.length >= BATCH) await flushShares();
 
-        // Map icons.
-        const iconPick = await this.freeRowIds(
-          'mapIconUpload',
-          l.mapIcons.map((m) => m.id),
-        );
-        for (const m of l.mapIcons) {
-          const obj = rw.objects.get(m.storageKey);
-          if (!obj) {
-            warn(`The map icon "${m.label}" has no file in the archive and was skipped.`);
-            continue;
+            const base = `items/${f.id}`;
+            // Attachments.
+            if (l.reader.has(`${base}/attachments.jsonl`)) {
+              let page: ArchiveAttachmentRow[] = [];
+              const flush = async () => {
+                if (page.length === 0) return;
+                const pick = await this.freeRowIds(
+                  'featureAttachment',
+                  page.map((r) => r.id),
+                );
+                const rows: Prisma.FeatureAttachmentCreateManyInput[] = [];
+                for (const r of page) {
+                  const obj = rw.objects.get(r.storageKey);
+                  if (!obj) {
+                    warn(
+                      `An attachment of "${f.title}" (${r.fileName}) has no file in the archive and was skipped.`,
+                    );
+                    continue;
+                  }
+                  rows.push({
+                    id: pick(r.id),
+                    itemId: newItemId,
+                    layerId: r.layerId,
+                    featureId: r.featureId,
+                    fileName: r.fileName,
+                    mime: r.mime,
+                    sizeBytes: r.sizeBytes,
+                    storageKey: obj.key,
+                    storageUrl: obj.url,
+                    createdAt: new Date(r.createdAt),
+                    createdBy: owner(r.createdBy),
+                  });
+                }
+                await tx.featureAttachment.createMany({ data: rows });
+                counts.attachments += rows.length;
+                page = [];
+              };
+              for await (const raw of this.lines(l.reader, `${base}/attachments.jsonl`)) {
+                page.push(parseAttachmentRow(raw, `${base}/attachments.jsonl`));
+                if (page.length >= BATCH) await flush();
+              }
+              await flush();
+            }
+
+            // Comments.
+            if (l.reader.has(`${base}/comments.json`)) {
+              const threads = parseThreads(
+                await l.reader.json(`${base}/comments.json`),
+                `${base}/comments.json`,
+              );
+              const tPick = await this.freeRowIds(
+                'commentThread',
+                threads.map((t) => t.id),
+              );
+              const cPick = await this.freeRowIds(
+                'comment',
+                threads.flatMap((t) => t.comments.map((c) => c.id)),
+              );
+              for (const t of threads) {
+                const tid = tPick(t.id);
+                await tx.commentThread.create({
+                  data: {
+                    id: tid,
+                    itemId: newItemId,
+                    parentKind: t.parentKind,
+                    parentId: rewriteString(t.parentId, rw),
+                    resolved: t.resolved,
+                    resolvedBy: t.resolvedBy ? owner(t.resolvedBy) : null,
+                    resolvedAt: t.resolvedAt ? new Date(t.resolvedAt) : null,
+                    createdBy: owner(t.createdBy),
+                    createdAt: new Date(t.createdAt),
+                    updatedAt: new Date(t.updatedAt),
+                    comments: {
+                      create: t.comments.map((c) => ({
+                        id: cPick(c.id),
+                        authorId: owner(c.authorId),
+                        body: c.body,
+                        createdAt: new Date(c.createdAt),
+                        editedAt: c.editedAt ? new Date(c.editedAt) : null,
+                      })),
+                    },
+                  },
+                });
+                counts.commentThreads += 1;
+                counts.comments += t.comments.length;
+              }
+            }
+
+            // Form answers.
+            if (l.reader.has(`${base}/submissions.jsonl`)) {
+              let page: ArchiveSubmissionRow[] = [];
+              const flush = async () => {
+                if (page.length === 0) return;
+                const pick = await this.freeRowIds(
+                  'formSubmission',
+                  page.map((r) => r.id),
+                );
+                await tx.formSubmission.createMany({
+                  data: page.map((r) => ({
+                    id: pick(r.id),
+                    formId: newItemId,
+                    orgId,
+                    clientId: r.clientId,
+                    schemaVersion: r.schemaVersion,
+                    response: rewrite(r.response) as Prisma.InputJsonValue,
+                    submittedBy: mapUser(r.submittedBy),
+                    capturedAt: new Date(r.capturedAt),
+                    createdAt: new Date(r.createdAt),
+                    verifiedAttachmentKeys: [],
+                  })),
+                  skipDuplicates: true,
+                });
+                counts.formSubmissions += page.length;
+                page = [];
+              };
+              for await (const raw of this.lines(l.reader, `${base}/submissions.jsonl`)) {
+                page.push(parseSubmissionRow(raw, `${base}/submissions.jsonl`));
+                if (page.length >= BATCH) await flush();
+              }
+              await flush();
+            }
           }
-          const id = iconPick(m.id);
-          await tx.mapIconUpload.create({
-            data: {
-              id,
-              storageKey: obj.key,
-              storageUrl: obj.url,
-              label: m.label,
-              fileName: m.fileName,
-              sizeBytes: m.sizeBytes,
-              orgId,
-              createdBy: owner(m.createdBy),
-              createdAt: new Date(m.createdAt),
-            },
+          await flushShares();
+
+          // Map icons.
+          const iconPick = await this.freeRowIds(
+            'mapIconUpload',
+            l.mapIcons.map((m) => m.id),
+          );
+          for (const m of l.mapIcons) {
+            const obj = rw.objects.get(m.storageKey);
+            if (!obj) {
+              warn(`The map icon "${m.label}" has no file in the archive and was skipped.`);
+              continue;
+            }
+            const id = iconPick(m.id);
+            await tx.mapIconUpload.create({
+              data: {
+                id,
+                storageKey: obj.key,
+                storageUrl: obj.url,
+                label: m.label,
+                fileName: m.fileName,
+                sizeBytes: m.sizeBytes,
+                orgId,
+                createdBy: owner(m.createdBy),
+                createdAt: new Date(m.createdAt),
+              },
+            });
+            created.mapIconIds.push(id);
+            counts.mapIcons += 1;
+          }
+          // Saved in the same transaction as the rows, so the journal names
+          // these rows exactly when they exist.
+          journal.state.userIds = [...created.userIds];
+          journal.state.groupIds = [...created.groupIds];
+          journal.state.itemIds = [...created.itemIds];
+          journal.state.mapIconIds = [...created.mapIconIds];
+          await tx.orgImport.update({
+            where: { id: journal.id },
+            data: { created: journal.state as never },
           });
-          created.mapIconIds.push(id);
-          counts.mapIcons += 1;
-        }
-        // Saved in the same transaction as the rows, so the journal names the
-        // map icons exactly when they exist.
-        await tx.orgImport.update({
-          where: { id: journal.id },
-          data: { created: { ...journal.state, mapIconIds: [...created.mapIconIds] } as never },
-        });
-      },
-      { timeout: 6 * 60 * 60 * 1000, maxWait: 60_000 },
-    );
+        },
+        { timeout: 6 * 60 * 60 * 1000, maxWait: 60_000 },
+      );
+    } catch (err) {
+      // A rolled-back transaction leaves no rows, so none are listed: the
+      // failure cleanup must not delete rows this run never made.
+      for (const list of [
+        created.userIds,
+        created.groupIds,
+        created.itemIds,
+        created.mapIconIds,
+        journal.state.userIds,
+        journal.state.groupIds,
+        journal.state.itemIds,
+        journal.state.mapIconIds,
+      ])
+        list.length = 0;
+      throw err;
+    }
     say(
       `Wrote ${counts.shares} shares, ${counts.attachments} attachments, ${counts.commentThreads} comment threads, ${counts.formSubmissions} form answers.`,
     );
@@ -1433,6 +1449,7 @@ export class ArchiveImportService {
     orgId: string,
     created: Created,
     say: (m: string) => void,
+    journal: { id: string; state: Created },
   ): Promise<number> {
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) throw new Error('DATABASE_URL is not set; features cannot be loaded.');
@@ -1448,7 +1465,15 @@ export class ArchiveImportService {
       for (const layer of it.file.layers) {
         if (layer.featureCount === 0) continue;
         const scope = this.engine.scope(itemId, layer.id);
+        // Journaled before the first row is copied, so a kill mid-layer can
+        // be cleaned up. The item is already committed, so it is named in
+        // the journal and these rows are this run's own.
         created.scopes.push(scope);
+        journal.state.scopes.push(scope);
+        await this.prisma.orgImport.update({
+          where: { id: journal.id },
+          data: { created: journal.state as never },
+        });
         const writer = new CopyWriter(databaseUrl);
         let closed = false;
         let loaded = 0;

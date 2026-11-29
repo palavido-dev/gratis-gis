@@ -262,14 +262,14 @@ model Organization {
   /// Where the org is in its life: `provisioning` (being set up, nobody
   /// can sign in), `trial` or `active`. Orgs that already exist are
   /// `active`. Only the operator interface changes it today.
-  state String @default("active")
+  state             String    @default("active")
   /// Plan name the operator assigned. Free text, null when unset.
-  plan String?
+  plan              String?
   /// Region the operator placed the org in. Free text, null when unset.
-  region String?
+  region            String?
   /// The operator's own reference for this org (an id in its billing
   /// or control system). Opaque to this app.
-  externalRef String? @map("external_ref")
+  externalRef       String?   @map("external_ref")
   /// When the first-admin setup email was last accepted for sending.
   /// Accepted is not delivered; the operator can resend.
   ownerInviteSentAt DateTime? @map("owner_invite_sent_at") @db.Timestamptz(6)
@@ -280,6 +280,7 @@ model Organization {
   agoOauthConnections   AgoOauthConnection[]
   orgExports            OrgExport[]
   orgImports            OrgImport[]
+  orgImportKeys         OrgImportKey[]
   notificationTemplates NotificationTemplate[]
   /// Opt-in AI provider. No row means AI is off.
   aiProvider            OrgAiProvider?
@@ -376,15 +377,16 @@ model StorageUploadGrant {
 /// and nothing else: no feature data, no owner, no org. Rows unused
 /// for a week are pruned on the next registration.
 model AreaOfInterest {
-  id           String                                @id
+  id           String                                  @id
   geom         Unsupported("geometry(Geometry, 4326)")
-  squareMeters Float                                 @map("square_meters")
-  createdAt    DateTime                              @default(now()) @map("created_at") @db.Timestamptz(6)
-  lastUsedAt   DateTime                              @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  squareMeters Float                                   @map("square_meters")
+  createdAt    DateTime                                @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt   DateTime                                @default(now()) @map("last_used_at") @db.Timestamptz(6)
 
   @@index([lastUsedAt])
   @@map("area_of_interest")
 }
+
 /// Integer ObjectIDs for the Esri FeatureServer interface, so ArcGIS
 /// Pro can name a feature. One per (scope, entity), numbered by a
 /// trigger on observation as features are first written; older layers
@@ -444,13 +446,13 @@ model StorageReservation {
 /// No foreign keys: a row outlives its item (purge), and when an
 /// organization is removed these rows are the list of what to delete.
 model StorageObject {
-  key       String    @id
-  orgId     String    @map("org_id") @db.Uuid
-  kind      String
-  bytes     BigInt
-  itemId    String?   @map("item_id") @db.Uuid
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  key        String    @id
+  orgId      String    @map("org_id") @db.Uuid
+  kind       String
+  bytes      BigInt
+  itemId     String?   @map("item_id") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(6)
   /// Last time a cached image embedding was served (per-item cap order).
   lastReadAt DateTime? @map("last_read_at") @db.Timestamptz(6)
 
@@ -463,21 +465,21 @@ model StorageObject {
 /// transaction as the storage_object row they follow, so reading usage
 /// is one row. Feature columns are the sum of layer_storage_usage.
 model OrgStorageUsage {
-  orgId        String    @id @map("org_id") @db.Uuid
-  bytes        BigInt    @default(0)
-  objects      BigInt    @default(0)
-  featureBytes BigInt    @default(0) @map("feature_bytes")
-  featureCount BigInt    @default(0) @map("feature_count")
+  orgId          String    @id @map("org_id") @db.Uuid
+  bytes          BigInt    @default(0)
+  objects        BigInt    @default(0)
+  featureBytes   BigInt    @default(0) @map("feature_bytes")
+  featureCount   BigInt    @default(0) @map("feature_count")
   /// Earlier versions of feature rows (edit history), estimated.
-  historyBytes   BigInt  @default(0) @map("history_bytes")
-  historyCount   BigInt  @default(0) @map("history_count")
+  historyBytes   BigInt    @default(0) @map("history_bytes")
+  historyCount   BigInt    @default(0) @map("history_count")
   /// Highest of 80, 95, 100 already announced for this org (0 = none).
-  thresholdLevel Int     @default(0) @map("threshold_level")
+  thresholdLevel Int       @default(0) @map("threshold_level")
   /// Last reconcile of this org's objects, and what it had to fix.
-  reconciledAt DateTime? @map("reconciled_at") @db.Timestamptz(6)
-  driftBytes   BigInt    @default(0) @map("drift_bytes")
-  driftObjects Int       @default(0) @map("drift_objects")
-  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  reconciledAt   DateTime? @map("reconciled_at") @db.Timestamptz(6)
+  driftBytes     BigInt    @default(0) @map("drift_bytes")
+  driftObjects   Int       @default(0) @map("drift_objects")
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@map("org_storage_usage")
 }
@@ -1018,30 +1020,30 @@ model BackupConfig {
   /// Every column is nullable: null falls back to the matching
   /// BACKUP_OFFSITE_* environment variable, so an operator can keep
   /// the whole setting in the env file instead.
-  offsiteEnabled      Boolean? @map("offsite_enabled")
-  offsiteEndpoint     String?  @map("offsite_endpoint")
-  offsiteRegion       String?  @map("offsite_region")
-  offsiteBucket       String?  @map("offsite_bucket")
-  offsitePrefix       String?  @map("offsite_prefix")
-  offsitePathStyle    Boolean? @map("offsite_path_style")
-  offsiteAccessKeyId  String?  @map("offsite_access_key_id")
+  offsiteEnabled             Boolean?  @map("offsite_enabled")
+  offsiteEndpoint            String?   @map("offsite_endpoint")
+  offsiteRegion              String?   @map("offsite_region")
+  offsiteBucket              String?   @map("offsite_bucket")
+  offsitePrefix              String?   @map("offsite_prefix")
+  offsitePathStyle           Boolean?  @map("offsite_path_style")
+  offsiteAccessKeyId         String?   @map("offsite_access_key_id")
   /// Secret access key, AES-256-GCM under CREDENTIAL_ENCRYPTION_KEY
   /// (the ItemCredential cipher). Never returned by the API.
-  offsiteSecretEncrypted String? @map("offsite_secret_encrypted")
-  offsiteSecretIv        String? @map("offsite_secret_iv")
+  offsiteSecretEncrypted     String?   @map("offsite_secret_encrypted")
+  offsiteSecretIv            String?   @map("offsite_secret_iv")
   /// The admin's X25519 public key, text form (ggpub1:...). Off-site
   /// files are encrypted to it. Not a secret; the private key is
   /// never on this server.
-  offsitePublicKey     String? @map("offsite_public_key")
+  offsitePublicKey           String?   @map("offsite_public_key")
   /// Random id written under the bucket prefix, so two portals never
   /// share (and clean up) one folder.
-  offsiteInstallId     String? @map("offsite_install_id")
+  offsiteInstallId           String?   @map("offsite_install_id")
   /// Days to keep off-site copies. The newest good copy is always kept.
-  offsiteRetentionDays Int? @map("offsite_retention_days")
+  offsiteRetentionDays       Int?      @map("offsite_retention_days")
   /// Raise a notice when no off-site copy succeeded in this many days.
-  offsiteAlertDays     Int? @map("offsite_alert_days")
+  offsiteAlertDays           Int?      @map("offsite_alert_days")
   /// The longest one off-site upload may take, in hours (1 to 72).
-  offsiteMaxUploadHours Int? @map("offsite_max_upload_hours")
+  offsiteMaxUploadHours      Int?      @map("offsite_max_upload_hours")
   /// When the saved public key last changed, who changed it, and the
   /// fingerprint it replaced. Shown on the page.
   offsiteKeyChangedAt        DateTime? @map("offsite_key_changed_at") @db.Timestamptz(6)
@@ -1108,14 +1110,14 @@ model BackupRun {
   /// run is in progress; set atomically at finish. Kept opaque so
   /// operators can move the file to cold storage and just update the
   /// row if they need to.
-  filename  String?
+  filename         String?
   /// Absolute folder the run wrote its archive to, so changing the
   /// archive directory later does not hide this archive. Null on rows
   /// from before the column; those use the current folder.
   archiveDirectory String? @map("archive_directory")
   /// Bytes on disk after compression. Null if the run failed before
   /// the archive was sealed.
-  sizeBytes BigInt? @map("size_bytes")
+  sizeBytes        BigInt? @map("size_bytes")
 
   /// 'manual' or 'scheduled' — lets the UI separate ad-hoc runs from
   /// cron-driven ones, and lets retention treat manual backups more
@@ -1152,26 +1154,26 @@ model BackupRun {
   /// Off-site copy of this run. Null status: off-site was not set up
   /// when the run finished. Otherwise 'running', 'succeeded' or
   /// 'failed'.
-  offsiteStatus     String?   @map("offsite_status")
+  offsiteStatus            String?   @map("offsite_status")
   /// Object key of the encrypted archive in the off-site bucket.
-  offsiteKey        String?   @map("offsite_key")
+  offsiteKey               String?   @map("offsite_key")
   /// Encrypted bytes sent for this run.
-  offsiteBytes      BigInt?   @map("offsite_bytes")
+  offsiteBytes             BigInt?   @map("offsite_bytes")
   /// SHA-256 of the encrypted archive, hex.
-  offsiteSha256     String?   @map("offsite_sha256")
+  offsiteSha256            String?   @map("offsite_sha256")
   /// Fingerprint of the public key the copy was encrypted to.
-  offsiteKeyFingerprint String? @map("offsite_key_fingerprint")
+  offsiteKeyFingerprint    String?   @map("offsite_key_fingerprint")
   /// Fingerprint of the verify key that checks the copy's signature.
-  offsiteVerifyFingerprint String? @map("offsite_verify_fingerprint")
-  offsiteError      String?   @map("offsite_error")
-  offsiteStartedAt  DateTime? @map("offsite_started_at") @db.Timestamptz(6)
-  offsiteFinishedAt DateTime? @map("offsite_finished_at") @db.Timestamptz(6)
+  offsiteVerifyFingerprint String?   @map("offsite_verify_fingerprint")
+  offsiteError             String?   @map("offsite_error")
+  offsiteStartedAt         DateTime? @map("offsite_started_at") @db.Timestamptz(6)
+  offsiteFinishedAt        DateTime? @map("offsite_finished_at") @db.Timestamptz(6)
   /// Liveness beat while the upload runs, like heartbeatAt.
-  offsiteHeartbeatAt DateTime? @map("offsite_heartbeat_at") @db.Timestamptz(6)
+  offsiteHeartbeatAt       DateTime? @map("offsite_heartbeat_at") @db.Timestamptz(6)
   /// Upload speed sample: bytes the provider confirmed and the
   /// milliseconds they took. Null for a copy that sent nothing.
-  offsiteSampleBytes BigInt? @map("offsite_sample_bytes")
-  offsiteSampleMs    Int?    @map("offsite_sample_ms")
+  offsiteSampleBytes       BigInt?   @map("offsite_sample_bytes")
+  offsiteSampleMs          Int?      @map("offsite_sample_ms")
 
   @@index([startedAt(sort: Desc)])
   /// Partial unique index `backup_run_one_running_idx` (see migration
@@ -1600,15 +1602,15 @@ model AnalysisJob {
 /// still resolve the response against the right schema even if the
 /// form has been updated since capture.
 model FormSubmission {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  formId        String   @map("form_id") @db.Uuid
-  orgId         String   @map("org_id") @db.Uuid
-  clientId      String   @map("client_id")
-  schemaVersion Int      @map("schema_version")
-  response      Json
-  submittedBy   String?  @map("submitted_by") @db.Uuid
-  capturedAt    DateTime @map("captured_at") @db.Timestamptz(6)
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                     String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  formId                 String   @map("form_id") @db.Uuid
+  orgId                  String   @map("org_id") @db.Uuid
+  clientId               String   @map("client_id")
+  schemaVersion          Int      @map("schema_version")
+  response               Json
+  submittedBy            String?  @map("submitted_by") @db.Uuid
+  capturedAt             DateTime @map("captured_at") @db.Timestamptz(6)
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   /// Attachment storage keys the submitter was issued, checked when the
   /// submission was stored. The mirror repair pass re-registers only
   /// these without a live grant (finding 10-2).
@@ -2386,16 +2388,33 @@ model OrgImport {
   /// checksums of every file in it.
   sourceHash  String    @map("source_hash")
   state       String    @default("running")
-  /// The ids, keys and layer scopes this run created.
+  /// The ids and layer scopes this run created. Ids are written in the
+  /// transaction that creates the rows, scopes just before a layer loads.
   created     Json      @default("{}")
   startedAt   DateTime  @default(now()) @map("started_at")
   heartbeatAt DateTime  @default(now()) @map("heartbeat_at")
   finishedAt  DateTime? @map("finished_at")
 
-  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  org  Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  keys OrgImportKey[]
 
   @@index([orgId, sourceHash], map: "org_import_org_hash_idx")
   @@map("org_import")
+}
+
+/// One stored file of an archive import, written as the file goes up.
+model OrgImportKey {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  importId  String   @map("import_id") @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  key       String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  run OrgImport    @relation(fields: [importId], references: [id], onDelete: Cascade)
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([importId], map: "org_import_key_import_idx")
+  @@map("org_import_key")
 }
 
 model OrgExport {
