@@ -15,6 +15,7 @@ import { AdminGuard } from '../admin/admin.guard.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AiConfigService, type SaveAiConfigInput } from './ai-config.service.js';
+import { AiQuotaService } from './ai-quota.service.js';
 import { isAiConfigLocked } from './ai-env.js';
 import { AI_PROVIDER_IDS, type AiProviderId } from './providers.js';
 
@@ -40,11 +41,17 @@ class SaveAiProviderDto {
 @UseGuards(AdminGuard)
 @Controller('admin/ai')
 export class AiAdminController {
-  constructor(private readonly config: AiConfigService) {}
+  constructor(
+    private readonly config: AiConfigService,
+    private readonly quota: AiQuotaService,
+  ) {}
 
   @Get()
-  get(@CurrentUser() user: AuthUser) {
-    return this.config.getPublic(user.orgId);
+  async get(@CurrentUser() user: AuthUser) {
+    const q = await this.quota.snapshot(user);
+    return this.config.getPublic(user.orgId, {
+      dailyCapReached: q.orgDailyLimit > 0 && q.orgDailyUsed >= q.orgDailyLimit,
+    });
   }
 
   @Put()

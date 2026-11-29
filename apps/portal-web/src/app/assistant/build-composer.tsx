@@ -5,6 +5,8 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { Mic, Square } from 'lucide-react';
 
+import { useT } from '@/lib/i18n/locale-context';
+
 interface BuiltItem {
   id: string;
   type: string;
@@ -44,11 +46,21 @@ function speechCtor(): SpeechCtor | null {
 }
 
 /**
+ * Build is refused on this portal. Everyone is told so up front;
+ * `reason` is only sent for an admin, who also gets the fix.
+ */
+export interface BuildOff {
+  isAdmin: boolean;
+  reason: 'env' | 'public-testing' | null;
+}
+
+/**
  * One description, spoken or typed, becomes the layers, map,
  * form, and app the model planned. The microphone uses the
  * browser's speech engine and only fills the text box.
  */
-export function BuildComposer() {
+export function BuildComposer({ off = null }: { off?: BuildOff | null }) {
+  const t = useT();
   const [instruction, setInstruction] = useState('');
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -113,14 +125,24 @@ export function BuildComposer() {
       const body = (await res.json().catch(() => ({}))) as {
         message?: string;
         code?: string;
+        providerStatus?: number;
+        providerMessage?: string;
         summary?: string;
         created?: BuiltItem[];
       };
       if (!res.ok) {
+        // An admin also gets what the provider said, such as a rejected
+        // setting, so there is no need to read the server log.
+        const providerNote = body.providerMessage
+          ? ` ${t('buildPage.providerSaid', {
+              message: body.providerMessage,
+              status: body.providerStatus ?? '',
+            })}`
+          : '';
         setError(
           body.code === 'ai_not_configured'
             ? 'An organization admin needs to connect an AI provider before this can build anything.'
-            : body.message || 'The build did not finish.',
+            : `${body.message || 'The build did not finish.'}${providerNote}`,
         );
         return;
       }
@@ -135,14 +157,39 @@ export function BuildComposer() {
     }
   }
 
+  const disabled = off !== null;
   return (
     <div className="space-y-6">
+      {off ? (
+        <div
+          role="status"
+          className="rounded-md border border-warn/30 bg-warn/5 px-3 py-2 text-sm text-ink-1"
+        >
+          <p className="font-medium text-ink-0">{t('buildPage.buildOff')}</p>
+          {off.isAdmin && off.reason ? (
+            <p className="mt-1">
+              {off.reason === 'env'
+                ? t('buildPage.buildOffEnv')
+                : t('buildPage.buildOffPublicTesting')}{' '}
+              <a
+                href="https://github.com/palavido-dev/gratis-gis/blob/main/docs/llm-integration.md"
+                target="_blank"
+                rel="noreferrer"
+                className="text-accent underline"
+              >
+                {t('buildPage.buildOffDocs')}
+              </a>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       <label className="block text-sm font-medium text-ink-0" htmlFor="build-instruction">
         Describe what you want
       </label>
       <textarea
         id="build-instruction"
         value={instruction}
+        disabled={disabled}
         onChange={(event) => setInstruction(event.target.value)}
         rows={5}
         maxLength={4000}
@@ -153,7 +200,8 @@ export function BuildComposer() {
         <button
           type="button"
           onClick={toggleMic}
-          className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm text-ink-0 hover:bg-surface-2"
+          disabled={disabled}
+          className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm text-ink-0 hover:bg-surface-2 disabled:opacity-50"
         >
           {listening ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
           {listening ? 'Listening…' : 'Speak'}
@@ -161,7 +209,7 @@ export function BuildComposer() {
         <button
           type="button"
           onClick={() => void submit()}
-          disabled={busy || instruction.trim().length === 0}
+          disabled={disabled || busy || instruction.trim().length === 0}
           className="rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground disabled:opacity-50"
         >
           {busy ? 'Building…' : 'Build it'}

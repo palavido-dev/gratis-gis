@@ -16,6 +16,7 @@ const EMPTY: AiSettings = {
   apiKeyConfigured: false,
   configLocked: false,
   buildDisabled: false,
+  features: [],
 };
 
 /**
