@@ -400,8 +400,7 @@ jobs:
         # Not `pnpm infra:up`: that also starts Nominatim, which
         # imports an OSM extract and has no business in a smoke test.
         # Same compose file and same service definition, one service.
-        # That gets the pg_partman image, the pg_partman_bgw preload
-        # and init-db.sql, which is what the migration chain needs.
+        # That gets the pg_partman image and init-db.sql, which is what the migration chain needs.
         # Do not point this step at stock postgis/postgis.
         run: docker compose -f infra/docker-compose.yml up -d --wait postgres
 

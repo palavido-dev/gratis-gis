@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**239 sites** in 55 files. The guard counts the same 239.
+**240 sites** in 56 files. The guard counts the same 240.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 160 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 161 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 37 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 17 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 124 |
-| system | 78 |
+| system | 79 |
 | external | 9 |
 | org-scoped | 3 |
 | user-scoped | 0 |
@@ -235,7 +235,7 @@ From `apps/portal-api/prisma/migrations` and `infra/`.
 | `featureserver_layer` | table with no `org_id` | `20261126100000_featureserver_layer` | FeatureServer layer numbers per item. Holds item and layer ids only, no feature data. Written by FeatureServerAccessService after the caller's read check; removed in item teardown (row 218). |
 | `pg_temp.gg_sanitize_id` | temp function | `20260507230000_drop_fs_tables` | Migration only, gone after the session. |
 | `pg_partman` extension in schema `partman`; `create_parent('public.observation', ...)` monthly on `tx_time` | partitioning | `20260508081000_partition_observation_table`, `20260726150000_observation_partman_premake_tuning` | New partitions are created by the owner. Policies on the parent apply to queries through the parent only. |
-| `pg_partman_bgw` background worker, `pg_partman_bgw.role=gratisgis` | maintenance | `infra/docker-compose.yml` (also `.prod`, `.nas`) | Runs as the owner role. Keep it on the owner. |
+| `partman.run_maintenance_proc()` from `maintenance/partition-maintenance.service.ts` | maintenance | the API's own connection | Replaces the `pg_partman_bgw` worker, which is no longer loaded (#758). Runs as the app role, which owns the partman config. |
 | `partman.part_config`, `partman.show_partitions`, `partman.show_partition_info` | reads | `maintenance/partition-runway.service.ts`, `infra/postgres/partition-runway.sql` | The `app` role needs `USAGE` on schema `partman` and `SELECT` on `part_config`, or the hourly check reports nothing. |
 | `pg_repack` | mentioned only | `20260510210000_observation_orphan_cleanup` (comment) | Not installed or called by the code. Operators may run it by hand as the owner. |
 | `ALTER ROLE current_user SET statement_timeout` | role setting | `20260518150000_app_role_statement_timeout` | Applies to the migrating role only. `gratisgis_app` needs the same setting, or API queries lose their 30 s cap. |
@@ -430,78 +430,79 @@ the statement they set up.
 | 165 | `maintenance/collation-refresh.ts:81` | pg | `refreshCollations` | pg_roles, pg_database (catalog); REINDEX DATABASE; ALTER DATABASE; postgis_extensions_upgrade() | none | **system** | Maintenance CLI (`collation-refresh.main.ts`) with its own admin `pg.Client`. Database names are quoted with quoteIdent. |
 | 166 | `maintenance/collation-refresh.ts:85` | pg | `refreshCollations` | pg_roles, pg_database (catalog); REINDEX DATABASE; ALTER DATABASE; postgis_extensions_upgrade() | none | **system** | Maintenance CLI (`collation-refresh.main.ts`) with its own admin `pg.Client`. Database names are quoted with quoteIdent. |
 | 167 | `maintenance/collation-refresh.ts:93` | pg | `refreshCollations` | pg_roles, pg_database (catalog); REINDEX DATABASE; ALTER DATABASE; postgis_extensions_upgrade() | none | **system** | Maintenance CLI (`collation-refresh.main.ts`) with its own admin `pg.Client`. Database names are quoted with quoteIdent. |
-| 168 | `maintenance/partition-runway.service.ts:75` | prisma | `check` | partman.part_config, partman.show_partitions; partition parents and defaults | none | **system** | Hourly check. Table names come from partman config and are quoted with quoteQualified. |
-| 169 | `maintenance/partition-runway.service.ts:79` | prisma | `check` | partman.part_config, partman.show_partitions; partition parents and defaults | none | **system** | Hourly check. Table names come from partman config and are quoted with quoteQualified. |
-| 170 | `maintenance/partition-runway.service.ts:84` | prisma | `check` | partman.part_config, partman.show_partitions; partition parents and defaults | none | **system** | Hourly check. Table names come from partman config and are quoted with quoteQualified. |
-| 171 | `maintenance/partition-runway.service.ts:90` | prisma | `check` | partman.part_config, partman.show_partitions; partition parents and defaults | none | **system** | Hourly check. Table names come from partman config and are quoted with quoteQualified. |
-| 172 | `maintenance/trash-purge.service.ts:103` | prisma | `purgeExpired` | none (SET LOCAL, L103, L104); item (FOR UPDATE SKIP LOCKED, L105) | item ids from the expired-trash sweep | **system** | Trash purge cron. |
-| 173 | `maintenance/trash-purge.service.ts:104` | prisma | `purgeExpired` | none (SET LOCAL, L103, L104); item (FOR UPDATE SKIP LOCKED, L105) | item ids from the expired-trash sweep | **system** | Trash purge cron. |
-| 174 | `maintenance/trash-purge.service.ts:105` | prisma | `purgeExpired` | none (SET LOCAL, L103, L104); item (FOR UPDATE SKIP LOCKED, L105) | item ids from the expired-trash sweep | **system** | Trash purge cron. |
-| 175 | `metrics/job-metrics.ts:162` | prisma | `query` | none (SET LOCAL, L162); job tables (L163) | none | **system** | Prometheus job queue gauges, install-wide counts. |
-| 176 | `metrics/job-metrics.ts:163` | prisma | `query` | none (SET LOCAL, L162); job tables (L163) | none | **system** | Prometheus job queue gauges, install-wide counts. |
-| 177 | `notifications/notifications-cron.service.ts:111` | prisma | `prune` | notification | none (retention sweep) | **system** | Retention cron. |
-| 178 | `offline-package/offline-package.service.ts:126` | prisma | `claimNext` | offline_package | none (queue claim) | **system** | Worker claim. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
-| 179 | `osm/osm-scrub.service.ts:167` | prisma | `purgeScope` | observation | scope `osm:<hash>` from osm_query_cache | **system** | OSM cache scrub cron. Refuses any scope not matching `^osm:[A-Za-z0-9_-]+$`. |
-| 180 | `osm/osm.service.ts:578` | prisma | `writeFeaturesToScope` | observation | scope `osm:<hash>` of the query | **system** | Shared OSM cache, content-addressed, public OpenStreetMap data. Not tenant data. |
-| 181 | `osm/osm.service.ts:615` | prisma | `readFeaturesFromScope` | observation | scope `osm:<hash>` | **system** | Same shared OSM cache. |
-| 182 | `postgis-live/postgis-live.service.ts:117` | pg | `probe` | external database catalog | service item id | **external** | Customer PostGIS, not the portal database. loadService(user, id, { edit: true }) checks canRead + canEdit. |
-| 183 | `postgis-live/postgis-live.service.ts:133` | pg | `probe` | external database catalog | service item id | **external** | Customer PostGIS, not the portal database. loadService(user, id, { edit: true }) checks canRead + canEdit. |
-| 184 | `postgis-live/postgis-live.service.ts:165` | pg | `probe` | external database catalog | service item id | **external** | Customer PostGIS, not the portal database. loadService(user, id, { edit: true }) checks canRead + canEdit. |
-| 185 | `postgis-live/postgis-live.service.ts:346` | pg | `readFeatures` | external database table | service item id | **external** | loadService(user, id) checks canRead. |
-| 186 | `postgis-live/postgis-live.service.ts:445` | pg | `tryConnection` | external database (SET, version) | host from request | **external** | testConnection: assertCanAuthorPostgis + assertPostgisHost allowlist. |
-| 187 | `postgis-live/postgis-live.service.ts:446` | pg | `tryConnection` | external database (SET, version) | host from request | **external** | testConnection: assertCanAuthorPostgis + assertPostgisHost allowlist. |
-| 188 | `postgis-live/postgis-live.service.ts:584` | pg | `applyStatementTimeout` | external database (set_config) | none | **external** | Pool setup for an item-checked external connection. |
-| 189 | `postgis-live/postgis-table-preview.ts:41` | pg | `listGeometryTablesPreview` | external database catalog and counts | none | **external** | Called from probe (canEdit on the service item). |
-| 190 | `postgis-live/postgis-table-preview.ts:49` | pg | `listGeometryTablesPreview` | external database catalog and counts | none | **external** | Called from probe (canEdit on the service item). |
-| 191 | `public/ogc/records-core.ts:113` | prisma | `queryPublicRecords` | item | list scope from `publicListScope` (`?org=`) | **item-scoped** | Public OGC records bbox filter. Only public, live items, and only the named organization's when the list is held to one (the same limit the outer query has). |
-| 192 | `public/public.controller.ts:1356` | prisma | `publicItemsFor` | item | ids from `item.findMany({ orgId, access: public })` | **item-scoped** | Public landing. Reads `template` only for rows already filtered to public items of the org. |
-| 193 | `scripts/script-runner.worker.ts:161` | prisma | `pruneOldRuns` | script_run | none (retention) | **system** | Script runner worker. |
-| 194 | `scripts/script-runner.worker.ts:181` | prisma | `claimOne` | script_run | none (queue claim) | **system** | Script runner worker. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
-| 195 | `scripts/script-schedule.service.ts:159` | prisma | `reconcile` | item (scripts) | none (all script items) | **system** | Schedule reconciler, install-wide. |
-| 196 | `storage/key-ownership.ts:149` | prisma | `isKeyReferencedElsewhere` | item, feature_attachment | storage key | **system** | Cross-org reference check before deleting an object. Runs inside user delete requests and returns only a boolean. Under RB-06 it must see every org or it may delete an object another org still references. |
-| 197 | `storage/storage.controller.ts:379` | prisma | `findItemIdOwningKey` | item | storage key from the URL | **item-scoped** | StorageController download: the returned id is then checked with ItemsService.get + canRead (signed in) or `access = public` (anonymous) before any bytes are sent. |
-| 198 | `tile-layer/pyramid.worker.ts:166` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
-| 199 | `tile-layer/pyramid.worker.ts:182` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
-| 200 | `tile-layer/pyramid.worker.ts:219` | prisma | `claimNext` | item | none (queue claim) | **system** | Pyramid worker. |
-| 201 | `tile-layer/pyramid.worker.ts:255` | prisma | `beatHeartbeat` | item | claimed item id | **system** | Pyramid worker. |
-| 202 | `tile-layer/pyramid.worker.ts:542` | prisma | `applyPatch` | item | claimed item id | **system** | Pyramid worker. |
-| 203 | `tile-layer/pyramid.worker.ts:550` | prisma | `applyPatch` | item | claimed item id | **system** | Pyramid worker. |
-| 204 | `tile-layer/pyramid.worker.ts:567` | prisma | `clearTilingError` | item | claimed item id | **system** | Pyramid worker. |
-| 205 | `tile-layer/pyramid.worker.ts:575` | prisma | `clearTilingError` | item | claimed item id | **system** | Pyramid worker. |
-| 206 | `tile-layer/pyramid.worker.ts:610` | prisma | `markFailed` | item | claimed item id | **system** | Pyramid worker. |
-| 207 | `tools/recipe-runner.service.ts:546` | prisma | `runSelectionInternal` | observation (through composed CTEs) | target and step source item ids from the recipe | **item-scoped** | items.get(target) + assertFullyReadableLayer on the target and on every step dependency (items.get + isFeatureReadLimited). |
-| 208 | `tools/recipe-runner.service.ts:1174` | prisma | `filterByCorridor` | none (PostGIS on bound values) | none | **system** | Pure computation on request features. Reads no table. |
-| 209 | `tools/recipe-runner.service.ts:1209` | prisma | `buildAnchorBuffers` | none (PostGIS on bound values) | none | **system** | Pure computation. Reads no table. |
-| 210 | `tools/recipe-runner.service.ts:1334` | prisma | `computeAoiBbox` | observation | AOI layer item id from the request | **item-scoped** | Sign-in required, then ItemsService.isFeatureReadLimited (runs items.get, refuses row or area limited shares). |
-| 211 | `tools/recipe-runner.service.ts:1352` | prisma | `computeAoiBbox` | observation | AOI layer item id from the request | **item-scoped** | Sign-in required, then ItemsService.isFeatureReadLimited (runs items.get, refuses row or area limited shares). |
-| 212 | `area-of-interest/area-of-interest.service.ts:62` | prisma | `register` | none (PostGIS on bound values) | none | **system** | What's Here area resolve (#796): union, make valid, buffer the caller's own shape. Reads no table. Public endpoint; input size checked first. |
-| 213 | `area-of-interest/area-of-interest.service.ts:103` | prisma | `register` | area_of_interest (INSERT ... ON CONFLICT) | hash of the resolved shape | **system** | Stores a shape only, no org and no feature data. Shared across orgs by design: the row reveals nothing, and every read that names it runs under the caller's own layer access. |
-| 214 | `featureserver/feature-oid.service.ts:156` | prisma | `backfill` | none (SET LOCAL statement_timeout) | none | **system** | Lifts the timeout for one ObjectID backfill transaction. |
-| 215 | `featureserver/feature-oid.service.ts:162` | prisma | `backfill` | feature_oid (INSERT ... SELECT from observation) | scope from an item the cron listed, or from a FeatureServer route that already checked the caller can read the layer | **item-scoped** | Writes only ObjectID numbers for one scope; returns nothing. Leader cron (system) or the FeatureServer routes (PR 2+), which check layer access first. |
-| 216 | `featureserver/feature-oid.ts:28` | prisma | `forgetItemOids` | feature_oid (DELETE by scope prefix) | `itemId` of the item being purged | **item-scoped** | Called from tearDownItemBackingStorage, same checks as rows 154 to 156. |
-| 217 | `featureserver/feature-oid.ts:29` | prisma | `forgetItemOids` | feature_oid_scope (DELETE by scope prefix) | `itemId` of the item being purged | **item-scoped** | As row 216. |
-| 218 | `featureserver/feature-oid.ts:30` | prisma | `forgetItemOids` | featureserver_layer (DELETE by item id) | `itemId` of the item being purged | **item-scoped** | As row 216. |
-| 219 | `featureserver/featureserver-query.service.ts:65` | prisma | `checkSr` | spatial_ref_sys | SRID from the query | **system** | PostGIS catalog lookup; no tenant data. |
-| 220 | `featureserver/featureserver-query.service.ts:164` | prisma | `features` | feature_oid, observation | scope from FeatureServerAccessService | **item-scoped** | FeatureServerAccessService.service (ItemsService.get for a signed-in caller, `access = public` for anonymous) then `.layer` (SharingService.featureScopeFor, or the public-tier boundary). Geo limit and own-rows clip applied in rowsSql. Where clause compiled by esri-sql.ts: field names checked against the layer schema and bound, values bound. |
-| 221 | `featureserver/featureserver-query.service.ts:197` | prisma | `ids` | feature_oid, observation | as row 220 | **item-scoped** | As row 220. |
-| 222 | `featureserver/featureserver-query.service.ts:204` | prisma | `count` | feature_oid, observation | as row 220 | **item-scoped** | As row 220. |
-| 223 | `featureserver/featureserver-query.service.ts:212` | prisma | `extent` | feature_oid, observation | as row 220 | **item-scoped** | As row 220. |
-| 224 | `featureserver/featureserver-query.service.ts:225` | prisma | `layerExtent` | observation | scope from FeatureServerAccessService | **item-scoped** | Same access check as row 220. Returns the extent of every version ever written, not features; not clipped, like the bbox already shown in item metadata. |
-| 225 | `featureserver/featureserver-query.service.ts:235` | prisma | `project` | none (PostGIS on bound values) | none | **system** | Reprojects an extent. Reads no table. |
-| 226 | `featureserver/featureserver-query.service.ts:288` | raw | `statistics` | none (column alias) | none | **system** | `Prisma.raw` of a fixed alias `g<n>`; no input. |
-| 227 | `featureserver/featureserver-query.service.ts:289` | raw | `statistics` | none (column alias) | none | **system** | Fixed alias `s<n>`; no input. |
-| 228 | `featureserver/featureserver-query.service.ts:293` | raw | `statistics` | none (column alias) | none | **system** | GROUP BY of the fixed `g<n>` aliases. |
-| 229 | `featureserver/featureserver-query.service.ts:294` | raw | `statistics` | none (column alias) | none | **system** | ORDER BY of the fixed `g<n>` aliases. |
-| 230 | `featureserver/featureserver-query.service.ts:296` | prisma | `statistics` | feature_oid, observation | as row 220 | **item-scoped** | As row 220. Statistic types and fields checked in esri-query-params.ts. |
-| 231 | `featureserver/featureserver-query.service.ts:324` | raw | `distinct` | none (column alias) | none | **system** | Fixed alias `d<n>`; no input. |
-| 232 | `featureserver/featureserver-query.service.ts:328` | prisma | `distinct` | feature_oid, observation | as row 220 | **item-scoped** | As row 220. |
-| 233 | `featureserver/featureserver-query.service.ts:332` | raw | `distinct` | none (column alias) | none | **system** | ORDER BY of the fixed `d<n>` aliases. |
-| 234 | `featureserver/featureserver-query.service.ts:333` | prisma | `distinct` | feature_oid, observation | as row 220 | **item-scoped** | As row 220. |
-| 235 | `featureserver/featureserver-query.service.ts:251` | prisma | `toWgs84` | none (PostGIS on bound values) | none | **system** | Reprojects edit geometries to EPSG:4326. Reads no table. |
-| 236 | `featureserver/featureserver-query.service.ts:272` | prisma | `outsideLimit` | none (PostGIS on bound values) | geo limit from SharingService.featureScopeFor | **system** | Same test as the feature routes' assertGeometriesInsideLimit, on applyEdits geometries. Reads no table. |
-| 237 | `engine/data-layer.ts:1276` | prisma | `commitLayersSync` | item (FOR UPDATE) | `itemId` from FeatureServerAccessService | **item-scoped** | As rows 59 and 60, for several sublayers in one transaction. Callers checked edit rights first (access.layer(..., 'edit'): ItemsService.assertCanEdit, assertLayerEditingEnabled, featureScopeFor edit). |
-| 238 | `engine/data-layer.ts:1307` | prisma | `commitLayersSync` | item (UPDATE data_json) | as row 237 | **item-scoped** | As row 237. |
-| 239 | `featureserver/feature-oid.service.ts:159` | prisma | `backfill` | none (pg_advisory_xact_lock) | scope as row 215, bound as a parameter | **system** | Lets one replica at a time backfill a scope. Takes a lock and reads no table. |
+| 168 | `maintenance/partition-maintenance.service.ts:53` | prisma | `run` | partman.part_config and the partition sets it lists (CALL partman.run_maintenance_proc) | none | **system** | Hourly, leader only. Takes no input. Must stay a top-level statement: the procedure commits between sets, so it fails inside a transaction. Replaces pg_partman's background worker (#758). |
+| 169 | `maintenance/partition-runway.service.ts:75` | prisma | `check` | partman.part_config, partman.show_partitions; partition parents and defaults | none | **system** | Hourly check. Table names come from partman config and are quoted with quoteQualified. |
+| 170 | `maintenance/partition-runway.service.ts:79` | prisma | `check` | partman.part_config, partman.show_partitions; partition parents and defaults | none | **system** | Hourly check. Table names come from partman config and are quoted with quoteQualified. |
+| 171 | `maintenance/partition-runway.service.ts:84` | prisma | `check` | partman.part_config, partman.show_partitions; partition parents and defaults | none | **system** | Hourly check. Table names come from partman config and are quoted with quoteQualified. |
+| 172 | `maintenance/partition-runway.service.ts:90` | prisma | `check` | partman.part_config, partman.show_partitions; partition parents and defaults | none | **system** | Hourly check. Table names come from partman config and are quoted with quoteQualified. |
+| 173 | `maintenance/trash-purge.service.ts:103` | prisma | `purgeExpired` | none (SET LOCAL, L103, L104); item (FOR UPDATE SKIP LOCKED, L105) | item ids from the expired-trash sweep | **system** | Trash purge cron. |
+| 174 | `maintenance/trash-purge.service.ts:104` | prisma | `purgeExpired` | none (SET LOCAL, L103, L104); item (FOR UPDATE SKIP LOCKED, L105) | item ids from the expired-trash sweep | **system** | Trash purge cron. |
+| 175 | `maintenance/trash-purge.service.ts:105` | prisma | `purgeExpired` | none (SET LOCAL, L103, L104); item (FOR UPDATE SKIP LOCKED, L105) | item ids from the expired-trash sweep | **system** | Trash purge cron. |
+| 176 | `metrics/job-metrics.ts:162` | prisma | `query` | none (SET LOCAL, L162); job tables (L163) | none | **system** | Prometheus job queue gauges, install-wide counts. |
+| 177 | `metrics/job-metrics.ts:163` | prisma | `query` | none (SET LOCAL, L162); job tables (L163) | none | **system** | Prometheus job queue gauges, install-wide counts. |
+| 178 | `notifications/notifications-cron.service.ts:111` | prisma | `prune` | notification | none (retention sweep) | **system** | Retention cron. |
+| 179 | `offline-package/offline-package.service.ts:126` | prisma | `claimNext` | offline_package | none (queue claim) | **system** | Worker claim. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
+| 180 | `osm/osm-scrub.service.ts:167` | prisma | `purgeScope` | observation | scope `osm:<hash>` from osm_query_cache | **system** | OSM cache scrub cron. Refuses any scope not matching `^osm:[A-Za-z0-9_-]+$`. |
+| 181 | `osm/osm.service.ts:578` | prisma | `writeFeaturesToScope` | observation | scope `osm:<hash>` of the query | **system** | Shared OSM cache, content-addressed, public OpenStreetMap data. Not tenant data. |
+| 182 | `osm/osm.service.ts:615` | prisma | `readFeaturesFromScope` | observation | scope `osm:<hash>` | **system** | Same shared OSM cache. |
+| 183 | `postgis-live/postgis-live.service.ts:117` | pg | `probe` | external database catalog | service item id | **external** | Customer PostGIS, not the portal database. loadService(user, id, { edit: true }) checks canRead + canEdit. |
+| 184 | `postgis-live/postgis-live.service.ts:133` | pg | `probe` | external database catalog | service item id | **external** | Customer PostGIS, not the portal database. loadService(user, id, { edit: true }) checks canRead + canEdit. |
+| 185 | `postgis-live/postgis-live.service.ts:165` | pg | `probe` | external database catalog | service item id | **external** | Customer PostGIS, not the portal database. loadService(user, id, { edit: true }) checks canRead + canEdit. |
+| 186 | `postgis-live/postgis-live.service.ts:346` | pg | `readFeatures` | external database table | service item id | **external** | loadService(user, id) checks canRead. |
+| 187 | `postgis-live/postgis-live.service.ts:445` | pg | `tryConnection` | external database (SET, version) | host from request | **external** | testConnection: assertCanAuthorPostgis + assertPostgisHost allowlist. |
+| 188 | `postgis-live/postgis-live.service.ts:446` | pg | `tryConnection` | external database (SET, version) | host from request | **external** | testConnection: assertCanAuthorPostgis + assertPostgisHost allowlist. |
+| 189 | `postgis-live/postgis-live.service.ts:584` | pg | `applyStatementTimeout` | external database (set_config) | none | **external** | Pool setup for an item-checked external connection. |
+| 190 | `postgis-live/postgis-table-preview.ts:41` | pg | `listGeometryTablesPreview` | external database catalog and counts | none | **external** | Called from probe (canEdit on the service item). |
+| 191 | `postgis-live/postgis-table-preview.ts:49` | pg | `listGeometryTablesPreview` | external database catalog and counts | none | **external** | Called from probe (canEdit on the service item). |
+| 192 | `public/ogc/records-core.ts:113` | prisma | `queryPublicRecords` | item | list scope from `publicListScope` (`?org=`) | **item-scoped** | Public OGC records bbox filter. Only public, live items, and only the named organization's when the list is held to one (the same limit the outer query has). |
+| 193 | `public/public.controller.ts:1356` | prisma | `publicItemsFor` | item | ids from `item.findMany({ orgId, access: public })` | **item-scoped** | Public landing. Reads `template` only for rows already filtered to public items of the org. |
+| 194 | `scripts/script-runner.worker.ts:161` | prisma | `pruneOldRuns` | script_run | none (retention) | **system** | Script runner worker. |
+| 195 | `scripts/script-runner.worker.ts:181` | prisma | `claimOne` | script_run | none (queue claim) | **system** | Script runner worker. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
+| 196 | `scripts/script-schedule.service.ts:159` | prisma | `reconcile` | item (scripts) | none (all script items) | **system** | Schedule reconciler, install-wide. |
+| 197 | `storage/key-ownership.ts:149` | prisma | `isKeyReferencedElsewhere` | item, feature_attachment | storage key | **system** | Cross-org reference check before deleting an object. Runs inside user delete requests and returns only a boolean. Under RB-06 it must see every org or it may delete an object another org still references. |
+| 198 | `storage/storage.controller.ts:379` | prisma | `findItemIdOwningKey` | item | storage key from the URL | **item-scoped** | StorageController download: the returned id is then checked with ItemsService.get + canRead (signed in) or `access = public` (anonymous) before any bytes are sent. |
+| 199 | `tile-layer/pyramid.worker.ts:166` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
+| 200 | `tile-layer/pyramid.worker.ts:182` | prisma | `reclaimStaleTilings` | item | none (stale sweep) | **system** | Pyramid worker. |
+| 201 | `tile-layer/pyramid.worker.ts:219` | prisma | `claimNext` | item | none (queue claim) | **system** | Pyramid worker. |
+| 202 | `tile-layer/pyramid.worker.ts:255` | prisma | `beatHeartbeat` | item | claimed item id | **system** | Pyramid worker. |
+| 203 | `tile-layer/pyramid.worker.ts:542` | prisma | `applyPatch` | item | claimed item id | **system** | Pyramid worker. |
+| 204 | `tile-layer/pyramid.worker.ts:550` | prisma | `applyPatch` | item | claimed item id | **system** | Pyramid worker. |
+| 205 | `tile-layer/pyramid.worker.ts:567` | prisma | `clearTilingError` | item | claimed item id | **system** | Pyramid worker. |
+| 206 | `tile-layer/pyramid.worker.ts:575` | prisma | `clearTilingError` | item | claimed item id | **system** | Pyramid worker. |
+| 207 | `tile-layer/pyramid.worker.ts:610` | prisma | `markFailed` | item | claimed item id | **system** | Pyramid worker. |
+| 208 | `tools/recipe-runner.service.ts:546` | prisma | `runSelectionInternal` | observation (through composed CTEs) | target and step source item ids from the recipe | **item-scoped** | items.get(target) + assertFullyReadableLayer on the target and on every step dependency (items.get + isFeatureReadLimited). |
+| 209 | `tools/recipe-runner.service.ts:1174` | prisma | `filterByCorridor` | none (PostGIS on bound values) | none | **system** | Pure computation on request features. Reads no table. |
+| 210 | `tools/recipe-runner.service.ts:1209` | prisma | `buildAnchorBuffers` | none (PostGIS on bound values) | none | **system** | Pure computation. Reads no table. |
+| 211 | `tools/recipe-runner.service.ts:1334` | prisma | `computeAoiBbox` | observation | AOI layer item id from the request | **item-scoped** | Sign-in required, then ItemsService.isFeatureReadLimited (runs items.get, refuses row or area limited shares). |
+| 212 | `tools/recipe-runner.service.ts:1352` | prisma | `computeAoiBbox` | observation | AOI layer item id from the request | **item-scoped** | Sign-in required, then ItemsService.isFeatureReadLimited (runs items.get, refuses row or area limited shares). |
+| 213 | `area-of-interest/area-of-interest.service.ts:62` | prisma | `register` | none (PostGIS on bound values) | none | **system** | What's Here area resolve (#796): union, make valid, buffer the caller's own shape. Reads no table. Public endpoint; input size checked first. |
+| 214 | `area-of-interest/area-of-interest.service.ts:103` | prisma | `register` | area_of_interest (INSERT ... ON CONFLICT) | hash of the resolved shape | **system** | Stores a shape only, no org and no feature data. Shared across orgs by design: the row reveals nothing, and every read that names it runs under the caller's own layer access. |
+| 215 | `featureserver/feature-oid.service.ts:156` | prisma | `backfill` | none (SET LOCAL statement_timeout) | none | **system** | Lifts the timeout for one ObjectID backfill transaction. |
+| 216 | `featureserver/feature-oid.service.ts:162` | prisma | `backfill` | feature_oid (INSERT ... SELECT from observation) | scope from an item the cron listed, or from a FeatureServer route that already checked the caller can read the layer | **item-scoped** | Writes only ObjectID numbers for one scope; returns nothing. Leader cron (system) or the FeatureServer routes (PR 2+), which check layer access first. |
+| 217 | `featureserver/feature-oid.ts:28` | prisma | `forgetItemOids` | feature_oid (DELETE by scope prefix) | `itemId` of the item being purged | **item-scoped** | Called from tearDownItemBackingStorage, same checks as rows 154 to 156. |
+| 218 | `featureserver/feature-oid.ts:29` | prisma | `forgetItemOids` | feature_oid_scope (DELETE by scope prefix) | `itemId` of the item being purged | **item-scoped** | As row 216. |
+| 219 | `featureserver/feature-oid.ts:30` | prisma | `forgetItemOids` | featureserver_layer (DELETE by item id) | `itemId` of the item being purged | **item-scoped** | As row 216. |
+| 220 | `featureserver/featureserver-query.service.ts:65` | prisma | `checkSr` | spatial_ref_sys | SRID from the query | **system** | PostGIS catalog lookup; no tenant data. |
+| 221 | `featureserver/featureserver-query.service.ts:164` | prisma | `features` | feature_oid, observation | scope from FeatureServerAccessService | **item-scoped** | FeatureServerAccessService.service (ItemsService.get for a signed-in caller, `access = public` for anonymous) then `.layer` (SharingService.featureScopeFor, or the public-tier boundary). Geo limit and own-rows clip applied in rowsSql. Where clause compiled by esri-sql.ts: field names checked against the layer schema and bound, values bound. |
+| 222 | `featureserver/featureserver-query.service.ts:197` | prisma | `ids` | feature_oid, observation | as row 220 | **item-scoped** | As row 220. |
+| 223 | `featureserver/featureserver-query.service.ts:204` | prisma | `count` | feature_oid, observation | as row 220 | **item-scoped** | As row 220. |
+| 224 | `featureserver/featureserver-query.service.ts:212` | prisma | `extent` | feature_oid, observation | as row 220 | **item-scoped** | As row 220. |
+| 225 | `featureserver/featureserver-query.service.ts:225` | prisma | `layerExtent` | observation | scope from FeatureServerAccessService | **item-scoped** | Same access check as row 220. Returns the extent of every version ever written, not features; not clipped, like the bbox already shown in item metadata. |
+| 226 | `featureserver/featureserver-query.service.ts:235` | prisma | `project` | none (PostGIS on bound values) | none | **system** | Reprojects an extent. Reads no table. |
+| 227 | `featureserver/featureserver-query.service.ts:288` | raw | `statistics` | none (column alias) | none | **system** | `Prisma.raw` of a fixed alias `g<n>`; no input. |
+| 228 | `featureserver/featureserver-query.service.ts:289` | raw | `statistics` | none (column alias) | none | **system** | Fixed alias `s<n>`; no input. |
+| 229 | `featureserver/featureserver-query.service.ts:293` | raw | `statistics` | none (column alias) | none | **system** | GROUP BY of the fixed `g<n>` aliases. |
+| 230 | `featureserver/featureserver-query.service.ts:294` | raw | `statistics` | none (column alias) | none | **system** | ORDER BY of the fixed `g<n>` aliases. |
+| 231 | `featureserver/featureserver-query.service.ts:296` | prisma | `statistics` | feature_oid, observation | as row 220 | **item-scoped** | As row 220. Statistic types and fields checked in esri-query-params.ts. |
+| 232 | `featureserver/featureserver-query.service.ts:324` | raw | `distinct` | none (column alias) | none | **system** | Fixed alias `d<n>`; no input. |
+| 233 | `featureserver/featureserver-query.service.ts:328` | prisma | `distinct` | feature_oid, observation | as row 220 | **item-scoped** | As row 220. |
+| 234 | `featureserver/featureserver-query.service.ts:332` | raw | `distinct` | none (column alias) | none | **system** | ORDER BY of the fixed `d<n>` aliases. |
+| 235 | `featureserver/featureserver-query.service.ts:333` | prisma | `distinct` | feature_oid, observation | as row 220 | **item-scoped** | As row 220. |
+| 236 | `featureserver/featureserver-query.service.ts:251` | prisma | `toWgs84` | none (PostGIS on bound values) | none | **system** | Reprojects edit geometries to EPSG:4326. Reads no table. |
+| 237 | `featureserver/featureserver-query.service.ts:272` | prisma | `outsideLimit` | none (PostGIS on bound values) | geo limit from SharingService.featureScopeFor | **system** | Same test as the feature routes' assertGeometriesInsideLimit, on applyEdits geometries. Reads no table. |
+| 238 | `engine/data-layer.ts:1276` | prisma | `commitLayersSync` | item (FOR UPDATE) | `itemId` from FeatureServerAccessService | **item-scoped** | As rows 59 and 60, for several sublayers in one transaction. Callers checked edit rights first (access.layer(..., 'edit'): ItemsService.assertCanEdit, assertLayerEditingEnabled, featureScopeFor edit). |
+| 239 | `engine/data-layer.ts:1307` | prisma | `commitLayersSync` | item (UPDATE data_json) | as row 237 | **item-scoped** | As row 237. |
+| 240 | `featureserver/feature-oid.service.ts:159` | prisma | `backfill` | none (pg_advisory_xact_lock) | scope as row 215, bound as a parameter | **system** | Lets one replica at a time backfill a scope. Takes a lock and reads no table. |
 
 ## Keeping this up to date
 
