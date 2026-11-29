@@ -702,7 +702,7 @@ export class PublicController {
         access: 'public',
         deletedAt: null,
       },
-      select: { id: true, orgId: true, data: true, ...PUBLIC_TIER_SELECT },
+      select: { id: true, data: true, ...PUBLIC_TIER_SELECT },
     });
     if (!item) throw new NotFoundException('Item not found');
     const layer = pickV3Layer(item.data, layerId);
@@ -728,13 +728,11 @@ export class PublicController {
     }
 
     const via = await this.resolvePublicVia(parsed.via);
-    // A What's Here area is locked to its org, and a signed-out reader
-    // is stamped as none, so the area reads run as the layer's org.
-    const inAreaOrg = <T,>(fn: () => Promise<T>): Promise<T> =>
-      parsed.areaId === undefined ? fn() : this.areas.within(item.orgId, fn);
-    const areaOfInterestId = await inAreaOrg(() =>
-      this.areas.touch(parsed.areaId, item.orgId),
-    );
+    // A What's Here area is locked to the org that saved it, which is
+    // not always the layer's (a public map of one org can show another's
+    // public layer). Read it once as its own org and hand the shape on.
+    const area = await this.areas.resolve(parsed.areaId);
+    const areaOfInterestId = area?.id;
 
     const opts: {
       groupBy?: string[];
@@ -742,6 +740,7 @@ export class PublicController {
       bbox?: [number, number, number, number];
       geoLimit?: unknown;
       areaOfInterestId?: string;
+      areaOfInterestGeometry?: string;
       where?: typeof parsed.where;
       via?: EngineVia;
       bin?: typeof parsed.bin;
@@ -757,6 +756,7 @@ export class PublicController {
     if (parsed.limit !== undefined) opts.limit = parsed.limit;
     if (parsed.asOf !== undefined) opts.asOf = parsed.asOf;
     if (areaOfInterestId) opts.areaOfInterestId = areaOfInterestId;
+    if (area?.geometry !== undefined) opts.areaOfInterestGeometry = area.geometry;
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
@@ -765,11 +765,9 @@ export class PublicController {
     // Same error mapping as the authenticated endpoint; the two must
     // not diverge, because the anonymous dashboard is the one most
     // likely to be hammered by a stranger's browser tabs.
-    let result: Awaited<ReturnType<typeof this.v3.aggregateFeatures>>;
+    let result: Awaited<ReturnType<DataLayerFeaturesService['aggregateFeatures']>>;
     try {
-      result = await inAreaOrg(() =>
-        this.v3.aggregateFeatures(itemId, layerId, opts),
-      );
+      result = await this.v3.aggregateFeatures(itemId, layerId, opts);
     } catch (e) {
       if (e instanceof TileCacheAbortedError) {
         if (!res.writableEnded) res.end();

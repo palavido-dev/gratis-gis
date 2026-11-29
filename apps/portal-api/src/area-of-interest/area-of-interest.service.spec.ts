@@ -22,7 +22,9 @@ type Sql = { strings: readonly string[]; values: unknown[] };
 const sql = (strings: readonly string[], values: unknown[]): Sql => ({ strings, values });
 
 /** A fake Prisma that answers by the text of each raw query. */
-function fakePrisma(opts: { publicItemOrg?: string; orgRows?: number; tableRows?: number } = {}) {
+function fakePrisma(
+  opts: { publicItemOrg?: string; orgRows?: number; tableRows?: number; areaOrg?: string } = {},
+) {
   const inserts: Sql[] = [];
   const queries: string[] = [];
   const text = (s: Sql) => s.strings.join('?');
@@ -38,6 +40,9 @@ function fakePrisma(opts: { publicItemOrg?: string; orgRows?: number; tableRows?
       if (t.includes('ST_UnaryUnion')) {
         return [{ geojson: GEOJSON, m2: 0, w: 1, s: 2, e: 1, n: 2, empty: false }];
       }
+      if (t.includes('SELECT org_id::text')) return opts.areaOrg ? [{ org: opts.areaOrg }] : [];
+      if (t.includes('WITH hit')) return [{ n: 1 }];
+      if (t.includes('ST_AsGeoJSON(geom')) return [{ g: GEOJSON, m2: 12 }];
       if (t.includes('WHERE org_id =')) {
         return [{ present: false, n: opts.orgRows ?? 0, bytes: 0 }];
       }
@@ -92,6 +97,15 @@ describe('AreaOfInterestService in single mode', () => {
   });
 });
 
+describe('AreaOfInterestService install-wide ceiling', () => {
+  it('still refuses a row with no org (single mode) when the table is full', async () => {
+    const p = fakePrisma({ tableRows: 50_000 });
+    await expect(runAsAnonymous(() => service(p).register(BODY))).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+});
+
 describe('AreaOfInterestService in multi mode', () => {
   beforeEach(() => {
     process.env.GRATIS_TENANCY = 'multi';
@@ -127,7 +141,7 @@ describe('AreaOfInterestService in multi mode', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('refuses a new shape when the org is at its own ceiling, whatever the table holds', async () => {
+  it('refuses a new shape when the org is at its own ceiling', async () => {
     process.env.AOI_MAX_ROWS_PER_ORG = '10';
     const p = fakePrisma({ orgRows: 10, tableRows: 0 });
     await expect(runAsOrg(ORG_A, () => service(p).register(BODY))).rejects.toBeInstanceOf(
@@ -136,29 +150,52 @@ describe('AreaOfInterestService in multi mode', () => {
     expect(p.inserts).toHaveLength(0);
   });
 
-  it('still refuses at the table\'s own ceiling', async () => {
-    const p = fakePrisma({ orgRows: 0, tableRows: 50_000 });
-    await expect(runAsOrg(ORG_A, () => service(p).register(BODY))).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
-    );
-  });
-
   it('reads an id as expired for a caller with no org to read it as', async () => {
     await expect(service(fakePrisma()).touch('a'.repeat(32))).rejects.toBeInstanceOf(
       GoneException,
     );
   });
 
-  it('within runs a signed-out read as the layer\'s org and leaves a signed-in one alone', async () => {
-    const svc = service(fakePrisma());
-    const seen = async () => (await import('../common/tenant-context.js')).currentTenant();
-    expect(await runAsAnonymous(() => svc.within(ORG_B, seen))).toMatchObject({
-      kind: 'org',
-      orgId: ORG_B,
-    });
-    expect(await runAsOrg(ORG_A, () => svc.within(ORG_B, seen))).toMatchObject({
-      kind: 'org',
-      orgId: ORG_A,
-    });
+  it('resolves a signed-out read as the org that saved the area, and hands back its shape', async () => {
+    const p = fakePrisma({ areaOrg: ORG_A });
+    const out = await runAsAnonymous(() => service(p).resolve('a'.repeat(32)));
+    expect(out).toEqual({ id: 'a'.repeat(32), geometry: GEOJSON, squareMeters: 12 });
+    // The mark-used query ran, and only after the area's org was known.
+    expect(p.queries.some((q) => q.includes('WITH hit'))).toBe(true);
+  });
+
+  it('reads an id nobody holds as expired for a signed-out reader', async () => {
+    await expect(
+      runAsAnonymous(() => service(fakePrisma()).resolve('b'.repeat(32))),
+    ).rejects.toBeInstanceOf(GoneException);
+  });
+
+  it('only accepts a public map, app, dashboard or layer as the item an area is for', async () => {
+    const p = fakePrisma({ publicItemOrg: ORG_A });
+    await runAsAnonymous(() => service(p).register({ ...BODY, itemId: ITEM }));
+    expect(p.prisma.item.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          access: 'public',
+          type: { in: ['map', 'web_app', 'dashboard', 'data_layer'] },
+        }),
+      }),
+    );
+  });
+
+  it('gives a signed-out caller half of the org\'s room', async () => {
+    process.env.AOI_MAX_ROWS_PER_ORG = '10';
+    const p = fakePrisma({ publicItemOrg: ORG_A, orgRows: 5 });
+    await expect(
+      runAsAnonymous(() => service(p).register({ ...BODY, itemId: ITEM })),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    // A signed-in member of the same org still fits.
+    const q = fakePrisma({ orgRows: 5 });
+    await expect(runAsOrg(ORG_A, () => service(q).register(BODY))).resolves.toBeDefined();
+  });
+
+  it('does not hold an org\'s row to the install-wide ceiling', async () => {
+    const p = fakePrisma({ orgRows: 0, tableRows: 1_000_000 });
+    await expect(runAsOrg(ORG_A, () => service(p).register(BODY))).resolves.toBeDefined();
   });
 });

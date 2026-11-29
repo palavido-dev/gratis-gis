@@ -1035,7 +1035,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/feedback': skip('no-tenant-data', 'anonymous feedback form; sends mail'),
   'POST /api/areas-of-interest': skip(
     'no-tenant-data',
-    "What's Here area resolve (#796): stores a shape only and reads no table. In many-org mode the row is tagged with, and locked to, the caller's org (or the public item's); area-of-interest.pg.spec.ts covers it",
+    "What's Here area resolve (#796): stores a shape only and reads no table. In many-org mode the row is tagged with, and locked to, the caller's org (or the public item's); area-of-interest.pg.spec.ts covers the lock, area-of-interest.service.spec.ts the rest",
   ),
   'POST /api/whats-here/report': skip(
     'public-by-design',

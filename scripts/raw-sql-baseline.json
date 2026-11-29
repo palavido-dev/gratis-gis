@@ -37,7 +37,7 @@
       "raw": 0
     },
     "apps/portal-api/src/area-of-interest/area-of-interest.service.ts": {
-      "prisma": 7,
+      "prisma": 9,
       "pg": 0,
       "raw": 0
     },
