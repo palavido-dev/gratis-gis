@@ -75,14 +75,14 @@ export function buildStartBody(
 /**
  * Whether the portal shows this page while the organization is
  * suspended. A suspended organization gets a full-page notice instead
- * of the app, but its admin must still reach the export pages: the
- * notice promises that exports keep working.
+ * of the app, but its admin must still reach the export page: the
+ * notice promises that exports keep working. Only admins get this
+ * far (members are refused at sign-in), so "Download my items" is
+ * not on the list: the API refuses a suspended org's non-admins.
  */
 export function pageAllowedWhenSuspended(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
-  return [ADMIN_EXPORT_PATH, MY_EXPORTS_PATH].some(
-    (p) => pathname === p || pathname === `${p}/`,
-  );
+  return pathname === ADMIN_EXPORT_PATH || pathname === `${ADMIN_EXPORT_PATH}/`;
 }
 
 /** The API's own sentence from an error body, or null. */

@@ -27,10 +27,11 @@ function row(over: Partial<OrgExportRow>): OrgExportRow {
 }
 
 describe('org export page rules', () => {
-  it('lets a suspended organization reach the export pages and nothing else', () => {
+  it('lets a suspended organization reach the admin export page and nothing else', () => {
     expect(pageAllowedWhenSuspended(ADMIN_EXPORT_PATH)).toBe(true);
     expect(pageAllowedWhenSuspended(`${ADMIN_EXPORT_PATH}/`)).toBe(true);
-    expect(pageAllowedWhenSuspended(MY_EXPORTS_PATH)).toBe(true);
+    // Members cannot export while suspended, so their page is not let through.
+    expect(pageAllowedWhenSuspended(MY_EXPORTS_PATH)).toBe(false);
     expect(pageAllowedWhenSuspended('/admin')).toBe(false);
     expect(pageAllowedWhenSuspended('/admin/export-secrets')).toBe(false);
     expect(pageAllowedWhenSuspended('/items')).toBe(false);

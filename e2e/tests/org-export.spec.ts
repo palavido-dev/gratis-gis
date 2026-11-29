@@ -144,19 +144,39 @@ test('the organization archive is chosen on its own', async ({ page }) => {
   expect(rows[0]?.formats).toEqual(['archive']);
 });
 
-test('a suspended organization still reaches the Export page', async ({ page }) => {
+/**
+ * Needs a hosted (multi mode) stack and the operator interface, which
+ * answers only from the internal network:
+ *   E2E_OPERATOR_URL=http://localhost:4000/operator/v1 E2E_OPERATOR_TOKEN=<token whose
+ *   sha256 is in OPERATOR_API_TOKEN_SHA256>
+ * The org is really suspended on the server, then put back.
+ */
+const OP_URL = process.env.E2E_OPERATOR_URL;
+const OP_TOKEN = process.env.E2E_OPERATOR_TOKEN;
+
+test('a really suspended organization still reaches the Export page', async ({ page, request }) => {
+  test.skip(!OP_URL || !OP_TOKEN, 'set E2E_OPERATOR_URL and E2E_OPERATOR_TOKEN (multi mode stack)');
   await mockExportApi(page);
-  await page.route('**/api/portal/org-state', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ state: 'suspended' }),
-    }),
-  );
   await signIn(page, '/items');
-  // The full-page notice offers the way to the export page.
-  await expect(page.getByRole('alert')).toBeVisible();
-  await page.getByRole('link', { name: /export data/i }).click();
-  await page.waitForURL(/\/admin\/export/);
-  await expect(page.getByTestId('export-start')).toBeVisible();
+  const me = await page.request.get('/api/portal/users/me');
+  const orgId = ((await me.json()) as { orgId: string }).orgId;
+
+  const move = (state: 'suspended' | 'active') =>
+    request.patch(`${OP_URL}/orgs/${orgId}`, {
+      headers: { authorization: `Bearer ${OP_TOKEN}` },
+      data: { state, stateReason: 'e2e export page check' },
+    });
+  expect((await move('suspended')).ok()).toBe(true);
+  try {
+    await page.goto('/items');
+    // The full-page notice offers the way to the export page, and the
+    // page loads (its role check no longer depends on a blocked route).
+    await expect(page.getByRole('alert')).toBeVisible();
+    await page.getByRole('link', { name: /export data/i }).click();
+    await page.waitForURL(/\/admin\/export/);
+    await expect(page.getByTestId('export-start')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  } finally {
+    expect((await move('active')).ok()).toBe(true);
+  }
 });

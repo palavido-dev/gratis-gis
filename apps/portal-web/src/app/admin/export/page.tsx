@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { redirect } from 'next/navigation';
 import { Download } from 'lucide-react';
 
-import { apiFetch } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { ExportView } from './export-view';
@@ -16,17 +14,13 @@ export async function generateMetadata() {
  * Admin page for exporting the whole organization (#869, #900).
  * It works while the organization is read-only or suspended: the
  * export routes allow both, and the portal's suspended notice links
- * here. The API is the real guard; the redirect only spares a
- * non-admin a raw refusal.
+ * here. There is deliberately no role lookup on the server: the
+ * usual one (`/users/me`) is refused while the organization is
+ * suspended, which would bounce the admin back to the notice. The
+ * export API is the guard and answers a non-admin's whole-organization
+ * request with its own sentence.
  */
 export default async function AdminExportPage() {
-  let me: { orgRole: string };
-  try {
-    me = await apiFetch<{ orgRole: string }>('/api/users/me');
-  } catch {
-    redirect('/items');
-  }
-  if (me.orgRole !== 'admin') redirect('/items');
   const locale = await getServerLocale();
 
   return (
