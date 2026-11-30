@@ -268,7 +268,6 @@ describe('screen units', () => {
 
 describe('screenCsv area headline (#860)', () => {
   const base = {
-    layers: [],
     lengthUnit: 'feet' as const,
     headers: {
       layer: 'Layer',
@@ -278,29 +277,37 @@ describe('screenCsv area headline (#860)', () => {
       length: 'Length',
       percent: 'Percent',
       sum: (l: string) => l,
+      areaLabel: 'Area (readable)',
       areaExact: 'Exact area (m²)',
     },
   };
-  it('opens with a size-based unit in pt-BR and the exact square metres', () => {
+  const layer = {
+    layer: landCover,
+    screen: { total: { value: null, count: 3, measure: SQM_PER_ACRE } },
+  };
+  it('keeps the header on line 1 and adds the area to each row in pt-BR', () => {
     const csv = screenCsv({
       ...base,
+      layers: [layer],
       area: { squareMeters: 1_840_880.8, distanceMeters: 0 },
       areaUnit: 'hectares',
       areaPerUnit: 10_000,
       headline: { locale: 'pt-BR', system: 'metric' },
     });
-    const [first, blank] = csv.slice(1).split('\r\n');
-    expect(first).toBe('Area,"1,84 km²",Exact area (m²),1840880.8');
-    expect(blank).toBe('');
+    const [head, row] = csv.slice(1).split('\r\n');
+    expect(head!.startsWith('Layer,')).toBe(true);
+    expect(head!.endsWith(',Area (readable),Exact area (m²)')).toBe(true);
+    expect(row!.endsWith(',"1,84 km²",1840880.8')).toBe(true);
   });
   it('uses square miles for an imperial en-US reader', () => {
     const csv = screenCsv({
       ...base,
+      layers: [layer],
       area: { squareMeters: 1_840_880.8, distanceMeters: 0 },
       areaUnit: 'acres',
       areaPerUnit: SQM_PER_ACRE,
       headline: { locale: 'en-US', system: 'imperial' },
     });
-    expect(csv.slice(1).split('\r\n')[0]).toBe('Area,0.71 mi²,Exact area (m²),1840880.8');
+    expect(csv.slice(1).split('\r\n')[1]!.endsWith(',0.71 mi²,1840880.8')).toBe(true);
   });
 });

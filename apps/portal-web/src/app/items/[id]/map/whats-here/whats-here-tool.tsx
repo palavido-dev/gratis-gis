@@ -941,6 +941,7 @@ export function WhatsHereTool({
       areaPerUnit,
       headline: { locale, system: isImperialAreaUnit(areaUnit) ? 'imperial' : 'metric' },
       headers: {
+        areaLabel: t('whatsHere.csvAreaLabel'),
         areaExact: t('whatsHere.csvAreaExact'),
         layer: t('whatsHere.csvLayer'),
         category: t('whatsHere.csvCategory'),
