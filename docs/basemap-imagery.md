@@ -9,8 +9,7 @@ its own account with that provider.
 
 1. Create a new item, type Basemap (or open an existing basemap).
 2. Under "Worldwide imagery from a provider", pick MapTiler Satellite,
-   MapTiler Hybrid, Esri World Imagery, Mapbox Satellite or Mapbox
-   Satellite Streets. The tile address and the credit the provider asks
+   MapTiler Hybrid or Esri World Imagery. The tile address and the credit the provider asks
    for are filled in.
 3. Paste the key from your own account with the provider and save.
 
@@ -31,7 +30,6 @@ before turning one on, and check the attribution text they require:
 | --- | --- | --- |
 | MapTiler | https://www.maptiler.com/terms/cloud/ | The free plan is non-commercial. A server-side tile cache or proxy is not allowed without written approval. |
 | Esri World Imagery | https://location.arcgis.com/help/licensing-and-attribution/ | Needs an ArcGIS Location Platform key. Confirm with Esri that World Imagery is covered for your use. |
-| Mapbox | https://www.mapbox.com/legal/tos | Check how the terms apply to a MapLibre client. |
 
 ## How the key is kept
 
@@ -51,6 +49,10 @@ before turning one on, and check the attribution text they require:
 
 ## Not included
 
+- Mapbox. Mapbox requires its logo on any map that uses its imagery,
+  plus linked attribution text. The logo is a file from Mapbox's press
+  page, so the Mapbox presets are left out until it is added to the app
+  with a control that shows it.
 - Google tiles. Google's terms do not allow them outside its own APIs.
 - Offline basemap downloads of keyed imagery. This has not been tested,
   and providers restrict bulk downloads, so check the provider's terms

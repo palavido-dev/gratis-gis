@@ -131,10 +131,10 @@ export const BASEMAP_PRESETS: BasemapPreset[] = [
       'Worldwide satellite imagery. Needs a MapTiler Cloud key from a paid plan for commercial use.',
     kind: 'tile-url',
     tileUrl:
-      'https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}',
+      'https://api.maptiler.com/maps/satellite-v4/256/{z}/{x}/{y}.jpg?key={key}',
     keyParam: 'key',
     attribution:
-      '(c) MapTiler (c) OpenStreetMap contributors',
+      '<a href="https://www.maptiler.com/copyright/">&copy; MapTiler</a> <a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a>',
     termsUrl: 'https://www.maptiler.com/terms/cloud/',
     note: 'The free plan is non-commercial. Paid plans start at $30 per month.',
   },
@@ -145,10 +145,10 @@ export const BASEMAP_PRESETS: BasemapPreset[] = [
       'Worldwide satellite imagery with roads and place names on top.',
     kind: 'tile-url',
     tileUrl:
-      'https://api.maptiler.com/maps/hybrid/256/{z}/{x}/{y}.jpg?key={key}',
+      'https://api.maptiler.com/maps/hybrid-v4/256/{z}/{x}/{y}.jpg?key={key}',
     keyParam: 'key',
     attribution:
-      '(c) MapTiler (c) OpenStreetMap contributors',
+      '<a href="https://www.maptiler.com/copyright/">&copy; MapTiler</a> <a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a>',
     termsUrl: 'https://www.maptiler.com/terms/cloud/',
     note: 'The free plan is non-commercial. Paid plans start at $30 per month.',
   },
@@ -165,31 +165,6 @@ export const BASEMAP_PRESETS: BasemapPreset[] = [
       'Powered by Esri | Esri, Maxar, Earthstar Geographics, and the GIS User Community',
     termsUrl: 'https://location.arcgis.com/help/licensing-and-attribution/',
     note: 'Includes 2 million free basemap tiles a month, then $0.15 per 1,000.',
-  },
-  {
-    id: 'mapbox-satellite',
-    title: 'Mapbox Satellite',
-    description: 'Worldwide satellite imagery through a Mapbox access token.',
-    kind: 'tile-url',
-    tileUrl:
-      'https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}.jpg?access_token={key}',
-    keyParam: 'access_token',
-    attribution: '(c) Mapbox (c) OpenStreetMap contributors (c) Maxar',
-    termsUrl: 'https://www.mapbox.com/legal/tos',
-    note: 'Includes 750,000 free tile requests a month. Check the terms for your use.',
-  },
-  {
-    id: 'mapbox-satellite-streets',
-    title: 'Mapbox Satellite Streets',
-    description:
-      'Mapbox satellite imagery with roads and place names on top.',
-    kind: 'tile-url',
-    tileUrl:
-      'https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/256/{z}/{x}/{y}?access_token={key}',
-    keyParam: 'access_token',
-    attribution: '(c) Mapbox (c) OpenStreetMap contributors (c) Maxar',
-    termsUrl: 'https://www.mapbox.com/legal/tos',
-    note: 'Billed as Mapbox static tiles: 200,000 free a month, then $0.50 per 1,000.',
   },
 ];
 
