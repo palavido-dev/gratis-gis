@@ -14,6 +14,7 @@ import type { FeatureRecord } from '@gratis-gis/shared-types';
 import type { ExportAttachment, ExportItem, ExportSource } from '../org-export/export-builder.js';
 import { AgoTokenError, AgoWriteClient, AgoWriteError, MAX_THROTTLE_RETRIES } from './ago-write-client.js';
 import { toEsriGeometry, planLayer, toEsriFeature, newConvertStats, esriFieldName, GRATIS_ID_FIELD } from './esri-convert.js';
+import type { ExportAgoMsg } from './export-ago-msg.js';
 import { buildCodeAuthorizeUrl, exchangeCode, newPkce, openState, sealState } from './export-oauth.js';
 import { planExport, runExport, type ExportSelection, type MapKind, type MapRow, type MapStore } from './export-runner.js';
 import { FakeAgo } from './fake-ago.js';
@@ -59,9 +60,10 @@ describe('esri conversion', () => {
   });
 
   it('reports a geometry that does not match the layer instead of guessing', () => {
-    const notes: string[] = [];
+    const notes: ExportAgoMsg[] = [];
     expect(toEsriGeometry({ type: 'Polygon', coordinates: [] }, 'esriGeometryPoint', (m) => notes.push(m))).toBeNull();
     expect(notes).toHaveLength(1);
+    expect(notes[0]!.code).toBe('convert.notPoint');
   });
 
   it('maps field types, makes names legal and unique, and says what it changed', () => {
