@@ -532,6 +532,13 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Fixed
 
+- Field app: the centre pin took the colour of a layer's first
+  category, not of the one picked, on a layer with a unique-values
+  renderer. It now takes the picked category's colour (and a copied
+  feature's own category).
+- Field app: the pin could not snap onto the line or polygon still
+  being drawn, so a line could not end on its own first vertex. It now
+  snaps to that shape's earlier vertices and edges as well.
 - Putting the stored files back from an off-site copy (`offsite-cli.js
   put-objects`) now unpacks only the stored files, not the database dump
   in the same archive, so it needs far less disk.

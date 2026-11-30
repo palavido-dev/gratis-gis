@@ -240,12 +240,16 @@ export class MapFeatureSnapper {
     private readonly radiusPx: number = SNAP_RADIUS_PX,
   ) {}
 
-  /** terra-draw `snapping.toCustom`. */
+  /**
+   * terra-draw `snapping.toCustom`. `extra` adds geometries that are not
+   * drawn by a map layer, such as the shape still being drawn, so a
+   * vertex can snap back onto it.
+   */
   readonly snap = (
     event: SnapPointerEvent,
-    context?: { currentId?: unknown },
+    context?: { currentId?: unknown; extra?: ReadonlyArray<GeoJSON.Geometry> | undefined },
   ): LngLat | undefined => {
-    const hit = this.find(event, context?.currentId);
+    const hit = this.find(event, context?.currentId, context?.extra ?? []);
     if (!hit) {
       this.setLive(null, null);
       return undefined;
@@ -292,6 +296,7 @@ export class MapFeatureSnapper {
   private find(
     event: SnapPointerEvent,
     currentId: unknown,
+    extra: ReadonlyArray<GeoJSON.Geometry>,
   ): { coordinate: LngLat; geometry: GeoJSON.Geometry } | undefined {
     let layers: string[];
     try {
@@ -299,21 +304,23 @@ export class MapFeatureSnapper {
     } catch {
       return undefined; // style not loaded yet, or the map is gone
     }
-    if (layers.length === 0) return undefined;
+    if (layers.length === 0 && extra.length === 0) return undefined;
     const x = event.containerX;
     const y = event.containerY;
     const r = this.radiusPx;
-    let rendered: ReturnType<SnapMap['queryRenderedFeatures']>;
-    try {
-      rendered = this.map.queryRenderedFeatures(
-        [
-          [x - r, y - r],
-          [x + r, y + r],
-        ],
-        { layers },
-      );
-    } catch {
-      return undefined;
+    let rendered: ReturnType<SnapMap['queryRenderedFeatures']> = [];
+    if (layers.length > 0) {
+      try {
+        rendered = this.map.queryRenderedFeatures(
+          [
+            [x - r, y - r],
+            [x + r, y + r],
+          ],
+          { layers },
+        );
+      } catch {
+        return undefined;
+      }
     }
     // The feature being reshaped is still drawn at its old shape by its
     // layer; snapping onto that copy would pin a vertex where it was.
@@ -321,7 +328,8 @@ export class MapFeatureSnapper {
       typeof currentId === 'string' || typeof currentId === 'number' ? String(currentId) : null;
     const geometries = rendered
       .filter((f) => skip === null || String(f.properties?._global_id ?? '') !== skip)
-      .map((f) => f.geometry);
+      .map((f) => f.geometry)
+      .concat(extra);
     const hit = nearestSnap({ x, y }, geometries, {
       radiusPx: r,
       project: (c) => this.map.project(c),
