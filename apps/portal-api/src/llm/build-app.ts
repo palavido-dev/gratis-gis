@@ -170,3 +170,26 @@ function customApp(
     pages: [{ id: 'home', title: 'Home', widgets }],
   });
 }
+
+/**
+ * The widgets of the given kinds as a custom app would hold them, for
+ * adding to an app that exists. They read the map widget named
+ * `w_map`; the caller points them at the real one. Kinds that need a
+ * layer of their own (the attribute table) are not made here.
+ */
+export function customWidgetsFor(kinds: AppWidget[], mapId: string): CustomWidget[] {
+  const app = customApp(
+    { title: '', widgets: kinds.map((kind) => ({ kind })) },
+    mapId,
+    [],
+    [],
+  );
+  return app.pages[0]!.widgets.filter(
+    (widget) => widget.kind !== 'map' && (kinds as string[]).includes(widget.kind),
+  );
+}
+
+/** The viewer tool a widget kind maps to, if the plain viewer has it. */
+export function viewerToolFor(kind: AppWidget): ViewerTool | undefined {
+  return VIEWER_TOOL_FOR[kind];
+}
