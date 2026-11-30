@@ -52,6 +52,32 @@ describe('What’s Here report HTML (#796)', () => {
     expect(html).toContain('[totalOf]'.replace('{label}', 'Residents'));
   });
 
+  it('prints an average with how many features had a value, and names the weight (#853)', () => {
+    const html = renderWhatsHereReport(
+      doc({
+        labels: {
+          ...labels,
+          averageOf: 'Average {label}',
+          maxOf: 'Maximum {label}',
+          weightedBy: 'weighted by {weight}',
+          nOfM: '{n} of {m}',
+        },
+        layers: [
+          {
+            title: 'Listings',
+            geometry: 'point',
+            total: { value: null, count: 16, measure: null, sums: [187.5, 400], counts: [14, null] },
+            sumLabels: ['Price', 'Price'],
+            sumKinds: ['average', 'max'],
+            sumWeights: ['Units', undefined],
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('Average Price weighted by Units 187.5 (14 of 16)');
+    expect(html).toContain('Maximum Price 400');
+  });
+
   it('formats units with fewer decimals as numbers grow', () => {
     expect(formatArea(0.42 * ACRE, 'acres', 'en-US')).toBe('0.42 ac');
     expect(formatArea(1204 * ACRE, 'acres', 'en-US')).toBe('1,204 ac');

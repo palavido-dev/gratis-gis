@@ -18,6 +18,7 @@ const layerData = {
       editingPolicy: 'own-rows-only',
       fields: [
         { name: 'value', label: 'Assessed value', type: 'number' },
+        { name: 'units', label: 'Units', type: 'number' },
         { name: 'code', type: 'number', domain: { type: 'coded-value', values: [] } },
         {
           name: 'zone',
@@ -124,7 +125,33 @@ describe('WhatsHereReportService (#796)', () => {
       aggs: [
         { op: 'count', as: 'count' },
         { op: 'area', as: 'measure' },
-        { op: 'sum', field: 'value', as: 'sum_0' },
+        { op: 'sum', field: 'value', as: 'fig_0' },
+      ],
+    });
+  });
+
+  it('asks for the average, minimum and maximum an author chose, weighted and counted (#853)', async () => {
+    const { svc, v3 } = setup();
+    await svc.pdf({ id: 'u1' } as never, {
+      ...body(PUBLIC_ITEM),
+      layers: [
+        {
+          itemId: PUBLIC_ITEM,
+          layerKey: 'parcels',
+          title: 'Parcels',
+          sumFields: ['value'],
+          fields: [{ name: 'value', stats: ['average', 'min', 'max'], weightBy: 'units' }],
+        },
+      ],
+    });
+    expect(v3.aggregateFeatures.mock.calls[0]![2]).toMatchObject({
+      aggs: [
+        { op: 'count', as: 'count' },
+        { op: 'area', as: 'measure' },
+        { op: 'wavg', field: 'value', weight: 'units', as: 'fig_0' },
+        { op: 'countValues', field: 'value', as: 'n_0' },
+        { op: 'min', field: 'value', as: 'fig_1' },
+        { op: 'max', field: 'value', as: 'fig_2' },
       ],
     });
   });
