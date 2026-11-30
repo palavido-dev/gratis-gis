@@ -5,7 +5,7 @@
 
 import type { GeoJsonGeometry } from '@gratis-gis/engine';
 
-import type { FeedFeature, FeedMode } from './feed-types.js';
+import { setProp, type FeedFeature, type FeedMode } from './feed-types.js';
 
 /** A feature as the layer holds it now. */
 export interface ExistingFeature {
@@ -88,7 +88,7 @@ export function sameValue(a: unknown, b: unknown): boolean {
 /** Properties the layer adds itself (`_created_by`, `_observation_id`, ...). */
 export function ownProperties(p: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(p)) if (!k.startsWith('_')) out[k] = v;
+  for (const [k, v] of Object.entries(p)) if (!k.startsWith('_')) setProp(out, k, v);
   return out;
 }
 

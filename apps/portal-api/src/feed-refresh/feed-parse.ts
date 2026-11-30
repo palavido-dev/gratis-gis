@@ -10,6 +10,7 @@ import type { GeoJsonGeometry } from '@gratis-gis/engine';
 import { parseXml, type XmlElement, type XmlValue } from '../admin/xml-walker.js';
 import {
   FEED_MAX_FEATURES,
+  setProp,
   type FeedFeature,
   type FeedFormat,
   type FeedOptions,
@@ -95,7 +96,7 @@ function geojsonFeature(f: unknown): FeedFeature | null {
   if (!isRecord(f)) return null;
   const props = isRecord(f.properties) ? f.properties : isRecord(f.attributes) ? f.attributes : {};
   const properties: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(props)) properties[k] = scalar(v);
+  for (const [k, v] of Object.entries(props)) setProp(properties, k, scalar(v));
   return { properties, geometry: cleanGeometry(f.geometry) };
 }
 
@@ -232,7 +233,7 @@ export function parseCsv(text: string, options: FeedOptions = {}): ParsedFeed {
     headers.forEach((h, i) => {
       if (h === '' || geometryColumns.has(i)) return;
       const v = cells[i];
-      properties[h] = v === undefined || v === '' ? null : v;
+      setProp(properties, h, v === undefined || v === '' ? null : v);
     });
     let geometry: GeoJsonGeometry | null = null;
     if (useWkt) geometry = parseWkt(cells[wkt] ?? '');
@@ -432,12 +433,12 @@ export function parseKml(xml: string): ParsedFeed {
       for (const d of asArray(extended.Data)) {
         const e = el(d);
         const key = e && typeof e['@_name'] === 'string' ? (e['@_name'] as string) : null;
-        if (key) properties[key] = text(e?.value) ?? null;
+        if (key) setProp(properties, key, text(e?.value) ?? null);
       }
       for (const sd of asArray(el(extended.SchemaData)?.SimpleData)) {
         const e = el(sd);
         const key = e && typeof e['@_name'] === 'string' ? (e['@_name'] as string) : null;
-        if (key) properties[key] = text(sd) ?? null;
+        if (key) setProp(properties, key, text(sd) ?? null);
       }
     }
     collect(columns, properties);

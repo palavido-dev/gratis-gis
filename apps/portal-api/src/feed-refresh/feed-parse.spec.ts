@@ -176,3 +176,20 @@ describe('parseFeed', () => {
     expect(parseFeed('arcgis', '{"type":"FeatureCollection","features":[]}').features).toHaveLength(0);
   });
 });
+
+describe('column names that could reach a prototype', () => {
+  it('drops __proto__ and constructor columns and keeps the rest', () => {
+    const csv = 'id,__proto__,constructor,lat,lon\n1,x,y,33,-117\n';
+    const out = parseFeed('csv', csv, {});
+    const props = out.features[0]!.properties;
+    expect(Object.keys(props)).toEqual(['id']);
+    expect(Object.getPrototypeOf(props)).toBe(Object.prototype);
+    const gj = parseFeed(
+      'geojson',
+      '{"type":"FeatureCollection","features":[{"type":"Feature","geometry":null,"properties":{"__proto__":{"polluted":true},"a":1}}]}',
+      {},
+    );
+    expect(Object.keys(gj.features[0]!.properties)).toEqual(['a']);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+});

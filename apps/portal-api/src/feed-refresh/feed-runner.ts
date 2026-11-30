@@ -18,6 +18,7 @@ import { decryptFeedSecret } from './feed-secret.js';
 import {
   FEED_MAX_FEATURES,
   FEED_NOTIFY_AFTER_FAILURES,
+  setProp,
   type FeedAuthPlacement,
   type FeedFeature,
   type FeedFormat,
@@ -79,7 +80,7 @@ export function mapAndValidate(
   features.forEach((f, i) => {
     const mapped: Record<string, unknown> = {};
     for (const [source, target] of map) {
-      if (Object.prototype.hasOwnProperty.call(f.properties, source)) mapped[target] = f.properties[source];
+      if (Object.prototype.hasOwnProperty.call(f.properties, source)) setProp(mapped, target, f.properties[source]);
     }
     const result = validateFeatureProperties(schema.fields, mapped, {
       mode: 'create',

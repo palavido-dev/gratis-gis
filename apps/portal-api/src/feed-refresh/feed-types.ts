@@ -42,3 +42,15 @@ export interface ParsedFeed {
   /** Source column names seen, in order, for the field mapper. */
   columns: string[];
 }
+
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Set a property whose name came from a remote feed or a saved map.
+ * A name that could reach the object's prototype is dropped, and the
+ * value is defined as an own property rather than assigned.
+ */
+export function setProp(target: Record<string, unknown>, key: string, value: unknown): void {
+  if (UNSAFE_KEYS.has(key)) return;
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
