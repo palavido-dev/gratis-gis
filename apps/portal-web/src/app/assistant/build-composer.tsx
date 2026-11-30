@@ -7,6 +7,8 @@ import { Mic, Square } from 'lucide-react';
 
 import { useT } from '@/lib/i18n/locale-context';
 
+import { BuildPlanEditor, type PlanNote, type WirePlan } from './build-plan-editor';
+
 interface BuiltItem {
   id: string;
   type: string;
@@ -17,7 +19,7 @@ interface BuildResponse {
   summary: string;
   created: BuiltItem[];
   /** What was asked for and not done. Always shown, never dropped. */
-  notDone: string[];
+  notDone: PlanNote[];
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -68,6 +70,8 @@ export function BuildComposer({ off = null }: { off?: BuildOff | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<BuildResponse | null>(null);
+  // The plan the model proposed, being looked at and edited. Nothing exists yet.
+  const [draft, setDraft] = useState<{ plan: WirePlan; notes: PlanNote[] } | null>(null);
   const [speechNote, setSpeechNote] = useState<string | null>(null);
   const recognition = useRef<{ stop: () => void } | null>(null);
 
@@ -112,48 +116,76 @@ export function BuildComposer({ off = null }: { off?: BuildOff | null }) {
     }
   }
 
+  /** Post JSON and read the answer, or the sentence to show when it fails. */
+  async function call<T>(path: string, payload: unknown): Promise<T | null> {
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const body = (await res.json().catch(() => ({}))) as T & {
+      message?: string;
+      code?: string;
+      providerStatus?: number;
+      providerMessage?: string;
+    };
+    if (res.ok) return body;
+    // An admin also gets what the provider said, such as a rejected
+    // setting, so there is no need to read the server log.
+    const providerNote = body.providerMessage
+      ? ` ${t('buildPage.providerSaid', {
+          message: body.providerMessage,
+          status: body.providerStatus ?? '',
+        })}`
+      : '';
+    setError(
+      body.code === 'ai_not_configured'
+        ? 'An organization admin needs to connect an AI provider before this can build anything.'
+        : `${body.message || 'The build did not finish.'}${providerNote}`,
+    );
+    return null;
+  }
+
+  /** Ask for a plan. Creates nothing. */
   async function submit() {
     const text = instruction.trim();
     if (!text || busy) return;
     setBusy(true);
     setError(null);
     setResult(null);
+    setDraft(null);
     try {
-      const res = await fetch('/api/portal/ai/build', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ instruction: text }),
-      });
-      const body = (await res.json().catch(() => ({}))) as {
-        message?: string;
-        code?: string;
-        providerStatus?: number;
-        providerMessage?: string;
+      const body = await call<{ plan: WirePlan; notes: PlanNote[] }>(
+        '/api/portal/ai/build/preview',
+        { instruction: text },
+      );
+      if (body) setDraft({ plan: body.plan, notes: body.notes ?? [] });
+    } catch {
+      setError('The build did not finish.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Build what the person approved, with their edits. */
+  async function approve() {
+    if (!draft || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const body = await call<{
         summary?: string;
         created?: BuiltItem[];
-        notDone?: string[];
-      };
-      if (!res.ok) {
-        // An admin also gets what the provider said, such as a rejected
-        // setting, so there is no need to read the server log.
-        const providerNote = body.providerMessage
-          ? ` ${t('buildPage.providerSaid', {
-              message: body.providerMessage,
-              status: body.providerStatus ?? '',
-            })}`
-          : '';
-        setError(
-          body.code === 'ai_not_configured'
-            ? 'An organization admin needs to connect an AI provider before this can build anything.'
-            : `${body.message || 'The build did not finish.'}${providerNote}`,
-        );
-        return;
+        notDone?: PlanNote[];
+      }>('/api/portal/ai/build/approve', { plan: draft.plan });
+      if (body) {
+        setResult({
+          summary: body.summary || 'Created.',
+          created: body.created ?? [],
+          notDone: Array.isArray(body.notDone) ? body.notDone : [],
+        });
+        setDraft(null);
       }
-      setResult({
-        summary: body.summary || 'Created.',
-        created: body.created ?? [],
-        notDone: Array.isArray(body.notDone) ? body.notDone : [],
-      });
     } catch {
       setError('The build did not finish.');
     } finally {
@@ -213,13 +245,23 @@ export function BuildComposer({ off = null }: { off?: BuildOff | null }) {
         <button
           type="button"
           onClick={() => void submit()}
-          disabled={disabled || busy || instruction.trim().length === 0}
+          disabled={disabled || busy || draft !== null || instruction.trim().length === 0}
           className="rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground disabled:opacity-50"
         >
-          {busy ? 'Building…' : 'Build it'}
+          {busy && !draft ? t('buildPage.planning') : t('buildPage.planIt')}
         </button>
       </div>
       {speechNote ? <p className="text-sm text-muted">{speechNote}</p> : null}
+      {draft ? (
+        <BuildPlanEditor
+          plan={draft.plan}
+          notes={draft.notes}
+          busy={busy}
+          onChange={(plan) => setDraft({ ...draft, plan })}
+          onApprove={() => void approve()}
+          onDiscard={() => setDraft(null)}
+        />
+      ) : null}
       {error ? <p className="text-sm text-ink-0">{error}</p> : null}
       {result ? (
         <div className="rounded-md border border-border bg-surface-1 p-4">
@@ -238,8 +280,8 @@ export function BuildComposer({ off = null }: { off?: BuildOff | null }) {
               <p className="text-sm font-medium text-ink-0">{t('buildPage.couldNotDo')}</p>
               <p className="mt-1 text-sm text-muted">{t('buildPage.couldNotDoHint')}</p>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-0">
-                {result.notDone.map((line) => (
-                  <li key={line}>{line}</li>
+                {result.notDone.map((note, index) => (
+                  <li key={`${index}-${note.text}`}>{note.text}</li>
                 ))}
               </ul>
             </div>
