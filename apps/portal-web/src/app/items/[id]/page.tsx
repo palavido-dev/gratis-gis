@@ -174,6 +174,7 @@ import { AppTemplateDetail } from './app-template/app-template-detail';
 import { AppThemeDetail } from './theme/theme-detail';
 import { PrintTemplateDetail } from './print-template/print-template-detail';
 import { AiDraftPanel } from './ai-draft-panel';
+import { AiRevisePanel } from './ai-revise-panel';
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -944,6 +945,9 @@ export default async function ItemDetailPage(props: Props) {
           page, is where the draft is asked for. */}
       {!isBuilderView ? (
         <AiDraftPanel itemId={item.id} isAdmin={me.orgRole === 'admin'} />
+      ) : null}
+      {!isBuilderView && item.type === 'map' && itemCanEdit ? (
+        <AiRevisePanel itemId={item.id} />
       ) : null}
       {/* #73: the scope is a no-op for everything except a v3
           data_layer, where it holds the schema draft both the Data
