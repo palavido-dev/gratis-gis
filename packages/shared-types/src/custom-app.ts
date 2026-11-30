@@ -1646,6 +1646,41 @@ export interface WhatsHereWidgetConfig {
    */
   areaUnit?: WhatsHereAreaUnit;
   lengthUnit?: WhatsHereLengthUnit;
+  /**
+   * Per layer settings the author chose ahead of time (#858). A layer
+   * with no entry behaves as before: shown, nothing added up, the
+   * viewer picks.
+   */
+  layers?: WhatsHereLayerSetting[];
+  /**
+   * Whether viewers may change the totals and the "Detail by" field the
+   * author set. Default true. When false the panel opens on the
+   * author's choice and offers no checkboxes.
+   */
+  allowChangeTotals?: boolean;
+}
+
+/** One number field a What's Here layer adds up. Later settings for a
+ *  field (averages, minimum, maximum, part inside) join this shape
+ *  rather than a second list. */
+export interface WhatsHereFieldSetting {
+  /** Field name on the layer. */
+  name: string;
+  /** Label shown for the total. Unset uses the field's own label. */
+  label?: string;
+  /** Number rendering, same as the indicator's. */
+  format?: NumberFormat;
+}
+
+export interface WhatsHereLayerSetting {
+  /** MapLayer.id of the layer in the bound map. */
+  mapLayerId: string;
+  /** Leave this layer out of the panel, PDF and spreadsheet. */
+  hidden?: boolean;
+  /** Number fields added up when the panel opens, in this order. */
+  fields?: WhatsHereFieldSetting[];
+  /** Field the layer is broken down by when the panel opens. */
+  detailBy?: string;
 }
 
 /**

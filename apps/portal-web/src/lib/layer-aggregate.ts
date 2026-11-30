@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type {
-  ChartBin,
-  MapLayerFilter,
-  NumberFormat,
+import {
+  clampDigits,
+  formatNumberValue,
+  type ChartBin,
+  type MapLayerFilter,
+  type NumberFormat,
 } from '@gratis-gis/shared-types';
 
 /**
@@ -238,40 +240,10 @@ export function formatAggregateValue(
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';
   }
-  const grouping = fmt?.grouping !== false;
-  const opts: Intl.NumberFormatOptions = { useGrouping: grouping };
-  // A saved value outside 0..20 (typed past the input's min/max, or
-  // written through the API) makes Intl throw a RangeError, and with
-  // no error boundary that took down the whole app page.
-  const decimals =
-    fmt?.decimals !== undefined && Number.isFinite(fmt.decimals)
-      ? clampDigits(fmt.decimals)
-      : undefined;
-  if (fmt?.compact) {
-    opts.notation = 'compact';
-    opts.maximumFractionDigits = decimals ?? 1;
-  } else if (decimals !== undefined) {
-    opts.minimumFractionDigits = decimals;
-    opts.maximumFractionDigits = decimals;
-  } else if (Number.isInteger(value) || Math.abs(value) >= 1000) {
-    // Integers print bare, and so does anything past a thousand: a
-    // summed deck area rendering as "798,587.58" spends two digits
-    // on precision the reader did not ask for and cannot use. Below a
-    // thousand the fraction usually IS the point (an average rating
-    // of 6.4, a mean depth of 12.75).
-    opts.maximumFractionDigits = 0;
-  } else {
-    opts.maximumFractionDigits = 2;
-  }
-  const body = new Intl.NumberFormat(locale, opts).format(value);
-  return `${fmt?.prefix ?? ''}${body}${fmt?.suffix ?? ''}`;
+  return formatNumberValue(value, fmt, locale);
 }
 
-/** A digit count Intl.NumberFormat and toFixed both accept. */
-export function clampDigits(n: number, max = 20): number {
-  if (!Number.isFinite(n)) return 0;
-  return Math.min(max, Math.max(0, Math.floor(n)));
-}
+export { clampDigits };
 
 /** Default caption when the author has not written one. */
 export function defaultIndicatorLabel(

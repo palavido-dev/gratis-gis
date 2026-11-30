@@ -25,6 +25,34 @@ describe('parseReportRequest (#796)', () => {
     expect(r.labels.title).toBe('TITLE');
   });
 
+  it('keeps the author label and number format for a total (#858)', () => {
+    const r = parseReportRequest({
+      ...base(),
+      layers: [
+        {
+          ...base().layers[0],
+          sumFields: ['POP'],
+          fields: [{ name: 'POP', label: 'Residents', format: { prefix: 'R$ ', decimals: 2, evil: 1 } }],
+        },
+      ],
+    });
+    expect(r.layers[0]!.fields).toEqual([
+      { name: 'POP', label: 'Residents', format: { decimals: 2, prefix: 'R$ ' } },
+    ]);
+  });
+
+  it('refuses a bad field setting (#858)', () => {
+    for (const fields of [
+      [{ name: 'a b' }],
+      [{ name: 'POP', format: { decimals: 99 } }],
+      'nope',
+    ]) {
+      expect(() =>
+        parseReportRequest({ ...base(), layers: [{ ...base().layers[0], fields }] }),
+      ).toThrow(BadRequestException);
+    }
+  });
+
   it('keeps a PNG or JPEG map picture and refuses anything else', () => {
     expect(parseReportRequest({ ...base(), mapImage: 'data:image/jpeg;base64,AAAA' }).mapImage).toBeDefined();
     for (const bad of ['data:image/svg+xml;base64,AAAA', 'https://x.test/a.png', 'data:image/png;base64,AA"><script>']) {

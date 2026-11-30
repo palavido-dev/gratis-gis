@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { formatAreaAuto, isImperialAreaUnit } from '@gratis-gis/shared-types';
+import { formatNumberValue, type NumberFormat } from '@gratis-gis/shared-types';
+
 import type {
   ReportAreaUnit,
   ReportLabels,
@@ -35,6 +37,8 @@ export interface ReportLayer {
   total?: ReportRow;
   /** Labels of the number fields this layer adds up. */
   sumLabels?: string[];
+  /** The author's number format per sum, in sumLabels order. */
+  sumFormats?: Array<NumberFormat | undefined>;
   breakdown?: { fieldLabel: string; rows: ReportRow[]; truncated: boolean };
 }
 
@@ -144,8 +148,9 @@ export const WHATS_HERE_REPORT_CSS = `
   tr.sums td { border-bottom: 1px solid #e5e7eb; color: #4b5563; font-size: 9pt; padding-top: 0; }
 `;
 
-function amount(v: number | null | undefined, locale: string): string {
+function amount(v: number | null | undefined, locale: string, fmt?: NumberFormat): string {
   if (v === null || v === undefined) return '–';
+  if (fmt) return formatNumberValue(v, fmt, locale);
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v);
 }
 
@@ -201,7 +206,7 @@ export function renderWhatsHereReport(doc: ReportDoc): string {
       const sumLine =
         layer.sumLabels && layer.sumLabels.length > 0
           ? `<tr class="sums"><td colspan="${cells.length}">${layer.sumLabels
-              .map((label, i) => `${esc(totalOf(label))} ${esc(amount(row.sums?.[i], doc.locale))}`)
+              .map((label, i) => `${esc(totalOf(label))} ${esc(amount(row.sums?.[i], doc.locale, layer.sumFormats?.[i]))}`)
               .join(' · ')}</td></tr>`
           : '';
       return `<tr>${cells.join('')}</tr>${sumLine}`;
@@ -230,7 +235,7 @@ export function renderWhatsHereReport(doc: ReportDoc): string {
               ? `<td class="n">${esc(m.area)}</td><td class="n">${esc(percent(r, layer, doc.areaSquareMeters, doc.locale))}</td>`
               : ''
           }${bLength ? `<td class="n">${esc(m.length)}</td>` : ''}${sumLabels
-            .map((_, i) => `<td class="n">${esc(amount(r.sums?.[i], doc.locale))}</td>`)
+            .map((_, i) => `<td class="n">${esc(amount(r.sums?.[i], doc.locale, layer.sumFormats?.[i]))}</td>`)
             .join('')}</tr>`;
         })
         .join('');

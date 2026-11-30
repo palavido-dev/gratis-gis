@@ -582,6 +582,13 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   `0.71 mi²` in US English, instead of `1840880.8 m²`. The unit steps
   up with the size, the PDF report shows the same value, and hovering
   the figure shows the exact square metres. (#860)
+- The What's Here widget in the app builder lets the author choose the
+  totals ahead of time: which layers show, which number fields each
+  layer adds up when the panel opens, a label and number format for each
+  total (such as R$ or m²), and the default "Detail by" field. Visitors
+  see those totals right away, and an option decides whether they can
+  change them. The panel, the PDF and the spreadsheet show the same
+  labels and formats. (#858)
 - The What's Here spreadsheet now has the same readable area figure as
   the panel and the PDF, plus the exact square metres, as two columns
   on every row. The header stays on the first line so the file loads
