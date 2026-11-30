@@ -243,6 +243,62 @@ export function extractJsonObject(raw: string): unknown {
   }
 }
 
+/** One thing the model needs to know before it can plan. */
+export interface ClarifyQuestion {
+  id: string;
+  text: string;
+  /** Short suggested answers. Empty means free text only. A person can always type their own. */
+  choices: string[];
+}
+
+export type BuildReply =
+  | { kind: 'plan'; plan: BuildPlan }
+  | { kind: 'questions'; questions: ClarifyQuestion[] };
+
+export const MAX_QUESTIONS = 3;
+const MAX_CHOICES = 5;
+
+/**
+ * Read the model's reply as either questions or a plan. Questions are
+ * taken only when asked for (`allowQuestions`: the first round, with
+ * no answers yet) and only when the reply has no layer or form, so a
+ * model that asks and plans in one breath gets its plan. A reply that
+ * is only questions after the person already answered is not a plan,
+ * and is refused like any other unusable reply.
+ */
+export function parseBuildReply(
+  raw: string,
+  catalog: CatalogLayer[],
+  allowQuestions: boolean,
+): BuildReply {
+  if (allowQuestions) {
+    const root = asRecord(extractJsonObject(raw));
+    const questions = root ? readQuestions(root.questions) : [];
+    const hasPlanParts =
+      root !== null &&
+      ((Array.isArray(root.layers) && root.layers.length > 0) || asRecord(root.form) !== null);
+    if (questions.length > 0 && !hasPlanParts) return { kind: 'questions', questions };
+  }
+  return { kind: 'plan', plan: parseBuildPlan(raw, catalog) };
+}
+
+function readQuestions(value: unknown): ClarifyQuestion[] {
+  if (!Array.isArray(value)) return [];
+  const out: ClarifyQuestion[] = [];
+  for (const entry of value.slice(0, MAX_QUESTIONS)) {
+    const row = asRecord(entry);
+    const questionText = text(row ? row.text : entry, 200);
+    if (!questionText) continue;
+    const choices: string[] = [];
+    for (const choice of Array.isArray(row?.choices) ? (row!.choices as unknown[]).slice(0, MAX_CHOICES) : []) {
+      const label = text(choice, 80);
+      if (label && !choices.includes(label)) choices.push(label);
+    }
+    out.push({ id: `q${out.length + 1}`, text: questionText, choices });
+  }
+  return out;
+}
+
 export function parseBuildPlan(raw: string, catalog: CatalogLayer[]): BuildPlan {
   const root = asRecord(extractJsonObject(raw));
   if (!root) throw new UnusablePlanError('The model plan was not an object.');

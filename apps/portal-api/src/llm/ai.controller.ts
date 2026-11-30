@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Type } from 'class-transformer';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsObject,
   IsOptional,
   IsString,
   IsUUID,
+  ValidateNested,
   Matches,
   MaxLength,
   MinLength,
@@ -18,6 +22,25 @@ import { AiBuildService } from './ai-build.service.js';
 import { AiDraftService } from './ai-draft.service.js';
 import { AiFeaturesService } from './ai-features.service.js';
 
+class BuildAiDto {
+  @IsString() @MinLength(1) @MaxLength(4000) instruction!: string;
+}
+
+class AnswerDto {
+  @IsString() @MinLength(1) @MaxLength(200) question!: string;
+  @IsString() @MinLength(1) @MaxLength(300) answer!: string;
+}
+
+class PreviewBuildDto extends BuildAiDto {
+  /** Answers to the questions a first preview asked. At most three. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @ValidateNested({ each: true })
+  @Type(() => AnswerDto)
+  answers?: AnswerDto[];
+}
+
 class ApproveBuildDto {
   /** The plan from a preview, as the person edited it. Read like model text. */
   @IsObject() plan!: Record<string, unknown>;
@@ -26,10 +49,6 @@ class ApproveBuildDto {
 class DraftAiDto {
   @IsUUID('loose') itemId!: string;
   @IsString() @MinLength(1) @MaxLength(2000) instruction!: string;
-}
-
-class BuildAiDto {
-  @IsString() @MinLength(1) @MaxLength(4000) instruction!: string;
 }
 
 class AskFeaturesDto {
@@ -89,8 +108,8 @@ export class AiController {
   @Post('build/preview')
   @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 8 } })
-  buildPreview(@CurrentUser() user: AuthUser, @Body() dto: BuildAiDto) {
-    return this.builds.preview(user, dto.instruction);
+  buildPreview(@CurrentUser() user: AuthUser, @Body() dto: PreviewBuildDto) {
+    return this.builds.preview(user, dto.instruction, dto.answers ?? []);
   }
 
   /**

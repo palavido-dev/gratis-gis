@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import {
@@ -43,7 +44,12 @@ import { computeStops } from '../util/class-breaks.js';
 import {
   parseBuildPlan,
   type BuildMapLayer,
+  type BuildReply,
+  type ClarifyQuestion,
+  MAX_QUESTIONS,
   type PlanNote,
+  PLAN_VERSION,
+  parseBuildReply,
   toWirePlan,
   UnusablePlanError,
   type BuildForm,
@@ -67,12 +73,24 @@ export interface BuildResult {
   notDone: PlanNote[];
 }
 
-export interface BuildPreview {
-  /** The plan as the person edits it; send it back to approve. */
-  plan: Record<string, unknown>;
-  /** Left out or changed so far, with who said so. */
-  notes: PlanNote[];
+/** What a preview answers: the plan to look at, or questions to answer first. */
+export type BuildPreview =
+  | {
+      kind: 'plan';
+      /** The plan as the person edits it; send it back to approve. */
+      plan: Record<string, unknown>;
+      /** Left out or changed so far, with who said so. */
+      notes: PlanNote[];
+    }
+  | { kind: 'questions'; questions: ClarifyQuestion[] };
+
+/** One question the model asked and what the person said. */
+export interface BuildAnswer {
+  question: string;
+  answer: string;
 }
+
+export const MAX_ANSWER_CHARS = 300;
 
 const INSTRUCTION_MAX = 4000;
 const CATALOG_FIELDS = 40;
@@ -91,8 +109,9 @@ export class AiBuildService {
 
   /** Plan and create in one call. Kept for callers that do not preview. */
   async build(user: AuthUser, rawInstruction: string): Promise<BuildResult> {
-    const { plan } = await this.planFromModel(user, rawInstruction);
-    return this.create(user, plan);
+    const { reply } = await this.planFromModel(user, rawInstruction, [], false);
+    if (reply.kind !== 'plan') throw new Error('unreachable: questions were not asked for');
+    return this.create(user, reply.plan);
   }
 
   /**
@@ -100,9 +119,21 @@ export class AiBuildService {
    * Nothing is created. The plan goes back in the wire shape, so what
    * the person edits is what `approve` reads, with the same checks.
    */
-  async preview(user: AuthUser, rawInstruction: string): Promise<BuildPreview> {
-    const { plan } = await this.planFromModel(user, rawInstruction);
-    return { plan: toWirePlan(plan), notes: plan.notDone };
+  async preview(
+    user: AuthUser,
+    rawInstruction: string,
+    rawAnswers: BuildAnswer[] = [],
+  ): Promise<BuildPreview> {
+    const answers = rawAnswers
+      .slice(0, MAX_QUESTIONS)
+      .map((entry) => ({
+        question: String(entry.question ?? '').trim().slice(0, 200),
+        answer: String(entry.answer ?? '').trim().slice(0, MAX_ANSWER_CHARS),
+      }))
+      .filter((entry) => entry.question && entry.answer);
+    const { reply } = await this.planFromModel(user, rawInstruction, answers);
+    if (reply.kind === 'questions') return reply;
+    return { kind: 'plan', plan: toWirePlan(reply.plan), notes: reply.plan.notDone };
   }
 
   /**
@@ -118,8 +149,44 @@ export class AiBuildService {
     if (raw.length > PLAN_MAX_CHARS) {
       throw new BadRequestException('That plan is too large to approve.');
     }
-    const catalog = await this.catalog(user);
-    return this.create(user, this.parse(raw, catalog, 400));
+    // A plan made by another version of this feature is not read under this
+    // one's rules. Missing counts as a different version.
+    const version = (wire as { version?: unknown } | null)?.version;
+    if (wire && typeof wire === 'object' && version !== PLAN_VERSION) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: 'ai_plan_version',
+        error: 'Bad Request',
+        message: 'This plan was made by a different version of the builder. Ask for a new plan.',
+      });
+    }
+    // The layers the plan reuses are checked one by one, as this caller. The
+    // catalog the model saw holds only the 30 most recent layers, and an
+    // older one that the person can read is still theirs to reuse.
+    const catalog = await this.catalogFor(user, reuseIds(wire));
+    return this.create(
+      user,
+      this.parse(() => parseBuildPlan(raw, catalog), 400),
+    );
+  }
+
+  /** The named data layers this caller can read, by direct lookup. */
+  private async catalogFor(user: AuthUser, ids: string[]): Promise<CatalogLayer[]> {
+    const out: CatalogLayer[] = [];
+    for (const id of ids) {
+      try {
+        const item = await this.items.get(user, id);
+        if (item.type !== 'data_layer' || item.orgId !== user.orgId) continue;
+        const layer = readCatalogLayer({ id: item.id, title: item.title, data: item.data });
+        if (layer) out.push(layer);
+      } catch (err) {
+        // A layer that is missing or not readable is left out, and the
+        // parser then refuses the plan that names it.
+        if (err instanceof NotFoundException || err instanceof ForbiddenException) continue;
+        throw err;
+      }
+    }
+    return out;
   }
 
   private assertMayBuild(user: AuthUser): void {
@@ -142,7 +209,9 @@ export class AiBuildService {
   private async planFromModel(
     user: AuthUser,
     rawInstruction: string,
-  ): Promise<{ plan: BuildPlan; catalog: CatalogLayer[] }> {
+    answers: BuildAnswer[],
+    allowQuestions = true,
+  ): Promise<{ reply: BuildReply; catalog: CatalogLayer[] }> {
     const instruction = rawInstruction.trim();
     if (!instruction || instruction.length > INSTRUCTION_MAX) {
       throw new BadRequestException(
@@ -154,10 +223,11 @@ export class AiBuildService {
     const stored = await this.config.loadUsable(user.orgId);
     if (!stored) throw aiNotConfigured();
 
+    // A question round and a plan each spend one use.
     await this.quota.consume(user);
 
     const catalog = await this.catalog(user);
-    const prompt = renderBuildPrompt(catalog, instruction);
+    const prompt = renderBuildPrompt(catalog, instruction, answers);
     let text: string;
     try {
       text = await this.client.complete(stored, prompt);
@@ -169,13 +239,19 @@ export class AiBuildService {
       }
       throw err;
     }
-    return { plan: this.parse(text, catalog, 502), catalog };
+    // Questions only on the first round: once the person has answered, the
+    // next reply has to be the plan.
+    const reply = this.parse(
+      () => parseBuildReply(text, catalog, allowQuestions && answers.length === 0),
+      502,
+    );
+    return { reply, catalog };
   }
 
-  /** Parse plan text. A refusal is the model's fault (502) or the client's (400). */
-  private parse(raw: string, catalog: CatalogLayer[], status: 400 | 502): BuildPlan {
+  /** Run a parse. A refusal is the model's fault (502) or the client's (400). */
+  private parse<T>(read: () => T, status: 400 | 502): T {
     try {
-      return parseBuildPlan(raw, catalog);
+      return read();
     } catch (err) {
       if (err instanceof UnusablePlanError) {
         const body = {
@@ -579,7 +655,11 @@ function toQuestion(question: BuildQuestion): Question {
   return { ...base, type: question.type };
 }
 
-export function renderBuildPrompt(catalog: CatalogLayer[], instruction: string): {
+export function renderBuildPrompt(
+  catalog: CatalogLayer[],
+  instruction: string,
+  answers: BuildAnswer[] = [],
+): {
   system: string;
   user: string;
 } {
@@ -602,8 +682,29 @@ export function renderBuildPrompt(catalog: CatalogLayer[], instruction: string):
       'WHAT YOU CAN SET. Map layer renderer: null (one color), {"kind":"class-breaks","field":"<number field>","classes":2-9,"method":"natural|quantile|equal","ramp":"Blues|Greens|Oranges|Reds|Viridis|Spectral"}, or {"kind":"unique-values","field":"<field>","maxValues":2-12}. Name only fields the catalog or your own layer lists, and class-breaks only on a number field. Never write the break values or the colors yourself: they are measured from the data.',
       'Map 3D: set "pitch" (0 to 85, 55 is a good 3D view) and, on a polygon layer, "extrusion":{"field":"<number field>","unit":"meters|feet"} to raise each shape by that field. Without a height field you cannot make a layer 3D. "bearing" is -180 to 180.',
       'App widgets, any of: whats-here, search, legend, layer-list, attribute-table, measure, print, basemap-gallery. Use whats-here when the description asks what is around, near or inside something. An empty list gives the plain viewer. Measure cannot be combined with whats-here, search, layer-list or basemap-gallery.',
+      answers.length > 0
+        ? 'The person has already answered your questions below. Do not ask any more. Reply with the plan.'
+        : 'If the description is ambiguous in a way that changes what you would build (two fields could both be the height, or it is not clear which layer), reply instead with {"questions":[{"text":"...","choices":["..."]}]}: 1 to 3 questions, each with 2 to 5 short choices, and nothing else. Ask only when you must. Never ask about something you can reasonably choose.',
       'WHAT YOU CANNOT DO. Everything else: custom icons or labels, filters, charts, popups, editing rules, sharing, themes, scheduled work, and any field that is not in the lists above. Do not guess. Put each such request in "notDone" as one short sentence, such as "Color the roads by speed limit: there is no speed field". Never leave a request out without saying so.',
     ].join('\n'),
-    user: `Existing layers:\n${lines.join('\n') || '(none)'}\n\nRequest:\n${instruction}`,
+    user:
+      `Existing layers:\n${lines.join('\n') || '(none)'}\n\nRequest:\n${instruction}` +
+      (answers.length > 0
+        ? `\n\nAnswers to your questions:\n${answers.map((a) => `Q: ${a.question}\nA: ${a.answer}`).join('\n')}`
+        : ''),
   };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The layer ids a plan reuses, as plain text ids only, at most as many as a plan may hold. */
+function reuseIds(wire: unknown): string[] {
+  const layers = (wire as { layers?: unknown } | null)?.layers;
+  if (!Array.isArray(layers)) return [];
+  const out: string[] = [];
+  for (const layer of layers.slice(0, 4)) {
+    const id = (layer as { reuseItemId?: unknown } | null)?.reuseItemId;
+    if (typeof id === 'string' && UUID.test(id) && !out.includes(id)) out.push(id);
+  }
+  return out;
 }
