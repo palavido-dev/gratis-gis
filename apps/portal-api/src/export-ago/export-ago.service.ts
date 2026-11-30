@@ -53,12 +53,13 @@ export const TOKEN_MINUTES = 120;
 export const EXPORT_MAX_RUNNING = 1;
 
 /** Version of the consent the admin agreed to; bump when the wording changes. */
-export const CONSENT_VERSION = 2;
+export const CONSENT_VERSION = 3;
 export const CONSENT_STATEMENT = [
   'Signing in gives this portal the use of the whole ArcGIS account you sign in with for up to two hours. ArcGIS sign-ins have no narrower scope; the portal only uses it to create the items listed in the dry run, and deletes it when the export ends.',
   'An organization export includes every member\'s items, private ones too.',
   'Items are created under the ArcGIS account you sign in with.',
   'If you choose to replace layers that changed, each of those ArcGIS layers is emptied and refilled.',
+  'Sharing sets who can see what you sent, in your ArcGIS organization and in the groups you send. It never makes anything public, and groups are created with only you as a member.',
 ];
 const HEARTBEAT_MS = 30_000;
 const RECLAIM_INTERVAL_MS = 60_000;
@@ -70,6 +71,9 @@ const STALE_MESSAGE =
 const PRIVILEGES: Record<ExportCategory, string[]> = {
   feature_layers: ['portal:user:createItem', 'portal:user:publishFeatures'],
   files: ['portal:user:createItem'],
+  web_maps: ['portal:user:createItem'],
+  groups: ['portal:user:createGroup'],
+  sharing: ['portal:user:shareToOrg', 'portal:user:shareToGroup'],
 };
 
 export interface AgoExportJobDto {
@@ -568,7 +572,7 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       if (client.throttleWaits > 0) report.warnings.push('ArcGIS asked us to slow down during the check.');
       await this.finish(orgId, id, 'planned', {
         plan: report as unknown as Prisma.InputJsonValue,
-        done: report.layers.length + report.files.length,
+        done: report.layers.length + report.files.length + report.webMaps.length + report.groups.length,
         total: report.layers.length + report.files.length,
       });
       // `finish` stamps finished_at; a plan is not the end of the job.
@@ -599,7 +603,12 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       const source = await this.sourceFor(orgId, userId);
       const planned = job.plan as unknown as PlanReport | null;
       const result = await runExport({
-        planned: planned ? new Set([...planned.layers.map((l) => l.itemId), ...planned.files.map((f) => f.itemId)]) : null,
+        planned: planned ? new Set([
+          ...planned.layers.map((l) => l.itemId),
+          ...planned.files.map((f) => f.itemId),
+          ...(planned.webMaps ?? []).map((m) => m.itemId),
+          ...(planned.groups ?? []).map((g) => g.groupId),
+        ]) : null,
         orgId,
         source,
         selection,

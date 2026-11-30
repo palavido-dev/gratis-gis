@@ -19,6 +19,8 @@
  *   any user:password part. The address is otherwise kept as written.
  */
 
+import { scrubUrl } from '../common/scrub-url.js';
+
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
   'token',
   'accesstoken',
@@ -46,8 +48,6 @@ const FORBIDDEN_KEYS: ReadonlySet<string> = new Set([
   'useremail',
 ]);
 
-const SECRET_QUERY_PARAM =
-  /^(token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|key|auth|authorization|secret|client[_-]?secret|password|passwd|sig|signature|x-amz-signature|x-amz-credential|x-amz-security-token)$/i;
 
 const MAX_DEPTH = 64;
 
@@ -60,35 +60,6 @@ export interface SanitizeReport {
   removedKeys: number;
   /** Credentials taken out of web addresses. */
   scrubbedUrls: number;
-}
-
-function scrubUrl(value: string): { value: string; changed: boolean } {
-  if (!/^https?:\/\//i.test(value)) return { value, changed: false };
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return { value, changed: false };
-  }
-  let changed = false;
-  if (url.username !== '' || url.password !== '') {
-    url.username = '';
-    url.password = '';
-    changed = true;
-  }
-  for (const name of [...url.searchParams.keys()]) {
-    if (SECRET_QUERY_PARAM.test(name)) {
-      url.searchParams.delete(name);
-      changed = true;
-    }
-  }
-  if (!changed) return { value, changed: false };
-  // `URL` would add a trailing slash to a bare origin; keep what was written.
-  let out = url.toString();
-  if (!value.slice(value.indexOf('//') + 2).includes('/') && out.endsWith('/') && !value.endsWith('/')) {
-    out = out.slice(0, -1);
-  }
-  return { value: out, changed: true };
 }
 
 /** A deep copy of `data` with credentials and person fields removed. */

@@ -5234,7 +5234,7 @@ export const en = {
       "Mirror Web Maps, hosted services, tile layers, and file attachments from an AGO portal into GratisGIS. Folder layout and sharing scope are preserved. Apps, dashboards, and forms are not imported (their runtimes don't translate cleanly).",
     cardAgoExportTitle: 'To ArcGIS Online',
     cardAgoExportDescription:
-      "Send this organization's feature layers and uploaded files to an ArcGIS Online or Enterprise organization. Maps and groups follow.",
+      'Send this organization\'s feature layers, files, maps and groups to an ArcGIS Online or Enterprise organization.',
     cardQgisTitle: 'From QGIS project',
     cardQgisDescription:
       'Read a .qgs / .qgz project file, recreate its layers and styles as portal items. Not yet implemented.',
@@ -5249,7 +5249,7 @@ export const en = {
     title:
       'To ArcGIS Online or Enterprise',
     intro:
-      'Send this organization\'s feature layers and uploaded files to an ArcGIS organization. Sign in, run a dry run to see what will happen, then send. Maps and groups are not sent yet.',
+      'Send this organization\'s feature layers, uploaded files, maps and groups to an ArcGIS organization. Sign in, run a dry run to see what will happen, then send. People are not sent.',
     connection:
       'ArcGIS connection',
     noConnections:
@@ -5261,6 +5261,12 @@ export const en = {
         'Feature layers (fields, pick lists, features, attachments)',
       files:
         'Uploaded files',
+      web_maps:
+        'Maps (as web maps pointing at the layers sent)',
+      groups:
+        'Groups (you are the only member)',
+      sharing:
+        'Sharing (organization and groups, never public)',
     },
     consentHeading:
       'Before you sign in',
@@ -5272,6 +5278,12 @@ export const en = {
       'Everything is created under the ArcGIS account you sign in with.',
     consent4:
       'If you choose to replace layers that changed, each of those ArcGIS layers is emptied and refilled.',
+    consent5:
+      'Sharing sets who can see what you sent, in your ArcGIS organization and in the groups you send. It never makes anything public, and groups are created with only you as a member.',
+    sharingSummary:
+      'Sharing: {org} items with the organization, {groups} with groups.',
+    webMapLayers:
+      '{count} layers',
     consentCheck:
       'I agree to send this organization\'s content to the ArcGIS organization I sign in to.',
     signIn:

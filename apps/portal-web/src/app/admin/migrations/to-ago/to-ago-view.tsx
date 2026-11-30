@@ -8,7 +8,7 @@ import { apiErrorMessage } from '@/lib/api-error';
 import { useT } from '@/lib/i18n/locale-context';
 
 const BASE = '/api/portal/admin/export-ago';
-const CATEGORIES = ['feature_layers', 'files'] as const;
+const CATEGORIES = ['feature_layers', 'files', 'web_maps', 'groups', 'sharing'] as const;
 type Category = (typeof CATEGORIES)[number];
 
 interface Connection {
@@ -30,6 +30,10 @@ interface Plan {
   selection: { categories: Category[]; excludeItemIds: string[]; onChanged: 'skip' | 'replace' };
   layers: PlanEntry[];
   files: PlanEntry[];
+  /** Absent on a plan made before web maps and groups could be sent. */
+  webMaps?: Array<{ itemId: string; title: string; layers: number; status: string; notes: string[] }>;
+  groups?: Array<{ groupId: string; title: string; status: string; notes: string[] }>;
+  sharing?: { org: number; groupShares: number; notes: string[] } | null;
   notSent: Array<{ type: string; count: number; reason: string }>;
   warnings: string[];
   blockers: string[];
@@ -198,7 +202,7 @@ export function ToAgoView() {
         <section className="rounded-lg border border-warn/40 bg-surface-1 p-4">
           <h2 className="text-sm font-semibold">{t('adminExportAgo.consentHeading')}</h2>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">
-            {['consent1', 'consent2', 'consent3', 'consent4'].map((k) => (
+            {['consent1', 'consent2', 'consent3', 'consent4', 'consent5'].map((k) => (
               <li key={k}>{t(`adminExportAgo.${k}`)}</li>
             ))}
           </ul>
@@ -260,7 +264,12 @@ export function ToAgoView() {
           ))}
           <table className="mt-3 w-full text-left text-sm">
             <tbody>
-              {[...plan.layers, ...plan.files].map((e) => (
+              {([
+                ...plan.layers,
+                ...plan.files,
+                ...(plan.webMaps ?? []).map((m) => ({ itemId: m.itemId, title: m.title, status: m.status, notes: m.notes, fileName: t('adminExportAgo.webMapLayers', { count: m.layers }) })),
+                ...(plan.groups ?? []).map((g) => ({ itemId: g.groupId, title: g.title, status: g.status, notes: g.notes })),
+              ] as PlanEntry[]).map((e) => (
                 <tr key={e.itemId} className="border-t border-border align-top">
                   <td className="py-1.5 pr-3 font-medium">{e.title}</td>
                   <td className="py-1.5 pr-3 text-muted">
@@ -278,6 +287,14 @@ export function ToAgoView() {
               ))}
             </tbody>
           </table>
+          {plan.sharing && (
+            <div className="mt-3 text-sm">
+              <p>{t('adminExportAgo.sharingSummary', { org: plan.sharing.org, groups: plan.sharing.groupShares })}</p>
+              {plan.sharing.notes.map((n, i) => (
+                <p key={i} className="text-xs text-muted">{n}</p>
+              ))}
+            </div>
+          )}
           {plan.notSent.length > 0 && (
             <div className="mt-3">
               <h3 className="text-xs font-medium text-muted">{t('adminExportAgo.notSentHeading')}</h3>
