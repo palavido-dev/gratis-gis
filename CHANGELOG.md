@@ -9,6 +9,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ### Added
 
 - AI build can ask before it plans. When a request is too open to plan well, the preview now returns one to three short questions, each with a few suggested answers you can click or type over, and the plan is made from your answers. You can skip them all and the model uses its best judgment. It asks at most once per request. Approving now refuses a plan made by a different version of the builder, and checks each reused layer by direct access, so a layer you can read but that is not among the most recent can be reused.
+- Admin > Travel time page (#857, part 2). An operator picks the regions travel time areas cover from a search or a map, sees the download size before building, chooses how often the data refreshes, builds it, watches the status and build log, and tries a drawn area from a point. The page says plainly that the areas are estimates. It is install-wide, so on a many-organization install only the operator sees it.
 - A travel time build that fails now reports why. The build log's colour codes used to make the status file unreadable, so a failed build looked stuck for six hours before saying it took too long. A build killed for lack of memory now says so.
 
 - The travel time, managed geocoder and web address refresh loops now run in production. They used to wait on the scheduled-jobs leader, which the worker container never becomes, so a build requested from the admin page never started. They now elect their own leader.
