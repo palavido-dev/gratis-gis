@@ -8,6 +8,25 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- A custom app's header can now show a logo and wear the theme's header colors. In the app settings, pick a logo image (an uploaded file or a web address), give it alt text and an optional link, and tick "Hide the title text" when the logo already carries the name. A new "Use the theme's header colors" option paints the header bar and the page tabs with the theme's header colors, with the active tab marked in the header text color. The option is off by default, so apps saved before this look exactly as they did. The header bar also shows in the app designer's canvas now. The Aurora and Forest themes' header backgrounds are a little darker so their subtitles meet WCAG AA contrast, which slightly changes the header band of existing apps that use those two themes; a test now checks contrast for every built-in theme.
+- A layer can now refresh itself from a web address on a schedule (#871). On a layer's item page, an owner or org admin picks an address and a format (GeoJSON, CSV with latitude and longitude or WKT columns, KML, GeoRSS or Atom, or an ArcGIS FeatureServer layer), how often to refresh (every 15 minutes to every week), and whether to replace every feature each time or update by a key field and leave unchanged features alone. A feed can send an access key as a header or in the address; the key is encrypted like other stored credentials and never shown again. "Check the address" reads the feed once, shows the columns and a few rows, and lets you match columns to layer fields. The layer's page shows the last refresh (added, updated, removed, unchanged), the last error and the next refresh. A refresh that returns nothing, returns something that is not the expected format, or would remove more than the set share of features (50 percent by default) is skipped and reported, and never empties the layer. Features are fetched through the same guard as other server-side fetches, so an address that points at a private network is refused. After three failures in a row the person who set the feed up gets an email and refreshes slow down. In a many-organization install an organization can have 25 feeds (`FEED_REFRESH_MAX_PER_ORG`), a refresh is refused when the organization is out of storage, and a read-only or suspended organization does not refresh. A feed reads up to 50,000 features and 64 MiB (`FEED_REFRESH_MAX_BYTES`); use the import wizard for anything larger. `FEED_REFRESH_ENABLED=false` turns the scheduler off. Each refresh first checks that the person who set the feed up is still active and is the layer's owner or an organization admin; if not, the feed is paused and the owner and admins are told. A new migration adds the `feed_refresh` table with row-level security.
+- Worldwide satellite basemaps from your own provider account. When you add a basemap, you can now start from MapTiler Satellite or Hybrid, or Esri World Imagery. Each fills in the tile address and the credit the provider asks for, and you paste the key from your own account with them. The key is stored encrypted for your organization with the other stored credentials, is never part of the basemap's data, never appears in an export, a copy or a list for another organization, and is dropped if someone points the basemap at a different host. Your members and the people who open a public map with that basemap get the key in their browser's tile requests, because the providers require it there, so limit the key to your site's address at the provider. GratisGIS ships no provider keys, and each organization agrees to the provider's terms itself. Nothing changes for installs that do not add one of these.
+- AI build can now color a map by the data, raise it in 3D, and put tools in the app, and it tells you what it left out. A layer can be styled in classes by a number field (natural breaks, quantile or equal interval, two to nine classes, a color ramp) or by its most common values. The breaks and values are measured from the layer's own rows, within what the person asking is allowed to read, and never taken from the model. A polygon layer can be raised by a height field (meters or feet) with a tilted map. An app can include What's Here, search, a legend, a layer list, an attribute table, measure, print and a basemap gallery; asking for What's Here, search, a layer list or a basemap gallery makes it a custom app, since the plain viewer cannot hold them. The plan has a "could not do" list, shown on the result page, for anything the build could not express, such as a layer it created empty (nothing to measure yet), values that do not vary, or a request outside what the build can set. A plan that names a field the layer does not have, class breaks on a field that is not a number, a count outside two to nine, or an unknown widget, ramp or method is refused before anything is created.
+- People an organization import creates can now sign in. The importer
+  makes them disabled with no sign-in account, so turning them on in
+  Admin did nothing. The Users page shows a notice while people are
+  waiting, and one button creates each sign-in account, turns the
+  person on and emails a link to set a password. If the email cannot be
+  sent the person is still turned on, and Reset password sends it
+  again. Someone who already has an account, has no real email address,
+  or whose address is taken by another account is left as they are.
+  `operator org:import --apply --invite` does the same for everyone the
+  import left waiting; add `--no-setup-email` for an org that signs in
+  through SSO. Each invite is recorded in the admin audit log. Imported
+  people are marked as waiting for an invite (new `user.pending_invite_at`
+  column), so the Keycloak sync no longer treats them as removed from the
+  realm.
+- An Export page in Admin (Admin, Data, Export organization data) and a "Download my items" entry in the user menu. An admin can start an export of the whole organization in the layer formats they tick, or the full organization archive, watch its progress, download the finished zip through a short-lived link, and delete it. Anyone can export the items they own from their own page, and sees only their own exports. The Export page keeps working while the organization is read-only or suspended, and the suspended notice now links to it.
 - What's Here areas now count against an organization. On an install serving more than one organization, each saved area is tagged with the organization it belongs to (a signed-in person's own, an organization's own address, or the organization of the public map named in the request), is hidden from every other organization, and counts against that organization's own ceiling of 5,000 areas and 32 MB (`AOI_MAX_ROWS_PER_ORG`, `AOI_MAX_BYTES_PER_ORG`). People who are not signed in may use half of that room, so a stranger cannot crowd out an organization's own members. A burst on one organization's public map can no longer use up the room other organizations have; the install-wide ceilings now apply only to areas that carry no organization (self-hosted installs). The map sends its item id with the request. Areas saved before this update carry no organization and simply expire within a week; a screen that held one registers it again on its own. Self-hosted installs are not changed.
 - The production compose file can now start a hosted install in multi mode. Setting `APP_DATABASE_URL` in `.env.prod` replaces the table owner login that the API, worker, script runner and point cloud worker use as `DATABASE_URL` (it is empty by default, so self-hosted installs are unchanged). The script runner now also receives `SYSTEM_DATABASE_URL` and `DB_SYSTEM_POOL_MAX`; without them it stopped at boot in multi mode. The header of `create-db-roles.sh` no longer tells you not to use the app login.
 - The public area endpoint behind What's Here can no longer be used to fill the database. The table holds no organization, so it counted against nobody's storage. It now stops taking new shapes past a row and size ceiling (`AOI_MAX_ROWS`, default 50,000, and `AOI_MAX_BYTES`, default 512 MiB), drops shapes nobody read back after six hours instead of a week, and allows one address 1,000 registrations and 16 MiB of shapes a day. Reading an area also no longer writes to the row on every layer, only on the first read and about once an hour after.
@@ -408,6 +427,9 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Changed
 
+- The built-in Satellite basemap is now named "Satellite (US only)" and says so in its description, since it is USGS imagery. Its id is unchanged, so saved maps keep using it, and organizations that already renamed it keep their name.
+- The organization archive uses less memory on large layers. Writing a layer file no longer sorts the whole layer, and the file writer and reader are held to 256 MB of working memory and two threads (they were 512 MB and every core). On a 5 million point layer, writing the layer file peaked at about 650 MB of resident memory instead of about 1,150 MB. The layer file is now in the order the features were read, not sorted by id.
+
 - New uploads are stored under a key that names their organization
   (`<kind>/o/<orgId>/<id>`). Existing files keep their keys and stay
   readable; nothing is moved.
@@ -530,6 +552,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Fixed
 
+- Custom apps opened in Portuguese, Spanish, French or German no longer show English from GratisGIS itself. The remaining hard-coded sentences in the app runtime (empty states, save messages, the recipe panel, drawers, menus and screen reader labels) now use the language catalogs, and about 190 runtime texts that were still English copies in the four other languages are translated. A test now fails when a runtime text is left identical to English in another language.
 - Putting the stored files back from an off-site copy (`offsite-cli.js
   put-objects`) now unpacks only the stored files, not the database dump
   in the same archive, so it needs far less disk.
@@ -566,6 +589,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   see those totals right away, and an option decides whether they can
   change them. The panel, the PDF and the spreadsheet show the same
   labels and formats. (#858)
+- The What's Here spreadsheet now has the same readable area figure as
+  the panel and the PDF, plus the exact square metres, as two columns
+  on every row. The header stays on the first line so the file loads
+  cleanly into other tools. The shared link shows the same figure. (#860)
 - The Build page now says up front when AI build is turned off, instead
   of showing an enabled button that fails with a 403 after you type a
   description. The text box and buttons are disabled and a notice

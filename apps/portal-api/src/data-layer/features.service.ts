@@ -379,6 +379,8 @@ export class DataLayerFeaturesService {
     layerId: string,
   ): Promise<{ schema: LayerSchema; stamps: Record<string, number> | null }> {
     const empty = { schema: { fields: [], pickLists: {} }, stamps: null };
+    // Item ids are UUIDs. Anything else cannot name an item, and is never used as a key below.
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId)) return empty;
     const item = await this.prisma.item.findFirst({
       where: { id: itemId },
       select: { data: true, ownerId: true, updatedAt: true },
@@ -881,6 +883,115 @@ export class DataLayerFeaturesService {
       deduplicated,
       globalIds: written.map((w) => w.globalId),
       insertedIndices: written.flatMap((w, i) => (w.deduplicated ? [] : [i])),
+    };
+  }
+
+  /**
+   * Every live feature of a layer, for a scheduled feed refresh to
+   * compare against. Reads on the engine's cursor walk so nothing is
+   * dropped or repeated, and stops with `null` when the layer holds
+   * more than `limit` features (the refresh refuses such a layer
+   * rather than diff a partial read).
+   */
+  async readAllFeatures(
+    itemId: string,
+    layerId: string,
+    limit: number,
+  ): Promise<DataLayerFeatureOut[] | null> {
+    const out: DataLayerFeatureOut[] = [];
+    for await (const page of this.dataLayer.iterateFeatures({ itemId, layerId })) {
+      for (const f of page) {
+        out.push({
+          type: 'Feature',
+          id: f.id,
+          geometry: f.geometry,
+          properties: f.properties,
+        });
+        if (out.length > limit) return null;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Apply one feed refresh to a layer: creates, updates and deletes in
+   * one transaction under one syncVersion bump, so a failure leaves the
+   * layer exactly as it was and clients see the refresh as one change.
+   * Properties arrive already checked against the layer's schema.
+   * `before` on an update is the stored geometry, for the extent.
+   */
+  async applyFeedChanges(
+    itemId: string,
+    layerId: string,
+    change: {
+      creates: Array<{ properties: Record<string, unknown>; geometry: GeoJsonGeometry | null }>;
+      updates: Array<{
+        id: string;
+        properties: Record<string, unknown>;
+        geometry: GeoJsonGeometry | null;
+        before: unknown;
+      }>;
+      deletes: Array<{ id: string; geometry: unknown }>;
+    },
+    actor: { id: string; username: string },
+  ): Promise<{ created: number; updated: number; deleted: number }> {
+    const total = change.creates.length + change.updates.length + change.deletes.length;
+    if (total === 0) return { created: 0, updated: 0, deleted: 0 };
+    const principal = { sub: actor.id, displayName: actor.username };
+    await this.dataLayer.commitLayerSync(itemId, layerId, async ({ tx, source }) => {
+      // Deletes first, so a replace never has the old and new rows live together.
+      await this.dataLayer.writeFeaturesDelete(
+        change.deletes.map((d) => ({ itemId, layerId, principal, source, globalId: d.id })),
+        tx,
+      );
+      await this.dataLayer.writeFeaturesUpdate(
+        change.updates.map((u) => ({
+          itemId,
+          layerId,
+          principal,
+          source,
+          globalId: u.id,
+          properties: u.properties,
+          geometry: u.geometry,
+        })),
+        tx,
+      );
+      await this.dataLayer.writeFeaturesCreate(
+        change.creates.map((c) => ({
+          itemId,
+          layerId,
+          principal,
+          source,
+          properties: c.properties,
+          geometry: c.geometry,
+        })),
+        tx,
+      );
+      return { wrote: true, value: null };
+    });
+    this.log.log(
+      `Feed refresh of data_layer:${itemId}:${layerId}: ${change.creates.length} added, ` +
+        `${change.updates.length} updated, ${change.deletes.length} removed`,
+    );
+    const changed = [...change.creates.map((c) => c.properties), ...change.updates.map((u) => u.properties)];
+    if (changed.length > 0) void this.cacheRefresh.notifySourceWrite(itemId, layerId, changed);
+    if (change.creates.length > 0) {
+      this.scheduleBboxRefresh(itemId, { kind: 'insert', geometries: change.creates.map((c) => c.geometry) });
+    }
+    if (change.updates.length > 0) {
+      this.scheduleBboxRefresh(itemId, {
+        kind: 'update',
+        before: change.updates.map((u) => u.before),
+        after: change.updates.map((u) => u.geometry),
+      });
+    }
+    if (change.deletes.length > 0) {
+      this.scheduleBboxRefresh(itemId, { kind: 'delete', geometries: change.deletes.map((d) => d.geometry) });
+    }
+    return {
+      created: change.creates.length,
+      updated: change.updates.length,
+      deleted: change.deletes.length,
     };
   }
 

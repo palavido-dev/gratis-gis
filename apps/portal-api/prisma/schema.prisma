@@ -118,6 +118,9 @@ enum NotificationType {
   /// An organization's storage use crossed 80, 95 or 100 percent of its
   /// limit. Sent to the org's admins, once per crossing.
   storage_threshold               @map("storage-threshold")
+  /// A layer's scheduled refresh from a web address has failed three
+  /// times in a row (#871). Sent to the person who set the feed up.
+  feed_refresh_failing            @map("feed-refresh-failing")
 }
 
 /// Channel a notification is delivered through. Phase 1 ships email
@@ -283,6 +286,7 @@ model Organization {
   items                 Item[]
   agoOauthConnections   AgoOauthConnection[]
   orgExports            OrgExport[]
+  feedRefreshes         FeedRefresh[]
   orgImports            OrgImport[]
   orgImportKeys         OrgImportKey[]
   notificationTemplates NotificationTemplate[]
@@ -642,6 +646,11 @@ model User {
   /// `enabled` flag stops sign-in; this column is what API keys and
   /// scheduled scripts check, since they never ask Keycloak.
   disabledAt    DateTime? @map("disabled_at")
+  /// Set for a person an organization import created, who has no
+  /// Keycloak account yet. The Keycloak sync leaves such a row alone
+  /// (no account is not "removed from the realm"), and the invite
+  /// acts only on these. Cleared when the invite creates the account.
+  pendingInviteAt DateTime? @map("pending_invite_at") @db.Timestamptz(6)
   /// Soft-delete marker for users whose Keycloak entry is gone.
   /// Set by the KeycloakSyncService.reconcile() pass. Soft-deleted
   /// users are filtered out of the principal picker and render as
@@ -894,6 +903,7 @@ model Item {
   attachments     FeatureAttachment[]
   snapshots       ItemDataSnapshot[]
   credential      ItemCredential?
+  feedRefreshes   FeedRefresh[]
   /// #155: threaded comments scoped to this item. Cascade-deletes
   /// every thread + reply when the item is permanently deleted.
   commentThreads  CommentThread[]
@@ -2518,4 +2528,74 @@ model OperatorRequest {
   @@id([key])
   @@index([createdAt], map: "operator_request_created_idx")
   @@map("operator_request")
+}
+
+/// A layer that refreshes itself from a web address on a schedule
+/// (#871). One row per layer. The secret (an access key sent as a
+/// header or a query parameter) is encrypted like ItemCredential and
+/// never returned by the API. The worker claims due rows as system
+/// work and runs each as its org.
+model FeedRefresh {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String @map("org_id") @db.Uuid
+  itemId    String @map("item_id") @db.Uuid
+  /// v3 layer id within item.data.layers.
+  layerId   String @map("layer_id")
+  /// User who set the feed up. Their name is on the edits it makes.
+  createdBy String @map("created_by") @db.Uuid
+
+  url    String
+  /// geojson, csv, kml, georss or arcgis.
+  format String
+  /// Where the secret goes: 'header' or 'query'. Null for no secret.
+  authPlacement String? @map("auth_placement")
+  /// Header or query parameter name the secret is sent under.
+  authName      String? @map("auth_name")
+  /// AES-256-GCM ciphertext of the secret; AAD is `feed-refresh:<id>`.
+  encryptedSecret String? @map("encrypted_secret")
+  secretIv        String? @map("secret_iv")
+
+  intervalMinutes Int     @map("interval_minutes")
+  /// replace or upsert.
+  mode            String
+  /// Layer field that identifies a feature across refreshes (upsert).
+  keyField        String? @map("key_field")
+  removeMissing   Boolean @default(false) @map("remove_missing")
+  /// A refresh that would drop more than this share of the layer's
+  /// features is skipped and reported.
+  maxDropPercent  Int     @default(50) @map("max_drop_percent")
+  /// Source column name to layer field name.
+  fieldMap        Json?   @map("field_map")
+  /// Format options: csv latitude, longitude or WKT column names.
+  options         Json?
+  enabled         Boolean @default(true)
+
+  lastRunAt      DateTime? @map("last_run_at")
+  /// ok, skipped or failed.
+  lastStatus     String?   @map("last_status")
+  lastAdded      Int       @default(0) @map("last_added")
+  lastUpdated    Int       @default(0) @map("last_updated")
+  lastRemoved    Int       @default(0) @map("last_removed")
+  lastUnchanged  Int       @default(0) @map("last_unchanged")
+  lastError      String?   @map("last_error")
+  /// Rows the last run left out, with the first reason. Not a failure.
+  lastNote       String?   @map("last_note")
+  failureCount   Int       @default(0) @map("failure_count")
+  nextRunAt      DateTime  @map("next_run_at")
+  /// Set while a worker runs this feed. A value older than the stale
+  /// limit means that worker is gone.
+  runningSince   DateTime? @map("running_since")
+  /// When the owner was told about repeated failures; cleared by a
+  /// successful run.
+  ownerNotifiedAt DateTime? @map("owner_notified_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  item Item         @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, layerId], map: "feed_refresh_item_layer_key")
+  @@index([enabled, nextRunAt], map: "feed_refresh_due_idx")
+  @@index([orgId], map: "feed_refresh_org_idx")
+  @@map("feed_refresh")
 }

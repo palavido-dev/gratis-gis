@@ -334,6 +334,14 @@ export const ROUTES: Record<string, RouteEntry> = {
     body: () => ({ type: 'share_created', subject: 's', bodyText: 't', bodyHtml: '<p>t</p>' }),
   }),
   'GET /api/admin/users': list(),
+  'GET /api/admin/users/imported': list(),
+  'POST /api/admin/users/imported/invite': own({
+    body: () => ({ ids: [] }),
+  }),
+  'POST /api/admin/users/imported/:id/invite': write({
+    params: { id: 'user:viewer' },
+    body: () => ({ sendSetupEmail: false }),
+  }),
   'GET /api/admin/users/:id': read({ params: { id: 'user:viewer' } }),
   'GET /api/admin/users/:id/access': read({ params: { id: 'user:viewer' } }),
   'GET /api/admin/users/:id/capabilities': read({ params: { id: 'user:viewer' } }),
@@ -481,6 +489,16 @@ export const ROUTES: Record<string, RouteEntry> = {
   }),
   'POST /api/items/:id/layers/:layerId/import': write({
     query: { stagingId: '=00000000-0000-4000-8000-000000000001' },
+  }),
+  // layer feeds (#871)
+  'GET /api/items/:id/layers/:layerId/feed': read(),
+  'PUT /api/items/:id/layers/:layerId/feed': write({
+    body: () => ({ url: 'https://feed.example.test/f.geojson', format: 'geojson', intervalMinutes: 60, mode: 'replace' }),
+  }),
+  'DELETE /api/items/:id/layers/:layerId/feed': write(),
+  'POST /api/items/:id/layers/:layerId/feed/run': write(),
+  'POST /api/items/:id/layers/:layerId/feed/preview': write({
+    body: () => ({ url: 'https://feed.example.test/f.geojson', format: 'geojson' }),
   }),
   'POST /api/ingest/probe': skip('org-private', 'multipart upload of a file; no foreign id'),
   'POST /api/ingest/stage': skip('org-private', 'multipart upload of a file; no foreign id'),

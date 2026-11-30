@@ -90,9 +90,9 @@ export const BUILTIN_BASEMAP_SEEDS: BuiltinBasemapSeed[] = [
   },
   {
     seededKey: 'satellite',
-    title: 'Satellite',
+    title: 'Satellite (US only)',
     description:
-      'USGS National Map aerial imagery. US coverage only; orgs serving other regions should add their own basemap item.',
+      'USGS National Map aerial imagery. US coverage only. For other regions, add a worldwide imagery basemap with your own provider key.',
     tileUrl:
       'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Imagery (c) U.S. Geological Survey, The National Map',

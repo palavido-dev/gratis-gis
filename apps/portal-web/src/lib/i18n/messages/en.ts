@@ -121,6 +121,7 @@ export const en = {
       fieldQueues: { title: 'Field queues', desc: 'What each field device has waiting to sync, and when it last checked in.' },
       cleanup: { title: 'Cleanup suggestions', desc: 'Items and accounts that may be ready to review or retire.' },
       agoImport: { title: 'ArcGIS Online import and export', desc: 'Move content between ArcGIS Online and this portal, with a preview before anything is created.' },
+      orgExport: { title: 'Export organization data', desc: 'Download everything in this organization as a zip: layers in common formats, or a full archive.' },
       health: { title: 'System health', desc: 'Whether the services behind this portal are ready, and maintenance mode.' },
       backup: { title: 'Backup', desc: 'Save and restore a complete snapshot of the portal.' },
       updates: { title: 'Updates', desc: 'What is new in the latest release, and how to upgrade this install.' },
@@ -1051,6 +1052,8 @@ export const en = {
     csvArea: 'Area',
     csvLength: 'Length',
     csvPercent: 'Percent of area',
+    csvAreaExact: 'Exact area (m²)',
+    csvAreaLabel: 'Area (readable)',
     addUp: 'Add up number fields',
     addUpHint: 'Adds the full value of every feature that touches the area, including features only partly inside.',
     totalOf: 'Total {label}:',
@@ -1783,6 +1786,46 @@ export const en = {
     removeStepAria: 'Remove step',
   },
   /** Basemap item editor chrome (#162 / R15-i18n-basemap-editor-chrome). */
+  basemapProviders: {
+    title:
+      'Worldwide imagery from a provider',
+    hint:
+      'Pick a provider, then paste the key from your own account with them. Each organization uses its own key and agrees to the provider terms itself.',
+    keyLabel:
+      'Provider key',
+    keyPlaceholderNew:
+      'Paste your key',
+    keyPlaceholderStored:
+      'A key is stored. Paste a new one to replace it.',
+    saveKey:
+      'Save key',
+    saving:
+      'Saving...',
+    removeKey:
+      'Remove key',
+    keyStored:
+      'Key stored for your organization.',
+    keyMissing:
+      'No key yet. This basemap will not draw until you add one.',
+    keyPending:
+      'The key is saved when you create the basemap.',
+    restrictHint:
+      'At the provider, limit the key to this site\'s address. A key that a browser uses can be seen in that browser, and in a public map it can be seen by anyone.',
+    terms:
+      'Provider terms',
+    keySaved:
+      'Key saved.',
+    keyRemoved:
+      'Key removed.',
+    keyError:
+      'Could not save the key (HTTP {status}).',
+    savedFirst:
+      'Save the basemap first, then add the key.',
+    pickPreset:
+      'Start from a provider',
+    keyNotVisible:
+      'The key is never shown again after you save it.',
+  },
   basemapEditor: {
     source: 'Basemap source',
     sourceHintEdit:
@@ -1901,6 +1944,8 @@ export const en = {
     buildOffPublicTesting: "It is off by default under the public-testing settings. Set PORTAL_AI_DISABLE_BUILD=0 in the server environment and restart portal-api to turn it on.",
     buildOffDocs: "AI setup guide",
     providerSaid: "The provider said: {message} (HTTP {status})",
+    couldNotDo: "Could not do",
+    couldNotDoHint: "These were part of your description, but the build could not do them. Finish them by hand.",
   },
   // Offline queue rows the server refused for a reason a retry cannot
   // change. Shown from the field runtime header chip.
@@ -3507,6 +3552,81 @@ export const en = {
       'Storage refused part of the file. Pick the same file again to resume where it stopped.',
     failed: 'Upload failed',
   },
+  layerFeed: {
+    title: 'Refresh from a web address',
+    intro: 'Fill this layer from a web address on a schedule. The server fetches the address, so it has to be reachable from the internet.',
+    setUp: 'Set up',
+    edit: 'Edit',
+    refreshNow: 'Refresh now',
+    health: {
+      never: 'Has not run yet',
+      running: 'Refreshing now',
+      paused: 'Paused',
+      ok: 'Last refresh worked',
+      skipped: 'Last refresh was skipped',
+      failed: 'Last refresh failed',
+    },
+    counts: '{added} added, {updated} updated, {removed} removed, {unchanged} unchanged.',
+    failuresInRow: '{count, plural, one {# failure} other {# failures}} in a row. Refreshes now come less often until one works.',
+    nextRun: 'Next refresh {when}.',
+    url: 'Web address',
+    format: 'Format',
+    formats: {
+      geojson: 'GeoJSON',
+      csv: 'CSV',
+      kml: 'KML',
+      georss: 'GeoRSS or Atom',
+      arcgis: 'ArcGIS FeatureServer layer',
+    },
+    interval: 'Refresh every',
+    intervals: {
+      m15: '15 minutes',
+      m60: 'Hour',
+      m360: '6 hours',
+      m1440: 'Day',
+      m10080: 'Week',
+    },
+    intervalCustom: '{minutes} minutes',
+    latField: 'Latitude column',
+    lonField: 'Longitude column',
+    wktField: 'Shape (WKT) column',
+    csvHint: 'Leave these blank to find the columns by name.',
+    mode: 'How to refresh',
+    modeUpsert: 'Update by key and leave unchanged features alone',
+    modeReplace: 'Replace every feature each time',
+    keyField: 'Key field',
+    pickField: 'Pick a field',
+    removeMissing: 'Remove features that are no longer in the feed',
+    maxDrop: 'Skip a refresh that would remove more than this percent of features',
+    accessKey: 'Access key',
+    keyPlacement: 'Send the key',
+    keyNone: 'No key',
+    keyHeader: 'As a header',
+    keyQuery: 'In the address',
+    keyName: 'Name',
+    keyValue: 'Key',
+    keySaved: 'A key is saved. Leave the field empty to keep it.',
+    check: 'Check the address',
+    checking: 'Checking...',
+    checkResult: '{total} features found, {withGeometry} with a shape.',
+    mapping: 'Put each column in a field',
+    skipColumn: 'Skip this column',
+    save: 'Save',
+    saving: 'Saving...',
+    cancel: 'Cancel',
+    remove: 'Remove feed',
+    removeConfirm: 'Click again to remove',
+    saved: 'Saved. The first refresh starts within a minute.',
+    runQueued: 'Refresh queued. It starts within a minute.',
+    checkFailed: 'Could not read that address',
+    saveFailed: 'Could not save the feed',
+    runFailed: 'Could not start a refresh',
+    removeFailed: 'Could not remove the feed',
+    problemUrl: 'Enter an address that starts with http:// or https://.',
+    problemKey: 'Pick the field that identifies a feature.',
+    problemKeyName: 'Enter the name the key is sent under.',
+    problemKeyValue: 'Enter the access key.',
+  },
   layerDataPanel: {
     tablistAria: '{label} views',
     attributesTab: 'Attributes',
@@ -4607,6 +4727,16 @@ export const en = {
       ', or the client secret in the portal-api env is stale.',
     searchPlaceholder: 'Search by name, email, or username...',
     inviteUser: 'Invite user',
+    importedTitle: 'Imported people can\'t sign in yet',
+    importedBody:
+      '{count} people came in with an import and have no sign-in account. Inviting them creates their account, turns them on, and emails each a link to set a password.',
+    importedInvite: 'Invite {count} people',
+    importedInviting: 'Inviting...',
+    importedResult:
+      'Invited {invited} of {total}. {notInvited} could not be invited (no usable email, an account that already exists, or an address that is taken).',
+    importedMailFailed:
+      '{count} setup email(s) could not be sent. Those people are turned on; use Reset password on each to send it again.',
+    importedFailed: 'The invite did not go through. Try again.',
     colName: 'Name',
     colUsername: 'Username',
     colEmail: 'Email',
@@ -5621,6 +5751,9 @@ export const en = {
       shrinkBack: "Shrink back",
       shrinkBackEsc: "Shrink back (Esc)",
       tabs: "Tabs",
+      closeDrawer: "Close drawer",
+      actionsFor: "Actions for {title}",
+      removeNamed: "Remove {name}",
     },
     chart: {
       allOption: "All {label}",
@@ -5651,6 +5784,7 @@ export const en = {
       returnToNow: "Return to Now",
       startBuilding: "Start building",
       viewingAsOf: "Viewing as of",
+      emptyMenu: "Empty menu. Drop tools into this stack in the designer.",
     },
     common: {
       addCurrentView: "+ Add current view",
@@ -5732,6 +5866,7 @@ export const en = {
       welcome: "Welcome",
       yes: "Yes",
       zoomToLayer: "Zoom to layer",
+      reviewBeforeSaving: "Review before saving",
     },
     empty: {
       bindMapToEnable: "Bind a map widget to enable.",
@@ -5800,6 +5935,8 @@ export const en = {
       selectOnMapFirst: "Select feature(s) on the bound map first.",
       timeTravelDisabled: "Editing is disabled while viewing a past snapshot. Reset the time slider to enable.",
       timeTravelDisabledShort: "Editing is disabled while viewing a past snapshot.",
+      clickAnyEditable: "Click any editable feature on the map.",
+      addingToTitle: "Adding to {title}.",
     },
     attributeTable: {
       configureHint:
@@ -5858,6 +5995,15 @@ export const en = {
       profile: "Profile",
       search: "Search",
       select: "Select",
+    },
+    recipePanel: {
+      fillInputs: "Fill in the inputs below, then click Run.",
+      noRuntimeInputs: "This tool has no runtime inputs. Click Run to execute.",
+      filtersOptional: "Filters (optional)",
+      noLocationSet: "No location set",
+      matchOperator: "Match operator",
+      removeFilter: "Remove filter",
+      narrowHint: "Narrow the result, e.g. brand = Citgo or cuisine = pizza.",
     },
   },
 
@@ -6738,6 +6884,37 @@ export const en = {
     badName: 'Use letters, digits and underscores, starting with a letter.',
     duplicateName: 'Another expression field already has this name.',
     useAs: 'Use it as {token}.',
+  },
+
+  orgExport: {
+    adminTitle: 'Export organization data',
+    adminIntro: 'Download the whole organization as one zip. Exports keep working while the organization is read-only or suspended.',
+    myTitle: 'Download my items',
+    myIntro: 'Download the items you own as one zip, in the formats you choose.',
+    startTitle: 'Start an export',
+    kindLayers: 'Layer data in common formats',
+    kindLayersHelp: 'Every layer of the organization in the formats you tick, with attachments, uploaded files, an item list, and people and groups without any secrets.',
+    kindArchive: 'Full organization archive',
+    kindArchiveHelp: 'One archive of the whole organization (items, people, groups, files and history) that another GratisGIS install can import. It is not a choice of formats.',
+    formatsLegend: 'Formats',
+    formatsHelp: 'Each format is a folder in the zip. Choose the ones you need.',
+    start: 'Start export',
+    pickOne: 'Choose at least one format.',
+    pastTitle: 'Exports',
+    loading: 'Loading exports...',
+    empty: 'No exports yet.',
+    loadError: 'Could not load your exports.',
+    actionError: 'That did not work. Try again.',
+    download: 'Download',
+    delete: 'Delete',
+    deleteTitle: 'Delete this export?',
+    deleteMessage: 'The finished zip is removed from storage and cannot be downloaded again. You can start a new export at any time.',
+    linkNote: 'Your download is starting. The link works for {minutes} minutes; ask for a new one if it runs out.',
+    availableUntil: 'available until {date}',
+    progressLabel: 'Export progress',
+    progressOf: '{done} of {total}',
+    status: { queued: 'Waiting', building: 'Building', ready: 'Ready', failed: 'Failed', expired: 'Expired' },
+    format: { geojson: 'GeoJSON', shapefile: 'Shapefile', gdb: 'File Geodatabase', geopackage: 'GeoPackage', csv: 'CSV with WKT geometry' },
   },
 
   orgState: {

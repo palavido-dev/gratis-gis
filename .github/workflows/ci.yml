@@ -110,6 +110,13 @@ jobs:
             node scripts/check-migration-names.mjs --base FETCH_HEAD
           fi
 
+      # A merge that leaves <<<<<<< / ======= / >>>>>>> lines in a file
+      # still builds when the file is prose (the CHANGELOG once did).
+      - name: Conflict markers
+        run: |
+          node scripts/check-conflict-markers.mjs --self-test
+          node scripts/check-conflict-markers.mjs
+
       - name: Typecheck
         run: pnpm typecheck
 
