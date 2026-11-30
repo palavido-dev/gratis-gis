@@ -101,9 +101,9 @@ class ShellNavigationTest {
     // What AuthCallbackActivity does after the browser: bring the
     // running (singleTop) activity forward with the redirect as data.
     val redirect = Uri.parse("gratisgis://auth-callback?code=fixture-code&state=${FixtureSession.PENDING_STATE}")
-    context.startActivity(
-      Intent(context, MainActivity::class.java).setData(redirect).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-    )
+    scenario!!.onActivity { activity ->
+      activity.startActivity(Intent(context, MainActivity::class.java).setData(redirect))
+    }
 
     // The redirect is exchanged at the fixture token endpoint, the
     // session becomes signed in and the shell appears.
