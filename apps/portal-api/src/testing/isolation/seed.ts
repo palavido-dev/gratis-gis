@@ -467,6 +467,11 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'succeeded', 'https://example.test', '{}'::jsonb) RETURNING id`,
     [admin.id, id],
   );
+  fx.jobs.agoExport = await ins(
+    `INSERT INTO ago_export_job (org_id, created_by, status, portal_url, target_key, target_username, consent)
+     VALUES ($1, $2, 'planned', 'https://example.test/sharing/rest', $3, 'someone', '{"categories":["files"]}'::jsonb) RETURNING id`,
+    [id, admin.id, `export-${fx.slug}.example.test|org`],
+  );
   // An AGO connection owned by the org (multi mode scopes these per
   // org). The host differs per org so a leak shows in a response.
   const agoHost = `ago-${fx.slug}.example.test`;
