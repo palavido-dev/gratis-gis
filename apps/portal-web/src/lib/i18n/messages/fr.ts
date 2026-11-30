@@ -5759,6 +5759,7 @@ export const fr: Partial<CatalogShape> = {
       profile: "Profil",
       search: "Rechercher",
       select: "Sélectionner",
+      featureList: "Liste des entités",
     },
     recipePanel: {
       fillInputs: "Renseignez les champs ci-dessous, puis cliquez sur Exécuter.",
@@ -5768,6 +5769,12 @@ export const fr: Partial<CatalogShape> = {
       matchOperator: "Opérateur de correspondance",
       removeFilter: "Supprimer le filtre",
       narrowHint: "Affinez le résultat, par exemple : brand = Citgo ou cuisine = pizza.",
+    },
+    featureList: {
+      empty: "Aucune entité dans la vue.",
+      untitled: "Entité sans titre",
+      loadFailed: "Impossible de charger l'entité.",
+      ceiling: "Affichage des {count} premières entités. Restreignez la liste avec un filtre pour voir le reste.",
     },
   },
 

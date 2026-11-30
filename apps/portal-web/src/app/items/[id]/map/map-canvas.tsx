@@ -4469,7 +4469,7 @@ function sourceData(
  *
  * Values are HTML-escaped because they're user-provided data.
  */
-function renderPopupHtml(
+export function renderPopupHtml(
   layer: MapLayer,
   props: Record<string, unknown>,
   locale: SupportedLocale = DEFAULT_LOCALE,

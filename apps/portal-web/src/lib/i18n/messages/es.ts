@@ -5829,6 +5829,7 @@ export const es: Partial<CatalogShape> = {
       profile: "Perfil",
       search: "Buscar",
       select: "Seleccionar",
+      featureList: "Lista de elementos",
     },
     recipePanel: {
       fillInputs: "Rellena los campos de abajo y haz clic en Ejecutar.",
@@ -5838,6 +5839,12 @@ export const es: Partial<CatalogShape> = {
       matchOperator: "Operador de coincidencia",
       removeFilter: "Quitar filtro",
       narrowHint: "Acota el resultado, por ejemplo: brand = Citgo o cuisine = pizza.",
+    },
+    featureList: {
+      empty: "No hay elementos en la vista.",
+      untitled: "Elemento sin título",
+      loadFailed: "No se pudo cargar el elemento.",
+      ceiling: "Se muestran los primeros {count} elementos. Acota la lista con un filtro para ver el resto.",
     },
   },
 
