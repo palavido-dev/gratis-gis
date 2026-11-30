@@ -40,16 +40,30 @@ export function clauseToExpr(clause: MapLayerFilterClause): unknown[] | null {
     case '<=': {
       // A value that starts with a calendar day compares days: the
       // first ten characters of the stored text, only where that
-      // text starts like a day (filter-date.ts, #852).
+      // text starts like a day (filter-date.ts, #852). Digits are
+      // checked so a stored `abcd-ef-gh` does not pass (#950).
       const day = filterDateDay(clause.value);
       if (day !== null) {
         const text = ['to-string', prop];
+        const digit = (i: number) => [
+          'all',
+          ['>=', ['slice', text, i, i + 1], '0'],
+          ['<=', ['slice', text, i, i + 1], '9'],
+        ];
         return [
           'all',
           ['!=', prop, null],
           ['>=', ['length', text], 10],
+          digit(0),
+          digit(1),
+          digit(2),
+          digit(3),
           ['==', ['slice', text, 4, 5], '-'],
+          digit(5),
+          digit(6),
           ['==', ['slice', text, 7, 8], '-'],
+          digit(8),
+          digit(9),
           [clause.op, ['slice', text, 0, 10], day],
         ];
       }

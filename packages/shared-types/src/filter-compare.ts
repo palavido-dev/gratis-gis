@@ -13,6 +13,12 @@
  * approximated with a text inequality that would treat a timestamp on
  * that day as a different day.
  *
+ * A number has no "not equal" for the same reason (#950). "Equals 5"
+ * is both ends of a numeric range so 5 and 5.0 match; an exact
+ * numeric not-equal needs `(x < 5) OR (x > 5)`, which stacked
+ * selection clauses cannot express. Offering a text `!=` would make
+ * a stored `5.0` match both "equals 5" and "does not equal 5".
+ *
  * Returning null is how an empty or unusable value removes the
  * filter: pressing Enter on an empty box clears it, and a half typed
  * number does not filter on anything.
@@ -33,7 +39,8 @@ export function compareKindOf(type: FeatureFieldType | undefined): FilterCompare
 
 /** The comparisons offered for a kind, in the order shown. */
 export function compareOpsFor(kind: FilterCompareKind): FilterCompareOp[] {
-  if (kind === 'number') return ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'between'];
+  // Numbers omit "ne": see the file header (#950).
+  if (kind === 'number') return ['eq', 'gt', 'gte', 'lt', 'lte', 'between'];
   if (kind === 'date') {
     return ['eq', 'gt', 'gte', 'lt', 'lte', 'between', 'year-in', 'year-from'];
   }
@@ -119,8 +126,6 @@ export function compileCompare(args: {
           ],
           a: sx,
         };
-      case 'ne':
-        return { clauses: [{ field, op: '!=', value: sx }], a: sx };
       case 'gt':
         return { clauses: [{ field, op: '>', value: sx }], a: sx };
       case 'gte':

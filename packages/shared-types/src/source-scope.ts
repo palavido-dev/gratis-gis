@@ -303,9 +303,16 @@ export function resolveSourceScope(args: ResolveSourceScopeArgs): SourceScope {
       sel.widgetId !== args.ignoreSelectionFrom,
   );
   const layerOf = (sel: CrossFilterSelection): AppDataSource['layer'] | undefined =>
-    args.selectionSourceLayers && sel.sourceId in args.selectionSourceLayers
+    args.selectionSourceLayers && Object.hasOwn(args.selectionSourceLayers, sel.sourceId)
       ? args.selectionSourceLayers[sel.sourceId]
       : args.selectionSourceLayer;
+
+  /** Cap the reader-facing note so a long stack stays readable (#950). */
+  const noteFrom = (list: readonly CrossFilterSelection[]): string => {
+    const joined = list.map((sel) => sel.label).join(', ');
+    if (joined.length <= 120) return joined;
+    return `${joined.slice(0, 117).trimEnd()}…`;
+  };
 
   // A selection applies to a source when it names it, or when the
   // named source reads the same layer: the clauses are facts about
@@ -355,11 +362,11 @@ export function resolveSourceScope(args: ResolveSourceScopeArgs): SourceScope {
       ...(parentWhere ? { parentWhere } : {}),
     };
     if (parentSelecting.length > 0 && selecting.length === 0) {
-      out.note = parentSelecting.map((sel) => sel.label).join(', ');
+      out.note = noteFrom(parentSelecting);
     }
   }
   if (selecting.length > 0) {
-    out.note = selecting.map((sel) => sel.label).join(', ');
+    out.note = noteFrom(selecting);
   }
   return out;
 }

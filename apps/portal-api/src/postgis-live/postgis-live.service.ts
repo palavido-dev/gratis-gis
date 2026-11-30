@@ -7,11 +7,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Pool } from 'pg';
-import type {
-  MapLayerFilter,
-  MapLayerFilterClause,
-  PostgisLiveLayerSnapshot,
-  PostgisLiveService,
+import {
+  filterDateDay,
+  type MapLayerFilter,
+  type MapLayerFilterClause,
+  type PostgisLiveLayerSnapshot,
+  type PostgisLiveService,
 } from '@gratis-gis/shared-types';
 
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -767,6 +768,17 @@ function compileFilterClause(
     case '>=':
     case '<':
     case '<=': {
+      // A clause written against a calendar day compares days, the
+      // same way the engine and the map do (#852 / #950). Casting
+      // through text covers native date / timestamp columns and
+      // text columns that store ISO days.
+      const day = filterDateDay(clause.value);
+      if (day !== null) {
+        params.push(day);
+        const ph = `$${paramOffset + params.length}`;
+        const stored = `(CASE WHEN (${col})::text ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN left((${col})::text, 10) END)`;
+        return { sql: `${stored} ${clause.op} ${ph}`, params };
+      }
       const n = Number(clause.value);
       if (!Number.isFinite(n)) return null;
       params.push(n);

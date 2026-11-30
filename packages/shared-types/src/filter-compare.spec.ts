@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { compareKindOf, compareOpsFor, compileCompare, parseTypedNumber, parseTypedYear } from './filter-compare';
-import { filterDateDay } from './filter-date';
+import { filterDateDay, storedDay } from './filter-date';
 import { matchesFilter } from './filter-match';
 import { resolveSourceScope } from './source-scope';
 import type { AppDataSource, CrossFilterSelection } from './custom-app';
@@ -18,6 +18,7 @@ describe('filter compare compiler (#852)', () => {
     expect(compareKindOf(undefined)).toBe('text');
     expect(compareOpsFor('text')).toEqual(['eq', 'ne', 'contains']);
     expect(compareOpsFor('number')).toContain('between');
+    expect(compareOpsFor('number')).not.toContain('ne');
     expect(compareOpsFor('date')).toEqual(expect.arrayContaining(['year-in', 'year-from']));
     expect(compareOpsFor('date')).not.toContain('ne');
   });
@@ -27,7 +28,6 @@ describe('filter compare compiler (#852)', () => {
     expect(num('gte', ' 15000 ')?.clauses).toEqual([{ field: 'income', op: '>=', value: '15000' }]);
     expect(num('lt', '1.5')?.clauses).toEqual([{ field: 'income', op: '<', value: '1.5' }]);
     expect(num('lte', '-3')?.clauses).toEqual([{ field: 'income', op: '<=', value: '-3' }]);
-    expect(num('ne', '5.0')?.clauses).toEqual([{ field: 'income', op: '!=', value: '5' }]);
   });
 
   it('compiles number equals to both ends so 5 and 5.0 are the same', () => {
@@ -61,6 +61,7 @@ describe('filter compare compiler (#852)', () => {
     // A comparison the kind does not offer is refused, not guessed.
     expect(compileCompare({ field: 'name', kind: 'text', op: 'gt', a: '1' })).toBeNull();
     expect(date('ne', '2000-01-01')).toBeNull();
+    expect(num('ne', '5')).toBeNull();
   });
 
   it('compiles the date year shortcuts to the days of the year', () => {
@@ -140,6 +141,38 @@ describe('what the compiled clauses mean against rows (#852)', () => {
     expect(filterDateDay('15000')).toBeNull();
     expect(filterDateDay(5)).toBeNull();
   });
+
+  it('keeps years 1 to 99 as themselves, not 19xx (#950)', () => {
+    expect(filterDateDay('0050-01-01')).toBe('0050-01-01');
+    expect(date('year-in', '0050')?.clauses).toEqual([
+      { field: 'opened', op: '>=', value: '0050-01-01' },
+      { field: 'opened', op: '<=', value: '0050-12-31' },
+    ]);
+  });
+});
+
+describe('stored day shape across evaluators (#950)', () => {
+  // Clause value is a real day; stored text is shape-only. The four
+  // evaluators must agree on these malformed stored values.
+  it('accepts a day-shaped impossible date and rejects a leading space or letter day', () => {
+    expect(storedDay('2024-02-30')).toBe('2024-02-30');
+    expect(storedDay('2024-05-01T09:00:00Z')).toBe('2024-05-01');
+    expect(storedDay(' 2024-05-01')).toBeNull();
+    expect(storedDay('abcd-ef-gh')).toBeNull();
+  });
+
+  it('matches a stored impossible day the same way SQL would', () => {
+    const clauses = date('gte', '2024-01-01')!.clauses;
+    expect(
+      matchesFilter({ opened: '2024-02-30' }, { combinator: 'all', clauses }),
+    ).toBe(true);
+    expect(
+      matchesFilter({ opened: ' 2024-05-01' }, { combinator: 'all', clauses }),
+    ).toBe(false);
+    expect(
+      matchesFilter({ opened: 'abcd-ef-gh' }, { combinator: 'all', clauses }),
+    ).toBe(false);
+  });
 });
 
 describe('filters stack with AND (#852)', () => {
@@ -170,6 +203,29 @@ describe('filters stack with AND (#852)', () => {
       { field: 'income', op: '>', value: '15000' },
     ]);
     expect(scope.note).toBe('Kind: School, Income > 15000');
+  });
+
+  it('ignores inherited Object keys on selectionSourceLayers (#950)', () => {
+    const scope = resolveSourceScope({
+      source: src('s2', 'OTHER'),
+      selections: [{ ...cat, sourceId: 'constructor' }],
+      selectionSourceLayers: { s1: { dataLayerId: 'L', layerKey: 'k' } as never },
+    });
+    expect(scope.where).toBeUndefined();
+  });
+
+  it('truncates a long stacked note (#950)', () => {
+    const long: CrossFilterSelection = {
+      ...thr,
+      label: 'A'.repeat(80),
+    };
+    const long2: CrossFilterSelection = {
+      ...cat,
+      label: 'B'.repeat(80),
+    };
+    const scope = resolveSourceScope({ source: src('s1'), selections: [long, long2] });
+    expect(scope.note!.length).toBeLessThanOrEqual(120);
+    expect(scope.note!.endsWith('…')).toBe(true);
   });
 
   it('leaves a widget’s own selection out of its own scope, and keeps the others', () => {

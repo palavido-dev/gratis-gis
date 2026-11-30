@@ -21,14 +21,32 @@
  *
  * Four evaluators apply this rule (the engine's SQL, the map's
  * expression, the in-memory matcher and the request check). They must
- * agree, and this file holds the part they share.
+ * agree on the CLAUSE value (a real calendar day via `filterDateDay`)
+ * and on the STORED value (shape only via `storedDay`: digits and
+ * hyphens, no trim, no calendar check). A stored `2024-02-30` is a
+ * day-shaped string for every evaluator; a stored ` abcd-ef-gh` or a
+ * leading space is not. The request check only sees the clause value.
  */
 
 const DAY_SHAPE = /^(\d{4})-(\d{2})-(\d{2})/;
 
 /**
+ * The first ten characters when `text` starts with digits and hyphens
+ * in `YYYY-MM-DD` shape, else null. No trim, no calendar check: this
+ * is what the engine SQL and the map expression use for the STORED
+ * side, so the in-memory matcher must use it too (#950).
+ */
+export function storedDay(text: string): string | null {
+  const m = DAY_SHAPE.exec(text);
+  if (!m) return null;
+  return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+/**
  * `YYYY-MM-DD` when `v` starts with a real calendar day, else null.
- * `2024-02-30` is not a day.
+ * `2024-02-30` is not a day. Leading or trailing spaces are trimmed
+ * only on the clause side (what the reader typed); stored text is
+ * never trimmed here.
  */
 export function filterDateDay(v: unknown): string | null {
   if (typeof v !== 'string') return null;
@@ -37,7 +55,10 @@ export function filterDateDay(v: unknown): string | null {
   const y = Number(m[1]);
   const mo = Number(m[2]);
   const d = Number(m[3]);
-  const at = new Date(Date.UTC(y, mo - 1, d));
+  // Date.UTC maps years 0 to 99 onto 1900 to 1999; setUTCFullYear
+  // keeps year 50 as year 50 (#950).
+  const at = new Date(Date.UTC(0, mo - 1, d));
+  at.setUTCFullYear(y);
   if (
     at.getUTCFullYear() !== y ||
     at.getUTCMonth() !== mo - 1 ||

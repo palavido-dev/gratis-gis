@@ -46,6 +46,28 @@ describe('compileFilter (#158 Phase 1.5)', () => {
     expect(compileFilter(filter, allowed, 0)).toBeNull();
   });
 
+  it('compares a calendar-day clause by day text (#950)', () => {
+    const allowedWithDate = new Set([...allowed, 'opened']);
+    const filter: MapLayerFilter = {
+      combinator: 'all',
+      clauses: [{ field: 'opened', op: '>=', value: '2000-01-01' }],
+    };
+    const out = compileFilter(filter, allowedWithDate, 0)!;
+    expect(out.sql).toContain("::text ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'");
+    expect(out.sql).toContain('left((');
+    expect(out.sql).toContain('>= $1');
+    expect(out.params).toEqual(['2000-01-01']);
+  });
+
+  it('skips an impossible calendar day as a clause value', () => {
+    const allowedWithDate = new Set([...allowed, 'opened']);
+    const filter: MapLayerFilter = {
+      combinator: 'all',
+      clauses: [{ field: 'opened', op: '>=', value: '2024-02-30' }],
+    };
+    expect(compileFilter(filter, allowedWithDate, 0)).toBeNull();
+  });
+
   it('ANDs multi-clause filters with combinator=all', () => {
     const filter: MapLayerFilter = {
       combinator: 'all',

@@ -38,7 +38,7 @@
  */
 import type { MapLayerFilter, ScopedLayerFilter } from './map';
 import { filterInValues } from './map';
-import { compareDays, filterDateDay } from './filter-date';
+import { compareDays, filterDateDay, storedDay } from './filter-date';
 
 /** Text form of an attribute, matching Postgres `attrs->>field`. */
 function textOf(v: unknown): string | null {
@@ -76,9 +76,11 @@ function matchesClause(
     case '<':
     case '<=': {
       // A clause written against a calendar day compares days (#852).
+      // The stored side is shape-only (storedDay): same as the engine
+      // SQL and the map expression (#950).
       const day = filterDateDay(clause.value);
       if (day !== null) {
-        const have = filterDateDay(text ?? '');
+        const have = text !== null ? storedDay(text) : null;
         return have !== null && compareDays(clause.op, have, day);
       }
       const a = numberOf(raw);

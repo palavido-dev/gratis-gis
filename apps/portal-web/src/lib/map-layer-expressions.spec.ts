@@ -92,6 +92,12 @@ describe('map layer expressions', () => {
     expect(e[0]).toBe('all');
     expect(e).toContainEqual(['<=', ['slice', ['to-string', ['get', 'opened']], 0, 10], '2000-12-31']);
     expect(e).toContainEqual(['==', ['slice', ['to-string', ['get', 'opened']], 4, 5], '-']);
+    // Digits at each day position so a stored `abcd-ef-gh` fails (#950).
+    expect(e).toContainEqual([
+      'all',
+      ['>=', ['slice', ['to-string', ['get', 'opened']], 0, 1], '0'],
+      ['<=', ['slice', ['to-string', ['get', 'opened']], 0, 1], '9'],
+    ]);
   });
 
   it('keeps a numeric clause numeric, and drops one that is neither', () => {
