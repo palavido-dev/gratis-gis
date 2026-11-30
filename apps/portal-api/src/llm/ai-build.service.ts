@@ -43,6 +43,8 @@ import { computeStops } from '../util/class-breaks.js';
 import {
   parseBuildPlan,
   type BuildMapLayer,
+  type PlanNote,
+  toWirePlan,
   UnusablePlanError,
   type BuildForm,
   type BuildLayer,
@@ -62,11 +64,20 @@ export interface BuildResult {
   plan: BuildPlan;
   created: BuiltItem[];
   /** What was asked for and not done, from the plan and from the build. */
-  notDone: string[];
+  notDone: PlanNote[];
+}
+
+export interface BuildPreview {
+  /** The plan as the person edits it; send it back to approve. */
+  plan: Record<string, unknown>;
+  /** Left out or changed so far, with who said so. */
+  notes: PlanNote[];
 }
 
 const INSTRUCTION_MAX = 4000;
 const CATALOG_FIELDS = 40;
+/** Longest plan an approve call reads, in JSON characters. */
+const PLAN_MAX_CHARS = 60_000;
 
 @Injectable()
 export class AiBuildService {
@@ -78,13 +89,40 @@ export class AiBuildService {
     private readonly stats: AiLayerStatsService,
   ) {}
 
+  /** Plan and create in one call. Kept for callers that do not preview. */
   async build(user: AuthUser, rawInstruction: string): Promise<BuildResult> {
-    const instruction = rawInstruction.trim();
-    if (!instruction || instruction.length > INSTRUCTION_MAX) {
-      throw new BadRequestException(
-        `Describe what to build in 1 to ${INSTRUCTION_MAX} characters.`,
-      );
+    const { plan } = await this.planFromModel(user, rawInstruction);
+    return this.create(user, plan);
+  }
+
+  /**
+   * Ask the model for a plan and return it for the person to look at.
+   * Nothing is created. The plan goes back in the wire shape, so what
+   * the person edits is what `approve` reads, with the same checks.
+   */
+  async preview(user: AuthUser, rawInstruction: string): Promise<BuildPreview> {
+    const { plan } = await this.planFromModel(user, rawInstruction);
+    return { plan: toWirePlan(plan), notes: plan.notDone };
+  }
+
+  /**
+   * Create what an approved, possibly edited, plan describes. The plan
+   * is read like model text: parsed again with every check, against the
+   * layers this caller can read now. A reuse id the caller cannot see
+   * is refused, so an edited plan can reach nothing more than the model
+   * could. No model call is made, so no quota is spent.
+   */
+  async approve(user: AuthUser, wire: unknown): Promise<BuildResult> {
+    this.assertMayBuild(user);
+    const raw = JSON.stringify(wire ?? null);
+    if (raw.length > PLAN_MAX_CHARS) {
+      throw new BadRequestException('That plan is too large to approve.');
     }
+    const catalog = await this.catalog(user);
+    return this.create(user, this.parse(raw, catalog, 400));
+  }
+
+  private assertMayBuild(user: AuthUser): void {
     if (!hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException(
         'Creating items requires the contributor or admin role.',
@@ -99,6 +137,19 @@ export class AiBuildService {
           'AI build is disabled on this portal. Draft and ask-a-layer may still be available.',
       });
     }
+  }
+
+  private async planFromModel(
+    user: AuthUser,
+    rawInstruction: string,
+  ): Promise<{ plan: BuildPlan; catalog: CatalogLayer[] }> {
+    const instruction = rawInstruction.trim();
+    if (!instruction || instruction.length > INSTRUCTION_MAX) {
+      throw new BadRequestException(
+        `Describe what to build in 1 to ${INSTRUCTION_MAX} characters.`,
+      );
+    }
+    this.assertMayBuild(user);
 
     const stored = await this.config.loadUsable(user.orgId);
     if (!stored) throw aiNotConfigured();
@@ -118,23 +169,30 @@ export class AiBuildService {
       }
       throw err;
     }
+    return { plan: this.parse(text, catalog, 502), catalog };
+  }
 
-    let plan: BuildPlan;
+  /** Parse plan text. A refusal is the model's fault (502) or the client's (400). */
+  private parse(raw: string, catalog: CatalogLayer[], status: 400 | 502): BuildPlan {
     try {
-      plan = parseBuildPlan(text, catalog);
+      return parseBuildPlan(raw, catalog);
     } catch (err) {
       if (err instanceof UnusablePlanError) {
-        throw new BadGatewayException({
-          statusCode: 502,
+        const body = {
+          statusCode: status,
           code: 'ai_plan_unusable',
-          error: 'Bad Gateway',
           message: err.message,
-        });
+        };
+        throw status === 400
+          ? new BadRequestException({ ...body, error: 'Bad Request' })
+          : new BadGatewayException({ ...body, error: 'Bad Gateway' });
       }
       throw err;
     }
+  }
 
-    const notes: string[] = [];
+  private async create(user: AuthUser, plan: BuildPlan): Promise<BuildResult> {
+    const notes: PlanNote[] = [];
     const created = await this.apply(user, plan, notes);
     return {
       summary: plan.summary,
@@ -166,7 +224,7 @@ export class AiBuildService {
   private async apply(
     user: AuthUser,
     plan: BuildPlan,
-    notes: string[] = [],
+    notes: PlanNote[] = [],
   ): Promise<BuiltItem[]> {
     const created: BuiltItem[] = [];
     try {
@@ -183,7 +241,7 @@ export class AiBuildService {
     user: AuthUser,
     plan: BuildPlan,
     created: BuiltItem[],
-    notes: string[],
+    notes: PlanNote[],
   ): Promise<BuiltItem[]> {
     const resolved = new Map<
       string,
@@ -274,7 +332,12 @@ export class AiBuildService {
         dataLayerId: layer.itemId,
         layerKey: layer.layerKey,
       }));
-      const data = buildAppData(plan.app, mapId, targets);
+      const data = buildAppData(
+        plan.app,
+        mapId,
+        targets,
+        [...resolved.keys()],
+      );
       const item = await this.items.create(user, {
         type: 'web_app',
         title: plan.app.title,
@@ -298,7 +361,7 @@ export class AiBuildService {
     user: AuthUser,
     entry: BuildMapLayer,
     target: { itemId: string; layerKey: string; title: string; isNew: boolean },
-    notes: string[],
+    notes: PlanNote[],
   ): Promise<MapLayer> {
     const layer = mapLayer(entry.ref, target, entry.color);
     const wanted = entry.renderer;
@@ -320,7 +383,7 @@ export class AiBuildService {
     user: AuthUser,
     entry: BuildMapLayer,
     target: { itemId: string; layerKey: string; title: string; isNew: boolean },
-    notes: string[],
+    notes: PlanNote[],
   ): Promise<MapLayerRenderer | null> {
     const wanted = entry.renderer;
     if (wanted.kind === 'simple') return null;
@@ -329,9 +392,7 @@ export class AiBuildService {
         ? `Color "${target.title}" in classes by ${wanted.field}`
         : `Color "${target.title}" by ${wanted.field}`;
     if (target.isNew) {
-      notes.push(
-        `${what}: the layer was created empty, so there is nothing to measure. Style it by hand once it has data.`,
-      );
+      notes.push({ source: 'server', text: `${what}: the layer was created empty, so there is nothing to measure. Style it by hand once it has data.` });
       return null;
     }
     if (wanted.kind === 'unique-values') {
@@ -343,13 +404,11 @@ export class AiBuildService {
         wanted.maxValues,
       );
       if (!found || found.values.length === 0) {
-        notes.push(`${what}: the values could not be read, so the layer has one color.`);
+        notes.push({ source: 'server', text: `${what}: the values could not be read, so the layer has one color.` });
         return null;
       }
       if (found.truncated) {
-        notes.push(
-          `${what}: only the ${found.values.length} most common values got their own color.`,
-        );
+        notes.push({ source: 'server', text: `${what}: only the ${found.values.length} most common values got their own color.` });
       }
       return {
         kind: 'unique-values',
@@ -367,7 +426,7 @@ export class AiBuildService {
       wanted.field,
     );
     if (!histogram) {
-      notes.push(`${what}: the values could not be read, so the layer has one color.`);
+      notes.push({ source: 'server', text: `${what}: the values could not be read, so the layer has one color.` });
       return null;
     }
     const stops = computeStops({
@@ -378,13 +437,11 @@ export class AiBuildService {
       bins: histogram.bins,
     });
     if (stops.length === 0) {
-      notes.push(`${what}: the values do not vary enough to split, so the layer has one color.`);
+      notes.push({ source: 'server', text: `${what}: the values do not vary enough to split, so the layer has one color.` });
       return null;
     }
     if (stops.length + 1 < wanted.classes) {
-      notes.push(
-        `${what}: asked for ${wanted.classes} classes, the data supports ${stops.length + 1}.`,
-      );
+      notes.push({ source: 'server', text: `${what}: asked for ${wanted.classes} classes, the data supports ${stops.length + 1}.` });
     }
     return {
       kind: 'class-breaks',
