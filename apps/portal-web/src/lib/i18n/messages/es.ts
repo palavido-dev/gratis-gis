@@ -1006,6 +1006,7 @@ export const es: Partial<CatalogShape> = {
     travelMinutes: '{count} min',
     travelDrawing: 'Calculando las áreas…',
     travelFailed: 'No se pudieron dibujar las áreas de tiempo de viaje.',
+    travelBusy: 'Demasiadas solicitudes de tiempo de viaje en poco tiempo. Espere un momento e inténtelo de nuevo.',
     travelRingsAria: 'Qué tiempo de viaje mostrar',
     travelRing: '{count} min',
     travelEstimate: 'Las áreas de tiempo de viaje son estimaciones. Los tiempos salen de datos de calles y velocidades típicas, no del tráfico en vivo; tómelos como guía, no como promesa.',

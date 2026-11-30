@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  clearRecentTravelRings,
   fetchTravelAvailable,
   fetchTravelRings,
   readTravelRings,
@@ -48,6 +49,7 @@ describe('travel time requests', () => {
   const real = global.fetch;
   afterEach(() => {
     global.fetch = real;
+    clearRecentTravelRings();
   });
 
   it('reads availability, and any failure as unavailable', async () => {
@@ -81,6 +83,29 @@ describe('travel time requests', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
     expect(url).toBe('/api/portal/routing/isochrone');
     expect(JSON.parse(init.body)).toEqual({ lon: -81.6, lat: 38.3, mode: 'auto', minutes: [10] });
+  });
+
+  it('answers a combination it already drew without asking again', async () => {
+    const fetchMock = jest.fn(
+      async () =>
+        new Response(JSON.stringify({ rings: [{ minutes: 10, geometry: square }] }), {
+          status: 200,
+        }),
+    );
+    global.fetch = fetchMock as never;
+    const where = { lon: -81.6, lat: 38.3 };
+    await fetchTravelRings(where, 'auto', [10], 'failed');
+    await fetchTravelRings(where, 'auto', [10], 'failed');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await fetchTravelRings(where, 'pedestrian', [10], 'failed');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('says to wait a moment when the rate limit answers', async () => {
+    global.fetch = jest.fn(async () => new Response('Too Many Requests', { status: 429 })) as never;
+    await expect(
+      fetchTravelRings({ lon: 1, lat: 1 }, 'auto', [10], 'failed', undefined, 'Wait a moment.'),
+    ).rejects.toThrow('Wait a moment.');
   });
 
   it('passes on the server message when the place is outside the built regions', async () => {

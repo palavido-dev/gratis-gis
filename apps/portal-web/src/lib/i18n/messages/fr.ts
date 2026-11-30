@@ -1004,6 +1004,7 @@ export const fr: Partial<CatalogShape> = {
     travelMinutes: '{count} min',
     travelDrawing: 'Calcul des zones…',
     travelFailed: 'Les zones de temps de trajet n’ont pas pu être dessinées.',
+    travelBusy: 'Trop de demandes de temps de trajet en peu de temps. Attendez un instant et réessayez.',
     travelRingsAria: 'Quel temps de trajet afficher',
     travelRing: '{count} min',
     travelEstimate: 'Les zones de temps de trajet sont des estimations. Les temps viennent des données routières et de vitesses types, pas du trafic en direct ; prenez-les comme un repère, pas comme une promesse.',

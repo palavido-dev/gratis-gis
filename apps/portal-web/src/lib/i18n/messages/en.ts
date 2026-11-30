@@ -1051,6 +1051,7 @@ export const en = {
     travelMinutes: '{count} min',
     travelDrawing: 'Working out the areas…',
     travelFailed: 'Travel time areas could not be drawn.',
+    travelBusy: 'Too many travel time requests in a short time. Wait a moment and try again.',
     travelRingsAria: 'Which travel time to show',
     travelRing: '{count} min',
     travelEstimate: 'Travel time areas are estimates. Times come from road data and typical speeds, not live traffic, so treat them as a guide, not a promise.',

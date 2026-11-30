@@ -604,6 +604,7 @@ export function WhatsHereTool({
         travelTimes,
         t('whatsHere.travelFailed'),
         controller.signal,
+        t('whatsHere.travelBusy'),
       )
         .then((rings) => {
           if (controller.signal.aborted) return;

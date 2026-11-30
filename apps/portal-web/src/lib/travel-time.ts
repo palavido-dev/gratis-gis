@@ -68,22 +68,51 @@ export function readTravelRings(body: unknown): TravelRing[] {
   return out.sort((a, b) => a.minutes - b.minutes);
 }
 
+// The last few answers, so going back to a combination already drawn
+// does not spend the public route's 20 a minute. The server has its own
+// cache; this one saves the request itself.
+const RECENT_MAX = 20;
+const RECENT_TTL_MS = 10 * 60 * 1000;
+const recent = new Map<string, { at: number; rings: TravelRing[] }>();
+
+function recentKey(origin: TravelOrigin, by: TravelBy, minutes: readonly number[]): string {
+  return `${origin.lon.toFixed(5)},${origin.lat.toFixed(5)}|${by}|${[...minutes].sort((a, b) => a - b).join(',')}`;
+}
+
+/** Forget the remembered answers (a rebuild of the data makes them stale; tests use it). */
+export function clearRecentTravelRings(): void {
+  recent.clear();
+}
+
 export async function fetchTravelRings(
   origin: TravelOrigin,
   by: TravelBy,
   minutes: readonly number[],
   failure: string,
   signal?: AbortSignal,
+  /** What to say when the server's rate limit answers. */
+  rateLimited?: string,
 ): Promise<TravelRing[]> {
+  const key = recentKey(origin, by, minutes);
+  const hit = recent.get(key);
+  if (hit && Date.now() - hit.at < RECENT_TTL_MS) return hit.rings;
   const res = await fetch('/api/portal/routing/isochrone', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ lon: origin.lon, lat: origin.lat, mode: by, minutes }),
     ...(signal ? { signal } : {}),
   });
+  if (res.status === 429 && rateLimited) throw new Error(rateLimited);
   if (!res.ok) throw new Error(await parseApiError(res, failure));
   const rings = readTravelRings(await res.json());
   if (rings.length === 0) throw new Error(failure);
+  recent.delete(key);
+  recent.set(key, { at: Date.now(), rings });
+  while (recent.size > RECENT_MAX) {
+    const oldest = recent.keys().next().value;
+    if (oldest === undefined) break;
+    recent.delete(oldest);
+  }
   return rings;
 }
 

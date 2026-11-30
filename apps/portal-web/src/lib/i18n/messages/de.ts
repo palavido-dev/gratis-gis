@@ -1004,6 +1004,7 @@ export const de: Partial<CatalogShape> = {
     travelMinutes: '{count} Min.',
     travelDrawing: 'Flächen werden berechnet…',
     travelFailed: 'Die Reisezeitflächen konnten nicht gezeichnet werden.',
+    travelBusy: 'Zu viele Reisezeit-Anfragen in kurzer Zeit. Warten Sie einen Moment und versuchen Sie es erneut.',
     travelRingsAria: 'Welche Reisezeit anzeigen',
     travelRing: '{count} Min.',
     travelEstimate: 'Reisezeitflächen sind Schätzungen. Die Zeiten beruhen auf Straßendaten und typischen Geschwindigkeiten, nicht auf Echtzeitverkehr; sie sind ein Anhaltspunkt, keine Zusage.',
