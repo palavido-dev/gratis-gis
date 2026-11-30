@@ -424,3 +424,25 @@ describe('routing container heartbeat', () => {
     }
   });
 });
+
+describe('readBuildStatus with control bytes in the message', () => {
+  it('reads a status whose message carries colour codes', async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join: pjoin } = await import('node:path');
+    const dir = mkdtempSync(pjoin(tmpdir(), 'routing-status-'));
+    try {
+      writeFileSync(
+        pjoin(dir, 'status.json'),
+        '{"requestId":"r1","state":"failed","message":"\u001b[31mkilled\u001b[0m by the kernel"}\n',
+      );
+      const { readBuildStatus } = await import('./routing-build.js');
+      const st = await readBuildStatus({ dir } as never);
+      expect(st?.requestId).toBe('r1');
+      expect(st?.state).toBe('failed');
+      expect(st?.message).toContain('killed');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

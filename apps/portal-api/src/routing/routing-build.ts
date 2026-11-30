@@ -55,10 +55,30 @@ export function parseBuildStatus(raw: unknown): BuildStatus | null {
 }
 
 export async function readBuildStatus(paths: RoutingPaths): Promise<BuildStatus | null> {
+  let text: string;
   try {
-    return parseBuildStatus(JSON.parse(await readFile(join(paths.dir, 'status.json'), 'utf8')));
+    text = await readFile(join(paths.dir, 'status.json'), 'utf8');
   } catch {
     return null;
+  }
+  // Control bytes (colour codes from the build log) are not valid inside a
+  // JSON string, so drop them rather than lose the whole answer.
+  // eslint-disable-next-line no-control-regex
+  const clean = text.replace(/[\u0000-\u001f\u007f]/g, ' ');
+  try {
+    return parseBuildStatus(JSON.parse(clean));
+  } catch {
+    // The file is there but unreadable. Say so, so a build does not wait
+    // for its full time limit before reporting a failure.
+    const requestId = /"requestId"\s*:\s*"([^"]*)"/.exec(clean)?.[1];
+    if (!requestId) return null;
+    return {
+      requestId,
+      state: 'failed',
+      message: 'The build finished but its status could not be read.',
+      builtAt: null,
+      tilesBytes: null,
+    };
   }
 }
 
