@@ -105,6 +105,10 @@ Migrations are forward-only. Down migrations are not provided.
 
 Most releases need nothing beyond `deploy.sh`. The exceptions:
 
+**From v1.7 to v2.0.** See [upgrades/1.7-to-2.0.md](./upgrades/1.7-to-2.0.md):
+backup, the Postgres restart, row-level security, new settings and how to
+turn on travel time.
+
 **ArcGIS Pro and QGIS sign-in secret (`GRATIS_SIGNING_SECRET`).**
 Nothing to do by hand. `deploy.sh` adds the secret to `infra/.env.prod`,
 and a NAS adds it on the next start with the current compose file.

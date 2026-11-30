@@ -6,6 +6,40 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-01
+
+Major release. It adds row-level security and a many-organization hosting
+mode, travel time areas in What's Here (on a self-hosted Valhalla routing
+engine), What's Here for each organization, AI build and AI changes to
+maps and apps, organization export, archive and import, export to ArcGIS
+Online and Enterprise, custom app export and import, layers that refresh
+from a web address, more basemaps, and editing from ArcGIS Pro. Nothing
+in the public API was removed. The number goes to 2.0 because the
+database, the deployment and the hosting model changed a lot.
+
+**Upgrading from 1.7.x.** Read [docs/upgrades/1.7-to-2.0.md](./docs/upgrades/1.7-to-2.0.md)
+first. Back up, then run `./infra/deploy.sh`. A single-organization
+install needs no configuration change.
+
+Changes to know about before you upgrade, each with what to do:
+
+- Breaking: the Postgres container must be restarted once. `deploy.sh`
+  does this. pg_partman's background worker is no longer loaded; the API
+  runs the same maintenance hourly. Do nothing else.
+- Breaking: `CREDENTIAL_ENCRYPTION_KEY` must be base64 that decodes to
+  32 bytes, and the portal refuses to start otherwise. Installs made by
+  `bootstrap.sh` already comply. Check yours before upgrading.
+- Breaking: a NAS install pasted from `docker-compose.nas.yml` must paste
+  the new file (compose revision 4). The Updates page says so.
+- Breaking: ArcGIS Pro and QGIS ask to sign in again once, because their
+  tokens use a new signing secret (`GRATIS_SIGNING_SECRET`, added for you).
+- Breaking: rolling back to 1.7.x after the upgrade needs the backup you
+  took first. Down migrations are not provided, and credentials saved on
+  2.0 are written in a format 1.7 cannot read.
+- The Postgres image moves from `postgis/postgis:17-3.6` to `17-3.7`, and
+  the Keycloak image is pinned to 26.0.8.
+
+
 ### Added
 
 - A custom app or an app template can be moved to another install (#856). On the item page, **Export app** downloads one file with the app, its theme, the images it shows and a list of what it depends on (maps and layers with their field names and types), and **Import app** reads such a file, lets you match each map and layer to one on this install or skip it, lists any field the app reads that the chosen layer does not have, and creates a new app. Nothing is ever overwritten. The file holds no feature data, tokens or details of people. Widgets on a skipped layer now read "Needs a source" instead of "No layer bound". The file records its own format version, and an app saved under an older app schema is brought up to date on import.
@@ -450,8 +484,6 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - New uploads are stored under a key that names their organization
   (`<kind>/o/<orgId>/<id>`). Existing files keep their keys and stay
   readable; nothing is moved.
-
-### Changed
 
 - Internal: every `findUnique` lookup in the API is now `findFirst`
   and the three array-form transactions use the callback form. Results
