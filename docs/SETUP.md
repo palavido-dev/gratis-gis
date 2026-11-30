@@ -439,9 +439,13 @@ gratis-gis/
 │   └── portal-mcp/        MCP server for the portal API (read + optional write tools)
 ├── packages/
 │   ├── engine/            Observation-log engine core
+│   ├── field-engine/      Form and sync logic for the native field client
 │   ├── shared-types/      TS types both apps depend on
 │   ├── form-schema/       Form definition + validators
 │   └── ui/                Shared React components
+├── clients/
+│   ├── android/           Native Kotlin / Jetpack Compose field client (in progress)
+│   └── python/            Python client published to PyPI
 ├── tools/
 │   └── pointcloud-worker/ Point-cloud processing worker (Python)
 ├── docs/                  Architecture + this guide
