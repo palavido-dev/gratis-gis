@@ -66,6 +66,11 @@
       "pg": 1,
       "raw": 0
     },
+    "apps/portal-api/src/cron/job-leader.service.ts": {
+      "prisma": 0,
+      "pg": 3,
+      "raw": 0
+    },
     "apps/portal-api/src/cron/leader-election.service.ts": {
       "prisma": 0,
       "pg": 3,
