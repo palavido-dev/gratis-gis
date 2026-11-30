@@ -25,7 +25,7 @@ interface AgoConnection {
   displayName: string;
   clientId: string;
   createdAt: string;
-  createdById: string;
+  createdById: string | null;
   /** Hosted installs: the operator lets other orgs use this connection. */
   shared: boolean;
   canEdit: boolean;

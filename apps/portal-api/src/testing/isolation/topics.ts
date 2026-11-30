@@ -412,14 +412,21 @@ export const TOPICS: Topic[] = [
         if (aList.text.includes(`ago-${fx.B.slug}`)) p.push("A's list holds B's connection");
         const flags = async (who: { token: string }) => {
           const r = await call(who, 'GET', `/connections/${id}`);
-          return r.body as { canEdit?: boolean; canShare?: boolean };
+          return r.body as { canEdit?: boolean; canShare?: boolean; createdById?: string | null };
         };
         const opView = await flags(fx.OP.users.admin);
         if (opView.canEdit !== true || opView.canShare !== true)
           p.push(`operator's view of its own row: ${JSON.stringify(opView)}`);
+        if (typeof opView.createdById !== 'string')
+          p.push(`operator's view of its own row lost createdById: ${JSON.stringify(opView)}`);
         const aView = await flags(fx.A.users.admin);
         if (aView.canEdit !== false || aView.canShare !== false)
           p.push(`A's view of the shared row: ${JSON.stringify(aView)}`);
+        // The row names an operator user; an org that cannot edit it must not see that id.
+        if (aView.createdById !== null)
+          p.push(`A's view of the shared row names its creator: ${JSON.stringify(aView)}`);
+        if (aList.text.includes(fx.OP.users.admin.id))
+          p.push("A's list names the operator user who made the shared row");
         const aOauth = await start(fx.A.users.admin, id);
         if (aOauth.status !== 201 && aOauth.status !== 200)
           p.push(`A starts OAuth with the shared row: ${short(aOauth)}`);
