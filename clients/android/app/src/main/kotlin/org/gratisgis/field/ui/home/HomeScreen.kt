@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -75,7 +76,7 @@ fun HomeScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
         modifier = Modifier.fillMaxWidth(),
       )
       state.portal?.let { Text("${it.name} (v${it.version})", style = MaterialTheme.typography.bodyMedium) }
-      Button(onClick = viewModel::signIn, enabled = !state.busy) { Text("Sign in") }
+      Button(onClick = viewModel::signIn, enabled = !state.busy, modifier = Modifier.testTag("screen.signin")) { Text("Sign in") }
       if (state.collections.isNotEmpty()) {
         Text(
           "On-device copies (sign in to sync / refresh catalogue)",
