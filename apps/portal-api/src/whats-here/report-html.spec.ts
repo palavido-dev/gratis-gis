@@ -78,6 +78,31 @@ describe('What’s Here report HTML (#796)', () => {
     expect(html).toContain('Maximum Price 400');
   });
 
+  it('says which way amounts were counted and how much of the layer is inside (#862)', () => {
+    const html = renderWhatsHereReport(
+      doc({
+        labels: {
+          ...labels,
+          insideLayer: 'Only the part inside is counted: {pct} lies inside.',
+          insideNote: 'Amounts are scaled evenly.',
+        },
+        layers: [
+          {
+            title: 'Zones',
+            geometry: 'polygon',
+            part: 'inside',
+            insideShare: 0.62,
+            total: { value: null, count: 2, measure: 5 * ACRE },
+          },
+          { title: 'Roads', geometry: 'line', total: { value: null, count: 1, measure: 100 } },
+        ],
+      }),
+    );
+    expect(html).toContain('Only the part inside is counted: 62% lies inside.');
+    expect(html).toContain('Amounts are scaled evenly.');
+    expect(renderWhatsHereReport(doc())).not.toContain('Amounts are scaled evenly.');
+  });
+
   it('formats units with fewer decimals as numbers grow', () => {
     expect(formatArea(0.42 * ACRE, 'acres', 'en-US')).toBe('0.42 ac');
     expect(formatArea(1204 * ACRE, 'acres', 'en-US')).toBe('1,204 ac');

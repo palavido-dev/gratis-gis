@@ -600,6 +600,16 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   one, such as "14 of 16". The panel, PDF and spreadsheet show the same
   figures, and the panel and PDF say that a feature only partly inside
   the area counts with its full value. (#853)
+- What's Here can count only the part of each polygon inside the area.
+  The author (or, in the portal map, the viewer) picks "Only the part
+  inside" for a polygon layer and marks which number fields are
+  amounts, such as people, acres or dollars, which are scaled by the
+  share of each polygon inside the area. Rates, densities and
+  percentages are never scaled, and their averages are weighted by the
+  area inside. The panel, PDF and spreadsheet say which method was used
+  and what share of the layer lies inside, and the report states that
+  the amount is assumed to be spread evenly across each polygon.
+  Points and lines are unchanged. (#862)
 - The Build page now says up front when AI build is turned off, instead
   of showing an enabled button that fails with a 403 after you type a
   description. The text box and buttons are disabled and a notice

@@ -65,6 +65,10 @@ export const REPORT_LABEL_KEYS = [
   'maxOf',
   // "{label} weighted by {weight}".
   'weightedBy',
+  // Counting only the part inside (#862): the line under a layer and
+  // the footnote saying how amounts were scaled.
+  'insideLayer',
+  'insideNote',
   // "{n} of {m}", the features with a value out of those found.
   'nOfM',
 ] as const;
@@ -79,6 +83,8 @@ export interface ReportLayerRequest {
   sumFields?: string[];
   /** The author's label and number format for a total (#858). */
   fields?: ReportFieldSetting[];
+  /** Count only the part of each polygon inside the area (#862). */
+  countPart?: 'whole' | 'inside';
 }
 
 /** What a number field reports: its total, average, smallest or
@@ -93,6 +99,9 @@ export interface ReportFieldSetting {
   stats?: ReportStat[];
   /** Field the average is weighted by. */
   weightBy?: string;
+  /** An amount spread over each polygon, scaled when counting only
+   *  the part inside (#862). */
+  amount?: boolean;
 }
 
 /** Number fields one layer adds up, at most. Same cap as the panel. */
@@ -192,6 +201,7 @@ function parseFieldSettings(raw: unknown, where: string): ReportFieldSetting[] {
       ...(format ? { format } : {}),
       ...(stats ? { stats } : {}),
       ...(weightBy ? { weightBy } : {}),
+      ...(f.amount === true ? { amount: true } : {}),
     };
   });
 }
@@ -227,11 +237,15 @@ export function parseReportRequest(body: unknown): ReportRequest {
       return f;
     });
     const fields = parseFieldSettings(l.fields, `layers[${i}].fields`);
+    if (l.countPart !== undefined && l.countPart !== 'whole' && l.countPart !== 'inside') {
+      bad(`layers[${i}].countPart must be "whole" or "inside".`);
+    }
     return {
       itemId: l.itemId,
       layerKey: l.layerKey,
       title,
       ...(fields.length > 0 ? { fields } : {}),
+      ...(l.countPart === 'inside' ? { countPart: 'inside' as const } : {}),
       ...(field ? { breakdownField: field } : {}),
       ...(sumFields.length > 0 ? { sumFields: [...new Set(sumFields)] } : {}),
     };

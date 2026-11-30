@@ -3726,8 +3726,8 @@ d('observation-log read paths against real PostGIS', () => {
       areas = new AreaOfInterestService(prisma);
       areaId = (await areas.register({ geometry: AOI })).id;
 
-      await seedShape(polyScope, halfIn, 'create', { CLASS: 'Crop' }, HALF_IN);
-      await seedShape(polyScope, allIn, 'create', { CLASS: 'Crop' }, ALL_IN);
+      await seedShape(polyScope, halfIn, 'create', { CLASS: 'Crop', POP: 1000, DENS: 10 }, HALF_IN);
+      await seedShape(polyScope, allIn, 'create', { CLASS: 'Crop', POP: 200, DENS: 20 }, ALL_IN);
       await seedShape(polyScope, urbanCut, 'create', { CLASS: 'Urban' }, URBAN_CUT);
       await seedShape(polyScope, urbanOut, 'create', { CLASS: 'Urban' }, URBAN_OUT);
       await seedShape(polyScope, doomed, 'create', { CLASS: 'Crop' }, ALL_IN);
@@ -3857,6 +3857,114 @@ d('observation-log read paths against real PostGIS', () => {
       // The bowtie was made valid rather than failing the request.
       expect(by.Wet!.area).toBeGreaterThan(0);
       expect(by.Wet!.area).toBeCloseTo(await cutArea(BOWTIE), 0);
+    });
+
+    /** A shape's whole area on the ground, straight from PostGIS. */
+    async function wholeArea(g: GeoJsonGeometry): Promise<number> {
+      const r = await pool.query<{ m2: number }>(
+        `SELECT ST_Area(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))::geography) AS m2`,
+        [JSON.stringify(g)],
+      );
+      return Number(r.rows[0]!.m2);
+    }
+
+    it('scales an amount to the part of each polygon inside, as a manual intersection would (#862)', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId: polyLayer,
+        areaOfInterestId: areaId,
+        where: { combinator: 'all', clauses: [{ field: 'CLASS', op: '==', value: 'Crop' }] },
+        aggs: [
+          { op: 'sum', field: 'POP', as: 'whole' },
+          { op: 'sumInside', field: 'POP', as: 'inside' },
+        ],
+      });
+      const v = out.groups[0]!.values;
+      // Counting whole features adds all 1,000 of the half-inside one.
+      expect(v.whole).toBe(1200);
+      // QGIS check: intersect, area ratio, multiply.
+      const expected =
+        (1000 * (await cutArea(HALF_IN))) / (await wholeArea(HALF_IN)) +
+        (200 * (await cutArea(ALL_IN))) / (await wholeArea(ALL_IN));
+      expect(v.inside).toBeCloseTo(expected, 6);
+      // A box centred on the edge is about half in.
+      expect(v.inside! - 200).toBeGreaterThan(450);
+      expect(v.inside! - 200).toBeLessThan(550);
+    });
+
+    it('carries a density across the cut as an area weighted average (#862)', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId: polyLayer,
+        areaOfInterestId: areaId,
+        where: { combinator: 'all', clauses: [{ field: 'CLASS', op: '==', value: 'Crop' }] },
+        aggs: [
+          { op: 'avg', field: 'DENS', as: 'plain' },
+          { op: 'avgInside', field: 'DENS', as: 'weighted' },
+          { op: 'area', as: 'inside' },
+          { op: 'areaWhole', as: 'whole' },
+        ],
+      });
+      const v = out.groups[0]!.values;
+      const a = await cutArea(HALF_IN);
+      const b = await cutArea(ALL_IN);
+      expect(v.plain).toBe(15);
+      expect(v.weighted).toBeCloseTo((10 * a + 20 * b) / (a + b), 6);
+      expect(v.inside).toBeCloseTo(a + b, 0);
+      // The share of the layer's ground that is inside.
+      expect(v.whole).toBeCloseTo((await wholeArea(HALF_IN)) + (await wholeArea(ALL_IN)), 0);
+      expect(v.inside! / v.whole!).toBeLessThan(1);
+    });
+
+    it('several scaled figures in one request match the same figures asked one at a time (#862)', async () => {
+      const crop = { combinator: 'all' as const, clauses: [{ field: 'CLASS', op: '==' as const, value: 'Crop' }] };
+      const specs = [
+        { op: 'sumInside' as const, field: 'POP' },
+        { op: 'avgInside' as const, field: 'DENS' },
+        { op: 'area' as const },
+        { op: 'areaWhole' as const },
+        { op: 'count' as const },
+      ];
+      const together = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId: polyLayer,
+        areaOfInterestId: areaId,
+        where: crop,
+        aggs: specs.map((s, i) => ({ ...s, as: `a${i}` })),
+      });
+      for (let i = 0; i < specs.length; i++) {
+        const alone = await makeEngine().aggregateFeatures({
+          itemId,
+          layerId: polyLayer,
+          areaOfInterestId: areaId,
+          where: crop,
+          aggs: [{ ...specs[i]!, as: 'x' }],
+        });
+        expect(together.groups[0]!.values[`a${i}`]).toBeCloseTo(alone.groups[0]!.values.x!, 6);
+      }
+    });
+
+    it('without an area, scaled figures equal the plain ones, and a line counts whole (#862)', async () => {
+      const crop = { combinator: 'all' as const, clauses: [{ field: 'CLASS', op: '==' as const, value: 'Crop' }] };
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId: polyLayer,
+        where: crop,
+        aggs: [
+          { op: 'sum', field: 'POP', as: 'sum' },
+          { op: 'sumInside', field: 'POP', as: 'scaled' },
+        ],
+      });
+      expect(out.groups[0]!.values.scaled).toBeCloseTo(out.groups[0]!.values.sum!, 6);
+      const lines = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId: lineLayer,
+        areaOfInterestId: areaId,
+        aggs: [{ op: 'sumInside', field: 'POP', as: 'scaled' }, { op: 'count', as: 'count' }],
+      });
+      // No POP on the line: nothing to add, and no error.
+      expect(lines.groups[0]!.values.count).toBe(1);
+      expect(lines.groups[0]!.values.scaled).toBeNull();
     });
 
     it('without an area, area measures each whole feature', async () => {

@@ -308,8 +308,10 @@ describe('the author totals (#858)', () => {
     expect(initialSelections(settings)).toEqual({
       sums: { a: ['POP', 'HH'] },
       breakdowns: { a: 'CLASS' },
+      parts: {},
+      amounts: {},
     });
-    expect(initialSelections(undefined)).toEqual({ sums: {}, breakdowns: {} });
+    expect(initialSelections(undefined)).toEqual({ sums: {}, breakdowns: {}, parts: {}, amounts: {} });
   });
 
   it('drops a Detail by field the layer no longer has', () => {
@@ -502,5 +504,90 @@ describe('fetchAggregateBatched (#853)', () => {
       expect(a[0]).toBe('count');
     }
     expect(Object.keys(out.groups[0]!.values)).toHaveLength(17);
+  });
+});
+
+describe('count only the part inside (#862)', () => {
+  const poly = {
+    ...landCover,
+    mapLayerId: 'a',
+    geometry: 'polygon' as const,
+    numberFields: [
+      { name: 'POP', label: 'Population' },
+      { name: 'DENS', label: 'Density' },
+    ],
+  };
+
+  it('scales only the fields marked as amounts, and area-weights a rate average', () => {
+    const [l] = applyLayerSettings(
+      [poly],
+      [{ mapLayerId: 'a', fields: [{ name: 'POP' }, { name: 'DENS', stats: ['average'] }] }],
+    );
+    const inside = { part: 'inside' as const, amounts: ['POP'] };
+    expect(figuresFor(l!, ['POP', 'DENS'], inside).map((f) => f.key)).toEqual([
+      'sumInside:POP',
+      'avgInside:DENS',
+    ]);
+    // Counting whole features is today's behaviour.
+    expect(figuresFor(l!, ['POP', 'DENS'], { part: 'whole', amounts: ['POP'] }).map((f) => f.key)).toEqual([
+      'sum:POP',
+      'avg:DENS',
+    ]);
+  });
+
+  it('never scales a rate total, and leaves points and lines alone', () => {
+    const inside = { part: 'inside' as const, amounts: [] };
+    expect(figuresFor(poly, ['DENS'], inside).map((f) => f.key)).toEqual(['sum:DENS']);
+    const point = { ...poly, geometry: 'point' as const };
+    expect(
+      figuresFor(point, ['POP'], { part: 'inside', amounts: ['POP'] }).map((f) => f.key),
+    ).toEqual(['sum:POP']);
+  });
+
+  it('reads the part-inside settings the author chose', () => {
+    expect(
+      initialSelections([
+        { mapLayerId: 'a', countPart: 'inside', fields: [{ name: 'POP', amount: true }, { name: 'DENS' }] },
+      ]),
+    ).toEqual({
+      sums: { a: ['POP', 'DENS'] },
+      breakdowns: {},
+      parts: { a: 'inside' },
+      amounts: { a: ['POP'] },
+    });
+  });
+
+  it('writes how amounts were counted and the share inside to the spreadsheet', () => {
+    const csv = screenCsv({
+      area: { squareMeters: SQM_PER_ACRE, distanceMeters: 0 },
+      layers: [
+        {
+          layer: poly,
+          screen: {
+            part: 'inside',
+            amounts: ['POP'],
+            sumFields: ['POP'],
+            total: {
+              value: null,
+              count: 2,
+              measure: 62,
+              wholeMeasure: 100,
+              figures: { 'sumInside:POP': 620 },
+            },
+          },
+        },
+      ],
+      areaUnit: 'acres',
+      lengthUnit: 'feet',
+      areaPerUnit: 1,
+      headers: {
+        layer: 'Layer', category: 'Category', count: 'Count', area: 'Area', length: 'Length',
+        percent: 'Percent', sum: (x) => `Total ${x}`,
+        method: 'Counted', insideShare: 'Inside %', methodWhole: 'Whole', methodInside: 'Part inside',
+      },
+    });
+    const [head, row] = csv.slice(1).split('\r\n');
+    expect(head!.endsWith(',Total Population,Counted,Inside %')).toBe(true);
+    expect(row!.endsWith(',620,Part inside,62')).toBe(true);
   });
 });

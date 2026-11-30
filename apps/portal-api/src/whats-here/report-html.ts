@@ -47,6 +47,11 @@ export interface ReportLayer {
   sumKinds?: Array<'total' | 'average' | 'min' | 'max'>;
   /** Label of the weight field of a weighted average, in sums order. */
   sumWeights?: Array<string | undefined>;
+  /** Set when only the part of each polygon inside the area was
+   *  counted (#862), with the share of the layer's ground inside, 0
+   *  to 1. */
+  part?: 'inside';
+  insideShare?: number;
   breakdown?: { fieldLabel: string; rows: ReportRow[]; truncated: boolean };
 }
 
@@ -156,6 +161,10 @@ export const WHATS_HERE_REPORT_CSS = `
   tr.sums td { border-bottom: 1px solid #e5e7eb; color: #4b5563; font-size: 9pt; padding-top: 0; }
 `;
 
+function percentText(p: number, locale: string): string {
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: p < 10 ? 1 : 0 }).format(p)}%`;
+}
+
 function amount(v: number | null | undefined, locale: string, fmt?: NumberFormat): string {
   if (v === null || v === undefined) return '–';
   if (fmt) return formatNumberValue(v, fmt, locale);
@@ -234,7 +243,13 @@ export function renderWhatsHereReport(doc: ReportDoc): string {
               .map((_, i) => `${esc(figureTitle(layer, i))} ${esc(figureValue(layer, row, i))}`)
               .join(' · ')}</td></tr>`
           : '';
-      return `<tr>${cells.join('')}</tr>${sumLine}`;
+      const insideLine =
+        layer.part === 'inside' && layer.insideShare !== undefined
+          ? `<tr class="sums"><td colspan="${cells.length}">${esc(
+              L.insideLayer.replace('{pct}', percentText(layer.insideShare * 100, doc.locale)),
+            )}</td></tr>`
+          : '';
+      return `<tr>${cells.join('')}</tr>${insideLine}${sumLine}`;
     })
     .join('');
 
@@ -279,6 +294,7 @@ ${found.length > 0 ? `<table><thead>${head(cols)}</thead><tbody>${summaryRows}</
 ${empty.length > 0 ? `<p class="note">${esc(L.nothingIn)} ${esc(empty.map((l) => l.title).join(', '))}</p>` : ''}
 ${unreadable.length > 0 ? `<p class="note unavailable">${esc(L.unavailable)} ${esc(unreadable.map((l) => l.title).join(', '))}</p>` : ''}
 ${found.some((l) => (l.sumLabels?.length ?? 0) > 0) ? `<p class="note">${esc(L.sumNote)}</p>` : ''}
+${found.some((l) => l.part === 'inside') ? `<p class="note">${esc(L.insideNote)}</p>` : ''}
 ${doc.picked.length > 0 ? `<h2>${esc(L.picked)}</h2><ul class="picked">${doc.picked.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
 ${breakdowns}
 </body></html>`;

@@ -92,6 +92,16 @@ describe('parseAggregateQuery', () => {
     ]);
   });
 
+  it('parses the part-inside ops, one fieldless and two with a field (#862)', () => {
+    expect(parseAggregateQuery({ agg: ['areaWhole', 'sumInside:POP', 'avgInside:DENS'] }).aggs).toEqual([
+      { op: 'areaWhole', as: 'areaWhole' },
+      { op: 'sumInside', field: 'POP', as: 'sumInside:POP' },
+      { op: 'avgInside', field: 'DENS', as: 'avgInside:DENS' },
+    ]);
+    expect(() => parseAggregateQuery({ agg: 'sumInside' })).toThrow(BadRequestException);
+    expect(() => parseAggregateQuery({ agg: 'areaWhole:POP' })).toThrow(BadRequestException);
+  });
+
   it('parses countValues with a weight (#853)', () => {
     expect(parseAggregateQuery({ agg: 'countValues:price:units' }).aggs).toEqual([
       { op: 'countValues', field: 'price', weight: 'units', as: 'countValues:price:units' },

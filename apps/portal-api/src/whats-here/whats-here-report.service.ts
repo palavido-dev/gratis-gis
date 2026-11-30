@@ -80,7 +80,8 @@ export class WhatsHereReportService {
           select: { squareMeters: true },
         })
       )?.squareMeters;
-    if (squareMeters === undefined) throw new NotFoundException('This area has expired. Pick it again.');
+    if (squareMeters === undefined)
+      throw new NotFoundException('This area has expired. Pick it again.');
 
     // A few at a time, in order: a screening map can have dozens of
     // layers, and the aggregate lane is shared with every dashboard on
@@ -96,7 +97,9 @@ export class WhatsHereReportService {
         layers[i] = await this.screen(user, req.layers[i]!, areaId, area.geometry, seen);
       }
     };
-    await Promise.all(Array.from({ length: Math.min(REPORT_CONCURRENCY, req.layers.length) }, worker));
+    await Promise.all(
+      Array.from({ length: Math.min(REPORT_CONCURRENCY, req.layers.length) }, worker),
+    );
 
     const title = req.title?.trim() || req.labels.title;
     const html = renderWhatsHereReport({
@@ -184,17 +187,27 @@ export class WhatsHereReportService {
         figures.push({ field: f, kind, ...(kind === 'average' && weight ? { weight } : {}) });
       }
     }
+    // Count only the part inside (#862): polygons only, amounts scaled
+    // by the share of each polygon inside, and rates averaged by the
+    // area inside. Points and lines are unaffected.
+    const inside = req.countPart === 'inside' && geometry === 'polygon';
+    if (inside) aggs.push({ op: 'areaWhole', as: 'areaWhole' });
     figures.forEach((g, i) => {
+      const isAmount = byName.get(g.field.name)?.amount === true;
       const spec =
-        g.kind === 'total'
-          ? { op: 'sum' as const, field: g.field.name }
-          : g.kind === 'min'
-            ? { op: 'min' as const, field: g.field.name }
-            : g.kind === 'max'
-              ? { op: 'max' as const, field: g.field.name }
-              : g.weight
-                ? { op: 'wavg' as const, field: g.field.name, weight: g.weight.name }
-                : { op: 'avg' as const, field: g.field.name };
+        g.kind === 'total' && inside && isAmount
+          ? { op: 'sumInside' as const, field: g.field.name }
+          : g.kind === 'average' && inside && !isAmount && !g.weight
+            ? { op: 'avgInside' as const, field: g.field.name }
+            : g.kind === 'total'
+              ? { op: 'sum' as const, field: g.field.name }
+              : g.kind === 'min'
+                ? { op: 'min' as const, field: g.field.name }
+                : g.kind === 'max'
+                  ? { op: 'max' as const, field: g.field.name }
+                  : g.weight
+                    ? { op: 'wavg' as const, field: g.field.name, weight: g.weight.name }
+                    : { op: 'avg' as const, field: g.field.name };
       aggs.push({ ...spec, as: `fig_${i}` });
       if (g.kind === 'average') {
         aggs.push({
@@ -229,10 +242,24 @@ export class WhatsHereReportService {
       title: req.title,
       geometry,
       total: toRow(whole.groups[0]?.values ?? {}, null),
+      ...(inside
+        ? {
+            part: 'inside' as const,
+            ...(whole.groups[0]?.values.areaWhole
+              ? {
+                  insideShare: Math.min(
+                    1,
+                    (whole.groups[0].values.measure ?? 0) / whole.groups[0].values.areaWhole,
+                  ),
+                }
+              : {}),
+          }
+        : {}),
       ...(figures.length > 0
         ? {
             sumLabels: figures.map(
-              (g) => byName.get(g.field.name)?.label?.trim() || g.field.label?.trim() || g.field.name,
+              (g) =>
+                byName.get(g.field.name)?.label?.trim() || g.field.label?.trim() || g.field.name,
             ),
             sumFormats: figures.map((g) => byName.get(g.field.name)?.format),
             sumKinds: figures.map((g) => g.kind),

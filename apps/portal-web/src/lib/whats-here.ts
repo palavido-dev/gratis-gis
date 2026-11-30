@@ -4,6 +4,7 @@ import {
   formatAreaAuto,
   formatNumberValue,
   type NumberFormat,
+  type WhatsHereCountPart,
   type WhatsHereLayerSetting,
   type WhatsHereStat,
 } from '@gratis-gis/shared-types';
@@ -43,6 +44,13 @@ export interface ScreenLayer {
   fieldStats?: Record<string, { stats: WhatsHereStat[]; weightBy?: string }>;
 }
 
+/** How a layer is being counted: the part inside only applies to
+ *  polygons, and only amounts are scaled. */
+export interface CountMethod {
+  part: WhatsHereCountPart;
+  amounts: string[];
+}
+
 /** One number a layer card, the spreadsheet and the PDF show: a
  *  field's total, average, minimum or maximum. */
 export interface Figure {
@@ -52,13 +60,22 @@ export interface Figure {
   stat: WhatsHereStat;
   /** The weight field of a weighted average. */
   weightBy?: string;
+  /** A total scaled to the part of each polygon inside the area. */
+  scaled?: boolean;
+  /** An average weighted by the area inside (a density or rate). */
+  areaWeighted?: boolean;
 }
 
 const STAT_ORDER: WhatsHereStat[] = ['total', 'average', 'min', 'max'];
 
 /** The figures for the number fields a layer adds up, in field order
  *  and then total, average, minimum, maximum. */
-export function figuresFor(layer: ScreenLayer, sumFields: string[]): Figure[] {
+export function figuresFor(
+  layer: ScreenLayer,
+  sumFields: string[],
+  method?: CountMethod,
+): Figure[] {
+  const inside = method?.part === 'inside' && layer.geometry === 'polygon';
   const numeric = new Set(layer.numberFields.map((n) => n.name));
   const out: Figure[] = [];
   for (const field of sumFields) {
@@ -66,7 +83,14 @@ export function figuresFor(layer: ScreenLayer, sumFields: string[]): Figure[] {
     const wanted = set?.stats && set.stats.length > 0 ? set.stats : (['total'] as WhatsHereStat[]);
     const weightBy = set?.weightBy && numeric.has(set.weightBy) ? set.weightBy : undefined;
     for (const stat of STAT_ORDER.filter((s) => wanted.includes(s))) {
-      if (stat === 'total') out.push({ key: `sum:${field}`, field, stat });
+      const isAmount = !!method?.amounts.includes(field);
+      if (stat === 'total' && inside && isAmount) {
+        out.push({ key: `sumInside:${field}`, field, stat, scaled: true });
+      } else if (stat === 'average' && inside && !isAmount && !weightBy) {
+        // A rate or density across a cut polygon: weight each polygon
+        // by the ground inside the area.
+        out.push({ key: `avgInside:${field}`, field, stat, areaWeighted: true });
+      } else if (stat === 'total') out.push({ key: `sum:${field}`, field, stat });
       else if (stat === 'min') out.push({ key: `min:${field}`, field, stat });
       else if (stat === 'max') out.push({ key: `max:${field}`, field, stat });
       else if (weightBy) {
@@ -81,7 +105,7 @@ export function figuresFor(layer: ScreenLayer, sumFields: string[]): Figure[] {
 export function figureValue(row: ScreenRow, fig: Figure): number | null | undefined {
   const v = row.figures?.[fig.key];
   if (v !== undefined) return v;
-  return fig.stat === 'total' ? row.sums?.[fig.field] : undefined;
+  return fig.stat === 'total' && !fig.scaled ? row.sums?.[fig.field] : undefined;
 }
 
 /** How many features had a number, for "average of 14 of 16". Only an
@@ -134,15 +158,24 @@ export function applyLayerSettings<L extends ScreenLayer>(
 export function initialSelections(settings: WhatsHereLayerSetting[] | undefined): {
   sums: Record<string, string[]>;
   breakdowns: Record<string, string>;
+  /** Count only the part inside, per map layer id (#862). */
+  parts: Record<string, WhatsHereCountPart>;
+  /** Number fields that are amounts to scale, per map layer id. */
+  amounts: Record<string, string[]>;
 } {
+  const amounts: Record<string, string[]> = {};
+  const parts: Record<string, WhatsHereCountPart> = {};
   const sums: Record<string, string[]> = {};
   const breakdowns: Record<string, string> = {};
   for (const s of settings ?? []) {
+    if (s.countPart) parts[s.mapLayerId] = s.countPart;
     const names = [...new Set((s.fields ?? []).map((f) => f.name))].slice(0, MAX_SUM_FIELDS);
     if (names.length > 0) sums[s.mapLayerId] = names;
+    const amount = (s.fields ?? []).filter((f) => f.amount).map((f) => f.name);
+    if (amount.length > 0) amounts[s.mapLayerId] = amount;
     if (s.detailBy) breakdowns[s.mapLayerId] = s.detailBy;
   }
-  return { sums, breakdowns };
+  return { sums, breakdowns, parts, amounts };
 }
 
 /** Keep only the "Detail by" fields the layer still has. One that was
@@ -189,6 +222,9 @@ export interface ScreenRow {
   /** Field name to its total over the features that touch the area.
    *  Whole values: a feature half inside still adds all of its value. */
   sums?: Record<string, number | null>;
+  /** m² of the whole features that touch the area, for the share
+   *  that is inside. Only when counting the part inside (#862). */
+  wholeMeasure?: number | null;
   /** Every figure by aggregate key (`avg:PRICE`, `wavg:PRICE:UNITS`,
    *  `min:`, `max:`, `sum:`), plus `n:FIELD`, how many features had a
    *  number in it (#853). */
@@ -205,6 +241,11 @@ export interface LayerScreen {
   total: ScreenRow;
   /** The number fields added up, in the order they were picked. */
   sumFields?: string[];
+  /** 'inside' when the amounts were scaled to the part of each polygon
+   *  inside the area (#862). */
+  part?: 'inside';
+  /** The number fields that were scaled, when `part` is 'inside'. */
+  amounts?: string[];
   /** Present when a breakdown field was asked for. */
   breakdown?: { field: string; rows: ScreenRow[]; truncated: boolean };
 }
@@ -412,7 +453,7 @@ function rowFrom(
   sumFields: string[],
   figures: Figure[],
 ): ScreenRow {
-  const totals = figures.filter((f) => f.stat === 'total').map((f) => f.field);
+  const totals = figures.filter((f) => f.stat === 'total' && !f.scaled).map((f) => f.field);
   const all: Record<string, number | null> = {};
   for (const f of figures) all[f.key] = values[f.key] ?? null;
   for (const f of figures) {
@@ -431,6 +472,7 @@ function rowFrom(
         ? { sums: {} }
         : {}),
     ...(figures.length > 0 ? { figures: all } : {}),
+    ...(values.areaWhole !== undefined ? { wholeMeasure: values.areaWhole } : {}),
   };
 }
 
@@ -446,16 +488,23 @@ export async function screenLayer(args: {
   breakdownField?: string | null;
   /** Number fields to add up. Names not on the layer are dropped. */
   sumFields?: string[];
+  /** How the layer's amounts are counted (#862). Whole features when
+   *  left out, and always for points and lines. */
+  method?: CountMethod;
   signal?: AbortSignal;
 }): Promise<LayerScreen> {
   const op = measureOpFor(args.layer.geometry);
   const known = new Set(args.layer.numberFields.map((f) => f.name));
   const sumFields = (args.sumFields ?? []).filter((f) => known.has(f)).slice(0, MAX_SUM_FIELDS);
-  const figures = figuresFor(args.layer, sumFields);
+  const figures = figuresFor(args.layer, sumFields, args.method);
+  const inside = args.method?.part === 'inside' && args.layer.geometry === 'polygon';
   const aggs: Array<{ op: AggOp; field?: string; weight?: string }> = [{ op: 'count' }];
   if (op) aggs.push({ op });
+  if (inside) aggs.push({ op: 'areaWhole' });
   for (const f of figures) {
-    if (f.stat === 'total') aggs.push({ op: 'sum', field: f.field });
+    if (f.scaled) aggs.push({ op: 'sumInside', field: f.field });
+    else if (f.areaWeighted) aggs.push({ op: 'avgInside', field: f.field });
+    else if (f.stat === 'total') aggs.push({ op: 'sum', field: f.field });
     else if (f.stat === 'min') aggs.push({ op: 'min', field: f.field });
     else if (f.stat === 'max') aggs.push({ op: 'max', field: f.field });
     else if (f.weightBy) aggs.push({ op: 'wavg', field: f.field, weight: f.weightBy });
@@ -483,7 +532,10 @@ export async function screenLayer(args: {
     field ? fetchAggregateBatched({ ...base, groupBy: [field], limit: 50 }) : null,
   ]);
   const total = rowFrom(whole.groups[0]?.values ?? {}, op, null, sumFields, figures);
-  const sumPart = sumFields.length > 0 ? { sumFields } : {};
+  const sumPart = {
+    ...(sumFields.length > 0 ? { sumFields } : {}),
+    ...(inside ? { part: 'inside' as const, amounts: args.method!.amounts } : {}),
+  };
   if (!field || !grouped) return { total, ...sumPart };
   return {
     total,
@@ -544,6 +596,11 @@ export function screenCsv(args: {
     stat?: (stat: 'average' | 'min' | 'max', label: string, weight?: string) => string;
     /** The count behind an average: "Features with a value: {field}". */
     valuesOf?: (label: string) => string;
+    /** Columns saying how amounts were counted (#862). */
+    method?: string;
+    insideShare?: string;
+    methodWhole?: string;
+    methodInside?: string;
   };
   /** When given, every row carries the area as the panel and PDF show
    *  it (a size-based unit, locale formatted) and the exact square
@@ -556,7 +613,7 @@ export function screenCsv(args: {
   // share a field label (acres, population) share a column. The
   // author's currency or unit goes in the header so the cells stay
   // plain numbers a spreadsheet can add up.
-  type Col = { header: string; cell: (row: ScreenRow) => number | null };
+  type Col = { header: string; cell: (row: ScreenRow) => number | string | null };
   const columns: Col[] = [];
   const layerCols = new Map<ScreenLayer, Map<string, Col['cell']>>();
   const label = (layer: ScreenLayer, field: string) =>
@@ -564,7 +621,10 @@ export function screenCsv(args: {
   for (const { layer, screen } of args.layers) {
     const byHeader = new Map<string, Col['cell']>();
     layerCols.set(layer, byHeader);
-    for (const fig of figuresFor(layer, screen.sumFields ?? [])) {
+    for (const fig of figuresFor(layer, screen.sumFields ?? [], {
+      part: screen.part ?? 'whole',
+      amounts: screen.amounts ?? [],
+    })) {
       const text = label(layer, fig.field);
       const f = layer.numberFormats?.[fig.field];
       const unit = `${f?.prefix ?? ''}${f?.suffix ?? ''}`.trim();
@@ -590,6 +650,26 @@ export function screenCsv(args: {
         if (!columns.some((c) => c.header === nHeader)) columns.push({ header: nHeader, cell: n });
       }
     }
+  }
+  // Which way a polygon layer's amounts were counted, and the share of
+  // its ground that was inside, when any layer counted only the part
+  // inside (#862).
+  if (args.layers.some((l) => l.screen.part === 'inside') && args.headers.method) {
+    const methodHeader = args.headers.method;
+    const shareHeader = args.headers.insideShare ?? 'Inside %';
+    for (const { layer, screen } of args.layers) {
+      if (layer.geometry !== 'polygon') continue;
+      const inside = screen.part === 'inside';
+      layerCols.get(layer)?.set(methodHeader, () =>
+        inside ? (args.headers.methodInside ?? 'Only the part inside') : (args.headers.methodWhole ?? 'Whole features'),
+      );
+      layerCols.get(layer)?.set(shareHeader, (row) =>
+        inside && row.measure !== null && row.wholeMeasure
+          ? fmt(Math.min(100, (row.measure / row.wholeMeasure) * 100))
+          : null,
+      );
+    }
+    columns.push({ header: methodHeader, cell: () => null }, { header: shareHeader, cell: () => null });
   }
   const lines: string[] = [];
   // The area headline rides on every row as two trailing columns, so
@@ -661,6 +741,7 @@ export interface ReportBody {
     title: string;
     breakdownField?: string;
     sumFields?: string[];
+    countPart?: 'inside';
   }>;
   areaUnit: AreaUnit;
   lengthUnit: DistanceUnit;
