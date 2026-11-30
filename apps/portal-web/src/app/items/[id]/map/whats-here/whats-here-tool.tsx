@@ -141,6 +141,10 @@ export interface WhatsHereToolProps {
   /** Lets the area be saved to the map's markup. Left out where there
    *  is no markup to save to (apps, a signed-out viewer). */
   markup?: MarkupSaveContext | undefined;
+  /** The public map or app this tool is on. Sent with the area so a
+   *  hosted install can tell which organization it counts against. When
+   *  left out, the first screened layer's item stands in. */
+  itemId?: string | undefined;
 }
 
 /**
@@ -213,6 +217,7 @@ export function WhatsHereTool({
   defaultLengthUnit,
   shared,
   markup,
+  itemId,
 }: WhatsHereToolProps) {
   const t = useT();
   const locale = useLocale();
@@ -265,6 +270,8 @@ export function WhatsHereTool({
   const [markupNote, setMarkupNote] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
   const { layers, loading: layersLoading } = useScreenLayers(mapLayers, open);
+  const orgItemIdRef = useRef<string | undefined>(undefined);
+  orgItemIdRef.current = itemId ?? layers[0]?.itemId;
   const layersRef = useRef(layers);
   layersRef.current = layers;
 
@@ -528,6 +535,7 @@ export function WhatsHereTool({
             distanceMeters,
             t('whatsHere.areaFailed'),
             controller.signal,
+            orgItemIdRef.current,
           );
           if (runRef.current !== run) return;
           areaRef.current = resolved;
@@ -548,7 +556,13 @@ export function WhatsHereTool({
           } catch (err) {
             if (!(err instanceof AreaExpiredError)) throw err;
             // Pruned between register and read: register once more.
-            resolved = await registerArea(source, distanceMeters, t('whatsHere.areaFailed'), controller.signal);
+            resolved = await registerArea(
+              source,
+              distanceMeters,
+              t('whatsHere.areaFailed'),
+              controller.signal,
+              orgItemIdRef.current,
+            );
             areaRef.current = resolved;
             setArea(resolved);
             await screenAll(resolved, run, controller.signal);
@@ -1000,7 +1014,13 @@ export function WhatsHereTool({
         blob = await requestReport(body(area.id), t('whatsHere.report.failed'));
       } catch (err) {
         if (!(err instanceof AreaExpiredError)) throw err;
-        const again = await registerArea(source, distanceMeters, t('whatsHere.areaFailed'));
+        const again = await registerArea(
+          source,
+          distanceMeters,
+          t('whatsHere.areaFailed'),
+          undefined,
+          orgItemIdRef.current,
+        );
         areaRef.current = again;
         setArea(again);
         blob = await requestReport(body(again.id), t('whatsHere.report.failed'));
