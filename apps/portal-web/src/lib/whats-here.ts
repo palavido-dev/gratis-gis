@@ -774,6 +774,9 @@ export function screenCsv(args: {
    *  it (a size-based unit, locale formatted) and the exact square
    *  metres, in two trailing columns (#860). */
   headline?: { locale: string; system: 'metric' | 'imperial' };
+  /** What the area is, as one trailing column on every row, when it is
+   *  more than a shape: a travel time ("Driving 10 minutes from ..."). */
+  context?: { header: string; value: string };
 }): string {
   const lengthPer = METERS_PER[args.lengthUnit];
   const fmt = (n: number) => Number(n.toFixed(4));
@@ -859,6 +862,7 @@ export function screenCsv(args: {
       args.headers.percent,
       ...columns.map((c) => c.header),
       ...(args.headline ? [args.headers.areaLabel ?? 'Area (readable)', args.headers.areaExact ?? 'm²'] : []),
+      ...(args.context ? [args.context.header] : []),
     ]
       .map(csvCell)
       .join(','),
@@ -884,6 +888,7 @@ export function screenCsv(args: {
       pct === null ? null : fmt(pct),
       ...sumCells,
       ...headlineCells,
+      ...(args.context ? [args.context.value] : []),
     ]
       .map(csvCell)
       .join(',');

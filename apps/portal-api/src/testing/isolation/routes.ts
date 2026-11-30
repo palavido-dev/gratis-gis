@@ -192,6 +192,13 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/admin/geocoder/openaddresses/connect': op(),
   'POST /api/admin/geocoder/openaddresses/signup': op(),
   'PUT /api/admin/geocoder': op(),
+  'GET /api/admin/routing': op(),
+  'GET /api/admin/routing/regions': op(),
+  'GET /api/admin/routing/regions/outlines': op(),
+  'GET /api/admin/routing/regions/size': op(),
+  'GET /api/admin/routing/test': op(),
+  'POST /api/admin/routing/build': op(),
+  'PUT /api/admin/routing': op(),
   // AGO connections: in multi mode each org owns its own (create, edit,
   // delete and list act on the caller's org); in single mode the
   // mutating routes stay operator-only, as before.
@@ -1064,6 +1071,14 @@ export const ROUTES: Record<string, RouteEntry> = {
     'public-by-design',
     "What's Here PDF (#796): needs Chromium. Reads each layer through items.get + featureScopeFor, or public items only when anonymous; whats-here-report.service.spec covers both",
   ),
+  'GET /api/routing/status': skip(
+    'public-by-design',
+    'Travel time (#857): says whether routing data is built and the engine answers. Reads one install-wide setting row, no org data',
+  ),
+  'POST /api/routing/isochrone': skip(
+    'public-by-design',
+    'Travel time (#857): shapes only, drawn by the routing engine from public map data. Reads no table; the client registers the shape as an area of interest, which has its own org lock. routing.spec.ts covers the checks',
+  ),
   'POST /api/whats-here/aggregate': skip(
     'public-by-design',
     "What's Here combined aggregate: the same per layer reads as the PDF (items.get + featureScopeFor when signed in, public items with the public tier clip when anonymous), one entry per layer; whats-here-report.service.spec covers both and that one unreadable layer does not stop the rest",
@@ -1165,6 +1180,7 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/print/consume-render-token': READ,
   'POST /api/print/internal/load-job': READ,
   'POST /api/whats-here/report': READ,
+  'POST /api/routing/isochrone': READ,
   'POST /api/whats-here/aggregate': READ,
   'POST /api/tile-layer/check-space': READ,
   'DELETE /api/items/:id': OWN,

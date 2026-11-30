@@ -38,6 +38,7 @@ export const AUDIT_ACTIONS = [
   'admin.diagnostics',
   'admin.smtp',
   'admin.geocoder',
+  'admin.routing',
   'notifications.defaults',
   'notifications.template',
   'housekeeping.config',

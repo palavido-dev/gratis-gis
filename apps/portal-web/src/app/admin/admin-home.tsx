@@ -25,6 +25,7 @@ import {
   Sparkles,
   UserCog,
   MapPinned,
+  Route,
 } from 'lucide-react';
 
 import {
@@ -55,6 +56,7 @@ const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   updates: RefreshCw,
   email: Mail,
   geocoding: MapPinned,
+  routing: Route,
   support: LifeBuoy,
 };
 
