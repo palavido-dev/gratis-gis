@@ -28,7 +28,10 @@ import {
   uuidv7,
   validateObservation,
 } from '@gratis-gis/engine';
-import { MAX_FEATURES_PER_TILE as SERVER_MAX_FEATURES_PER_TILE } from '@gratis-gis/shared-types';
+import {
+  MAX_FEATURES_PER_TILE as SERVER_MAX_FEATURES_PER_TILE,
+  filterDateDay,
+} from '@gratis-gis/shared-types';
 
 import { syncVersionSource } from '../data-layer/layer-delta.js';
 import {
@@ -726,6 +729,27 @@ function compileAttrFilter(
   return own ?? extra;
 }
 
+/**
+ * `lhs op rhs` for the four ordering operators. One template each, not
+ * the operator spliced into the text, so no raw SQL is built here.
+ */
+function orderingSql(
+  op: string,
+  lhs: Prisma.Sql,
+  rhs: string | number,
+): Prisma.Sql {
+  switch (op) {
+    case '>':
+      return Prisma.sql`(${lhs} > ${rhs})`;
+    case '>=':
+      return Prisma.sql`(${lhs} >= ${rhs})`;
+    case '<':
+      return Prisma.sql`(${lhs} < ${rhs})`;
+    default:
+      return Prisma.sql`(${lhs} <= ${rhs})`;
+  }
+}
+
 function compileAttrGroup(
   filter: AttrFilterGroup,
   /**
@@ -761,17 +785,23 @@ function compileAttrGroup(
         parts.push(Prisma.sql`(${text} IS DISTINCT FROM ${c.value})`);
         break;
       case '>':
-        parts.push(Prisma.sql`(${num} > ${Number(c.value)})`);
-        break;
       case '>=':
-        parts.push(Prisma.sql`(${num} >= ${Number(c.value)})`);
-        break;
       case '<':
-        parts.push(Prisma.sql`(${num} < ${Number(c.value)})`);
+      case '<=': {
+        // A value that starts with a calendar day compares days: the
+        // first ten characters of the stored text, only where the
+        // stored text starts like a day too (shared-types
+        // filter-date.ts, #852). Anything else is the numeric
+        // comparison it always was.
+        const day = filterDateDay(c.value);
+        if (day !== null) {
+          const stored = Prisma.sql`(CASE WHEN ${text} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN left(${text}, 10) END)`;
+          parts.push(orderingSql(c.op, stored, day));
+        } else {
+          parts.push(orderingSql(c.op, num, Number(c.value)));
+        }
         break;
-      case '<=':
-        parts.push(Prisma.sql`(${num} <= ${Number(c.value)})`);
-        break;
+      }
       case 'contains': {
         // Escape the LIKE metacharacters so a literal % in the
         // value matches a percent sign rather than everything.

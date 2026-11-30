@@ -1945,6 +1945,130 @@ d('observation-log read paths against real PostGIS', () => {
     });
   });
 
+  /**
+   * Typed comparisons from the filter widget (#852), against real rows.
+   * The threshold must respect the sharing row scope (it narrows what
+   * the caller may see, never widens it), a date compares by calendar
+   * day whatever the stored time, and two filters combined (a category
+   * and a threshold, which is how the widget publishes them) are ANDed.
+   */
+  describe('scenario 8c: typed comparisons respect the row scope (#852)', () => {
+    const itemId = uuidv7();
+    const layerId = 'layer-typed';
+    const scope = dataLayerScope(itemId, layerId);
+    const here: [number, number] = [-118.25, 34.05];
+    const ALICE = { sub: 'typed-alice', displayName: 'Alice' };
+    const BOB = { sub: 'typed-bob', displayName: 'Bob' };
+    const names = async (args: Record<string, unknown>): Promise<string[]> => {
+      const page = await makeEngine().pageFeatures({
+        itemId,
+        layerId,
+        limit: 100,
+        ...args,
+      });
+      return page.features.map((f) => String(f.properties['name'])).sort();
+    };
+
+    beforeAll(async () => {
+      const rows: Array<[typeof ALICE, Record<string, unknown>]> = [
+        [ALICE, { name: 'a1', kind: 'School', income: 12000, opened: '1999-12-31' }],
+        [ALICE, { name: 'a2', kind: 'School', income: 18000, opened: '2000-01-01T00:00:00Z' }],
+        [ALICE, { name: 'a3', kind: 'Park', income: 25000, opened: '2000-12-31T23:30:00-08:00' }],
+        [BOB, { name: 'b1', kind: 'School', income: 30000, opened: '2001-06-15' }],
+        [BOB, { name: 'b2', kind: 'School', income: 'n/a', opened: 'not a date' }],
+        [BOB, { name: 'b3', kind: 'Park' }],
+      ];
+      for (const [author, attrs] of rows) {
+        const ts = nextTs();
+        await engineSvc.write({
+          scope,
+          entity: uuidv7(),
+          kind: 'create',
+          validFrom: ts,
+          validTo: null,
+          txTime: ts,
+          attrs,
+          geom: { type: 'Point', coordinates: here },
+          author,
+          source: { kind: 'itest' },
+          parents: [],
+        });
+      }
+    });
+
+    const where = (...clauses: Array<{ field: string; op: string; value: string }>) => ({
+      combinator: 'all' as const,
+      clauses,
+    });
+
+    it('a numeric threshold skips rows that are not numbers', async () => {
+      expect(await names({ where: where({ field: 'income', op: '>', value: '15000' }) })).toEqual([
+        'a2',
+        'a3',
+        'b1',
+      ]);
+    });
+
+    it('a threshold respects the sharing row scope', async () => {
+      const scoped = await names({
+        where: where({ field: 'income', op: '>', value: '15000' }),
+        ownRowsOnly: { userId: ALICE.sub },
+      });
+      // Bob's 30000 is over the threshold and is not Alice's to see.
+      expect(scoped).toEqual(['a2', 'a3']);
+    });
+
+    it('compares dates by calendar day, including a timestamp stored on the last day', async () => {
+      expect(
+        await names({
+          where: where(
+            { field: 'opened', op: '>=', value: '2000-01-01' },
+            { field: 'opened', op: '<=', value: '2000-12-31' },
+          ),
+        }),
+      ).toEqual(['a2', 'a3']);
+      expect(await names({ where: where({ field: 'opened', op: '<', value: '2000-01-01' }) })).toEqual(['a1']);
+      expect(await names({ where: where({ field: 'opened', op: '>=', value: '2000-01-01' }) })).toEqual([
+        'a2',
+        'a3',
+        'b1',
+      ]);
+    });
+
+    it('a date comparison respects the sharing row scope', async () => {
+      expect(
+        await names({
+          where: where({ field: 'opened', op: '>=', value: '2000-01-01' }),
+          ownRowsOnly: { userId: ALICE.sub },
+        }),
+      ).toEqual(['a2', 'a3']);
+    });
+
+    it('a category pick and a threshold are ANDed', async () => {
+      // The widget publishes both; the scope sends them as the author
+      // filter plus the carried selection (ScopedLayerFilter.and).
+      expect(
+        await names({
+          where: {
+            ...where({ field: 'kind', op: '==', value: 'School' }),
+            and: where({ field: 'income', op: '>', value: '15000' }),
+          },
+        }),
+      ).toEqual(['a2', 'b1']);
+    });
+
+    it('aggregates carry the same predicate', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [{ op: 'count', as: 'count' }],
+        where: where({ field: 'opened', op: '>=', value: '2000-01-01' }),
+        ownRowsOnly: { userId: ALICE.sub },
+      });
+      expect(out.groups[0]!.values.count).toBe(2);
+    });
+  });
+
   describe('scenario 8: aggregates answer from live rows only (#29 f/u)', () => {
     const itemId = uuidv7();
     const layerId = 'layer-agg';

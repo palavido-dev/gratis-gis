@@ -27,6 +27,8 @@
  *   - A clause with no field, or an operator this build does not
  *     know, is SKIPPED: left out of the combination, as the map does,
  *     not read as true (which made an `any` filter match every row).
+ *   - An ordering clause whose value starts with a calendar day
+ *     compares days, not numbers (filter-date.ts).
  *   - `contains` ignores case, like the engine's ILIKE.
  *   - `is-null` is true for a missing property and for JSON null.
  *   - Comparison is on the value's TEXT form. The engine reads
@@ -36,6 +38,7 @@
  */
 import type { MapLayerFilter, ScopedLayerFilter } from './map';
 import { filterInValues } from './map';
+import { compareDays, filterDateDay } from './filter-date';
 
 /** Text form of an attribute, matching Postgres `attrs->>field`. */
 function textOf(v: unknown): string | null {
@@ -72,6 +75,12 @@ function matchesClause(
     case '>=':
     case '<':
     case '<=': {
+      // A clause written against a calendar day compares days (#852).
+      const day = filterDateDay(clause.value);
+      if (day !== null) {
+        const have = filterDateDay(text ?? '');
+        return have !== null && compareDays(clause.op, have, day);
+      }
       const a = numberOf(raw);
       const b = numberOf(clause.value);
       if (a === null || b === null) return false;

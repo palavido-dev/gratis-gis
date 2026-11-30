@@ -987,10 +987,14 @@ export interface FeatureListWidgetConfig {
  * One field on one source; the runtime lists the field's distinct
  * values (from the same server aggregate the charts use, so the
  * option list respects the caller's sharing scope) and picking one
- * publishes the page-wide CrossFilterSelection. One selection at a
- * time page-wide is the existing model, so a second filter widget
- * replaces rather than stacks; the widget shows itself as inactive
- * when another widget owns the selection.
+ * publishes the page-wide CrossFilterSelection.
+ *
+ * A filter widget's selection STACKS (#852): two filter widgets, or a
+ * filter widget and a chart click, narrow the page together (AND). A
+ * widget's own pick replaces only that widget's previous pick.
+ *
+ * `mode: 'compare'` swaps the value list for a typed comparison
+ * (see FilterCompareOp).
  */
 export interface FilterWidgetConfig {
   kind: 'filter';
@@ -1013,7 +1017,49 @@ export interface FilterWidgetConfig {
    * own top-N. The server's group cap (1000) applies regardless.
    */
   maxOptions?: number;
+  /**
+   * 'values' (default, what every saved app does) lists the field's
+   * values to pick from. 'compare' lets the reader type a value and
+   * choose how to compare: number and date fields get the ordering
+   * comparisons and a range, dates also get a year shortcut, and
+   * text keeps "equals" and gains "contains".
+   */
+  mode?: 'values' | 'compare';
+  /**
+   * Compare mode: the author fixes the comparison and leaves only the
+   * value open. Unset, the reader chooses the comparison too.
+   */
+  operator?: FilterCompareOp;
+  /**
+   * Compare mode: the author fixes the operator AND the value(s) in
+   * `value` / `valueTo`, and the reader can only turn the filter on
+   * or off.
+   */
+  toggleOnly?: boolean;
+  /** Compare mode with a fixed value: the value (or the low end). */
+  value?: string;
+  /** Compare mode with a fixed range: the high end. */
+  valueTo?: string;
 }
+
+/**
+ * How a filter widget in compare mode compares a field to what the
+ * reader types. Number and date fields: eq, ne, gt, gte, lt, lte,
+ * between. Date fields also: year-in ("in 2000") and year-from ("from
+ * 2000 on"). Text fields: eq, ne, contains. Each compiles to one or
+ * two clauses over the existing filter operators.
+ */
+export type FilterCompareOp =
+  | 'eq'
+  | 'ne'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte'
+  | 'between'
+  | 'contains'
+  | 'year-in'
+  | 'year-from';
 
 /**
  * One reader's cross-filter click, live for the session only.
@@ -1045,6 +1091,14 @@ export interface CrossFilterSelection {
    * that source's vocabulary.
    */
   clauses?: MapLayerFilter['clauses'];
+  /**
+   * True when the widget that published this selection stacks with
+   * the others (a filter widget, #852): it combines with every other
+   * selection by AND, and only that widget's own pick replaces it.
+   * A chart click leaves it unset and keeps replacing the previous
+   * chart click, as before.
+   */
+  stack?: boolean;
 }
 
 /**

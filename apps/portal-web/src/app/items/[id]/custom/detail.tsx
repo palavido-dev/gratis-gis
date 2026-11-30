@@ -82,11 +82,16 @@ import type {
   MapLayer,
   PanelAnchor,
   PanelArrangement,
+  FilterCompareKind,
+  FilterCompareOp,
   ViewerTarget,
   WebAppData,
 } from '@gratis-gis/shared-types';
 import {
   APP_THEMES,
+  compareKindOf,
+  compareNeedsSecond,
+  compareOpsFor,
   customTargetLayerId,
   DEFAULT_LAYER_ACCESS,
   DEFAULT_LAYER_INTERACTIONS,
@@ -8556,32 +8561,166 @@ function FilterWidgetConfigEditor({
           className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
         />
       </Field>
-      <Field label="Style">
+      <Field
+        label="Readers"
+        hint="Pick from the field's values, or type a value and choose how to compare it. Several filters on a page narrow it together."
+      >
         <select
-          value={config.presentation ?? 'dropdown'}
+          value={config.mode ?? 'values'}
           disabled={!canEdit}
-          onChange={(e) => onChangeConfig({ presentation: e.target.value })}
+          onChange={(e) =>
+            onChangeConfig({
+              mode: e.target.value === 'compare' ? 'compare' : undefined,
+            })
+          }
           className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
         >
-          <option value="dropdown">Dropdown</option>
-          <option value="buttons">Buttons</option>
+          <option value="values">Pick from a list of values</option>
+          <option value="compare">Type a value and compare</option>
         </select>
       </Field>
-      <Field
-        label="Max values"
-        hint="Longest list of values to offer, biggest groups first."
-      >
-        <NumberInput
-          value={config.maxOptions ?? 50}
-          min={2}
-          max={500}
-          disabled={!canEdit}
-          onChange={(v) =>
-            onChangeConfig({ maxOptions: Math.max(2, Math.min(500, v)) })
-          }
+      {config.mode === 'compare' ? (
+        <FilterCompareSettings
+          config={config}
+          canEdit={canEdit}
+          kind={compareKindOf(
+            fields.find((f) => f.name === config.field)?.type as Parameters<typeof compareKindOf>[0],
+          )}
+          onChangeConfig={onChangeConfig}
         />
-      </Field>
+      ) : (
+        <>
+          <Field label="Style">
+            <select
+              value={config.presentation ?? 'dropdown'}
+              disabled={!canEdit}
+              onChange={(e) => onChangeConfig({ presentation: e.target.value })}
+              className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
+            >
+              <option value="dropdown">Dropdown</option>
+              <option value="buttons">Buttons</option>
+            </select>
+          </Field>
+          <Field
+            label="Max values"
+            hint="Longest list of values to offer, biggest groups first."
+          >
+            <NumberInput
+              value={config.maxOptions ?? 50}
+              min={2}
+              max={500}
+              disabled={!canEdit}
+              onChange={(v) =>
+                onChangeConfig({ maxOptions: Math.max(2, Math.min(500, v)) })
+              }
+            />
+          </Field>
+        </>
+      )}
     </div>
+  );
+}
+
+const COMPARE_OP_NAMES: Record<FilterCompareOp, string> = {
+  eq: 'equals',
+  ne: 'does not equal',
+  gt: 'is more than',
+  gte: 'is at least',
+  lt: 'is less than',
+  lte: 'is at most',
+  between: 'is between',
+  contains: 'contains',
+  'year-in': 'is in the year',
+  'year-from': 'is from the year on',
+};
+
+/**
+ * Compare-mode settings for a filter widget (#852): leave the
+ * comparison to the reader, fix it and leave only the value open, or
+ * fix the value too so the reader can only turn the filter on or off.
+ * What is offered follows the field's type, as it does for readers.
+ */
+function FilterCompareSettings({
+  config,
+  canEdit,
+  kind,
+  onChangeConfig,
+}: {
+  config: Extract<CustomWidget['config'], { kind: 'filter' }>;
+  canEdit: boolean;
+  kind: FilterCompareKind;
+  onChangeConfig: (patch: Record<string, unknown>) => void;
+}) {
+  const ops = compareOpsFor(kind);
+  const op = config.operator && ops.includes(config.operator) ? config.operator : undefined;
+  const input =
+    'w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs';
+  const valueType = kind === 'number' ? 'number' : kind === 'date' ? 'date' : 'text';
+  const yearOp = op === 'year-in' || op === 'year-from';
+  return (
+    <>
+      <Field
+        label="Comparison"
+        hint="Readers choose, or you fix it and they type only the value."
+      >
+        <select
+          value={op ?? ''}
+          disabled={!canEdit}
+          onChange={(e) =>
+            onChangeConfig({
+              operator: e.target.value === '' ? undefined : e.target.value,
+              ...(e.target.value === '' ? { toggleOnly: undefined } : {}),
+            })
+          }
+          className={input}
+        >
+          <option value="">Reader chooses</option>
+          {ops.map((o) => (
+            <option key={o} value={o}>
+              {COMPARE_OP_NAMES[o]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {op ? (
+        <Field
+          label="Value"
+          hint="With a fixed value the reader only turns the filter on or off."
+        >
+          <label className="mb-1 flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={Boolean(config.toggleOnly)}
+              disabled={!canEdit}
+              onChange={(e) =>
+                onChangeConfig({ toggleOnly: e.target.checked ? true : undefined })
+              }
+            />
+            Readers only turn it on or off
+          </label>
+          {config.toggleOnly ? (
+            <div className="flex items-center gap-1">
+              <input
+                type={yearOp ? 'number' : valueType}
+                value={config.value ?? ''}
+                disabled={!canEdit}
+                onChange={(e) => onChangeConfig({ value: e.target.value || undefined })}
+                className={input}
+              />
+              {compareNeedsSecond(op) ? (
+                <input
+                  type={valueType}
+                  value={config.valueTo ?? ''}
+                  disabled={!canEdit}
+                  onChange={(e) => onChangeConfig({ valueTo: e.target.value || undefined })}
+                  className={input}
+                />
+              ) : null}
+            </div>
+          ) : null}
+        </Field>
+      ) : null}
+    </>
   );
 }
 

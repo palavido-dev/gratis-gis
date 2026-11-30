@@ -261,6 +261,27 @@ describe('parseWhere', () => {
     ).toBeTruthy();
   });
 
+  it('accepts a calendar day for an ordering comparison, and refuses an impossible one (#852)', () => {
+    const f = parseWhere(
+      JSON.stringify({ clauses: [{ field: 'opened', op: '>=', value: '2000-01-01' }] }),
+    );
+    expect(f?.clauses[0]).toEqual({ field: 'opened', op: '>=', value: '2000-01-01' });
+    // A timestamp is a day too; the engine compares the day part.
+    expect(
+      parseWhere(
+        JSON.stringify({ clauses: [{ field: 'opened', op: '<', value: '2000-01-01T09:30:00Z' }] }),
+      ),
+    ).toBeTruthy();
+    expect(() =>
+      parseWhere(
+        JSON.stringify({ clauses: [{ field: 'opened', op: '>', value: '2024-02-30' }] }),
+      ),
+    ).toThrow(/number or a date/);
+    expect(() =>
+      parseWhere(JSON.stringify({ clauses: [{ field: 'opened', op: '>', value: 'soon' }] })),
+    ).toThrow(BadRequestException);
+  });
+
   it('refuses an unknown operator instead of ignoring the clause', () => {
     expect(() =>
       parseWhere(JSON.stringify({ clauses: [{ field: 'a', op: 'like', value: 'b' }] })),
