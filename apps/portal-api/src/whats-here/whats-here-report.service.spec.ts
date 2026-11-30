@@ -188,6 +188,54 @@ describe('WhatsHereReportService (#796)', () => {
     expect(all.filter((a) => a.as.startsWith('n_'))).toHaveLength(3);
   });
 
+  it('scales amounts to the part inside and area-weights rates, only for marked polygon fields (#862)', async () => {
+    const { svc, v3 } = setup();
+    await svc.pdf({ id: 'u1' } as never, {
+      ...body(PUBLIC_ITEM),
+      layers: [
+        {
+          itemId: PUBLIC_ITEM,
+          layerKey: 'parcels',
+          title: 'Parcels',
+          countPart: 'inside',
+          sumFields: ['value', 'units'],
+          fields: [
+            { name: 'value', amount: true },
+            { name: 'units', stats: ['average'] },
+          ],
+        },
+      ],
+    });
+    expect(v3.aggregateFeatures.mock.calls[0]![2]).toMatchObject({
+      aggs: [
+        { op: 'count', as: 'count' },
+        { op: 'area', as: 'measure' },
+        { op: 'areaWhole', as: 'areaWhole' },
+        { op: 'sumInside', field: 'value', as: 'fig_0' },
+        { op: 'avgInside', field: 'units', as: 'fig_1' },
+        { op: 'countValues', field: 'units', as: 'n_1' },
+      ],
+    });
+  });
+
+  it('leaves amounts whole when the layer is counted whole (#862)', async () => {
+    const { svc, v3 } = setup();
+    await svc.pdf({ id: 'u1' } as never, {
+      ...body(PUBLIC_ITEM),
+      layers: [
+        {
+          itemId: PUBLIC_ITEM,
+          layerKey: 'parcels',
+          title: 'Parcels',
+          sumFields: ['value'],
+          fields: [{ name: 'value', amount: true }],
+        },
+      ],
+    });
+    const aggs = (v3.aggregateFeatures.mock.calls[0]![2] as { aggs: Array<{ op: string }> }).aggs;
+    expect(aggs.map((a) => a.op)).toEqual(['count', 'area', 'sum']);
+  });
+
   it('names a layer the caller cannot read as unavailable and reads nothing from it', async () => {
     const { svc, v3 } = setup();
     const { pdf } = await svc.pdf({ id: 'u1' } as never, body(PRIVATE_ITEM));

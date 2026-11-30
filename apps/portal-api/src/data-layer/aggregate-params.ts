@@ -52,11 +52,19 @@ export type AggOp =
   // "14" in "average of 14 of 16". `count` takes no field because
   // count(field) would be read as this, so this one is spelled out.
   | 'countValues'
+  // Ground area (m²) of the WHOLE features that touch the area of
+  // interest, so a report can say what share of them is inside (#862).
+  | 'areaWhole'
+  // Amount fields scaled to the part of each polygon inside the area
+  // of interest (#862): sum(value * inside / whole), and the average
+  // of a field weighted by the area inside. They need an area; without
+  // one they equal sum and avg.
+  | 'sumInside'
+  | 'avgInside'
   // Average of a field weighted by another, sum(v*w) / sum(w) over the
   // rows where both are numbers. Spelled `wavg:field:weight`.
   | 'wavg';
 
-/** Ops that measure the row or its shape rather than a field. */
 /** The shape of a field name used as a weight, as elsewhere. */
 const WEIGHT_FIELD_RE = /^[A-Za-z_][A-Za-z0-9_.]{0,99}$/;
 
@@ -67,7 +75,8 @@ function checkWeight(weight: string, op: string): string {
   return weight;
 }
 
-const FIELDLESS_OPS = new Set<AggOp>(['count', 'area', 'length']);
+/** Ops that measure the row or its shape rather than a field. */
+const FIELDLESS_OPS = new Set<AggOp>(['count', 'area', 'length', 'areaWhole']);
 
 export interface AggSpec {
   op: AggOp;
@@ -307,6 +316,9 @@ const OPS = new Set<AggOp>([
   'length',
   'countValues',
   'wavg',
+  'areaWhole',
+  'sumInside',
+  'avgInside',
 ]);
 
 const FILTER_OPS = new Set<MapFilterOp>([

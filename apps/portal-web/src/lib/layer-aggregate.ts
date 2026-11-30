@@ -37,10 +37,14 @@ export type AggOp =
   // Features with a usable number in the field, and an average
   // weighted by a second field (What's Here, #853).
   | 'countValues'
-  | 'wavg';
+  | 'wavg'
+  // The part of each polygon inside the area (What's Here, #862).
+  | 'areaWhole'
+  | 'sumInside'
+  | 'avgInside';
 
 /** Ops that measure the row or its shape and take no field. */
-const FIELDLESS_OPS: ReadonlySet<AggOp> = new Set<AggOp>(['count', 'area', 'length']);
+const FIELDLESS_OPS: ReadonlySet<AggOp> = new Set<AggOp>(['count', 'area', 'length', 'areaWhole']);
 
 /**
  * The server no longer holds the area this read named (410). The

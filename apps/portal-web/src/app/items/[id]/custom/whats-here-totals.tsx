@@ -68,8 +68,9 @@ export function WhatsHereTotalsEditor({
     if (next.hidden) clean.hidden = true;
     if (next.fields && next.fields.length > 0) clean.fields = next.fields;
     if (next.detailBy) clean.detailBy = next.detailBy;
+    if (next.countPart) clean.countPart = next.countPart;
     const rest = settings.filter((s) => s.mapLayerId !== id);
-    const keep = clean.hidden || clean.fields || clean.detailBy;
+    const keep = clean.hidden || clean.fields || clean.detailBy || clean.countPart;
     const all = keep ? [...rest, clean] : rest;
     onChange({ layers: all.length > 0 ? all : undefined });
   };
@@ -146,6 +147,24 @@ export function WhatsHereTotalsEditor({
                 </label>
                 {!s?.hidden ? (
                   <>
+                    {layer.geometry === 'polygon' && layer.numberFields.length > 0 ? (
+                      <label className="flex flex-col gap-1">
+                        Count
+                        <select
+                          disabled={!canEdit}
+                          value={s?.countPart ?? 'whole'}
+                          onChange={(e) =>
+                            save(layer.mapLayerId, {
+                              countPart: e.target.value === 'inside' ? 'inside' : undefined,
+                            } as Partial<WhatsHereLayerSetting>)
+                          }
+                          className="h-8 rounded border border-border bg-surface-1 px-2 text-xs"
+                        >
+                          <option value="whole">Whole features that touch the area</option>
+                          <option value="inside">Only the part inside the area</option>
+                        </select>
+                      </label>
+                    ) : null}
                     {layer.categoryFields.length > 0 ? (
                       <label className="flex flex-col gap-1">
                         Detail by
@@ -216,6 +235,22 @@ export function WhatsHereTotalsEditor({
                                 }
                                 className="h-7 rounded border border-border bg-surface-1 px-2"
                               />
+                              {layer.geometry === 'polygon' && s?.countPart === 'inside' ? (
+                                <label className="col-span-2 flex items-center gap-1">
+                                  <input
+                                    type="checkbox"
+                                    disabled={!canEdit}
+                                    checked={f.amount === true}
+                                    onChange={(e) =>
+                                      setField(layer.mapLayerId, nf.name, {
+                                        amount: e.target.checked ? true : (undefined as unknown as boolean),
+                                      })
+                                    }
+                                  />
+                                  An amount spread over each polygon (people, acres, dollars), scaled
+                                  to the part inside. Leave off for rates and percentages.
+                                </label>
+                              ) : null}
                               <div className="col-span-2 flex flex-wrap gap-x-3 gap-y-1">
                                 {STAT_CHOICES.map(([stat, name]) => (
                                   <label key={stat} className="flex items-center gap-1">

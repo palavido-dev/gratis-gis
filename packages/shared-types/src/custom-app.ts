@@ -1681,7 +1681,19 @@ export interface WhatsHereFieldSetting {
   /** Weights the average by another number field: the sum of value
    *  times weight over the sum of weight, on features that have both. */
   weightBy?: string;
+  /**
+   * The field holds an amount spread over each polygon (people,
+   * households, acres, dollars), so "Count only the part inside"
+   * scales it to the share of the polygon that is inside the area
+   * (#862). Unset or false is a rate, density or percentage, which is
+   * never scaled; its average is weighted by the area inside instead.
+   */
+  amount?: boolean;
 }
+
+/** How a polygon layer's amounts are counted: each whole feature that
+ *  touches the area, or only the part inside it. */
+export type WhatsHereCountPart = 'whole' | 'inside';
 
 export type WhatsHereStat = 'total' | 'average' | 'min' | 'max';
 
@@ -1694,6 +1706,9 @@ export interface WhatsHereLayerSetting {
   fields?: WhatsHereFieldSetting[];
   /** Field the layer is broken down by when the panel opens. */
   detailBy?: string;
+  /** How a polygon layer's amounts are counted when the panel opens
+   *  (#862). Whole features when unset, which is today's behaviour. */
+  countPart?: WhatsHereCountPart;
 }
 
 /**

@@ -68,6 +68,20 @@ describe('parseReportRequest (#796)', () => {
     }
   });
 
+  it('keeps countPart and the amount mark, and refuses another method (#862)', () => {
+    const r = parseReportRequest({
+      ...base(),
+      layers: [
+        { ...base().layers[0], countPart: 'inside', fields: [{ name: 'POP', amount: true }] },
+      ],
+    });
+    expect(r.layers[0]!.countPart).toBe('inside');
+    expect(r.layers[0]!.fields).toEqual([{ name: 'POP', amount: true }]);
+    expect(() =>
+      parseReportRequest({ ...base(), layers: [{ ...base().layers[0], countPart: 'half' }] }),
+    ).toThrow(BadRequestException);
+  });
+
   it('refuses a bad field setting (#858)', () => {
     for (const fields of [
       [{ name: 'a b' }],
