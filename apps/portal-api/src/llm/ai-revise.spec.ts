@@ -579,3 +579,39 @@ describe('undo of an AI change', () => {
     await expect(service.undo(user as never, MAP, 's', 'x')).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
+
+describe('undo and approve edge cases', () => {
+  it('returns the snapshot this approve made, not the newest AI one', async () => {
+    const { service, user, taken } = setup();
+    const preview = await service.preview(user as never, MAP, 'x');
+    // A change that lost a race left a newer AI snapshot behind.
+    const real = taken.unshift.bind(taken);
+    taken.unshift = ((...rows: typeof taken) => {
+      const out = real(...rows);
+      taken.unshift = real as never;
+      real({ id: 'racer', itemId: MAP, note: 'ai-revise:{"title":"x","token":"other"}', data: {} });
+      return out;
+    }) as never;
+    const done = await service.approve(user as never, MAP, preview.revision, preview.baseUpdatedAt);
+    expect(done.snapshotId).not.toBe('racer');
+    expect(taken.find((row) => row.id === done.snapshotId)!.note).toContain('token');
+  });
+
+  it('still undoes when AI build has been turned off', async () => {
+    const { service, user, taken } = setup();
+    taken.push({ id: 's', itemId: MAP, note: 'ai-revise:{"title":"Old title"}', data: mapData() });
+    process.env.PORTAL_AI_DISABLE_BUILD = '1';
+    try {
+      await expect(service.undo(user as never, MAP, 's', 'x')).resolves.toMatchObject({ itemId: MAP });
+    } finally {
+      delete process.env.PORTAL_AI_DISABLE_BUILD;
+    }
+  });
+
+  it('answers an unknown snapshot like one that is not usable', async () => {
+    const { service, user } = setup();
+    await expect(service.undo(user as never, MAP, 'nope', 'x')).rejects.toMatchObject({
+      response: { code: 'ai_undo_unavailable' },
+    });
+  });
+});

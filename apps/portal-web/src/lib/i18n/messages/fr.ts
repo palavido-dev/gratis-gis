@@ -6024,7 +6024,7 @@ export const fr: Partial<CatalogShape> = {
     widgetBasemapGallery: "Galerie de fonds de carte",
     undo: "Annuler cette modification",
     undone: "La modification a été annulée.",
-    undoConflict: "Quelqu’un a enregistré cet élément après la modification, elle n’a donc pas été annulée afin de conserver son travail. Utilisez l’historique des versions de l’élément pour revenir en arrière.",
+    undoConflict: "Quelqu’un a enregistré cet élément après la modification, elle n’a donc pas été annulée afin de conserver son travail. Rétablissez-le dans l’éditeur.",
   },
   aiDraft: {
     title: 'Demander à propos de cet élément',

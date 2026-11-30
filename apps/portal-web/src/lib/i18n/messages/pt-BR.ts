@@ -6014,7 +6014,7 @@ export const ptBR: Partial<CatalogShape> = {
     widgetBasemapGallery: "Galeria de mapas base",
     undo: "Desfazer esta mudança",
     undone: "A mudança foi desfeita.",
-    undoConflict: "Alguém salvou este item depois da mudança, então ela não foi desfeita, para preservar o trabalho dessa pessoa. Use o histórico de versões do item para voltar.",
+    undoConflict: "Alguém salvou este item depois da mudança, então ela não foi desfeita, para preservar o trabalho dessa pessoa. Altere de volta no editor.",
   },
   aiDraft: {
     title: 'Perguntar sobre este item',

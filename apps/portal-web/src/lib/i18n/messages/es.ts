@@ -6094,7 +6094,7 @@ export const es: Partial<CatalogShape> = {
     widgetBasemapGallery: "Galería de mapas base",
     undo: "Deshacer este cambio",
     undone: "Se deshizo el cambio.",
-    undoConflict: "Alguien guardó este elemento después del cambio, así que no se deshizo para conservar su trabajo. Usa el historial de versiones del elemento para volver atrás.",
+    undoConflict: "Alguien guardó este elemento después del cambio, así que no se deshizo para conservar su trabajo. Cámbialo de nuevo en el editor.",
   },
   aiDraft: {
     title: 'Preguntar sobre este elemento',

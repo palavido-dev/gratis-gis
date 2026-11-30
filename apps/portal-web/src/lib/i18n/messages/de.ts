@@ -6032,7 +6032,7 @@ export const de: Partial<CatalogShape> = {
     widgetBasemapGallery: "Basiskartengalerie",
     undo: "Diese Änderung rückgängig machen",
     undone: "Die Änderung wurde rückgängig gemacht.",
-    undoConflict: "Nach der Änderung hat jemand dieses Element gespeichert, daher wurde nichts rückgängig gemacht, um dessen Arbeit zu erhalten. Gehen Sie über den Versionsverlauf des Elements zurück.",
+    undoConflict: "Nach der Änderung hat jemand dieses Element gespeichert, daher wurde nichts rückgängig gemacht, um dessen Arbeit zu erhalten. Ändern Sie es im Editor zurück.",
   },
   aiDraft: {
     title: 'Zu diesem Element fragen',

@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import type { MapData, MapLayerRenderer, WebAppData } from '@gratis-gis/shared-types';
 
@@ -175,7 +176,10 @@ export class AiReviseService {
         message: 'That change does not alter anything.',
       });
     }
-    // The state before is saved first, with the title, so it can be put back whole.
+    // The state before is saved first, with the title, so it can be put back whole. The
+    // note carries a token of its own, so the snapshot this change took is found by
+    // that note and not guessed as the newest one, which a change racing this one could be.
+    const note = `${UNDO_NOTE}${JSON.stringify({ title: item.title, token: randomUUID() })}`;
     const updated = await this.items.update(
       user,
       itemId,
@@ -185,9 +189,9 @@ export class AiReviseService {
         // Saved by someone else since the preview is a conflict, not an overwrite.
         expectedUpdatedAt: baseUpdatedAt,
       },
-      { snapshotNote: `${UNDO_NOTE}${JSON.stringify({ title: item.title })}` },
+      { snapshotNote: note },
     );
-    const mine = (await this.snapshots.list(itemId)).find((row) => row.note?.startsWith(UNDO_NOTE));
+    const mine = (await this.snapshots.list(itemId)).find((row) => row.note === note);
     return {
       itemId,
       snapshotId: mine?.id ?? null,
@@ -210,10 +214,16 @@ export class AiReviseService {
     snapshotId: string,
     baseUpdatedAt: string,
   ): Promise<{ itemId: string; updatedAt: string }> {
-    this.assertMayRevise(user);
+    // No model call is made, so an admin turning AI build off does not take undo away.
+    if (!hasCapability(user, 'can_publish_items')) {
+      throw new ForbiddenException('Changing items with AI requires the contributor or admin role.');
+    }
     await this.items.assertCanEdit(user, itemId);
-    const snap = await this.snapshots.get(snapshotId);
-    if (snap.itemId !== itemId || !snap.note?.startsWith(UNDO_NOTE)) {
+    const snap = await this.snapshots.get(snapshotId).catch((err: unknown) => {
+      if (err instanceof NotFoundException) return null;
+      throw err;
+    });
+    if (!snap || snap.itemId !== itemId || !snap.note?.startsWith(UNDO_NOTE)) {
       throw new BadRequestException({
         statusCode: 400,
         code: 'ai_undo_unavailable',

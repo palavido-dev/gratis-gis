@@ -6258,7 +6258,7 @@ export const en = {
     widgetBasemapGallery: "Basemap gallery",
     undo: "Undo this change",
     undone: "The change was undone.",
-    undoConflict: "Someone saved this item after the change, so it was not undone, to keep their work. Use the item's version history to go back.",
+    undoConflict: "Someone saved this item after the change, so it was not undone, to keep their work. Change it back in the editor.",
   },
   aiDraft: {
     title: 'Ask about this item',
