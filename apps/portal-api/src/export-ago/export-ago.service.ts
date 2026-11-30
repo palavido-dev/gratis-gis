@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -50,6 +51,14 @@ import {
 export const TOKEN_MINUTES = 120;
 /** Exports running at once in this process. */
 export const EXPORT_MAX_RUNNING = 1;
+
+/** Version of the consent the admin agreed to; bump when the wording changes. */
+export const CONSENT_VERSION = 1;
+export const CONSENT_STATEMENT = [
+  'Signing in gives this portal the use of the whole ArcGIS account you sign in with for up to two hours. ArcGIS sign-ins have no narrower scope; the portal only uses it to create the items listed in the dry run, and deletes it when the export ends.',
+  'An organization export includes every member\'s items, private ones too.',
+  'Items are created under the ArcGIS account you sign in with.',
+];
 const HEARTBEAT_MS = 30_000;
 const RECLAIM_INTERVAL_MS = 60_000;
 const RECLAIM_AFTER_MS = 5 * 60_000;
@@ -173,6 +182,10 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
     }
     const selection = normalizeSelection({ categories: dto.categories as ExportCategory[] }, EXPORT_CATEGORIES);
     if (!isHttps(dto.redirectUri)) throw new BadRequestException('redirectUri must be an https:// URL.');
+    const publicUrl = process.env.PUBLIC_URL;
+    if (publicUrl && new URL(dto.redirectUri).origin !== new URL(publicUrl).origin) {
+      throw new BadRequestException('redirectUri must be on this portal\'s own address.');
+    }
     const conn = await this.connections.getById(user, dto.connectionId);
     const normalized = normalizeAgoUrl(conn.orgUrl);
     if (!normalized) throw new BadRequestException('The saved ArcGIS address is not usable.');
@@ -232,6 +245,8 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
     const sealed = encryptCredential(tok.token, tokenAad(id));
     const consent = {
       acknowledged: true,
+      consentVersion: CONSENT_VERSION,
+      statement: CONSENT_STATEMENT,
       categories: st.categories,
       at: new Date().toISOString(),
       byUserId: user.id,
@@ -282,12 +297,13 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
 
   /** Dry run: reads everything, sends nothing, writes the report. */
   async startPlan(user: AuthUser, id: string, raw: Partial<ExportSelection> | undefined): Promise<AgoExportJobDto> {
-    const job = await this.mine(user, id);
+    const job = await this.mineAsSigner(user, id);
+    this.assertCapacity();
     if (!['signed_in', 'planned'].includes(job.status)) throw new ConflictException(`This export is ${job.status}; it cannot be planned now.`);
     this.assertToken(job);
     const consent = job.consent as { categories: string[] };
     const selection = normalizeSelection(raw, consent.categories);
-    const updated = await this.prisma.agoExportJob.updateMany({
+    const updated = await this.claim(() => this.prisma.agoExportJob.updateMany({
       where: { id, orgId: user.orgId, status: job.status },
       data: {
         status: 'planning',
@@ -298,7 +314,7 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
         total: 0,
         lastHeartbeatAt: new Date(),
       },
-    });
+    }));
     if (updated.count !== 1) throw new ConflictException('This export changed while you were starting it. Reload and try again.');
     this.launch(user, id, () => this.doPlan(user.orgId, user.id, id));
     return toDto(await this.mine(user, id));
@@ -306,7 +322,8 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
 
   /** Run what the admin saw in the dry run. A different selection needs a new dry run. */
   async startRun(user: AuthUser, id: string, raw: Partial<ExportSelection> | undefined): Promise<AgoExportJobDto> {
-    const job = await this.mine(user, id);
+    const job = await this.mineAsSigner(user, id);
+    this.assertCapacity();
     if (job.status !== 'planned' || !job.plan) throw new ConflictException('Run the dry run first, then send.');
     this.assertToken(job);
     const plan = job.plan as unknown as PlanReport;
@@ -316,10 +333,10 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
     if (selectionHash(selection) !== selectionHash(plan.selection)) {
       throw new ConflictException('The choices changed since the dry run. Run the dry run again.');
     }
-    const updated = await this.prisma.agoExportJob.updateMany({
+    const updated = await this.claim(() => this.prisma.agoExportJob.updateMany({
       where: { id, orgId: user.orgId, status: 'planned' },
       data: { status: 'queued', report: Prisma.DbNull, errorMessage: null, done: 0, lastHeartbeatAt: new Date() },
-    });
+    }));
     if (updated.count !== 1) throw new ConflictException('This export changed while you were starting it. Reload and try again.');
     await this.audit.record({
       orgId: user.orgId,
@@ -351,6 +368,34 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
   }
 
   // --------------------------------------------------------- internals
+
+  /** The job, only for the admin whose ArcGIS sign-in it holds. */
+  private async mineAsSigner(user: AuthUser, id: string): Promise<AgoExportJob> {
+    const job = await this.mine(user, id);
+    if (job.createdBy !== user.id) {
+      throw new ForbiddenException('Only the admin who signed in to ArcGIS for this export can plan or run it.');
+    }
+    return job;
+  }
+
+  /** Run a status change; the one-active-export-per-org index turns a clash into a plain message. */
+  private async claim<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw new ConflictException('This organization already has an export planning or running. Wait for it to finish or cancel it.');
+      }
+      throw e;
+    }
+  }
+
+  /** Refuse a start when this server is already busy, or the org already has an active export. */
+  private assertCapacity(): void {
+    if (this.running >= EXPORT_MAX_RUNNING) {
+      throw new ConflictException('Another export is running on this server. Try again in a few minutes.');
+    }
+  }
 
   private async mine(user: AuthUser, id: string): Promise<AgoExportJob> {
     const row = await this.prisma.agoExportJob.findFirst({ where: { id, orgId: user.orgId } });
@@ -493,6 +538,7 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       } else {
         report.warnings.push('ArcGIS did not list this user\'s privileges, so they were not checked. A run may stop at the first thing the user may not do.');
       }
+      if (!client.serversReadable) report.warnings.push('ArcGIS did not list the servers it uses, so a run may refuse a service it creates on another server. This is usual on Enterprise portals set up with a separate hosting server; the run reports it if it happens.');
       if (client.throttleWaits > 0) report.warnings.push('ArcGIS asked us to slow down during the check.');
       await this.finish(orgId, id, 'planned', {
         plan: report as unknown as Prisma.InputJsonValue,
@@ -525,7 +571,9 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
     try {
       const client = await this.clientFor(job, abort.signal);
       const source = await this.sourceFor(orgId, userId);
+      const planned = job.plan as unknown as PlanReport | null;
       const result = await runExport({
+        planned: planned ? new Set([...planned.layers.map((l) => l.itemId), ...planned.files.map((f) => f.itemId)]) : null,
         orgId,
         source,
         selection,

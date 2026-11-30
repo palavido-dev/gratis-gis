@@ -14,7 +14,7 @@ import type { FeatureRecord } from '@gratis-gis/shared-types';
 import type { ExportAttachment, ExportItem, ExportSource } from '../org-export/export-builder.js';
 import { AgoTokenError, AgoWriteClient, AgoWriteError, MAX_THROTTLE_RETRIES } from './ago-write-client.js';
 import { toEsriGeometry, planLayer, toEsriFeature, newConvertStats, esriFieldName, GRATIS_ID_FIELD } from './esri-convert.js';
-import { buildCodeAuthorizeUrl, newPkce, openState, sealState } from './export-oauth.js';
+import { buildCodeAuthorizeUrl, exchangeCode, newPkce, openState, sealState } from './export-oauth.js';
 import { planExport, runExport, type ExportSelection, type MapKind, type MapRow, type MapStore } from './export-runner.js';
 import { FakeAgo } from './fake-ago.js';
 import { selectionHash } from './export-ago.service.js';
@@ -265,6 +265,29 @@ describe('AgoWriteClient', () => {
     expect(c.allows('https://services1.arcgis.com/x')).toBe(true);
   });
 
+  it('does not follow a redirect, so the token cannot be sent to another host', async () => {
+    const seen: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      seen.push(String(input));
+      return new Response('', { status: 307, headers: { location: 'https://other.example.test/steal' } });
+    }) as typeof fetch;
+    await expect(make().portalSelf()).rejects.toThrow(/redirect/);
+    expect(seen).toHaveLength(1);
+    expect(seen.some((u) => u.includes('other.example.test'))).toBe(false);
+  });
+
+  it('does not follow a redirect on the code exchange either', async () => {
+    const seen: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      seen.push(String(input));
+      return new Response('', { status: 308, headers: { location: 'https://other.example.test/steal' } });
+    }) as typeof fetch;
+    await expect(
+      exchangeCode({ sharingRestBase: ago.portalUrl, clientId: 'c', redirectUri: 'https://p.example/cb', code: 'x', verifier: 'v' }),
+    ).rejects.toThrow(/redirect/);
+    expect(seen).toHaveLength(1);
+  });
+
   it('does not treat a lookalike of arcgis.com as AGO', () => {
     const c = make();
     expect(c.allows('https://services1.arcgis.com.evil.test/x')).toBe(false);
@@ -501,6 +524,50 @@ describe('export to ArcGIS against the fixture server', () => {
     (it.data as { layers: Array<{ fields: unknown[] }> }).layers[0]!.fields.push({ name: 'extra', label: 'Extra', type: 'string', nullable: true });
     const res = await run({ ...SELECTION, onChanged: 'replace' });
     expect(res.skipped[0]!.reason).toMatch(/fields changed/);
+  });
+
+  it('an interrupted replace refills the same ArcGIS item instead of deleting it', async () => {
+    await run();
+    const itemId = [...ago.services.keys()][0]!;
+    mem.layers.get(`${LAYER_ITEM}:main`)!.push(feature('f4', { name: 'H4', psi: 40 }, [-103, 43]));
+    ago.failPath = { contains: '/FeatureServer/1/addFeatures', code: 500, message: 'boom', times: 1 };
+    const first = await run({ ...SELECTION, onChanged: 'replace' });
+    expect(first.failed).toHaveLength(1);
+    expect(mem.maps.get(`feature_layer:${LAYER_ITEM}`)!.state).toBe('creating');
+    ago.log.length = 0;
+    const second = await run({ ...SELECTION, onChanged: 'replace' });
+    expect(second.failed).toEqual([]);
+    expect(ago.calls('/delete').filter((r) => r.path.includes('/items/'))).toHaveLength(0);
+    expect(ago.calls('/createService')).toHaveLength(0);
+    expect([...ago.services.keys()]).toEqual([itemId]);
+    expect(ago.services.get(itemId)!.layers[0]!.features).toHaveLength(4);
+  });
+
+  it('gives each new service its own name, so a leftover cannot block a later run', async () => {
+    await run();
+    const [firstName] = [...ago.services.values()].map((s) => s.name);
+    mem.maps.clear();
+    await run();
+    const names = [...ago.services.values()].map((s) => s.name);
+    expect(names).toHaveLength(2);
+    expect(new Set(names).size).toBe(2);
+    expect(names[0]).toBe(firstName);
+  });
+
+  it('leaves out an item the dry run never showed', async () => {
+    const res = await runExport({
+      planned: new Set([FILE_ITEM]),
+      orgId: ORG,
+      source: mem.source(),
+      selection: SELECTION,
+      store: mem.store(),
+      client,
+      username: ago.username,
+      progress: async () => undefined,
+      cancelled: async () => false,
+    });
+    expect(res.sent.map((s) => s.title)).toEqual(['Manual']);
+    expect(res.notes.join(' ')).toMatch(/Hydrants.*added after the dry run/);
   });
 
   it('rebuilds a layer an earlier run left half done, without a second copy', async () => {

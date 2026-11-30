@@ -92,6 +92,7 @@ export async function exchangeCode(args: {
     `${args.sharingRestBase}/oauth2/token`,
     {
       method: 'POST',
+      redirect: 'manual',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
       body: new URLSearchParams({
         client_id: args.clientId,
@@ -105,6 +106,10 @@ export async function exchangeCode(args: {
     },
     { maxBytes: 1024 * 1024 },
   );
+  if (res.status >= 300 && res.status < 400) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error('ArcGIS answered the sign-in with a redirect, which is refused.');
+  }
   const body = (await res.json().catch(() => null)) as {
     access_token?: string;
     expires_in?: number;

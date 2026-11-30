@@ -37,6 +37,22 @@ the run result. Nothing is dropped quietly.
    `portal:user:publishFeatures`). The dry run checks this and says so.
 3. Everything is created as that user, in the root folder.
 
+## What the admin agrees to
+
+Signing in gives the portal the use of the whole ArcGIS account for up
+to two hours: ArcGIS sign-ins have no narrower scope. The portal uses it
+only to create the items the dry run lists, and deletes it when the
+export ends. An organization export includes every member's items,
+private ones too, and everything is created under the ArcGIS account
+that signs in. The consent (with a version number) is recorded on the
+job. Only the admin who signed in can plan or run that export; any admin
+can look at it or cancel it. An organization has one export planning or
+running at a time.
+
+An ArcGIS Enterprise portal on a private network cannot be reached: the
+outbound guard refuses private addresses, and there is no operator
+allowlist yet.
+
 ## Flow
 
 1. `POST /api/admin/export-ago/oauth/start` with the connection id, the
@@ -78,7 +94,7 @@ connection, so no feature is sent twice.
 
 ## Security
 
-- Every call goes through the outbound guard (no private addresses).
+- Every call goes through the outbound guard (no private addresses). Redirects are never followed, so the token cannot be carried to another host.
 - The token travels in the request body, never in a URL, and only to the
   portal and the servers it lists as its own (plus `*.arcgis.com` for
   ArcGIS Online). A service address on any other host is refused.
@@ -100,6 +116,9 @@ and one PDF:
 4. Run again: the run result should say everything was already sent.
 5. Delete the feature service in ArcGIS, run again: it should be
    created again.
+
+6. Put a text value with markup (for example `<b>x</b>`) in a field and
+   send it: ArcGIS removes unsafe markup, so check what arrives.
 
 Things the live run is the check for: the field widths for long text
 (unlimited text is sent as 4000 characters), the yes/no pick list, and

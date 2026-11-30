@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Readable } from 'node:stream';
 
 import type { FeatureRecord } from '@gratis-gis/shared-types';
@@ -268,6 +268,8 @@ export async function planExport(args: {
       entry.notes.push(
         ...statNotes(pass.stats, (t) => pass.plan.fields.find((f) => f.target === t)?.source ?? t).map((n) => `${def.name}: ${n}`),
       );
+      const big = (attachmentsByLayer.get(`${item.id}:${def.id}`) ?? []).filter((a) => (a.sizeBytes ?? 0) > MAX_ATTACHMENT_BYTES).length;
+      if (big > 0) entry.notes.push(`${def.name}: ${big} attachment(s) are larger than ${Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MB and will not be sent.`);
       parts.push(pass.schemaHash, pass.dataHash, String(att));
       report.totals.features += pass.features;
       report.totals.attachments += att;
@@ -284,6 +286,7 @@ export async function planExport(args: {
     done++;
   }
 
+  if (report.layers.length > 0) report.warnings.push('ArcGIS removes unsafe markup (such as script tags) from text values when they are added. Values that contain it will arrive changed.');
   const warn = (m: string) => report.warnings.push(m);
   for (const item of fileItems) {
     await args.progress?.(done, total, item.title);
@@ -342,6 +345,8 @@ export async function planExport(args: {
 // ---------------------------------------------------------------- run
 
 export async function runExport(args: {
+  /** Item ids the dry run showed; anything newer is left for the next dry run. */
+  planned?: Set<string> | null;
   orgId: string;
   source: ExportSource;
   selection: ExportSelection;
@@ -361,8 +366,13 @@ export async function runExport(args: {
     notes: [],
     throttleWaits: 0,
   };
-  const layerItems = source.items.filter((i) => i.type === 'data_layer' && selected(selection, i, 'feature_layers'));
-  const fileItems = source.items.filter((i) => i.type === 'file' && selected(selection, i, 'files'));
+  const inPlan = (i: ExportItem) => {
+    if (!args.planned || args.planned.has(i.id)) return true;
+    result.notes.push(`"${i.title}" was added after the dry run and was not sent. Run the dry run again to include it.`);
+    return false;
+  };
+  const layerItems = source.items.filter((i) => i.type === 'data_layer' && selected(selection, i, 'feature_layers') && inPlan(i));
+  const fileItems = source.items.filter((i) => i.type === 'file' && selected(selection, i, 'files') && inPlan(i));
   const total = layerItems.length + fileItems.length;
   let done = 0;
   const attachmentsByLayer = await attachmentIndex(source);
@@ -434,7 +444,9 @@ async function sendLayerItem(a: {
     result.skipped.push({ kind: 'feature_layer', sourceId: item.id, title: item.title, reason: 'Already sent and changed since; left as it is.' });
     return;
   }
-  if (status === 'resume' && existing) {
+  // An interrupted replace refills the same item, so what was built on it survives.
+  const replacing = status === 'changed_replace' || (status === 'resume' && existing?.meta.replacing === true);
+  if (status === 'resume' && !replacing && existing) {
     // We made it and never finished it: start clean.
     await client.deleteItem(username, existing.targetId);
     existing = null;
@@ -443,7 +455,7 @@ async function sendLayerItem(a: {
   let targetId: string;
   let serviceUrl: string;
   let layerIndex: Map<string, number>;
-  if (status === 'changed_replace' && existing) {
+  if (replacing && existing) {
     const meta = existing.meta as { layers?: Array<{ layerId: string; index: number; schemaHash: string }> };
     const prior = meta.layers ?? [];
     const schemaSame =
@@ -461,12 +473,14 @@ async function sendLayerItem(a: {
     serviceUrl = existing.targetUrl ?? '';
     if (!serviceUrl || !client.allows(serviceUrl)) throw new AgoWriteError(0, undefined, 'The stored service address is not one the portal lists.');
     layerIndex = new Map(prior.map((l) => [l.layerId, l.index]));
-    await store.put({ ...existing, state: 'creating' });
+    await store.put({ ...existing, state: 'creating', meta: { ...existing.meta, replacing: true } });
     for (const idx of layerIndex.values()) await client.deleteAllFeatures(`${serviceUrl}/${idx}`);
   } else {
     const created = await client.createService({
       username,
-      name: esriServiceName(item.title, suffixOf(item.id)),
+      // A fresh name each time, so a service left behind by an earlier
+      // attempt that never got its map row cannot block this one.
+      name: esriServiceName(item.title, `${suffixOf(item.id)}${randomBytes(3).toString('hex')}`),
       description: item.description ?? '',
     });
     targetId = created.itemId;

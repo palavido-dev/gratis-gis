@@ -37,6 +37,12 @@ CREATE TABLE IF NOT EXISTS "ago_export_job" (
 CREATE INDEX IF NOT EXISTS "ago_export_job_org_id_created_at_idx"
   ON "ago_export_job" ("org_id", "created_at" DESC);
 
+-- One export at a time per org: planning, queued and running overlap
+-- nowhere, even across API replicas.
+CREATE UNIQUE INDEX IF NOT EXISTS "ago_export_job_one_active_per_org"
+  ON "ago_export_job" ("org_id")
+  WHERE "status" IN ('planning', 'queued', 'running');
+
 CREATE TABLE IF NOT EXISTS "ago_export_map" (
   "id"           UUID         NOT NULL DEFAULT gen_random_uuid(),
   "org_id"       UUID         NOT NULL,

@@ -96,6 +96,8 @@ export class AgoWriteClient {
   private readonly signal: AbortSignal | undefined;
   /** Waits caused by throttling, for the report. */
   throttleWaits = 0;
+  /** False when the portal's server list could not be read. */
+  serversReadable = true;
 
   constructor(cfg: WriteClientConfig) {
     this.portalUrl = stripSlash(cfg.portalUrl);
@@ -169,6 +171,9 @@ export class AgoWriteClient {
           url,
           {
             method: 'POST',
+            // Never follow: a redirect would carry the token body to a host
+            // that was not checked.
+            redirect: 'manual',
             body,
             headers: { 'Content-Type': contentType, Accept: 'application/json' },
             signal: this.signal ? AbortSignal.any([this.signal, AbortSignal.timeout(this.timeoutMs)]) : AbortSignal.timeout(this.timeoutMs),
@@ -187,6 +192,10 @@ export class AgoWriteClient {
         throw new AgoWriteError(0, undefined, `ArcGIS network error: ${msg}`);
       }
 
+      if (res.status >= 300 && res.status < 400) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new AgoWriteError(res.status, undefined, 'ArcGIS answered with a redirect, which is refused so the token cannot be sent elsewhere.');
+      }
       const retryAfter = res.headers.get('retry-after');
       if (res.status === 429 || res.status === 503) {
         await res.body?.cancel().catch(() => undefined);
@@ -248,6 +257,7 @@ export class AgoWriteClient {
       return (body.servers ?? []).map((s) => s.url).filter((u): u is string => typeof u === 'string');
     } catch (e) {
       if (e instanceof AgoTokenError) throw e;
+      this.serversReadable = false;
       return [];
     }
   }
@@ -277,7 +287,7 @@ export class AgoWriteClient {
           spatialReference: { wkid: 4326 },
           allowGeometryUpdates: true,
           units: 'esriDecimalDegrees',
-          xssPreventionInfo: { xssPreventionEnabled: true, xssPreventionRule: 'InputOnly', xssInputRule: 'rejectInvalid' },
+          xssPreventionInfo: { xssPreventionEnabled: true, xssPreventionRule: 'InputOnly', xssInputRule: 'sanitizeInvalid' },
         },
       },
     );

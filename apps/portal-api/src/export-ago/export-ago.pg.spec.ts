@@ -51,6 +51,8 @@ const CONN_A = '54000000-0000-4000-8000-00000000000a';
 const FILE_KEY = `item-file/o/${ORG_A}/eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee`;
 
 const userA = { id: ADMIN_A, orgId: ORG_A, username: 'admin-a', orgRole: 'admin' } as AuthUser;
+const ADMIN_A2 = '52000000-0000-4000-8000-0000000000a2';
+const userA2 = { id: ADMIN_A2, orgId: ORG_A, username: 'admin-a2', orgRole: 'admin' } as AuthUser;
 const userB = { id: ADMIN_B, orgId: ORG_B, username: 'admin-b', orgRole: 'admin' } as AuthUser;
 
 d('export to ArcGIS', () => {
@@ -104,7 +106,7 @@ d('export to ArcGIS', () => {
     for (const [id, slug] of [[ORG_A, 'org-a'], [ORG_B, 'org-b']] as const) {
       await pool.query(`INSERT INTO organization (id, slug, name) VALUES ($1, $2, $3)`, [id, slug, slug]);
     }
-    for (const [id, org, name] of [[ADMIN_A, ORG_A, 'admin-a'], [ADMIN_B, ORG_B, 'admin-b']] as const) {
+    for (const [id, org, name] of [[ADMIN_A, ORG_A, 'admin-a'], [ADMIN_B, ORG_B, 'admin-b'], [ADMIN_A2, ORG_A, 'admin-a2']] as const) {
       await pool.query(
         `INSERT INTO "user" (id, org_id, username, email, full_name, org_role) VALUES ($1, $2, $3, $4, $3, 'admin'::"OrgRole")`,
         [id, org, name, `${name}@example.test`],
@@ -306,6 +308,25 @@ d('export to ArcGIS', () => {
     expect(failed.status).toBe('failed');
     expect(failed.errorMessage).toMatch(/Sign in again/);
     expect(failed.tokenExpiresAt).toBeNull();
+  });
+
+  it('only the admin who signed in can plan or run, though any admin can look', async () => {
+    const job = await signIn();
+    await expect(svc.startPlan(userA2, job.id, {})).rejects.toThrow(/Only the admin who signed in/);
+    expect((await svc.get(userA2, job.id)).id).toBe(job.id);
+    await svc.startPlan(userA, job.id, {});
+    await settle(job.id, ['planned']);
+    await expect(svc.startRun(userA2, job.id, {})).rejects.toThrow(/Only the admin who signed in/);
+  });
+
+  it('allows one active export per org', async () => {
+    const busy = await signIn();
+    await pool.query(`UPDATE ago_export_job SET status = 'running', last_heartbeat_at = now() WHERE id = $1`, [busy.id]);
+    const other = await signIn();
+    await expect(svc.startPlan(userA, other.id, {})).rejects.toThrow(/already has an export/);
+    await pool.query(`UPDATE ago_export_job SET status = 'cancelled', encrypted_token = NULL WHERE id = $1`, [busy.id]);
+    await svc.startPlan(userA, other.id, {});
+    await settle(other.id, ['planned']);
   });
 
   it('cancel drops the token of a sign-in that was never used', async () => {
