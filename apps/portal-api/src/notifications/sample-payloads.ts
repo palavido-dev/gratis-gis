@@ -113,4 +113,10 @@ export const SAMPLE_PAYLOADS: { [K in NotificationType]?: unknown } = {
     usedBytes: 9_500_000_000,
     limitBytes: 10_000_000_000,
   },
+  feed_refresh_failing: {
+    itemId: '00000000-0000-4000-8000-000000000001',
+    itemTitle: 'River gauges',
+    failures: 3,
+    error: 'The server answered 503.',
+  },
 };
