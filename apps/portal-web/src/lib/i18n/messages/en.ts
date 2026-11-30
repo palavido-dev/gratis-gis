@@ -1902,6 +1902,8 @@ export const en = {
     buildOffPublicTesting: "It is off by default under the public-testing settings. Set PORTAL_AI_DISABLE_BUILD=0 in the server environment and restart portal-api to turn it on.",
     buildOffDocs: "AI setup guide",
     providerSaid: "The provider said: {message} (HTTP {status})",
+    couldNotDo: "Could not do",
+    couldNotDoHint: "These were part of your description, but the build could not do them. Finish them by hand.",
   },
   // Offline queue rows the server refused for a reason a retry cannot
   // change. Shown from the field runtime header chip.

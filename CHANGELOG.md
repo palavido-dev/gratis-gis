@@ -8,6 +8,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- AI build can now color a map by the data, raise it in 3D, and put tools in the app, and it tells you what it left out. A layer can be styled in classes by a number field (natural breaks, quantile or equal interval, two to nine classes, a color ramp) or by its most common values. The breaks and values are measured from the layer's own rows, within what the person asking is allowed to read, and never taken from the model. A polygon layer can be raised by a height field (meters or feet) with a tilted map. An app can include What's Here, search, a legend, a layer list, an attribute table, measure, print and a basemap gallery; asking for What's Here, search, a layer list or a basemap gallery makes it a custom app, since the plain viewer cannot hold them. The plan has a "could not do" list, shown on the result page, for anything the build could not express, such as a layer it created empty (nothing to measure yet), values that do not vary, or a request outside what the build can set. A plan that names a field the layer does not have, class breaks on a field that is not a number, a count outside two to nine, or an unknown widget, ramp or method is refused before anything is created.
 - People an organization import creates can now sign in. The importer
   makes them disabled with no sign-in account, so turning them on in
   Admin did nothing. The Users page shows a notice while people are

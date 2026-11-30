@@ -1839,6 +1839,8 @@ export const de: Partial<CatalogShape> = {
     buildOffPublicTesting: "Sie ist mit den Einstellungen für öffentliche Tests standardmäßig aus. Setzen Sie PORTAL_AI_DISABLE_BUILD=0 in der Serverumgebung und starten Sie portal-api neu, um sie einzuschalten.",
     buildOffDocs: "Anleitung zur KI-Einrichtung",
     providerSaid: "Der Anbieter meldete: {message} (HTTP {status})",
+    couldNotDo: "Nicht umgesetzt",
+    couldNotDoHint: "Das gehörte zu Ihrer Beschreibung, konnte aber nicht erstellt werden. Bitte erledigen Sie es von Hand.",
   },
   fieldQueue: {
     syncProblemChip: 'Sync-Problem',
