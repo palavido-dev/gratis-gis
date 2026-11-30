@@ -155,6 +155,8 @@ export class RoutingWorker implements OnModuleInit, OnModuleDestroy {
         statusMessage: 'Downloading map data',
         startedAt,
       });
+      // Extracts left by an earlier failed build must not end up in this one.
+      await this.downloader.tidy().catch(() => undefined);
       let lastPct = -1;
       for (const region of settings.regions) {
         await this.downloader.download(region, (bytes, total) => {

@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 
 import {
   IsochroneCache,
   IsochroneInputError,
   isochroneKey,
+  locateShapeChanged,
   parseIsochrone,
   parseIsochroneInput,
   snapDistanceMeters,
@@ -12,7 +16,7 @@ import {
 } from './isochrone.js';
 import { parseBuildStatus } from './routing-build.js';
 import { parseRoutingSettings, routingRefreshDue } from './routing-settings.js';
-import { RoutingService, routingBase } from './routing.service.js';
+import { MAX_IN_FLIGHT, RoutingService, routingBase } from './routing.service.js';
 
 // A recorded Valhalla /isochrone answer, trimmed to two contours, for
 // a point in Elkins, West Virginia. The engine returns the largest
@@ -57,21 +61,16 @@ const RECORDED = {
   ],
 };
 
-// A /locate answer for the same point: a road 40 m away.
-const LOCATED = [
-  {
-    input_lat: 38.9254,
-    input_lon: -79.846,
-    edges: [{ way_id: 1, correlated_lat: 38.92576, correlated_lon: -79.846, side_of_street: 'left' }],
-    nodes: [],
-  },
-];
-// What the engine says for a point with nothing nearby, and for one it
-// snaps to a road 26 km off (the Harrisonburg case in the comparison).
-const LOCATED_NOTHING = [{ input_lat: 41.8, input_lon: -87.6, edges: [], nodes: [] }];
-const LOCATED_FAR = [
-  { input_lat: 38.9254, input_lon: -79.846, edges: [{ correlated_lat: 38.69, correlated_lon: -79.846 }], nodes: [] },
-];
+// Real Valhalla 3.9.3 /locate answers (see fixtures/README.md): a point in
+// the built region (road 3 m away), one 26 km from the nearest road
+// (Harrisonburg, outside the extract) and one with no data at all (Chicago).
+const fixture = (name: string): unknown =>
+  JSON.parse(readFileSync(join(process.cwd(), 'src/routing/fixtures', name), 'utf8'));
+const LOCATED = fixture('locate-charleston.json');
+const LOCATED_FAR = fixture('locate-harrisonburg.json');
+const LOCATED_NOTHING = fixture('locate-chicago.json');
+const CHARLESTON = { lon: -81.6326, lat: 38.3498 };
+const HARRISONBURG = { lon: -78.8689, lat: 38.4496 };
 
 /** A fake engine: /locate and /isochrone answers, and a record of what was asked. */
 function engine(locate: unknown, iso: () => Response = () => new Response(JSON.stringify(RECORDED), { status: 200 })) {
@@ -111,7 +110,8 @@ describe('parseIsochroneInput', () => {
   it('builds the engine request from the checked input only', () => {
     const q = JSON.parse(valhallaQuery(parseIsochroneInput(ok)));
     expect(q).toMatchObject({
-      locations: [{ lon: -79.846, lat: 38.9254 }],
+      // The engine refuses a point with no road within the snap limit itself.
+      locations: [{ lon: -79.846, lat: 38.9254, search_cutoff: 750 }],
       costing: 'auto',
       contours: [{ time: 5 }, { time: 10 }],
       polygons: true,
@@ -133,20 +133,22 @@ describe('parseIsochrone', () => {
 });
 
 describe('snapDistanceMeters', () => {
-  const at = parseIsochroneInput({ lon: -79.846, lat: 38.9254, mode: 'auto', minutes: [5] });
+  const at = parseIsochroneInput({ ...CHARLESTON, mode: 'auto', minutes: [5] });
 
-  it('measures how far the engine would move the point', () => {
+  it('measures how far the engine would move the point, from real engine answers', () => {
     const d = snapDistanceMeters(LOCATED, at)!;
-    expect(d).toBeGreaterThan(30);
-    expect(d).toBeLessThan(50);
-    expect(snapDistanceMeters(LOCATED_FAR, at)!).toBeGreaterThan(25_000);
+    expect(d).toBeGreaterThan(1);
+    expect(d).toBeLessThan(10);
+    const far = parseIsochroneInput({ ...HARRISONBURG, mode: 'auto', minutes: [5] });
+    expect(snapDistanceMeters(LOCATED_FAR, far)!).toBeGreaterThan(25_000);
+    expect(snapDistanceMeters(LOCATED_FAR, far)!).toBeLessThan(27_000);
   });
 
   it('takes the nearest of several candidates, and reads no road as null', () => {
     const two = [
-      { edges: [{ correlated_lat: 38.9, correlated_lon: -79.846 }, { correlated_lat: 38.92576, correlated_lon: -79.846 }] },
+      { edges: [{ correlated_lat: 38.3, correlated_lon: -81.6326 }, { correlated_lat: 38.349778, correlated_lon: -81.632578 }] },
     ];
-    expect(snapDistanceMeters(two, at)!).toBeLessThan(50);
+    expect(snapDistanceMeters(two, at)!).toBeLessThan(10);
     expect(snapDistanceMeters(LOCATED_NOTHING, at)).toBeNull();
     expect(snapDistanceMeters([], at)).toBeNull();
     expect(snapDistanceMeters({ error: 'x' }, at)).toBeNull();
@@ -205,7 +207,7 @@ describe('RoutingService', () => {
     const prisma = { systemSetting: { findFirst: jest.fn(async () => row) } };
     return new RoutingService(prisma as never);
   }
-  const input = parseIsochroneInput({ lon: -79.846, lat: 38.9254, mode: 'auto', minutes: [5, 10] });
+  const input = parseIsochroneInput({ ...CHARLESTON, mode: 'auto', minutes: [5, 10] });
 
   it('is hidden when no engine is configured or no data has been built', async () => {
     delete process.env.ROUTING_URL;
@@ -288,6 +290,62 @@ describe('RoutingService', () => {
       () => new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 }),
     ) as never;
     await expect(service().isochrone(input)).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('asks the engine to enforce the snap limit on both calls', async () => {
+    process.env.ROUTING_URL = 'http://routing:8002';
+    const fetchMock = engine(LOCATED);
+    global.fetch = fetchMock as never;
+    await service().isochrone(input);
+    for (const c of fetchMock.mock.calls) {
+      const json = JSON.parse(new URL(String((c as unknown[])[0])).searchParams.get('json')!);
+      expect(json.locations[0].search_cutoff).toBe(750);
+    }
+  });
+
+  it('warns once when the locate answer changes shape, and still refuses the point', async () => {
+    process.env.ROUTING_URL = 'http://routing:8002';
+    global.fetch = engine([{ edges: [{ some_new_field: 1 }] }]) as never;
+    const svc = service();
+    const warn = jest.spyOn((svc as unknown as { log: { warn: () => void } }).log, 'warn').mockImplementation(() => undefined);
+    await expect(svc.isochrone(input)).rejects.toBeInstanceOf(UnprocessableEntityException);
+    await expect(svc.isochrone({ ...input, minutes: [7] })).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(locateShapeChanged([{ edges: [] }])).toBe(false);
+    expect(locateShapeChanged(LOCATED)).toBe(false);
+  });
+
+  it('says busy beyond a few draws at once, and recovers', async () => {
+    process.env.ROUTING_URL = 'http://routing:8002';
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    global.fetch = jest.fn(async (url: string) => {
+      if (String(url).includes('/locate?')) {
+        await gate;
+        return new Response(JSON.stringify(LOCATED), { status: 200 });
+      }
+      return new Response(JSON.stringify(RECORDED), { status: 200 });
+    }) as never;
+    const svc = service();
+    const open = Array.from({ length: MAX_IN_FLIGHT }, (_, i) => svc.isochrone({ ...input, lon: input.lon + i * 0.0002 }));
+    await new Promise((r) => setTimeout(r, 20));
+    await expect(svc.isochrone({ ...input, lon: input.lon + 0.002 })).rejects.toThrow(/busy/);
+    release();
+    await Promise.allSettled(open);
+    await expect(svc.isochrone({ ...input, lon: input.lon + 0.003 })).resolves.toBeDefined();
+  });
+
+  it('checks the engine at most once in a while for the public status', async () => {
+    process.env.ROUTING_URL = 'http://routing:8002';
+    const fetchMock = jest.fn(async () => new Response('{}', { status: 200 }));
+    global.fetch = fetchMock as never;
+    const svc = service();
+    await svc.status();
+    await svc.status();
+    await svc.status();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('reports the engine as unavailable when it does not answer the check', async () => {

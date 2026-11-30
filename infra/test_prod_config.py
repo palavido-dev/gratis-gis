@@ -55,6 +55,11 @@ class ProdComposeTests(unittest.TestCase):
         # The worker hands it map data through the shared volume.
         self.assertIn("routing-data:/var/lib/gratis/routing", service_block("portal-worker"))
         self.assertIn("routing-data:/data", block)
+        # Not root, and in the group that owns the shared folder in the image.
+        self.assertIn('user: "10100:10100"', block)
+        dockerfile = (INFRA.parent / "apps/portal-api/Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("groupadd -g 10100 gratis-routing", dockerfile)
+        self.assertIn("chmod 2775 /var/lib/gratis/routing", dockerfile)
         # Both ends know where it is.
         for name in ("portal-api", "portal-worker"):
             self.assertIn("ROUTING_URL: ${ROUTING_URL:-http://routing:8002}", service_block(name), name)

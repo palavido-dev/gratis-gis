@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 
-import { RoutingAdminController } from './routing-admin.controller.js';
+import { extractBytes } from '../geocoder/geocoder-regions.js';
+import { maxExtractBytes, RoutingAdminController } from './routing-admin.controller.js';
 
 jest.mock('../geocoder/geocoder-regions.js', () => ({
   geofabrikRegions: jest.fn(async () => [
@@ -46,6 +47,19 @@ describe('Admin routing', () => {
     expect(view.settings.refresh).toBe('monthly');
     expect(read()).toMatchObject({ refresh: 'monthly' });
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'admin.routing' }));
+  });
+
+  it('refuses a pick whose map data is bigger than anything measured', async () => {
+    const { controller } = setup();
+    (extractBytes as jest.Mock).mockResolvedValueOnce(3 * 1024 * 1024 * 1024);
+    await expect(controller.save(user, { regions: [{ id: 'us/west-virginia' }] })).rejects.toThrow(/too large/);
+    (extractBytes as jest.Mock).mockResolvedValueOnce(100 * 1024 * 1024);
+    await expect(controller.save(user, { regions: [{ id: 'us/west-virginia' }] })).resolves.toBeDefined();
+    // A size that cannot be read does not block the save.
+    (extractBytes as jest.Mock).mockRejectedValueOnce(new Error('no answer'));
+    await expect(controller.save(user, { regions: [{ id: 'us/west-virginia' }] })).resolves.toBeDefined();
+    expect(maxExtractBytes({ ROUTING_MAX_EXTRACT_BYTES: '500' } as never)).toBe(500);
+    expect(maxExtractBytes({} as never)).toBe(1024 * 1024 * 1024);
   });
 
   it('refuses a region Geofabrik does not list, and too many regions', async () => {

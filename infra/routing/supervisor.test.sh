@@ -23,13 +23,14 @@ mkdir -p "$bin" "$data/input"
 # input file says FAIL; valhalla_service just stays up and logs its start.
 cat > "$bin/valhalla_build_config" <<'F'
 #!/usr/bin/env bash
-dir=""; admin=""
+dir=""; admin=""; tar=""
 while [[ $# -gt 0 ]]; do
   [[ "$1" == "--mjolnir-tile-dir" ]] && dir="$2"
+  [[ "$1" == "--mjolnir-tile-extract" ]] && tar="$2"
   [[ "$1" == "--mjolnir-admin" ]] && admin="$2"
   shift
 done
-printf '{"mjolnir":{"tile_dir":"%s","admin":"%s"}}\n' "$dir" "$admin"
+printf '{"mjolnir":{"tile_dir":"%s","tile_extract":"%s","admin":"%s"}}\n' "$dir" "$tar" "$admin"
 F
 cat > "$bin/valhalla_build_admins" <<'F'
 #!/usr/bin/env bash
@@ -44,6 +45,13 @@ cfg="$2"; shift 2
 for f in "$@"; do grep -q FAIL "$f" && { echo "bad extract $f" >&2; exit 1; }; done
 dir="$(sed -n 's/.*"tile_dir":"\([^"]*\)".*/\1/p' "$cfg")"
 mkdir -p "$dir/2" && echo "tile for: $*" > "$dir/2/000.gph"
+F
+cat > "$bin/valhalla_build_extract" <<'F'
+#!/usr/bin/env bash
+cfg="$2"
+tar="$(sed -n 's/.*"tile_extract":"\([^"]*\)".*/\1/p' "$cfg")"
+dir="$(sed -n 's/.*"tile_dir":"\([^"]*\)".*/\1/p' "$cfg")"
+cat "$dir"/2/000.gph > "$tar"
 F
 cat > "$bin/valhalla_service" <<'F'
 #!/usr/bin/env bash
@@ -76,6 +84,8 @@ wait_for 20 status_is req-1 ready && ok "builds and reports ready" || bad "build
 grep -q '"tilesBytes":[0-9]' "$data/status.json" && ok "reports the tile size" || bad "reports the tile size"
 grep -q '"builtAt":"20' "$data/status.json" && ok "reports when it was built" || bad "reports when it was built"
 [[ -f "$data/tiles/2/000.gph" ]] && ok "tiles are in place" || bad "tiles are in place"
+[[ -s "$data/tiles.tar" ]] && ok "serves from a packed extract" || bad "serves from a packed extract"
+grep -q "tile_extract\":\"$data/tiles.tar" "$data/valhalla.json" && ok "serving config points at the extract" || bad "serving config points at the extract"
 [[ -f "$data/admins.sqlite" ]] && ok "builds the admin database" || bad "builds the admin database"
 wait_for 10 grep -q "service started" "$data/service.log" && ok "starts serving" || bad "starts serving"
 
@@ -97,6 +107,14 @@ after="$(wc -l < "$data/build.log")"
 rm -f "$data"/input/*.osm.pbf
 echo '{"id":"req-3","regions":[],"requestedAt":"2026-11-30T02:00:00Z"}' > "$data/request.json"
 wait_for 20 status_is req-3 failed && ok "fails clearly with no map data" || bad "fails clearly with no map data"
+
+# 5. A restart during a build is reported, not left as "building".
+kill "$sup_pid" 2>/dev/null; wait "$sup_pid" 2>/dev/null
+echo '{"requestId":"req-9","state":"building","message":"Building travel time data"}' > "$data/status.json"
+ROUTING_DIR="$data" PATH="$bin:$PATH" bash "$root/infra/routing/supervisor.sh" > "$work/sup2.log" 2>&1 &
+sup_pid=$!
+wait_for 10 status_is req-9 failed && ok "reports a build cut short by a restart" || bad "reports a build cut short by a restart"
+grep -q "restarted during the build" "$data/status.json" && ok "says the container restarted" || bad "says the container restarted"
 
 if [[ "$fails" -gt 0 ]]; then echo "$fails failed"; exit 1; fi
 echo "all passed"
