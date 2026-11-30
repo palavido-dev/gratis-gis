@@ -604,8 +604,10 @@ Rules for modules that build on the shell:
   `:feature:camera` owns (brief A1), not through navigation results: the camera
   writes captured blob ids keyed by form question, the form's photo question only
   calls `onTakePhoto(questionKey)` and renders what the holder returns for that
-  key. F1 codes against that shape (a stub until A1 merges); A1 defines the
-  interface first, in its first push, so F1 can use it.
+  key. `:feature:forms` does not depend on `:feature:camera`: F1's photo
+  question takes `onTakePhoto(questionKey)` and the captured blob ids as plain
+  parameters, and `:app` wires them to the camera and its holder. A1 defines the
+  holder interface first, in its first push; F1 uses a stub until A1 merges.
 - `ui/FieldApp.kt` is shared: each brief edits only its own `entry<...>` line, its
   own tab branch and its own shortcut line, and removes its entry from the
   destination list in `ShellNavigationTest` in the same PR. New emulator tests go
