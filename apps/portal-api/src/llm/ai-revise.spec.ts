@@ -2,7 +2,7 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import { AiReviseService } from './ai-revise.service.js';
-import { applyRevision, diffJson, parseRevision, type RevisableLayer } from './revision-plan.js';
+import { applyRevision, describeChanges, parseRevision, type RevisableLayer } from './revision-plan.js';
 
 const SRC = '55555555-5555-4555-8555-555555555555';
 const MAP = '66666666-6666-4666-8666-666666666666';
@@ -108,9 +108,30 @@ describe('applyRevision', () => {
     // Raised with no pitch given: the camera tilts so the height shows.
     expect(next.pitch).toBe(55);
     expect(next.zoom).toBe(10);
-    expect(diffJson(data, next).map((c) => c.path)).toEqual(
-      expect.arrayContaining(['pitch', 'layers.0.style.polygon.fillColor']),
+    const changes = describeChanges(data as never, next, 'T', null);
+    expect(changes.map((c) => c.what)).toEqual(['pitch', 'color', 'extrusion']);
+    expect(changes[1]).toMatchObject({ layerTitle: 'Buildings', before: '#000000', after: '#c2410c' });
+  });
+
+  it('shows one line per layer, never cut off, when every layer changes', () => {
+    const data = mapData();
+    const layers = Array.from({ length: 12 }, (_, i) => ({
+      ...structuredClone(data.layers[0]!),
+      id: `l${i}`,
+      title: `Layer ${i}`,
+    }));
+    const many = { ...data, layers };
+    const wide = new Map<string, RevisableLayer>(
+      layers.map((l) => [l.id, { id: l.id, title: l.title, info: known.get('ml1')!.info }]),
     );
+    const rev = parseRevision(
+      JSON.stringify({ layers: layers.map((l) => ({ layerId: l.id, color: '#1d4ed8' })) }),
+      wide,
+    );
+    const next = applyRevision(many as never, rev, new Map(), []);
+    const changes = describeChanges(many as never, next, 'T', null);
+    expect(changes).toHaveLength(12);
+    expect(changes.every((c) => c.what === 'color')).toBe(true);
   });
 });
 
@@ -191,9 +212,12 @@ describe('AiReviseService', () => {
     expect(items.create).not.toHaveBeenCalled();
     expect(client.complete).toHaveBeenCalledTimes(1);
     expect(quota.consume).toHaveBeenCalledTimes(1);
-    expect(out.changes.map((c) => c.path)).toEqual(
-      expect.arrayContaining(['title', 'layers.0.renderer.kind']),
-    );
+    expect(out.changes.map((c) => c.what)).toEqual(['title', 'style']);
+    expect(out.changes[1]).toMatchObject({
+      layerTitle: 'Buildings',
+      before: { kind: 'simple' },
+      after: { kind: 'class-breaks', field: 'height', classes: 7 },
+    });
     expect(out.baseUpdatedAt).toBe('2026-01-01T00:00:00.000Z');
   });
 
@@ -224,14 +248,14 @@ describe('AiReviseService', () => {
   it('refuses another version, an empty change, and a non-map', async () => {
     const { service, user, items } = setup();
     await expect(
-      service.approve(user as never, MAP, { version: 99, layers: [] }),
+      service.approve(user as never, MAP, { version: 99, layers: [] }, 'x'),
     ).rejects.toMatchObject({ response: { code: 'ai_plan_version' } });
     await expect(
-      service.approve(user as never, MAP, { version: 1, layers: [] }),
+      service.approve(user as never, MAP, { version: 1, layers: [] }, 'x'),
     ).rejects.toMatchObject({ response: { code: 'ai_revision_empty' } });
     items.get.mockResolvedValueOnce({ id: MAP, type: 'form', title: 'F', data: {} } as never);
     await expect(
-      service.approve(user as never, MAP, { version: 1, layers: [] }),
+      service.approve(user as never, MAP, { version: 1, layers: [] }, 'x'),
     ).rejects.toMatchObject({ response: { code: 'ai_revise_unsupported' } });
     expect(items.update).not.toHaveBeenCalled();
   });
@@ -242,7 +266,20 @@ describe('AiReviseService', () => {
       service.approve(user as never, MAP, {
         version: 1,
         layers: [{ layerId: 'other', color: '#000000' }],
-      }),
+      }, 'x'),
+    ).rejects.toMatchObject({ response: { code: 'ai_revision_empty' } });
+    expect(items.update).not.toHaveBeenCalled();
+  });
+
+  it('treats a change that sets what is already there as no change', async () => {
+    const { service, user, items } = setup();
+    await expect(
+      service.approve(
+        user as never,
+        MAP,
+        { version: 1, title: 'Old title', layers: [{ layerId: 'ml1', color: '#000000' }] },
+        '2026-01-01T00:00:00.000Z',
+      ),
     ).rejects.toMatchObject({ response: { code: 'ai_revision_empty' } });
     expect(items.update).not.toHaveBeenCalled();
   });

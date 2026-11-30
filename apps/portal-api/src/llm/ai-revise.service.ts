@@ -22,11 +22,11 @@ import { UnusablePlanError, type FieldInfo, type PlanNote } from './build-plan.j
 import {
   REVISION_VERSION,
   applyRevision,
-  diffJson,
+  describeChanges,
   isEmptyRevision,
   parseRevision,
   toWireRevision,
-  type DataChange,
+  type RevisionChange,
   type MapRevision,
   type RevisableLayer,
 } from './revision-plan.js';
@@ -43,13 +43,13 @@ export interface RevisionPreview {
   /** The change as the person approves it. */
   revision: Record<string, unknown>;
   /** Every value that would change in the map, by path. */
-  changes: DataChange[];
+  changes: RevisionChange[];
   notes: PlanNote[];
 }
 
 export interface RevisionResult {
   itemId: string;
-  changes: DataChange[];
+  changes: RevisionChange[];
   notes: PlanNote[];
 }
 
@@ -118,7 +118,7 @@ export class AiReviseService {
     user: AuthUser,
     itemId: string,
     wire: unknown,
-    baseUpdatedAt?: string,
+    baseUpdatedAt: string,
   ): Promise<RevisionResult> {
     this.assertMayRevise(user);
     const raw = JSON.stringify(wire ?? null);
@@ -138,7 +138,7 @@ export class AiReviseService {
     const data = this.readMap(item);
     const known = await this.revisable(user, data);
     const prepared = await this.prepare(user, item, data, known, raw, 400);
-    if (isEmptyRevision(prepared.revision)) {
+    if (isEmptyRevision(prepared.revision) || this.changesOf(prepared).length === 0) {
       throw new BadRequestException({
         statusCode: 400,
         code: 'ai_revision_empty',
@@ -150,7 +150,7 @@ export class AiReviseService {
       data: prepared.next as unknown as Prisma.InputJsonValue,
       ...(prepared.revision.title ? { title: prepared.revision.title } : {}),
       // A map saved by someone else since the preview is a conflict, not an overwrite.
-      expectedUpdatedAt: baseUpdatedAt ?? prepared.updatedAt,
+      expectedUpdatedAt: baseUpdatedAt,
     });
     return {
       itemId,
@@ -226,6 +226,8 @@ export class AiReviseService {
         ? new BadRequestException({ ...body, error: 'Bad Request' })
         : new BadGatewayException({ ...body, error: 'Bad Gateway' });
     }
+    // A title the map already has is not a change.
+    if (revision.title === item.title) revision = { ...revision, title: null };
     const notes: PlanNote[] = [];
     const measured = new Map<string, MapLayerRenderer | null>();
     for (const change of revision.layers) {
@@ -249,12 +251,8 @@ export class AiReviseService {
     return { updatedAt, title: item.title, data, next, revision, notes };
   }
 
-  private changesOf(prepared: Prepared): DataChange[] {
-    const out = diffJson(prepared.data, prepared.next);
-    if (prepared.revision.title && prepared.revision.title !== prepared.title) {
-      out.unshift({ path: 'title', before: prepared.title, after: prepared.revision.title });
-    }
-    return out;
+  private changesOf(prepared: Prepared): RevisionChange[] {
+    return describeChanges(prepared.data, prepared.next, prepared.title, prepared.revision.title);
   }
 }
 

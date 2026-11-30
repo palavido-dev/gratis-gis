@@ -51,8 +51,8 @@ class ApproveReviseDto {
   @IsUUID('loose') itemId!: string;
   /** The change from a revise preview, as the person left it. */
   @IsObject() revision!: Record<string, unknown>;
-  /** The map's updatedAt from the preview. A newer save makes the approval a 409. */
-  @IsOptional() @IsString() @MaxLength(64) baseUpdatedAt?: string;
+  /** The map's updatedAt from the preview. A newer save makes the approval a 409. Required. */
+  @IsString() @MaxLength(64) baseUpdatedAt!: string;
 }
 
 class ApproveBuildDto {
@@ -140,11 +140,6 @@ export class AiController {
   }
 
   /**
-   * Answer a question from attribute text the caller can already
-   * read. Geometries stay on the server. Returned ids are a
-   * subset of the sample that was sent.
-   */
-  /**
    * Ask the model for a change to a map that already exists. Creates
    * and changes nothing. Spends one use of the AI allowance.
    */
@@ -166,6 +161,11 @@ export class AiController {
     return this.revisions.approve(user, dto.itemId, dto.revision, dto.baseUpdatedAt);
   }
 
+  /**
+   * Answer a question from attribute text the caller can already
+   * read. Geometries stay on the server. Returned ids are a
+   * subset of the sample that was sent.
+   */
   @Post('features')
   @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 12 } })

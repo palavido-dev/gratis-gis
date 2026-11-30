@@ -7,11 +7,18 @@ import { Loader2, Wand2 } from 'lucide-react';
 import { useAiConfigured } from '@/lib/ai-status';
 import { useT } from '@/lib/i18n/locale-context';
 
-interface Change {
-  path: string;
-  before: unknown;
-  after: unknown;
+interface StyleValue {
+  kind: 'simple' | 'class-breaks' | 'unique-values';
+  field?: string;
+  classes?: number;
 }
+
+type Change =
+  | { scope: 'map'; what: 'title'; before: string; after: string }
+  | { scope: 'map'; what: 'pitch' | 'bearing'; before: number; after: number }
+  | { scope: 'layer'; layerId: string; layerTitle: string; what: 'color'; before: string; after: string }
+  | { scope: 'layer'; layerId: string; layerTitle: string; what: 'style'; before: StyleValue; after: StyleValue }
+  | { scope: 'layer'; layerId: string; layerTitle: string; what: 'extrusion'; before: string | null; after: string | null };
 
 interface Note {
   source: 'model' | 'server';
@@ -23,12 +30,6 @@ interface Preview {
   revision: Record<string, unknown>;
   changes: Change[];
   notes: Note[];
-}
-
-function show(value: unknown): string {
-  if (value === undefined) return '(none)';
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
-  return text.length > 80 ? `${text.slice(0, 77)}...` : text;
 }
 
 /**
@@ -45,6 +46,40 @@ export function AiRevisePanel({ itemId }: { itemId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [done, setDone] = useState(false);
+  const [applied, setApplied] = useState<Change[] | null>(null);
+  const [differed, setDiffered] = useState(false);
+
+  /** One line for a change, in the person's language and with the layer's own name. */
+  function describe(change: Change): string {
+    const style = (value: StyleValue) =>
+      value.kind === 'class-breaks'
+        ? t('aiRevise.styleClasses', { classes: value.classes ?? 0, field: value.field ?? '' })
+        : value.kind === 'unique-values'
+          ? t('aiRevise.styleUnique', { field: value.field ?? '' })
+          : t('aiRevise.styleSimple');
+    switch (change.what) {
+      case 'title':
+        return t('aiRevise.changeTitle', { before: change.before, after: change.after });
+      case 'pitch':
+        return t('aiRevise.changePitch', { before: change.before, after: change.after });
+      case 'bearing':
+        return t('aiRevise.changeBearing', { before: change.before, after: change.after });
+      case 'color':
+        return t('aiRevise.changeColor', { layer: change.layerTitle, before: change.before, after: change.after });
+      case 'style':
+        return t('aiRevise.changeStyle', {
+          layer: change.layerTitle,
+          before: style(change.before),
+          after: style(change.after),
+        });
+      case 'extrusion':
+        return t('aiRevise.changeExtrusion', {
+          layer: change.layerTitle,
+          before: change.before ?? t('aiRevise.flat'),
+          after: change.after ?? t('aiRevise.flat'),
+        });
+    }
+  }
 
   async function call<T>(path: string, payload: unknown): Promise<T | null> {
     const res = await fetch(path, {
@@ -54,6 +89,12 @@ export function AiRevisePanel({ itemId }: { itemId: string }) {
     });
     const body = (await res.json().catch(() => ({}))) as T & { message?: string };
     if (res.ok) return body;
+    if (res.status === 409) {
+      // The map was saved by someone else, so this change would only fail again.
+      setPreview(null);
+      setError(t('aiRevise.conflict'));
+      return null;
+    }
     setError(typeof body.message === 'string' ? body.message : t('aiRevise.failed'));
     return null;
   }
@@ -64,6 +105,8 @@ export function AiRevisePanel({ itemId }: { itemId: string }) {
     setBusy(true);
     setError(null);
     setDone(false);
+    setApplied(null);
+    setDiffered(false);
     setPreview(null);
     try {
       setPreview(await call<Preview>('/api/portal/ai/revise/preview', { itemId, instruction: text }));
@@ -79,12 +122,17 @@ export function AiRevisePanel({ itemId }: { itemId: string }) {
     setBusy(true);
     setError(null);
     try {
-      const body = await call<{ itemId: string }>('/api/portal/ai/revise/approve', {
+      const body = await call<{ itemId: string; changes: Change[] }>('/api/portal/ai/revise/approve', {
         itemId,
         revision: preview.revision,
         baseUpdatedAt: preview.baseUpdatedAt,
       });
       if (body) {
+        // Class breaks are measured again on approve. If the data moved, say so
+        // and show what was saved.
+        const same = JSON.stringify(body.changes) === JSON.stringify(preview.changes);
+        setDiffered(!same);
+        setApplied(same ? null : body.changes);
         setPreview(null);
         setInstruction('');
         setDone(true);
@@ -129,9 +177,9 @@ export function AiRevisePanel({ itemId }: { itemId: string }) {
         <div className="mt-3 space-y-3">
           {preview.changes.length > 0 ? (
             <ul className="space-y-1 text-xs text-ink-0">
-              {preview.changes.map((change) => (
-                <li key={change.path} className="font-mono">
-                  {change.path}: {show(change.before)} → {show(change.after)}
+              {preview.changes.map((change, index) => (
+                <li key={`${index}-${change.what}`}>
+                  {describe(change)}
                 </li>
               ))}
             </ul>
@@ -170,6 +218,16 @@ export function AiRevisePanel({ itemId }: { itemId: string }) {
         </div>
       )}
       {done ? <p className="mt-2 text-xs text-ink-1">{t('aiRevise.done')}</p> : null}
+      {differed && applied ? (
+        <div role="note" className="mt-2">
+          <p className="text-xs text-ink-0">{t('aiRevise.differed')}</p>
+          <ul className="mt-1 space-y-1 text-xs text-ink-1">
+            {applied.map((change, index) => (
+              <li key={`${index}-${change.what}`}>{describe(change)}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {error ? <p className="mt-2 text-sm text-ink-0">{error}</p> : null}
     </section>
   );

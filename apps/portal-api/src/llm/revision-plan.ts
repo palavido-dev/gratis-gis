@@ -163,6 +163,11 @@ export function isEmptyRevision(revision: MapRevision): boolean {
   );
 }
 
+/** A revision that, against this map, changes nothing at all. */
+export function changesNothing(changes: RevisionChange[]): boolean {
+  return changes.length === 0;
+}
+
 /**
  * The map as it would be after the revision. Works on a copy and
  * touches only what the revision names. `measured` holds the styles
@@ -220,32 +225,78 @@ export function applyRevision(
   return next;
 }
 
-export interface DataChange {
-  path: string;
-  before: unknown;
-  after: unknown;
+/** What a layer's style is, in terms a person can read and a client can translate. */
+export interface StyleValue {
+  kind: 'simple' | 'class-breaks' | 'unique-values';
+  field?: string;
+  /** Number of classes, for class breaks. */
+  classes?: number;
 }
 
-const MAX_CHANGES = 40;
+/**
+ * One change a person is shown, one line each: a map-wide setting or one
+ * thing about one layer. The list is never cut off, since there is at most
+ * one line per kind per layer.
+ */
+export type RevisionChange =
+  | { scope: 'map'; what: 'title'; before: string; after: string }
+  | { scope: 'map'; what: 'pitch' | 'bearing'; before: number; after: number }
+  | { scope: 'layer'; layerId: string; layerTitle: string; what: 'color'; before: string; after: string }
+  | { scope: 'layer'; layerId: string; layerTitle: string; what: 'style'; before: StyleValue; after: StyleValue }
+  | {
+      scope: 'layer';
+      layerId: string;
+      layerTitle: string;
+      what: 'extrusion';
+      before: string | null;
+      after: string | null;
+    };
 
-/** Every value that differs between two JSON values, by path, for a person to read. */
-export function diffJson(before: unknown, after: unknown, path = '', out: DataChange[] = []): DataChange[] {
-  if (out.length >= MAX_CHANGES) return out;
-  if (JSON.stringify(before) === JSON.stringify(after)) return out;
-  const a = before !== null && typeof before === 'object';
-  const b = after !== null && typeof after === 'object';
-  if (a && b && Array.isArray(before) === Array.isArray(after)) {
-    const keys = new Set([...Object.keys(before as object), ...Object.keys(after as object)]);
-    for (const key of keys) {
-      diffJson(
-        (before as Record<string, unknown>)[key],
-        (after as Record<string, unknown>)[key],
-        path ? `${path}.${key}` : key,
-        out,
-      );
-    }
-    return out;
+function styleOf(renderer: MapData['layers'][number]['renderer']): StyleValue {
+  if (renderer.kind === 'class-breaks') {
+    return { kind: 'class-breaks', field: renderer.field, classes: renderer.colors.length };
   }
-  out.push({ path, before, after });
+  if (renderer.kind === 'unique-values') return { kind: 'unique-values', field: renderer.field };
+  return { kind: 'simple' };
+}
+
+function raisedBy(layer: MapData['layers'][number]): string | null {
+  const extrusion = layer.style.polygon.extrusion;
+  return extrusion?.enabled ? extrusion.heightField : null;
+}
+
+/** Everything that differs between the map now and the map after the revision. */
+export function describeChanges(
+  before: MapData,
+  after: MapData,
+  titleBefore: string,
+  titleAfter: string | null,
+): RevisionChange[] {
+  const out: RevisionChange[] = [];
+  if (titleAfter && titleAfter !== titleBefore) {
+    out.push({ scope: 'map', what: 'title', before: titleBefore, after: titleAfter });
+  }
+  if ((before.pitch ?? 0) !== (after.pitch ?? 0)) {
+    out.push({ scope: 'map', what: 'pitch', before: before.pitch ?? 0, after: after.pitch ?? 0 });
+  }
+  if ((before.bearing ?? 0) !== (after.bearing ?? 0)) {
+    out.push({ scope: 'map', what: 'bearing', before: before.bearing ?? 0, after: after.bearing ?? 0 });
+  }
+  for (const layer of after.layers) {
+    const old = before.layers.find((entry) => entry.id === layer.id);
+    if (!old) continue;
+    const ref = { layerId: layer.id, layerTitle: layer.title, scope: 'layer' as const };
+    const colorBefore = old.style.polygon.fillColor;
+    const colorAfter = layer.style.polygon.fillColor;
+    if (colorBefore !== colorAfter) {
+      out.push({ ...ref, what: 'color', before: colorBefore, after: colorAfter });
+    }
+    if (JSON.stringify(old.renderer) !== JSON.stringify(layer.renderer)) {
+      out.push({ ...ref, what: 'style', before: styleOf(old.renderer), after: styleOf(layer.renderer) });
+    }
+    if (raisedBy(old) !== raisedBy(layer)) {
+      out.push({ ...ref, what: 'extrusion', before: raisedBy(old), after: raisedBy(layer) });
+    }
+  }
   return out;
 }
