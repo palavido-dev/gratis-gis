@@ -45,7 +45,8 @@ export interface FakeAgoOptions {
 export class FakeAgo {
   readonly log: LoggedRequest[] = [];
   readonly services = new Map<string, FakeService>();
-  readonly items = new Map<string, { id: string; type: string; title: string; description: string; fileBytes: number; fileName: string }>();
+  readonly items = new Map<string, { id: string; type: string; title: string; description: string; fileBytes: number; fileName: string; text?: string; org?: boolean; groups?: string[] }>();
+  readonly groups = new Map<string, { id: string; title: string; description: string; access: string }>();
   readonly orgId: string;
   readonly username: string;
   readonly privileges: string[] | null;
@@ -156,7 +157,7 @@ export class FakeAgo {
     const add = p.match(/\/content\/users\/([^/]+)(?:\/[^/]+)?\/addItem$/);
     if (add) {
       const id = `itm${String(this.seq++).padStart(4, '0')}`;
-      this.items.set(id, { id, type: params.type ?? '', title: params.title ?? '', description: params.description ?? '', fileBytes: fileBytes ?? 0, fileName: fileName ?? '' });
+      this.items.set(id, { id, type: params.type ?? '', title: params.title ?? '', description: params.description ?? '', fileBytes: fileBytes ?? 0, fileName: fileName ?? '', ...(params.text !== undefined ? { text: params.text } : {}) });
       return json({ success: true, id });
     }
     const update = p.match(/\/content\/users\/([^/]+)\/items\/([^/]+)\/update$/);
@@ -164,11 +165,44 @@ export class FakeAgo {
       const it = this.items.get(update[2]!);
       if (!it) return json({ error: { code: 400, message: 'Item does not exist' } });
       if (params.title) it.title = params.title;
+      if (params.text !== undefined) it.text = params.text;
       if (fileBytes !== undefined) {
         it.fileBytes = fileBytes;
         it.fileName = fileName ?? it.fileName;
       }
       return json({ success: true, id: it.id });
+    }
+    const share = p.match(/\/content\/users\/([^/]+)\/items\/([^/]+)\/share$/);
+    if (share) {
+      const it = this.items.get(share[2]!);
+      if (!it) return json({ error: { code: 400, message: 'Item does not exist' } });
+      if (params.everyone === 'true') return json({ error: { code: 403, message: 'Sharing with everyone is not allowed here.' } });
+      const wanted = (params.groups ?? '').split(',').filter(Boolean);
+      const ok = wanted.filter((g) => this.groups.has(g));
+      it.org = params.org === 'true';
+      it.groups = ok;
+      return json({ itemId: it.id, notSharedWith: wanted.filter((g) => !this.groups.has(g)) });
+    }
+    if (p.endsWith('/community/createGroup')) {
+      const id = `grp${String(this.seq++).padStart(4, '0')}`;
+      this.groups.set(id, { id, title: params.title ?? '', description: params.description ?? '', access: params.access ?? 'private' });
+      return json({ success: true, group: { id, title: params.title ?? '' } });
+    }
+    const grp = p.match(/\/community\/groups\/([^/]+)(?:\/(update|delete))?$/);
+    if (grp) {
+      const g = this.groups.get(grp[1]!);
+      if (!g) return json({ error: { code: 400, message: 'Group does not exist or is inaccessible.' } });
+      if (grp[2] === 'delete') {
+        this.groups.delete(g.id);
+        return json({ success: true, groupId: g.id });
+      }
+      if (grp[2] === 'update') {
+        if (params.title) g.title = params.title;
+        if (params.description !== undefined) g.description = params.description;
+        if (params.access) g.access = params.access;
+        return json({ success: true, groupId: g.id });
+      }
+      return json({ id: g.id, title: g.title });
     }
     const del = p.match(/\/content\/users\/([^/]+)\/items\/([^/]+)\/delete$/);
     if (del) {

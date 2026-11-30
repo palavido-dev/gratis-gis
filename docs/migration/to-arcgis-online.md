@@ -4,9 +4,9 @@ The reverse of [from-arcgis-online.md](./from-arcgis-online.md): copy a
 GratisGIS organization's content into an ArcGIS Online or ArcGIS
 Enterprise organization, so leaving is always possible.
 
-> **Status:** first part (#870). Feature layers (schema, pick lists,
-> data, attachments) and uploaded files are sent. Maps, groups, sharing
-> and people follow. The page is Admin, Migrations, To ArcGIS Online
+> **Status:** #870. Feature layers (schema, pick lists, data,
+> attachments), uploaded files, maps, groups and sharing are sent.
+> People are not. The page is Admin, Migrations, To ArcGIS Online
 > (the API is `/api/admin/export-ago`). This was built and tested against a model of the ArcGIS REST
 > API. It has not yet been run against a live ArcGIS organization; see
 > "First live run" below.
@@ -18,8 +18,17 @@ Enterprise organization, so leaving is always possible.
 | Data layer item | One hosted feature service, one layer or table per layer | Fields, yes/no (as a 0/1 field with a Yes/No pick list), dates, pick lists and number ranges carry over. Each feature also gets a `gratis_id` field holding its stable id. |
 | Feature attachments | Attachments on the same feature | Up to 25 MB each. |
 | Uploaded file item | One file item | Up to 50 MB, and only types ArcGIS has an item type for (PDF, images, CSV, Office files, KML, GeoJSON, text). |
-| Maps, groups, sharing, people | Not in this part | Listed in the dry run under "not sent". |
+| Map item | One web map | Its layers point at the feature services sent, bottom layer first. Carried over: basemap, starting view, layer visibility and opacity, zoom limits, simple filters, a simple, unique-value or class-break colour scheme, and which fields the popup shows. Layers from ArcGIS services stay as they are. Labels, icons, expression fields, time and boundary filters, zoom-dependent symbols, drawings and 3D terrain are not carried over, and each is named in the report. A layer whose data was not sent is left out and named. A map with no sendable layers is not made. |
+| Group | One private or organization group | Only the signed-in ArcGIS user is a member. A group that is public here becomes an organization group. |
+| Sharing | Shared with the ArcGIS organization and with groups | Items that are organization or public here are shared with the organization. Items shared with a group here are shared with that group, if the group was sent. Nothing is ever made public in ArcGIS. |
+| People | Not sent | Items go to the signed-in ArcGIS user. Group members are not added. |
 | Tile layers, point clouds, apps, forms | Not sent | Listed in the dry run. |
+
+Maps are built after the layers, because a web map points at the layers
+that were sent. A map that depends on a layer you did not send is made
+without that layer. A changed map is left alone unless you choose
+"replace", which rewrites that web map in place. Sharing is applied again
+on every run and never removes an existing share.
 
 Everything that does not map cleanly is listed in the dry-run report or
 the run result. Nothing is dropped quietly.
@@ -120,6 +129,13 @@ and one PDF:
 6. Put a text value with markup (for example `<b>x</b>`) in a field and
    send it: ArcGIS removes unsafe markup, so check what arrives.
 
-Things the live run is the check for: the field widths for long text
+For maps and groups, also check in ArcGIS: the web map opens, its layers
+draw in the same order as here, the filter, colours and popup fields are
+right, the starting view is right, the group exists, and each item is
+shared as the report says (and none is public).
+
+Things the live run is the check for: the web map document as written
+(layer definition, renderer and popup shapes, the basemap tile address,
+the starting scale), the field widths for long text
 (unlimited text is sent as 4000 characters), the yes/no pick list, and
 that hosted layers accept the layer definition as written.

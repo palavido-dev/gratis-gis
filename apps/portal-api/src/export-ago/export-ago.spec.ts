@@ -307,12 +307,13 @@ class Mem {
   attachments: ExportAttachment[] = [];
   objects = new Map<string, Buffer>();
   maps = new Map<string, MapRow>();
+  groups: ExportSource['groups'] = [];
 
   source(): ExportSource {
     return {
       items: this.items,
       users: [],
-      groups: [],
+      groups: this.groups,
       members: [],
       attachmentCount: this.attachments.length,
       layerFeatures: (item, layerId) => {
@@ -460,7 +461,7 @@ describe('export to ArcGIS against the fixture server', () => {
     expect(plan.files[0]).toMatchObject({ title: 'Manual', status: 'create' });
     expect(plan.totals).toMatchObject({ layerItems: 1, features: 5, attachments: 1, files: 1 });
     // The map item is named as not sent, not dropped quietly.
-    expect(plan.notSent).toEqual([{ type: 'map', count: 1, reason: expect.stringMatching(/later step/) }]);
+    expect(plan.notSent).toEqual([{ type: 'map', count: 1, reason: expect.stringMatching(/not selected/) }]);
   });
 
   it('counts match per layer after a run, with attachments and the file', async () => {
@@ -685,5 +686,183 @@ describe('selection', () => {
     const b: ExportSelection = { categories: ['feature_layers', 'files'], excludeItemIds: ['a', 'b'], onChanged: 'skip' };
     expect(selectionHash(a)).toBe(selectionHash(b));
     expect(selectionHash({ ...a, onChanged: 'replace' })).not.toBe(selectionHash(a));
+  });
+});
+
+// ------------------------------------------- web maps, groups and sharing
+
+describe('web maps, groups and sharing', () => {
+  let ago: FakeAgo;
+  let mem: Mem;
+  let client: AgoWriteClient;
+  const GROUP = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const ALL: ExportSelection = { categories: ['feature_layers', 'files', 'web_maps', 'groups', 'sharing'], excludeItemIds: [], onChanged: 'skip' };
+
+  const run = (selection: ExportSelection = ALL) =>
+    runExport({
+      orgId: ORG,
+      source: mem.source(),
+      selection,
+      store: mem.store(),
+      client,
+      username: ago.username,
+      progress: async () => undefined,
+      cancelled: async () => false,
+    });
+  const plan = (selection: ExportSelection = ALL) => planExport({ orgId: ORG, source: mem.source(), selection, store: mem.store(), client });
+
+  const mapData = () => ({
+    version: 1,
+    basemap: 'bm1',
+    center: [-100, 40],
+    zoom: 5,
+    layers: [
+      {
+        id: 'top',
+        title: 'Hydrants',
+        visible: true,
+        opacity: 0.8,
+        legendGeometry: 'point',
+        source: { kind: 'data-layer', itemId: LAYER_ITEM, layerKey: 'main' },
+        style: { point: { color: '#ff0000', radius: 6, strokeColor: '#ffffff', strokeWidth: 1, symbol: 'circle' } },
+        renderer: { kind: 'unique-values', field: 'name', categories: [{ value: 'H1', color: '#00ff00' }] },
+        popup: { enabled: true, mode: 'picked', fields: ['name'], titleTemplate: '' },
+        filter: { combinator: 'all', clauses: [{ field: 'psi', op: '>', value: '50' }] },
+        scale: { minZoom: 3, maxZoom: null },
+        labels: { enabled: true },
+      },
+      {
+        id: 'bottom',
+        title: 'Outside data',
+        visible: false,
+        opacity: 1,
+        source: { kind: 'arcgis-rest', url: 'https://elsewhere.example/arcgis/rest/services/X/FeatureServer', layerId: 2, serviceType: 'FeatureServer' },
+      },
+    ],
+  });
+
+  beforeEach(async () => {
+    ago = new FakeAgo();
+    mem = seed();
+    mem.items.push(
+      item({ id: 'bm1', type: 'basemap', title: 'Streets', data: { tileUrl: 'https://tiles.example/{z}/{x}/{y}.png', attribution: '(c) Example' } }),
+    );
+    mem.items.find((i) => i.id === MAP_ITEM)!.data = mapData();
+    mem.items.find((i) => i.id === LAYER_ITEM)!.access = 'org';
+    mem.items.find((i) => i.id === LAYER_ITEM)!.shares = [{ principalType: 'group', principalId: GROUP, permission: 'view' }];
+    mem.items.find((i) => i.id === FILE_ITEM)!.access = 'public';
+    mem.groups = [{ id: GROUP, title: 'Field crew', description: 'Crews', access: 'private', ownerId: 'u', createdAt: new Date() } as ExportSource['groups'][number]];
+    globalThis.fetch = ago.fetch as typeof fetch;
+    client = new AgoWriteClient({ portalUrl: ago.portalUrl, token: 'tok-secret', sleep: async () => undefined, random: () => 1 });
+    for (const s of await client.trustedServers()) client.trustOrigin(s);
+  });
+
+  const sentMap = () => {
+    const made = [...ago.items.values()].find((i) => i.type === 'Web Map');
+    return made ? { item: made, doc: JSON.parse(made.text ?? '{}') as Record<string, any> } : null;
+  };
+
+  it('a dry run says what the web map and group will be and sends nothing', async () => {
+    const before = ago.log.length;
+    const p = await plan();
+    expect(ago.log.slice(before).filter((r) => /addItem|createGroup|share|createService/.test(r.path))).toHaveLength(0);
+    expect(p.webMaps).toHaveLength(1);
+    expect(p.webMaps[0]).toMatchObject({ title: 'A map', status: 'create', layers: 2 });
+    expect(p.webMaps[0]!.notes.join(' ')).toMatch(/labels/);
+    expect(p.groups).toEqual([expect.objectContaining({ title: 'Field crew', status: 'create' })]);
+    expect(p.sharing).toMatchObject({ org: 2, groupShares: 1 });
+    expect(p.sharing!.notes.join(' ')).toMatch(/not with everyone/);
+    // Maps and groups are no longer in the not-sent list.
+    expect(p.notSent.map((n) => n.type)).not.toContain('map');
+    expect(p.notSent.map((n) => n.type)).not.toContain('group');
+  });
+
+  it('builds a web map that points at the sent layers, bottom layer first', async () => {
+    const r = await run();
+    expect(r.failed).toEqual([]);
+    const made = sentMap()!;
+    expect(made.item.title).toBe('A map');
+    const layers = made.doc.operationalLayers as Array<Record<string, any>>;
+    // Our top layer is last: Esri draws index 0 first.
+    expect(layers.map((l) => l.title)).toEqual(['Outside data', 'Hydrants']);
+    expect(layers[0]).toMatchObject({ url: 'https://elsewhere.example/arcgis/rest/services/X/FeatureServer/2', visibility: false });
+    const hydrants = layers[1]!;
+    const service = [...ago.services.values()][0]!;
+    expect(hydrants.url).toMatch(new RegExp(`/${service.name}/FeatureServer/0$`));
+    expect(hydrants.itemId).toBe(service.itemId);
+    expect(hydrants.opacity).toBe(0.8);
+    expect(hydrants.layerDefinition.definitionExpression).toBe('psi > 55'.replace('55', '50'));
+    expect(hydrants.layerDefinition.drawingInfo.renderer).toMatchObject({ type: 'uniqueValue', field1: 'name' });
+    expect(hydrants.popupInfo.fieldInfos).toEqual([{ fieldName: 'name', label: 'name', visible: true }]);
+    expect(hydrants.minScale).toBe(Math.round(591657550.5 / 8));
+    expect(made.doc.baseMap.baseMapLayers[0].templateUrl).toBe('https://tiles.example/{level}/{col}/{row}.png');
+    expect(made.doc.initialState.viewpoint.scale).toBe(Math.round(591657550.5 / 32));
+    // Labels are named as not carried over.
+    expect(r.notes.join(' ')).toMatch(/Hydrants: labels not carried over/);
+    expect(r.sent.map((s) => s.kind).sort()).toEqual(['feature_layer', 'file', 'group', 'web_map']);
+  });
+
+  it('leaves out a layer whose data was not sent, and says so', async () => {
+    const r = await run({ ...ALL, excludeItemIds: [LAYER_ITEM] });
+    const layers = sentMap()!.doc.operationalLayers as Array<Record<string, any>>;
+    expect(layers.map((l) => l.title)).toEqual(['Outside data']);
+    expect(r.notes.join(' ')).toMatch(/Hydrants: its data layer "Hydrants" was not sent/);
+  });
+
+  it('makes no web map when none of its layers could be sent', async () => {
+    mem.items.find((i) => i.id === MAP_ITEM)!.data = { ...mapData(), layers: [mapData().layers[0]] };
+    const p = await plan({ ...ALL, categories: ['web_maps'] });
+    expect(p.webMaps[0]!.status).toBe('blocked');
+    const r = await run({ ...ALL, categories: ['web_maps'] });
+    expect(sentMap()).toBeNull();
+    expect(r.skipped[0]).toMatchObject({ kind: 'web_map', reason: expect.stringMatching(/nothing to show/) });
+  });
+
+  it('runs again without doing it twice, and only updates a changed map when asked', async () => {
+    await run();
+    const adds = () => ago.calls('/addItem').length;
+    const groupsMade = ago.groups.size;
+    const first = adds();
+    const second = await run();
+    expect(adds()).toBe(first);
+    expect(ago.groups.size).toBe(groupsMade);
+    expect(second.skipped.filter((s) => s.kind === 'web_map' || s.kind === 'group').map((s) => s.reason)).toEqual(['Already sent and unchanged.', 'Already sent and unchanged.']);
+
+    mem.items.find((i) => i.id === MAP_ITEM)!.title = 'Renamed map';
+    const skip = await run();
+    expect(skip.skipped.find((s) => s.kind === 'web_map')!.reason).toMatch(/left as it is/);
+    expect(sentMap()!.item.title).toBe('A map');
+
+    const replace = await run({ ...ALL, onChanged: 'replace' });
+    expect(replace.sent.find((s) => s.kind === 'web_map')).toBeTruthy();
+    expect(adds()).toBe(first);
+    expect(sentMap()!.item.title).toBe('Renamed map');
+  });
+
+  it('creates the group and shares with the organization and the group, never with everyone', async () => {
+    const r = await run();
+    expect(r.failed).toEqual([]);
+    const group = [...ago.groups.values()][0]!;
+    expect(group).toMatchObject({ title: 'Field crew', access: 'private' });
+    const layerItem = [...ago.items.values()].find((i) => i.type === 'Feature Service')!;
+    expect(layerItem.org).toBe(true);
+    expect(layerItem.groups).toEqual([group.id]);
+    // The file is public here; in ArcGIS it is shared with the organization only.
+    const file = [...ago.items.values()].find((i) => i.type === 'PDF')!;
+    expect(file.org).toBe(true);
+    expect(file.groups).toEqual([]);
+    expect(ago.calls('/share').every((c) => c.params.everyone === 'false')).toBe(true);
+    expect(r.notes.join(' ')).toMatch(/1 item\(s\) are public here/);
+    expect(r.notes.join(' ')).toMatch(/only you as a member/);
+  });
+
+  it('does not share anything when sharing was not selected', async () => {
+    await run({ ...ALL, categories: ['feature_layers', 'files', 'web_maps', 'groups'] });
+    expect(ago.calls('/share')).toHaveLength(0);
+  });
+
+  it('keeps the signing token off every group and share call URL', async () => {
+    await run();
+    for (const c of ago.log) expect(c.url).not.toContain('tok-secret');
   });
 });

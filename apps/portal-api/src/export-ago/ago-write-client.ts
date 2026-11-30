@@ -356,6 +356,64 @@ export class AgoWriteClient {
     return { itemId: r.id };
   }
 
+  /** A web map: an item whose text is the map document. */
+  async addWebMapItem(args: { username: string; title: string; description: string; tags: string[]; text: string }): Promise<{ itemId: string }> {
+    const r = await this.call<{ success?: boolean; id?: string }>(`/content/users/${enc(args.username)}/addItem`, {
+      type: 'Web Map',
+      title: args.title,
+      description: args.description,
+      tags: args.tags.join(',') || 'GratisGIS',
+      text: args.text,
+    });
+    if (!r.success || !r.id) throw new AgoWriteError(200, undefined, 'ArcGIS did not add the web map.');
+    return { itemId: r.id };
+  }
+
+  async createGroup(args: { title: string; description: string; access: 'private' | 'org'; tags: string[] }): Promise<{ groupId: string }> {
+    const r = await this.call<{ success?: boolean; group?: { id?: string } }>('/community/createGroup', {
+      title: args.title,
+      description: args.description,
+      access: args.access,
+      tags: args.tags.join(',') || 'GratisGIS',
+      isInvitationOnly: true,
+    });
+    const id = r.group?.id;
+    if (!r.success || !id) throw new AgoWriteError(200, undefined, 'ArcGIS did not create the group.');
+    return { groupId: id };
+  }
+
+  async updateGroup(groupId: string, params: Record<string, unknown>): Promise<void> {
+    const r = await this.call<{ success?: boolean }>(`/community/groups/${enc(groupId)}/update`, params, { idempotent: true });
+    if (!r.success) throw new AgoWriteError(200, undefined, 'ArcGIS did not update the group.');
+  }
+
+  async deleteGroup(groupId: string): Promise<void> {
+    await this.call(`/community/groups/${enc(groupId)}/delete`, {}, { idempotent: true });
+  }
+
+  async groupExists(groupId: string): Promise<boolean> {
+    try {
+      const r = await this.call<{ id?: string }>(`/community/groups/${enc(groupId)}`, {}, { idempotent: true });
+      return r.id === groupId;
+    } catch (e) {
+      if (e instanceof AgoTokenError) throw e;
+      return false;
+    }
+  }
+
+  /**
+   * Share an item with the organization and with groups. Never with everyone:
+   * nothing the export sends becomes public. Returns the groups ArcGIS refused.
+   */
+  async shareItem(args: { username: string; itemId: string; org: boolean; groups: string[] }): Promise<{ notSharedWith: string[] }> {
+    const r = await this.call<{ notSharedWith?: string[]; error?: unknown }>(
+      `/content/users/${enc(args.username)}/items/${enc(args.itemId)}/share`,
+      { everyone: false, org: args.org, groups: args.groups.join(',') },
+      { idempotent: true },
+    );
+    return { notSharedWith: Array.isArray(r.notSharedWith) ? r.notSharedWith.map(String) : [] };
+  }
+
   async updateFileItem(args: { username: string; itemId: string; title: string; description: string; file: FilePart }): Promise<void> {
     const r = await this.call<{ success?: boolean }>(
       `/content/users/${enc(args.username)}/items/${enc(args.itemId)}/update`,

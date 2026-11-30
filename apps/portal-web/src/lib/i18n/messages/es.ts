@@ -5070,7 +5070,7 @@ export const es: Partial<CatalogShape> = {
       'Refleja mapas web, servicios alojados, capas de teselas y adjuntos de un portal AGO en GratisGIS. Se conservan carpetas y alcance de uso compartido. No se importan apps, paneles ni formularios (sus entornos de ejecución no se traducen bien).',
     cardAgoExportTitle: 'Hacia ArcGIS Online',
     cardAgoExportDescription:
-      'Envía mapas y capas del portal de vuelta a AGO. Aún no implementado.',
+      'Envíe las capas, archivos, mapas y grupos de esta organización a una organización de ArcGIS Online o Enterprise.',
     cardQgisTitle: 'Desde proyecto QGIS',
     cardQgisDescription:
       'Lee un archivo .qgs / .qgz y recrea sus capas y estilos como elementos del portal. Aún no implementado.',
@@ -5085,7 +5085,7 @@ export const es: Partial<CatalogShape> = {
     title:
       'Hacia ArcGIS Online o Enterprise',
     intro:
-      'Envíe las capas de entidades y los archivos subidos de esta organización a una organización de ArcGIS. Inicie sesión, ejecute una simulación para ver qué pasará y luego envíe. Los mapas y los grupos aún no se envían.',
+      'Envíe las capas de entidades, los archivos subidos, los mapas y los grupos de esta organización a una organización de ArcGIS. Inicie sesión, ejecute una simulación para ver qué ocurrirá y luego envíe. No se envían personas.',
     connection:
       'Conexión de ArcGIS',
     noConnections:
@@ -5097,6 +5097,12 @@ export const es: Partial<CatalogShape> = {
         'Capas de entidades (campos, listas de opciones, entidades, adjuntos)',
       files:
         'Archivos subidos',
+      web_maps:
+        'Mapas (como mapas web que apuntan a las capas enviadas)',
+      groups:
+        'Grupos (usted es el único miembro)',
+      sharing:
+        'Uso compartido (organización y grupos, nunca público)',
     },
     consentHeading:
       'Antes de iniciar sesión',
@@ -5108,6 +5114,12 @@ export const es: Partial<CatalogShape> = {
       'Todo se crea en la cuenta de ArcGIS con la que inicia sesión.',
     consent4:
       'Si elige reemplazar las capas modificadas, cada una de esas capas de ArcGIS se vacía y se vuelve a llenar.',
+    consent5:
+      'Compartir define quién puede ver lo que envió, en su organización de ArcGIS y en los grupos que envíe. Nunca hace nada público, y los grupos se crean solo con usted como miembro.',
+    sharingSummary:
+      'Compartir: {org} elementos con la organización, {groups} con grupos.',
+    webMapLayers:
+      '{count} capas',
     consentCheck:
       'Acepto enviar el contenido de esta organización a la organización de ArcGIS en la que inicio sesión.',
     signIn:

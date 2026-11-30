@@ -4990,7 +4990,7 @@ export const ptBR: Partial<CatalogShape> = {
       'Espelhe mapas web, serviços hospedados, camadas de tiles e anexos de um portal AGO no GratisGIS. A estrutura de pastas e o escopo de compartilhamento são preservados. Apps, painéis e formulários não são importados (os ambientes de execução não se traduzem bem).',
     cardAgoExportTitle: 'Para o ArcGIS Online',
     cardAgoExportDescription:
-      'Envie mapas e camadas de dados do portal de volta para o AGO. Ainda não implementado.',
+      'Envie as camadas, arquivos, mapas e grupos desta organização para uma organização do ArcGIS Online ou Enterprise.',
     cardQgisTitle: 'De projeto QGIS',
     cardQgisDescription:
       'Leia um arquivo .qgs / .qgz e recrie suas camadas e estilos como itens do portal. Ainda não implementado.',
@@ -5005,7 +5005,7 @@ export const ptBR: Partial<CatalogShape> = {
     title:
       'Para o ArcGIS Online ou Enterprise',
     intro:
-      'Envie as camadas de feições e os arquivos enviados desta organização para uma organização ArcGIS. Entre, execute uma simulação para ver o que vai acontecer e depois envie. Mapas e grupos ainda não são enviados.',
+      'Envie as camadas de feições, os arquivos enviados, os mapas e os grupos desta organização para uma organização do ArcGIS. Entre, execute uma simulação para ver o que vai acontecer e depois envie. Pessoas não são enviadas.',
     connection:
       'Conexão ArcGIS',
     noConnections:
@@ -5017,6 +5017,12 @@ export const ptBR: Partial<CatalogShape> = {
         'Camadas de feições (campos, listas de opções, feições, anexos)',
       files:
         'Arquivos enviados',
+      web_maps:
+        'Mapas (como mapas web apontando para as camadas enviadas)',
+      groups:
+        'Grupos (você é o único membro)',
+      sharing:
+        'Compartilhamento (organização e grupos, nunca público)',
     },
     consentHeading:
       'Antes de entrar',
@@ -5028,6 +5034,12 @@ export const ptBR: Partial<CatalogShape> = {
       'Tudo é criado na conta ArcGIS com a qual você entrou.',
     consent4:
       'Se você optar por substituir camadas alteradas, cada uma dessas camadas do ArcGIS será esvaziada e preenchida novamente.',
+    consent5:
+      'O compartilhamento define quem pode ver o que você enviou, na sua organização do ArcGIS e nos grupos enviados. Nada fica público, e os grupos são criados apenas com você como membro.',
+    sharingSummary:
+      'Compartilhamento: {org} itens com a organização, {groups} com grupos.',
+    webMapLayers:
+      '{count} camadas',
     consentCheck:
       'Concordo em enviar o conteúdo desta organização para a organização ArcGIS em que entrei.',
     signIn:

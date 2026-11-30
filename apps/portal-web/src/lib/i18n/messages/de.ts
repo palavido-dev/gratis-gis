@@ -5008,7 +5008,7 @@ export const de: Partial<CatalogShape> = {
       'Web Maps, gehostete Services, Kachelebenen und Dateianhänge aus einem AGO-Portal nach GratisGIS übernehmen. Ordnerstruktur und Freigabebereich bleiben erhalten. Apps, Dashboards und Formulare werden nicht importiert (ihre Laufzeitumgebungen lassen sich nicht sauber übertragen).',
     cardAgoExportTitle: 'Nach ArcGIS Online',
     cardAgoExportDescription:
-      'Portal-Karten und Datenebenen zurück nach AGO senden. Noch nicht implementiert.',
+      'Senden Sie die Datenebenen, Dateien, Karten und Gruppen dieser Organisation an eine ArcGIS-Online- oder Enterprise-Organisation.',
     cardQgisTitle: 'Aus QGIS-Projekt',
     cardQgisDescription:
       'Eine .qgs- / .qgz-Datei lesen und Ebenen sowie Stile als Portal-Items neu anlegen. Noch nicht implementiert.',
@@ -5023,7 +5023,7 @@ export const de: Partial<CatalogShape> = {
     title:
       'Nach ArcGIS Online oder Enterprise',
     intro:
-      'Senden Sie die Feature-Layer und hochgeladenen Dateien dieser Organisation an eine ArcGIS-Organisation. Melden Sie sich an, führen Sie einen Testlauf aus, um zu sehen, was passiert, und senden Sie dann. Karten und Gruppen werden noch nicht gesendet.',
+      'Senden Sie die Feature-Layer, hochgeladenen Dateien, Karten und Gruppen dieser Organisation an eine ArcGIS-Organisation. Melden Sie sich an, führen Sie einen Testlauf aus, um zu sehen, was geschieht, und senden Sie dann. Personen werden nicht gesendet.',
     connection:
       'ArcGIS-Verbindung',
     noConnections:
@@ -5035,6 +5035,12 @@ export const de: Partial<CatalogShape> = {
         'Feature-Layer (Felder, Auswahllisten, Features, Anhänge)',
       files:
         'Hochgeladene Dateien',
+      web_maps:
+        'Karten (als Webkarten, die auf die gesendeten Layer zeigen)',
+      groups:
+        'Gruppen (Sie sind das einzige Mitglied)',
+      sharing:
+        'Freigabe (Organisation und Gruppen, nie öffentlich)',
     },
     consentHeading:
       'Vor der Anmeldung',
@@ -5046,6 +5052,12 @@ export const de: Partial<CatalogShape> = {
       'Alles wird unter dem ArcGIS-Konto angelegt, mit dem Sie sich anmelden.',
     consent4:
       'Wenn Sie geänderte Layer ersetzen lassen, wird jeder dieser ArcGIS-Layer geleert und neu befüllt.',
+    consent5:
+      'Die Freigabe legt fest, wer in Ihrer ArcGIS-Organisation und in den gesendeten Gruppen sehen kann, was Sie gesendet haben. Nichts wird öffentlich, und Gruppen werden nur mit Ihnen als Mitglied angelegt.',
+    sharingSummary:
+      'Freigabe: {org} Elemente für die Organisation, {groups} für Gruppen.',
+    webMapLayers:
+      '{count} Layer',
     consentCheck:
       'Ich stimme zu, die Inhalte dieser Organisation an die ArcGIS-Organisation zu senden, bei der ich mich anmelde.',
     signIn:
