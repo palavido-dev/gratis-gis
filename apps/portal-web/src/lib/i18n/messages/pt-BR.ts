@@ -5945,6 +5945,16 @@ export const ptBR: Partial<CatalogShape> = {
   },
 
   /** AI draft panel on item detail (#162). */
+  aiRevise: {
+    title: "Pedir à IA para alterar este mapa",
+    intro: "Descreva uma mudança na aparência deste mapa, como mais classes, uma cor ou 3D. Você verá cada valor que muda antes de qualquer coisa ser salva.",
+    placeholder: "Colocar os edifícios em 3D e colori-los em 7 classes por altura",
+    ask: "Mostrar a mudança",
+    apply: "Aplicar a mudança",
+    noChange: "Esta mudança não altera o mapa.",
+    done: "O mapa foi alterado.",
+    failed: "A mudança não foi concluída.",
+  },
   aiDraft: {
     title: 'Perguntar sobre este item',
     checking: 'Verificando se a IA está conectada…',

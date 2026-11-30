@@ -5955,6 +5955,16 @@ export const fr: Partial<CatalogShape> = {
   },
 
   /** AI draft panel on item detail (#162). */
+  aiRevise: {
+    title: "Demander à l’IA de modifier cette carte",
+    intro: "Décrivez une modification de l’aspect de cette carte, comme plus de classes, une couleur ou la 3D. Vous verrez chaque valeur modifiée avant tout enregistrement.",
+    placeholder: "Mettre les bâtiments en 3D et les colorer en 7 classes selon la hauteur",
+    ask: "Afficher la modification",
+    apply: "Appliquer la modification",
+    noChange: "Cette modification ne change pas la carte.",
+    done: "La carte a été modifiée.",
+    failed: "La modification n’a pas abouti.",
+  },
   aiDraft: {
     title: 'Demander à propos de cet élément',
     checking: "Vérification de la connexion à l'IA…",

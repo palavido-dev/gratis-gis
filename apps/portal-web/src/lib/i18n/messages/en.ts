@@ -6189,6 +6189,16 @@ export const en = {
   },
 
   /** AI draft panel on item detail (#162). */
+  aiRevise: {
+    title: "Ask AI to change this map",
+    intro: "Describe a change to how this map looks, such as more classes, a color, or 3D. You will see every value that changes before anything is saved.",
+    placeholder: "Make the buildings 3D and color them in 7 classes by height",
+    ask: "Show the change",
+    apply: "Apply the change",
+    noChange: "This change does not alter the map.",
+    done: "The map was changed.",
+    failed: "The change did not finish.",
+  },
   aiDraft: {
     title: 'Ask about this item',
     checking: 'Checking whether AI is connected…',

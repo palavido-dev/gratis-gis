@@ -461,9 +461,9 @@ export class AiBuildService {
     return layer;
   }
 
-  private async measuredRenderer(
+  async measuredRenderer(
     user: AuthUser,
-    entry: BuildMapLayer,
+    entry: Pick<BuildMapLayer, 'renderer'>,
     target: { itemId: string; layerKey: string; title: string; isNew: boolean },
     notes: PlanNote[],
   ): Promise<MapLayerRenderer | null> {
@@ -534,7 +534,7 @@ export class AiBuildService {
   }
 }
 
-function readCatalogLayer(row: {
+export function readCatalogLayer(row: {
   id: string;
   title: string;
   data?: unknown;

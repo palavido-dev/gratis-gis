@@ -186,7 +186,7 @@ export class UnusablePlanError extends Error {
 }
 
 const FIELD_NAME = /^[a-z][a-z0-9_]{0,40}$/;
-const HEX = /^#[0-9a-fA-F]{6}$/;
+export const HEX = /^#[0-9a-fA-F]{6}$/;
 const QUESTION_TYPES = new Set<BuildQuestionType>([
   'text',
   'multiline',
@@ -206,12 +206,12 @@ const FIELD_TYPES = new Set<BuildField['type']>([
 const GEOMETRIES = new Set<LayerGeometry>(['point', 'line', 'polygon']);
 const COLORS = ['#21466e', '#c2410c', '#0f766e', '#7c3aed', '#b45309'];
 
-function asRecord(value: unknown): Record<string, unknown> | null {
+export function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
 }
 
-function text(value: unknown, max: number): string {
+export function text(value: unknown, max: number): string {
   if (typeof value !== 'string') return '';
   return value.trim().slice(0, max);
 }
@@ -529,9 +529,9 @@ export function toWirePlan(plan: BuildPlan): Record<string, unknown> {
   };
 }
 
-const MAX_PITCH = 85;
+export const MAX_PITCH = 85;
 const DEFAULT_3D_PITCH = 55;
-const MAX_NOT_DONE = 8;
+export const MAX_NOT_DONE = 8;
 const MAX_NOTES = 16;
 const MAX_UNIQUE_VALUES = 12;
 const DEFAULT_UNIQUE_VALUES = 8;
@@ -539,7 +539,7 @@ const DEFAULT_CLASSES = 5;
 const METHODS = new Set<BreakMethod>(['natural', 'quantile', 'equal']);
 const APP_WIDGET_SET: ReadonlySet<string> = new Set(APP_WIDGETS);
 
-interface FieldInfo {
+export interface FieldInfo {
   geometry: LayerGeometry;
   names: Set<string>;
   numeric: Set<string>;
@@ -571,7 +571,7 @@ function fieldInfo(
   };
 }
 
-function refuse(message: string): never {
+export function refuse(message: string): never {
   throw new UnusablePlanError(message);
 }
 
@@ -587,7 +587,7 @@ function readCount(value: unknown, min: number, max: number, label: string, fall
   return rounded;
 }
 
-function parseRenderer(value: unknown, ref: string, info: FieldInfo): BuildRenderer {
+export function parseRenderer(value: unknown, ref: string, info: FieldInfo): BuildRenderer {
   if (value === undefined || value === null) return { kind: 'simple' };
   const row = asRecord(value);
   if (!row) refuse(`The plan's style for "${ref}" was not an object.`);
@@ -629,7 +629,7 @@ function parseRenderer(value: unknown, ref: string, info: FieldInfo): BuildRende
   };
 }
 
-function parseExtrusion(
+export function parseExtrusion(
   value: unknown,
   ref: string,
   layer: BuildLayer,
@@ -655,7 +655,7 @@ function parseExtrusion(
   return { field, unit };
 }
 
-function readAngle(
+export function readAngle(
   value: unknown,
   min: number,
   max: number,
@@ -673,7 +673,7 @@ function readAngle(
 }
 
 /** Run a check that may refuse; on a refusal keep going with a fallback and say why. */
-function soft<T>(read: () => T, fallback: T, notes: PlanNote[]): T {
+export function soft<T>(read: () => T, fallback: T, notes: PlanNote[]): T {
   try {
     return read();
   } catch (err) {

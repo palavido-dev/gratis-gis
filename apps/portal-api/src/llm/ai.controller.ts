@@ -21,6 +21,7 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AiBuildService } from './ai-build.service.js';
 import { AiDraftService } from './ai-draft.service.js';
 import { AiFeaturesService } from './ai-features.service.js';
+import { AiReviseService } from './ai-revise.service.js';
 
 class BuildAiDto {
   @IsString() @MinLength(1) @MaxLength(4000) instruction!: string;
@@ -39,6 +40,19 @@ class PreviewBuildDto extends BuildAiDto {
   @ValidateNested({ each: true })
   @Type(() => AnswerDto)
   answers?: AnswerDto[];
+}
+
+class ReviseDto {
+  @IsUUID('loose') itemId!: string;
+  @IsString() @MinLength(1) @MaxLength(2000) instruction!: string;
+}
+
+class ApproveReviseDto {
+  @IsUUID('loose') itemId!: string;
+  /** The change from a revise preview, as the person left it. */
+  @IsObject() revision!: Record<string, unknown>;
+  /** The map's updatedAt from the preview. A newer save makes the approval a 409. */
+  @IsOptional() @IsString() @MaxLength(64) baseUpdatedAt?: string;
 }
 
 class ApproveBuildDto {
@@ -74,6 +88,7 @@ export class AiController {
     private readonly drafts: AiDraftService,
     private readonly builds: AiBuildService,
     private readonly features: AiFeaturesService,
+    private readonly revisions: AiReviseService,
   ) {}
 
   @Get('status')
@@ -129,6 +144,28 @@ export class AiController {
    * read. Geometries stay on the server. Returned ids are a
    * subset of the sample that was sent.
    */
+  /**
+   * Ask the model for a change to a map that already exists. Creates
+   * and changes nothing. Spends one use of the AI allowance.
+   */
+  @Post('revise/preview')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 8 } })
+  revisePreview(@CurrentUser() user: AuthUser, @Body() dto: ReviseDto) {
+    return this.revisions.preview(user, dto.itemId, dto.instruction);
+  }
+
+  /**
+   * Write an approved change to the map, in place. Read again with
+   * every check as the caller. Makes no model call.
+   */
+  @Post('revise/approve')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 12 } })
+  reviseApprove(@CurrentUser() user: AuthUser, @Body() dto: ApproveReviseDto) {
+    return this.revisions.approve(user, dto.itemId, dto.revision, dto.baseUpdatedAt);
+  }
+
   @Post('features')
   @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 12 } })
