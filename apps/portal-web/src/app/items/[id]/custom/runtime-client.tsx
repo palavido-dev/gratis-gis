@@ -48,6 +48,7 @@ import {
   Printer,
   ScanSearch,
   Wand2,
+  List as ListIcon,
   Search as SearchIcon,
   Square as SquareIcon,
   Table2 as TableIcon,
@@ -74,6 +75,7 @@ import type {
   CustomWidgetKind,
   Item,
   MapData,
+  LayerGeometryType,
   MapLayer,
   MapLayerFilter,
   MapLayerStyle,
@@ -159,7 +161,20 @@ import { createPortal } from 'react-dom';
 import {
   MapCanvas,
   type MapCanvasHandle,
+  renderPopupHtml,
 } from '../map/map-canvas';
+import { LayerSwatch } from '../map/layer-swatch';
+import { fetchFeatureFromServer } from '../map/fetch-feature';
+import {
+  buildFeatureListParams,
+  clampPageSize,
+  geometryBbox,
+  listFooter,
+  nextLimit,
+  rowSubtitle,
+  rowTitle,
+  zoomBox,
+} from '@/lib/feature-list';
 import { ElevationProfileTool } from '../map/elevation-profile';
 import { useSharedWhatsHere, WhatsHereTool } from '../map/whats-here/whats-here-tool';
 import { resolveDemForBbox } from '@/lib/dem-resolver';
@@ -168,7 +183,8 @@ import {
   isInsecureGeolocationMessage,
 } from '@/lib/geolocation-context';
 import { useFormat } from '@/lib/i18n/format';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
+import { parseApiError } from '@/lib/api-error';
 import { showLayerAndParents } from '@/lib/search-hidden-layers';
 import {
   Dialog,
@@ -2074,6 +2090,8 @@ function renderWidget(widget: CustomWidget): React.ReactNode {
       return <ChartWidgetRender widget={widget} />;
     case 'indicator':
       return <IndicatorWidgetRender widget={widget} />;
+    case 'feature-list':
+      return <FeatureListWidgetRender widget={widget} />;
     case 'filter':
       return <FilterWidgetRender widget={widget} />;
     case 'search':
@@ -5619,6 +5637,359 @@ function IndicatorWidgetRender({ widget }: { widget: CustomWidget }) {
       </div>
     </WidgetFrame>
     </SuppressFrameHeaderContext.Provider>
+  );
+}
+
+/**
+ * Feature list widget (#851): the source's features as a scrolling
+ * list, one row per feature.
+ *
+ * Reads `/features-page` with the same scope the chart, the indicator
+ * and the attribute table resolve (the author's filter, the relate,
+ * the follow-the-map extent, the page cross-filter, the time slider),
+ * so the rows are the caller's rows. The endpoint takes a limit and no
+ * offset, so scrolling to the end re-reads with a larger limit up to
+ * the server ceiling, and the foot of the list says when that ceiling
+ * is reached rather than stopping without a word.
+ *
+ * Clicking a row flies the bound map to the feature and opens its
+ * popup; hovering a row outlines the feature on the map. Geometry is
+ * fetched per row on demand because the page read carries none.
+ */
+function FeatureListWidgetRender({ widget }: { widget: CustomWidget }) {
+  const t = useT();
+  const locale = useLocale();
+  if (widget.config.kind !== 'feature-list') return null;
+  const ctx = useContext(CustomMapsContext);
+  const appAt = useAppTime();
+  const refreshTick = useWidgetRefresh(widget);
+  const cfg = widget.config;
+  const source = useWidgetSource(cfg);
+  const target = useWidgetTarget(cfg);
+  const scope = useSourceScope(source);
+  const bboxKey = scope.bbox ? scope.bbox.join(',') : '';
+  const where = scope.where;
+  const whereKey = where ? JSON.stringify(where) : '';
+  const viaKey = scope.via ? JSON.stringify(scope.via) : '';
+  const pageSize = clampPageSize(cfg.pageSize);
+  const sortField = cfg.sortField || cfg.titleField || undefined;
+  const sortDir = cfg.sortDir === 'desc' ? 'desc' : 'asc';
+
+  // One key for everything that changes WHICH rows the list shows.
+  // A change resets the list to its first page; scrolling only raises
+  // the limit under the same key.
+  const inputsKey = [
+    target ? `${target.dataLayerId}/${target.layerKey}` : '',
+    bboxKey,
+    whereKey,
+    viaKey,
+    appAt ?? '',
+    sortField ?? '',
+    sortDir,
+    refreshTick,
+    pageSize,
+  ].join('|');
+  const [pager, setPager] = useState<{ key: string; limit: number }>({
+    key: inputsKey,
+    limit: pageSize,
+  });
+  const limit = pager.key === inputsKey ? pager.limit : pageSize;
+
+  const [state, setState] = useState<{
+    loading: boolean;
+    rows: Array<{ id: string; properties: Record<string, unknown> }>;
+    truncated: boolean;
+    error: string | null;
+  }>({ loading: true, rows: [], truncated: false, error: null });
+
+  useEffect(() => {
+    if (!target) {
+      setState({ loading: false, rows: [], truncated: false, error: t('customRuntime.empty.noLayerBound') });
+      return;
+    }
+    const controller = new AbortController();
+    setState((s) => ({ ...s, loading: true, error: null }));
+    void (async () => {
+      try {
+        const params = buildFeatureListParams({
+          limit,
+          bbox: bboxKey
+            ? (bboxKey.split(',').map(Number) as [number, number, number, number])
+            : undefined,
+          where: whereKey || undefined,
+          via: viaKey || undefined,
+          asOf: appAt,
+          sortField,
+          sortDir,
+        });
+        const res = await fetch(
+          `/api/portal/items/${encodeURIComponent(target.dataLayerId)}/layers/${encodeURIComponent(target.layerKey)}/features-page?${params.toString()}`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) {
+          throw new Error(await parseApiError(res, t('customRuntime.errors.couldNotLoadData')));
+        }
+        const body = (await res.json()) as {
+          features?: Array<{ id: string; properties?: Record<string, unknown> }>;
+          truncated?: boolean;
+        };
+        setState({
+          loading: false,
+          rows: (body.features ?? []).map((f) => ({ id: f.id, properties: f.properties ?? {} })),
+          truncated: body.truncated === true,
+          error: null,
+        });
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setState((s) => ({
+          ...s,
+          loading: false,
+          error: err instanceof Error ? err.message : t('customRuntime.errors.couldNotLoadData'),
+        }));
+      }
+    })();
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, limit, inputsKey]);
+
+  // Scrolling to the end asks for the next page.
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const endRef = useRef<HTMLLIElement | null>(null);
+  const more = nextLimit(limit, pageSize, state.truncated);
+  useEffect(() => {
+    const el = endRef.current;
+    if (!el || more === null || state.loading) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setPager({ key: inputsKey, limit: more });
+        }
+      },
+      { root: listRef.current, rootMargin: '120px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [more, state.loading, inputsKey]);
+
+  // ---- map interaction ----------------------------------------------
+  const mapWidgetId =
+    cfg.mapWidgetId && ctx?.states[cfg.mapWidgetId]
+      ? cfg.mapWidgetId
+      : Object.keys(ctx?.states ?? {})[0];
+  const popupRef = useRef<maplibregl.Popup | null>(null);
+  const hoverTimer = useRef<number | null>(null);
+  const geometryCache = useRef<Map<string, GeoJSON.Geometry | null>>(new Map());
+  const hlSourceId = `gg-feature-list-hl-${widget.id}`;
+
+  const clearHighlight = useCallback(() => {
+    if (hoverTimer.current !== null) {
+      window.clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+    const map = mapWidgetId ? ctx?.maps[mapWidgetId] : null;
+    const src = map?.getSource(hlSourceId) as maplibregl.GeoJSONSource | undefined;
+    src?.setData({ type: 'FeatureCollection', features: [] });
+  }, [ctx, mapWidgetId, hlSourceId]);
+
+  // Leaving the page takes the outline and the popup with it. This
+  // must run on unmount only: the maps context changes on every map
+  // move, and a cleanup keyed to it would close the popup the click
+  // just opened.
+  const clearHighlightRef = useRef(clearHighlight);
+  clearHighlightRef.current = clearHighlight;
+  useEffect(
+    () => () => {
+      clearHighlightRef.current();
+      popupRef.current?.remove();
+    },
+    [],
+  );
+
+  const geometryOf = useCallback(
+    async (rowId: string): Promise<{ geometry: GeoJSON.Geometry; properties: Record<string, unknown> } | null> => {
+      if (!target) return null;
+      return fetchFeatureFromServer(
+        target.dataLayerId,
+        target.layerKey,
+        rowId,
+        t('customRuntime.featureList.loadFailed'),
+      );
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [target],
+  );
+
+  const outline = useCallback(
+    (rowId: string) => {
+      const map = mapWidgetId ? ctx?.maps[mapWidgetId] : null;
+      if (!map || !map.isStyleLoaded()) return;
+      if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
+      hoverTimer.current = window.setTimeout(() => {
+        void (async () => {
+          let geometry = geometryCache.current.get(rowId);
+          if (geometry === undefined) {
+            try {
+              geometry = (await geometryOf(rowId))?.geometry ?? null;
+            } catch {
+              geometry = null;
+            }
+            if (geometryCache.current.size > 200) geometryCache.current.clear();
+            geometryCache.current.set(rowId, geometry);
+          }
+          if (!geometry) return;
+          const data: GeoJSON.FeatureCollection = {
+            type: 'FeatureCollection',
+            features: [{ type: 'Feature', geometry, properties: {} }],
+          };
+          const existing = map.getSource(hlSourceId) as maplibregl.GeoJSONSource | undefined;
+          if (existing) {
+            existing.setData(data);
+            return;
+          }
+          map.addSource(hlSourceId, { type: 'geojson', data });
+          const accent = 'hsl(217 91% 55%)';
+          map.addLayer({
+            id: `${hlSourceId}-fill`,
+            type: 'fill',
+            source: hlSourceId,
+            filter: ['==', ['geometry-type'], 'Polygon'],
+            paint: { 'fill-color': accent, 'fill-opacity': 0.18 },
+          });
+          map.addLayer({
+            id: `${hlSourceId}-line`,
+            type: 'line',
+            source: hlSourceId,
+            filter: ['!=', ['geometry-type'], 'Point'],
+            paint: { 'line-color': accent, 'line-width': 3 },
+          });
+          map.addLayer({
+            id: `${hlSourceId}-point`,
+            type: 'circle',
+            source: hlSourceId,
+            filter: ['==', ['geometry-type'], 'Point'],
+            paint: {
+              'circle-radius': 11,
+              'circle-color': accent,
+              'circle-opacity': 0.25,
+              'circle-stroke-color': accent,
+              'circle-stroke-width': 2,
+            },
+          });
+        })();
+      }, 120);
+    },
+    [ctx, mapWidgetId, hlSourceId, geometryOf],
+  );
+
+  const [clickError, setClickError] = useState<string | null>(null);
+  const openRow = useCallback(
+    async (rowId: string) => {
+      if (!ctx || !mapWidgetId || !target) return;
+      setClickError(null);
+      try {
+        const feature = await geometryOf(rowId);
+        if (!feature) return;
+        const bb = geometryBbox(feature.geometry);
+        if (!bb) return;
+        ctx.flyTo(mapWidgetId, zoomBox(bb));
+        const map = ctx.maps[mapWidgetId];
+        const layer =
+          ctx.states[mapWidgetId]?.mapData.layers.find((l) => l.id === target.mapLayer.id) ??
+          target.mapLayer;
+        popupRef.current?.remove();
+        popupRef.current = null;
+        if (map && layer.popup.enabled && layer.effective?.query !== false) {
+          popupRef.current = new maplibregl.Popup({ closeOnClick: true, maxWidth: '320px' })
+            .setLngLat([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2])
+            .setHTML(renderPopupHtml(layer, feature.properties, locale))
+            .addTo(map);
+        }
+      } catch (err) {
+        setClickError(err instanceof Error ? err.message : t('customRuntime.featureList.loadFailed'));
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ctx, mapWidgetId, target, geometryOf, locale],
+  );
+
+  const caption = cfg.label?.trim() || target?.title || t('customRuntime.widgets.featureList');
+  const footer = listFooter({
+    loading: state.loading,
+    rows: state.rows.length,
+    limit,
+    truncated: state.truncated,
+  });
+
+  return (
+    <WidgetFrame icon={ListIcon} title={caption}>
+      {state.error ? (
+        <p className="p-3 text-xs text-[hsl(var(--app-danger))]">{state.error}</p>
+      ) : state.rows.length === 0 && !state.loading ? (
+        <p className="p-3 text-xs italic text-[hsl(var(--app-muted))]">
+          {t('customRuntime.featureList.empty')}
+        </p>
+      ) : (
+        <ul
+          ref={listRef}
+          aria-busy={state.loading}
+          aria-label={caption}
+          className={`min-h-0 flex-1 divide-y divide-[hsl(var(--app-border))] overflow-auto ${
+            state.loading && state.rows.length > 0 ? 'opacity-60' : ''
+          }`}
+        >
+          {state.rows.map((row) => {
+            const title = rowTitle(cfg, row.properties) ?? t('customRuntime.featureList.untitled');
+            const sub = rowSubtitle(cfg, row.properties);
+            return (
+              <li key={row.id}>
+                <button
+                  type="button"
+                  onClick={() => void openRow(row.id)}
+                  onMouseEnter={() => outline(row.id)}
+                  onMouseLeave={clearHighlight}
+                  onFocus={() => outline(row.id)}
+                  onBlur={clearHighlight}
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-[hsl(var(--app-surface-2))] focus-visible:bg-[hsl(var(--app-surface-2))] focus-visible:outline-hidden"
+                >
+                  {target ? (
+                    <span className="flex w-5 shrink-0 items-center justify-center" aria-hidden>
+                      <LayerSwatch
+                        layer={target.mapLayer}
+                        geometryType={target.geometryType as LayerGeometryType | undefined}
+                      />
+                    </span>
+                  ) : null}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-[hsl(var(--app-ink-0))]">
+                      {title}
+                    </span>
+                    {sub ? (
+                      <span className="block truncate text-xs text-[hsl(var(--app-muted))]">{sub}</span>
+                    ) : null}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+          <li ref={endRef} aria-hidden className="h-px" />
+          {footer === 'loading-more' ? (
+            <li className="px-3 py-2 text-center text-2xs text-[hsl(var(--app-muted))]">
+              {t('customRuntime.common.loading')}
+            </li>
+          ) : null}
+          {footer === 'ceiling' ? (
+            <li className="px-3 py-2 text-center text-2xs italic text-[hsl(var(--app-muted))]">
+              {t('customRuntime.featureList.ceiling', { count: String(state.rows.length) })}
+            </li>
+          ) : null}
+        </ul>
+      )}
+      {clickError ? (
+        <p role="alert" className="border-t border-[hsl(var(--app-border))] p-2 text-2xs text-[hsl(var(--app-danger))]">
+          {clickError}
+        </p>
+      ) : null}
+    </WidgetFrame>
   );
 }
 
@@ -10296,6 +10667,7 @@ function WidgetFrame({
  */
 export const DESIGN_TIME_KINDS: ReadonlySet<CustomWidgetKind> = new Set([
   'indicator',
+  'feature-list',
   'chart',
   'attribute-table',
   // These two read a bound map's LAYER LIST, not its MapLibre
@@ -10456,6 +10828,7 @@ export const KIND_ICON: Record<CustomWidgetKind, typeof MapIcon> = {
   text: TypeIcon,
   chart: ChevronRight,
   indicator: ChevronRight,
+  'feature-list': ListIcon,
   filter: FilterIcon,
   search: SearchIcon,
   print: Printer,

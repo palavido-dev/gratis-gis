@@ -378,6 +378,8 @@ export type CustomWidgetKind =
   // chart does, so it costs one small request rather than a layer
   // download, and it respects the caller's sharing scope.
   | 'indicator'
+  // #851: a scrolling list of the source's features.
+  | 'feature-list'
   // #19: dedicated cross-filter control. A dropdown (or chip row) of
   // one field's distinct values; picking one publishes the page's
   // CrossFilterSelection exactly as clicking a chart bar does. The
@@ -576,6 +578,7 @@ export type CustomWidgetConfig =
   | TextWidgetConfig
   | ChartWidgetConfig
   | IndicatorWidgetConfig
+  | FeatureListWidgetConfig
   | FilterWidgetConfig
   | SearchWidgetConfig
   | PrintWidgetConfig
@@ -933,6 +936,49 @@ export interface IndicatorWidgetConfig {
     /** Caption for the reference line, e.g. "target". */
     label?: string;
   };
+}
+
+/**
+ * Feature list widget (#851): the features of one data source as a
+ * scrolling list, one row per feature.
+ *
+ * It reads through the same server path as the attribute table, so the
+ * rows are the caller's rows: sharing scopes, row limits, the source's
+ * own filter and relate, the page cross-filter and the source's
+ * follow-the-map setting all apply. Clicking a row zooms the bound map
+ * to the feature and opens its popup; hovering a row outlines it on the
+ * map.
+ */
+export interface FeatureListWidgetConfig {
+  kind: 'feature-list';
+  /** Which data source this widget reads; see IndicatorWidgetConfig. */
+  sourceId?: string;
+  /** Legacy index binding, kept for the same one-release window. */
+  targetIndex: number;
+  /**
+   * The Map widget a click zooms and a hover outlines. Blank uses the
+   * first map on the page.
+   */
+  mapWidgetId?: string;
+  /** Field shown as each row's title. */
+  titleField?: string;
+  /**
+   * Expression for the row title, in the shared expression language
+   * (`concat({{name}}, ' (', {{status}}, ')')`). Wins over `titleField` when it
+   * evaluates to something; an expression that fails falls back to the
+   * field.
+   */
+  titleExpression?: string;
+  /** Optional second line under the title: one field's value. */
+  subtitleField?: string;
+  /** Sort field. Blank sorts by the title field, else by creation. */
+  sortField?: string;
+  /** Sort direction. Defaults to ascending. */
+  sortDir?: 'asc' | 'desc';
+  /** Caption above the list. Defaults to the layer's title. */
+  label?: string;
+  /** Rows loaded at a time (10 to 200, default 50). */
+  pageSize?: number;
 }
 
 /**

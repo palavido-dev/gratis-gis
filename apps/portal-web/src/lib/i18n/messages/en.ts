@@ -6111,6 +6111,7 @@ export const en = {
       profile: "Profile",
       search: "Search",
       select: "Select",
+      featureList: "Feature list",
     },
     recipePanel: {
       fillInputs: "Fill in the inputs below, then click Run.",
@@ -6120,6 +6121,12 @@ export const en = {
       matchOperator: "Match operator",
       removeFilter: "Remove filter",
       narrowHint: "Narrow the result, e.g. brand = Citgo or cuisine = pizza.",
+    },
+    featureList: {
+      empty: "No features in view.",
+      untitled: "Untitled feature",
+      loadFailed: "Could not load the feature.",
+      ceiling: "Showing the first {count} features. Narrow the list with a filter to see the rest.",
     },
   },
 

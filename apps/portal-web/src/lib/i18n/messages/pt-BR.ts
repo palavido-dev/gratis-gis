@@ -5867,6 +5867,7 @@ export const ptBR: Partial<CatalogShape> = {
       profile: "Perfil",
       search: "Buscar",
       select: "Selecionar",
+      featureList: "Lista de feições",
     },
     recipePanel: {
       fillInputs: "Preencha os campos abaixo e clique em Executar.",
@@ -5876,6 +5877,12 @@ export const ptBR: Partial<CatalogShape> = {
       matchOperator: "Operador de correspondência",
       removeFilter: "Remover filtro",
       narrowHint: "Restrinja o resultado, por exemplo: brand = Citgo ou cuisine = pizza.",
+    },
+    featureList: {
+      empty: "Nenhuma feição na vista.",
+      untitled: "Feição sem título",
+      loadFailed: "Não foi possível carregar a feição.",
+      ceiling: "Mostrando as primeiras {count} feições. Restrinja a lista com um filtro para ver o restante.",
     },
   },
 
