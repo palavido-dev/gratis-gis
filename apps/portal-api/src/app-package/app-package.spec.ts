@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
+import { cleanImportedItemData } from '../org-archive/archive-item-check.js';
 import {
   APP_PACKAGE_FORMAT,
   CURRENT_CUSTOM_APP_VERSION,
@@ -309,5 +310,17 @@ describe('fitPackageToLimit', () => {
   });
   it('refuses when the app alone is too large', () => {
     expect(() => fitPackageToLimit(base(), 100)).toThrow(/too large/);
+  });
+});
+
+describe('odd keys in imported app data', () => {
+  it('keeps a __proto__ key as plain data and leaves the prototype alone', () => {
+    const data = JSON.parse('{"__proto__":{"polluted":true},"a":{"__proto__":{"x":1}}}') as unknown;
+    const { data: out } = cleanImportedItemData({ type: 'web_app', data }, new Set());
+    const rec = out as Record<string, unknown>;
+    expect(Object.getPrototypeOf(rec)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.keys(rec)).toContain('__proto__');
+    expect(Object.getPrototypeOf(rec.a)).toBe(Object.prototype);
   });
 });
