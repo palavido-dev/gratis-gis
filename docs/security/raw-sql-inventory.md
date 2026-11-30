@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**309 sites** in 69 files. The guard counts the same 309.
+**312 sites** in 70 files. The guard counts the same 312.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
 | `prisma` | 245 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
-| `pg` | 41 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
+| `pg` | 44 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 145 |
-| system | 122 |
+| system | 125 |
 | external | 9 |
 | org-scoped | 26 |
 | user-scoped | 0 |
@@ -291,6 +291,9 @@ the statement they set up.
 | 19 | `cron/leader-election.service.ts:221` | pg | `tryAcquire` | none (pg_try_advisory_lock) | constant lock key | **system** | Own long-lived `pg.Client`, outside the Prisma pool. |
 | 20 | `cron/leader-election.service.ts:264` | pg | `reconcile` | none (SELECT 1 keepalive) | none | **system** | Same leader client. |
 | 21 | `cron/leader-election.service.ts:298` | pg | `teardownClient` | none (pg_advisory_unlock) | constant lock key | **system** | Same leader client. |
+| 21a | `cron/job-leader.service.ts:64` | pg | `onModuleDestroy` | none (pg_advisory_unlock) | constant lock key | **system** | Job worker leader client, outside the Prisma pool. |
+| 21b | `cron/job-leader.service.ts:121` | pg | `tryAcquire` | none (pg_try_advisory_lock) | constant lock key | **system** | Same job worker leader client. |
+| 21c | `cron/job-leader.service.ts:151` | pg | `reconcile` | none (SELECT 1 keepalive) | none | **system** | Same job worker leader client. |
 | 22 | `data-layer/features.controller.ts:1730` | prisma | `assertGeometriesInsideLimit` | none (PostGIS on bound values) | none | **system** | Pure computation on request geometries and the caller geo limit. Reads no table. |
 | 23 | `data-layer/search-index-jobs.service.ts:104` | prisma | `claimNext` | search_index_build | none (queue claim) | **system** | Worker claim, `FOR UPDATE SKIP LOCKED`. The statement comes from `common/fair-queue.ts`: oldest first, or organizations taking turns when there are many. |
 | 24 | `data-layer/search-index.service.ts:316` | prisma | `reconcileScope` | pg_indexes, pg_class, pg_index (catalog); DDL on observation | item id from `buildForOrg(job.orgId)` item list | **system** | Search index worker. Items come from `item.findMany({ orgId: job.orgId })`. Index DDL only, no rows returned. |
