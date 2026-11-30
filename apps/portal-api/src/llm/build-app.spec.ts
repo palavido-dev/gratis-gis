@@ -5,7 +5,10 @@ import { buildAppData, needsCustomApp } from './build-app.js';
 import type { AppWidget } from './build-plan.js';
 
 const targets = [{ dataLayerId: 'item-1', layerKey: 'buildings' }];
-const app = (widgets: AppWidget[]) => ({ title: 'A', widgets });
+const app = (widgets: AppWidget[]) => ({
+  title: 'A',
+  widgets: widgets.map((kind) => ({ kind })),
+});
 
 describe('buildAppData', () => {
   it('keeps the plain viewer, with its default tools, when no widgets are named', () => {
@@ -74,6 +77,22 @@ describe('buildAppData', () => {
       .filter((widget) => widget.kind !== 'map' && widget.layout.colSpan <= 16)
       .map((widget) => `${widget.layout.col}:${widget.layout.row}`);
     expect(new Set(cells).size).toBe(cells.length);
+  });
+
+  it('points the attribute table at the layer its widget names', () => {
+    const two = [
+      { dataLayerId: 'item-1', layerKey: 'buildings' },
+      { dataLayerId: 'item-2', layerKey: 'lots' },
+    ];
+    const data = buildAppData(
+      { title: 'A', widgets: [{ kind: 'whats-here' }, { kind: 'attribute-table', layerRef: 'lots' }] },
+      'map-1',
+      two,
+      ['buildings', 'lots'],
+    );
+    const custom = (data.config as { custom: CustomAppData }).custom;
+    const table = custom.pages[0]!.widgets.find((widget) => widget.kind === 'attribute-table')!;
+    expect((table.config as { sourceId?: string }).sourceId).toBe(custom.sources![1]!.id);
   });
 
   it('leaves the table out when there is no layer to read', () => {
