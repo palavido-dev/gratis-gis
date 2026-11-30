@@ -24,6 +24,8 @@ import { PolicyModule } from '../policy/policy.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { OfflinePackageCoreModule } from '../offline-package/offline-package-core.module.js';
 import { AdminAuditModule } from '../admin/admin-audit.module.js';
+import { AppPackageController } from '../app-package/app-package.controller.js';
+import { AppPackageService } from '../app-package/app-package.service.js';
 
 @Module({
   imports: [
@@ -48,6 +50,7 @@ import { AdminAuditModule } from '../admin/admin-audit.module.js';
     ServiceProbeController,
     DrawingsController,
     CommentsController,
+    AppPackageController,
   ],
   providers: [
     ItemsService,
@@ -61,6 +64,7 @@ import { AdminAuditModule } from '../admin/admin-audit.module.js';
     ItemBboxRefreshService,
     DrawingsService,
     CommentsService,
+    AppPackageService,
   ],
   exports: [
     ItemsService,

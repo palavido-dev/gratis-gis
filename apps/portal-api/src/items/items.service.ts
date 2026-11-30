@@ -838,19 +838,20 @@ export function sanitizeAttributionInData(data: unknown, depth = 0): unknown {
 
   const source = data as Record<string, unknown>;
   let changed = false;
-  const next: Record<string, unknown> = {};
+  const entries: [string, unknown][] = [];
   for (const [key, value] of Object.entries(source)) {
     if (key === 'attribution' && typeof value === 'string') {
       const cleaned = sanitizeAttributionHtml(value);
       if (cleaned !== value) changed = true;
-      next[key] = cleaned;
+      entries.push([key, cleaned]);
       continue;
     }
     const cleaned = sanitizeAttributionInData(value, depth + 1);
     if (cleaned !== value) changed = true;
-    next[key] = cleaned;
+    entries.push([key, cleaned]);
   }
-  return changed ? next : data;
+  // fromEntries defines own properties, so a `__proto__` key stays plain data.
+  return changed ? Object.fromEntries(entries) : data;
 }
 
 /**

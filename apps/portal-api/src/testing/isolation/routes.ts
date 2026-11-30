@@ -605,6 +605,29 @@ export const ROUTES: Record<string, RouteEntry> = {
   }),
   'POST /api/items/:id/copy': write({ body: () => ({ title: 'copied' }), expect: [404] }),
   'POST /api/items/:id/save-as-template': write({ body: () => ({ title: 'template' }), expect: [404] }),
+  'GET /api/items/:id/app-package': read({
+    params: { id: 'web_app:private' },
+    control: [400],
+    reason: 'the seeded app is not a custom app, so the owner gets 400; B must get 404 before that check',
+  }),
+  'POST /api/items/app-package/preview': own({
+    body: () => ({ package: { format: 'gratisgis-app' } }),
+    expect: [400],
+    reason: 'a file with no app is refused with 400; the check is that nothing of A is read or changed',
+  }),
+  'POST /api/items/app-package/check': own({
+    body: (v) => ({
+      dependency: { id: ids(v).layer, type: 'data_layer', title: 'Sites' },
+      itemId: ids(v).layer,
+    }),
+    expect: [404],
+    reason: "names A's layer as the item to check against; B must read it as not found",
+  }),
+  'POST /api/items/app-package/import': own({
+    body: () => ({ package: { format: 'gratisgis-app' } }),
+    expect: [400],
+    reason: 'a file with no app is refused with 400; nothing is created',
+  }),
   'PATCH /api/items/:id': write({ body: () => ({ title: 'renamed' }) }),
   'PATCH /api/items/:id/owner': write({ body: (_v, c) => ({ newOwnerId: c.users.admin.id }) }),
   'POST /api/items/:id/share': write({
@@ -1203,6 +1226,8 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/admin/export-ago/jobs/:id/cancel': SEND_OUT,
   'POST /api/geocode/probe-arcgis': READ,
   'POST /api/items/derived-layer:preview': READ,
+  'POST /api/items/app-package/preview': READ,
+  'POST /api/items/app-package/check': READ,
   'POST /api/items/:id/report': READ,
   'POST /api/reports/preview': READ,
   'POST /api/items/:id/layers/:layerId/expressions/evaluate': READ,

@@ -80,7 +80,9 @@ the front.
 Matthew designs, directs, and reviews, and he is the final say. AI
 assists with the coding. Releases follow the monthly schedule in
 [docs/VERSIONING.md](./docs/VERSIONING.md#release-schedule). Matthew
-makes the product, security-default, and licensing calls.
+makes the product, security-default, and licensing calls. The full
+account of how AI is used, and the checks every change passes, is in
+[docs/AI-ASSISTED-DEVELOPMENT.md](./docs/AI-ASSISTED-DEVELOPMENT.md).
 
 Contributions that used AI assistance are welcome when the contributor
 takes responsibility for the change and says so in the pull request
