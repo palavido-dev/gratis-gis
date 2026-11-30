@@ -9,6 +9,20 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ### Added
 
 - A custom app's header can now show a logo and wear the theme's header colors. In the app settings, pick a logo image (an uploaded file or a web address), give it alt text and an optional link, and tick "Hide the title text" when the logo already carries the name. A new "Use the theme's header colors" option paints the header bar and the page tabs with the theme's header colors, with the active tab marked in the header text color. The option is off by default, so apps saved before this look exactly as they did. The header bar also shows in the app designer's canvas now. The Aurora and Forest themes' header backgrounds are a little darker so their subtitles meet WCAG AA contrast, which slightly changes the header band of existing apps that use those two themes; a test now checks contrast for every built-in theme.
+- People an organization import creates can now sign in. The importer
+  makes them disabled with no sign-in account, so turning them on in
+  Admin did nothing. The Users page shows a notice while people are
+  waiting, and one button creates each sign-in account, turns the
+  person on and emails a link to set a password. If the email cannot be
+  sent the person is still turned on, and Reset password sends it
+  again. Someone who already has an account, has no real email address,
+  or whose address is taken by another account is left as they are.
+  `operator org:import --apply --invite` does the same for everyone the
+  import left waiting; add `--no-setup-email` for an org that signs in
+  through SSO. Each invite is recorded in the admin audit log. Imported
+  people are marked as waiting for an invite (new `user.pending_invite_at`
+  column), so the Keycloak sync no longer treats them as removed from the
+  realm.
 - An Export page in Admin (Admin, Data, Export organization data) and a "Download my items" entry in the user menu. An admin can start an export of the whole organization in the layer formats they tick, or the full organization archive, watch its progress, download the finished zip through a short-lived link, and delete it. Anyone can export the items they own from their own page, and sees only their own exports. The Export page keeps working while the organization is read-only or suspended, and the suspended notice now links to it.
 - What's Here areas now count against an organization. On an install serving more than one organization, each saved area is tagged with the organization it belongs to (a signed-in person's own, an organization's own address, or the organization of the public map named in the request), is hidden from every other organization, and counts against that organization's own ceiling of 5,000 areas and 32 MB (`AOI_MAX_ROWS_PER_ORG`, `AOI_MAX_BYTES_PER_ORG`). People who are not signed in may use half of that room, so a stranger cannot crowd out an organization's own members. A burst on one organization's public map can no longer use up the room other organizations have; the install-wide ceilings now apply only to areas that carry no organization (self-hosted installs). The map sends its item id with the request. Areas saved before this update carry no organization and simply expire within a week; a screen that held one registers it again on its own. Self-hosted installs are not changed.
 - The production compose file can now start a hosted install in multi mode. Setting `APP_DATABASE_URL` in `.env.prod` replaces the table owner login that the API, worker, script runner and point cloud worker use as `DATABASE_URL` (it is empty by default, so self-hosted installs are unchanged). The script runner now also receives `SYSTEM_DATABASE_URL` and `DB_SYSTEM_POOL_MAX`; without them it stopped at boot in multi mode. The header of `create-db-roles.sh` no longer tells you not to use the app login.
