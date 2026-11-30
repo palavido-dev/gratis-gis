@@ -472,6 +472,11 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'planned', 'https://example.test/sharing/rest', $3, 'someone', '{"categories":["files"]}'::jsonb) RETURNING id`,
     [id, admin.id, `export-${fx.slug}.example.test|org`],
   );
+  await pool.query(
+    `INSERT INTO ago_export_map (org_id, target_key, kind, source_id, target_id, state, fingerprint)
+     VALUES ($1, $2, 'file', $3, $4, 'done', 'fp')`,
+    [id, `export-${fx.slug}.example.test|org`, `item-${fx.slug}`, `target-${fx.slug}`],
+  );
   // An AGO connection owned by the org (multi mode scopes these per
   // org). The host differs per org so a leak shows in a response.
   const agoHost = `ago-${fx.slug}.example.test`;
