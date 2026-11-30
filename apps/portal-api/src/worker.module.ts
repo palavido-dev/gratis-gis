@@ -4,12 +4,14 @@ import { ConfigModule } from '@nestjs/config';
 
 import { ImportJobsWorkerModule } from './import-jobs/import-jobs-worker.module.js';
 import { LeaderElectionModule } from './cron/leader-election.module.js';
+import { JobLeaderModule } from './cron/job-leader.module.js';
 import { TileLayerWorkerModule } from './tile-layer/tile-layer-worker.module.js';
 import { OfflinePackageWorkerModule } from './offline-package/offline-package-worker.module.js';
 import { AnalysisBridgeModule } from './analysis/analysis-bridge.module.js';
 import { ScriptsModule } from './scripts/scripts.module.js';
 import { SearchIndexWorkerModule } from './data-layer/search-index-worker.module.js';
 import { GeocoderWorkerModule } from './geocoder/geocoder-worker.module.js';
+import { RoutingWorkerModule } from './routing/routing-worker.module.js';
 import { OrgExportWorkerModule } from './org-export/org-export-worker.module.js';
 import { FeedRefreshWorkerModule } from './feed-refresh/feed-refresh-worker.module.js';
 
@@ -31,6 +33,7 @@ import { FeedRefreshWorkerModule } from './feed-refresh/feed-refresh-worker.modu
     // it.
     ConfigModule.forRoot({ isGlobal: true }),
     LeaderElectionModule,
+    JobLeaderModule,
     ImportJobsWorkerModule,
     // Tile-layer pyramid worker (raster-upload follow-up).
     // Polls cog-ready tile_layer items and builds a PMTiles
@@ -54,6 +57,7 @@ import { FeedRefreshWorkerModule } from './feed-refresh/feed-refresh-worker.modu
     // API queues, so index builds never run inside an HTTP request.
     SearchIndexWorkerModule,
     GeocoderWorkerModule,
+    RoutingWorkerModule,
     // #869: builds the zip of an org's data.
     OrgExportWorkerModule,
     // #871: refreshes layers from a web address on a schedule.
