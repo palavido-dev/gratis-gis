@@ -5984,6 +5984,9 @@ export const de: Partial<CatalogShape> = {
     flat: "flach",
     differed: "Die Daten haben sich nach Ihrer Anfrage geändert, daher weicht das Gespeicherte von dem Gezeigten ab. Die gespeicherten Werte stehen unten.",
     conflict: "Diese Karte wurde nach Ihrer Anfrage von jemand anderem gespeichert. Fragen Sie erneut, um die Änderung auf deren Version zu sehen.",
+    raisedBy: "{field}, in {unit}",
+    unitMeters: "Metern",
+    unitFeet: "Fuß",
   },
   aiDraft: {
     title: 'Zu diesem Element fragen',

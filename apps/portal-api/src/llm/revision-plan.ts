@@ -225,6 +225,12 @@ export function applyRevision(
   return next;
 }
 
+/** How a layer is raised: by which field, in which unit. */
+export interface RaisedValue {
+  field: string;
+  unit: 'meters' | 'feet';
+}
+
 /** What a layer's style is, in terms a person can read and a client can translate. */
 export interface StyleValue {
   kind: 'simple' | 'class-breaks' | 'unique-values';
@@ -248,8 +254,8 @@ export type RevisionChange =
       layerId: string;
       layerTitle: string;
       what: 'extrusion';
-      before: string | null;
-      after: string | null;
+      before: RaisedValue | null;
+      after: RaisedValue | null;
     };
 
 function styleOf(renderer: MapData['layers'][number]['renderer']): StyleValue {
@@ -260,9 +266,23 @@ function styleOf(renderer: MapData['layers'][number]['renderer']): StyleValue {
   return { kind: 'simple' };
 }
 
-function raisedBy(layer: MapData['layers'][number]): string | null {
+function raisedBy(layer: MapData['layers'][number]): RaisedValue | null {
   const extrusion = layer.style.polygon.extrusion;
-  return extrusion?.enabled ? extrusion.heightField : null;
+  if (!extrusion?.enabled) return null;
+  return {
+    field: extrusion.heightField,
+    unit: extrusion.heightMultiplier === 0.3048 ? 'feet' : 'meters',
+  };
+}
+
+/** The four color slots a layer color writes. */
+function colorSlots(layer: MapData['layers'][number]): string[] {
+  return [
+    layer.style.polygon.fillColor,
+    layer.style.point.color,
+    layer.style.line.color,
+    layer.style.polygon.strokeColor,
+  ];
 }
 
 /** Everything that differs between the map now and the map after the revision. */
@@ -286,15 +306,18 @@ export function describeChanges(
     const old = before.layers.find((entry) => entry.id === layer.id);
     if (!old) continue;
     const ref = { layerId: layer.id, layerTitle: layer.title, scope: 'layer' as const };
-    const colorBefore = old.style.polygon.fillColor;
-    const colorAfter = layer.style.polygon.fillColor;
-    if (colorBefore !== colorAfter) {
-      out.push({ ...ref, what: 'color', before: colorBefore, after: colorAfter });
+    // Every slot a color writes is compared, so a change to only the point or
+    // line color still shows. The line names the first slot that moved.
+    const slotsBefore = colorSlots(old);
+    const slotsAfter = colorSlots(layer);
+    const moved = slotsAfter.findIndex((value, index) => value !== slotsBefore[index]);
+    if (moved >= 0) {
+      out.push({ ...ref, what: 'color', before: slotsBefore[moved]!, after: slotsAfter[moved]! });
     }
     if (JSON.stringify(old.renderer) !== JSON.stringify(layer.renderer)) {
       out.push({ ...ref, what: 'style', before: styleOf(old.renderer), after: styleOf(layer.renderer) });
     }
-    if (raisedBy(old) !== raisedBy(layer)) {
+    if (JSON.stringify(raisedBy(old)) !== JSON.stringify(raisedBy(layer))) {
       out.push({ ...ref, what: 'extrusion', before: raisedBy(old), after: raisedBy(layer) });
     }
   }

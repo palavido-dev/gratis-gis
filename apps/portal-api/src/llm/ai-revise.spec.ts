@@ -93,6 +93,48 @@ describe('parseRevision', () => {
   });
 });
 
+describe('describeChanges covers everything approve writes', () => {
+  it('shows a color that only moved a point or line slot', () => {
+    const data = mapData();
+    data.layers[0]!.style.point.color = '#111111';
+    data.layers[0]!.style.line.color = '#111111';
+    data.layers[0]!.style.polygon.fillColor = '#c2410c';
+    data.layers[0]!.style.polygon.strokeColor = '#c2410c';
+    const rev = parseRevision(
+      JSON.stringify({ layers: [{ layerId: 'ml1', color: '#c2410c' }] }),
+      known,
+    );
+    const next = applyRevision(data as never, rev, new Map(), []);
+    const changes = describeChanges(data as never, next, 'T', null);
+    expect(changes).toEqual([
+      expect.objectContaining({ what: 'color', before: '#111111', after: '#c2410c' }),
+    ]);
+  });
+
+  it('shows a change of 3D unit on its own', () => {
+    const data = mapData();
+    data.pitch = 40;
+    (data.layers[0]!.style.polygon as Record<string, unknown>).extrusion = {
+      enabled: true,
+      heightField: 'height',
+      heightMultiplier: 1,
+    };
+    const rev = parseRevision(
+      JSON.stringify({ layers: [{ layerId: 'ml1', extrusion: { field: 'height', unit: 'feet' } }] }),
+      known,
+    );
+    const next = applyRevision(data as never, rev, new Map(), []);
+    const changes = describeChanges(data as never, next, 'T', null);
+    expect(changes).toEqual([
+      expect.objectContaining({
+        what: 'extrusion',
+        before: { field: 'height', unit: 'meters' },
+        after: { field: 'height', unit: 'feet' },
+      }),
+    ]);
+  });
+});
+
 describe('applyRevision', () => {
   it('changes only what it names and never mutates the original', () => {
     const data = mapData();

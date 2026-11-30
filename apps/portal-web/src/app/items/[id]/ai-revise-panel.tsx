@@ -13,12 +13,17 @@ interface StyleValue {
   classes?: number;
 }
 
+interface Raised {
+  field: string;
+  unit: 'meters' | 'feet';
+}
+
 type Change =
   | { scope: 'map'; what: 'title'; before: string; after: string }
   | { scope: 'map'; what: 'pitch' | 'bearing'; before: number; after: number }
   | { scope: 'layer'; layerId: string; layerTitle: string; what: 'color'; before: string; after: string }
   | { scope: 'layer'; layerId: string; layerTitle: string; what: 'style'; before: StyleValue; after: StyleValue }
-  | { scope: 'layer'; layerId: string; layerTitle: string; what: 'extrusion'; before: string | null; after: string | null };
+  | { scope: 'layer'; layerId: string; layerTitle: string; what: 'extrusion'; before: Raised | null; after: Raised | null };
 
 interface Note {
   source: 'model' | 'server';
@@ -72,12 +77,20 @@ export function AiRevisePanel({ itemId }: { itemId: string }) {
           before: style(change.before),
           after: style(change.after),
         });
-      case 'extrusion':
+      case 'extrusion': {
+        const raised = (value: Raised | null) =>
+          value
+            ? t('aiRevise.raisedBy', {
+                field: value.field,
+                unit: t(value.unit === 'feet' ? 'aiRevise.unitFeet' : 'aiRevise.unitMeters'),
+              })
+            : t('aiRevise.flat');
         return t('aiRevise.changeExtrusion', {
           layer: change.layerTitle,
-          before: change.before ?? t('aiRevise.flat'),
-          after: change.after ?? t('aiRevise.flat'),
+          before: raised(change.before),
+          after: raised(change.after),
         });
+      }
     }
   }
 

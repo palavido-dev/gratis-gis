@@ -5966,6 +5966,9 @@ export const ptBR: Partial<CatalogShape> = {
     flat: "plano",
     differed: "Os dados mudaram depois do seu pedido, então o que foi salvo difere do que foi mostrado. Os valores salvos estão listados abaixo.",
     conflict: "Este mapa foi salvo por outra pessoa depois do seu pedido. Peça novamente para ver a mudança sobre a versão dela.",
+    raisedBy: "{field}, em {unit}",
+    unitMeters: "metros",
+    unitFeet: "pés",
   },
   aiDraft: {
     title: 'Perguntar sobre este item',

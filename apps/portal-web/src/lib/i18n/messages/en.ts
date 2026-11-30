@@ -6210,6 +6210,9 @@ export const en = {
     flat: "flat",
     differed: "The data changed after you asked, so what was saved differs from what you were shown. The values saved are listed below.",
     conflict: "This map was saved by someone else after you asked. Ask again to see the change on top of their version.",
+    raisedBy: "{field}, in {unit}",
+    unitMeters: "meters",
+    unitFeet: "feet",
   },
   aiDraft: {
     title: 'Ask about this item',

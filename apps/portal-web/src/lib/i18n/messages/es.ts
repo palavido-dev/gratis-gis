@@ -6046,6 +6046,9 @@ export const es: Partial<CatalogShape> = {
     flat: "plano",
     differed: "Los datos cambiaron después de tu solicitud, así que lo guardado difiere de lo que viste. Los valores guardados aparecen abajo.",
     conflict: "Otra persona guardó este mapa después de tu solicitud. Vuelve a pedirlo para ver el cambio sobre su versión.",
+    raisedBy: "{field}, en {unit}",
+    unitMeters: "metros",
+    unitFeet: "pies",
   },
   aiDraft: {
     title: 'Preguntar sobre este elemento',

@@ -5976,6 +5976,9 @@ export const fr: Partial<CatalogShape> = {
     flat: "plat",
     differed: "Les données ont changé après votre demande, donc ce qui a été enregistré diffère de ce qui vous a été montré. Les valeurs enregistrées sont listées ci-dessous.",
     conflict: "Cette carte a été enregistrée par quelqu’un d’autre après votre demande. Redemandez pour voir la modification sur sa version.",
+    raisedBy: "{field}, en {unit}",
+    unitMeters: "mètres",
+    unitFeet: "pieds",
   },
   aiDraft: {
     title: 'Demander à propos de cet élément',
