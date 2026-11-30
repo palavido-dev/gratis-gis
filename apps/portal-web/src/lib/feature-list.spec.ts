@@ -49,6 +49,15 @@ describe('feature list paging (#851)', () => {
   it('asks for more only while the server says there is more', () => {
     expect(nextLimit(50, 50, false)).toBeNull();
     expect(nextLimit(50, 50, true)).toBe(100);
+    expect(nextLimit(100, 50, true)).toBe(200);
+    let l = 50;
+    let reads = 1;
+    while (nextLimit(l, 50, true) !== null) {
+      l = nextLimit(l, 50, true) as number;
+      reads++;
+    }
+    expect(l).toBe(FEATURE_LIST_SERVER_MAX);
+    expect(reads).toBeLessThanOrEqual(8);
   });
 
   it('stops at the server ceiling and says so instead of stopping silently', () => {

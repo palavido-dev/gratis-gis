@@ -54,7 +54,8 @@ export function buildFeatureListParams(q: FeatureListQuery): URLSearchParams {
  * re-reads from the top with a larger limit. That is cheap (attributes
  * only, no geometry) and bounded by the ceiling, and it keeps every row
  * read from one consistent snapshot. At the ceiling the list says so
- * (see `listFooter`) instead of stopping silently.
+ * (see `listFooter`) instead of stopping silently. The limit doubles on
+ * each load (50, 100, 200 ... 5000), so the full list takes 8 reads.
  */
 export function nextLimit(
   current: number,
@@ -63,7 +64,7 @@ export function nextLimit(
 ): number | null {
   if (!truncated) return null;
   if (current >= FEATURE_LIST_SERVER_MAX) return null;
-  return Math.min(FEATURE_LIST_SERVER_MAX, current + pageSize);
+  return Math.min(FEATURE_LIST_SERVER_MAX, Math.max(current + pageSize, current * 2));
 }
 
 export type ListFooter = 'none' | 'loading-more' | 'ceiling';
