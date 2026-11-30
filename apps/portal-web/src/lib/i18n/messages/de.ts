@@ -5017,6 +5017,104 @@ export const de: Partial<CatalogShape> = {
       'Ein Schema oder eine Tabelle aus einer externen PostGIS-Datenbank in eine Portal-data_layer ziehen. Noch nicht implementiert.',
   },
 
+  adminExportAgo: {
+    back:
+      'Zurück zu den Migrationen',
+    title:
+      'Nach ArcGIS Online oder Enterprise',
+    intro:
+      'Senden Sie die Feature-Layer und hochgeladenen Dateien dieser Organisation an eine ArcGIS-Organisation. Melden Sie sich an, führen Sie einen Testlauf aus, um zu sehen, was passiert, und senden Sie dann. Karten und Gruppen werden noch nicht gesendet.',
+    connection:
+      'ArcGIS-Verbindung',
+    noConnections:
+      'Fügen Sie zuerst auf der Importseite eine Verbindung hinzu (Verbindungen verwalten).',
+    whatToSend:
+      'Was gesendet wird',
+    cat: {
+      feature_layers:
+        'Feature-Layer (Felder, Auswahllisten, Features, Anhänge)',
+      files:
+        'Hochgeladene Dateien',
+    },
+    consentHeading:
+      'Vor der Anmeldung',
+    consent1:
+      'Mit der Anmeldung darf dieses Portal bis zu zwei Stunden das gesamte ArcGIS-Konto nutzen, mit dem Sie sich anmelden. ArcGIS-Anmeldungen haben keinen engeren Geltungsbereich. Das Portal legt nur die im Testlauf aufgeführten Elemente an und löscht die Anmeldung, wenn der Export endet.',
+    consent2:
+      'Ein Organisationsexport enthält die Elemente aller Mitglieder, auch die privaten.',
+    consent3:
+      'Alles wird unter dem ArcGIS-Konto angelegt, mit dem Sie sich anmelden.',
+    consent4:
+      'Wenn Sie geänderte Layer ersetzen lassen, wird jeder dieser ArcGIS-Layer geleert und neu befüllt.',
+    consentCheck:
+      'Ich stimme zu, die Inhalte dieser Organisation an die ArcGIS-Organisation zu senden, bei der ich mich anmelde.',
+    signIn:
+      'Bei ArcGIS anmelden',
+    callbackWorking:
+      'Anmeldung wird abgeschlossen...',
+    callbackFailed:
+      'Anmeldung fehlgeschlagen',
+    callbackMissing:
+      'ArcGIS hat keinen Anmeldecode zurückgegeben. Das Anmeldefenster wurde möglicherweise abgebrochen.',
+    startOver:
+      'Neu beginnen',
+    signedInAs:
+      'Angemeldet bei {host} als {user}',
+    runDryRun:
+      'Testlauf ausführen',
+    send:
+      'Jetzt senden',
+    cancel:
+      'Diesen Export abbrechen',
+    replaceOption:
+      'Wenn sich bereits Gesendetes geändert hat, in ArcGIS ersetzen (leert den Layer und befüllt ihn neu)',
+    rerunForChoice: 'Sie haben diese Auswahl geändert. Führen Sie den Testlauf erneut aus, um sie anzuwenden.',
+    progress:
+      '{done} von {total} erledigt',
+    planHeading:
+      'Testlauf: Was passieren wird',
+    notSentHeading:
+      'Von dieser Version nicht gesendet',
+    layerCounts:
+      '{name}: {features} Features, {attachments} Anhänge',
+    resultHeading:
+      'Ergebnis',
+    resultCounts:
+      'Gesendet {sent}, übersprungen {skipped}, fehlgeschlagen {failed}.',
+    status: {
+      create:
+        'Wird angelegt',
+      resume:
+        'Wird neu aufgebaut (ein früherer Lauf wurde unterbrochen)',
+      unchanged:
+        'Bereits gesendet, unverändert',
+      changed_skip:
+        'Seit dem Senden geändert, bleibt unverändert',
+      changed_replace:
+        'Seit dem Senden geändert, wird ersetzt',
+      blocked:
+        'Kann nicht gesendet werden',
+    },
+    jobStatus: {
+      signed_in:
+        'Angemeldet',
+      planning:
+        'Testlauf läuft',
+      planned:
+        'Testlauf bereit',
+      queued:
+        'Wartet auf den Start',
+      running:
+        'Wird gesendet',
+      succeeded:
+        'Fertig',
+      failed:
+        'Fehlgeschlagen',
+      cancelled:
+        'Abgebrochen',
+    },
+  },
+
   /** Form designer + runtime (#162). */
   formDesigner: {
     shell: {

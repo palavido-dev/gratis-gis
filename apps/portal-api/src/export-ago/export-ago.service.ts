@@ -53,11 +53,12 @@ export const TOKEN_MINUTES = 120;
 export const EXPORT_MAX_RUNNING = 1;
 
 /** Version of the consent the admin agreed to; bump when the wording changes. */
-export const CONSENT_VERSION = 1;
+export const CONSENT_VERSION = 2;
 export const CONSENT_STATEMENT = [
   'Signing in gives this portal the use of the whole ArcGIS account you sign in with for up to two hours. ArcGIS sign-ins have no narrower scope; the portal only uses it to create the items listed in the dry run, and deletes it when the export ends.',
   'An organization export includes every member\'s items, private ones too.',
   'Items are created under the ArcGIS account you sign in with.',
+  'If you choose to replace layers that changed, each of those ArcGIS layers is emptied and refilled.',
 ];
 const HEARTBEAT_MS = 30_000;
 const RECLAIM_INTERVAL_MS = 60_000;
@@ -297,8 +298,11 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
 
   /** Dry run: reads everything, sends nothing, writes the report. */
   async startPlan(user: AuthUser, id: string, raw: Partial<ExportSelection> | undefined): Promise<AgoExportJobDto> {
+    return this.withSlot(() => this.startPlanInner(user, id, raw));
+  }
+
+  private async startPlanInner(user: AuthUser, id: string, raw: Partial<ExportSelection> | undefined): Promise<AgoExportJobDto> {
     const job = await this.mineAsSigner(user, id);
-    this.assertCapacity();
     if (!['signed_in', 'planned'].includes(job.status)) throw new ConflictException(`This export is ${job.status}; it cannot be planned now.`);
     this.assertToken(job);
     const consent = job.consent as { categories: string[] };
@@ -316,14 +320,18 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       },
     }));
     if (updated.count !== 1) throw new ConflictException('This export changed while you were starting it. Reload and try again.');
+    const dto = toDto(await this.mine(user, id));
     this.launch(user, id, () => this.doPlan(user.orgId, user.id, id));
-    return toDto(await this.mine(user, id));
+    return dto;
   }
 
   /** Run what the admin saw in the dry run. A different selection needs a new dry run. */
   async startRun(user: AuthUser, id: string, raw: Partial<ExportSelection> | undefined): Promise<AgoExportJobDto> {
+    return this.withSlot(() => this.startRunInner(user, id, raw));
+  }
+
+  private async startRunInner(user: AuthUser, id: string, raw: Partial<ExportSelection> | undefined): Promise<AgoExportJobDto> {
     const job = await this.mineAsSigner(user, id);
-    this.assertCapacity();
     if (job.status !== 'planned' || !job.plan) throw new ConflictException('Run the dry run first, then send.');
     this.assertToken(job);
     const plan = job.plan as unknown as PlanReport;
@@ -347,8 +355,9 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       outcome: 'succeeded',
       detail: { categories: selection.categories, targetHost: new URL(job.portalUrl).host },
     });
+    const dto = toDto(await this.mine(user, id));
     this.launch(user, id, () => this.doRun(user.orgId, user.id, id, selection));
-    return toDto(await this.mine(user, id));
+    return dto;
   }
 
   async cancel(user: AuthUser, id: string): Promise<AgoExportJobDto> {
@@ -397,6 +406,23 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
     }
   }
 
+  /**
+   * Take this server's one slot before anything else is checked, in the
+   * same tick as the check, so two orgs cannot both pass it. A start that
+   * fails gives the slot back; one that launches keeps it until the work
+   * ends.
+   */
+  private async withSlot<T>(start: () => Promise<T>): Promise<T> {
+    this.assertCapacity();
+    this.running += 1;
+    try {
+      return await start();
+    } catch (e) {
+      this.running -= 1;
+      throw e;
+    }
+  }
+
   private async mine(user: AuthUser, id: string): Promise<AgoExportJob> {
     const row = await this.prisma.agoExportJob.findFirst({ where: { id, orgId: user.orgId } });
     if (!row) throw new NotFoundException('Export not found.');
@@ -411,7 +437,7 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
 
   private launch(user: AuthUser, id: string, fn: () => Promise<void>): void {
     const orgId = user.orgId;
-    this.running += 1;
+    // The slot was taken by withSlot; the end of the work gives it back.
     setImmediate(() => {
       void runAsOrg(orgId, fn)
         .catch(async (e: unknown) => {

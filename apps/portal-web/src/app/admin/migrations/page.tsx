@@ -60,7 +60,7 @@ export default async function AdminMigrationsPage() {
           plannedLabel={t('adminMigrations.statusPlanned', undefined, locale)}
         />
         <MigrationCard
-          href="#"
+          href="/admin/migrations/to-ago"
           icon={<CloudUpload className="h-5 w-5" />}
           direction={t('adminMigrations.directionExport', undefined, locale)}
           title={t('adminMigrations.cardAgoExportTitle', undefined, locale)}
@@ -69,7 +69,7 @@ export default async function AdminMigrationsPage() {
             undefined,
             locale,
           )}
-          status="planned"
+          status="ready"
           plannedLabel={t('adminMigrations.statusPlanned', undefined, locale)}
         />
         <MigrationCard

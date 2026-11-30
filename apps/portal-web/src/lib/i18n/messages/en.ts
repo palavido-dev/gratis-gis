@@ -5234,13 +5234,111 @@ export const en = {
       "Mirror Web Maps, hosted services, tile layers, and file attachments from an AGO portal into GratisGIS. Folder layout and sharing scope are preserved. Apps, dashboards, and forms are not imported (their runtimes don't translate cleanly).",
     cardAgoExportTitle: 'To ArcGIS Online',
     cardAgoExportDescription:
-      'Push portal maps and data layers back out to AGO. Not yet implemented.',
+      "Send this organization's feature layers and uploaded files to an ArcGIS Online or Enterprise organization. Maps and groups follow.",
     cardQgisTitle: 'From QGIS project',
     cardQgisDescription:
       'Read a .qgs / .qgz project file, recreate its layers and styles as portal items. Not yet implemented.',
     cardPostgisTitle: 'From external PostGIS',
     cardPostgisDescription:
       'Pull a schema or table from an external PostGIS database into a portal data_layer. Not yet implemented.',
+  },
+
+  adminExportAgo: {
+    back:
+      'Back to migrations',
+    title:
+      'To ArcGIS Online or Enterprise',
+    intro:
+      'Send this organization\'s feature layers and uploaded files to an ArcGIS organization. Sign in, run a dry run to see what will happen, then send. Maps and groups are not sent yet.',
+    connection:
+      'ArcGIS connection',
+    noConnections:
+      'Add a connection first, on the import page (Manage connections).',
+    whatToSend:
+      'What to send',
+    cat: {
+      feature_layers:
+        'Feature layers (fields, pick lists, features, attachments)',
+      files:
+        'Uploaded files',
+    },
+    consentHeading:
+      'Before you sign in',
+    consent1:
+      'Signing in gives this portal the use of the whole ArcGIS account you sign in with for up to two hours. ArcGIS sign-ins have no narrower scope. The portal only creates the items listed in the dry run, and deletes the sign-in when the export ends.',
+    consent2:
+      'An organization export includes every member\'s items, private ones too.',
+    consent3:
+      'Everything is created under the ArcGIS account you sign in with.',
+    consent4:
+      'If you choose to replace layers that changed, each of those ArcGIS layers is emptied and refilled.',
+    consentCheck:
+      'I agree to send this organization\'s content to the ArcGIS organization I sign in to.',
+    signIn:
+      'Sign in to ArcGIS',
+    callbackWorking:
+      'Finishing sign-in...',
+    callbackFailed:
+      'Sign-in failed',
+    callbackMissing:
+      'ArcGIS did not return a sign-in code. The sign-in window may have been cancelled.',
+    startOver:
+      'Start over',
+    signedInAs:
+      'Signed in to {host} as {user}',
+    runDryRun:
+      'Run the dry run',
+    send:
+      'Send now',
+    cancel:
+      'Cancel this export',
+    replaceOption:
+      'If something I already sent has changed, replace it in ArcGIS (empties and refills that layer)',
+    rerunForChoice: 'You changed this choice. Run the dry run again to apply it.',
+    progress:
+      '{done} of {total} done',
+    planHeading:
+      'Dry run: what will happen',
+    notSentHeading:
+      'Not sent by this version',
+    layerCounts:
+      '{name}: {features} features, {attachments} attachments',
+    resultHeading:
+      'Result',
+    resultCounts:
+      'Sent {sent}, skipped {skipped}, failed {failed}.',
+    status: {
+      create:
+        'Will be created',
+      resume:
+        'Will be rebuilt (an earlier run stopped)',
+      unchanged:
+        'Already sent, unchanged',
+      changed_skip:
+        'Changed since it was sent, left as it is',
+      changed_replace:
+        'Changed since it was sent, will be replaced',
+      blocked:
+        'Cannot be sent',
+    },
+    jobStatus: {
+      signed_in:
+        'Signed in',
+      planning:
+        'Dry run in progress',
+      planned:
+        'Dry run ready',
+      queued:
+        'Waiting to start',
+      running:
+        'Sending',
+      succeeded:
+        'Done',
+      failed:
+        'Failed',
+      cancelled:
+        'Cancelled',
+    },
   },
 
   /** Form designer + runtime (#162). */
