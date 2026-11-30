@@ -46,6 +46,8 @@ export * from './custom-app';
 export * from './number-format';
 export * from './source-scope';
 export * from './filter-match';
+export * from './filter-date';
+export * from './filter-compare';
 export * from './layer-schema-canonical';
 export * from './app-themes';
 export * from './share-clip';

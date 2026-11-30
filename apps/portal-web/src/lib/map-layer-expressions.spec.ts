@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { combineFilter, timeBinsColorExpression } from './map-layer-expressions';
+import { clauseToExpr, combineFilter, timeBinsColorExpression } from './map-layer-expressions';
 
 describe('map layer expressions', () => {
   it('adds the attribute filter to the geometry filter', () => {
@@ -82,5 +82,24 @@ describe('map layer expressions', () => {
         defaultColor: '#999',
       } as never),
     ).toBeNull();
+  });
+
+  // #852: a clause written against a calendar day compares the first
+  // ten characters of the stored text, only where that text starts
+  // like a day, so a timestamp on the last day is still on that day.
+  it('compares a date clause by calendar day', () => {
+    const e = clauseToExpr({ field: 'opened', op: '<=', value: '2000-12-31' }) as unknown[];
+    expect(e[0]).toBe('all');
+    expect(e).toContainEqual(['<=', ['slice', ['to-string', ['get', 'opened']], 0, 10], '2000-12-31']);
+    expect(e).toContainEqual(['==', ['slice', ['to-string', ['get', 'opened']], 4, 5], '-']);
+  });
+
+  it('keeps a numeric clause numeric, and drops one that is neither', () => {
+    expect(clauseToExpr({ field: 'income', op: '>', value: '15000' })).toEqual([
+      '>',
+      ['get', 'income'],
+      15000,
+    ]);
+    expect(clauseToExpr({ field: 'income', op: '>', value: 'soon' })).toBeNull();
   });
 });

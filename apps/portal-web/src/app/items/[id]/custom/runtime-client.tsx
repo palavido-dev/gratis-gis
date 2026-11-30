@@ -81,12 +81,17 @@ import type {
   MapLayerStyle,
   PanelAnchor,
   PanelArrangement,
+  FilterCompareOp,
   PrintTemplateData,
   RecipeAction,
   SourceScope,
 } from '@gratis-gis/shared-types';
 import {
   applySelectionToLayers,
+  compareKindOf,
+  compareNeedsSecond,
+  compareOpsFor,
+  compileCompare,
   customTargetLayerId,
   resolveSourceScope,
   DEFAULT_LAYER_ACCESS,
@@ -175,6 +180,11 @@ import {
   rowTitle,
   zoomBox,
 } from '@/lib/feature-list';
+import {
+  latestSelection,
+  setSelection,
+  toggleSelection,
+} from '@/lib/cross-filter-stack';
 import { ElevationProfileTool } from '../map/elevation-profile';
 import { useSharedWhatsHere, WhatsHereTool } from '../map/whats-here/whats-here-tool';
 import { resolveDemForBbox } from '@/lib/dem-resolver';
@@ -381,26 +391,40 @@ const AppRefreshContext = createContext<number>(0);
  * `resolveSourceScope`, which composes it. Two decisions are worth
  * naming here, where the clicking happens:
  *
- *   - **One selection at a time.** A second click replaces the first
- *     rather than intersecting with it. A page where three charts
- *     each hold a hidden term is a page where nobody can say what the
- *     number on screen means, and an author who wants stacked
- *     conditions has the filter widget for that.
+ *   - **One chart click at a time, filter widgets stack.** A second
+ *     chart click replaces the first rather than intersecting with it.
+ *     A page where three charts each hold a hidden term is a page
+ *     where nobody can say what the number on screen means, and an
+ *     author who wants stacked conditions has the filter widget for
+ *     that: each one combines with the others by AND (#852) and
+ *     prints what it holds.
  *   - **Scoped to a source, not global.** A selection on the storm
  *     layer says nothing about the bridges layer, so widgets reading a
  *     different source are left alone rather than being narrowed to
  *     nothing by a field they do not have.
  */
 interface CrossFilterCtx {
+  /**
+   * Every live selection, oldest first (#852). Filter widgets stack
+   * with AND; a chart click replaces the previous chart click. See
+   * lib/cross-filter-stack.ts.
+   */
+  selections: CrossFilterSelection[];
+  /** The most recently published selection, or null. */
   selection: CrossFilterSelection | null;
-  /** Passing a selection equal to the current one clears it. */
+  /** Passing a selection equal to the widget's current one clears it. */
   toggle: (next: CrossFilterSelection) => void;
+  /** Set one widget's own selection, or remove it with null. */
+  setFor: (widgetId: string, next: CrossFilterSelection | null) => void;
   clear: () => void;
 }
 
+const NO_SELECTIONS: CrossFilterSelection[] = [];
 const CrossFilterContext = createContext<CrossFilterCtx>({
+  selections: NO_SELECTIONS,
   selection: null,
   toggle: () => {},
+  setFor: () => {},
   clear: () => {},
 });
 
@@ -471,6 +495,38 @@ function relatedLayerIdsFor(
 }
 
 /**
+ * Apply every live selection to a set of map layers, one after the
+ * other (#852). Each narrowing composes with the layer's own filter
+ * and with the others (applySelectionToLayers ANDs them), so the map,
+ * and the attribute table beside it, show the rows every filter
+ * allows. `skipTarget` leaves a selection's own source layer alone
+ * where the caller's scope already carries it.
+ */
+function applySelectionsToLayers<L extends { id: string }>(args: {
+  layers: readonly L[];
+  selections: readonly CrossFilterSelection[];
+  resolvedTargets: ResolvedAppTarget[] | undefined;
+  sourcesById: Record<string, AppDataSource>;
+  skipTarget?: (sel: CrossFilterSelection) => boolean;
+}): readonly L[] {
+  let layers = args.layers;
+  for (const sel of args.selections) {
+    const target = args.resolvedTargets?.find((t) => t.sourceId === sel.sourceId);
+    layers = applySelectionToLayers({
+      layers,
+      targetLayerId: args.skipTarget?.(sel) ? null : target?.mapLayer.id,
+      relatedLayerIds: relatedLayerIdsFor(
+        sel,
+        args.resolvedTargets,
+        args.sourcesById,
+      ),
+      selection: sel,
+    }) as readonly L[];
+  }
+  return layers;
+}
+
+/**
  * Source id for a widget config, without calling a hook.
  *
  * Same precedence as useWidgetSource: the stable id wins, the legacy
@@ -529,10 +585,10 @@ function useSourceScope(
   } = {},
 ): SourceScope {
   const ctx = useContext(CrossFilterContext);
-  const selection =
-    ctx.selection && ctx.selection.widgetId === opts.ignoreSelectionFrom
-      ? null
-      : ctx.selection;
+  // Every live selection, less this widget's own (see the option).
+  const selections = ctx.selections.filter(
+    (sel) => sel.widgetId !== opts.ignoreSelectionFrom,
+  );
   const byId = useContext(AppSourcesContext);
   const followId =
     source?.followMapWidgetId === '' ? undefined : source?.followMapWidgetId;
@@ -546,18 +602,20 @@ function useSourceScope(
   const parentFollowId =
     parent?.followMapWidgetId === '' ? undefined : parent?.followMapWidgetId;
   const parentBboxKey = useMapViewportBbox(parentFollowId);
-  // #77: the layer behind the selection's own source, so the
+  // #77: the layer behind each selection's own source, so the
   // resolver can apply the clauses to every source reading that
   // same layer, not only to the source the publishing widget was
   // bound to.
-  const selectionSourceLayer = selection
-    ? byId[selection.sourceId]?.layer
-    : undefined;
+  const selectionSourceLayers: Record<string, AppDataSource['layer'] | undefined> = {};
+  for (const sel of selections) {
+    selectionSourceLayers[sel.sourceId] = byId[sel.sourceId]?.layer;
+  }
+  const layersKey = JSON.stringify(selectionSourceLayers);
   // The composition itself lives in shared-types as a pure function
   // with an exhaustive spec table beside it. This hook is now only
   // the React part: subscribe to the viewports, look the parent up,
   // and hand the pieces over.
-  const selKey = selection ? JSON.stringify(selection) : '';
+  const selKey = selections.length > 0 ? JSON.stringify(selections) : '';
   const authorKey = source?.where ? JSON.stringify(source.where) : '';
   const viaKey = source?.via ? JSON.stringify(source.via) : '';
   const parentWhereKey = parent?.where ? JSON.stringify(parent.where) : '';
@@ -572,10 +630,8 @@ function useSourceScope(
         ...(parentBboxKey
           ? { parentBbox: parentBboxKey.split(',').map(Number) as Bbox }
           : {}),
-        selection,
-        ...(selectionSourceLayer !== undefined
-          ? { selectionSourceLayer }
-          : {}),
+        selections,
+        selectionSourceLayers,
         ...(opts.ignoreSelectionFrom !== undefined
           ? { ignoreSelectionFrom: opts.ignoreSelectionFrom }
           : {}),
@@ -592,8 +648,7 @@ function useSourceScope(
       parentWhereKey,
       parent?.id,
       source?.id,
-      selectionSourceLayer?.dataLayerId,
-      selectionSourceLayer?.layerKey,
+      layersKey,
       opts.ignoreSelectionFrom,
     ],
   );
@@ -1020,23 +1075,18 @@ export function CustomRuntimeClient({
   // Cross-filter selection. Deliberately not in the URL: it is a
   // reading gesture, and a shared link should open the app the author
   // published rather than whatever the sender last clicked.
-  const [crossFilter, setCrossFilter] =
-    useState<CrossFilterSelection | null>(null);
+  const [crossFilters, setCrossFilters] =
+    useState<CrossFilterSelection[]>(NO_SELECTIONS);
   const crossFilterCtx = useMemo<CrossFilterCtx>(
     () => ({
-      selection: crossFilter,
-      toggle: (next) =>
-        setCrossFilter((cur) =>
-          cur &&
-          cur.widgetId === next.widgetId &&
-          cur.field === next.field &&
-          cur.value === next.value
-            ? null
-            : next,
-        ),
-      clear: () => setCrossFilter(null),
+      selections: crossFilters,
+      selection: latestSelection(crossFilters),
+      toggle: (next) => setCrossFilters((cur) => toggleSelection(cur, next)),
+      setFor: (widgetId, next) =>
+        setCrossFilters((cur) => setSelection(cur, widgetId, next)),
+      clear: () => setCrossFilters(NO_SELECTIONS),
     }),
-    [crossFilter],
+    [crossFilters],
   );
 
   return (
@@ -2178,26 +2228,19 @@ function MapWidgetRender({ widget }: { widget: CustomWidget }) {
     if (ctx) ctx.registerRef(widget.id, ref as RefObject<MapCanvasHandle | null>);
   }, [ctx, widget.id]);
 
-  const { selection } = useContext(CrossFilterContext);
+  const { selections } = useContext(CrossFilterContext);
+  const selection = latestSelection(selections);
   const sourcesById = useContext(AppSourcesContext);
   const state = ctx?.states[widget.id];
-  const target =
-    selection && ctx
-      ? ctx.resolvedTargets.find((t) => t.sourceId === selection.sourceId)
-      : undefined;
-  // Layers drawn from a source that RELATES to the selection's
-  // source. They cannot be narrowed by an expression over the tile,
-  // so the predicate goes onto their relate and travels with the tile
+  // Layers drawn from a source that RELATES to a selection's source
+  // cannot be narrowed by an expression over the tile, so the
+  // predicate goes onto their relate and travels with the tile
   // request instead. See applySelectionToLayers.
   //
   // Keyed on resolvedTargets, not the whole context: the context
   // changes on every pan, and a fresh array here re-ran the layer
   // projection below and MapCanvas's overlay sync with it.
   const resolvedTargets = ctx?.resolvedTargets;
-  const relatedLayerIds = useMemo(
-    () => relatedLayerIdsFor(selection, resolvedTargets, sourcesById),
-    [selection, resolvedTargets, sourcesById],
-  );
 
   // #77: fly to the union extent of the filtered features when a
   // selection lands. On by default, off via the widget's
@@ -2210,9 +2253,14 @@ function MapWidgetRender({ widget }: { widget: CustomWidget }) {
   const zoomEnabled =
     widget.config.kind === 'map' && widget.config.zoomToSelection !== false;
   const appAtForZoom = appAt;
-  const selZoomKey = selection ? JSON.stringify(selection) : '';
+  const selZoomKey = selections.length > 0 ? JSON.stringify(selections) : '';
+  // Zoom when a filter is added or changed, not when one is taken
+  // off: clearing leaves the reader where they were (below).
+  const lastSelCount = useRef(0);
   useEffect(() => {
-    if (!zoomEnabled || !selection || !ctx) return;
+    const shrank = selections.length < lastSelCount.current;
+    lastSelCount.current = selections.length;
+    if (!zoomEnabled || !selection || !ctx || shrank) return;
     const selSource = sourcesById[selection.sourceId];
     if (!selSource) return;
     // Only when this map draws that source's layer: flying a map
@@ -2227,8 +2275,10 @@ function MapWidgetRender({ widget }: { widget: CustomWidget }) {
       ...(selSource.via && sourcesById[selSource.via.sourceId]
         ? { parent: sourcesById[selSource.via.sourceId] }
         : {}),
-      selection,
-      selectionSourceLayer: selSource.layer,
+      selections,
+      selectionSourceLayers: Object.fromEntries(
+        selections.map((sel) => [sel.sourceId, sourcesById[sel.sourceId]?.layer]),
+      ),
     });
     const ctrl = new AbortController();
     void fetchFilteredExtent({
@@ -2275,16 +2325,17 @@ function MapWidgetRender({ widget }: { widget: CustomWidget }) {
   // Keyed on the state, every pan with a selection active rebuilt
   // the array and re-synced every overlay.
   const baseLayers = state?.mapData.layers;
-  const targetLayerId = target?.mapLayer.id;
   const projectedLayers = useMemo(() => {
     const base = baseLayers ?? [];
-    return applySelectionToLayers({
+    return applySelectionsToLayers({
       layers: base,
-      targetLayerId,
-      relatedLayerIds,
-      selection,
+      selections,
+      resolvedTargets,
+      sourcesById,
     }) as MapLayer[];
-  }, [baseLayers, selection, targetLayerId, relatedLayerIds]);
+    // `selections` is state in the provider, so its identity only
+    // changes when a selection does.
+  }, [baseLayers, selections, resolvedTargets, sourcesById]);
   const mapData = useMemo(() => {
     if (!state) return null;
     // Identity is the signal that nothing applied; returning the
@@ -4592,33 +4643,30 @@ function AttributeTableWidgetRender({ widget }: { widget: CustomWidget }) {
   // The consequence was that this table, which reads map state, kept
   // listing the rows the map had just hidden, with no caption saying
   // so. Both surfaces now project the selection the same way.
-  const { selection: crossFilter } = useContext(CrossFilterContext);
-  const selectionTarget =
-    crossFilter && ctx
-      ? ctx.resolvedTargets.find((t) => t.sourceId === crossFilter.sourceId)
-      : undefined;
-  // When the selection targets THIS widget's own source, the scope's
-  // `where` already carries its clauses (resolveSourceScope composes
+  const { selections: crossFilters } = useContext(CrossFilterContext);
+  // A selection that targets THIS widget's own source already has its
+  // clauses in the scope's `where` (resolveSourceScope composes
   // them), so projecting it onto the layer as well would send the
   // same predicate twice. Selections on OTHER sources still project
   // onto their layer, which is what narrows the picker's other rows.
-  const selectionInScope = Boolean(
-    crossFilter &&
-      source &&
-      (crossFilter.sourceId === source.id ||
-        // #77: the resolver now applies a same-layer selection to
-        // this source's scope, so the layer projection must skip it
-        // in the same cases or the clauses are sent twice.
-        (() => {
-          const selLayer = ctx?.resolvedTargets.find(
-            (t) => t.sourceId === crossFilter.sourceId,
-          );
-          return (
-            selLayer !== undefined &&
-            selLayer.dataLayerId === source.layer.dataLayerId &&
-            selLayer.layerKey === source.layer.layerKey
-          );
-        })()),
+  // #77: the resolver also applies a same-layer selection to this
+  // source's scope, so the projection skips it in the same cases.
+  const appSourcesById = useContext(AppSourcesContext);
+  const resolvedTargets = ctx?.resolvedTargets;
+  const sourceOrder = ctx?.sourceOrder;
+  const boundLayers = boundMapState?.mapData.layers;
+  const inScope = useCallback(
+    (sel: CrossFilterSelection): boolean => {
+      if (!source) return false;
+      if (sel.sourceId === source.id) return true;
+      const selLayer = resolvedTargets?.find((t) => t.sourceId === sel.sourceId);
+      return (
+        selLayer !== undefined &&
+        selLayer.dataLayerId === source.layer.dataLayerId &&
+        selLayer.layerKey === source.layer.layerKey
+      );
+    },
+    [source, resolvedTargets],
   );
 
   // Layers shown in the table's layer-picker dropdown. Bound to a
@@ -4626,29 +4674,20 @@ function AttributeTableWidgetRender({ widget }: { widget: CustomWidget }) {
   // to queryable ones internally). Unbound: just the configured
   // target as a synthetic single-layer array.
   //
-  // Layers related to the selection's source are narrowed through
-  // their relate, the same as on the map (relatedLayerIdsFor); the
-  // table used to skip that and list rows the map had hidden.
+  // Layers related to a selection's source are narrowed through
+  // their relate, the same as on the map (applySelectionsToLayers);
+  // the table used to skip that and list rows the map had hidden.
   //
   // Keyed on the pieces it reads rather than the whole map state and
   // context, which change on every pan.
-  const appSourcesById = useContext(AppSourcesContext);
-  const resolvedTargets = ctx?.resolvedTargets;
-  const sourceOrder = ctx?.sourceOrder;
-  const boundLayers = boundMapState?.mapData.layers;
-  const tableRelatedLayerIds = useMemo(
-    () => relatedLayerIdsFor(crossFilter, resolvedTargets, appSourcesById),
-    [crossFilter, resolvedTargets, appSourcesById],
-  );
-  const selectionTargetLayerId = selectionTarget?.mapLayer.id;
   const layers = useMemo<MapLayer[]>(() => {
-    const projectTargetId = selectionInScope ? null : selectionTargetLayerId;
     if (boundLayers) {
-      return applySelectionToLayers({
+      return applySelectionsToLayers({
         layers: boundLayers,
-        targetLayerId: projectTargetId,
-        relatedLayerIds: tableRelatedLayerIds,
-        selection: crossFilter,
+        selections: crossFilters,
+        resolvedTargets,
+        sourcesById: appSourcesById,
+        skipTarget: inScope,
       }) as MapLayer[];
     }
     if (!resolvedTargets || !sourceOrder) return [];
@@ -4660,11 +4699,12 @@ function AttributeTableWidgetRender({ widget }: { widget: CustomWidget }) {
           : undefined;
     const target = resolvedTargets.find((t) => t.sourceId === ownId);
     if (!target) return [];
-    return applySelectionToLayers({
+    return applySelectionsToLayers({
       layers: [target.mapLayer],
-      targetLayerId: projectTargetId,
-      relatedLayerIds: tableRelatedLayerIds,
-      selection: crossFilter,
+      selections: crossFilters,
+      resolvedTargets,
+      sourcesById: appSourcesById,
+      skipTarget: inScope,
     }) as MapLayer[];
   }, [
     boundLayers,
@@ -4672,10 +4712,9 @@ function AttributeTableWidgetRender({ widget }: { widget: CustomWidget }) {
     sourceOrder,
     cfg.sourceId,
     cfg.targetIndex,
-    crossFilter,
-    selectionTargetLayerId,
-    selectionInScope,
-    tableRelatedLayerIds,
+    crossFilters,
+    appSourcesById,
+    inScope,
   ]);
 
   // Selection state. Shared with the bound map when present; the
@@ -5097,7 +5136,9 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   // filtered itself to the bar you clicked would collapse to a single
   // bar and lose the context that made the click meaningful. The
   // author's own predicate on the source still applies either way.
-  const { selection, toggle } = useContext(CrossFilterContext);
+  const { selections, toggle } = useContext(CrossFilterContext);
+  // This chart's own published selection, if it holds one.
+  const selection = selections.find((sel) => sel.widgetId === widget.id) ?? null;
   // `scope` already resolves as if this widget's own selection did not
   // exist (ignoreSelectionFrom above), so there is nothing left to
   // swap out here: the author's predicate, the viewport and the
@@ -5488,7 +5529,6 @@ function IndicatorWidgetRender({ widget }: { widget: CustomWidget }) {
   const scope = useSourceScope(source);
   const followId = source?.followMapWidgetId || undefined;
   const bboxKey = scope.bbox ? scope.bbox.join(',') : '';
-  const { selection } = useContext(CrossFilterContext);
   const where = scope.where;
   const whereKey = where ? JSON.stringify(where) : '';
   // #77: same missing dependency as the chart's; see the note there.
@@ -6492,20 +6532,32 @@ function ChartPlot({
  * sentinel scheme for the null bucket collides with some legal
  * value eventually. The index round-trips exactly.
  *
- * One selection page-wide is the existing model: picking here
- * replaces a chart's selection and vice versa, and the control
- * renders as inactive when another widget owns the page's
- * selection.
+ * A pick here STACKS with every other filter widget and with a
+ * chart click (#852): the page narrows to rows every one of them
+ * allows. Picking again replaces only this widget's own pick.
  */
 function FilterWidgetRender({ widget }: { widget: CustomWidget }) {
-  const t = useT();
   if (widget.config.kind !== 'filter') return null;
+  return widget.config.mode === 'compare' ? (
+    <FilterCompareControl widget={widget} cfg={widget.config} />
+  ) : (
+    <FilterValuesControl widget={widget} cfg={widget.config} />
+  );
+}
+
+function FilterValuesControl({
+  widget,
+  cfg,
+}: {
+  widget: CustomWidget;
+  cfg: Extract<CustomWidget['config'], { kind: 'filter' }>;
+}) {
+  const t = useT();
   const fmt = useFormat();
-  const cfg = widget.config;
   const source = useWidgetSource(cfg);
   const target = useWidgetTarget(cfg);
   const scope = useSourceScope(source, { ignoreSelectionFrom: widget.id });
-  const { selection, toggle } = useContext(CrossFilterContext);
+  const { selections, toggle } = useContext(CrossFilterContext);
   const appAt = useAppTime();
   const refreshTick = useWidgetRefresh(widget);
 
@@ -6569,7 +6621,7 @@ function FilterWidgetRender({ widget }: { widget: CustomWidget }) {
   }, [target, field, bboxKey, whereKey, viaKey, appAt, refreshTick, cfg.maxOptions]);
 
   const label = cfg.label?.trim() || field;
-  const mine = selection && selection.widgetId === widget.id ? selection : null;
+  const mine = selections.find((sel) => sel.widgetId === widget.id) ?? null;
   const activeIndex = mine
     ? state.options.findIndex((o) => o.value === mine.value)
     : -1;
@@ -6584,6 +6636,7 @@ function FilterWidgetRender({ widget }: { widget: CustomWidget }) {
         field,
         value: opt.value,
         label: `${label}: ${display}`,
+        stack: true,
       });
     },
     [source, toggle, widget.id, field, label, t],
@@ -6678,6 +6731,268 @@ function FilterWidgetRender({ widget }: { widget: CustomWidget }) {
           ))}
         </select>
       )}
+    </div>
+  );
+}
+
+/**
+ * The filter widget in compare mode (#852): the reader types a value
+ * and picks how to compare it, and the result is published as a
+ * stacking selection whose clauses come from `compileCompare`.
+ *
+ * What goes out is decided when the reader COMMITS (Enter, leaving the
+ * box, or changing the comparison), not on every keystroke: each
+ * published change re-reads every widget bound to the source, and a
+ * half typed 15 is not a threshold. An empty or unusable value removes
+ * the filter, so clearing the box and pressing Enter is how a reader
+ * turns it off.
+ *
+ * The field's type decides what is offered, and comes from the layer
+ * schema rather than the widget's config, so a field that changes
+ * type in the layer changes the control with it.
+ */
+function FilterCompareControl({
+  widget,
+  cfg,
+}: {
+  widget: CustomWidget;
+  cfg: Extract<CustomWidget['config'], { kind: 'filter' }>;
+}) {
+  const t = useT();
+  const source = useWidgetSource(cfg);
+  const target = useWidgetTarget(cfg);
+  const { selections, setFor } = useContext(CrossFilterContext);
+  const field = cfg.field?.trim() ?? '';
+  const schema = useLayerSchema(target?.dataLayerId ?? '', target?.layerKey ?? '');
+  const fieldType = schema.fields.find((f) => f.name === field)?.type;
+  const kind = compareKindOf(fieldType);
+  const ops = compareOpsFor(kind);
+  const label = cfg.label?.trim() || field;
+  const mine = selections.find((sel) => sel.widgetId === widget.id) ?? null;
+
+  // The comparison the author fixed, else the reader's choice. An
+  // author's choice the field's type does not offer is ignored rather
+  // than shown as a control that cannot work.
+  const fixedOp = cfg.operator && ops.includes(cfg.operator) ? cfg.operator : null;
+  const [pickedOp, setPickedOp] = useState<FilterCompareOp>(fixedOp ?? ops[0] ?? 'eq');
+  const op: FilterCompareOp = fixedOp ?? (ops.includes(pickedOp) ? pickedOp : (ops[0] ?? 'eq'));
+  const [a, setA] = useState('');
+  const [b, setB] = useState('');
+
+  const chipText = useCallback(
+    (op2: FilterCompareOp, c: { a: string; b?: string }): string => {
+      const key = {
+        eq: 'chipEq',
+        ne: 'chipNe',
+        gt: 'chipGt',
+        gte: 'chipGte',
+        lt: 'chipLt',
+        lte: 'chipLte',
+        between: 'chipBetween',
+        contains: 'chipContains',
+        'year-in': 'chipYearIn',
+        'year-from': 'chipYearFrom',
+      }[op2];
+      return t(`customRuntime.filterCompare.${key}` as 'customRuntime.filterCompare.chipEq', {
+        field: label,
+        a: c.a,
+        b: c.b ?? '',
+      });
+    },
+    [t, label],
+  );
+
+  // Publish this comparison, or take the filter off when it does not
+  // compile (an empty or unusable value).
+  const commit = useCallback(
+    (nextOp: FilterCompareOp, va: string, vb: string) => {
+      if (!source || !field) return;
+      const c = compileCompare({ field, kind, op: nextOp, a: va, b: vb });
+      if (!c) {
+        setFor(widget.id, null);
+        return;
+      }
+      setFor(widget.id, {
+        widgetId: widget.id,
+        sourceId: source.id,
+        field,
+        value: `${nextOp}|${c.a}|${c.b ?? ''}`,
+        label: chipText(nextOp, c),
+        clauses: c.clauses,
+        stack: true,
+      });
+    },
+    [source, field, kind, setFor, widget.id, chipText],
+  );
+
+  // Another widget cleared the page (or this widget's own selection
+  // went away): the boxes follow, or they would show a filter that is
+  // no longer on.
+  const hadMine = useRef(false);
+  useEffect(() => {
+    if (hadMine.current && !mine) {
+      setA('');
+      setB('');
+    }
+    hadMine.current = Boolean(mine);
+  }, [mine]);
+
+  // The type loads after the widget mounts: a typed value the new
+  // kind does not accept would sit in the box and filter nothing.
+  const kindRef = useRef(kind);
+  useEffect(() => {
+    if (kindRef.current !== kind) {
+      kindRef.current = kind;
+      setA('');
+      setB('');
+      setFor(widget.id, null);
+    }
+  }, [kind, setFor, widget.id]);
+
+  if (!target || !field) {
+    return (
+      <p className="p-3 text-xs italic text-[hsl(var(--app-muted))]">
+        {t('customRuntime.chrome.configure')} the widget&rsquo;s layer and field to offer a
+        filter.
+      </p>
+    );
+  }
+
+  const inputClass =
+    'w-full min-w-0 rounded-md border border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-2 py-1 text-sm text-[hsl(var(--app-ink-0))]';
+  const opLabel = (o: FilterCompareOp): string =>
+    t(
+      `customRuntime.filterCompare.${
+        {
+          eq: 'opEq',
+          ne: 'opNe',
+          gt: 'opGt',
+          gte: 'opGte',
+          lt: 'opLt',
+          lte: 'opLte',
+          between: 'opBetween',
+          contains: 'opContains',
+          'year-in': 'opYearIn',
+          'year-from': 'opYearFrom',
+        }[o]
+      }` as 'customRuntime.filterCompare.opEq',
+    );
+
+  // The author fixed the comparison and the value: the reader turns it
+  // on or off.
+  if (cfg.toggleOnly) {
+    const fixed = compileCompare({
+      field,
+      kind,
+      op: fixedOp ?? 'eq',
+      a: cfg.value ?? '',
+      b: cfg.valueTo ?? '',
+    });
+    return (
+      <div className="flex h-full w-full flex-col justify-center gap-1 p-3">
+        <label className="flex items-center gap-2 text-sm text-[hsl(var(--app-ink-0))]">
+          <input
+            type="checkbox"
+            checked={Boolean(mine)}
+            disabled={!fixed}
+            onChange={(e) => {
+              if (!e.target.checked || !fixed || !source) {
+                setFor(widget.id, null);
+                return;
+              }
+              commit(fixedOp ?? 'eq', cfg.value ?? '', cfg.valueTo ?? '');
+            }}
+          />
+          <span>{fixed ? chipText(fixedOp ?? 'eq', fixed) : label}</span>
+        </label>
+      </div>
+    );
+  }
+
+  const valueType = kind === 'number' ? 'number' : 'text';
+  const isYear = op === 'year-in' || op === 'year-from';
+  const box = (
+    value: string,
+    set: (v: string) => void,
+    other: () => [string, string],
+    which: 'a' | 'b',
+  ) => (
+    <input
+      type={isYear ? 'number' : kind === 'date' ? 'date' : valueType}
+      inputMode={kind === 'number' || isYear ? 'decimal' : undefined}
+      value={value}
+      placeholder={
+        isYear
+          ? t('customRuntime.filterCompare.yearPlaceholder')
+          : t('customRuntime.filterCompare.valuePlaceholder')
+      }
+      aria-label={label}
+      onChange={(e) => {
+        set(e.target.value);
+        // A date picker commits as soon as a day is chosen; typing
+        // waits for Enter or leaving the box.
+        if (kind === 'date' && !isYear && e.target.value !== '') {
+          const [x, y] = other();
+          commit(op, which === 'a' ? e.target.value : x, which === 'b' ? e.target.value : y);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit(op, a, b);
+      }}
+      onBlur={() => commit(op, a, b)}
+      className={inputClass}
+    />
+  );
+
+  return (
+    <div className="flex h-full w-full flex-col justify-center gap-1 p-3">
+      <label className="text-2xs font-medium uppercase tracking-wide text-[hsl(var(--app-muted))]">
+        {label}
+      </label>
+      {fixedOp ? null : (
+        <select
+          value={op}
+          aria-label={t('customRuntime.filterCompare.operatorLabel')}
+          onChange={(e) => {
+            const next = e.target.value as FilterCompareOp;
+            setPickedOp(next);
+            commit(next, a, b);
+          }}
+          className={inputClass}
+        >
+          {ops.map((o) => (
+            <option key={o} value={o}>
+              {opLabel(o)}
+            </option>
+          ))}
+        </select>
+      )}
+      <div className="flex items-center gap-1">
+        {box(a, setA, () => [a, b], 'a')}
+        {compareNeedsSecond(op) ? (
+          <>
+            <span className="text-xs text-[hsl(var(--app-muted))]">
+              {t('customRuntime.filterCompare.andWord')}
+            </span>
+            {box(b, setB, () => [a, b], 'b')}
+          </>
+        ) : null}
+        {mine ? (
+          <button
+            type="button"
+            aria-label={t('customRuntime.filterCompare.clearValue')}
+            title={t('customRuntime.filterCompare.clearValue')}
+            onClick={() => {
+              setA('');
+              setB('');
+              setFor(widget.id, null);
+            }}
+            className="rounded-md border border-[hsl(var(--app-border))] px-1.5 py-1 text-xs text-[hsl(var(--app-muted))] hover:bg-[hsl(var(--app-surface-2))]"
+          >
+            &times;
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
