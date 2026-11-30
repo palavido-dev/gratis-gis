@@ -591,6 +591,11 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   see those totals right away, and an option decides whether they can
   change them. The panel, the PDF and the spreadsheet show the same
   labels and formats. (#858)
+- What's Here now asks for every layer's numbers in one request when you
+  pick an area, instead of one request per layer. On a map with dozens of
+  layers this keeps signed-out visitors under the public rate limit, so
+  the panel no longer shows "too many requests" on the later layers. A
+  layer you cannot read still shows its own message and the rest load.
 - The What's Here spreadsheet now has the same readable area figure as
   the panel and the PDF, plus the exact square metres, as two columns
   on every row. The header stays on the first line so the file loads
