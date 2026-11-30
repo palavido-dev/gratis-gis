@@ -214,11 +214,18 @@ export async function registerArea(
   distanceMeters: number,
   failure: string,
   signal?: AbortSignal,
+  /**
+   * A public item the area is for (the map, or a layer on it). A
+   * signed-out visitor on a hosted install needs it so the server can
+   * tell which organization the area counts against; it is harmless
+   * everywhere else.
+   */
+  itemId?: string,
 ): Promise<ResolvedArea> {
   const res = await fetch('/api/portal/areas-of-interest', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ geometry, distanceMeters }),
+    body: JSON.stringify({ geometry, distanceMeters, ...(itemId ? { itemId } : {}) }),
     ...(signal ? { signal } : {}),
   });
   if (!res.ok) throw new Error(await parseApiError(res, failure));

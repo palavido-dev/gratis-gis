@@ -999,6 +999,15 @@ export interface AggregateFeaturesArgs {
      * nothing and report zeros.
      */
     areaOfInterestId?: string;
+    /**
+     * The area's shape as GeoJSON text, for a signed-out reader on a
+     * many-org install. The row is locked to its own org, which a
+     * signed-out reader is not, so the caller reads the shape once
+     * (AreaOfInterestService.resolve) and hands it here, and this
+     * method never reads the table for it. Left out of the cache key:
+     * `areaOfInterestId` already names it.
+     */
+    areaOfInterestGeometry?: string;
     ownRowsOnly?: { userId: string };
     /**
      * Attribute predicate. The caller has already checked every field
@@ -3451,7 +3460,7 @@ export class DataLayerEngine {
     const scope = this.scope(args.itemId, args.layerId);
     // The signal is the caller's connection, not part of the request:
     // two clients asking the same question must share one entry.
-    const { asOf, signal, ...rest } = args;
+    const { asOf, signal, areaOfInterestGeometry: _shape, ...rest } = args;
     const keyed = { ...rest, asOf: asOf ? asOf.toISOString() : 'now' };
     const dependsOn = args.via
       ? [`${this.scope(args.via.parentItemId, args.via.parentLayerId)}|`]
@@ -3562,6 +3571,9 @@ export class DataLayerEngine {
             ...(args.areaOfInterestId !== undefined
               ? { areaOfInterestId: args.areaOfInterestId }
               : {}),
+            ...(args.areaOfInterestGeometry !== undefined
+              ? { areaOfInterestGeometry: args.areaOfInterestGeometry }
+              : {}),
             ...(args.ownRowsOnly !== undefined
               ? { ownRowsOnly: args.ownRowsOnly }
               : {}),
@@ -3614,9 +3626,13 @@ export class DataLayerEngine {
     // than per row.
     const aoiCte =
       args.areaOfInterestId !== undefined
-        ? Prisma.sql`aoi AS MATERIALIZED (
-            SELECT geom AS g FROM area_of_interest WHERE id = ${args.areaOfInterestId}
-          ),`
+        ? args.areaOfInterestGeometry !== undefined
+          ? Prisma.sql`aoi AS MATERIALIZED (
+              SELECT ST_SetSRID(ST_GeomFromGeoJSON(${args.areaOfInterestGeometry}::text), 4326) AS g
+            ),`
+          : Prisma.sql`aoi AS MATERIALIZED (
+              SELECT geom AS g FROM area_of_interest WHERE id = ${args.areaOfInterestId}
+            ),`
         : Prisma.empty;
     if (args.areaOfInterestId !== undefined) {
       // A content predicate: it reads the latest geometry, so a

@@ -302,7 +302,7 @@ export class StorageController {
       } else {
         const parent = await this.prisma.item.findFirst({
           where: { id: att.itemId, access: 'public', deletedAt: null },
-          select: { id: true, data: true, publicGeoBoundaryId: true },
+          select: { id: true, orgId: true, data: true, publicGeoBoundaryId: true },
         });
         // A key whose item is not public answers like an unknown key.
         if (!parent) {
@@ -312,6 +312,7 @@ export class StorageController {
         const clip = await publicTierGeoLimit(
           this.prisma,
           parent.publicGeoBoundaryId,
+          parent.orgId,
         );
         if (clip !== undefined) {
           const layer = attachmentLayer(parent.data, att.layerId);
