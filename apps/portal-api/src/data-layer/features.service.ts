@@ -379,6 +379,8 @@ export class DataLayerFeaturesService {
     layerId: string,
   ): Promise<{ schema: LayerSchema; stamps: Record<string, number> | null }> {
     const empty = { schema: { fields: [], pickLists: {} }, stamps: null };
+    // Item ids are UUIDs. Anything else cannot name an item, and is never used as a key below.
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId)) return empty;
     const item = await this.prisma.item.findFirst({
       where: { id: itemId },
       select: { data: true, ownerId: true, updatedAt: true },
