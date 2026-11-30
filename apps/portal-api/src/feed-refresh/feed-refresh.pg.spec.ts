@@ -227,45 +227,6 @@ d('feed refresh end to end', () => {
     await feeds.upsert(ORG, USER, ITEM, LAYER, base);
   });
 
-  it('pauses the feed and tells the owner and admins when the person who set it up can no longer change the layer', async () => {
-    await feeds.upsert(ORG, USER, ITEM, LAYER, base);
-    const BOSS = '40000000-0000-4000-8000-0000000000aa';
-    await pool.query(
-      `INSERT INTO "user" (id, org_id, username, email, full_name, org_role) VALUES ($1, $2, 'boss', 'boss@example.test', 'boss', 'admin')`,
-      [BOSS, ORG],
-    );
-    try {
-      for (const [role, disabled] of [['contributor', false], ['admin', true]] as const) {
-        await pool.query(`UPDATE item SET owner_id = $1 WHERE id = $2`, [BOSS, ITEM]);
-        await pool.query(`UPDATE "user" SET org_role = $1::"OrgRole", disabled_at = $2 WHERE id = $3`, [
-          role,
-          disabled ? new Date() : null,
-          USER,
-        ]);
-        await pool.query(`UPDATE feed_refresh SET enabled = true, failure_count = 0 WHERE item_id = $1`, [ITEM]);
-        notified.length = 0;
-        hits = [];
-        body = gj([['zz', 9]]);
-        const row = await prisma.feedRefresh.findFirstOrThrow({ where: { itemId: ITEM, layerId: LAYER } });
-        await runner.runClaimed(row);
-        const after = await prisma.feedRefresh.findFirstOrThrow({ where: { itemId: ITEM, layerId: LAYER } });
-        expect(after.enabled).toBe(false);
-        expect(after.lastStatus).toBe('failed');
-        expect(after.lastError).toMatch(/paused/);
-        expect(hits).toHaveLength(0);
-        expect(notified.map((n) => n.userId)).toEqual([BOSS]);
-        expect(await live()).not.toContainEqual({ id: 'zz', level: 9 });
-      }
-    } finally {
-      await pool.query(`UPDATE item SET owner_id = $1 WHERE id = $2`, [USER, ITEM]);
-      await pool.query(`UPDATE "user" SET org_role = 'admin', disabled_at = NULL WHERE id = $1`, [USER]);
-      await pool.query(`DELETE FROM "user" WHERE id = $1`, [BOSS]);
-      notified.length = 0;
-      hits = [];
-      await feeds.upsert(ORG, USER, ITEM, LAYER, base);
-    }
-  });
-
   it('adds the features of the first run, sending the key as a header', async () => {
     body = gj([['a', 1], ['b', 2], ['c', 3]]);
     const { result, stored } = await run();
@@ -410,5 +371,58 @@ d('feed refresh end to end', () => {
     await pool.query('DELETE FROM item WHERE id = $1', [ITEM_B]);
     const left = await pool.query('SELECT count(*)::int AS n FROM feed_refresh WHERE item_id = $1', [ITEM_B]);
     expect(left.rows[0].n).toBe(0);
+  });
+
+  it('pauses the feed and tells the owner and admins when the person who set it up can no longer change the layer', async () => {
+    await feeds.upsert(ORG, USER, ITEM, LAYER, base);
+    const BOSS = '40000000-0000-4000-8000-0000000000aa';
+    await pool.query(
+      `INSERT INTO "user" (id, org_id, username, email, full_name, org_role) VALUES ($1, $2, 'boss', 'boss@example.test', 'boss', 'admin')`,
+      [BOSS, ORG],
+    );
+    try {
+      for (const [role, disabled] of [['contributor', false], ['admin', true]] as const) {
+        await pool.query(`UPDATE item SET owner_id = $1 WHERE id = $2`, [BOSS, ITEM]);
+        await pool.query(`UPDATE "user" SET org_role = $1::"OrgRole", disabled_at = $2 WHERE id = $3`, [
+          role,
+          disabled ? new Date() : null,
+          USER,
+        ]);
+        await pool.query(`UPDATE feed_refresh SET enabled = true, failure_count = 0 WHERE item_id = $1`, [ITEM]);
+        notified.length = 0;
+        hits = [];
+        body = gj([['zz', 9]]);
+        const row = await prisma.feedRefresh.findFirstOrThrow({ where: { itemId: ITEM, layerId: LAYER } });
+        await runner.runClaimed(row);
+        const after = await prisma.feedRefresh.findFirstOrThrow({ where: { itemId: ITEM, layerId: LAYER } });
+        expect(after.enabled).toBe(false);
+        expect(after.lastStatus).toBe('failed');
+        expect(after.lastError).toMatch(/paused/);
+        expect(hits).toHaveLength(0);
+        expect(notified.map((n) => n.userId)).toEqual([BOSS]);
+        expect(await live()).not.toContainEqual({ id: 'zz', level: 9 });
+      }
+      // An admin saves the paused feed again: it now runs as them and works.
+      await pool.query(`UPDATE item SET owner_id = $1 WHERE id = $2`, [BOSS, ITEM]);
+      await pool.query(`UPDATE "user" SET org_role = 'contributor', disabled_at = NULL WHERE id = $1`, [USER]);
+      const resaved = await feeds.upsert(ORG, BOSS, ITEM, LAYER, { ...base, secret: undefined, removeMissing: false });
+      expect(resaved.enabled).toBe(true);
+      notified.length = 0;
+      hits = [];
+      const again = await prisma.feedRefresh.findFirstOrThrow({ where: { itemId: ITEM, layerId: LAYER } });
+      expect(again.createdBy).toBe(BOSS);
+      await runner.runClaimed(again);
+      const ran = await prisma.feedRefresh.findFirstOrThrow({ where: { itemId: ITEM, layerId: LAYER } });
+      expect(ran.enabled).toBe(true);
+      expect(ran.lastStatus).toBe('ok');
+      expect(await live()).toContainEqual({ id: 'zz', level: 9 });
+    } finally {
+      await pool.query(`UPDATE item SET owner_id = $1 WHERE id = $2`, [USER, ITEM]);
+      await pool.query(`UPDATE "user" SET org_role = 'admin', disabled_at = NULL WHERE id = $1`, [USER]);
+      await pool.query(`DELETE FROM "user" WHERE id = $1`, [BOSS]);
+      notified.length = 0;
+      hits = [];
+      await feeds.upsert(ORG, USER, ITEM, LAYER, base);
+    }
   });
 });

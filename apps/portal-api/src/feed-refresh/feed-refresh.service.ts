@@ -263,7 +263,9 @@ export class FeedRefreshService {
       ? await this.prisma.feedRefresh.update({
           where: { id },
           // A saved change runs soon, so the author sees whether it works.
-          data: { ...data, nextRunAt, failureCount: 0, ownerNotifiedAt: null },
+          // Whoever saves last is who the feed runs as, so an admin saving a
+          // paused feed takes it over.
+          data: { ...data, createdBy: actorId, nextRunAt, failureCount: 0, ownerNotifiedAt: null },
         })
       : await this.prisma.feedRefresh.create({
           data: { id, orgId, itemId, layerId, createdBy: actorId, ...data, nextRunAt },
