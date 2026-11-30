@@ -1059,6 +1059,10 @@ export const ROUTES: Record<string, RouteEntry> = {
     'public-by-design',
     "What's Here PDF (#796): needs Chromium. Reads each layer through items.get + featureScopeFor, or public items only when anonymous; whats-here-report.service.spec covers both",
   ),
+  'POST /api/whats-here/aggregate': skip(
+    'public-by-design',
+    "What's Here combined aggregate: the same per layer reads as the PDF (items.get + featureScopeFor when signed in, public items with the public tier clip when anonymous), one entry per layer; whats-here-report.service.spec covers both and that one unreadable layer does not stop the rest",
+  ),
 
   // ---------------------------------------------------------------- users, keys, preferences
   'GET /api/users': list(),
@@ -1156,6 +1160,7 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/print/consume-render-token': READ,
   'POST /api/print/internal/load-job': READ,
   'POST /api/whats-here/report': READ,
+  'POST /api/whats-here/aggregate': READ,
   'POST /api/tile-layer/check-space': READ,
   'DELETE /api/items/:id': OWN,
   'DELETE /api/items/:id/purge': OWN,
