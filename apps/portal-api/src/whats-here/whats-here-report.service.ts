@@ -7,6 +7,7 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AreaOfInterestService } from '../area-of-interest/area-of-interest.service.js';
 import { DataLayerFeaturesService } from '../data-layer/features.service.js';
 import type { AggregateOp } from '../engine/data-layer.js';
+import { TileCacheAbortedError, TileCacheOverloadError } from '../engine/tile-cache.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -343,21 +344,43 @@ export class WhatsHereReportService {
    * the caller cannot read comes back as a failed entry rather than as
    * numbers, and never stops the others.
    */
-  async aggregateBatch(user: AuthUser | null, body: unknown): Promise<{ results: BatchResult[] }> {
+  async aggregateBatch(
+    user: AuthUser | null,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<{ results: BatchResult[] }> {
     const req = parseBatchRequest(body);
     const area = await this.areas.resolve(req.areaId);
     if (!area) throw new NotFoundException('This area has expired. Pick it again.');
     const results: BatchResult[] = new Array(req.entries.length);
+    // One access lookup per layer for the whole call: a layer appears up
+    // to eight times (figure chunks and a breakdown), and each entry of
+    // it should read under the same scope snapshot.
+    const access = new Map<string, Promise<LayerAccess>>();
+    // The aggregate lane is shared with every dashboard. When the
+    // client hangs up, or the lane is full, stop taking entries rather
+    // than keep feeding it (and rather than mark each layer unreadable).
+    let stop: Error | null = null;
     let next = 0;
     const worker = async (): Promise<void> => {
-      while (next < req.entries.length) {
+      while (next < req.entries.length && !stop && !signal?.aborted) {
         const i = next++;
-        results[i] = await this.batchEntry(user, req.entries[i]!, area.id, area.geometry);
+        try {
+          results[i] = await this.batchEntry(user, req.entries[i]!, area.id, area.geometry, access, signal);
+        } catch (err) {
+          if (err instanceof TileCacheOverloadError || err instanceof TileCacheAbortedError) {
+            stop = stop ?? err;
+            return;
+          }
+          throw err;
+        }
       }
     };
     await Promise.all(
       Array.from({ length: Math.min(REPORT_CONCURRENCY, req.entries.length) }, worker),
     );
+    if (stop) throw stop;
+    if (signal?.aborted) throw new TileCacheAbortedError();
     return { results };
   }
 
@@ -366,11 +389,18 @@ export class WhatsHereReportService {
     e: BatchEntry,
     areaOfInterestId: string,
     areaGeometry: string | undefined,
+    accessByLayer: Map<string, Promise<LayerAccess>>,
+    signal: AbortSignal | undefined,
   ): Promise<BatchResult> {
     try {
-      const access = user
-        ? await this.signedIn(user, { itemId: e.itemId, layerKey: e.layerKey } as ReportLayerRequest)
-        : await this.anonymous({ itemId: e.itemId, layerKey: e.layerKey } as ReportLayerRequest);
+      const key = `${e.itemId}|${e.layerKey}`;
+      let pending = accessByLayer.get(key);
+      if (!pending) {
+        const req = { itemId: e.itemId, layerKey: e.layerKey } as ReportLayerRequest;
+        pending = user ? this.signedIn(user, req) : this.anonymous(req);
+        accessByLayer.set(key, pending);
+      }
+      const access = await pending;
       // Group and aggregate fields must name real fields on this layer,
       // the same rule the single layer route applies: a misspelled one
       // is a 400, not a silent zero.
@@ -394,9 +424,12 @@ export class WhatsHereReportService {
         ...(areaGeometry !== undefined ? { areaOfInterestGeometry: areaGeometry } : {}),
         ...(access.geoLimit ? { geoLimit: access.geoLimit } : {}),
         ...(access.ownRowsOnly ? { ownRowsOnly: access.ownRowsOnly } : {}),
+        ...(signal ? { signal } : {}),
       });
       return { ok: true, groups: out.groups, truncated: out.truncated };
     } catch (err) {
+      // Not a verdict on this layer: the caller stops the whole call.
+      if (err instanceof TileCacheOverloadError || err instanceof TileCacheAbortedError) throw err;
       // Not found, not shared and not a data layer all read the same.
       if (err instanceof HttpException) {
         const status = err.getStatus();

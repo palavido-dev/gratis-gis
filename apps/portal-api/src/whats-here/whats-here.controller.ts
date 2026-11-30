@@ -4,6 +4,13 @@ import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 
+import { requestAbortSignal } from '../common/request-signal.js';
+import {
+  TileCacheAbortedError,
+  TileCacheOverloadError,
+  tileOverloadRetryAfterSeconds,
+} from '../engine/tile-cache.service.js';
+
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { Public } from '../auth/public.decorator.js';
 import { contentDisposition } from '../common/content-disposition.js';
@@ -58,7 +65,26 @@ export class WhatsHereController {
   async aggregate(
     @Req() req: Request & { user?: AuthUser },
     @Body() body: unknown,
-  ): Promise<unknown> {
-    return this.reports.aggregateBatch(req.user ?? null, body);
+    @Res() res: Response,
+  ): Promise<void> {
+    try {
+      res.json(await this.reports.aggregateBatch(req.user ?? null, body, requestAbortSignal(req, res)));
+    } catch (e) {
+      if (e instanceof TileCacheAbortedError) {
+        // The client hung up while this was queued: nobody to answer.
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      if (e instanceof TileCacheOverloadError) {
+        // The aggregate lane's waiting list is full. 503 with
+        // Retry-After, as the single layer routes answer, so the panel
+        // backs off instead of showing every layer as unreadable.
+        res.setHeader('Retry-After', String(tileOverloadRetryAfterSeconds()));
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(503).end();
+        return;
+      }
+      throw e;
+    }
   }
 }

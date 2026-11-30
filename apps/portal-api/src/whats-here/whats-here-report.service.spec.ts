@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { NotFoundException } from '@nestjs/common';
 
+import { TileCacheAbortedError, TileCacheOverloadError } from '../engine/tile-cache.service.js';
 import { REPORT_LABEL_KEYS } from './report-request.js';
 import { WhatsHereReportService } from './whats-here-report.service.js';
 
@@ -299,7 +300,7 @@ describe('WhatsHereReportService combined aggregate', () => {
     expect(out.results).toHaveLength(2);
     expect(out.results[0]).toMatchObject({ ok: true, truncated: false });
     expect(v3.aggregateFeatures).toHaveBeenCalledTimes(2);
-    expect(sharing.featureScopeFor).toHaveBeenCalledTimes(2);
+    expect(sharing.featureScopeFor).toHaveBeenCalledTimes(1);
     const args = v3.aggregateFeatures.mock.calls[1]![2] as unknown as {
       aggs: Array<{ as: string }>;
     };
@@ -360,5 +361,60 @@ describe('WhatsHereReportService combined aggregate', () => {
     await expect(
       svc.aggregateBatch(null, { areaId: AREA, requests: [entry(PUBLIC_ITEM)] }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('stops and answers as overloaded when the aggregate lane is full, instead of failing every layer', async () => {
+    const { svc, v3 } = setup();
+    v3.aggregateFeatures.mockImplementation(async () => {
+      throw new TileCacheOverloadError(8, 8, 'aggregates');
+    });
+    await expect(
+      svc.aggregateBatch({ id: 'u1', orgId: 'o1' } as never, {
+        areaId: AREA,
+        requests: Array.from({ length: 30 }, () => entry(PUBLIC_ITEM)),
+      }),
+    ).rejects.toBeInstanceOf(TileCacheOverloadError);
+    // The workers that had an entry in hand finish it; nobody takes another.
+    expect(v3.aggregateFeatures.mock.calls.length).toBeLessThanOrEqual(4);
+  });
+
+  it('stops taking entries once the client has hung up, and passes the signal to every read', async () => {
+    const { svc, v3 } = setup();
+    const controller = new AbortController();
+    v3.aggregateFeatures.mockImplementation(async () => {
+      controller.abort();
+      throw new TileCacheAbortedError();
+    });
+    await expect(
+      svc.aggregateBatch(
+        { id: 'u1', orgId: 'o1' } as never,
+        { areaId: AREA, requests: Array.from({ length: 30 }, () => entry(PUBLIC_ITEM)) },
+        controller.signal,
+      ),
+    ).rejects.toBeInstanceOf(TileCacheAbortedError);
+    expect(v3.aggregateFeatures.mock.calls.length).toBeLessThanOrEqual(4);
+    const args = v3.aggregateFeatures.mock.calls[0]![2] as unknown as { signal?: AbortSignal };
+    expect(args.signal).toBe(controller.signal);
+  });
+
+  it('does not start reading when the client is already gone', async () => {
+    const { svc, v3 } = setup();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      svc.aggregateBatch(null, { areaId: AREA, requests: [entry(PUBLIC_ITEM)] }, controller.signal),
+    ).rejects.toBeInstanceOf(TileCacheAbortedError);
+    expect(v3.aggregateFeatures).not.toHaveBeenCalled();
+  });
+
+  it('looks up a layer access once however many entries read it', async () => {
+    const { svc, sharing, v3 } = setup();
+    const out = await svc.aggregateBatch({ id: 'u1', orgId: 'o1' } as never, {
+      areaId: AREA,
+      requests: [entry(PUBLIC_ITEM), entry(PUBLIC_ITEM, { groupBy: 'zone' }), entry(PUBLIC_ITEM, { aggs: ['count'] })],
+    });
+    expect(out.results.every((r) => r.ok)).toBe(true);
+    expect(v3.aggregateFeatures).toHaveBeenCalledTimes(3);
+    expect(sharing.featureScopeFor).toHaveBeenCalledTimes(1);
   });
 });
