@@ -3839,7 +3839,11 @@ export class DataLayerEngine {
     const orderClause = binEdges
       ? Prisma.sql`ORDER BY ${Prisma.join(groupRefs, ', ')} ASC NULLS LAST`
       : groupRefs.length > 0
-        ? Prisma.sql`ORDER BY ${Prisma.raw('a0')} DESC NULLS LAST`
+        ? // The group keys break ties, so the same top N comes back
+          // every time and a request split into batches (What's Here
+          // asks for more figures than one request holds) keeps the
+          // same categories in every part.
+          Prisma.sql`ORDER BY ${Prisma.raw('a0')} DESC NULLS LAST, ${Prisma.join(groupRefs, ', ')} ASC NULLS LAST`
         : Prisma.empty;
     const fetchN = cap + 1;
 

@@ -1914,6 +1914,27 @@ d('observation-log read paths against real PostGIS', () => {
       expect(out.groups[0]!.values.w).toBeCloseTo(160, 9);
     });
 
+    it('breaks count ties by the group key so a split request agrees on the top groups', async () => {
+      const one = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        groupBy: ['UNITS'],
+        aggs: [{ op: 'count', as: 'count' }],
+        limit: 2,
+      });
+      const two = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        groupBy: ['UNITS'],
+        aggs: [{ op: 'count', as: 'count' }, { op: 'avg', field: 'PRICE', as: 'avg' }],
+        limit: 2,
+      });
+      // Every UNITS value has one feature, so all counts tie: the order
+      // falls back to the key, and both requests keep the same two.
+      expect(one.groups.map((g) => g.key.UNITS)).toEqual(['1', '2']);
+      expect(two.groups.map((g) => g.key.UNITS)).toEqual(['1', '2']);
+    });
+
     it('is empty, not an error, when no weight adds up', async () => {
       const out = await makeEngine().aggregateFeatures({
         itemId,

@@ -57,6 +57,16 @@ export type AggOp =
   | 'wavg';
 
 /** Ops that measure the row or its shape rather than a field. */
+/** The shape of a field name used as a weight, as elsewhere. */
+const WEIGHT_FIELD_RE = /^[A-Za-z_][A-Za-z0-9_.]{0,99}$/;
+
+function checkWeight(weight: string, op: string): string {
+  if (!WEIGHT_FIELD_RE.test(weight)) {
+    throw new BadRequestException(`${op} weight "${weight}" is not a field name.`);
+  }
+  return weight;
+}
+
 const FIELDLESS_OPS = new Set<AggOp>(['count', 'area', 'length']);
 
 export interface AggSpec {
@@ -575,7 +585,7 @@ export function parseAggregateQuery(query: {
           'countValues takes a field and optionally a weight field, e.g. ?agg=countValues:price:units.',
         );
       }
-      return { op, field: value, weight, as: `countValues:${value}:${weight}` };
+      return { op, field: value, weight: checkWeight(weight, op), as: `countValues:${value}:${weight}` };
     }
     if (op === 'wavg') {
       const [value, weight, ...extra] = field.split(':').map((x) => x.trim());
@@ -584,7 +594,7 @@ export function parseAggregateQuery(query: {
           'wavg needs a field and a weight field, e.g. ?agg=wavg:price:units.',
         );
       }
-      return { op, field: value, weight, as: `wavg:${value}:${weight}` };
+      return { op, field: value, weight: checkWeight(weight, op), as: `wavg:${value}:${weight}` };
     }
     return { op, field, as: `${op}:${field}` };
   });

@@ -99,6 +99,12 @@ describe('parseAggregateQuery', () => {
     expect(() => parseAggregateQuery({ agg: 'countValues:price:' })).toThrow(BadRequestException);
   });
 
+  it('refuses a weight that is not shaped like a field name (#853)', () => {
+    for (const agg of ['wavg:price:a b', 'wavg:price:1x', 'countValues:price:a"b']) {
+      expect(() => parseAggregateQuery({ agg })).toThrow(/not a field name/);
+    }
+  });
+
   it('refuses a wavg without a weight, with too many parts, or countValues without a field', () => {
     for (const agg of ['wavg:price', 'wavg:price:', 'wavg:a:b:c', 'wavg', 'countValues']) {
       expect(() => parseAggregateQuery({ agg })).toThrow(BadRequestException);
