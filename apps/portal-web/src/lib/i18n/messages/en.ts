@@ -4608,6 +4608,16 @@ export const en = {
       ', or the client secret in the portal-api env is stale.',
     searchPlaceholder: 'Search by name, email, or username...',
     inviteUser: 'Invite user',
+    importedTitle: 'Imported people can\'t sign in yet',
+    importedBody:
+      '{count} people came in with an import and have no sign-in account. Inviting them creates their account, turns them on, and emails each a link to set a password.',
+    importedInvite: 'Invite {count} people',
+    importedInviting: 'Inviting...',
+    importedResult:
+      'Invited {invited} of {total}. {notInvited} could not be invited (no usable email, an account that already exists, or an address that is taken).',
+    importedMailFailed:
+      '{count} setup email(s) could not be sent. Those people are turned on; use Reset password on each to send it again.',
+    importedFailed: 'The invite did not go through. Try again.',
     colName: 'Name',
     colUsername: 'Username',
     colEmail: 'Email',

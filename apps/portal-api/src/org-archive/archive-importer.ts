@@ -1130,6 +1130,9 @@ export class ArchiveImportService {
                 createdAt: new Date(u.createdAt),
                 lastSeenAt: null,
                 disabledAt: u.deletedAt ? null : now,
+                // No sign-in account yet: waits for an invite, and the
+                // Keycloak sync must not treat the row as removed.
+                pendingInviteAt: u.deletedAt ? null : now,
                 deletedAt: u.deletedAt ? new Date(u.deletedAt) : null,
               })),
             });

@@ -708,6 +708,11 @@ d('org archive', () => {
       'viewer-existing': false,
     });
     expect(people.find((p) => p.username === 'gone-a')!.deleted).toBe(true);
+    // The created people wait for an invite (the Keycloak sync leaves them alone).
+    const waiting = (
+      await dst.query(`SELECT username FROM "user" WHERE pending_invite_at IS NOT NULL ORDER BY username`)
+    ).rows.map((r) => r.username);
+    expect(waiting).toEqual(['admin-a', 'alice']);
     expect(
       (await dst.query(`SELECT count(*)::int n FROM user_capability_override`)).rows[0].n,
     ).toBe(1);
