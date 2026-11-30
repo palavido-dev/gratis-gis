@@ -46,7 +46,9 @@ The server does not write the item. The user copies the draft.
 | `DELETE` | `/api/admin/ai` | Org admin. Remove the provider and the key. Refused when AI config is locked. |
 | `GET` | `/api/ai/status` | Any signed-in user. `{ configured, buildDisabled, configLocked, quota }`. |
 | `POST` | `/api/ai/draft` | Any signed-in user who can read the item. Body: `{ "itemId", "instruction" }`. |
-| `POST` | `/api/ai/build` | A contributor or admin. Body: `{ "instruction" }`. Creates layers, a map, a form, and a viewer app from the description. May be disabled on the public demo. |
+| `POST` | `/api/ai/build/preview` | A contributor or admin. Body: `{ "instruction" }`. Asks the model for a plan and returns `{ plan, notes }`. Creates nothing. Spends one use of the AI allowance. |
+| `POST` | `/api/ai/build/approve` | A contributor or admin. Body: `{ "plan" }`, the plan from a preview, edited or not. Checks it again as the caller and creates the items. No model call. |
+| `POST` | `/api/ai/build` | A contributor or admin. Body: `{ "instruction" }`. Plans and creates in one step, for scripts. May be disabled on the public demo. |
 | `POST` | `/api/ai/features` | Any signed-in user who can read the data layer. Body: `{ "itemId", "question", "layerId"? }`. Answers from a sample of attribute text. |
 
 Viewers and contributors cannot save a provider. API keys cannot
@@ -167,10 +169,23 @@ What a plan can set:
   layer, values that do not vary, fewer classes than asked). The
   response carries both as `notDone` and the page shows them.
 
-A plan that names a field the layer lacks, class breaks on a field
-that is not a number, a class count outside 2 to 9, or a widget,
-ramp, method or unit that is not in the lists above is refused
-(502 `ai_plan_unusable`) and nothing is created.
+A style, 3D setting or app tool that names a field the layer lacks,
+class breaks on a field that is not a number, a class count outside
+2 to 9, or a widget, ramp, method or unit that is not in the lists
+above is left out of the plan with a note (source `server`), and the
+layer keeps one color. A plan that reuses a layer the caller cannot
+read, or has no layer or form, is refused (502 `ai_plan_unusable`
+from the model, 400 from `approve`) and nothing is created.
+
+**Preview and approve.** The web page asks for a preview first and
+shows the plan to edit. `approve` receives the plan back and reads
+it like model text: the same parser, against the layers the caller
+can read at that moment. The server keeps nothing between the two
+calls, so there is no pending plan to expire or to leak between
+people, and an edited plan can reach nothing the model could not.
+Plans larger than 60,000 characters are refused. Each plan carries a
+`version` (1), so a plan kept by a later feature can be read after the
+shape changes.
 
 The portal page is **Build** (`/assistant`). The Speak button uses
 the browser's speech recognition and only fills the text box.

@@ -731,7 +731,9 @@ export class PublicController {
     const allowed = new Set(layer.fields.map((f) => f.name));
     for (const name of [
       ...parsed.groupBy,
-      ...parsed.aggs.map((a) => a.field).filter((f): f is string => !!f),
+      ...parsed.aggs
+        .flatMap((a) => [a.field, a.weight])
+        .filter((f): f is string => !!f),
       ...whereFieldNames(parsed.where),
       ...(parsed.via ? [parsed.via.myField] : []),
       ...(parsed.bin ? [parsed.bin.field] : []),

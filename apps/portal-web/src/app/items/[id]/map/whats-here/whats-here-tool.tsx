@@ -41,6 +41,8 @@ import {
 } from 'lucide-react';
 import {
   formatAreaAuto,
+  type WhatsHereCountPart,
+  type WhatsHereLayerSetting,
   formatAreaExact,
   formatAreaLocale,
   isImperialAreaUnit,
@@ -67,6 +69,16 @@ import {
 import {
   AreaExpiredError,
   DISTANCE_PRESETS,
+  applyLayerSettings,
+  formatTotal,
+  figureCount,
+  figureValue,
+  figuresFor,
+  initialSelections,
+  type CountMethod,
+  type Figure,
+  type ScreenRow,
+  usableBreakdowns,
   clearShareHash,
   decodeSharedArea,
   encodeSharedArea,
@@ -85,6 +97,7 @@ import {
   requestReport,
   screenCsv,
   screenLayer,
+  screenLayers,
   snapshotMap,
   toMeters,
   type LayerScreen,
@@ -145,6 +158,13 @@ export interface WhatsHereToolProps {
    *  hosted install can tell which organization it counts against. When
    *  left out, the first screened layer's item stands in. */
   itemId?: string | undefined;
+  /** The author's totals ahead of time (an app widget's settings,
+   *  #858): hidden layers, the number fields added up on open with
+   *  their labels and formats, and the "Detail by" field. */
+  layerSettings?: WhatsHereLayerSetting[] | undefined;
+  /** When false the panel offers no checkboxes or "Detail by" and
+   *  shows the author's totals only. Default true. */
+  allowChangeTotals?: boolean | undefined;
 }
 
 /**
@@ -215,6 +235,8 @@ export function WhatsHereTool({
   unitSystem,
   defaultAreaUnit,
   defaultLengthUnit,
+  layerSettings,
+  allowChangeTotals,
   shared,
   markup,
   itemId,
@@ -236,9 +258,23 @@ export function WhatsHereTool({
   const [areaError, setAreaError] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
   const [results, setResults] = useState<Record<string, LayerState>>({});
-  const [breakdowns, setBreakdowns] = useState<Record<string, string>>({});
+  // The author's choices open the panel; a viewer may change them
+  // unless the author said not to.
+  const [rawBreakdowns, setBreakdowns] = useState<Record<string, string>>(
+    () => initialSelections(layerSettings).breakdowns,
+  );
+  // How each polygon layer's amounts are counted, and which number
+  // fields are amounts to scale (#862).
+  const [parts, setParts] = useState<Record<string, WhatsHereCountPart>>(
+    () => initialSelections(layerSettings).parts,
+  );
+  const [amounts, setAmounts] = useState<Record<string, string[]>>(
+    () => initialSelections(layerSettings).amounts,
+  );
   // Map layer id to the number fields its results add up.
-  const [sums, setSums] = useState<Record<string, string[]>>({});
+  const [sums, setSums] = useState<Record<string, string[]>>(
+    () => initialSelections(layerSettings).sums,
+  );
   const [units, setUnits] = useState(() =>
     initialUnits({
       system,
@@ -269,9 +305,16 @@ export function WhatsHereTool({
   const [savingMarkup, setSavingMarkup] = useState(false);
   const [markupNote, setMarkupNote] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
-  const { layers, loading: layersLoading } = useScreenLayers(mapLayers, open);
+  const { layers: loadedLayers, loading: layersLoading } = useScreenLayers(mapLayers, open);
+  const layers = useMemo(
+    () => applyLayerSettings(loadedLayers, layerSettings),
+    [loadedLayers, layerSettings],
+  );
   const orgItemIdRef = useRef<string | undefined>(undefined);
   orgItemIdRef.current = itemId ?? layers[0]?.itemId;
+  // A "Detail by" field the layer no longer has (the author's default,
+  // or a shared link's) is dropped, not shown as one empty category.
+  const breakdowns = useMemo(() => usableBreakdowns(rawBreakdowns, layers), [rawBreakdowns, layers]);
   const layersRef = useRef(layers);
   layersRef.current = layers;
 
@@ -472,6 +515,14 @@ export function WhatsHereTool({
   breakdownsRef.current = breakdowns;
   const sumsRef = useRef(sums);
   sumsRef.current = sums;
+  const partsRef = useRef(parts);
+  partsRef.current = parts;
+  const amountsRef = useRef(amounts);
+  amountsRef.current = amounts;
+  const methodOf = (id: string): CountMethod => ({
+    part: partsRef.current[id] ?? 'whole',
+    amounts: amountsRef.current[id] ?? [],
+  });
 
   const screenAll = useCallback(
     async (resolved: ResolvedArea, run: number, signal: AbortSignal) => {
@@ -486,29 +537,39 @@ export function WhatsHereTool({
           }),
         ),
       );
-      await Promise.all(
-        current.map(async (layer) => {
-          let state: LayerState;
-          try {
-            const screen = await screenLayer({
-              layer,
-              areaId: resolved.id,
-              breakdownField: breakdownsRef.current[layer.mapLayerId] ?? null,
-              sumFields: sumsRef.current[layer.mapLayerId] ?? [],
-              signal,
-            });
-            state = { status: 'done', screen };
-          } catch (err) {
-            if (signal.aborted) return;
-            if (err instanceof AreaExpiredError) throw err;
-            state = {
-              status: 'error',
-              message: err instanceof Error ? err.message : t('whatsHere.layerFailed'),
-            };
-          }
-          if (runRef.current !== run) return;
-          setResults((cur) => ({ ...cur, [layer.mapLayerId]: state }));
-        }),
+      // One combined request for every layer, so a big screening map
+      // does not spend the public mirror's 60 a minute on one area.
+      let answers: Array<LayerScreen | Error>;
+      try {
+        answers = await screenLayers(
+          current.map((layer) => ({
+            layer,
+            breakdownField: breakdownsRef.current[layer.mapLayerId] ?? null,
+            sumFields: sumsRef.current[layer.mapLayerId] ?? [],
+            method: methodOf(layer.mapLayerId),
+          })),
+          resolved.id,
+          signal,
+        );
+      } catch (err) {
+        if (signal.aborted) return;
+        if (err instanceof AreaExpiredError) throw err;
+        const message = err instanceof Error ? err.message : t('whatsHere.layerFailed');
+        answers = current.map(() => new Error(message));
+      }
+      if (runRef.current !== run) return;
+      setResults(
+        Object.fromEntries(
+          current.map((layer, i): [string, LayerState] => {
+            const a = answers[i]!;
+            return [
+              layer.mapLayerId,
+              a instanceof Error
+                ? { status: 'error', message: a.message || t('whatsHere.layerFailed') }
+                : { status: 'done', screen: a },
+            ];
+          }),
+        ),
       );
     },
     [t],
@@ -584,12 +645,23 @@ export function WhatsHereTool({
   // Changing one layer's breakdown reruns that layer only.
   // Rerun one layer after its breakdown or its added-up fields change.
   const rescreenLayer = useCallback(
-    (layer: ScreenLayerInfo, breakdownField: string | null, sumFields: string[]) => {
+    (
+      layer: ScreenLayerInfo,
+      breakdownField: string | null,
+      sumFields: string[],
+      method?: CountMethod,
+    ) => {
       const resolved = areaRef.current;
       if (!resolved) return;
       const run = runRef.current;
       setResults((cur) => ({ ...cur, [layer.mapLayerId]: { status: 'loading' } }));
-      screenLayer({ layer, areaId: resolved.id, breakdownField, sumFields })
+      screenLayer({
+        layer,
+        areaId: resolved.id,
+        breakdownField,
+        sumFields,
+        method: method ?? methodOf(layer.mapLayerId),
+      })
         .then((screen) => {
           if (runRef.current === run) {
             setResults((cur) => ({ ...cur, [layer.mapLayerId]: { status: 'done', screen } }));
@@ -636,6 +708,32 @@ export function WhatsHereTool({
         return next;
       });
       rescreenLayer(layer, breakdownsRef.current[layer.mapLayerId] ?? null, fields);
+    },
+    [rescreenLayer],
+  );
+
+  const setPart = useCallback(
+    (layer: ScreenLayerInfo, part: WhatsHereCountPart) => {
+      setParts((cur) => ({ ...cur, [layer.mapLayerId]: part }));
+      rescreenLayer(
+        layer,
+        breakdownsRef.current[layer.mapLayerId] ?? null,
+        sumsRef.current[layer.mapLayerId] ?? [],
+        { part, amounts: amountsRef.current[layer.mapLayerId] ?? [] },
+      );
+    },
+    [rescreenLayer],
+  );
+
+  const setAmountFields = useCallback(
+    (layer: ScreenLayerInfo, fields: string[]) => {
+      setAmounts((cur) => ({ ...cur, [layer.mapLayerId]: fields }));
+      rescreenLayer(
+        layer,
+        breakdownsRef.current[layer.mapLayerId] ?? null,
+        sumsRef.current[layer.mapLayerId] ?? [],
+        { part: partsRef.current[layer.mapLayerId] ?? 'whole', amounts: fields },
+      );
     },
     [rescreenLayer],
   );
@@ -939,7 +1037,10 @@ export function WhatsHereTool({
       areaUnit,
       lengthUnit,
       areaPerUnit,
+      headline: { locale, system: isImperialAreaUnit(areaUnit) ? 'imperial' : 'metric' },
       headers: {
+        areaLabel: t('whatsHere.csvAreaLabel'),
+        areaExact: t('whatsHere.csvAreaExact'),
         layer: t('whatsHere.csvLayer'),
         category: t('whatsHere.csvCategory'),
         count: t('whatsHere.csvCount'),
@@ -947,6 +1048,22 @@ export function WhatsHereTool({
         length: t('whatsHere.csvLength'),
         percent: t('whatsHere.csvPercent'),
         sum: (label) => t('whatsHere.csvSum', { label }),
+        stat: (stat, label, weight) => {
+          const base = t(
+            stat === 'average'
+              ? 'whatsHere.csvAverage'
+              : stat === 'min'
+                ? 'whatsHere.csvMin'
+                : 'whatsHere.csvMax',
+            { label },
+          );
+          return weight ? `${base} ${t('whatsHere.weightedBy', { weight })}` : base;
+        },
+        valuesOf: (label) => t('whatsHere.csvValuesOf', { label }),
+        method: t('whatsHere.csvMethod'),
+        insideShare: t('whatsHere.csvInsideShare'),
+        methodWhole: t('whatsHere.csvMethodWhole'),
+        methodInside: t('whatsHere.csvMethodInside'),
       },
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -970,12 +1087,37 @@ export function WhatsHereTool({
         layers: layers.slice(0, MAX_REPORT_LAYERS).map((l) => {
           const field = breakdowns[l.mapLayerId];
           const added = sums[l.mapLayerId] ?? [];
+          // The author's label and format per total, so the PDF
+          // prints what the panel does.
+          const fields = added.flatMap((name) => {
+            const label = l.numberFields.find((n) => n.name === name)?.label;
+            const format = l.numberFormats?.[name];
+            const stats = l.fieldStats?.[name]?.stats;
+            const weightBy = l.fieldStats?.[name]?.weightBy;
+            const amount = (amounts[l.mapLayerId] ?? []).includes(name);
+            return label || format || stats || weightBy || amount
+              ? [
+                  {
+                    name,
+                    ...(label ? { label } : {}),
+                    ...(format ? { format } : {}),
+                    ...(stats ? { stats } : {}),
+                    ...(weightBy ? { weightBy } : {}),
+                    ...(amount ? { amount: true } : {}),
+                  },
+                ]
+              : [];
+          });
           return {
             itemId: l.itemId,
             layerKey: l.layerKey,
             title: l.title,
             ...(field ? { breakdownField: field } : {}),
             ...(added.length > 0 ? { sumFields: added } : {}),
+            ...(fields.length > 0 ? { fields } : {}),
+            ...(parts[l.mapLayerId] === 'inside' && l.geometry === 'polygon'
+              ? { countPart: 'inside' as const }
+              : {}),
           };
         }),
         areaUnit,
@@ -1004,6 +1146,13 @@ export function WhatsHereTool({
           truncated: t('whatsHere.breakdownTruncated'),
           totalOf: t('whatsHere.report.totalOf'),
           sumNote: t('whatsHere.report.sumNote'),
+          averageOf: t('whatsHere.report.averageOf'),
+          minOf: t('whatsHere.report.minOf'),
+          maxOf: t('whatsHere.report.maxOf'),
+          weightedBy: t('whatsHere.weightedBy'),
+          nOfM: t('whatsHere.nOfM'),
+          insideLayer: t('whatsHere.report.insideLayer'),
+          insideNote: t('whatsHere.report.insideNote'),
         },
         ...((mode === 'address' || mode === 'link') && placeLabel ? { place: placeLabel } : {}),
         picked: mode === 'features' ? picked.slice(0, 200).map((p) => `${p.label} (${p.layerTitle})`) : [],
@@ -1499,6 +1648,11 @@ export function WhatsHereTool({
                     onBreakdown={(f) => setBreakdown(layer, f)}
                     sumFields={sums[layer.mapLayerId] ?? []}
                     onSumFields={(f) => setSumFields(layer, f)}
+                    locked={allowChangeTotals === false}
+                    part={parts[layer.mapLayerId] ?? 'whole'}
+                    onPart={(p) => setPart(layer, p)}
+                    amounts={amounts[layer.mapLayerId] ?? []}
+                    onAmounts={(f) => setAmountFields(layer, f)}
                   />
                 ))}
                 {pending.map((layer) => (
@@ -1638,6 +1792,11 @@ function LayerCard({
   onBreakdown,
   sumFields,
   onSumFields,
+  locked,
+  part,
+  onPart,
+  amounts,
+  onAmounts,
 }: {
   layer: ScreenLayerInfo;
   screen: LayerScreen;
@@ -1648,19 +1807,53 @@ function LayerCard({
   onBreakdown: (field: string) => void;
   sumFields: string[];
   onSumFields: (fields: string[]) => void;
+  /** The author fixed the totals: no checkboxes, no "Detail by". */
+  locked: boolean;
+  /** How this polygon layer's amounts are counted (#862). */
+  part: WhatsHereCountPart;
+  onPart: (part: WhatsHereCountPart) => void;
+  /** Number fields that are amounts, scaled when counting the part inside. */
+  amounts: string[];
+  onAmounts: (fields: string[]) => void;
 }) {
   const t = useT();
   const locale = useLocale();
-  const amount = (v: number | null | undefined) =>
-    v === null || v === undefined
-      ? '–'
-      : new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v);
+  const amount = (v: number | null | undefined, field?: string) =>
+    formatTotal(v, field ? layer.numberFormats?.[field] : undefined, locale);
   // Shown sums follow the last answer, not the checkboxes, so a
   // number never sits beside a field it was not computed for.
-  const shownSums = (screen.sumFields ?? []).map((name) => ({
-    name,
-    label: layer.numberFields.find((f) => f.name === name)?.label ?? name,
-  }));
+  const labelOf = (name: string) => layer.numberFields.find((f) => f.name === name)?.label ?? name;
+  const insideShare =
+    screen.part === 'inside' && screen.total.measure !== null && screen.total.wholeMeasure
+      ? Math.min(100, (screen.total.measure / screen.total.wholeMeasure) * 100)
+      : null;
+  const shownSums = figuresFor(layer, screen.sumFields ?? [], {
+    part: screen.part ?? 'whole',
+    amounts: screen.amounts ?? [],
+  }).map((fig) => {
+    const label = labelOf(fig.field);
+    const key =
+      fig.stat === 'average'
+        ? 'whatsHere.averageOf'
+        : fig.stat === 'min'
+          ? 'whatsHere.minOf'
+          : fig.stat === 'max'
+            ? 'whatsHere.maxOf'
+            : 'whatsHere.totalOf';
+    return {
+      fig,
+      name: fig.key,
+      field: fig.field,
+      label: fig.weightBy
+        ? t('whatsHere.averageWeightedOf', { label, weight: labelOf(fig.weightBy) })
+        : t(key, { label }),
+    };
+  });
+  // "14 of 16": features with a number, out of those found.
+  const countNote = (row: ScreenRow, fig: Figure) => {
+    const n = figureCount(row, fig);
+    return n === null ? '' : ` (${t('whatsHere.nOfM', { n, m: row.count })})`;
+  };
   const toggleSum = (name: string, on: boolean) => {
     const next = on
       ? [...sumFields.filter((f) => f !== name), name].slice(0, MAX_SUM_FIELDS)
@@ -1696,18 +1889,26 @@ function LayerCard({
           ) : null}
         </p>
       ) : null}
+      {insideShare !== null ? (
+        <p className="mt-0.5 text-2xs text-muted">
+          {t('whatsHere.insideNote', { pct: Math.round(insideShare) })}
+        </p>
+      ) : null}
       {shownSums.length > 0 ? (
         <ul className="mt-0.5 space-y-0.5 text-xs text-ink-1">
           {shownSums.map((f) => (
             <li key={f.name}>
-              {t('whatsHere.totalOf', { label: f.label })}{' '}
-              <span className="font-mono">{amount(total.sums?.[f.name])}</span>
+              {f.label}{' '}
+              <span className="font-mono">
+                {amount(figureValue(total, f.fig), f.field)}
+                {countNote(total, f.fig)}
+              </span>
             </li>
           ))}
         </ul>
       ) : null}
 
-      {layer.categoryFields.length > 0 ? (
+      {!locked && layer.categoryFields.length > 0 ? (
         <label className="mt-1.5 flex items-center gap-1 text-2xs text-muted">
           {t('whatsHere.breakDownBy')}
           <select
@@ -1725,7 +1926,21 @@ function LayerCard({
         </label>
       ) : null}
 
-      {layer.numberFields.length > 0 ? (
+      {!locked && layer.geometry === 'polygon' && layer.numberFields.length > 0 ? (
+        <label className="mt-1.5 flex items-center gap-1 text-2xs text-muted">
+          {t('whatsHere.countHow')}
+          <select
+            value={part}
+            onChange={(e) => onPart(e.target.value as WhatsHereCountPart)}
+            className="h-6 min-w-0 flex-1 rounded border border-border bg-surface-0 px-1 text-2xs text-ink-1"
+          >
+            <option value="whole">{t('whatsHere.countWhole')}</option>
+            <option value="inside">{t('whatsHere.countInside')}</option>
+          </select>
+        </label>
+      ) : null}
+
+      {!locked && layer.numberFields.length > 0 ? (
         <details className="mt-1.5 text-2xs text-muted">
           <summary className="cursor-pointer select-none">
             {t('whatsHere.addUp')}
@@ -1742,6 +1957,27 @@ function LayerCard({
                   onChange={(e) => toggleSum(f.name, e.target.checked)}
                 />
                 <span className="truncate">{f.label}</span>
+                {part === 'inside' && sumFields.includes(f.name) ? (
+                  <button
+                    type="button"
+                    aria-pressed={amounts.includes(f.name)}
+                    title={t('whatsHere.amountHint')}
+                    onClick={() =>
+                      onAmounts(
+                        amounts.includes(f.name)
+                          ? amounts.filter((x) => x !== f.name)
+                          : [...amounts, f.name],
+                      )
+                    }
+                    className={`shrink-0 rounded border px-1 text-2xs ${
+                      amounts.includes(f.name)
+                        ? 'border-accent bg-accent/15 text-ink-0'
+                        : 'border-border text-muted'
+                    }`}
+                  >
+                    {t('whatsHere.amountToggle')}
+                  </button>
+                ) : null}
               </label>
             ))}
           </div>
@@ -1765,7 +2001,8 @@ function LayerCard({
                 ) : null}
                 {shownSums.map((f) => (
                   <td key={f.name} className="py-0.5 pl-2 text-right font-mono text-ink-1" title={f.label}>
-                    {amount(r.sums?.[f.name])}
+                    {amount(figureValue(r, f.fig), f.field)}
+                    {countNote(r, f.fig)}
                   </td>
                 ))}
               </tr>

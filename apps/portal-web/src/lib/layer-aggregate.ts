@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type {
-  ChartBin,
-  MapLayerFilter,
-  NumberFormat,
+import {
+  clampDigits,
+  formatNumberValue,
+  type ChartBin,
+  type MapLayerFilter,
+  type NumberFormat,
 } from '@gratis-gis/shared-types';
 
 /**
@@ -31,10 +33,18 @@ export type AggOp =
   // Ground area (m²) and length (m) of the shapes, cut to `areaId`
   // when one is given (What's Here, #796). Take no field.
   | 'area'
-  | 'length';
+  | 'length'
+  // Features with a usable number in the field, and an average
+  // weighted by a second field (What's Here, #853).
+  | 'countValues'
+  | 'wavg'
+  // The part of each polygon inside the area (What's Here, #862).
+  | 'areaWhole'
+  | 'sumInside'
+  | 'avgInside';
 
 /** Ops that measure the row or its shape and take no field. */
-const FIELDLESS_OPS: ReadonlySet<AggOp> = new Set<AggOp>(['count', 'area', 'length']);
+const FIELDLESS_OPS: ReadonlySet<AggOp> = new Set<AggOp>(['count', 'area', 'length', 'areaWhole']);
 
 /**
  * The server no longer holds the area this read named (410). The
@@ -50,7 +60,7 @@ export class AreaExpiredError extends Error {
 export interface AggregateRequest {
   itemId: string;
   layerId: string;
-  aggs: Array<{ op: AggOp; field?: string }>;
+  aggs: Array<{ op: AggOp; field?: string; weight?: string }>;
   groupBy?: string[];
   bbox?: [number, number, number, number];
   /**
@@ -166,8 +176,9 @@ export function binFilterFor(
 }
 
 /** The result key the server assigns a spec: `count`, `sum:acres`. */
-export function aggKey(op: AggOp, field?: string): string {
-  return FIELDLESS_OPS.has(op) ? op : `${op}:${field ?? ''}`;
+export function aggKey(op: AggOp, field?: string, weight?: string): string {
+  if (FIELDLESS_OPS.has(op)) return op;
+  return weight ? `${op}:${field ?? ''}:${weight}` : `${op}:${field ?? ''}`;
 }
 
 /** Ops that summarise a measurement, and so need a numeric field. */
@@ -183,7 +194,7 @@ export async function fetchAggregate(
 ): Promise<AggregateResult> {
   const params = new URLSearchParams();
   for (const a of req.aggs) {
-    params.append('agg', aggKey(a.op, a.field));
+    params.append('agg', aggKey(a.op, a.field, a.weight));
   }
   if (req.groupBy && req.groupBy.length > 0) {
     params.set('groupBy', req.groupBy.join(','));
@@ -238,40 +249,10 @@ export function formatAggregateValue(
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';
   }
-  const grouping = fmt?.grouping !== false;
-  const opts: Intl.NumberFormatOptions = { useGrouping: grouping };
-  // A saved value outside 0..20 (typed past the input's min/max, or
-  // written through the API) makes Intl throw a RangeError, and with
-  // no error boundary that took down the whole app page.
-  const decimals =
-    fmt?.decimals !== undefined && Number.isFinite(fmt.decimals)
-      ? clampDigits(fmt.decimals)
-      : undefined;
-  if (fmt?.compact) {
-    opts.notation = 'compact';
-    opts.maximumFractionDigits = decimals ?? 1;
-  } else if (decimals !== undefined) {
-    opts.minimumFractionDigits = decimals;
-    opts.maximumFractionDigits = decimals;
-  } else if (Number.isInteger(value) || Math.abs(value) >= 1000) {
-    // Integers print bare, and so does anything past a thousand: a
-    // summed deck area rendering as "798,587.58" spends two digits
-    // on precision the reader did not ask for and cannot use. Below a
-    // thousand the fraction usually IS the point (an average rating
-    // of 6.4, a mean depth of 12.75).
-    opts.maximumFractionDigits = 0;
-  } else {
-    opts.maximumFractionDigits = 2;
-  }
-  const body = new Intl.NumberFormat(locale, opts).format(value);
-  return `${fmt?.prefix ?? ''}${body}${fmt?.suffix ?? ''}`;
+  return formatNumberValue(value, fmt, locale);
 }
 
-/** A digit count Intl.NumberFormat and toFixed both accept. */
-export function clampDigits(n: number, max = 20): number {
-  if (!Number.isFinite(n)) return 0;
-  return Math.min(max, Math.max(0, Math.floor(n)));
-}
+export { clampDigits };
 
 /** Default caption when the author has not written one. */
 export function defaultIndicatorLabel(

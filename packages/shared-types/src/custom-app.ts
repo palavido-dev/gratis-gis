@@ -1692,6 +1692,69 @@ export interface WhatsHereWidgetConfig {
    */
   areaUnit?: WhatsHereAreaUnit;
   lengthUnit?: WhatsHereLengthUnit;
+  /**
+   * Per layer settings the author chose ahead of time (#858). A layer
+   * with no entry behaves as before: shown, nothing added up, the
+   * viewer picks.
+   */
+  layers?: WhatsHereLayerSetting[];
+  /**
+   * Whether viewers may change the totals and the "Detail by" field the
+   * author set. Default true. When false the panel opens on the
+   * author's choice and offers no checkboxes.
+   */
+  allowChangeTotals?: boolean;
+}
+
+/** One number field a What's Here layer adds up. Later settings for a
+ *  field (averages, minimum, maximum, part inside) join this shape
+ *  rather than a second list. */
+export interface WhatsHereFieldSetting {
+  /** Field name on the layer. */
+  name: string;
+  /** Label shown for the total. Unset uses the field's own label. */
+  label?: string;
+  /** Number rendering, same as the indicator's. */
+  format?: NumberFormat;
+  /**
+   * What the panel, PDF and spreadsheet report for this field, in
+   * this order: its total, average, smallest or largest value (#853).
+   * Unset is the total alone, which is what apps saved before this
+   * existed show. An average ignores features with no number and says
+   * how many had one ("14 of 16").
+   */
+  stats?: WhatsHereStat[];
+  /** Weights the average by another number field: the sum of value
+   *  times weight over the sum of weight, on features that have both. */
+  weightBy?: string;
+  /**
+   * The field holds an amount spread over each polygon (people,
+   * households, acres, dollars), so "Count only the part inside"
+   * scales it to the share of the polygon that is inside the area
+   * (#862). Unset or false is a rate, density or percentage, which is
+   * never scaled; its average is weighted by the area inside instead.
+   */
+  amount?: boolean;
+}
+
+/** How a polygon layer's amounts are counted: each whole feature that
+ *  touches the area, or only the part inside it. */
+export type WhatsHereCountPart = 'whole' | 'inside';
+
+export type WhatsHereStat = 'total' | 'average' | 'min' | 'max';
+
+export interface WhatsHereLayerSetting {
+  /** MapLayer.id of the layer in the bound map. */
+  mapLayerId: string;
+  /** Leave this layer out of the panel, PDF and spreadsheet. */
+  hidden?: boolean;
+  /** Number fields added up when the panel opens, in this order. */
+  fields?: WhatsHereFieldSetting[];
+  /** Field the layer is broken down by when the panel opens. */
+  detailBy?: string;
+  /** How a polygon layer's amounts are counted when the panel opens
+   *  (#862). Whole features when unset, which is today's behaviour. */
+  countPart?: WhatsHereCountPart;
 }
 
 /**

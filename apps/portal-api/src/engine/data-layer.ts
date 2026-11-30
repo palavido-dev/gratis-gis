@@ -963,7 +963,12 @@ export type AggregateOp =
   | 'min'
   | 'max'
   | 'area'
-  | 'length';
+  | 'length'
+  | 'countValues'
+  | 'wavg'
+  | 'areaWhole'
+  | 'sumInside'
+  | 'avgInside';
 
 export interface AggregateFeaturesArgs {
     itemId: string;
@@ -985,6 +990,8 @@ export interface AggregateFeaturesArgs {
     aggs: Array<{
       op: AggregateOp;
       field?: string;
+      /** The weight field of `wavg`. */
+      weight?: string;
       /** Result key. Caller-supplied so the widget can address it. */
       as: string;
     }>;
@@ -3745,6 +3752,47 @@ export class DataLayerEngine {
       );
       groupRefs.push(Prisma.raw(binAlias));
     }
+    // The cut of each polygon by the area is the costly part of a What's
+    // Here read: an intersection and two geography areas per feature.
+    // Every figure that needs it (area, the whole area, each scaled sum
+    // or weighted average) reads the same per feature numbers from one
+    // lateral join below, so five scaled fields cost one cut, not five.
+    // A polygon wholly inside the area skips the intersection (its
+    // inside area is its whole area, ratio 1). Features wholly outside
+    // are already dropped by the ST_Intersects predicate.
+    const needsCut =
+      args.areaOfInterestId !== undefined &&
+      args.aggs.some(
+        (a) =>
+          a.op === 'area' ||
+          a.op === 'areaWhole' ||
+          a.op === 'sumInside' ||
+          a.op === 'avgInside',
+      );
+    const cutJoin = needsCut
+      ? Prisma.sql`CROSS JOIN LATERAL (
+          SELECT
+            t.whole_m2,
+            CASE
+              WHEN t.within THEN t.whole_m2
+              ELSE ST_Area(ST_CollectionExtract(ST_Intersection(t.vg, (SELECT g FROM aoi)), 3)::geography)
+            END AS inside_m2
+          FROM (
+            SELECT
+              q.vg,
+              ST_Within(q.vg, (SELECT g FROM aoi)) AS within,
+              ST_Area(ST_CollectionExtract(q.vg, 3)::geography) AS whole_m2
+            FROM (
+              SELECT CASE WHEN ST_IsValid(l.geom) THEN l.geom ELSE ST_MakeValid(l.geom) END AS vg
+            ) q
+          ) t
+          -- OFFSET 0 is an optimizer fence. Without it Postgres inlines
+          -- this subquery into every figure that reads cut.*, and the
+          -- polygon cut then runs once per figure instead of once per
+          -- feature (6 cuts, 13 s on 14k polygons, against 1.2 s with it).
+          OFFSET 0
+        ) cut`
+      : Prisma.empty;
     const aggSelect = args.aggs.map((a, i) => {
       const alias = Prisma.raw(`a${i}`);
       if (a.op === 'count') return Prisma.sql`COUNT(*)::double precision AS ${alias}`;
@@ -3755,6 +3803,16 @@ export class DataLayerEngine {
         // NULLs are excluded by COUNT's own semantics, which is right:
         // "no value recorded" is not a distinct value.
         return Prisma.sql`COUNT(DISTINCT attrs->>${a.field!})::double precision AS ${alias}`;
+      }
+      if (needsCut && a.op === 'areaWhole') {
+        return Prisma.sql`COALESCE(SUM(cut.whole_m2), 0)::double precision AS ${alias}`;
+      }
+      if (needsCut && a.op === 'area') {
+        return Prisma.sql`COALESCE(SUM(cut.inside_m2), 0)::double precision AS ${alias}`;
+      }
+      if (a.op === 'areaWhole') {
+        const whole = Prisma.sql`CASE WHEN ST_IsValid(geom) THEN geom ELSE ST_MakeValid(geom) END`;
+        return Prisma.sql`COALESCE(SUM(ST_Area(ST_CollectionExtract(${whole}, 3)::geography)), 0)::double precision AS ${alias}`;
       }
       if (a.op === 'area' || a.op === 'length') {
         // Stored shapes are not guaranteed valid (imports keep what
@@ -3790,7 +3848,43 @@ export class DataLayerEngine {
       // needs PostgreSQL 16+; this project's floor is 17 (see
       // infra/docker-compose.yml and docs/SETUP.md).
       const value = Prisma.sql`CASE WHEN pg_input_is_valid(attrs->>${a.field!}, 'double precision') THEN (attrs->>${a.field!})::double precision END`;
+      if (a.op === 'sumInside' || a.op === 'avgInside') {
+        // The part of each polygon inside the area, as an area on the
+        // ground (never degrees). A feature that is not a polygon, or
+        // a request with no area, counts whole: a point has no share.
+        // Without an area there is no cut: the figures equal the plain
+        // sum and average.
+        if (!needsCut) {
+          return a.op === 'sumInside'
+            ? Prisma.sql`SUM(${value}) AS ${alias}`
+            : Prisma.sql`AVG(${value}) AS ${alias}`;
+        }
+        if (a.op === 'sumInside') {
+          return Prisma.sql`SUM(${value} * CASE WHEN cut.whole_m2 > 0 THEN cut.inside_m2 / cut.whole_m2 ELSE 1 END) AS ${alias}`;
+        }
+        // Area-weighted mean of the polygons inside: how a density or
+        // a percentage is carried across the cut. Features with no
+        // value leave numerator and denominator alike.
+        return Prisma.sql`SUM(${value} * cut.inside_m2) / NULLIF(SUM(CASE WHEN ${value} IS NOT NULL THEN cut.inside_m2 END), 0) AS ${alias}`;
+      }
+      if (a.op === 'wavg') {
+        // sum(v*w) / sum(w) over the rows where BOTH are numbers, so a
+        // feature missing either one drops out of numerator and
+        // denominator alike. A zero total weight is NULL, not a
+        // division error.
+        const weight = Prisma.sql`CASE WHEN pg_input_is_valid(attrs->>${a.weight!}, 'double precision') THEN (attrs->>${a.weight!})::double precision END`;
+        return Prisma.sql`SUM(${value} * ${weight}) / NULLIF(SUM(CASE WHEN ${value} IS NOT NULL THEN ${weight} END), 0) AS ${alias}`;
+      }
       switch (a.op) {
+        case 'countValues': {
+          // COUNT of the coerced value skips NULL and non-numeric
+          // alike: "has a number", the same test the sums use. With a
+          // weight, only features that also have a weight count: the
+          // rows a weighted average actually used.
+          if (!a.weight) return Prisma.sql`COUNT(${value})::double precision AS ${alias}`;
+          const w = Prisma.sql`CASE WHEN pg_input_is_valid(attrs->>${a.weight}, 'double precision') THEN (attrs->>${a.weight})::double precision END`;
+          return Prisma.sql`COUNT(CASE WHEN ${w} IS NOT NULL THEN ${value} END)::double precision AS ${alias}`;
+        }
         case 'sum':
           return Prisma.sql`SUM(${value}) AS ${alias}`;
         case 'avg':
@@ -3818,7 +3912,11 @@ export class DataLayerEngine {
     const orderClause = binEdges
       ? Prisma.sql`ORDER BY ${Prisma.join(groupRefs, ', ')} ASC NULLS LAST`
       : groupRefs.length > 0
-        ? Prisma.sql`ORDER BY ${Prisma.raw('a0')} DESC NULLS LAST`
+        ? // The group keys break ties, so the same top N comes back
+          // every time and a request split into batches (What's Here
+          // asks for more figures than one request holds) keeps the
+          // same categories in every part.
+          Prisma.sql`ORDER BY ${Prisma.raw('a0')} DESC NULLS LAST, ${Prisma.join(groupRefs, ', ')} ASC NULLS LAST`
         : Prisma.empty;
     const fetchN = cap + 1;
 
@@ -3890,7 +3988,12 @@ export class DataLayerEngine {
     // since a bbox or geo limit is the only thing that reads it and
     // carrying a geometry column through the collapse is not free.
     const measuresGeom = args.aggs.some(
-      (a) => a.op === 'area' || a.op === 'length',
+      (a) =>
+        a.op === 'area' ||
+        a.op === 'length' ||
+        a.op === 'areaWhole' ||
+        a.op === 'sumInside' ||
+        a.op === 'avgInside',
     );
     const collapseCols =
       contentFilters.length > 0 || measuresGeom
@@ -3910,6 +4013,7 @@ export class DataLayerEngine {
             ${collapseExtras}
           ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
         ) l
+        ${cutJoin}
         WHERE l.kind <> 'delete'
           ${contentExtras}
         ${groupClause}

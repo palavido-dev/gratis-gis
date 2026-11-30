@@ -155,6 +155,7 @@ interface ResolvedTargetLite {
   mapLayer: MapLayer;
 }
 import { ToolPicker } from './tool-picker';
+import { WhatsHereTotalsEditor } from './whats-here-totals';
 import { MAP_ICONS, MAP_ICON_CATEGORIES, renderIconSvg } from '../map/map-icons';
 
 /**
@@ -4900,6 +4901,19 @@ function WidgetConfigForm({
               <option value="kilometers">Kilometers</option>
             </select>
           </label>
+          <WhatsHereTotalsEditor
+            mapId={
+              (() => {
+                const boundId = widget.config.kind === 'whats-here' ? widget.config.mapWidgetId : '';
+                const bound = mapWidgets.find((m) => m.id === boundId);
+                return bound?.config.kind === 'map' ? bound.config.mapId : undefined;
+              })() ?? appMapId
+            }
+            settings={widget.config.layers ?? []}
+            allowChangeTotals={widget.config.allowChangeTotals !== false}
+            canEdit={canEdit}
+            onChange={(patch) => onChangeConfig(patch)}
+          />
           <p className="text-xs leading-snug text-muted">
             Viewers draw an area, tap a point, search an address or pick
             shapes such as parcels on the bound map, then see what every

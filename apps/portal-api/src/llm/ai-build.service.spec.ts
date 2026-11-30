@@ -9,6 +9,7 @@ import type { BuildPlan } from './build-plan.js';
  */
 function plan(over: Partial<BuildPlan> = {}): BuildPlan {
   return {
+    version: 1,
     summary: 's',
     layers: [
       {
