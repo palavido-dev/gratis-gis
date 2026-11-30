@@ -209,6 +209,7 @@ enum ItemType {
 // ---------- Tables ----------
 
 model Organization {
+  areasOfInterest AreaOfInterest[]
   id        String   @id @default(uuid()) @db.Uuid
   slug      String   @unique
   name      String
@@ -379,14 +380,24 @@ model StorageUploadGrant {
 /// hash of the geometry, so the same area is one row. Holds a shape
 /// and nothing else: no feature data, no owner, no org. Rows unused
 /// for a week are pruned on the next registration.
+/// A shape What's Here (#796) resolved once. In many-org mode every
+/// row names the org it counts against (null only for rows from single
+/// mode or from before this column), is locked to that org, and is held
+/// to that org's own row and byte ceilings.
 model AreaOfInterest {
   id           String                                  @id
+  orgId        String?                                 @map("org_id") @db.Uuid
   geom         Unsupported("geometry(Geometry, 4326)")
   squareMeters Float                                   @map("square_meters")
   createdAt    DateTime                                @default(now()) @map("created_at") @db.Timestamptz(6)
   lastUsedAt   DateTime                                @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  /// Stored size of `geom`, so an org's total is a sum of this column.
+  bytes        Int                                     @default(0)
+
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "area_of_interest_org_fkey")
 
   @@index([lastUsedAt])
+  @@index([orgId], map: "area_of_interest_org_idx")
   @@map("area_of_interest")
 }
 
@@ -631,6 +642,11 @@ model User {
   /// `enabled` flag stops sign-in; this column is what API keys and
   /// scheduled scripts check, since they never ask Keycloak.
   disabledAt    DateTime? @map("disabled_at")
+  /// Set for a person an organization import created, who has no
+  /// Keycloak account yet. The Keycloak sync leaves such a row alone
+  /// (no account is not "removed from the realm"), and the invite
+  /// acts only on these. Cleared when the invite creates the account.
+  pendingInviteAt DateTime? @map("pending_invite_at") @db.Timestamptz(6)
   /// Soft-delete marker for users whose Keycloak entry is gone.
   /// Set by the KeycloakSyncService.reconcile() pass. Soft-deleted
   /// users are filtered out of the principal picker and render as

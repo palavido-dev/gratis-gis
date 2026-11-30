@@ -334,6 +334,14 @@ export const ROUTES: Record<string, RouteEntry> = {
     body: () => ({ type: 'share_created', subject: 's', bodyText: 't', bodyHtml: '<p>t</p>' }),
   }),
   'GET /api/admin/users': list(),
+  'GET /api/admin/users/imported': list(),
+  'POST /api/admin/users/imported/invite': own({
+    body: () => ({ ids: [] }),
+  }),
+  'POST /api/admin/users/imported/:id/invite': write({
+    params: { id: 'user:viewer' },
+    body: () => ({ sendSetupEmail: false }),
+  }),
   'GET /api/admin/users/:id': read({ params: { id: 'user:viewer' } }),
   'GET /api/admin/users/:id/access': read({ params: { id: 'user:viewer' } }),
   'GET /api/admin/users/:id/capabilities': read({ params: { id: 'user:viewer' } }),
@@ -1033,7 +1041,10 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/public/stac/search': pubList(),
   'POST /api/public/stac/search': pubList({ body: () => ({}) }),
   'POST /api/feedback': skip('no-tenant-data', 'anonymous feedback form; sends mail'),
-  'POST /api/areas-of-interest': skip('no-tenant-data', "What's Here area resolve (#796): stores a shape only, no org, reads no table"),
+  'POST /api/areas-of-interest': skip(
+    'no-tenant-data',
+    "What's Here area resolve (#796): stores a shape only and reads no table. In many-org mode the row is tagged with, and locked to, the caller's org (or the public item's); area-of-interest.pg.spec.ts covers the lock, area-of-interest.service.spec.ts the rest",
+  ),
   'POST /api/whats-here/report': skip(
     'public-by-design',
     "What's Here PDF (#796): needs Chromium. Reads each layer through items.get + featureScopeFor, or public items only when anonymous; whats-here-report.service.spec covers both",
