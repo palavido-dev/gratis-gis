@@ -5885,6 +5885,7 @@ export const de: Partial<CatalogShape> = {
       profile: "Profil",
       search: "Suchen",
       select: "Auswählen",
+      featureList: "Objektliste",
     },
     recipePanel: {
       fillInputs: "Füllen Sie die Felder unten aus und klicken Sie dann auf Ausführen.",
@@ -5894,6 +5895,12 @@ export const de: Partial<CatalogShape> = {
       matchOperator: "Vergleichsoperator",
       removeFilter: "Filter entfernen",
       narrowHint: "Schränken Sie das Ergebnis ein, zum Beispiel: brand = Citgo oder cuisine = pizza.",
+    },
+    featureList: {
+      empty: "Keine Objekte im Ausschnitt.",
+      untitled: "Objekt ohne Titel",
+      loadFailed: "Das Objekt konnte nicht geladen werden.",
+      ceiling: "Es werden die ersten {count} Objekte angezeigt. Grenzen Sie die Liste mit einem Filter ein, um den Rest zu sehen.",
     },
   },
 
