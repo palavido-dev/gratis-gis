@@ -26,16 +26,38 @@ Changes to know about before you upgrade, each with what to do:
 - Breaking: the Postgres container must be restarted once. `deploy.sh`
   does this. pg_partman's background worker is no longer loaded; the API
   runs the same maintenance hourly. Do nothing else.
-- Breaking: `CREDENTIAL_ENCRYPTION_KEY` must be base64 that decodes to
-  32 bytes, and the portal refuses to start otherwise. Installs made by
-  `bootstrap.sh` already comply. Check yours before upgrading.
+- Breaking: `CREDENTIAL_ENCRYPTION_KEY` must be plain base64 that
+  decodes to 32 bytes. 1.7 skipped stray characters in the key; 2.0 does
+  not, and a key it cannot read makes every saved credential fail when
+  it is used. Installs made by `bootstrap.sh` already comply. Check yours
+  before upgrading (the guide has the commands).
+- Breaking: the API, worker, script runner and point cloud worker stop at
+  start if `GRATIS_TENANCY` is anything but `single` or `multi`, or if a
+  hosted-only setting (`CLOUD_BASE_DOMAIN`, `SYSTEM_DATABASE_URL`,
+  `OPERATOR_API_TOKEN_SHA256`) is set while it is single. Remove those
+  lines from `infra/.env.prod` if you copied them from an example.
+- Breaking: a public feature read with no `limit` or `cursor`
+  (`/api/public/items/:id/layers/:layer/features` and `/geojson`) now
+  stops at 64 MiB or 60 seconds, with a 400 or a cut connection. Page
+  through big layers.
+- Breaking: an unknown paper size in a print template answers 400,
+  including from an older saved template. Pick a supported size.
+- Breaking: saving an item refuses a newly added reference to an item the
+  author cannot read. Scripts that build maps or apps from other
+  people's private items now get an error.
+- Breaking (hosted installs only): an id that belongs to another
+  organization answers 404, where it answered 403 before.
+- The 32 migrations include one that can stop on bad data
+  (`notification_type_default`, text to enum). The guide has a check to
+  run first.
 - Breaking: a NAS install pasted from `docker-compose.nas.yml` must paste
   the new file (compose revision 4). The Updates page says so.
 - Breaking: ArcGIS Pro and QGIS ask to sign in again once, because their
   tokens use a new signing secret (`GRATIS_SIGNING_SECRET`, added for you).
-- Breaking: rolling back to 1.7.x after the upgrade needs the backup you
-  took first. Down migrations are not provided, and credentials saved on
-  2.0 are written in a format 1.7 cannot read.
+- Breaking: rolling back to 1.7.x needs a volume snapshot taken before
+  you upgrade. Down migrations are not provided, the first 2.0 start
+  upgrades PostGIS to 3.7, and credentials saved on 2.0 are written in a
+  format 1.7 cannot read.
 - The Postgres image moves from `postgis/postgis:17-3.6` to `17-3.7`, and
   the Keycloak image is pinned to 26.0.8.
 
@@ -200,8 +222,8 @@ Changes to know about before you upgrade, each with what to do:
   a rotation, and `credential-rekey.main.js` re-encrypts stored
   credentials one at a time (dry run by default, `--apply` to write,
   safe to stop and run again). See `docs/operations/secret-rotation.md`.
-  Keys must now be valid base64 that decodes to 32 bytes, and the
-  portal refuses to start otherwise. Rolling back to an older release
+  Keys must be plain base64 that decodes to 32 bytes; stray characters
+  that 1.7 skipped are now rejected. Rolling back to an older release
   loses credentials saved since the upgrade; see `docs/UPGRADING.md`.
 - A separate operator interface for creating and managing
   organizations, for a control system rather than for people. It has
