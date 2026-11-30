@@ -409,6 +409,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Changed
 
+- The organization archive uses less memory on large layers. Writing a layer file no longer sorts the whole layer, and the file writer and reader are held to 256 MB of working memory and two threads (they were 512 MB and every core). On a 5 million point layer, writing the layer file peaked at about 650 MB of resident memory instead of about 1,150 MB. The layer file is now in the order the features were read, not sorted by id.
+
 - New uploads are stored under a key that names their organization
   (`<kind>/o/<orgId>/<id>`). Existing files keep their keys and stay
   readable; nothing is moved.
