@@ -54,8 +54,8 @@ Changes to know about before you upgrade, each with what to do:
   the new file (compose revision 4). The Updates page says so.
 - Breaking: ArcGIS Pro and QGIS ask to sign in again once, because their
   tokens use a new signing secret (`GRATIS_SIGNING_SECRET`, added for you).
-- Breaking: the only way back to 1.7.x is a volume snapshot taken before
-  you upgrade. Down migrations are not provided, and the first 2.0 start
+- Breaking: the only tested way back to 1.7.x is a volume snapshot taken
+  before you upgrade. Down migrations are not provided, and the first 2.0 start
   upgrades PostGIS to 3.7, so 1.7 cannot start on the upgraded database
   (restoring an Admin, Backup archive does not help, because the Admin
   pages never start). Credentials saved on 2.0 are also written in a
