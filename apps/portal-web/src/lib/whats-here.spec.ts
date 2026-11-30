@@ -178,6 +178,29 @@ describe('screenCsv sums', () => {
     expect(head!.endsWith(',Total Population')).toBe(true);
     expect(row!.endsWith(',1500.5')).toBe(true);
   });
+
+  it('can add one trailing column saying what the area is, such as a travel time', () => {
+    const csv = screenCsv({
+      area: { squareMeters: SQM_PER_ACRE, distanceMeters: 0 },
+      layers: [{ layer: landCover, screen: { total: { value: null, count: 2, measure: 10, sums: {} } } }],
+      areaUnit: 'acres',
+      lengthUnit: 'feet',
+      areaPerUnit: SQM_PER_ACRE,
+      headers: {
+        layer: 'Layer',
+        category: 'Category',
+        count: 'Count',
+        area: 'Area',
+        length: 'Length',
+        percent: 'Percent of area',
+        sum: (label) => `Total ${label}`,
+      },
+      context: { header: 'Area is', value: 'Driving 10 minutes from 1 Main St (estimate)' },
+    });
+    const [head, row] = csv.slice(1).split('\r\n');
+    expect(head!.endsWith(',Area is')).toBe(true);
+    expect(row!.endsWith(',Driving 10 minutes from 1 Main St (estimate)')).toBe(true);
+  });
 });
 
 describe('screenCsv', () => {
