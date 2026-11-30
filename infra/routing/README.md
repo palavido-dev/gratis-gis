@@ -56,18 +56,21 @@ The shared `routing-data` folder belongs to the group `gratis-routing` (gid 1010
 the portal-api image. portal-worker's user is in that group and the routing service runs as
 `10100:10100`, so neither side needs root.
 
-The container limit defaults to 1.5 GB (`ROUTING_MEM_LIMIT`), which is enough for one state. Measured sizes:
+The container limit defaults to 1.5 GiB (`ROUTING_MEM_LIMIT`), which is enough for one state. Measured sizes:
 
 | Regions | Limit | Result |
 | --- | --- | --- |
-| West Virginia | 1.5 GB | Builds. Serving uses about 100 MB idle and 160 MB under load. |
-| West Virginia, Virginia and Ohio (about 860 MB of map data) | 1.5 GB | Build killed while enhancing the graph. The admin page says the build ran out of memory. |
-| West Virginia, Virginia and Ohio | 4 GB, 2 build threads | Builds in about 6 minutes. The container peaked at the 4 GB cap including file cache (the build process itself peaked near 1.6 GB), so there is little headroom. Serving used 54 MB idle, 334 MB just after the build, and up to 620 MB after 60 minute drives. |
+| West Virginia | 1.5 GiB | Builds. Serving used 94 MB idle and 159 MB after six 60 minute drives (the pre-merge gate run). |
+| West Virginia, Virginia and Ohio (about 860 MB of map data) | 1.5 GiB | Build killed while enhancing the graph. The admin page says the build ran out of memory. |
+| West Virginia, Virginia and Ohio | 4 GiB, 2 build threads | Builds. The build peaked at 3.4 GiB in `docker stats`.[^cache] Serving used 54 MiB idle, 334 MiB just after the build, and up to 621 MiB after 60 minute drives. The build took about 6 minutes, after about 13 minutes to download the 860 MB of map data, 19 minutes in all. |
 
-Use 1.5 GB for one state and 4 GB for about three states or 1 GB of map data, and raise it if a
-build is reported as out of memory. `ROUTING_BUILD_THREADS` (default 2) trades build speed for
-less memory at once. Other sizes have not been measured. Disk: the packed tiles and the
-unpacked tile folder are both kept, so the three states above used about 3.1 GB.
+[^cache]: The container's memory reached the 4 GiB cap once file cache is counted. The build process itself peaked near 1.6 GiB, so there is little headroom.
+
+4 GiB was measured for about 860 MB of map data. Use 1.5 GiB for one state, 4 GiB for roughly
+three states like these, and give it more for anything larger. Raise the limit if a build is
+reported as out of memory. `ROUTING_BUILD_THREADS` (default 2) trades build speed for less
+memory at once. Other sizes have not been measured. Disk: the packed tiles and the unpacked
+tile folder are both kept, so the three states above used about 3.1 GiB.
 
 The API caps a trip at 60
 minutes for every mode to keep memory down.
