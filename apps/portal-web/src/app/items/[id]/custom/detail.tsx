@@ -30,6 +30,7 @@ import {
   BarChart3,
   Filter as FilterIcon,
   Gauge,
+  List as ListIcon,
   Bookmark as BookmarkIcon,
   ChartSpline as ChartSplineIcon,
   ScanSearch as ScanSearchIcon,
@@ -1595,6 +1596,13 @@ const PALETTE_TILES: Array<{
     label: 'Indicator',
     Icon: Gauge,
     hint: 'One big number from a target layer',
+    category: 'data',
+  },
+  {
+    kind: 'feature-list',
+    label: 'Feature list',
+    Icon: ListIcon,
+    hint: 'Scrolling list of a layer\u2019s features; click to zoom',
     category: 'data',
   },
   {
@@ -3472,6 +3480,10 @@ function summarizeWidget(w: CustomWidget): string {
       return w.config.aggregate === 'count'
         ? `count of #${w.config.targetIndex}`
         : `${w.config.aggregate} ${w.config.valueField ?? '(pick a field)'}`;
+    case 'feature-list':
+      return w.config.titleField || w.config.titleExpression
+        ? `titles from ${w.config.titleField ?? 'an expression'}`
+        : '(pick a title field)';
     case 'filter':
       return w.config.field ? `by ${w.config.field}` : '(pick a field)';
     case 'image':
@@ -4677,6 +4689,16 @@ function WidgetConfigForm({
     case 'chart':
       return (
         <ChartWidgetConfigEditor
+          config={widget.config}
+          canEdit={canEdit}
+          appTargets={appTargets}
+          mapWidgets={mapWidgets}
+          onChangeConfig={onChangeConfig}
+        />
+      );
+    case 'feature-list':
+      return (
+        <FeatureListConfigEditor
           config={widget.config}
           canEdit={canEdit}
           appTargets={appTargets}
@@ -9096,6 +9118,152 @@ function ChartWidgetConfigEditor({
 
 /** Indicator inspector: the measure, its caption, how it reads, and
  *  an optional comparison. */
+function FeatureListConfigEditor({
+  config,
+  canEdit,
+  appTargets,
+  mapWidgets,
+  onChangeConfig,
+}: {
+  config: Extract<CustomWidget['config'], { kind: 'feature-list' }>;
+  canEdit: boolean;
+  appTargets: AppDataSource[];
+  mapWidgets: CustomWidget[];
+  onChangeConfig: (patch: Record<string, unknown>) => void;
+}) {
+  const target = appTargets.find((src) =>
+    config.sourceId !== undefined
+      ? src.id === config.sourceId
+      : appTargets.indexOf(src) === config.targetIndex,
+  )?.layer;
+  const { fields, loading } = useTargetFields(target);
+  const fieldSelect = (
+    value: string | undefined,
+    key: 'titleField' | 'subtitleField' | 'sortField',
+    blank: string,
+  ) => (
+    <select
+      value={value ?? ''}
+      disabled={!canEdit}
+      onChange={(e) => onChangeConfig({ [key]: e.target.value || undefined })}
+      className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
+    >
+      <option value="">{blank}</option>
+      {fields.map((f) => (
+        <option key={f.name} value={f.name}>
+          {f.name}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <div className="space-y-3">
+      <TargetSelect
+        value={config.targetIndex}
+        sourceId={config.sourceId}
+        appTargets={appTargets}
+        canEdit={canEdit}
+        onChange={(i, id) =>
+          onChangeConfig({
+            targetIndex: i,
+            ...(id ? { sourceId: id } : {}),
+            // Fields of the old layer name nothing on the new one.
+            ...(layerChanged(target, appTargets[i]?.layer)
+              ? {
+                  titleField: undefined,
+                  subtitleField: undefined,
+                  sortField: undefined,
+                  titleExpression: undefined,
+                }
+              : {}),
+          })
+        }
+      />
+      <Field
+        label="Title field"
+        hint={
+          loading
+            ? 'Reading the layer schema\u2026'
+            : 'The text on each row.'
+        }
+      >
+        {fieldSelect(config.titleField, 'titleField', '(pick a field)')}
+      </Field>
+      <Field
+        label="Title expression"
+        hint="Optional. Builds the title from several fields, for example concat({{name}}, ' (', {{status}}, ')'). Used when it gives a value; otherwise the title field shows."
+      >
+        <input
+          type="text"
+          value={config.titleExpression ?? ''}
+          disabled={!canEdit}
+          onChange={(e) =>
+            onChangeConfig({ titleExpression: e.target.value || undefined })
+          }
+          className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 font-mono text-xs"
+        />
+      </Field>
+      <Field label="Second line" hint="Optional. One more field under the title.">
+        {fieldSelect(config.subtitleField, 'subtitleField', '(none)')}
+      </Field>
+      <Field label="Sort by" hint="Blank sorts by the title field.">
+        {fieldSelect(config.sortField, 'sortField', '(title field)')}
+      </Field>
+      <Field label="Order">
+        <select
+          value={config.sortDir ?? 'asc'}
+          disabled={!canEdit}
+          onChange={(e) => onChangeConfig({ sortDir: e.target.value })}
+          className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
+        >
+          <option value="asc">Ascending (A to Z, low to high)</option>
+          <option value="desc">Descending (Z to A, high to low)</option>
+        </select>
+      </Field>
+      <Field
+        label="Map"
+        hint="The map a click zooms and a hover outlines. Blank uses the first map on the page. To list only what is in view, turn on follow the map on the layer's data source."
+      >
+        <select
+          value={config.mapWidgetId ?? ''}
+          disabled={!canEdit}
+          onChange={(e) =>
+            onChangeConfig({ mapWidgetId: e.target.value || undefined })
+          }
+          className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
+        >
+          <option value="">First map on the page</option>
+          {mapWidgets.map((m) => (
+            <option key={m.id} value={m.id}>
+              Map · {m.id.slice(2, 10)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Caption" hint="Shown above the list. Defaults to the layer's name.">
+        <input
+          type="text"
+          value={config.label ?? ''}
+          disabled={!canEdit}
+          onChange={(e) => onChangeConfig({ label: e.target.value || undefined })}
+          className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
+        />
+      </Field>
+      <Field label="Rows per load" hint="More rows load as the reader scrolls.">
+        <NumberInput
+          value={config.pageSize ?? 50}
+          min={10}
+          max={200}
+          disabled={!canEdit}
+          onChange={(v) =>
+            onChangeConfig({ pageSize: Math.max(10, Math.min(200, v)) })
+          }
+        />
+      </Field>
+    </div>
+  );
+}
+
 function IndicatorWidgetConfigEditor({
   config,
   canEdit,
@@ -9500,6 +9668,9 @@ function defaultLayoutForKind(kind: CustomWidgetKind): CustomLayout {
     // tiles across the top of a page is the natural first drop.
     case 'indicator':
       return { col: 1, row: 1, colSpan: 48, rowSpan: 40 };
+    // A list is a tall narrow column next to the map.
+    case 'feature-list':
+      return { col: 1, row: 1, colSpan: 32, rowSpan: 64 };
     // A filter is a control, not a reading surface: one label plus
     // one input, sized like a toolbar row.
     case 'filter':
@@ -9958,6 +10129,13 @@ function stampWidget(kind: CustomWidgetKind, layout: CustomLayout): CustomWidget
           chartType: 'bar',
           aggregate: 'count',
         },
+      };
+    case 'feature-list':
+      return {
+        id,
+        kind,
+        layout,
+        config: { kind: 'feature-list', targetIndex: 0 },
       };
     case 'indicator':
       return {
