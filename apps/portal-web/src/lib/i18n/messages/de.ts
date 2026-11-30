@@ -1004,6 +1004,8 @@ export const de: Partial<CatalogShape> = {
     csvArea: 'Fläche',
     csvLength: 'Länge',
     csvPercent: 'Anteil am Gebiet',
+    csvAreaExact: 'Genaue Fläche (m²)',
+    csvAreaLabel: 'Fläche (lesbar)',
     addUp: 'Zahlenfelder summieren',
     addUpHint: 'Summiert den vollen Wert jedes Objekts, das das Gebiet berührt, auch wenn es nur teilweise darin liegt.',
     totalOf: 'Summe {label}:',

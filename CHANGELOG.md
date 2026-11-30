@@ -582,6 +582,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   `0.71 mi²` in US English, instead of `1840880.8 m²`. The unit steps
   up with the size, the PDF report shows the same value, and hovering
   the figure shows the exact square metres. (#860)
+- The What's Here spreadsheet now has the same readable area figure as
+  the panel and the PDF, plus the exact square metres, as two columns
+  on every row. The header stays on the first line so the file loads
+  cleanly into other tools. The shared link shows the same figure. (#860)
 - The Build page now says up front when AI build is turned off, instead
   of showing an enabled button that fails with a 403 after you type a
   description. The text box and buttons are disabled and a notice

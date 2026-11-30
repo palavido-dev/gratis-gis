@@ -1006,6 +1006,8 @@ export const es: Partial<CatalogShape> = {
     csvArea: 'Área',
     csvLength: 'Longitud',
     csvPercent: 'Porcentaje del área',
+    csvAreaExact: 'Área exacta (m²)',
+    csvAreaLabel: 'Área (legible)',
     addUp: 'Sumar campos numéricos',
     addUpHint: 'Suma el valor completo de cada entidad que toca el área, incluidas las que están solo en parte dentro.',
     totalOf: 'Total de {label}:',

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type * as maplibregl from 'maplibre-gl';
+import { formatAreaAuto } from '@gratis-gis/shared-types';
 
 import { parseApiError } from '@/lib/api-error';
 import { AreaExpiredError, fetchAggregate } from '@/lib/layer-aggregate';
@@ -333,7 +334,15 @@ export function screenCsv(args: {
     percent: string;
     /** "Total {field}" for an added-up field's column. */
     sum: (label: string) => string;
+    /** Label for the exact area in square metres, in the headline row. */
+    areaExact?: string;
+    /** Header for the readable area figure repeated on each row. */
+    areaLabel?: string;
   };
+  /** When given, every row carries the area as the panel and PDF show
+   *  it (a size-based unit, locale formatted) and the exact square
+   *  metres, in two trailing columns (#860). */
+  headline?: { locale: string; system: 'metric' | 'imperial' };
 }): string {
   const lengthPer = METERS_PER[args.lengthUnit];
   const fmt = (n: number) => Number(n.toFixed(4));
@@ -347,6 +356,15 @@ export function screenCsv(args: {
     }
   }
   const lines: string[] = [];
+  // The area headline rides on every row as two trailing columns, so
+  // the file keeps one header on line 1 and loads cleanly into pandas,
+  // QGIS and databases (#860).
+  const headlineCells = args.headline
+    ? [
+        formatAreaAuto(args.area.squareMeters, args.headline.system, args.headline.locale),
+        Number(args.area.squareMeters.toFixed(2)),
+      ]
+    : [];
   lines.push(
     [
       args.headers.layer,
@@ -356,6 +374,7 @@ export function screenCsv(args: {
       `${args.headers.length} (${args.lengthUnit})`,
       args.headers.percent,
       ...sumLabels.map(args.headers.sum),
+      ...(args.headline ? [args.headers.areaLabel ?? 'Area (readable)', args.headers.areaExact ?? 'm²'] : []),
     ]
       .map(csvCell)
       .join(','),
@@ -383,6 +402,7 @@ export function screenCsv(args: {
       geometry === 'line' && row.measure !== null ? fmt(row.measure / lengthPer) : null,
       pct === null ? null : fmt(pct),
       ...sumCells,
+      ...headlineCells,
     ]
       .map(csvCell)
       .join(',');
