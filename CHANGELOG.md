@@ -8,6 +8,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Added
 
+- A travel time build that fails now reports why. The build log's colour codes used to make the status file unreadable, so a failed build looked stuck for six hours before saying it took too long. A build killed for lack of memory now says so.
+
 - The travel time, managed geocoder and web address refresh loops now run in production. They used to wait on the scheduled-jobs leader, which the worker container never becomes, so a build requested from the admin page never started. They now elect their own leader.
 
 - Travel time areas, first part (#857). An operator can pick regions and build travel time data inside the install (nothing is downloaded or global by default); the Admin > Routing page for this follows. The portal can then draw drive, walk and bike areas for one to four times from a point. The routing engine runs as one more container that stays off unless it is started with the `routing` profile on the VPS stack. A point with no road nearby, or outside the built regions, is refused with a clear message. Drive times come out 8 to 20 percent shorter than another engine we compared and have not been checked against real trips, so treat the areas as estimates. Travel time builds are limited to 1 GiB of map downloads (`ROUTING_MAX_EXTRACT_BYTES`) until larger builds are measured. The What's Here screen for travel time follows after that.

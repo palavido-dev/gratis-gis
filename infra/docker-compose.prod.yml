@@ -1247,8 +1247,9 @@ services:
       - ALL
     # West Virginia served at 100 MB idle and about 0.9 GB at its
     # highest; a 512 MB limit was killed on long isochrones and 1 GB
-    # held. A build peaked near 1.2 GB with file cache. Raise this for
-    # several states, which were not measured.
+    # held. A build of one state peaked near 1.2 GB with file cache. Three
+    # states (West Virginia, Virginia, Ohio) were killed at 1.5 GB while
+    # enhancing the graph, so raise this for more than one state.
     mem_limit: ${ROUTING_MEM_LIMIT:-1536m}
     # Not root: gid 10100 is the `gratis-routing` group the portal-api
     # image gives /var/lib/gratis/routing to, so this container and
@@ -1264,6 +1265,9 @@ services:
       ROUTING_DIR: /data
       ROUTING_PORT: "8002"
       ROUTING_THREADS: ${ROUTING_THREADS:-2}
+      # Threads for a build. Fewer threads keep less of the map in memory
+      # at once, at the cost of a slower build.
+      ROUTING_BUILD_THREADS: ${ROUTING_BUILD_THREADS:-2}
     volumes:
       - routing-data:/data
       - ./routing/supervisor.sh:/opt/routing/supervisor.sh:ro

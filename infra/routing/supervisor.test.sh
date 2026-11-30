@@ -43,6 +43,9 @@ cat > "$bin/valhalla_build_tiles" <<'F'
 #!/usr/bin/env bash
 cfg="$2"; shift 2
 for f in "$@"; do grep -q FAIL "$f" && { echo "bad extract $f" >&2; exit 1; }; done
+for f in "$@"; do
+  grep -q KILL "$f" && { printf '\033[31mkilled\033[0m by the kernel\n' >&2; kill -9 $$; }
+done
 dir="$(sed -n 's/.*"tile_dir":"\([^"]*\)".*/\1/p' "$cfg")"
 mkdir -p "$dir/2" && echo "tile for: $*" > "$dir/2/000.gph"
 F
@@ -96,6 +99,16 @@ wait_for 20 status_is req-2 failed && ok "reports a failed build" || bad "report
 grep -q "bad extract" "$data/status.json" && ok "says why it failed" || bad "says why it failed"
 [[ -f "$data/tiles/2/000.gph" ]] && ok "keeps the old tiles after a failed build" || bad "keeps the old tiles after a failed build"
 [[ ! -d "$data/tiles-new" ]] && ok "cleans up the failed build" || bad "cleans up the failed build"
+
+# 2b. A build killed for memory says so, and the status file stays valid JSON
+# even though the build log carries colour codes.
+rm -f "$data"/input/bad.osm.pbf
+echo "KILL" > "$data/input/big.osm.pbf"
+echo '{"id":"req-2b","regions":["big"],"requestedAt":"2026-11-30T01:30:00Z"}' > "$data/request.json"
+wait_for 20 status_is req-2b failed && ok "reports a killed build as failed" || bad "reports a killed build as failed"
+grep -q "ran out of memory" "$data/status.json" && ok "says it ran out of memory" || bad "says it ran out of memory"
+if tr -d '\n' < "$data/status.json" | LC_ALL=C grep -q '[[:cntrl:]]'; then bad "status holds no control bytes"; else ok "status holds no control bytes"; fi
+rm -f "$data/input/big.osm.pbf"
 
 # 3. The same request id is not built twice.
 before="$(wc -l < "$data/build.log")"

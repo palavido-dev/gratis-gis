@@ -56,7 +56,11 @@ The shared `routing-data` folder belongs to the group `gratis-routing` (gid 1010
 the portal-api image. portal-worker's user is in that group and the routing service runs as
 `10100:10100`, so neither side needs root.
 
-The container limit defaults to 1.5 GB (`ROUTING_MEM_LIMIT`). The API caps a trip at 60
+The container limit defaults to 1.5 GB (`ROUTING_MEM_LIMIT`), which is enough for one state. A build of
+West Virginia, Virginia and Ohio together was killed at that limit during the graph
+enhancing step, and the admin page now says the build ran out of memory. For several states,
+raise `ROUTING_MEM_LIMIT`; `ROUTING_BUILD_THREADS` (default 2) trades build speed for less
+memory at once. The memory a given set of states needs has not been measured yet. The API caps a trip at 60
 minutes for every mode to keep memory down.
 
 ## Limits to know about

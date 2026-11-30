@@ -47,6 +47,9 @@ json_escape() {
   s="${s//$'\n'/ }"
   s="${s//$'\r'/ }"
   s="${s//$'\t'/ }"
+  # Build logs carry colour codes and other control bytes (ESC is 0x1B).
+  # JSON does not allow them raw in a string, so drop them.
+  s="$(printf '%s' "$s" | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | tr -d '\000-\037\177')"
   printf '%s' "$s"
 }
 
@@ -78,6 +81,7 @@ make_config() {
   # into memory once for every thread (the way the measurements were
   # taken), and each thread's own tile cache is kept small.
   local args=(--mjolnir-tile-dir "$1" --mjolnir-tile-extract "$3"
+    --mjolnir-concurrency "${ROUTING_BUILD_THREADS:-2}"
     --mjolnir-max-cache-size "${ROUTING_CACHE_BYTES:-268435456}"
     --httpd-service-listen "tcp://*:$PORT")
   if [ "${4:-}" = "with-admin" ] || [ -f "$DIR/admins.sqlite" ]; then
@@ -132,9 +136,17 @@ build() {
     write_status "$id" failed "$(tail -n 3 "$LOG" | tr '\n' ' ')"
     return 1
   fi
-  if ! valhalla_build_tiles -c "$BUILD_CONFIG" "${inputs[@]}" >> "$LOG" 2>&1; then
+  valhalla_build_tiles -c "$BUILD_CONFIG" "${inputs[@]}" >> "$LOG" 2>&1
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then
     rm -rf "$new"
-    write_status "$id" failed "$(tail -n 3 "$LOG" | tr '\n' ' ')"
+    if [ "$rc" -eq 137 ]; then
+      # SIGKILL: the container ran out of memory (the kernel's OOM killer).
+      echo "the build was killed (exit 137), most likely out of memory" >> "$LOG"
+      write_status "$id" failed "The build ran out of memory. Pick fewer or smaller regions, or ask the server owner to raise ROUTING_MEM_LIMIT."
+    else
+      write_status "$id" failed "$(tail -n 3 "$LOG" | tr '\n' ' ')"
+    fi
     return 1
   fi
   if [ -z "$(ls -A "$new" 2>/dev/null)" ]; then
