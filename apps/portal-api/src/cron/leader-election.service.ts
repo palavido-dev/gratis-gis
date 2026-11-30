@@ -171,8 +171,14 @@ export class LeaderElectionService implements OnModuleInit, OnModuleDestroy {
   private async connectAndAcquire(): Promise<void> {
     if (this.stopped || this.connecting || this.client) return;
     this.connecting = true;
+    // keepAlive and a statement timeout so a half-dead TCP connection
+    // cannot hold the lock while SELECT 1 hangs (#946).
     const client = new PgClient({
       connectionString: process.env.DATABASE_URL,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10_000,
+      statement_timeout: 15_000,
+      query_timeout: 15_000,
     });
     // Attach the drop handlers BEFORE connect so a failure during or
     // right after connect demotes us instead of throwing into the

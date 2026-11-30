@@ -468,6 +468,42 @@ export function WhatsHereTool({
     };
   }, [draw, ready, drawing, finished]);
 
+  // Travel time: once a start point is placed, a new map click moves
+  // it rather than requiring Start over (#946).
+  useEffect(() => {
+    if (!open || !map || !draw || !ready) return;
+    if (mode !== 'travel' || travelOriginBy !== 'map' || !finished) return;
+    const onClick = (e: maplibregl.MapMouseEvent) => {
+      const { lng, lat } = e.lngLat;
+      setTravelOrigin({ lon: lng, lat });
+      try {
+        const snap = draw.getSnapshot();
+        for (const f of snap) {
+          if (f.geometry?.type === 'Point' && f.id != null) {
+            draw.removeFeatures([f.id]);
+          }
+        }
+        const id = `travel-origin-${Date.now()}`;
+        draw.addFeatures([
+          {
+            id,
+            type: 'Feature',
+            properties: { mode: 'point' },
+            geometry: { type: 'Point', coordinates: [lng, lat] },
+          },
+        ]);
+        setDrawMode(draw, 'select');
+        draw.selectFeature(id);
+      } catch {
+        /* draw torn down */
+      }
+    };
+    map.on('click', onClick);
+    return () => {
+      map.off('click', onClick);
+    };
+  }, [open, map, draw, ready, mode, travelOriginBy, finished]);
+
   const clearDrawing = useCallback(() => {
     try {
       draw?.clear();
@@ -717,7 +753,8 @@ export function WhatsHereTool({
       setResults({});
       return;
     }
-    if (layers.length === 0) return;
+    // Still resolve the area size when the map has no data layers, so
+    // AREA is not a blank dash (#946). Screening is skipped below.
     const run = ++runRef.current;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -746,21 +783,25 @@ export function WhatsHereTool({
               { padding: 80, maxZoom: 17, duration: 800 },
             );
           }
-          try {
-            await screenAll(resolved, run, controller.signal);
-          } catch (err) {
-            if (!(err instanceof AreaExpiredError)) throw err;
-            // Pruned between register and read: register once more.
-            resolved = await registerArea(
-              source,
-              distanceMeters,
-              t('whatsHere.areaFailed'),
-              controller.signal,
-              orgItemIdRef.current,
-            );
-            areaRef.current = resolved;
-            setArea(resolved);
-            await screenAll(resolved, run, controller.signal);
+          if (layersRef.current.length === 0) {
+            setResults({});
+          } else {
+            try {
+              await screenAll(resolved, run, controller.signal);
+            } catch (err) {
+              if (!(err instanceof AreaExpiredError)) throw err;
+              // Pruned between register and read: register once more.
+              resolved = await registerArea(
+                source,
+                distanceMeters,
+                t('whatsHere.areaFailed'),
+                controller.signal,
+                orgItemIdRef.current,
+              );
+              areaRef.current = resolved;
+              setArea(resolved);
+              await screenAll(resolved, run, controller.signal);
+            }
           }
         } catch (err) {
           if (controller.signal.aborted || runRef.current !== run) return;

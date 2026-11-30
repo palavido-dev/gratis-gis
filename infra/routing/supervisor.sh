@@ -159,17 +159,18 @@ build() {
     write_status "$id" failed "Could not pack the tiles for serving. $(tail -n 2 "$LOG" | tr '\n' ' ')"
     return 1
   fi
-  # Swap the new tiles in. The service reads them at start, so it is
-  # stopped for the moment the folders change.
+  # Swap the new tiles in. The service reads the packed tar at start
+  # (tile_extract), so the extracted folder is dropped after packing
+  # to avoid keeping the graph twice on disk (#946).
   stop_service
   [ -d "$TILES" ] && mv "$TILES" "$old"
-  mv "$new" "$TILES"
   mv -f "$new_tar" "$TAR"
+  rm -rf "$new" "$old"
+  mkdir -p "$TILES"
   rm -f "$LIVE_CONFIG"
-  rm -rf "$old"
   start_service
   local bytes
-  bytes=$(( $(du -sb "$TILES" 2>/dev/null | cut -f1) + $(stat -c %s "$TAR" 2>/dev/null || echo 0) ))
+  bytes=$(( $(stat -c %s "$TAR" 2>/dev/null || echo 0) ))
   write_status "$id" ready "" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${bytes:-0}"
   echo "build finished" >> "$LOG"
 }
@@ -178,11 +179,23 @@ trap 'stop_service; exit 0' TERM INT
 
 # A restart in the middle of a build leaves status.json saying "building"
 # for a request that will not be retried (it is already in last-request).
-# Say so now, so the worker does not wait hours for it.
+# Only mark it failed when the previous builder looks dead: a fresh
+# heartbeat means another supervisor on this volume is mid-build, and
+# a restarting follower must not fail the leader's live work (#946).
 if grep -q '"state":"building"' "$STATUS" 2>/dev/null; then
   stale_id="$(sed -n 's/.*"requestId":"\([^"]*\)".*/\1/p' "$STATUS" | head -n 1)"
-  rm -rf "$DIR/tiles-new" "$DIR/tiles-new.tar"
-  write_status "$stale_id" failed "The routing container restarted during the build. Build again."
+  beat_at="$(tr -d '[:space:]' < "$DIR/heartbeat" 2>/dev/null || true)"
+  now="$(date -u +%s)"
+  age=""
+  if [ -n "$beat_at" ] && [ "$beat_at" -eq "$beat_at" ] 2>/dev/null; then
+    age=$((now - beat_at))
+  fi
+  if [ -z "$age" ] || [ "$age" -gt 30 ]; then
+    rm -rf "$DIR/tiles-new" "$DIR/tiles-new.tar"
+    write_status "$stale_id" failed "The routing container restarted during the build. Build again."
+  else
+    echo "routing: leaving a live build alone (heartbeat age ${age}s)"
+  fi
 fi
 
 heartbeat &

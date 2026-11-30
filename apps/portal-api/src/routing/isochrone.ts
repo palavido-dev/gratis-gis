@@ -72,8 +72,11 @@ export function isochroneKey(input: IsochroneInput, generation: string): string 
 
 /** The query string Valhalla's /isochrone endpoint takes. */
 export function valhallaQuery(input: IsochroneInput): string {
+  // Do not send search_cutoff: Valhalla ignores it on /isochrone and
+  // still draws rings for far points. The API's /locate snap check is
+  // the guard that refuses them (#946).
   return JSON.stringify({
-    locations: [{ lon: input.lon, lat: input.lat, search_cutoff: MAX_SNAP_METERS }],
+    locations: [{ lon: input.lon, lat: input.lat }],
     costing: input.mode,
     contours: input.minutes.map((time) => ({ time })),
     polygons: true,
@@ -156,8 +159,10 @@ export class IsochroneCache {
 
 /** The query string Valhalla's /locate endpoint takes. */
 export function locateQuery(input: IsochroneInput): string {
+  // search_cutoff is omitted: the engine may ignore it. requireNearRoad
+  // measures the snap itself and refuses points beyond MAX_SNAP_METERS.
   return JSON.stringify({
-    locations: [{ lon: input.lon, lat: input.lat, search_cutoff: MAX_SNAP_METERS }],
+    locations: [{ lon: input.lon, lat: input.lat }],
     costing: input.mode,
     verbose: true,
   });

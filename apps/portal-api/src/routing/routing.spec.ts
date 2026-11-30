@@ -111,7 +111,7 @@ describe('parseIsochroneInput', () => {
     const q = JSON.parse(valhallaQuery(parseIsochroneInput(ok)));
     expect(q).toMatchObject({
       // The engine refuses a point with no road within the snap limit itself.
-      locations: [{ lon: -79.846, lat: 38.9254, search_cutoff: 750 }],
+      locations: [{ lon: -79.846, lat: 38.9254 }],
       costing: 'auto',
       contours: [{ time: 5 }, { time: 10 }],
       polygons: true,
@@ -299,7 +299,7 @@ describe('RoutingService', () => {
     await service().isochrone(input);
     for (const c of fetchMock.mock.calls) {
       const json = JSON.parse(new URL(String((c as unknown[])[0])).searchParams.get('json')!);
-      expect(json.locations[0].search_cutoff).toBe(750);
+      expect(json.locations[0].search_cutoff).toBeUndefined();
     }
   });
 

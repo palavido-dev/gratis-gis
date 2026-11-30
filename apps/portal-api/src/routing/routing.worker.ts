@@ -68,10 +68,12 @@ export class RoutingWorker implements OnModuleInit, OnModuleDestroy {
       this.log.log('ROUTING_URL is not set; travel time is off.');
       return;
     }
+    // running before recover so a resumed wait can finish, and so
+    // destroy can stop it (#946).
+    this.running = true;
     await runAsSystem('routing-recover', () => this.recoverInterrupted()).catch((err) =>
       this.log.warn(`Could not check the routing build state: ${String(err)}`),
     );
-    this.running = true;
     void this.loop();
   }
 
@@ -79,14 +81,87 @@ export class RoutingWorker implements OnModuleInit, OnModuleDestroy {
     this.running = false;
   }
 
-  /** A build that was mid-way when the worker stopped will not finish. */
+  /**
+   * A download that was mid-way when this worker stopped will not
+   * finish. A build handed to the routing container might still be
+   * running: only mark it failed when the container looks dead (#946).
+   */
   private async recoverInterrupted(): Promise<void> {
     const s = await readRoutingSetting(this.prisma);
-    if (s.status === 'downloading' || s.status === 'building') {
+    if (s.status === 'downloading') {
       await writeRoutingSetting(this.prisma, {
         status: 'failed',
-        statusMessage: 'The worker restarted during the build. Start it again.',
+        statusMessage: 'The worker restarted during the download. Start it again.',
       });
+      return;
+    }
+    if (s.status !== 'building') return;
+    const st = await readBuildStatus(this.paths);
+    const age = await heartbeatAgeSeconds(this.paths);
+    if (
+      st?.state === 'building' &&
+      age !== null &&
+      age <= HEARTBEAT_FRESH_SECONDS
+    ) {
+      // The routing container is still mid-build. Resume waiting for it
+      // instead of failing the leader's live work.
+      this.log.log('Worker restarted during a live routing build; resuming wait.');
+      await this.waitForBuild(st.requestId, s);
+      return;
+    }
+    await writeRoutingSetting(this.prisma, {
+      status: 'failed',
+      statusMessage: 'The worker restarted during the build. Start it again.',
+    });
+  }
+
+  /** Poll status.json until the in-flight request finishes or times out. */
+  private async waitForBuild(requestId: string, settings: RoutingSettings): Promise<void> {
+    const deadline = Date.now() + BUILD_TIMEOUT_MS;
+    for (;;) {
+      if (!this.running) return;
+      await sleep(BUILD_POLL_MS);
+      const log = await readBuildLog(this.paths, ROUTING_LOG_LINES);
+      const st = await readBuildStatus(this.paths);
+      if (st?.requestId === requestId && st.state === 'ready') {
+        await writeRoutingSetting(this.prisma, {
+          status: 'ready',
+          statusMessage: null,
+          builtAt: st.builtAt ?? new Date().toISOString(),
+          builtRegions: settings.regions.map((r) => r.id),
+          tilesBytes: st.tilesBytes,
+          log,
+        });
+        this.log.log(`Travel time build finished after worker restart: ${requestId}`);
+        await this.downloader.tidy().catch(() => undefined);
+        return;
+      }
+      if (st?.requestId === requestId && st.state === 'failed') {
+        await writeRoutingSetting(this.prisma, {
+          status: 'failed',
+          statusMessage: st.message ?? 'The routing build failed.',
+          log,
+        });
+        return;
+      }
+      const age = await heartbeatAgeSeconds(this.paths);
+      if (age === null || age > HEARTBEAT_FRESH_SECONDS) {
+        await writeRoutingSetting(this.prisma, {
+          status: 'failed',
+          statusMessage: 'The routing container stopped during the build. Start it again.',
+          log,
+        });
+        return;
+      }
+      if (Date.now() > deadline) {
+        await writeRoutingSetting(this.prisma, {
+          status: 'failed',
+          statusMessage: 'The routing build took too long and was stopped.',
+          log,
+        });
+        return;
+      }
+      await writeRoutingSetting(this.prisma, { log });
     }
   }
 

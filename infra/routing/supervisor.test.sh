@@ -121,13 +121,24 @@ rm -f "$data"/input/*.osm.pbf
 echo '{"id":"req-3","regions":[],"requestedAt":"2026-11-30T02:00:00Z"}' > "$data/request.json"
 wait_for 20 status_is req-3 failed && ok "fails clearly with no map data" || bad "fails clearly with no map data"
 
-# 5. A restart during a build is reported, not left as "building".
+# 5. A restart during a build is reported when the previous builder is dead.
 kill "$sup_pid" 2>/dev/null; wait "$sup_pid" 2>/dev/null
 echo '{"requestId":"req-9","state":"building","message":"Building travel time data"}' > "$data/status.json"
+# Stale heartbeat: the previous process is gone (#946).
+echo $(( $(date -u +%s) - 120 )) > "$data/heartbeat"
 ROUTING_DIR="$data" PATH="$bin:$PATH" bash "$root/infra/routing/supervisor.sh" > "$work/sup2.log" 2>&1 &
 sup_pid=$!
 wait_for 10 status_is req-9 failed && ok "reports a build cut short by a restart" || bad "reports a build cut short by a restart"
 grep -q "restarted during the build" "$data/status.json" && ok "says the container restarted" || bad "says the container restarted"
+
+# 5b. A fresh heartbeat means another supervisor is mid-build; leave it.
+kill "$sup_pid" 2>/dev/null; wait "$sup_pid" 2>/dev/null
+echo '{"requestId":"req-10","state":"building","message":"Building travel time data"}' > "$data/status.json"
+date -u +%s > "$data/heartbeat"
+ROUTING_DIR="$data" PATH="$bin:$PATH" bash "$root/infra/routing/supervisor.sh" > "$work/sup3.log" 2>&1 &
+sup_pid=$!
+sleep 2
+status_is req-10 building && ok "leaves a live build alone when the heartbeat is fresh" || bad "leaves a live build alone when the heartbeat is fresh"
 
 if [[ "$fails" -gt 0 ]]; then echo "$fails failed"; exit 1; fi
 echo "all passed"

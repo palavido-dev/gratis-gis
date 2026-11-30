@@ -15,8 +15,8 @@ the managed geocoder works.
   `build.log` and copies them to the admin page.
 - **portal-api** is the only caller. `POST /api/routing/isochrone` checks the request,
   checks with `/locate` that the point snaps to a road within 750 m (this is the check that
-  refuses places outside the built area; the engine itself ignores `search_cutoff` and still
-  draws rings for far points), draws the rings, and caches
+  refuses places outside the built area; the engine does not honour a snap cutoff on
+  `/isochrone`, so the API does not send one), draws the rings, and caches
   the answer by point, mode, times and build. At most four draws run at once per API
   process; beyond that the caller is told it is busy.
 - The client registers each ring as an area of interest, so screening, org rules and
@@ -69,8 +69,9 @@ The container limit defaults to 1.5 GiB (`ROUTING_MEM_LIMIT`), which is enough f
 4 GiB was measured for about 860 MB of map data. Use 1.5 GiB for one state, 4 GiB for roughly
 three states like these, and give it more for anything larger. Raise the limit if a build is
 reported as out of memory. `ROUTING_BUILD_THREADS` (default 2) trades build speed for less
-memory at once. Other sizes have not been measured. Disk: the packed tiles and the unpacked
-tile folder are both kept, so the three states above used about 3.1 GiB.
+memory at once. Other sizes have not been measured. Disk: after a build only the packed
+`tiles.tar` is kept (the unpacked tile folder is removed), so the three states above use
+about half the previous 3.1 GiB.
 
 The API caps a trip at 60
 minutes for every mode to keep memory down.
