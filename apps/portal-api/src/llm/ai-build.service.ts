@@ -131,7 +131,13 @@ export class AiBuildService {
         answer: String(entry.answer ?? '').trim().slice(0, MAX_ANSWER_CHARS),
       }))
       .filter((entry) => entry.question && entry.answer);
-    const { reply } = await this.planFromModel(user, rawInstruction, answers);
+    const { reply } = await this.planFromModel(
+      user,
+      rawInstruction,
+      answers,
+      // Any answers sent, even blank ones, end the questions.
+      rawAnswers.length === 0,
+    );
     if (reply.kind === 'questions') return reply;
     return { kind: 'plan', plan: toWirePlan(reply.plan), notes: reply.plan.notDone };
   }
@@ -227,7 +233,7 @@ export class AiBuildService {
     await this.quota.consume(user);
 
     const catalog = await this.catalog(user);
-    const prompt = renderBuildPrompt(catalog, instruction, answers);
+    const prompt = renderBuildPrompt(catalog, instruction, answers, allowQuestions);
     let text: string;
     try {
       text = await this.client.complete(stored, prompt);
@@ -242,7 +248,7 @@ export class AiBuildService {
     // Questions only on the first round: once the person has answered, the
     // next reply has to be the plan.
     const reply = this.parse(
-      () => parseBuildReply(text, catalog, allowQuestions && answers.length === 0),
+      () => parseBuildReply(text, catalog, allowQuestions),
       502,
     );
     return { reply, catalog };
@@ -659,6 +665,7 @@ export function renderBuildPrompt(
   catalog: CatalogLayer[],
   instruction: string,
   answers: BuildAnswer[] = [],
+  allowQuestions = true,
 ): {
   system: string;
   user: string;
@@ -682,8 +689,8 @@ export function renderBuildPrompt(
       'WHAT YOU CAN SET. Map layer renderer: null (one color), {"kind":"class-breaks","field":"<number field>","classes":2-9,"method":"natural|quantile|equal","ramp":"Blues|Greens|Oranges|Reds|Viridis|Spectral"}, or {"kind":"unique-values","field":"<field>","maxValues":2-12}. Name only fields the catalog or your own layer lists, and class-breaks only on a number field. Never write the break values or the colors yourself: they are measured from the data.',
       'Map 3D: set "pitch" (0 to 85, 55 is a good 3D view) and, on a polygon layer, "extrusion":{"field":"<number field>","unit":"meters|feet"} to raise each shape by that field. Without a height field you cannot make a layer 3D. "bearing" is -180 to 180.',
       'App widgets, any of: whats-here, search, legend, layer-list, attribute-table, measure, print, basemap-gallery. Use whats-here when the description asks what is around, near or inside something. An empty list gives the plain viewer. Measure cannot be combined with whats-here, search, layer-list or basemap-gallery.',
-      answers.length > 0
-        ? 'The person has already answered your questions below. Do not ask any more. Reply with the plan.'
+      !allowQuestions
+        ? 'Do not ask any questions. Reply with the plan.'
         : 'If the description is ambiguous in a way that changes what you would build (two fields could both be the height, or it is not clear which layer), reply instead with {"questions":[{"text":"...","choices":["..."]}]}: 1 to 3 questions, each with 2 to 5 short choices, and nothing else. Ask only when you must. Never ask about something you can reasonably choose.',
       'WHAT YOU CANNOT DO. Everything else: custom icons or labels, filters, charts, popups, editing rules, sharing, themes, scheduled work, and any field that is not in the lists above. Do not guess. Put each such request in "notDone" as one short sentence, such as "Color the roads by speed limit: there is no speed field". Never leave a request out without saying so.',
     ].join('\n'),

@@ -318,7 +318,7 @@ describe('AiBuildService clarifying questions', () => {
     const calls = client.complete.mock.calls as unknown as Array<[{ user?: string; system?: string }]>;
     const sent = JSON.stringify(calls[0]);
     expect(sent).toContain('Which field holds the height?');
-    expect(sent).toContain('Do not ask any more');
+    expect(sent).toContain('Do not ask any questions');
   });
 
   it('caps the answers it sends to the model', async () => {
@@ -370,5 +370,22 @@ describe('AiBuildService.approve checks', () => {
     await expect(service.approve(user as never, plan)).rejects.toMatchObject({
       response: { code: 'ai_plan_unusable' },
     });
+  });
+});
+
+describe('AiBuildService questions edge cases', () => {
+  it('the one-step build never invites questions', async () => {
+    const { service, user, client } = setup();
+    await service.build(user as never, 'x');
+    const sent = JSON.stringify(client.complete.mock.calls[0]);
+    expect(sent).not.toContain('"questions"');
+    expect(sent).toContain('Do not ask any questions');
+  });
+
+  it('blank answers still end the questions', async () => {
+    const { service, user, client } = setup();
+    await service.preview(user as never, 'x', [{ question: 'q', answer: '   ' }]);
+    const sent = JSON.stringify(client.complete.mock.calls[0]);
+    expect(sent).toContain('Do not ask any questions');
   });
 });

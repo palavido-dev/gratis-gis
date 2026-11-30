@@ -290,7 +290,7 @@ function readQuestions(value: unknown): ClarifyQuestion[] {
     const questionText = text(row ? row.text : entry, 200);
     if (!questionText) continue;
     const choices: string[] = [];
-    for (const choice of Array.isArray(row?.choices) ? (row!.choices as unknown[]).slice(0, MAX_CHOICES) : []) {
+    for (const choice of Array.isArray(row?.choices) ? (row.choices as unknown[]).slice(0, MAX_CHOICES) : []) {
       const label = text(choice, 80);
       if (label && !choices.includes(label)) choices.push(label);
     }

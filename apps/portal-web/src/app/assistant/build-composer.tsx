@@ -253,7 +253,7 @@ export function BuildComposer({ off = null }: { off?: BuildOff | null }) {
       <textarea
         id="build-instruction"
         value={instruction}
-        disabled={disabled}
+        disabled={disabled || questions !== null}
         onChange={(event) => setInstruction(event.target.value)}
         rows={5}
         maxLength={4000}
