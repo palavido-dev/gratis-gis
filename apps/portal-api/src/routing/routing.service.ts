@@ -149,7 +149,8 @@ export class RoutingService {
     }
     if (!res.ok) {
       const body = (await res.json().catch(() => null)) as { error_code?: number; error?: string } | null;
-      // 171: no road near the point, 170/172/173: the point is not in the built tiles.
+      // Engine errors for a point with no road or no tiles. A real engine can still answer 200 for
+      // far points, so the /locate snap check is what refuses them.
       if (res.status === 400 && [170, 171, 172, 173].includes(body?.error_code ?? 0)) {
         throw new UnprocessableEntityException(OUTSIDE);
       }

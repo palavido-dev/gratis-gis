@@ -14,8 +14,9 @@ the managed geocoder works.
   volume and writes `request.json`. It then follows the container's `status.json` and
   `build.log` and copies them to the admin page.
 - **portal-api** is the only caller. `POST /api/routing/isochrone` checks the request,
-  asks the engine to refuse a point with no road within 750 m (`search_cutoff`, error 171),
-  checks the snapped position with `/locate` as a second guard, draws the rings, and caches
+  checks with `/locate` that the point snaps to a road within 750 m (this is the check that
+  refuses places outside the built area; the engine itself ignores `search_cutoff` and still
+  draws rings for far points), draws the rings, and caches
   the answer by point, mode, times and build. At most four draws run at once per API
   process; beyond that the caller is told it is busy.
 - The client registers each ring as an area of interest, so screening, org rules and

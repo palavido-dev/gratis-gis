@@ -3,7 +3,7 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@ne
 
 import { parseIntEnv } from '../common/env.js';
 import { runAsSystem } from '../common/tenant-context.js';
-import { LeaderElectionService } from '../cron/leader-election.service.js';
+import { JobLeaderService } from '../cron/job-leader.service.js';
 import { FeedRefreshService } from './feed-refresh.service.js';
 import { FeedRunner } from './feed-runner.js';
 
@@ -26,7 +26,7 @@ export class FeedRefreshWorker implements OnModuleInit, OnModuleDestroy {
   private running = false;
 
   constructor(
-    private readonly leader: LeaderElectionService,
+    private readonly leader: JobLeaderService,
     private readonly feeds: FeedRefreshService,
     private readonly runner: FeedRunner,
   ) {}
