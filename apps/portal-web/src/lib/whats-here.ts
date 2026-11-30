@@ -10,7 +10,7 @@ import {
 } from '@gratis-gis/shared-types';
 
 import { parseApiError } from '@/lib/api-error';
-import { AreaExpiredError, fetchAggregate, type AggOp } from '@/lib/layer-aggregate';
+import { AreaExpiredError, aggKey, fetchAggregate, type AggOp } from '@/lib/layer-aggregate';
 import type { AreaUnit, DistanceUnit } from '@/lib/measure';
 import { profileUnitSystem as readProfileUnitSystem } from '@/lib/profile-units';
 
@@ -476,13 +476,19 @@ function rowFrom(
   };
 }
 
-/**
- * Screen one layer against an area. One request for the totals, and
- * one more when a breakdown is asked for. Throws AreaExpiredError when
- * the server no longer holds the area, so the caller can register the
- * shape again and retry.
- */
-export async function screenLayer(args: {
+/** What to ask for one layer, and how to read the answer. */
+interface LayerPlan {
+  layer: ScreenLayer;
+  op: 'area' | 'length' | null;
+  sumFields: string[];
+  figures: Figure[];
+  inside: boolean;
+  amounts: string[];
+  aggs: Array<{ op: AggOp; field?: string; weight?: string }>;
+  field: string | null;
+}
+
+interface ScreenArgs {
   layer: ScreenLayer;
   areaId: string;
   breakdownField?: string | null;
@@ -492,7 +498,9 @@ export async function screenLayer(args: {
    *  left out, and always for points and lines. */
   method?: CountMethod;
   signal?: AbortSignal;
-}): Promise<LayerScreen> {
+}
+
+function planLayer(args: ScreenArgs): LayerPlan {
   const op = measureOpFor(args.layer.geometry);
   const known = new Set(args.layer.numberFields.map((f) => f.name));
   const sumFields = (args.sumFields ?? []).filter((f) => known.has(f)).slice(0, MAX_SUM_FIELDS);
@@ -519,22 +527,28 @@ export async function screenLayer(args: {
       });
     }
   }
-  const base = {
-    itemId: args.layer.itemId,
-    layerId: args.layer.layerKey,
-    areaId: args.areaId,
+  return {
+    layer: args.layer,
+    op,
+    sumFields,
+    figures,
+    inside,
+    amounts: args.method?.amounts ?? [],
     aggs,
-    ...(args.signal ? { signal: args.signal } : {}),
+    field: args.breakdownField ?? null,
   };
-  const field = args.breakdownField ?? null;
-  const [whole, grouped] = await Promise.all([
-    fetchAggregateBatched(base),
-    field ? fetchAggregateBatched({ ...base, groupBy: [field], limit: 50 }) : null,
-  ]);
+}
+
+function finishLayer(
+  plan: LayerPlan,
+  whole: Awaited<ReturnType<typeof fetchAggregate>>,
+  grouped: Awaited<ReturnType<typeof fetchAggregate>> | null,
+): LayerScreen {
+  const { op, sumFields, figures, inside, field } = plan;
   const total = rowFrom(whole.groups[0]?.values ?? {}, op, null, sumFields, figures);
   const sumPart = {
     ...(sumFields.length > 0 ? { sumFields } : {}),
-    ...(inside ? { part: 'inside' as const, amounts: args.method!.amounts } : {}),
+    ...(inside ? { part: 'inside' as const, amounts: plan.amounts } : {}),
   };
   if (!field || !grouped) return { total, ...sumPart };
   return {
@@ -550,6 +564,160 @@ export async function screenLayer(args: {
         .sort((a, b) => (b.measure ?? b.count) - (a.measure ?? a.count)),
     },
   };
+}
+
+/**
+ * Screen one layer against an area. One request for the totals, and
+ * one more when a breakdown is asked for. Throws AreaExpiredError when
+ * the server no longer holds the area, so the caller can register the
+ * shape again and retry.
+ */
+export async function screenLayer(args: ScreenArgs): Promise<LayerScreen> {
+  const plan = planLayer(args);
+  const base = {
+    itemId: args.layer.itemId,
+    layerId: args.layer.layerKey,
+    areaId: args.areaId,
+    aggs: plan.aggs,
+    ...(args.signal ? { signal: args.signal } : {}),
+  };
+  const [whole, grouped] = await Promise.all([
+    fetchAggregateBatched(base),
+    plan.field ? fetchAggregateBatched({ ...base, groupBy: [plan.field], limit: 50 }) : null,
+  ]);
+  return finishLayer(plan, whole, grouped);
+}
+
+/** Entries the combined endpoint takes in one request (see
+ *  MAX_BATCH_ENTRIES in portal-api's batch-request.ts). */
+export const BATCH_ENTRIES = 120;
+
+interface BatchJob {
+  itemId: string;
+  layerKey: string;
+  aggs: Array<{ op: AggOp; field?: string; weight?: string }>;
+  groupBy?: string;
+  limit?: number;
+}
+
+type BatchAnswer = Awaited<ReturnType<typeof fetchAggregate>> | Error;
+
+/**
+ * Run many aggregate questions for one area in as few requests as the
+ * server allows, so a screening map of dozens of layers is one round
+ * trip instead of dozens (the public mirror allows 60 a minute). A job
+ * with more figures than the engine takes per request is cut into
+ * entries that each start with `count`, and joined back on the group
+ * key. A layer the caller cannot read comes back as an Error for that
+ * job only. Throws AreaExpiredError when the area has gone.
+ */
+export async function fetchBatch(
+  jobs: BatchJob[],
+  areaId: string,
+  signal?: AbortSignal,
+): Promise<BatchAnswer[]> {
+  interface Entry {
+    job: number;
+    body: { itemId: string; layerKey: string; aggs: string[]; groupBy?: string; limit?: number };
+  }
+  const entries: Entry[] = [];
+  jobs.forEach((job, j) => {
+    const [lead, ...rest] = job.aggs;
+    const batches: Array<typeof job.aggs> = [];
+    for (let i = 0; i < Math.max(rest.length, 1); i += AGG_BATCH - 1) {
+      batches.push(lead ? [lead, ...rest.slice(i, i + AGG_BATCH - 1)] : []);
+    }
+    for (const aggs of batches) {
+      entries.push({
+        job: j,
+        body: {
+          itemId: job.itemId,
+          layerKey: job.layerKey,
+          aggs: aggs.map((a) => aggKey(a.op, a.field, a.weight)),
+          ...(job.groupBy ? { groupBy: job.groupBy } : {}),
+          ...(job.limit !== undefined ? { limit: job.limit } : {}),
+        },
+      });
+    }
+  });
+
+  type Result =
+    | { ok: true; groups: Array<{ key: Record<string, string | null>; values: Record<string, number | null> }>; truncated: boolean }
+    | { ok: false; status: number; message: string };
+  const results: Result[] = [];
+  for (let i = 0; i < entries.length; i += BATCH_ENTRIES) {
+    const res = await fetch('/api/portal/whats-here/aggregate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        areaId,
+        requests: entries.slice(i, i + BATCH_ENTRIES).map((e) => e.body),
+      }),
+      ...(signal ? { signal } : {}),
+    });
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const b = (await res.json()) as { message?: string | string[] };
+        detail = Array.isArray(b?.message) ? b.message.join('; ') : (b?.message ?? '');
+      } catch {
+        /* non-JSON error body */
+      }
+      if (res.status === 410) throw new AreaExpiredError(detail || 'This area has expired.');
+      throw new Error(detail || `Could not load data (HTTP ${res.status}).`);
+    }
+    results.push(...((await res.json()) as { results: Result[] }).results);
+  }
+
+  return jobs.map((_, j): BatchAnswer => {
+    const mine = entries.map((e, k) => (e.job === j ? results[k] : undefined)).filter((r) => r);
+    const failed = mine.find((r) => r && !r.ok);
+    if (failed && !failed.ok) return new Error(failed.message);
+    const [first, ...others] = mine as Array<Extract<Result, { ok: true }>>;
+    if (!first) return new Error('No answer.');
+    const out = { groups: first.groups.map((g) => ({ key: g.key, values: { ...g.values } })), truncated: first.truncated };
+    for (const other of others) {
+      const by = new Map(other.groups.map((g) => [JSON.stringify(g.key), g.values]));
+      for (const g of out.groups) Object.assign(g.values, by.get(JSON.stringify(g.key)) ?? {});
+    }
+    return out as BatchAnswer;
+  });
+}
+
+/**
+ * Screen many layers against one area in a single combined request
+ * (see fetchBatch). Each layer comes back as its own answer or error,
+ * in the order given, so one unreadable layer never blanks the rest.
+ */
+export async function screenLayers(
+  items: Array<Omit<ScreenArgs, 'areaId' | 'signal'>>,
+  areaId: string,
+  signal?: AbortSignal,
+): Promise<Array<LayerScreen | Error>> {
+  const plans = items.map((it) => planLayer({ ...it, areaId }));
+  const jobs: BatchJob[] = [];
+  const slots = plans.map((plan) => {
+    const whole = jobs.push({ itemId: plan.layer.itemId, layerKey: plan.layer.layerKey, aggs: plan.aggs }) - 1;
+    const grouped = plan.field
+      ? jobs.push({
+          itemId: plan.layer.itemId,
+          layerKey: plan.layer.layerKey,
+          aggs: plan.aggs,
+          groupBy: plan.field,
+          limit: 50,
+        }) - 1
+      : null;
+    return { whole, grouped };
+  });
+  const answers = await fetchBatch(jobs, areaId, signal);
+  return plans.map((plan, i) => {
+    const { whole, grouped } = slots[i]!;
+    const w = answers[whole]!;
+    if (w instanceof Error) return w;
+    const g = grouped === null ? null : answers[grouped]!;
+    // A breakdown that failed on its own leaves the totals standing.
+    return finishLayer(plan, w, g instanceof Error ? null : g);
+  });
 }
 
 export { AreaExpiredError };

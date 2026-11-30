@@ -1254,6 +1254,11 @@ services:
     # image gives /var/lib/gratis/routing to, so this container and
     # portal-worker can both write the shared volume.
     user: "10100:10100"
+    # A named volume takes its ownership from the first container that
+    # mounts it. portal-worker's image has /var/lib/gratis/routing owned
+    # by the shared group; this image has no /data, so it must not be first.
+    depends_on:
+      - portal-worker
     entrypoint: ["/bin/bash", "/opt/routing/supervisor.sh"]
     environment:
       ROUTING_DIR: /data

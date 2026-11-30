@@ -249,6 +249,11 @@ function isAnonymousPostAllowed(suffix: string): boolean {
   // @Public(), throttled to 10/min, and reads public layers only for
   // an anonymous caller (whats-here-report.service.ts). Exact path.
   if (suffix === 'whats-here/report') return true;
+  // The panel's combined aggregate (one request for every layer of an
+  // area). portal-api's handler is @Public(), throttled to 20/min, and
+  // reads public layers only, clipped to the public tier, for an
+  // anonymous caller. Exact path.
+  if (suffix === 'whats-here/aggregate') return true;
   // Tool-run for publicly-shared Custom Web Apps embedding an OSM
   // tool. portal-api's POST /api/tools/:id/run is @Public() and
   // refuses any tool item whose access != 'public' (and any output

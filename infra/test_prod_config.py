@@ -57,6 +57,8 @@ class ProdComposeTests(unittest.TestCase):
         self.assertIn("routing-data:/data", block)
         # Not root, and in the group that owns the shared folder in the image.
         self.assertIn('user: "10100:10100"', block)
+        # portal-worker mounts the shared volume first so the volume takes the image's ownership.
+        self.assertRegex(block, r"depends_on:\n\s+- portal-worker")
         dockerfile = (INFRA.parent / "apps/portal-api/Dockerfile").read_text(encoding="utf-8")
         self.assertIn("groupadd -g 10100 gratis-routing", dockerfile)
         self.assertIn("chmod 2775 /var/lib/gratis/routing", dockerfile)

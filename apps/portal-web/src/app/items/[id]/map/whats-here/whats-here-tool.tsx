@@ -97,6 +97,7 @@ import {
   requestReport,
   screenCsv,
   screenLayer,
+  screenLayers,
   snapshotMap,
   toMeters,
   type LayerScreen,
@@ -536,30 +537,39 @@ export function WhatsHereTool({
           }),
         ),
       );
-      await Promise.all(
-        current.map(async (layer) => {
-          let state: LayerState;
-          try {
-            const screen = await screenLayer({
-              layer,
-              areaId: resolved.id,
-              breakdownField: breakdownsRef.current[layer.mapLayerId] ?? null,
-              sumFields: sumsRef.current[layer.mapLayerId] ?? [],
-              method: methodOf(layer.mapLayerId),
-              signal,
-            });
-            state = { status: 'done', screen };
-          } catch (err) {
-            if (signal.aborted) return;
-            if (err instanceof AreaExpiredError) throw err;
-            state = {
-              status: 'error',
-              message: err instanceof Error ? err.message : t('whatsHere.layerFailed'),
-            };
-          }
-          if (runRef.current !== run) return;
-          setResults((cur) => ({ ...cur, [layer.mapLayerId]: state }));
-        }),
+      // One combined request for every layer, so a big screening map
+      // does not spend the public mirror's 60 a minute on one area.
+      let answers: Array<LayerScreen | Error>;
+      try {
+        answers = await screenLayers(
+          current.map((layer) => ({
+            layer,
+            breakdownField: breakdownsRef.current[layer.mapLayerId] ?? null,
+            sumFields: sumsRef.current[layer.mapLayerId] ?? [],
+            method: methodOf(layer.mapLayerId),
+          })),
+          resolved.id,
+          signal,
+        );
+      } catch (err) {
+        if (signal.aborted) return;
+        if (err instanceof AreaExpiredError) throw err;
+        const message = err instanceof Error ? err.message : t('whatsHere.layerFailed');
+        answers = current.map(() => new Error(message));
+      }
+      if (runRef.current !== run) return;
+      setResults(
+        Object.fromEntries(
+          current.map((layer, i): [string, LayerState] => {
+            const a = answers[i]!;
+            return [
+              layer.mapLayerId,
+              a instanceof Error
+                ? { status: 'error', message: a.message || t('whatsHere.layerFailed') }
+                : { status: 'done', screen: a },
+            ];
+          }),
+        ),
       );
     },
     [t],
