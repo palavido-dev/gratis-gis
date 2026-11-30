@@ -43,12 +43,15 @@ function basemapItemToCustomBasemap(
   switch (d.kind) {
     case 'style-url':
       if (!d.styleUrl) return null;
-      url = d.styleUrl;
+      // A keyed basemap draws only with the key the server filled in (#854).
+      if (d.keyed && !d.resolvedStyleUrl) return null;
+      url = d.resolvedStyleUrl ?? d.styleUrl;
       sourceKind = 'vector-style';
       break;
     case 'tile-url':
       if (!d.tileUrl) return null;
-      url = d.tileUrl;
+      if (d.keyed && !d.resolvedTileUrl) return null;
+      url = d.resolvedTileUrl ?? d.tileUrl;
       sourceKind = 'xyz';
       break;
     case 'wms':

@@ -1,32 +1,7 @@
 {
-  "custom/runtime-client.tsx": [
-    "Bind to a Map widget to enable.",
-    "Browser print",
-    "Click any editable feature on the map.",
-    "No URL set",
-    "No image set",
-    "No matches in this area",
-    "Nothing visible to describe.",
-    "Pick a layer to add to",
-    "Properties shown here are session-only. Refreshing the",
-    "Review before saving",
-    "Save as layer",
-    "Save failed",
-    "Save outline",
-    "Saved. Open layer"
-  ],
-  "custom/recipe-run-panel.tsx": [
-    "Fill in the inputs below, then click Run.",
-    "Filters (optional)",
-    "No location set",
-    "This tool has no runtime inputs. Click Run to execute.",
-    "aria-label=\"Match operator\"",
-    "aria-label=\"Remove filter\""
-  ],
-  "custom/themed-containers.tsx": [
-    "Empty menu -- drop tools into this stack in the",
-    "aria-label=\"Close drawer\""
-  ],
+  "custom/runtime-client.tsx": [],
+  "custom/recipe-run-panel.tsx": [],
+  "custom/themed-containers.tsx": [],
   "custom/map-drawing-overlay.tsx": [],
   "map/whats-here/whats-here-tool.tsx": []
 }

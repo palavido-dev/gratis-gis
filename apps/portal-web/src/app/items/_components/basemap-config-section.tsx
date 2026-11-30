@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Loader2, Search } from 'lucide-react';
 import type { BasemapData, Item } from '@gratis-gis/shared-types';
 import { useT } from '@/lib/i18n/locale-context';
+import { BasemapProviderPanel } from './basemap-provider-panel';
 
 /**
  * Basemap source editor (#298 / #144). Source-aware: the user picks
@@ -67,6 +68,17 @@ interface Props {
    *  only org admins may use, so other publishers do not get the tab
    *  (or open on it) only to be refused. */
   canProbe?: boolean;
+  /**
+   * Keyed provider presets and the key field (#854). Omit to hide the
+   * panel (read-only surfaces).
+   */
+  keyPanel?: ({
+    typedKey: string;
+    onTypedKeyChange: (key: string) => void;
+    itemId?: string | undefined;
+    hasUnsavedChanges?: boolean | undefined;
+    onKeyChanged?: (() => void) | undefined;
+  }) | undefined;
 }
 
 /**
@@ -84,7 +96,12 @@ function inferInitialMode(value: BasemapData, canProbe: boolean): SourceMode {
   return empty;
 }
 
-export function BasemapConfigSection({ value, onChange, canProbe = false }: Props) {
+export function BasemapConfigSection({
+  value,
+  onChange,
+  canProbe = false,
+  keyPanel,
+}: Props) {
   const t = useT();
   const [sourceMode, setSourceMode] = useState<SourceMode>(() =>
     inferInitialMode(value, canProbe),
@@ -285,6 +302,23 @@ export function BasemapConfigSection({ value, onChange, canProbe = false }: Prop
       <p className="mb-3 text-xs text-muted">
         {t('basemapEditor.sourceHintConfig')}
       </p>
+      {keyPanel ? (
+        <div className="mb-3">
+          <BasemapProviderPanel
+            value={value}
+            onChange={(next) => {
+              onChange(next);
+              // The preset fills the XYZ template; show it.
+              setSourceMode('tile-url');
+            }}
+            typedKey={keyPanel.typedKey}
+            onTypedKeyChange={keyPanel.onTypedKeyChange}
+            itemId={keyPanel.itemId}
+            hasUnsavedChanges={keyPanel.hasUnsavedChanges}
+            onKeyChanged={keyPanel.onKeyChanged}
+          />
+        </div>
+      ) : null}
       <div className="mb-3 flex flex-wrap gap-2 text-xs">
         {modeOptions.map((opt) => {
           const active = sourceMode === opt.k;

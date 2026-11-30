@@ -1365,15 +1365,24 @@ export class DataLayerEngine {
         [args.itemId],
       );
     }
+    // The ids this load wrote are needed only to tell a replace which old
+    // entities the new file left out. A plain create load needs to know
+    // whether it wrote anything, and asking for every id would hold one
+    // string per feature in memory (about 800 MB for five million).
+    const needsWrittenIds =
+      args.replace === true || args.removedEntityIds.length > 0;
     const fresh = await writer.query<{ entity: string }>(
       `SELECT entity::text AS entity
        FROM observation
        WHERE scope = $1
          AND xmin = pg_current_xact_id()::xid
-         AND kind <> 'delete'`,
+         AND kind <> 'delete'${needsWrittenIds ? '' : '\n       LIMIT 1'}`,
       [scope],
     );
-    const written = new Set(fresh.rows.map((row) => row.entity));
+    const written = needsWrittenIds
+      ? new Set(fresh.rows.map((row) => row.entity))
+      : new Set<string>();
+    const wroteAny = fresh.rows.length > 0;
     const removedSet = new Set(
       args.removedEntityIds.filter((id) => !written.has(id)),
     );
@@ -1397,7 +1406,7 @@ export class DataLayerEngine {
       }
     }
     const removed = [...removedSet];
-    if (written.size === 0 && removed.length === 0) {
+    if (!wroteAny && removed.length === 0) {
       const current = await writer.query<{ data_json: unknown }>(
         'SELECT data_json FROM item WHERE id = $1::uuid',
         [args.itemId],

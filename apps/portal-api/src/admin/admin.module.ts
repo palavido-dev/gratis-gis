@@ -13,6 +13,7 @@ import { HousekeepingController } from './housekeeping.controller.js';
 import { HousekeepingService } from './housekeeping.service.js';
 import { HousekeepingScheduleService } from './housekeeping-schedule.service.js';
 import { HousekeepingCronService } from './housekeeping-cron.service.js';
+import { ImportedInviteService } from './imported-invite.service.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
 import { KeycloakSyncService } from './keycloak-sync.service.js';
 import { BackupModule } from '../backup/backup.module.js';
@@ -89,6 +90,7 @@ import { OperatorOrgGuard } from '../backup/operator-org.js';
   providers: [
     KeycloakAdminService,
     KeycloakSyncService,
+    ImportedInviteService,
     AdminGuard,
     OperatorOrgGuard,
     HousekeepingService,
@@ -101,6 +103,6 @@ import { OperatorOrgGuard } from '../backup/operator-org.js';
     ReadinessService,
     UpdatesService,
   ],
-  exports: [KeycloakAdminService, KeycloakSyncService],
+  exports: [KeycloakAdminService, KeycloakSyncService, ImportedInviteService],
 })
 export class AdminModule {}
