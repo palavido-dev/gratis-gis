@@ -134,13 +134,38 @@ export const CUSTOM_ONLY_WIDGETS: ReadonlySet<AppWidget> = new Set<AppWidget>([
   'basemap-gallery',
 ]);
 
+/**
+ * One widget in the app. An object, not a bare name, so a widget can
+ * carry its own settings: an attribute table says which layer it shows.
+ */
+export interface BuildWidget {
+  kind: AppWidget;
+  /** Ref of a layer in this plan. Only an attribute table reads it. */
+  layerRef?: string;
+}
+
 export interface BuildApp {
   title: string;
   /** Empty means the plain viewer with its default tools. */
-  widgets: AppWidget[];
+  widgets: BuildWidget[];
 }
 
+/**
+ * Something left out or changed, and who said so. The model's own
+ * list of what it could not do is `model`; what the parser or the
+ * build found is `server`. A preview shows the two differently: "you
+ * asked for this" against "the data could not support this".
+ */
+export interface PlanNote {
+  source: 'model' | 'server';
+  text: string;
+}
+
+/** The plan shape a stored or edited plan is read back under. */
+export const PLAN_VERSION = 1;
+
 export interface BuildPlan {
+  version: typeof PLAN_VERSION;
   summary: string;
   layers: BuildLayer[];
   map: BuildMap | null;
@@ -150,7 +175,7 @@ export interface BuildPlan {
    * Things the description asked for that this plan cannot do. Shown to
    * the user after the build so nothing is dropped without a word.
    */
-  notDone: string[];
+  notDone: PlanNote[];
 }
 
 export class UnusablePlanError extends Error {
@@ -277,6 +302,7 @@ export function parseBuildPlan(raw: string, catalog: CatalogLayer[]): BuildPlan 
     });
   }
 
+  const notDone: PlanNote[] = [];
   const layerRefs = new Set(layers.map((layer) => layer.ref));
   const fieldsByRef = new Map<string, FieldInfo>();
   for (const layer of layers) {
@@ -299,8 +325,8 @@ export function parseBuildPlan(raw: string, catalog: CatalogLayer[]): BuildPlan 
       mapLayers.push({
         ref,
         color: HEX.test(color) ? color : COLORS[mapLayers.length % COLORS.length]!,
-        renderer: parseRenderer(row.renderer, ref, info),
-        extrusion: parseExtrusion(row.extrusion, ref, layer, info),
+        renderer: soft(() => parseRenderer(row.renderer, ref, info), { kind: 'simple' }, notDone),
+        extrusion: soft(() => parseExtrusion(row.extrusion, ref, layer, info), null, notDone),
       });
     }
     if (mapLayers.length === 0) {
@@ -321,8 +347,12 @@ export function parseBuildPlan(raw: string, catalog: CatalogLayer[]): BuildPlan 
         title,
         center,
         zoom: Math.min(18, Math.max(1, Math.round(zoomRaw))),
-        pitch: readAngle(rawMap.pitch, 0, MAX_PITCH, 'pitch', hasExtrusion ? DEFAULT_3D_PITCH : 0),
-        bearing: readAngle(rawMap.bearing, -180, 180, 'bearing', 0),
+        pitch: soft(
+          () => readAngle(rawMap.pitch, 0, MAX_PITCH, 'pitch', hasExtrusion ? DEFAULT_3D_PITCH : 0),
+          hasExtrusion ? DEFAULT_3D_PITCH : 0,
+          notDone,
+        ),
+        bearing: soft(() => readAngle(rawMap.bearing, -180, 180, 'bearing', 0), 0, notDone),
         layers: mapLayers,
       };
     }
@@ -373,26 +403,31 @@ export function parseBuildPlan(raw: string, catalog: CatalogLayer[]): BuildPlan 
     }
   }
 
-  const notDone: string[] = [];
   let app: BuildApp | null = null;
   const rawApp = asRecord(root.app);
   if (rawApp && map) {
     const title = text(rawApp.title, 120);
     if (title) {
-      const widgets = parseWidgets(rawApp.widgets);
-      if (widgets.some((widget) => CUSTOM_ONLY_WIDGETS.has(widget)) && widgets.includes('measure')) {
+      const widgets = parseWidgets(rawApp.widgets, layerRefs, notDone);
+      const kinds = widgets.map((widget) => widget.kind);
+      if (kinds.some((kind) => CUSTOM_ONLY_WIDGETS.has(kind)) && kinds.includes('measure')) {
         // The custom app template has no measure tool. Say so, not nothing.
-        notDone.push(
-          'The measure tool: an app with What\'s Here, search, a layer list or a basemap gallery cannot hold it yet. Add it in the app builder if you need it.',
-        );
-        widgets.splice(widgets.indexOf('measure'), 1);
+        notDone.push({
+          source: 'server',
+          text: 'The measure tool: an app with What\'s Here, search, a layer list or a basemap gallery cannot hold it yet. Add it in the app builder if you need it.',
+        });
+        widgets.splice(kinds.indexOf('measure'), 1);
       }
       app = { title, widgets };
     }
   }
   for (const entry of Array.isArray(root.notDone) ? root.notDone.slice(0, MAX_NOT_DONE) : []) {
-    const line = text(entry, 200);
-    if (line) notDone.push(line);
+    const record = asRecord(entry);
+    // A note the server tagged as its own is worked out again from the plan
+    // below, so one sent back by a client is not carried twice.
+    if (record && record.source === 'server') continue;
+    const line = text(record ? record.text : entry, 200);
+    if (line) notDone.push({ source: 'model', text: line });
   }
 
   if (layers.length === 0 && !form) {
@@ -402,18 +437,46 @@ export function parseBuildPlan(raw: string, catalog: CatalogLayer[]): BuildPlan 
   }
 
   return {
+    version: PLAN_VERSION,
     summary: text(root.summary, 400) || 'Build from your description.',
     layers,
     map,
     form,
     app,
-    notDone: notDone.slice(0, MAX_NOT_DONE + 2),
+    notDone: notDone.slice(0, MAX_NOTES),
+  };
+}
+
+/**
+ * The plan as a client holds and edits it: the same JSON shape the
+ * model writes, so approving an edited plan is parsing it again with
+ * the same checks, against the catalog as the approving caller sees
+ * it. Nothing a client sends is trusted for more than the model's own
+ * text would be. The server's notes are left out; they are worked out
+ * again on the way back in.
+ */
+export function toWirePlan(plan: BuildPlan): Record<string, unknown> {
+  return {
+    version: plan.version,
+    summary: plan.summary,
+    layers: plan.layers.map((layer) => ({
+      ref: layer.ref,
+      title: layer.title,
+      geometry: layer.geometry,
+      fields: layer.fields,
+      reuseItemId: layer.reuse ? layer.reuse.itemId : null,
+    })),
+    map: plan.map,
+    form: plan.form,
+    app: plan.app,
+    notDone: plan.notDone.filter((note) => note.source === 'model').map((note) => note.text),
   };
 }
 
 const MAX_PITCH = 85;
 const DEFAULT_3D_PITCH = 55;
 const MAX_NOT_DONE = 8;
+const MAX_NOTES = 16;
 const MAX_UNIQUE_VALUES = 12;
 const DEFAULT_UNIQUE_VALUES = 8;
 const DEFAULT_CLASSES = 5;
@@ -553,16 +616,48 @@ function readAngle(
   return Math.round(value);
 }
 
-function parseWidgets(value: unknown): AppWidget[] {
+/** Run a check that may refuse; on a refusal keep going with a fallback and say why. */
+function soft<T>(read: () => T, fallback: T, notes: PlanNote[]): T {
+  try {
+    return read();
+  } catch (err) {
+    if (!(err instanceof UnusablePlanError)) throw err;
+    notes.push({ source: 'server', text: `${err.message} It was left out.` });
+    return fallback;
+  }
+}
+
+function parseWidgets(
+  value: unknown,
+  layerRefs: Set<string>,
+  notes: PlanNote[],
+): BuildWidget[] {
   if (value === undefined || value === null) return [];
-  if (!Array.isArray(value)) refuse('The plan listed app widgets in a form that was not a list.');
-  const out: AppWidget[] = [];
+  if (!Array.isArray(value)) {
+    notes.push({
+      source: 'server',
+      text: 'The plan listed app widgets in a form that was not a list. They were left out.',
+    });
+    return [];
+  }
+  const out: BuildWidget[] = [];
   for (const entry of value.slice(0, 16)) {
-    const name = text(entry, 24);
+    const record = asRecord(entry);
+    const name = text(record ? record.kind : entry, 24);
     if (!APP_WIDGET_SET.has(name)) {
-      refuse(`The plan asked for an app widget "${name}". Use ${APP_WIDGETS.join(', ')}.`);
+      notes.push({
+        source: 'server',
+        text: `The plan asked for an app widget "${name}", which is not one of ${APP_WIDGETS.join(', ')}. It was left out.`,
+      });
+      continue;
     }
-    if (!out.includes(name as AppWidget)) out.push(name as AppWidget);
+    const kind = name as AppWidget;
+    if (out.some((widget) => widget.kind === kind)) continue;
+    const layerRef = record ? text(record.layerRef, 40) : '';
+    out.push({
+      kind,
+      ...(kind === 'attribute-table' && layerRef && layerRefs.has(layerRef) ? { layerRef } : {}),
+    });
   }
   return out;
 }
