@@ -6256,6 +6256,9 @@ export const en = {
     widgetMeasure: "Measure",
     widgetPrint: "Print",
     widgetBasemapGallery: "Basemap gallery",
+    undo: "Undo this change",
+    undone: "The change was undone.",
+    undoConflict: "Someone saved this item after the change, so it was not undone, to keep their work. Change it back in the editor.",
   },
   aiDraft: {
     title: 'Ask about this item',

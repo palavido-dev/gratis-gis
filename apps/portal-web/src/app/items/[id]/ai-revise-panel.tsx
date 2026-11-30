@@ -53,6 +53,9 @@ export function AiRevisePanel({ itemId, kind = 'map' }: { itemId: string; kind?:
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [done, setDone] = useState(false);
+  // What undo needs, from the change just made. Gone once it is used or the page is left.
+  const [undoInfo, setUndoInfo] = useState<{ snapshotId: string; updatedAt: string } | null>(null);
+  const [undone, setUndone] = useState(false);
   const [applied, setApplied] = useState<Change[] | null>(null);
   const [differed, setDiffered] = useState(false);
 
@@ -151,7 +154,7 @@ export function AiRevisePanel({ itemId, kind = 'map' }: { itemId: string; kind?:
     setBusy(true);
     setError(null);
     try {
-      const body = await call<{ itemId: string; changes: Change[] }>('/api/portal/ai/revise/approve', {
+      const body = await call<{ itemId: string; changes: Change[]; snapshotId: string | null; updatedAt: string }>('/api/portal/ai/revise/approve', {
         itemId,
         revision: preview.revision,
         baseUpdatedAt: preview.baseUpdatedAt,
@@ -165,7 +168,39 @@ export function AiRevisePanel({ itemId, kind = 'map' }: { itemId: string; kind?:
         setPreview(null);
         setInstruction('');
         setDone(true);
+        setUndone(false);
+        setUndoInfo(body.snapshotId ? { snapshotId: body.snapshotId, updatedAt: body.updatedAt } : null);
         router.refresh();
+      }
+    } catch {
+      setError(t('aiRevise.failed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Put the item back as it was before the change just made. */
+  async function undo() {
+    if (!undoInfo || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/portal/ai/revise/undo', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ itemId, snapshotId: undoInfo.snapshotId, baseUpdatedAt: undoInfo.updatedAt }),
+      });
+      if (res.ok) {
+        setUndoInfo(null);
+        setDone(false);
+        setDiffered(false);
+        setApplied(null);
+        setUndone(true);
+        router.refresh();
+      } else {
+        // Saved by someone else since, so undo would overwrite their work.
+        setUndoInfo(null);
+        setError(res.status === 409 ? t('aiRevise.undoConflict') : t('aiRevise.failed'));
       }
     } catch {
       setError(t('aiRevise.failed'));
@@ -246,7 +281,22 @@ export function AiRevisePanel({ itemId, kind = 'map' }: { itemId: string; kind?:
           </div>
         </div>
       )}
-      {done ? <p className="mt-2 text-xs text-ink-1">{t(kind === 'app' ? 'aiRevise.doneApp' : 'aiRevise.done')}</p> : null}
+      {done ? (
+        <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-1">
+          {t(kind === 'app' ? 'aiRevise.doneApp' : 'aiRevise.done')}
+          {undoInfo ? (
+            <button
+              type="button"
+              onClick={() => void undo()}
+              disabled={busy}
+              className="rounded-md border border-border px-2 py-1 text-xs text-ink-0 hover:bg-surface-2 disabled:opacity-50"
+            >
+              {t('aiRevise.undo')}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+      {undone ? <p className="mt-2 text-xs text-ink-1">{t('aiRevise.undone')}</p> : null}
       {differed && applied ? (
         <div role="note" className="mt-2">
           <p className="text-xs text-ink-0">{t('aiRevise.differed')}</p>

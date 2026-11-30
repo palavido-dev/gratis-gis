@@ -3269,7 +3269,14 @@ export class ItemsService {
     // first so an admin can revert within the retention window.
     // Non-data updates (title / tags / access / thumbnail) skip the
     // snapshot since reverting those is trivially an edit away.
-    if (input.data !== undefined && item.type === 'data_layer') {
+    // A map or an app is snapshotted only when the caller names the save
+    // (an AI change, and the undo of one). Its editor saves often, and each
+    // snapshot would push an older one out of the per-item cap.
+    if (
+      input.data !== undefined &&
+      (item.type === 'data_layer' ||
+        (opts.snapshotNote !== undefined && (item.type === 'map' || item.type === 'web_app')))
+    ) {
       await this.snapshots.snapshot(id, user.id, opts.snapshotNote ?? 'pre-update');
     }
     // For derived_layer updates that touch the recipe, validate +

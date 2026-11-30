@@ -381,10 +381,22 @@ export const ROUTES: Record<string, RouteEntry> = {
     'creates items from a plan checked against the caller\'s own layers; covered by ai-build specs',
   ),
   'POST /api/ai/revise/preview': skip('org-private', 'needs a configured AI provider (outside call)'),
-  'POST /api/ai/revise/approve': skip(
-    'org-private',
-    'edits a map the caller can edit and reads layers as the caller; covered by ai-revise specs',
-  ),
+  'POST /api/ai/revise/approve': write({
+    body: (v) => ({ itemId: ids(v).map, revision: { version: 1, layers: [] }, baseUpdatedAt: 'x' }),
+    expect: [403, 404],
+    control: [400, 403],
+    reason: 'makes no model call; an empty change is refused (400) for the owner, and another org cannot reach the map',
+  }),
+  'POST /api/ai/revise/undo': write({
+    body: (v) => ({
+      itemId: ids(v).map,
+      snapshotId: '00000000-0000-4000-8000-00000000dead',
+      baseUpdatedAt: 'x',
+    }),
+    expect: [403, 404],
+    control: [400, 403],
+    reason: 'makes no model call; a snapshot that is not an AI change of this item is refused (400) for the owner, and another org cannot reach the map',
+  }),
   'POST /api/ai/draft': write({
     body: (v) => ({ itemId: ids(v).layer, instruction: 'describe' }),
     expect: [404, 503],
