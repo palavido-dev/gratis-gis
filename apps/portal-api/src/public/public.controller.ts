@@ -73,6 +73,7 @@ import { publicListScope, publicOrgNotFound } from '../common/list-scope.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { ItemsService } from '../items/items.service.js';
 import { redactItemData } from '../items/item-data-redact.js';
+import { BasemapKeyResolver } from '../items/basemap-key.js';
 import {
   PUBLIC_TIER_SELECT,
   publicTierGeoLimit,
@@ -100,6 +101,7 @@ export class PublicController {
     private readonly itemsService: ItemsService,
     private readonly areas: AreaOfInterestService,
     @Optional() private readonly expressions?: ExpressionsService,
+    @Optional() private readonly basemapKeys?: BasemapKeyResolver,
   ) {}
 
   /**
@@ -306,7 +308,11 @@ export class PublicController {
       ...item,
       data: redactItemData(item.type, data, { canEdit: false }) as typeof item.data,
     };
-    return withMetaUi(synthesizeThumbnailUrl(safe));
+    // A public keyed basemap carries its provider key to the viewer (#854).
+    const [withKey] = this.basemapKeys
+      ? await this.basemapKeys.resolveRows([safe], null)
+      : [safe];
+    return withMetaUi(synthesizeThumbnailUrl(withKey ?? safe));
   }
 
   /**
@@ -416,7 +422,15 @@ export class PublicController {
       this.prisma.item.count({ where }),
     ]);
     res.setHeader('X-Total-Count', String(total));
-    return fillPublicCredits(this.prisma, rows);
+    const credited = await fillPublicCredits(this.prisma, rows);
+    // Keyed public basemaps carry their provider key (#854). Skipped
+    // when data is omitted from the list.
+    return this.basemapKeys && wantFull
+      ? this.basemapKeys.resolveRows(
+          credited as unknown as Parameters<BasemapKeyResolver['resolveRows']>[0],
+          null,
+        )
+      : credited;
   }
 
   /**
@@ -717,7 +731,9 @@ export class PublicController {
     const allowed = new Set(layer.fields.map((f) => f.name));
     for (const name of [
       ...parsed.groupBy,
-      ...parsed.aggs.map((a) => a.field).filter((f): f is string => !!f),
+      ...parsed.aggs
+        .flatMap((a) => [a.field, a.weight])
+        .filter((f): f is string => !!f),
       ...whereFieldNames(parsed.where),
       ...(parsed.via ? [parsed.via.myField] : []),
       ...(parsed.bin ? [parsed.bin.field] : []),

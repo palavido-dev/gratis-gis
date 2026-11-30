@@ -51,3 +51,35 @@ describe('applyAppThemeTokens', () => {
     expect(set).toEqual({ '--app-accent': '239 84% 67%' });
   });
 });
+
+/** WCAG relative luminance of a bare "H S% L%" token. */
+function luminance(token: string): number {
+  const [h = 0, s = 0, l = 0] = token
+    .replace(/%/g, '')
+    .split(/\s+/)
+    .map(Number);
+  const sat = s / 100;
+  const lig = l / 100;
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = sat * Math.min(lig, 1 - lig);
+  const ch = (n: number) =>
+    lig - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  const lin = (c: number) =>
+    c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  return 0.2126 * lin(ch(0)) + 0.7152 * lin(ch(8)) + 0.0722 * lin(ch(4));
+}
+
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+describe('header tokens stay readable (#855)', () => {
+  for (const [id, theme] of Object.entries(APP_THEMES)) {
+    it(`${id}: title and subtitle meet WCAG AA on the header surface`, () => {
+      const t = theme.tokens;
+      expect(contrast(t['--app-header-ink'], t['--app-header-bg'])).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t['--app-header-muted'], t['--app-header-bg'])).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+});

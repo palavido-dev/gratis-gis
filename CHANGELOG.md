@@ -9,6 +9,9 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ### Added
 
 - AI build now shows its plan before it creates anything. Describing what you want returns a plan (the layers, map, form and app it would make, and what it left out) that you can read and edit: change the summary and titles, field labels, take out a layer field, the map, the form, the app or an app tool. Approve builds exactly that. Nothing is created before you approve, and approving makes no model call, so it does not spend the AI allowance; the plan is checked again as you, so an edited plan cannot reach a layer you cannot read. A style, 3D or app tool setting the checks do not accept is now left out with a note, instead of failing the whole build after the allowance was spent. Notes say whether you asked for it and the plan lacked it, or the plan or the data could not support it. The old single call (`POST /api/ai/build`) still builds in one step for scripts. The plan carries a version, and an app tool is an object so it can carry its own setting (an attribute table now names its layer).
+- A custom app's header can now show a logo and wear the theme's header colors. In the app settings, pick a logo image (an uploaded file or a web address), give it alt text and an optional link, and tick "Hide the title text" when the logo already carries the name. A new "Use the theme's header colors" option paints the header bar and the page tabs with the theme's header colors, with the active tab marked in the header text color. The option is off by default, so apps saved before this look exactly as they did. The header bar also shows in the app designer's canvas now. The Aurora and Forest themes' header backgrounds are a little darker so their subtitles meet WCAG AA contrast, which slightly changes the header band of existing apps that use those two themes; a test now checks contrast for every built-in theme.
+- A layer can now refresh itself from a web address on a schedule (#871). On a layer's item page, an owner or org admin picks an address and a format (GeoJSON, CSV with latitude and longitude or WKT columns, KML, GeoRSS or Atom, or an ArcGIS FeatureServer layer), how often to refresh (every 15 minutes to every week), and whether to replace every feature each time or update by a key field and leave unchanged features alone. A feed can send an access key as a header or in the address; the key is encrypted like other stored credentials and never shown again. "Check the address" reads the feed once, shows the columns and a few rows, and lets you match columns to layer fields. The layer's page shows the last refresh (added, updated, removed, unchanged), the last error and the next refresh. A refresh that returns nothing, returns something that is not the expected format, or would remove more than the set share of features (50 percent by default) is skipped and reported, and never empties the layer. Features are fetched through the same guard as other server-side fetches, so an address that points at a private network is refused. After three failures in a row the person who set the feed up gets an email and refreshes slow down. In a many-organization install an organization can have 25 feeds (`FEED_REFRESH_MAX_PER_ORG`), a refresh is refused when the organization is out of storage, and a read-only or suspended organization does not refresh. A feed reads up to 50,000 features and 64 MiB (`FEED_REFRESH_MAX_BYTES`); use the import wizard for anything larger. `FEED_REFRESH_ENABLED=false` turns the scheduler off. Each refresh first checks that the person who set the feed up is still active and is the layer's owner or an organization admin; if not, the feed is paused and the owner and admins are told. A new migration adds the `feed_refresh` table with row-level security.
+- Worldwide satellite basemaps from your own provider account. When you add a basemap, you can now start from MapTiler Satellite or Hybrid, or Esri World Imagery. Each fills in the tile address and the credit the provider asks for, and you paste the key from your own account with them. The key is stored encrypted for your organization with the other stored credentials, is never part of the basemap's data, never appears in an export, a copy or a list for another organization, and is dropped if someone points the basemap at a different host. Your members and the people who open a public map with that basemap get the key in their browser's tile requests, because the providers require it there, so limit the key to your site's address at the provider. GratisGIS ships no provider keys, and each organization agrees to the provider's terms itself. Nothing changes for installs that do not add one of these.
 - AI build can now color a map by the data, raise it in 3D, and put tools in the app, and it tells you what it left out. A layer can be styled in classes by a number field (natural breaks, quantile or equal interval, two to nine classes, a color ramp) or by its most common values. The breaks and values are measured from the layer's own rows, within what the person asking is allowed to read, and never taken from the model. A polygon layer can be raised by a height field (meters or feet) with a tilted map. An app can include What's Here, search, a legend, a layer list, an attribute table, measure, print and a basemap gallery; asking for What's Here, search, a layer list or a basemap gallery makes it a custom app, since the plain viewer cannot hold them. The plan has a "could not do" list, shown on the result page, for anything the build could not express, such as a layer it created empty (nothing to measure yet), values that do not vary, or a request outside what the build can set. A plan that names a field the layer does not have, class breaks on a field that is not a number, a count outside two to nine, or an unknown widget, ramp or method is refused before anything is created.
 - People an organization import creates can now sign in. The importer
   makes them disabled with no sign-in account, so turning them on in
@@ -425,6 +428,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ### Changed
 
+- The built-in Satellite basemap is now named "Satellite (US only)" and says so in its description, since it is USGS imagery. Its id is unchanged, so saved maps keep using it, and organizations that already renamed it keep their name.
 - The organization archive uses less memory on large layers. Writing a layer file no longer sorts the whole layer, and the file writer and reader are held to 256 MB of working memory and two threads (they were 512 MB and every core). On a 5 million point layer, writing the layer file peaked at about 650 MB of resident memory instead of about 1,150 MB. The layer file is now in the order the features were read, not sorted by id.
 
 - New uploads are stored under a key that names their organization
@@ -579,6 +583,39 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   `0.71 mi²` in US English, instead of `1840880.8 m²`. The unit steps
   up with the size, the PDF report shows the same value, and hovering
   the figure shows the exact square metres. (#860)
+- The What's Here widget in the app builder lets the author choose the
+  totals ahead of time: which layers show, which number fields each
+  layer adds up when the panel opens, a label and number format for each
+  total (such as R$ or m²), and the default "Detail by" field. Visitors
+  see those totals right away, and an option decides whether they can
+  change them. The panel, the PDF and the spreadsheet show the same
+  labels and formats. (#858)
+- What's Here now asks for every layer's numbers in one request when you
+  pick an area, instead of one request per layer. On a map with dozens of
+  layers this keeps signed-out visitors under the public rate limit, so
+  the panel no longer shows "too many requests" on the later layers. A
+  layer you cannot read still shows its own message and the rest load.
+- The What's Here spreadsheet now has the same readable area figure as
+  the panel and the PDF, plus the exact square metres, as two columns
+  on every row. The header stays on the first line so the file loads
+  cleanly into other tools. The shared link shows the same figure. (#860)
+- What's Here can report a number field's average, minimum or maximum
+  next to its total. The app author picks which figures each field
+  shows, and can weight an average by another field (price weighted by
+  units). An average skips features with no value and says how many had
+  one, such as "14 of 16". The panel, PDF and spreadsheet show the same
+  figures, and the panel and PDF say that a feature only partly inside
+  the area counts with its full value. (#853)
+- What's Here can count only the part of each polygon inside the area.
+  The author (or, in the portal map, the viewer) picks "Only the part
+  inside" for a polygon layer and marks which number fields are
+  amounts, such as people, acres or dollars, which are scaled by the
+  share of each polygon inside the area. Rates, densities and
+  percentages are never scaled, and their averages are weighted by the
+  area inside. The panel, PDF and spreadsheet say which method was used
+  and what share of the layer lies inside, and the report states that
+  the amount is assumed to be spread evenly across each polygon.
+  Points and lines are unchanged. (#862)
 - The Build page now says up front when AI build is turned off, instead
   of showing an enabled button that fails with a 403 after you type a
   description. The text box and buttons are disabled and a notice

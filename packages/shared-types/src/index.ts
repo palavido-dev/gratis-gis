@@ -43,6 +43,7 @@ export * from './folder';
 export * from './editor';
 export * from './viewer';
 export * from './custom-app';
+export * from './number-format';
 export * from './source-scope';
 export * from './filter-match';
 export * from './layer-schema-canonical';

@@ -84,6 +84,43 @@ describe('parseAggregateQuery', () => {
     ).toThrow(/south is greater/);
   });
 
+  it('parses countValues and wavg for averages (#853)', () => {
+    const p = parseAggregateQuery({ agg: ['countValues:price', 'wavg:price:units'] });
+    expect(p.aggs).toEqual([
+      { op: 'countValues', field: 'price', as: 'countValues:price' },
+      { op: 'wavg', field: 'price', weight: 'units', as: 'wavg:price:units' },
+    ]);
+  });
+
+  it('parses the part-inside ops, one fieldless and two with a field (#862)', () => {
+    expect(parseAggregateQuery({ agg: ['areaWhole', 'sumInside:POP', 'avgInside:DENS'] }).aggs).toEqual([
+      { op: 'areaWhole', as: 'areaWhole' },
+      { op: 'sumInside', field: 'POP', as: 'sumInside:POP' },
+      { op: 'avgInside', field: 'DENS', as: 'avgInside:DENS' },
+    ]);
+    expect(() => parseAggregateQuery({ agg: 'sumInside' })).toThrow(BadRequestException);
+    expect(() => parseAggregateQuery({ agg: 'areaWhole:POP' })).toThrow(BadRequestException);
+  });
+
+  it('parses countValues with a weight (#853)', () => {
+    expect(parseAggregateQuery({ agg: 'countValues:price:units' }).aggs).toEqual([
+      { op: 'countValues', field: 'price', weight: 'units', as: 'countValues:price:units' },
+    ]);
+    expect(() => parseAggregateQuery({ agg: 'countValues:price:' })).toThrow(BadRequestException);
+  });
+
+  it('refuses a weight that is not shaped like a field name (#853)', () => {
+    for (const agg of ['wavg:price:a b', 'wavg:price:1x', 'countValues:price:a"b']) {
+      expect(() => parseAggregateQuery({ agg })).toThrow(/not a field name/);
+    }
+  });
+
+  it('refuses a wavg without a weight, with too many parts, or countValues without a field', () => {
+    for (const agg of ['wavg:price', 'wavg:price:', 'wavg:a:b:c', 'wavg', 'countValues']) {
+      expect(() => parseAggregateQuery({ agg })).toThrow(BadRequestException);
+    }
+  });
+
   it('parses countDistinct, which needs a field', () => {
     const p = parseAggregateQuery({ agg: 'countDistinct:site_id' });
     expect(p.aggs).toEqual([

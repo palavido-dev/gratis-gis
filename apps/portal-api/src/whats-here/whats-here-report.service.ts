@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import type { FeatureField } from '@gratis-gis/shared-types';
 import type { ItemShare } from '@prisma/client';
 
@@ -7,18 +7,32 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AreaOfInterestService } from '../area-of-interest/area-of-interest.service.js';
 import { DataLayerFeaturesService } from '../data-layer/features.service.js';
 import type { AggregateOp } from '../engine/data-layer.js';
+import { TileCacheAbortedError, TileCacheOverloadError } from '../engine/tile-cache.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { publicTierGeoLimit, PUBLIC_TIER_SELECT } from '../public/public-geo-limit.js';
 import { ReportsService } from '../reports/reports.service.js';
 import { renderWhatsHereReport, type ReportLayer, type ReportRow } from './report-html.js';
+import { parseBatchRequest, type BatchEntry } from './batch-request.js';
 import { parseReportRequest, type ReportLayerRequest } from './report-request.js';
 
 /** Breakdown rows per layer, the same cap the panel shows. */
 const BREAKDOWN_LIMIT = 50;
+/** The engine's per request aggregate limit (AGG_MAX_AGGS). */
+const AGG_BATCH = 8;
 /** Layers read at once while building one report. */
 const REPORT_CONCURRENCY = 4;
+
+/** One entry of a combined aggregate answer: the same groups the single
+ *  layer route returns, or why this layer could not be read. */
+export type BatchResult =
+  | {
+      ok: true;
+      groups: Array<{ key: Record<string, string | null>; values: Record<string, number | null> }>;
+      truncated: boolean;
+    }
+  | { ok: false; status: number; message: string };
 
 interface V3Layer {
   id: string;
@@ -78,7 +92,8 @@ export class WhatsHereReportService {
           select: { squareMeters: true },
         })
       )?.squareMeters;
-    if (squareMeters === undefined) throw new NotFoundException('This area has expired. Pick it again.');
+    if (squareMeters === undefined)
+      throw new NotFoundException('This area has expired. Pick it again.');
 
     // A few at a time, in order: a screening map can have dozens of
     // layers, and the aggregate lane is shared with every dashboard on
@@ -94,7 +109,9 @@ export class WhatsHereReportService {
         layers[i] = await this.screen(user, req.layers[i]!, areaId, area.geometry, seen);
       }
     };
-    await Promise.all(Array.from({ length: Math.min(REPORT_CONCURRENCY, req.layers.length) }, worker));
+    await Promise.all(
+      Array.from({ length: Math.min(REPORT_CONCURRENCY, req.layers.length) }, worker),
+    );
 
     const title = req.title?.trim() || req.labels.title;
     const html = renderWhatsHereReport({
@@ -146,7 +163,7 @@ export class WhatsHereReportService {
     if (!geometry) return { title: req.title, geometry: null };
     const op: AggregateOp | null =
       geometry === 'polygon' ? 'area' : geometry === 'line' ? 'length' : null;
-    const aggs: Array<{ op: AggregateOp; field?: string; as: string }> = [
+    const aggs: Array<{ op: AggregateOp; field?: string; weight?: string; as: string }> = [
       { op: 'count', as: 'count' },
     ];
     if (op) aggs.push({ op, as: 'measure' });
@@ -161,7 +178,58 @@ export class WhatsHereReportService {
           f.domain?.type !== 'coded-value' &&
           f.domain?.type !== 'coded-value-ref',
       );
-    sumFields.forEach((f, i) => aggs.push({ op: 'sum', field: f.name, as: `sum_${i}` }));
+    // One figure per field and chosen stat (#853), in a fixed order so
+    // the heading list lines up with the values. An average also asks
+    // how many features had a value, for "n of m".
+    const byName = new Map((req.fields ?? []).map((f) => [f.name, f]));
+    const known = new Set((access.layer.fields ?? []).map((f) => f.name));
+    const figures: Array<{
+      field: FeatureField;
+      kind: 'total' | 'average' | 'min' | 'max';
+      weight?: FeatureField;
+    }> = [];
+    for (const f of sumFields) {
+      const set = byName.get(f.name);
+      const kinds = set?.stats ?? ['total'];
+      const weight =
+        set?.weightBy && known.has(set.weightBy)
+          ? access.layer.fields?.find((x) => x.name === set.weightBy && x.type === 'number')
+          : undefined;
+      for (const kind of kinds) {
+        figures.push({ field: f, kind, ...(kind === 'average' && weight ? { weight } : {}) });
+      }
+    }
+    // Count only the part inside (#862): polygons only, amounts scaled
+    // by the share of each polygon inside, and rates averaged by the
+    // area inside. Points and lines are unaffected.
+    const inside = req.countPart === 'inside' && geometry === 'polygon';
+    if (inside) aggs.push({ op: 'areaWhole', as: 'areaWhole' });
+    figures.forEach((g, i) => {
+      const isAmount = byName.get(g.field.name)?.amount === true;
+      const spec =
+        g.kind === 'total' && inside && isAmount
+          ? { op: 'sumInside' as const, field: g.field.name }
+          : g.kind === 'average' && inside && !isAmount && !g.weight
+            ? { op: 'avgInside' as const, field: g.field.name }
+            : g.kind === 'total'
+              ? { op: 'sum' as const, field: g.field.name }
+              : g.kind === 'min'
+                ? { op: 'min' as const, field: g.field.name }
+                : g.kind === 'max'
+                  ? { op: 'max' as const, field: g.field.name }
+                  : g.weight
+                    ? { op: 'wavg' as const, field: g.field.name, weight: g.weight.name }
+                    : { op: 'avg' as const, field: g.field.name };
+      aggs.push({ ...spec, as: `fig_${i}` });
+      if (g.kind === 'average') {
+        aggs.push({
+          op: 'countValues',
+          field: g.field.name,
+          ...(g.weight ? { weight: g.weight.name } : {}),
+          as: `n_${i}`,
+        });
+      }
+    });
     const base = {
       aggs,
       areaOfInterestId,
@@ -173,16 +241,42 @@ export class WhatsHereReportService {
       value,
       count: values.count ?? 0,
       measure: op ? (values.measure ?? 0) : null,
-      ...(sumFields.length > 0 ? { sums: sumFields.map((_, i) => values[`sum_${i}`] ?? null) } : {}),
+      ...(figures.length > 0
+        ? {
+            sums: figures.map((_, i) => values[`fig_${i}`] ?? null),
+            counts: figures.map((g, i) => (g.kind === 'average' ? (values[`n_${i}`] ?? 0) : null)),
+          }
+        : {}),
     });
 
-    const whole = await this.v3.aggregateFeatures(req.itemId, req.layerKey, base);
+    const whole = await this.aggregateBatched(req, base);
     const out: ReportLayer = {
       title: req.title,
       geometry,
       total: toRow(whole.groups[0]?.values ?? {}, null),
-      ...(sumFields.length > 0
-        ? { sumLabels: sumFields.map((f) => f.label?.trim() || f.name) }
+      ...(inside
+        ? {
+            part: 'inside' as const,
+            ...(whole.groups[0]?.values.areaWhole
+              ? {
+                  insideShare: Math.min(
+                    1,
+                    (whole.groups[0].values.measure ?? 0) / whole.groups[0].values.areaWhole,
+                  ),
+                }
+              : {}),
+          }
+        : {}),
+      ...(figures.length > 0
+        ? {
+            sumLabels: figures.map(
+              (g) =>
+                byName.get(g.field.name)?.label?.trim() || g.field.label?.trim() || g.field.name,
+            ),
+            sumFormats: figures.map((g) => byName.get(g.field.name)?.format),
+            sumKinds: figures.map((g) => g.kind),
+            sumWeights: figures.map((g) => g.weight?.label?.trim() || g.weight?.name),
+          }
         : {}),
     };
 
@@ -192,7 +286,7 @@ export class WhatsHereReportService {
     // A field that is not on the layer is left out rather than refused:
     // the layer may have changed since the panel was opened.
     if (field && out.total!.count > 0) {
-      const grouped = await this.v3.aggregateFeatures(req.itemId, req.layerKey, {
+      const grouped = await this.aggregateBatched(req, {
         ...base,
         groupBy: [field.name],
         limit: BREAKDOWN_LIMIT,
@@ -211,6 +305,138 @@ export class WhatsHereReportService {
       };
     }
     return out;
+  }
+
+  /**
+   * One aggregate call per AGG_BATCH figures. The engine takes at most
+   * eight per request, and a few fully configured fields (all four
+   * statistics and a count) exceed that, so the list is cut into
+   * batches that each start with `count` and the results are joined on
+   * the group key. The engine's limit stays as it is.
+   */
+  private async aggregateBatched(
+    req: ReportLayerRequest,
+    base: Parameters<DataLayerFeaturesService['aggregateFeatures']>[2],
+  ) {
+    const [lead, ...rest] = base.aggs;
+    const batches: Array<typeof base.aggs> = [];
+    for (let i = 0; i < Math.max(rest.length, 1); i += AGG_BATCH - 1) {
+      batches.push([lead!, ...rest.slice(i, i + AGG_BATCH - 1)]);
+    }
+    const results = await Promise.all(
+      batches.map((aggs) => this.v3.aggregateFeatures(req.itemId, req.layerKey, { ...base, aggs })),
+    );
+    const [first, ...others] = results;
+    for (const other of others) {
+      const by = new Map(other.groups.map((g) => [JSON.stringify(g.key), g.values]));
+      for (const g of first!.groups) {
+        Object.assign(g.values, by.get(JSON.stringify(g.key)) ?? {});
+      }
+    }
+    return first!;
+  }
+
+  /**
+   * Every per-layer aggregate the panel needs for one area, in one
+   * request. Each entry is read under the caller's own access exactly
+   * as the single layer route does (share geo limits and own-rows scope
+   * when signed in, the public tier clip when anonymous), so a layer
+   * the caller cannot read comes back as a failed entry rather than as
+   * numbers, and never stops the others.
+   */
+  async aggregateBatch(
+    user: AuthUser | null,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<{ results: BatchResult[] }> {
+    const req = parseBatchRequest(body);
+    const area = await this.areas.resolve(req.areaId);
+    if (!area) throw new NotFoundException('This area has expired. Pick it again.');
+    const results: BatchResult[] = new Array(req.entries.length);
+    // One access lookup per layer for the whole call: a layer appears up
+    // to eight times (figure chunks and a breakdown), and each entry of
+    // it should read under the same scope snapshot.
+    const access = new Map<string, Promise<LayerAccess>>();
+    // The aggregate lane is shared with every dashboard. When the
+    // client hangs up, or the lane is full, stop taking entries rather
+    // than keep feeding it (and rather than mark each layer unreadable).
+    let stop: Error | null = null;
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < req.entries.length && !stop && !signal?.aborted) {
+        const i = next++;
+        try {
+          results[i] = await this.batchEntry(user, req.entries[i]!, area.id, area.geometry, access, signal);
+        } catch (err) {
+          if (err instanceof TileCacheOverloadError || err instanceof TileCacheAbortedError) {
+            stop = stop ?? err;
+            return;
+          }
+          throw err;
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(REPORT_CONCURRENCY, req.entries.length) }, worker),
+    );
+    if (stop) throw stop;
+    if (signal?.aborted) throw new TileCacheAbortedError();
+    return { results };
+  }
+
+  private async batchEntry(
+    user: AuthUser | null,
+    e: BatchEntry,
+    areaOfInterestId: string,
+    areaGeometry: string | undefined,
+    accessByLayer: Map<string, Promise<LayerAccess>>,
+    signal: AbortSignal | undefined,
+  ): Promise<BatchResult> {
+    try {
+      const key = `${e.itemId}|${e.layerKey}`;
+      let pending = accessByLayer.get(key);
+      if (!pending) {
+        const req = { itemId: e.itemId, layerKey: e.layerKey } as ReportLayerRequest;
+        pending = user ? this.signedIn(user, req) : this.anonymous(req);
+        accessByLayer.set(key, pending);
+      }
+      const access = await pending;
+      // Group and aggregate fields must name real fields on this layer,
+      // the same rule the single layer route applies: a misspelled one
+      // is a 400, not a silent zero.
+      const known = new Set((access.layer.fields ?? []).map((f) => f.name));
+      const named = [
+        ...(e.groupBy ? [e.groupBy] : []),
+        ...e.aggs.flatMap((a) => [a.field, a.weight]).filter((n): n is string => !!n),
+      ];
+      const bad = named.find((n) => !known.has(n));
+      if (bad) return { ok: false, status: 400, message: `"${bad}" is not a field on this layer.` };
+      const out = await this.v3.aggregateFeatures(e.itemId, e.layerKey, {
+        aggs: e.aggs.map((a) => ({
+          op: a.op,
+          ...(a.field ? { field: a.field } : {}),
+          ...(a.weight ? { weight: a.weight } : {}),
+          as: a.as,
+        })),
+        ...(e.groupBy ? { groupBy: [e.groupBy] } : {}),
+        ...(e.limit !== undefined ? { limit: e.limit } : {}),
+        areaOfInterestId,
+        ...(areaGeometry !== undefined ? { areaOfInterestGeometry: areaGeometry } : {}),
+        ...(access.geoLimit ? { geoLimit: access.geoLimit } : {}),
+        ...(access.ownRowsOnly ? { ownRowsOnly: access.ownRowsOnly } : {}),
+        ...(signal ? { signal } : {}),
+      });
+      return { ok: true, groups: out.groups, truncated: out.truncated };
+    } catch (err) {
+      // Not a verdict on this layer: the caller stops the whole call.
+      if (err instanceof TileCacheOverloadError || err instanceof TileCacheAbortedError) throw err;
+      // Not found, not shared and not a data layer all read the same.
+      if (err instanceof HttpException) {
+        const status = err.getStatus();
+        return { ok: false, status, message: status === 404 ? 'Not found.' : err.message };
+      }
+      return { ok: false, status: 500, message: 'This layer could not be read.' };
+    }
   }
 
   /** The same read scope the signed-in aggregate route resolves. */

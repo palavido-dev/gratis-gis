@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
 
+import type { NumberFormat } from '@gratis-gis/shared-types';
+
 import { AREA_ID_RE } from '../area-of-interest/area-input.js';
 
 /**
@@ -57,6 +59,18 @@ export const REPORT_LABEL_KEYS = [
   // "Total {label}", for a number field the report adds up.
   'totalOf',
   'sumNote',
+  // "Average {label}", "Minimum {label}", "Maximum {label}" (#853).
+  'averageOf',
+  'minOf',
+  'maxOf',
+  // "{label} weighted by {weight}".
+  'weightedBy',
+  // Counting only the part inside (#862): the line under a layer and
+  // the footnote saying how amounts were scaled.
+  'insideLayer',
+  'insideNote',
+  // "{n} of {m}", the features with a value out of those found.
+  'nOfM',
 ] as const;
 export type ReportLabels = Record<(typeof REPORT_LABEL_KEYS)[number], string>;
 
@@ -67,6 +81,27 @@ export interface ReportLayerRequest {
   breakdownField?: string;
   /** Number fields to add up, in the order they were picked. */
   sumFields?: string[];
+  /** The author's label and number format for a total (#858). */
+  fields?: ReportFieldSetting[];
+  /** Count only the part of each polygon inside the area (#862). */
+  countPart?: 'whole' | 'inside';
+}
+
+/** What a number field reports: its total, average, smallest or
+ *  largest value (#853). Total when none is given. */
+export const REPORT_STATS = ['total', 'average', 'min', 'max'] as const;
+export type ReportStat = (typeof REPORT_STATS)[number];
+
+export interface ReportFieldSetting {
+  name: string;
+  label?: string;
+  format?: NumberFormat;
+  stats?: ReportStat[];
+  /** Field the average is weighted by. */
+  weightBy?: string;
+  /** An amount spread over each polygon, scaled when counting only
+   *  the part inside (#862). */
+  amount?: boolean;
 }
 
 /** Number fields one layer adds up, at most. Same cap as the panel. */
@@ -119,6 +154,58 @@ function text(v: unknown, name: string, max: number, required = false): string |
   return v;
 }
 
+function parseFieldSettings(raw: unknown, where: string): ReportFieldSetting[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_SUM_FIELDS) {
+    bad(`${where} must be a list of at most ${MAX_SUM_FIELDS} entries.`);
+  }
+  return raw.map((r, j): ReportFieldSetting => {
+    if (!r || typeof r !== 'object') bad(`${where}[${j}] must be an object.`);
+    const f = r as Record<string, unknown>;
+    if (typeof f.name !== 'string' || !FIELD_RE.test(f.name)) bad(`${where}[${j}].name is not a field name.`);
+    const label = text(f.label, `${where}[${j}].label`, 100);
+    let format: NumberFormat | undefined;
+    if (f.format !== undefined && f.format !== null) {
+      if (typeof f.format !== 'object' || Array.isArray(f.format)) bad(`${where}[${j}].format must be an object.`);
+      const n = f.format as Record<string, unknown>;
+      const decimals = n.decimals;
+      if (decimals !== undefined && (typeof decimals !== 'number' || !Number.isFinite(decimals) || decimals < 0 || decimals > 20)) {
+        bad(`${where}[${j}].format.decimals must be 0 to 20.`);
+      }
+      const prefix = text(n.prefix, `${where}[${j}].format.prefix`, 20);
+      const suffix = text(n.suffix, `${where}[${j}].format.suffix`, 20);
+      format = {
+        ...(decimals !== undefined ? { decimals: decimals as number } : {}),
+        ...(n.grouping === false ? { grouping: false } : {}),
+        ...(n.compact === true ? { compact: true } : {}),
+        ...(prefix ? { prefix } : {}),
+        ...(suffix ? { suffix } : {}),
+      };
+    }
+    let stats: ReportStat[] | undefined;
+    if (f.stats !== undefined && f.stats !== null) {
+      if (
+        !Array.isArray(f.stats) ||
+        f.stats.length === 0 ||
+        !f.stats.every((x) => (REPORT_STATS as readonly unknown[]).includes(x))
+      ) {
+        bad(`${where}[${j}].stats must be a list of ${REPORT_STATS.join(', ')}.`);
+      }
+      stats = REPORT_STATS.filter((x) => (f.stats as unknown[]).includes(x));
+    }
+    const weightBy = text(f.weightBy, `${where}[${j}].weightBy`, 100);
+    if (weightBy !== undefined && !FIELD_RE.test(weightBy)) bad(`${where}[${j}].weightBy is not a field name.`);
+    return {
+      name: f.name,
+      ...(label ? { label } : {}),
+      ...(format ? { format } : {}),
+      ...(stats ? { stats } : {}),
+      ...(weightBy ? { weightBy } : {}),
+      ...(f.amount === true ? { amount: true } : {}),
+    };
+  });
+}
+
 export function parseReportRequest(body: unknown): ReportRequest {
   if (!body || typeof body !== 'object' || Array.isArray(body)) bad('Send a JSON object.');
   const b = body as Record<string, unknown>;
@@ -149,10 +236,16 @@ export function parseReportRequest(body: unknown): ReportRequest {
       if (typeof f !== 'string' || !FIELD_RE.test(f)) bad(`layers[${i}].sumFields[${j}] is not a field name.`);
       return f;
     });
+    const fields = parseFieldSettings(l.fields, `layers[${i}].fields`);
+    if (l.countPart !== undefined && l.countPart !== 'whole' && l.countPart !== 'inside') {
+      bad(`layers[${i}].countPart must be "whole" or "inside".`);
+    }
     return {
       itemId: l.itemId,
       layerKey: l.layerKey,
       title,
+      ...(fields.length > 0 ? { fields } : {}),
+      ...(l.countPart === 'inside' ? { countPart: 'inside' as const } : {}),
       ...(field ? { breakdownField: field } : {}),
       ...(sumFields.length > 0 ? { sumFields: [...new Set(sumFields)] } : {}),
     };
