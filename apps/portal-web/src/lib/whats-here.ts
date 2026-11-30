@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type * as maplibregl from 'maplibre-gl';
+import { formatAreaAuto } from '@gratis-gis/shared-types';
 
 import { parseApiError } from '@/lib/api-error';
 import { AreaExpiredError, fetchAggregate } from '@/lib/layer-aggregate';
@@ -333,7 +334,13 @@ export function screenCsv(args: {
     percent: string;
     /** "Total {field}" for an added-up field's column. */
     sum: (label: string) => string;
+    /** Label for the exact area in square metres, in the headline row. */
+    areaExact?: string;
   };
+  /** When given, the file opens with the area as the panel and PDF show
+   *  it (a size-based unit, locale formatted) and the exact square
+   *  metres in a column of its own (#860). */
+  headline?: { locale: string; system: 'metric' | 'imperial' };
 }): string {
   const lengthPer = METERS_PER[args.lengthUnit];
   const fmt = (n: number) => Number(n.toFixed(4));
@@ -347,6 +354,19 @@ export function screenCsv(args: {
     }
   }
   const lines: string[] = [];
+  if (args.headline) {
+    lines.push(
+      [
+        args.headers.area,
+        formatAreaAuto(args.area.squareMeters, args.headline.system, args.headline.locale),
+        args.headers.areaExact ?? 'm²',
+        Number(args.area.squareMeters.toFixed(2)),
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+    lines.push('');
+  }
   lines.push(
     [
       args.headers.layer,

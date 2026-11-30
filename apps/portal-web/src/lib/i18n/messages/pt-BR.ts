@@ -1001,6 +1001,7 @@ export const ptBR: Partial<CatalogShape> = {
     csvArea: 'Área',
     csvLength: 'Comprimento',
     csvPercent: 'Porcentagem da área',
+    csvAreaExact: 'Área exata (m²)',
     addUp: 'Somar campos numéricos',
     addUpHint: 'Soma o valor inteiro de cada feição que toca a área, inclusive as que estão só em parte dentro.',
     totalOf: 'Total de {label}:',

@@ -265,3 +265,42 @@ describe('screen units', () => {
     expect(DISTANCE_PRESETS.metric.map((p) => p.meters)).toEqual([0, 25, 100, 500, 1000]);
   });
 });
+
+describe('screenCsv area headline (#860)', () => {
+  const base = {
+    layers: [],
+    lengthUnit: 'feet' as const,
+    headers: {
+      layer: 'Layer',
+      category: 'Category',
+      count: 'Count',
+      area: 'Area',
+      length: 'Length',
+      percent: 'Percent',
+      sum: (l: string) => l,
+      areaExact: 'Exact area (m²)',
+    },
+  };
+  it('opens with a size-based unit in pt-BR and the exact square metres', () => {
+    const csv = screenCsv({
+      ...base,
+      area: { squareMeters: 1_840_880.8, distanceMeters: 0 },
+      areaUnit: 'hectares',
+      areaPerUnit: 10_000,
+      headline: { locale: 'pt-BR', system: 'metric' },
+    });
+    const [first, blank] = csv.slice(1).split('\r\n');
+    expect(first).toBe('Area,"1,84 km²",Exact area (m²),1840880.8');
+    expect(blank).toBe('');
+  });
+  it('uses square miles for an imperial en-US reader', () => {
+    const csv = screenCsv({
+      ...base,
+      area: { squareMeters: 1_840_880.8, distanceMeters: 0 },
+      areaUnit: 'acres',
+      areaPerUnit: SQM_PER_ACRE,
+      headline: { locale: 'en-US', system: 'imperial' },
+    });
+    expect(csv.slice(1).split('\r\n')[0]).toBe('Area,0.71 mi²,Exact area (m²),1840880.8');
+  });
+});

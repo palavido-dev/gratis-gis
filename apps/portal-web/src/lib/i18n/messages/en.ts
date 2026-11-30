@@ -1051,6 +1051,7 @@ export const en = {
     csvArea: 'Area',
     csvLength: 'Length',
     csvPercent: 'Percent of area',
+    csvAreaExact: 'Exact area (m²)',
     addUp: 'Add up number fields',
     addUpHint: 'Adds the full value of every feature that touches the area, including features only partly inside.',
     totalOf: 'Total {label}:',

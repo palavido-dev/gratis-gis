@@ -1003,6 +1003,7 @@ export const fr: Partial<CatalogShape> = {
     csvArea: 'Surface',
     csvLength: 'Longueur',
     csvPercent: 'Pourcentage de la zone',
+    csvAreaExact: 'Surface exacte (m²)',
     addUp: 'Additionner des champs numériques',
     addUpHint: 'Additionne la valeur entière de chaque entité qui touche la zone, y compris celles qui ne sont qu’en partie à l’intérieur.',
     totalOf: 'Total {label} :',
