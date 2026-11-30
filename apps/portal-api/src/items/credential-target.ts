@@ -11,8 +11,23 @@
  * an item that has a credential needs admin too; see
  * ItemsService.update.
  *
+ * A keyed basemap (#854) sends its provider key to the host of its
+ * `tileUrl` / `styleUrl`, so those hosts count as the target too.
+ *
  * Returns a comparable string, or null when the data names no target.
  */
+function urlHost(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.trim().length === 0) return null;
+  try {
+    // `{z}/{x}/{y}` and `{key}` are not valid in a host, but are in a
+    // path, so parsing the template as written is enough.
+    return new URL(raw.trim()).host.toLowerCase();
+  } catch {
+    // Not a URL: compare the text, so any edit still counts as a change.
+    return raw.trim();
+  }
+}
+
 export function credentialTarget(data: unknown): string | null {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   const d = data as Record<string, unknown>;
@@ -23,6 +38,10 @@ export function credentialTarget(data: unknown): string | null {
           typeof v === 'string' ? v.trim().toLowerCase() : v ?? null,
         )
       : null;
-  if (!url && !postgis) return null;
-  return JSON.stringify({ url, postgis });
+  const tileHost = urlHost(d.tileUrl);
+  const styleHost = urlHost(d.styleUrl);
+  if (!url && !postgis && !tileHost && !styleHost) return null;
+  // Added only when present, so every existing target string is unchanged.
+  const basemap = tileHost || styleHost ? { tileHost, styleHost } : undefined;
+  return JSON.stringify({ url, postgis, ...(basemap ? { basemap } : {}) });
 }

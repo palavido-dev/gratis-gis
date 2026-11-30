@@ -1725,6 +1725,46 @@ export const es: Partial<CatalogShape> = {
     removeParameterAria: 'Quitar parámetro',
     removeStepAria: 'Quitar paso',
   },
+  basemapProviders: {
+    title:
+      'Imágenes de todo el mundo de un proveedor',
+    hint:
+      'Elija un proveedor y pegue la clave de su propia cuenta con él. Cada organización usa su propia clave y acepta por sí misma las condiciones del proveedor.',
+    keyLabel:
+      'Clave del proveedor',
+    keyPlaceholderNew:
+      'Pegue su clave',
+    keyPlaceholderStored:
+      'Hay una clave guardada. Pegue una nueva para reemplazarla.',
+    saveKey:
+      'Guardar clave',
+    saving:
+      'Guardando...',
+    removeKey:
+      'Quitar clave',
+    keyStored:
+      'Clave guardada para su organización.',
+    keyMissing:
+      'Aún no hay clave. Este mapa base no se mostrará hasta que añada una.',
+    keyPending:
+      'La clave se guarda al crear el mapa base.',
+    restrictHint:
+      'En el proveedor, limite la clave a la dirección de este sitio. Un navegador que usa una clave puede verla, y en un mapa público la puede ver cualquiera.',
+    terms:
+      'Condiciones del proveedor',
+    keySaved:
+      'Clave guardada.',
+    keyRemoved:
+      'Clave quitada.',
+    keyError:
+      'No se pudo guardar la clave (HTTP {status}).',
+    savedFirst:
+      'Guarde primero el mapa base y luego añada la clave.',
+    pickPreset:
+      'Empezar con un proveedor',
+    keyNotVisible:
+      'La clave no se vuelve a mostrar después de guardarla.',
+  },
   basemapEditor: {
     source: 'Fuente del mapa base',
     sourceHintEdit:
@@ -1839,6 +1879,8 @@ export const es: Partial<CatalogShape> = {
     buildOffPublicTesting: "Está desactivada por defecto con los ajustes de pruebas públicas. Define PORTAL_AI_DISABLE_BUILD=0 en el entorno del servidor y reinicia portal-api para activarla.",
     buildOffDocs: "Guía de configuración de la IA",
     providerSaid: "El proveedor respondió: {message} (HTTP {status})",
+    couldNotDo: "No se pudo hacer",
+    couldNotDoHint: "Esto formaba parte de tu descripción, pero la creación no pudo hacerlo. Termínalo a mano.",
   },
   fieldQueue: {
     syncProblemChip: 'Problema de sincronización',
@@ -3370,6 +3412,81 @@ export const es: Partial<CatalogShape> = {
     partFailed:
       'El almacenamiento rechazó una parte del archivo. Vuelva a elegir el mismo archivo para reanudar la carga donde se detuvo.',
     failed: 'La carga falló',
+  },
+  layerFeed: {
+    title: 'Actualizar desde una dirección web',
+    intro: 'Rellena esta capa desde una dirección web con una frecuencia fija. El servidor consulta la dirección, así que debe ser accesible desde internet.',
+    setUp: 'Configurar',
+    edit: 'Editar',
+    refreshNow: 'Actualizar ahora',
+    health: {
+      never: 'Aún no se ha ejecutado',
+      running: 'Actualizando ahora',
+      paused: 'En pausa',
+      ok: 'La última actualización funcionó',
+      skipped: 'Se omitió la última actualización',
+      failed: 'La última actualización falló',
+    },
+    counts: '{added} añadidas, {updated} actualizadas, {removed} eliminadas, {unchanged} sin cambios.',
+    failuresInRow: '{count, plural, one {# fallo} other {# fallos}} seguidos. Las actualizaciones serán menos frecuentes hasta que una funcione.',
+    nextRun: 'Próxima actualización {when}.',
+    url: 'Dirección web',
+    format: 'Formato',
+    formats: {
+      geojson: 'GeoJSON',
+      csv: 'CSV',
+      kml: 'KML',
+      georss: 'GeoRSS o Atom',
+      arcgis: 'Capa ArcGIS FeatureServer',
+    },
+    interval: 'Actualizar cada',
+    intervals: {
+      m15: '15 minutos',
+      m60: 'Hora',
+      m360: '6 horas',
+      m1440: 'Día',
+      m10080: 'Semana',
+    },
+    intervalCustom: '{minutes} minutos',
+    latField: 'Columna de latitud',
+    lonField: 'Columna de longitud',
+    wktField: 'Columna de forma (WKT)',
+    csvHint: 'Déjalas en blanco para buscar las columnas por nombre.',
+    mode: 'Cómo actualizar',
+    modeUpsert: 'Actualizar por clave y no tocar las entidades sin cambios',
+    modeReplace: 'Reemplazar todas las entidades cada vez',
+    keyField: 'Campo clave',
+    pickField: 'Elige un campo',
+    removeMissing: 'Eliminar las entidades que ya no están en la fuente',
+    maxDrop: 'Omitir una actualización que eliminaría más de este porcentaje de entidades',
+    accessKey: 'Clave de acceso',
+    keyPlacement: 'Enviar la clave',
+    keyNone: 'Sin clave',
+    keyHeader: 'En un encabezado',
+    keyQuery: 'En la dirección',
+    keyName: 'Nombre',
+    keyValue: 'Clave',
+    keySaved: 'Hay una clave guardada. Deja el campo vacío para conservarla.',
+    check: 'Comprobar la dirección',
+    checking: 'Comprobando...',
+    checkResult: '{total} entidades encontradas, {withGeometry} con forma.',
+    mapping: 'Pon cada columna en un campo',
+    skipColumn: 'Omitir esta columna',
+    save: 'Guardar',
+    saving: 'Guardando...',
+    cancel: 'Cancelar',
+    remove: 'Quitar fuente',
+    removeConfirm: 'Haz clic otra vez para quitar',
+    saved: 'Guardado. La primera actualización empieza en un minuto como máximo.',
+    runQueued: 'Actualización en cola. Empieza en un minuto como máximo.',
+    checkFailed: 'No se pudo leer esa dirección',
+    saveFailed: 'No se pudo guardar la fuente',
+    runFailed: 'No se pudo iniciar una actualización',
+    removeFailed: 'No se pudo quitar la fuente',
+    problemUrl: 'Introduce una dirección que empiece por http:// o https://.',
+    problemKey: 'Elige el campo que identifica una entidad.',
+    problemKeyName: 'Introduce el nombre con el que se envía la clave.',
+    problemKeyValue: 'Introduce la clave de acceso.',
   },
   layerDataPanel: {
     tablistAria: 'Vistas de {label}',

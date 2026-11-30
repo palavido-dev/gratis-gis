@@ -1725,6 +1725,46 @@ export const fr: Partial<CatalogShape> = {
     removeParameterAria: 'Supprimer le paramètre',
     removeStepAria: 'Supprimer l’étape',
   },
+  basemapProviders: {
+    title:
+      'Imagerie mondiale d\'un fournisseur',
+    hint:
+      'Choisissez un fournisseur, puis collez la clé de votre propre compte chez lui. Chaque organisation utilise sa propre clé et accepte elle-même les conditions du fournisseur.',
+    keyLabel:
+      'Clé du fournisseur',
+    keyPlaceholderNew:
+      'Collez votre clé',
+    keyPlaceholderStored:
+      'Une clé est enregistrée. Collez-en une nouvelle pour la remplacer.',
+    saveKey:
+      'Enregistrer la clé',
+    saving:
+      'Enregistrement...',
+    removeKey:
+      'Supprimer la clé',
+    keyStored:
+      'Clé enregistrée pour votre organisation.',
+    keyMissing:
+      'Pas encore de clé. Ce fond de carte ne s\'affichera pas tant que vous n\'en ajoutez pas une.',
+    keyPending:
+      'La clé est enregistrée lorsque vous créez le fond de carte.',
+    restrictHint:
+      'Chez le fournisseur, limitez la clé à l\'adresse de ce site. Un navigateur qui utilise une clé peut la voir, et sur une carte publique tout le monde peut la voir.',
+    terms:
+      'Conditions du fournisseur',
+    keySaved:
+      'Clé enregistrée.',
+    keyRemoved:
+      'Clé supprimée.',
+    keyError:
+      'Impossible d\'enregistrer la clé (HTTP {status}).',
+    savedFirst:
+      'Enregistrez d\'abord le fond de carte, puis ajoutez la clé.',
+    pickPreset:
+      'Partir d\'un fournisseur',
+    keyNotVisible:
+      'La clé n\'est plus jamais affichée après l\'enregistrement.',
+  },
   basemapEditor: {
     source: 'Source du fond de carte',
     sourceHintEdit:
@@ -1840,6 +1880,8 @@ export const fr: Partial<CatalogShape> = {
     buildOffPublicTesting: "Elle est désactivée par défaut avec les réglages de test public. Définissez PORTAL_AI_DISABLE_BUILD=0 dans l'environnement du serveur et redémarrez portal-api pour l'activer.",
     buildOffDocs: "Guide de configuration de l'IA",
     providerSaid: "Le fournisseur a répondu : {message} (HTTP {status})",
+    couldNotDo: "Impossible à faire",
+    couldNotDoHint: "Ces éléments faisaient partie de votre description, mais la création n’a pas pu les réaliser. Terminez-les à la main.",
   },
   fieldQueue: {
     syncProblemChip: 'Problème de synchro',
@@ -3378,6 +3420,81 @@ export const fr: Partial<CatalogShape> = {
     partFailed:
       "Le stockage a refusé une partie du fichier. Choisissez à nouveau le même fichier pour reprendre l'envoi là où il s'est arrêté.",
     failed: "Échec de l'envoi",
+  },
+  layerFeed: {
+    title: 'Actualiser depuis une adresse web',
+    intro: 'Alimentez cette couche depuis une adresse web, à intervalle régulier. Le serveur interroge l’adresse, elle doit donc être joignable depuis internet.',
+    setUp: 'Configurer',
+    edit: 'Modifier',
+    refreshNow: 'Actualiser maintenant',
+    health: {
+      never: 'Pas encore exécutée',
+      running: 'Actualisation en cours',
+      paused: 'En pause',
+      ok: 'La dernière actualisation a réussi',
+      skipped: 'La dernière actualisation a été ignorée',
+      failed: 'La dernière actualisation a échoué',
+    },
+    counts: '{added} ajoutées, {updated} mises à jour, {removed} supprimées, {unchanged} inchangées.',
+    failuresInRow: '{count, plural, one {# échec} other {# échecs}} de suite. Les actualisations sont moins fréquentes jusqu’à ce qu’une réussisse.',
+    nextRun: 'Prochaine actualisation {when}.',
+    url: 'Adresse web',
+    format: 'Format',
+    formats: {
+      geojson: 'GeoJSON',
+      csv: 'CSV',
+      kml: 'KML',
+      georss: 'GeoRSS ou Atom',
+      arcgis: 'Couche ArcGIS FeatureServer',
+    },
+    interval: 'Actualiser toutes les',
+    intervals: {
+      m15: '15 minutes',
+      m60: 'Heure',
+      m360: '6 heures',
+      m1440: 'Jour',
+      m10080: 'Semaine',
+    },
+    intervalCustom: '{minutes} minutes',
+    latField: 'Colonne de latitude',
+    lonField: 'Colonne de longitude',
+    wktField: 'Colonne de forme (WKT)',
+    csvHint: 'Laissez vide pour trouver les colonnes par leur nom.',
+    mode: 'Mode d’actualisation',
+    modeUpsert: 'Mettre à jour par clé et laisser les entités inchangées',
+    modeReplace: 'Remplacer toutes les entités à chaque fois',
+    keyField: 'Champ clé',
+    pickField: 'Choisissez un champ',
+    removeMissing: 'Supprimer les entités qui ne figurent plus dans la source',
+    maxDrop: 'Ignorer une actualisation qui supprimerait plus de ce pourcentage d’entités',
+    accessKey: 'Clé d’accès',
+    keyPlacement: 'Envoyer la clé',
+    keyNone: 'Pas de clé',
+    keyHeader: 'Dans un en-tête',
+    keyQuery: 'Dans l’adresse',
+    keyName: 'Nom',
+    keyValue: 'Clé',
+    keySaved: 'Une clé est enregistrée. Laissez le champ vide pour la conserver.',
+    check: 'Vérifier l’adresse',
+    checking: 'Vérification...',
+    checkResult: '{total} entités trouvées, {withGeometry} avec une forme.',
+    mapping: 'Placez chaque colonne dans un champ',
+    skipColumn: 'Ignorer cette colonne',
+    save: 'Enregistrer',
+    saving: 'Enregistrement...',
+    cancel: 'Annuler',
+    remove: 'Supprimer la source',
+    removeConfirm: 'Cliquez encore pour supprimer',
+    saved: 'Enregistré. La première actualisation démarre sous une minute.',
+    runQueued: 'Actualisation en file d’attente. Elle démarre sous une minute.',
+    checkFailed: 'Impossible de lire cette adresse',
+    saveFailed: 'Impossible d’enregistrer la source',
+    runFailed: 'Impossible de lancer une actualisation',
+    removeFailed: 'Impossible de supprimer la source',
+    problemUrl: 'Saisissez une adresse commençant par http:// ou https://.',
+    problemKey: 'Choisissez le champ qui identifie une entité.',
+    problemKeyName: 'Saisissez le nom sous lequel la clé est envoyée.',
+    problemKeyValue: 'Saisissez la clé d’accès.',
   },
   layerDataPanel: {
     tablistAria: 'Vues de {label}',

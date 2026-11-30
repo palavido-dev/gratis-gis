@@ -30,14 +30,17 @@ function plan(over: Partial<BuildPlan> = {}): BuildPlan {
       title: 'M',
       center: [0, 0],
       zoom: 3,
+      pitch: 0,
+      bearing: 0,
       layers: [
-        { ref: 'a', color: '#ff0000' },
-        { ref: 'b', color: '#00ff00' },
-        { ref: 'a', color: '#0000ff' },
+        { ref: 'a', color: '#ff0000', renderer: { kind: 'simple' }, extrusion: null },
+        { ref: 'b', color: '#00ff00', renderer: { kind: 'simple' }, extrusion: null },
+        { ref: 'a', color: '#0000ff', renderer: { kind: 'simple' }, extrusion: null },
       ],
     },
     form: null,
     app: null,
+    notDone: [],
     ...over,
   };
 }
@@ -53,7 +56,13 @@ function service(failOn: string | null) {
     update: jest.fn(async () => ({})),
     remove: jest.fn(async () => undefined),
   };
-  const svc = new AiBuildService(items as never, {} as never, {} as never, {} as never);
+  const svc = new AiBuildService(
+    items as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
   const apply = (svc as unknown as {
     apply: (u: unknown, p: BuildPlan) => Promise<Array<{ id: string }>>;
   }).apply.bind(svc);
@@ -78,7 +87,16 @@ describe('AiBuildService.apply', () => {
           layers: [
             { ref: 'c', title: 'C', geometry: 'point', fields: [], reuse: null },
           ],
-          map: { title: 'M', center: [0, 0], zoom: 3, layers: [{ ref: 'c', color: '#ff0000' }] },
+          map: {
+            title: 'M',
+            center: [0, 0],
+            zoom: 3,
+            pitch: 0,
+            bearing: 0,
+            layers: [
+              { ref: 'c', color: '#ff0000', renderer: { kind: 'simple' }, extrusion: null },
+            ],
+          },
         }),
       ),
     ).rejects.toThrow('boom');

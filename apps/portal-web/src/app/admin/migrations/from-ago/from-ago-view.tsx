@@ -31,7 +31,7 @@ interface AgoConnection {
   displayName: string;
   clientId: string;
   createdAt: string;
-  createdById: string;
+  createdById: string | null;
 }
 
 interface DryRunItem {

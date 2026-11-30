@@ -1,4 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { CLASS_BREAK_RAMPS, DEFAULT_CLASS_BREAK_RAMP } from '@gratis-gis/shared-types';
+
+import {
+  MAX_CLASSES,
+  MIN_CLASSES,
+  type BreakMethod,
+} from '../util/class-breaks.js';
 
 /**
  * The model proposes a plan. This module is the only thing that
@@ -16,6 +23,11 @@ export interface CatalogLayer {
   layerKey: string;
   geometry: LayerGeometry;
   fields: string[];
+  /**
+   * Field name to its type (`number`, `string`, ...). A field that is
+   * missing here is known by name only, so it cannot be classed by value.
+   */
+  fieldTypes?: Record<string, string>;
 }
 
 export interface BuildField {
@@ -33,15 +45,43 @@ export interface BuildLayer {
   reuse: { itemId: string; layerKey: string } | null;
 }
 
+/**
+ * How a map layer is colored. The model names the field and the
+ * count; the numbers (the breaks, the distinct values) are measured
+ * from the data afterwards, never taken from the model.
+ */
+export type BuildRenderer =
+  | { kind: 'simple' }
+  | {
+      kind: 'class-breaks';
+      field: string;
+      classes: number;
+      method: BreakMethod;
+      ramp: string;
+    }
+  | { kind: 'unique-values'; field: string; maxValues: number };
+
+/** 3D height for a polygon layer, from a numeric field. */
+export interface BuildExtrusion {
+  field: string;
+  unit: 'meters' | 'feet';
+}
+
 export interface BuildMapLayer {
   ref: string;
   color: string;
+  renderer: BuildRenderer;
+  extrusion: BuildExtrusion | null;
 }
 
 export interface BuildMap {
   title: string;
   center: [number, number];
   zoom: number;
+  /** Degrees from straight down. 0 is a flat map. */
+  pitch: number;
+  /** Degrees clockwise from north. */
+  bearing: number;
   layers: BuildMapLayer[];
 }
 
@@ -70,8 +110,34 @@ export interface BuildForm {
   questions: BuildQuestion[];
 }
 
+/** The widgets a plan may put in an app. Anything else is refused. */
+export const APP_WIDGETS = [
+  'whats-here',
+  'search',
+  'legend',
+  'layer-list',
+  'attribute-table',
+  'measure',
+  'print',
+  'basemap-gallery',
+] as const;
+export type AppWidget = (typeof APP_WIDGETS)[number];
+
+/**
+ * Widgets only the custom app template has. The simple viewer cannot
+ * hold them, so asking for one makes the app a custom app.
+ */
+export const CUSTOM_ONLY_WIDGETS: ReadonlySet<AppWidget> = new Set<AppWidget>([
+  'whats-here',
+  'search',
+  'layer-list',
+  'basemap-gallery',
+]);
+
 export interface BuildApp {
   title: string;
+  /** Empty means the plain viewer with its default tools. */
+  widgets: AppWidget[];
 }
 
 export interface BuildPlan {
@@ -80,6 +146,11 @@ export interface BuildPlan {
   map: BuildMap | null;
   form: BuildForm | null;
   app: BuildApp | null;
+  /**
+   * Things the description asked for that this plan cannot do. Shown to
+   * the user after the build so nothing is dropped without a word.
+   */
+  notDone: string[];
 }
 
 export class UnusablePlanError extends Error {
@@ -207,6 +278,10 @@ export function parseBuildPlan(raw: string, catalog: CatalogLayer[]): BuildPlan 
   }
 
   const layerRefs = new Set(layers.map((layer) => layer.ref));
+  const fieldsByRef = new Map<string, FieldInfo>();
+  for (const layer of layers) {
+    fieldsByRef.set(layer.ref, fieldInfo(layer, catalogById));
+  }
   let map: BuildMap | null = null;
   const rawMap = asRecord(root.map);
   if (rawMap) {
@@ -219,9 +294,13 @@ export function parseBuildPlan(raw: string, catalog: CatalogLayer[]): BuildPlan 
       const ref = text(row.ref, 40);
       if (!layerRefs.has(ref)) continue;
       const color = text(row.color, 7);
+      const layer = layers.find((candidate) => candidate.ref === ref)!;
+      const info = fieldsByRef.get(ref)!;
       mapLayers.push({
         ref,
         color: HEX.test(color) ? color : COLORS[mapLayers.length % COLORS.length]!,
+        renderer: parseRenderer(row.renderer, ref, info),
+        extrusion: parseExtrusion(row.extrusion, ref, layer, info),
       });
     }
     if (mapLayers.length === 0) {
@@ -229,16 +308,21 @@ export function parseBuildPlan(raw: string, catalog: CatalogLayer[]): BuildPlan 
         mapLayers.push({
           ref: layer.ref,
           color: COLORS[mapLayers.length % COLORS.length]!,
+          renderer: { kind: 'simple' },
+          extrusion: null,
         });
       }
     }
     const center = readCenter(rawMap.center);
     const zoomRaw = typeof rawMap.zoom === 'number' ? rawMap.zoom : 10;
+    const hasExtrusion = mapLayers.some((layer) => layer.extrusion);
     if (title && mapLayers.length > 0) {
       map = {
         title,
         center,
         zoom: Math.min(18, Math.max(1, Math.round(zoomRaw))),
+        pitch: readAngle(rawMap.pitch, 0, MAX_PITCH, 'pitch', hasExtrusion ? DEFAULT_3D_PITCH : 0),
+        bearing: readAngle(rawMap.bearing, -180, 180, 'bearing', 0),
         layers: mapLayers,
       };
     }
@@ -289,11 +373,26 @@ export function parseBuildPlan(raw: string, catalog: CatalogLayer[]): BuildPlan 
     }
   }
 
+  const notDone: string[] = [];
   let app: BuildApp | null = null;
   const rawApp = asRecord(root.app);
   if (rawApp && map) {
     const title = text(rawApp.title, 120);
-    if (title) app = { title };
+    if (title) {
+      const widgets = parseWidgets(rawApp.widgets);
+      if (widgets.some((widget) => CUSTOM_ONLY_WIDGETS.has(widget)) && widgets.includes('measure')) {
+        // The custom app template has no measure tool. Say so, not nothing.
+        notDone.push(
+          'The measure tool: an app with What\'s Here, search, a layer list or a basemap gallery cannot hold it yet. Add it in the app builder if you need it.',
+        );
+        widgets.splice(widgets.indexOf('measure'), 1);
+      }
+      app = { title, widgets };
+    }
+  }
+  for (const entry of Array.isArray(root.notDone) ? root.notDone.slice(0, MAX_NOT_DONE) : []) {
+    const line = text(entry, 200);
+    if (line) notDone.push(line);
   }
 
   if (layers.length === 0 && !form) {
@@ -308,7 +407,164 @@ export function parseBuildPlan(raw: string, catalog: CatalogLayer[]): BuildPlan 
     map,
     form,
     app,
+    notDone: notDone.slice(0, MAX_NOT_DONE + 2),
   };
+}
+
+const MAX_PITCH = 85;
+const DEFAULT_3D_PITCH = 55;
+const MAX_NOT_DONE = 8;
+const MAX_UNIQUE_VALUES = 12;
+const DEFAULT_UNIQUE_VALUES = 8;
+const DEFAULT_CLASSES = 5;
+const METHODS = new Set<BreakMethod>(['natural', 'quantile', 'equal']);
+const APP_WIDGET_SET: ReadonlySet<string> = new Set(APP_WIDGETS);
+
+interface FieldInfo {
+  geometry: LayerGeometry;
+  names: Set<string>;
+  numeric: Set<string>;
+  /** True for a layer the build creates empty, so there is no data to measure yet. */
+  isNew: boolean;
+}
+
+function fieldInfo(
+  layer: BuildLayer,
+  catalogById: Map<string, CatalogLayer>,
+): FieldInfo {
+  if (layer.reuse) {
+    const known = catalogById.get(layer.reuse.itemId);
+    const names = new Set(known?.fields ?? []);
+    const numeric = new Set(
+      Object.entries(known?.fieldTypes ?? {})
+        .filter(([, type]) => type === 'number')
+        .map(([name]) => name),
+    );
+    return { geometry: layer.geometry, names, numeric, isNew: false };
+  }
+  return {
+    geometry: layer.geometry,
+    names: new Set(layer.fields.map((field) => field.name)),
+    numeric: new Set(
+      layer.fields.filter((field) => field.type === 'number').map((field) => field.name),
+    ),
+    isNew: true,
+  };
+}
+
+function refuse(message: string): never {
+  throw new UnusablePlanError(message);
+}
+
+function readCount(value: unknown, min: number, max: number, label: string, fallback: number): number {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    refuse(`The plan gave ${label} that is not a number.`);
+  }
+  const rounded = Math.round(value);
+  if (rounded < min || rounded > max) {
+    refuse(`The plan asked for ${rounded} ${label}; the limit is ${min} to ${max}.`);
+  }
+  return rounded;
+}
+
+function parseRenderer(value: unknown, ref: string, info: FieldInfo): BuildRenderer {
+  if (value === undefined || value === null) return { kind: 'simple' };
+  const row = asRecord(value);
+  if (!row) refuse(`The plan's style for "${ref}" was not an object.`);
+  const kind = text(row.kind, 20);
+  if (kind === 'simple') return { kind: 'simple' };
+  if (kind !== 'class-breaks' && kind !== 'unique-values') {
+    refuse(`The plan used a style "${kind}" for "${ref}". Use simple, class-breaks or unique-values.`);
+  }
+  const field = text(row.field, 60);
+  if (!field || !info.names.has(field)) {
+    refuse(`The plan styled "${ref}" by "${field}", which is not a field on that layer.`);
+  }
+  if (kind === 'unique-values') {
+    return {
+      kind: 'unique-values',
+      field,
+      maxValues: readCount(row.maxValues, 2, MAX_UNIQUE_VALUES, 'values', DEFAULT_UNIQUE_VALUES),
+    };
+  }
+  if (!info.numeric.has(field)) {
+    refuse(`The plan made class breaks from "${field}" on "${ref}", but that field is not a number.`);
+  }
+  const method = row.method === undefined || row.method === null ? 'natural' : text(row.method, 12);
+  if (!METHODS.has(method as BreakMethod)) {
+    refuse(`The plan used a break method "${method}". Use natural, quantile or equal.`);
+  }
+  const ramp = row.ramp === undefined || row.ramp === null ? DEFAULT_CLASS_BREAK_RAMP : text(row.ramp, 24);
+  if (!Object.prototype.hasOwnProperty.call(CLASS_BREAK_RAMPS, ramp)) {
+    refuse(
+      `The plan used a color ramp "${ramp}". Use one of ${Object.keys(CLASS_BREAK_RAMPS).join(', ')}.`,
+    );
+  }
+  return {
+    kind: 'class-breaks',
+    field,
+    classes: readCount(row.classes, MIN_CLASSES, MAX_CLASSES, 'classes', DEFAULT_CLASSES),
+    method: method as BreakMethod,
+    ramp,
+  };
+}
+
+function parseExtrusion(
+  value: unknown,
+  ref: string,
+  layer: BuildLayer,
+  info: FieldInfo,
+): BuildExtrusion | null {
+  if (value === undefined || value === null) return null;
+  const row = asRecord(value);
+  if (!row) refuse(`The plan's 3D setting for "${ref}" was not an object.`);
+  if (layer.geometry !== 'polygon') {
+    refuse(`The plan made "${ref}" 3D, but only polygon layers can be raised.`);
+  }
+  const field = text(row.field, 60);
+  if (!field || !info.names.has(field)) {
+    refuse(`The plan raised "${ref}" by "${field}", which is not a field on that layer.`);
+  }
+  if (!info.numeric.has(field)) {
+    refuse(`The plan raised "${ref}" by "${field}", but that field is not a number.`);
+  }
+  const unit = row.unit === undefined || row.unit === null ? 'meters' : text(row.unit, 10);
+  if (unit !== 'meters' && unit !== 'feet') {
+    refuse(`The plan gave the height unit "${unit}". Use meters or feet.`);
+  }
+  return { field, unit };
+}
+
+function readAngle(
+  value: unknown,
+  min: number,
+  max: number,
+  label: string,
+  fallback: number,
+): number {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    refuse(`The plan gave a map ${label} that is not a number.`);
+  }
+  if (value < min || value > max) {
+    refuse(`The plan gave a map ${label} of ${value}; the limit is ${min} to ${max}.`);
+  }
+  return Math.round(value);
+}
+
+function parseWidgets(value: unknown): AppWidget[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) refuse('The plan listed app widgets in a form that was not a list.');
+  const out: AppWidget[] = [];
+  for (const entry of value.slice(0, 16)) {
+    const name = text(entry, 24);
+    if (!APP_WIDGET_SET.has(name)) {
+      refuse(`The plan asked for an app widget "${name}". Use ${APP_WIDGETS.join(', ')}.`);
+    }
+    if (!out.includes(name as AppWidget)) out.push(name as AppWidget);
+  }
+  return out;
 }
 
 function readCenter(value: unknown): [number, number] {
