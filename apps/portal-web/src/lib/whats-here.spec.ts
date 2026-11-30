@@ -9,6 +9,9 @@ import {
   profileUnitSystem,
   rememberUnits,
   screenCsv,
+  applyLayerSettings,
+  initialSelections,
+  formatTotal,
   screenLayer,
   toMeters,
   type ScreenLayer,
@@ -263,5 +266,71 @@ describe('screen units', () => {
 
   it('offers metric distances to metric users', () => {
     expect(DISTANCE_PRESETS.metric.map((p) => p.meters)).toEqual([0, 25, 100, 500, 1000]);
+  });
+});
+
+describe('the author totals (#858)', () => {
+  const layer = (id: string) => ({
+    ...landCover,
+    mapLayerId: id,
+    numberFields: [
+      { name: 'POP', label: 'Population' },
+      { name: 'HH', label: 'Households' },
+    ],
+  });
+  const settings = [
+    {
+      mapLayerId: 'a',
+      fields: [
+        { name: 'POP', label: 'Residents', format: { prefix: 'R$ ', decimals: 1 } },
+        { name: 'HH' },
+      ],
+      detailBy: 'CLASS',
+    },
+    { mapLayerId: 'b', hidden: true },
+  ];
+
+  it('hides layers, renames totals and attaches formats', () => {
+    const out = applyLayerSettings([layer('a'), layer('b'), layer('c')], settings);
+    expect(out.map((l) => l.mapLayerId)).toEqual(['a', 'c']);
+    expect(out[0]!.numberFields[0]!.label).toBe('Residents');
+    expect(out[0]!.numberFields[1]!.label).toBe('Households');
+    expect(out[0]!.numberFormats).toEqual({ POP: { prefix: 'R$ ', decimals: 1 } });
+    expect(out[1]!.numberFormats).toBeUndefined();
+  });
+
+  it('opens on the author totals and detail field', () => {
+    expect(initialSelections(settings)).toEqual({
+      sums: { a: ['POP', 'HH'] },
+      breakdowns: { a: 'CLASS' },
+    });
+    expect(initialSelections(undefined)).toEqual({ sums: {}, breakdowns: {} });
+  });
+
+  it('prints a formatted total in the panel and the spreadsheet the same way', () => {
+    const [l] = applyLayerSettings([layer('a')], settings);
+    const fmt = l!.numberFormats!.POP;
+    expect(formatTotal(1500.25, fmt, 'en-US')).toBe('R$ 1,500.3');
+    expect(formatTotal(null, fmt, 'en-US')).toBe('–');
+    const csv = screenCsv({
+      area: { squareMeters: SQM_PER_ACRE, distanceMeters: 0 },
+      layers: [
+        {
+          layer: l!,
+          screen: { total: { value: null, count: 1, measure: 1, sums: { POP: 1500.25, HH: 3 } }, sumFields: ['POP', 'HH'] },
+        },
+      ],
+      areaUnit: 'acres',
+      lengthUnit: 'feet',
+      areaPerUnit: SQM_PER_ACRE,
+      locale: 'en-US',
+      headers: {
+        layer: 'Layer', category: 'Category', count: 'Count', area: 'Area', length: 'Length',
+        percent: 'Percent', sum: (x) => `Total ${x}`,
+      },
+    });
+    const [head, row] = csv.slice(1).split('\r\n');
+    expect(head!.endsWith(',Total Residents,Total Households')).toBe(true);
+    expect(row!.endsWith(',"R$ 1,500.3",3')).toBe(true);
   });
 });

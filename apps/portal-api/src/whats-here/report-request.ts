@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
 
+import type { NumberFormat } from '@gratis-gis/shared-types';
+
 import { AREA_ID_RE } from '../area-of-interest/area-input.js';
 
 /**
@@ -67,6 +69,14 @@ export interface ReportLayerRequest {
   breakdownField?: string;
   /** Number fields to add up, in the order they were picked. */
   sumFields?: string[];
+  /** The author's label and number format for a total (#858). */
+  fields?: ReportFieldSetting[];
+}
+
+export interface ReportFieldSetting {
+  name: string;
+  label?: string;
+  format?: NumberFormat;
 }
 
 /** Number fields one layer adds up, at most. Same cap as the panel. */
@@ -119,6 +129,38 @@ function text(v: unknown, name: string, max: number, required = false): string |
   return v;
 }
 
+function parseFieldSettings(raw: unknown, where: string): ReportFieldSetting[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_SUM_FIELDS) {
+    bad(`${where} must be a list of at most ${MAX_SUM_FIELDS} entries.`);
+  }
+  return raw.map((r, j): ReportFieldSetting => {
+    if (!r || typeof r !== 'object') bad(`${where}[${j}] must be an object.`);
+    const f = r as Record<string, unknown>;
+    if (typeof f.name !== 'string' || !FIELD_RE.test(f.name)) bad(`${where}[${j}].name is not a field name.`);
+    const label = text(f.label, `${where}[${j}].label`, 100);
+    let format: NumberFormat | undefined;
+    if (f.format !== undefined && f.format !== null) {
+      if (typeof f.format !== 'object' || Array.isArray(f.format)) bad(`${where}[${j}].format must be an object.`);
+      const n = f.format as Record<string, unknown>;
+      const decimals = n.decimals;
+      if (decimals !== undefined && (typeof decimals !== 'number' || !Number.isFinite(decimals) || decimals < 0 || decimals > 20)) {
+        bad(`${where}[${j}].format.decimals must be 0 to 20.`);
+      }
+      const prefix = text(n.prefix, `${where}[${j}].format.prefix`, 20);
+      const suffix = text(n.suffix, `${where}[${j}].format.suffix`, 20);
+      format = {
+        ...(decimals !== undefined ? { decimals: decimals as number } : {}),
+        ...(n.grouping === false ? { grouping: false } : {}),
+        ...(n.compact === true ? { compact: true } : {}),
+        ...(prefix ? { prefix } : {}),
+        ...(suffix ? { suffix } : {}),
+      };
+    }
+    return { name: f.name, ...(label ? { label } : {}), ...(format ? { format } : {}) };
+  });
+}
+
 export function parseReportRequest(body: unknown): ReportRequest {
   if (!body || typeof body !== 'object' || Array.isArray(body)) bad('Send a JSON object.');
   const b = body as Record<string, unknown>;
@@ -149,10 +191,12 @@ export function parseReportRequest(body: unknown): ReportRequest {
       if (typeof f !== 'string' || !FIELD_RE.test(f)) bad(`layers[${i}].sumFields[${j}] is not a field name.`);
       return f;
     });
+    const fields = parseFieldSettings(l.fields, `layers[${i}].fields`);
     return {
       itemId: l.itemId,
       layerKey: l.layerKey,
       title,
+      ...(fields.length > 0 ? { fields } : {}),
       ...(field ? { breakdownField: field } : {}),
       ...(sumFields.length > 0 ? { sumFields: [...new Set(sumFields)] } : {}),
     };

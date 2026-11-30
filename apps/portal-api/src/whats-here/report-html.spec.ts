@@ -34,6 +34,24 @@ describe('What’s Here report HTML (#796)', () => {
     expect(imperial).toContain('0.71 mi²');
   });
 
+  it('prints a total with the label and number format the author chose (#858)', () => {
+    const html = renderWhatsHereReport(
+      doc({
+        layers: [
+          {
+            title: 'Blocks',
+            geometry: 'polygon',
+            total: { value: null, count: 2, measure: ACRE, sums: [1234567.5] },
+            sumLabels: ['Residents'],
+            sumFormats: [{ prefix: 'R$ ', decimals: 2 }],
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('R$ 1,234,567.50');
+    expect(html).toContain('[totalOf]'.replace('{label}', 'Residents'));
+  });
+
   it('formats units with fewer decimals as numbers grow', () => {
     expect(formatArea(0.42 * ACRE, 'acres', 'en-US')).toBe('0.42 ac');
     expect(formatArea(1204 * ACRE, 'acres', 'en-US')).toBe('1,204 ac');

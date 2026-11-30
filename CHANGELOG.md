@@ -559,6 +559,13 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   `0.71 mi²` in US English, instead of `1840880.8 m²`. The unit steps
   up with the size, the PDF report shows the same value, and hovering
   the figure shows the exact square metres. (#860)
+- The What's Here widget in the app builder lets the author choose the
+  totals ahead of time: which layers show, which number fields each
+  layer adds up when the panel opens, a label and number format for each
+  total (such as R$ or m²), and the default "Detail by" field. Visitors
+  see those totals right away, and an option decides whether they can
+  change them. The panel, the PDF and the spreadsheet show the same
+  labels and formats. (#858)
 - The Build page now says up front when AI build is turned off, instead
   of showing an enabled button that fails with a 403 after you type a
   description. The text box and buttons are disabled and a notice

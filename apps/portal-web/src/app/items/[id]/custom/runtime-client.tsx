@@ -8069,7 +8069,8 @@ function WhatsHereWidgetRender({ widget }: { widget: CustomWidget }) {
   const t = useT();
   if (widget.config.kind !== 'whats-here') return null;
   const ctx = useContext(CustomMapsContext);
-  const { mapWidgetId, areaUnit, lengthUnit, showLabel } = widget.config;
+  const { mapWidgetId, areaUnit, lengthUnit, showLabel, layers: layerSettings, allowChangeTotals } =
+    widget.config;
   const map = ctx?.maps[mapWidgetId] ?? null;
   const layers = ctx?.states[mapWidgetId]?.mapData.layers ?? NO_LAYERS;
   const [active, setActive] = useState(false);
@@ -8110,6 +8111,8 @@ function WhatsHereWidgetRender({ widget }: { widget: CustomWidget }) {
         shared={shared}
         {...(areaUnit ? { defaultAreaUnit: areaUnit } : {})}
         {...(lengthUnit ? { defaultLengthUnit: lengthUnit } : {})}
+        layerSettings={layerSettings}
+        allowChangeTotals={allowChangeTotals}
       />
     </>
   );

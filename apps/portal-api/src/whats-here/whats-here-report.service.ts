@@ -182,7 +182,15 @@ export class WhatsHereReportService {
       geometry,
       total: toRow(whole.groups[0]?.values ?? {}, null),
       ...(sumFields.length > 0
-        ? { sumLabels: sumFields.map((f) => f.label?.trim() || f.name) }
+        ? {
+            sumLabels: sumFields.map(
+              (f) =>
+                req.fields?.find((x) => x.name === f.name)?.label?.trim() ||
+                f.label?.trim() ||
+                f.name,
+            ),
+            sumFormats: sumFields.map((f) => req.fields?.find((x) => x.name === f.name)?.format),
+          }
         : {}),
     };
 

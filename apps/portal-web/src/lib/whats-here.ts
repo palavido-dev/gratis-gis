@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type * as maplibregl from 'maplibre-gl';
+import {
+  formatNumberValue,
+  type NumberFormat,
+  type WhatsHereLayerSetting,
+} from '@gratis-gis/shared-types';
 
 import { parseApiError } from '@/lib/api-error';
 import { AreaExpiredError, fetchAggregate } from '@/lib/layer-aggregate';
@@ -28,6 +33,65 @@ export interface ScreenLayer {
   categoryFields: Array<{ name: string; label: string }>;
   /** Number fields a result can add up. */
   numberFields: Array<{ name: string; label: string }>;
+  /** Author's number format per total (#858). A field with none
+   *  prints as before. */
+  numberFormats?: Record<string, NumberFormat>;
+}
+
+/**
+ * Apply the author's per layer settings (#858): drop hidden layers,
+ * rename totals and attach their number formats. The panel, the
+ * spreadsheet and the PDF request all read the result, which is why
+ * they agree.
+ */
+export function applyLayerSettings<L extends ScreenLayer>(
+  layers: L[],
+  settings: WhatsHereLayerSetting[] | undefined,
+): L[] {
+  if (!settings || settings.length === 0) return layers;
+  const by = new Map(settings.map((s) => [s.mapLayerId, s]));
+  return layers
+    .filter((l) => !by.get(l.mapLayerId)?.hidden)
+    .map((l) => {
+      const fields = by.get(l.mapLayerId)?.fields;
+      if (!fields || fields.length === 0) return l;
+      const numberFormats: Record<string, NumberFormat> = { ...l.numberFormats };
+      const numberFields = l.numberFields.map((n) => {
+        const f = fields.find((x) => x.name === n.name);
+        if (f?.format) numberFormats[n.name] = f.format;
+        const label = f?.label?.trim();
+        return label ? { ...n, label } : n;
+      });
+      return { ...l, numberFields, numberFormats };
+    });
+}
+
+/** What the panel opens with: the number fields to add up and the
+ *  "Detail by" field, per map layer id (#858). */
+export function initialSelections(settings: WhatsHereLayerSetting[] | undefined): {
+  sums: Record<string, string[]>;
+  breakdowns: Record<string, string>;
+} {
+  const sums: Record<string, string[]> = {};
+  const breakdowns: Record<string, string> = {};
+  for (const s of settings ?? []) {
+    const names = [...new Set((s.fields ?? []).map((f) => f.name))].slice(0, MAX_SUM_FIELDS);
+    if (names.length > 0) sums[s.mapLayerId] = names;
+    if (s.detailBy) breakdowns[s.mapLayerId] = s.detailBy;
+  }
+  return { sums, breakdowns };
+}
+
+/** A total as the panel and the spreadsheet print it. */
+export function formatTotal(
+  v: number | null | undefined,
+  fmt: NumberFormat | undefined,
+  locale: string,
+): string {
+  if (v === null || v === undefined) return '–';
+  return fmt
+    ? formatNumberValue(v, fmt, locale)
+    : new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v);
 }
 
 export interface ResolvedArea {
@@ -334,6 +398,8 @@ export function screenCsv(args: {
     /** "Total {field}" for an added-up field's column. */
     sum: (label: string) => string;
   };
+  /** Needed to print totals the author gave a number format. */
+  locale?: string;
 }): string {
   const lengthPer = METERS_PER[args.lengthUnit];
   const fmt = (n: number) => Number(n.toFixed(4));
@@ -371,7 +437,12 @@ export function screenCsv(args: {
     const sumCells = sumLabels.map((label) => {
       const field = layer.numberFields.find((n) => n.label === label)?.name ?? label;
       const v = row.sums?.[field];
-      return v === undefined || v === null ? null : fmt(v);
+      if (v === undefined || v === null) return null;
+      // A total the author formatted (R$, a suffix) reads as the panel
+      // does; unformatted totals stay plain numbers a spreadsheet can
+      // add up.
+      const authorFormat = layer.numberFormats?.[field];
+      return authorFormat ? formatNumberValue(v, authorFormat, args.locale ?? 'en') : fmt(v);
     });
     return [
       title,
