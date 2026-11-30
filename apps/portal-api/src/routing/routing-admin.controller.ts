@@ -28,6 +28,25 @@ import { IsochroneInputError, parseIsochroneInput } from './isochrone.js';
 import { readRoutingSetting, writeRoutingSetting, type RoutingSettings } from './routing-settings.js';
 import { routingAnswers, routingBase, RoutingService } from './routing.service.js';
 
+/**
+ * Largest total download one build may start from, until bigger builds
+ * are measured. West Virginia is about 100 MB. Override with
+ * ROUTING_MAX_EXTRACT_BYTES.
+ */
+export function maxExtractBytes(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.ROUTING_MAX_EXTRACT_BYTES);
+  return Number.isFinite(n) && n > 0 ? n : 1024 * 1024 * 1024;
+}
+
+/** A download size, or null when Geofabrik does not answer. */
+async function sizeOf(url: string): Promise<number | null> {
+  try {
+    return (await extractBytes(url)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Most regions in one build. A few states is fine; a continent is not a click away. */
 const MAX_REGIONS = 8;
 
@@ -102,7 +121,7 @@ export class RoutingAdminController {
     const sizes = await Promise.all(
       wanted.map(async (id) => {
         const r = all.find((x) => x.id === id);
-        return { id, bytes: r ? await extractBytes(r.pbfUrl) : null };
+        return { id, bytes: r ? await sizeOf(r.pbfUrl) : null };
       }),
     );
     return { sizes };
@@ -121,6 +140,17 @@ export class RoutingAdminController {
       if (!r) throw new BadRequestException(`Unknown region: ${id}`);
       return { id: r.id, name: r.name, pbfUrl: r.pbfUrl };
     });
+    // Refuse a pick bigger than anything we have measured. A size that
+    // cannot be read is let through; the build itself still has limits.
+    if (regions.length > 0) {
+      const sizes = await Promise.all(regions.map((r) => sizeOf(r.pbfUrl)));
+      const total = sizes.reduce<number>((a, b) => a + (b ?? 0), 0);
+      if (total > maxExtractBytes()) {
+        throw new BadRequestException(
+          `Those regions are too large to build travel time data from here (${Math.round(total / 1048576)} MB of map data; the limit is ${Math.round(maxExtractBytes() / 1048576)} MB). Pick fewer or smaller regions.`,
+        );
+      }
+    }
     const refresh: GeocoderRefresh = ['off', 'monthly', 'quarterly'].includes(body?.refresh as string)
       ? (body.refresh as GeocoderRefresh)
       : 'off';

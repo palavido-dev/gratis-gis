@@ -73,7 +73,7 @@ export function isochroneKey(input: IsochroneInput, generation: string): string 
 /** The query string Valhalla's /isochrone endpoint takes. */
 export function valhallaQuery(input: IsochroneInput): string {
   return JSON.stringify({
-    locations: [{ lon: input.lon, lat: input.lat }],
+    locations: [{ lon: input.lon, lat: input.lat, search_cutoff: MAX_SNAP_METERS }],
     costing: input.mode,
     contours: input.minutes.map((time) => ({ time })),
     polygons: true,
@@ -157,7 +157,7 @@ export class IsochroneCache {
 /** The query string Valhalla's /locate endpoint takes. */
 export function locateQuery(input: IsochroneInput): string {
   return JSON.stringify({
-    locations: [{ lon: input.lon, lat: input.lat }],
+    locations: [{ lon: input.lon, lat: input.lat, search_cutoff: MAX_SNAP_METERS }],
     costing: input.mode,
     verbose: true,
   });
@@ -192,4 +192,19 @@ export function snapDistanceMeters(locateBody: unknown, input: IsochroneInput): 
     if (best === null || d < best) best = d;
   }
   return best;
+}
+
+/**
+ * True when a /locate answer lists edges or nodes but none carries the
+ * snapped position we read. That means the engine's answer changed
+ * shape, not that the point is far from a road.
+ */
+export function locateShapeChanged(locateBody: unknown): boolean {
+  const first = Array.isArray(locateBody) ? (locateBody[0] as Record<string, unknown> | undefined) : undefined;
+  if (!first) return false;
+  const found = [first.edges, first.nodes].flatMap((list) => (Array.isArray(list) ? list : []));
+  if (found.length === 0) return false;
+  return !(found as Array<Record<string, unknown>>).some(
+    (e) => Number.isFinite(Number(e?.correlated_lat)) && Number.isFinite(Number(e?.correlated_lon)),
+  );
 }

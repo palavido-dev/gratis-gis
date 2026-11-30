@@ -327,6 +327,18 @@ COPY --from=open-geocode-fetch /usr/share/doc/open-geocode /usr/share/doc/open-g
 # fresh volume is writable by `app`.
 RUN mkdir -p /var/lib/gratis/geocoder && chown app:app /var/lib/gratis/geocoder
 
+# Map extracts and build status shared with the routing container (#857).
+# That container is a stock Valhalla image run as a different user, so
+# the folder belongs to a fixed group both sides are in: `app` joins it
+# here and compose runs the routing service as that group (gid 10100).
+# Setgid keeps new files in the group. A fresh volume copies this
+# ownership, so neither side needs to be root.
+RUN groupadd -g 10100 gratis-routing \
+  && usermod -aG gratis-routing app \
+  && mkdir -p /var/lib/gratis/routing \
+  && chown app:gratis-routing /var/lib/gratis/routing \
+  && chmod 2775 /var/lib/gratis/routing
+
 COPY --from=build --chown=app:app /out /app
 # Prisma migrations live alongside schema.prisma and aren't part of the
 # deploy output. Mount them in by hand so `prisma migrate deploy` works

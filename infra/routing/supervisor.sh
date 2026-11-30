@@ -22,12 +22,16 @@
 #
 # Nothing here reaches the network: the extracts are already on disk.
 set -u
+# Files in the shared folder are group writable: portal-worker (another
+# user in the same group) reads and replaces what is written here.
+umask 002
 
 DIR="${ROUTING_DIR:-/data}"
 PORT="${ROUTING_PORT:-8002}"
 THREADS="${ROUTING_THREADS:-2}"
 TILES="$DIR/tiles"
 LIVE_CONFIG="$DIR/valhalla.json"
+TAR="$DIR/tiles.tar"
 BUILD_CONFIG="$DIR/valhalla-build.json"
 LOG="$DIR/build.log"
 STATUS="$DIR/status.json"
@@ -66,12 +70,17 @@ heartbeat() {
 }
 
 make_config() {
-  # make_config <tile dir> <config file> [with-admin]
+  # make_config <tile dir> <config file> <tile extract (tar)> [with-admin]
   # The admin database (country borders, for driving rules) is named in
   # the build config so it can be created, and in the serving config
   # only once it exists. Time zones and elevation are not built.
-  local args=(--mjolnir-tile-dir "$1" --httpd-service-listen "tcp://*:$PORT")
-  if [ "${3:-}" = "with-admin" ] || [ -f "$DIR/admins.sqlite" ]; then
+  # The tiles are served from one tar extract, which the engine maps
+  # into memory once for every thread (the way the measurements were
+  # taken), and each thread's own tile cache is kept small.
+  local args=(--mjolnir-tile-dir "$1" --mjolnir-tile-extract "$3"
+    --mjolnir-max-cache-size "${ROUTING_CACHE_BYTES:-268435456}"
+    --httpd-service-listen "tcp://*:$PORT")
+  if [ "${4:-}" = "with-admin" ] || [ -f "$DIR/admins.sqlite" ]; then
     args+=(--mjolnir-admin "$DIR/admins.sqlite")
   fi
   valhalla_build_config "${args[@]}" > "$2"
@@ -86,8 +95,8 @@ stop_service() {
 }
 
 start_service() {
-  [ -d "$TILES" ] && [ -n "$(ls -A "$TILES" 2>/dev/null)" ] || return 0
-  [ -f "$LIVE_CONFIG" ] || make_config "$TILES" "$LIVE_CONFIG"
+  [ -f "$TAR" ] || return 0
+  [ -f "$LIVE_CONFIG" ] || make_config "$TILES" "$LIVE_CONFIG" "$TAR"
   valhalla_service "$LIVE_CONFIG" "$THREADS" &
   SERVE_PID=$!
   echo "routing: serving $TILES on port $PORT (pid $SERVE_PID)"
@@ -100,10 +109,10 @@ request_id() {
 }
 
 build() {
-  local id="$1" new="$DIR/tiles-new" old="$DIR/tiles-old" inputs
+  local id="$1" new="$DIR/tiles-new" old="$DIR/tiles-old" new_tar="$DIR/tiles-new.tar" inputs
   : > "$LOG"
   write_status "$id" building "Building travel time data"
-  rm -rf "$new" "$old"
+  rm -rf "$new" "$old" "$new_tar"
   mkdir -p "$new"
   shopt -s nullglob
   inputs=("$DIR"/input/*.osm.pbf)
@@ -113,7 +122,7 @@ build() {
     write_status "$id" failed "No map data was downloaded to build from."
     return 1
   fi
-  if ! make_config "$new" "$BUILD_CONFIG" with-admin 2>> "$LOG"; then
+  if ! make_config "$new" "$BUILD_CONFIG" "$new_tar" with-admin 2>> "$LOG"; then
     write_status "$id" failed "Could not write the routing configuration."
     return 1
   fi
@@ -133,21 +142,36 @@ build() {
     write_status "$id" failed "The build produced no tiles."
     return 1
   fi
+  if ! valhalla_build_extract -c "$BUILD_CONFIG" -v >> "$LOG" 2>&1 || [ ! -s "$new_tar" ]; then
+    rm -rf "$new" "$new_tar"
+    write_status "$id" failed "Could not pack the tiles for serving. $(tail -n 2 "$LOG" | tr '\n' ' ')"
+    return 1
+  fi
   # Swap the new tiles in. The service reads them at start, so it is
   # stopped for the moment the folders change.
   stop_service
   [ -d "$TILES" ] && mv "$TILES" "$old"
   mv "$new" "$TILES"
+  mv -f "$new_tar" "$TAR"
   rm -f "$LIVE_CONFIG"
   rm -rf "$old"
   start_service
   local bytes
-  bytes="$(du -sb "$TILES" 2>/dev/null | cut -f1)"
+  bytes=$(( $(du -sb "$TILES" 2>/dev/null | cut -f1) + $(stat -c %s "$TAR" 2>/dev/null || echo 0) ))
   write_status "$id" ready "" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${bytes:-0}"
   echo "build finished" >> "$LOG"
 }
 
 trap 'stop_service; exit 0' TERM INT
+
+# A restart in the middle of a build leaves status.json saying "building"
+# for a request that will not be retried (it is already in last-request).
+# Say so now, so the worker does not wait hours for it.
+if grep -q '"state":"building"' "$STATUS" 2>/dev/null; then
+  stale_id="$(sed -n 's/.*"requestId":"\([^"]*\)".*/\1/p' "$STATUS" | head -n 1)"
+  rm -rf "$DIR/tiles-new" "$DIR/tiles-new.tar"
+  write_status "$stale_id" failed "The routing container restarted during the build. Build again."
+fi
 
 heartbeat &
 start_service

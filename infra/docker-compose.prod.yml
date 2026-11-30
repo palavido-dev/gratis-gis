@@ -762,10 +762,12 @@ services:
       # Admin -> Geocoding: portal-worker serves the index it builds
       # here. Used only while it answers.
       MANAGED_GEOCODER_URL: ${MANAGED_GEOCODER_URL:-http://portal-worker:8091}
-      # Travel time (#857). The routing container only runs when it is
-      # started with the `routing` profile; until data is built the
-      # What's Here mode stays hidden. See infra/routing/.
+      # Travel time (#857). Where the routing container is. It only
+      # runs when started with the `routing` profile; until it is up and
+      # data is built the What's Here mode stays hidden. See infra/routing/.
       ROUTING_URL: ${ROUTING_URL:-http://routing:8002}
+      # Largest total download an admin can build travel time data from.
+      ROUTING_MAX_EXTRACT_BYTES: ${ROUTING_MAX_EXTRACT_BYTES:-}
       # `off` stops the admin Updates page from calling GitHub.
       UPDATE_CHECK: ${UPDATE_CHECK:-}
       # Name of the install's organization when the admin first signs
@@ -1248,6 +1250,10 @@ services:
     # held. A build peaked near 1.2 GB with file cache. Raise this for
     # several states, which were not measured.
     mem_limit: ${ROUTING_MEM_LIMIT:-1536m}
+    # Not root: gid 10100 is the `gratis-routing` group the portal-api
+    # image gives /var/lib/gratis/routing to, so this container and
+    # portal-worker can both write the shared volume.
+    user: "10100:10100"
     entrypoint: ["/bin/bash", "/opt/routing/supervisor.sh"]
     environment:
       ROUTING_DIR: /data

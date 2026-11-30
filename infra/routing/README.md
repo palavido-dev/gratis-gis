@@ -14,8 +14,10 @@ the managed geocoder works.
   volume and writes `request.json`. It then follows the container's `status.json` and
   `build.log` and copies them to the admin page.
 - **portal-api** is the only caller. `POST /api/routing/isochrone` checks the request,
-  asks the engine where the point snaps (`/locate`), refuses a point with no road within
-  750 m, draws the rings, and caches the answer by point, mode, times and build.
+  asks the engine to refuse a point with no road within 750 m (`search_cutoff`, error 171),
+  checks the snapped position with `/locate` as a second guard, draws the rings, and caches
+  the answer by point, mode, times and build. At most four draws run at once per API
+  process; beyond that the caller is told it is busy.
 - The client registers each ring as an area of interest, so screening, org rules and
   expiry are the same as for a drawn polygon.
 
@@ -44,6 +46,15 @@ See `plan/routing-engine-comparison.md` in the project files. In short, Valhalla
 | Idle memory | 100 MB, up to about 0.9 GB after long requests |
 | Serving limit | 1 GB survived load and parallel 120 minute requests; 512 MB did not |
 
+Serving reads the tiles from one packed tar extract (`valhalla_build_extract`), as the
+measurements did, and each thread's own tile cache is capped (`ROUTING_CACHE_BYTES`, 256 MB).
+A build is refused above `ROUTING_MAX_EXTRACT_BYTES` of downloads (1 GiB by default) until
+larger builds are measured.
+
+The shared `routing-data` folder belongs to the group `gratis-routing` (gid 10100), set in
+the portal-api image. portal-worker's user is in that group and the routing service runs as
+`10100:10100`, so neither side needs root.
+
 The container limit defaults to 1.5 GB (`ROUTING_MEM_LIMIT`). The API caps a trip at 60
 minutes for every mode to keep memory down.
 
@@ -57,15 +68,21 @@ minutes for every mode to keep memory down.
 - No long soak was run (about 14 minutes of mixed load). Run one for a day or more on
   staging before a public launch.
 - A rebuild is built beside the live tiles and swapped in with a short service restart.
-  A failed rebuild leaves the old data serving.
+  A failed rebuild leaves the old data serving. While it builds, the old data keeps
+  serving, and a build peaked near 1.2 GB beside up to about 0.9 GB of serving, which is
+  over the 1.5 GB default. If that is killed the build fails and the old data stays, so
+  raise `ROUTING_MEM_LIMIT` if scheduled refreshes fail without a clear reason.
+- If the container restarts during a build, the build is reported as failed and has to be
+  started again.
 - The engine returns a polygon for any point, even one in a region that was never built or
   26 km from a road, so portal-api refuses those itself using `/locate`. That check reads
   the snapped position (`correlated_lat`, `correlated_lon`) of the `/locate` answer. If a
-  Valhalla upgrade renames those fields, every point will read as outside the regions;
-  `routing.spec.ts` holds the recorded answer to update.
+  Valhalla upgrade renames those fields, every point will read as outside the regions (the
+  API logs a warning once when it sees that). The `/locate` answers in `src/routing/fixtures/` are real Valhalla 3.9.3 recordings (they confirm
+  those field names), so a rename shows up as a failing test when they are re-recorded.
 
 ## Tests
 
 - `bash infra/routing/supervisor.test.sh` runs the supervisor against fake Valhalla programs.
-- `apps/portal-api/src/routing/routing.spec.ts` covers the request checks, the recorded
-  engine answers, the snap check, the cache and the hidden state.
+- `apps/portal-api/src/routing/routing.spec.ts` covers the request checks, the engine
+  answers, the snap check, the cache and the hidden state.

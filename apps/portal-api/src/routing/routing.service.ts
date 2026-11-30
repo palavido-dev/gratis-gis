@@ -2,6 +2,7 @@
 import {
   BadGatewayException,
   Injectable,
+  Logger,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -12,6 +13,7 @@ import {
   IsochroneCache,
   isochroneKey,
   locateQuery,
+  locateShapeChanged,
   MAX_SNAP_METERS,
   parseIsochrone,
   snapDistanceMeters,
@@ -24,6 +26,14 @@ import { readRoutingSetting, type RoutingSettings } from './routing-settings.js'
 const USER_AGENT = 'GratisGIS (https://github.com/palavido-dev/gratis-gis)';
 const SETTINGS_TTL_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 30_000;
+/** How long a status probe of the engine is reused. */
+const ANSWERS_TTL_MS = 30_000;
+/**
+ * Isochrone requests drawn at once by one API process. The engine has a
+ * few worker threads, so more than this only queues and makes everyone
+ * time out. Beyond it the caller is told to try again.
+ */
+export const MAX_IN_FLIGHT = 4;
 const OUTSIDE =
   'That place is outside the areas travel time was built for, or has no road or path nearby.';
 
@@ -66,6 +76,10 @@ export interface RoutingStatus {
 export class RoutingService {
   private readonly cache = new IsochroneCache();
   private settings: { at: number; value: RoutingSettings } | null = null;
+  private answers: { at: number; value: boolean } | null = null;
+  private inFlight = 0;
+  private warnedLocateShape = false;
+  private readonly log = new Logger(RoutingService.name);
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -82,7 +96,11 @@ export class RoutingService {
     if (!base) return { available: false };
     const s = await this.current();
     if (s.status !== 'ready' || s.builtRegions.length === 0) return { available: false };
-    return { available: await routingAnswers(fetch, base) };
+    const now = Date.now();
+    if (!this.answers || now - this.answers.at >= ANSWERS_TTL_MS) {
+      this.answers = { at: now, value: await routingAnswers(fetch, base) };
+    }
+    return { available: this.answers.value };
   }
 
   /**
@@ -99,6 +117,22 @@ export class RoutingService {
     const hit = this.cache.get(key);
     if (hit) return { rings: hit, cached: true };
 
+    if (this.inFlight >= MAX_IN_FLIGHT) {
+      throw new ServiceUnavailableException('Travel time is busy right now. Try again in a moment.');
+    }
+    this.inFlight += 1;
+    try {
+      return await this.draw(base, input, key);
+    } finally {
+      this.inFlight -= 1;
+    }
+  }
+
+  private async draw(
+    base: string,
+    input: IsochroneInput,
+    key: string,
+  ): Promise<{ rings: IsochroneRing[]; cached: boolean }> {
     // The engine draws an area from wherever it can snap the point, even
     // a road 26 km away or a region that was never built. Ask where it
     // would put the point first, and refuse when that is not near.
@@ -123,6 +157,9 @@ export class RoutingService {
     }
     const rings = parseIsochrone(await res.json().catch(() => null), input.minutes);
     if (rings.length !== input.minutes.length) {
+      this.log.warn(
+        `Routing answer had ${rings.length} usable area(s) for ${input.minutes.length} time(s); treating the place as outside`,
+      );
       throw new UnprocessableEntityException(OUTSIDE);
     }
     this.cache.set(key, rings);
@@ -140,6 +177,12 @@ export class RoutingService {
       body = await res.json();
     } catch {
       throw new ServiceUnavailableException('The routing service did not answer. Try again shortly.');
+    }
+    if (locateShapeChanged(body) && !this.warnedLocateShape) {
+      this.warnedLocateShape = true;
+      this.log.warn(
+        'The routing /locate answer lists roads without the snapped position we read (correlated_lat, correlated_lon); every point will read as outside. The engine answer changed shape.',
+      );
     }
     const meters = snapDistanceMeters(body, input);
     if (meters === null || meters > MAX_SNAP_METERS) throw new UnprocessableEntityException(OUTSIDE);
