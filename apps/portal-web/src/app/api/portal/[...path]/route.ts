@@ -254,6 +254,10 @@ function isAnonymousPostAllowed(suffix: string): boolean {
   // reads public layers only, clipped to the public tier, for an
   // anonymous caller. Exact path.
   if (suffix === 'whats-here/aggregate') return true;
+  // Travel time areas for What's Here (#857). portal-api's handler is
+  // @Public(), throttled to 20/min, reads no table and returns shapes
+  // only. Exact path.
+  if (suffix === 'routing/isochrone') return true;
   // Tool-run for publicly-shared Custom Web Apps embedding an OSM
   // tool. portal-api's POST /api/tools/:id/run is @Public() and
   // refuses any tool item whose access != 'public' (and any output
