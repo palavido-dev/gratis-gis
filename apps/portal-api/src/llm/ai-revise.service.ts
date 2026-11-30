@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import type { MapData, MapLayerRenderer } from '@gratis-gis/shared-types';
+import type { MapData, MapLayerRenderer, WebAppData } from '@gratis-gis/shared-types';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { hasCapability } from '../auth/capabilities.js';
@@ -18,7 +18,16 @@ import { aiNotConfigured } from './ai-draft.service.js';
 import { isAiBuildDisabled } from './ai-env.js';
 import { AiProviderClient, ProviderCallError, providerErrorBody } from './ai-provider.client.js';
 import { AiQuotaService } from './ai-quota.service.js';
-import { UnusablePlanError, type FieldInfo, type PlanNote } from './build-plan.js';
+import {
+  applyAppRevision,
+  describeAppChanges,
+  isEmptyAppRevision,
+  isRevisableApp,
+  parseAppRevision,
+  toWireAppRevision,
+  widgetKindsOf,
+} from './app-revision.js';
+import { APP_WIDGETS, UnusablePlanError, type FieldInfo, type PlanNote } from './build-plan.js';
 import {
   REVISION_VERSION,
   applyRevision,
@@ -51,6 +60,20 @@ export interface RevisionResult {
   itemId: string;
   changes: RevisionChange[];
   notes: PlanNote[];
+}
+
+interface Subject {
+  /** The map's or app's updatedAt when the change was worked out. */
+  updatedAt: string;
+  prompt: (instruction: string) => { system: string; user: string };
+  prepare: (raw: string, status: 400 | 502) => Promise<{
+    wire: Record<string, unknown>;
+    next: unknown;
+    title: string | null;
+    empty: boolean;
+    changes: RevisionChange[];
+    notes: PlanNote[];
+  }>;
 }
 
 interface Prepared {
@@ -91,26 +114,25 @@ export class AiReviseService {
     const stored = await this.config.loadUsable(user.orgId);
     if (!stored) throw aiNotConfigured();
     const item = await this.items.get(user, itemId);
-    const data = this.readMap(item);
-    const known = await this.revisable(user, data);
+    const subject = await this.subjectOf(user, item);
 
     await this.quota.consume(user);
     let reply: string;
     try {
-      reply = await this.client.complete(stored, renderRevisionPrompt(item.title, data, known, instruction));
+      reply = await this.client.complete(stored, subject.prompt(instruction));
     } catch (err) {
       if (err instanceof ProviderCallError) {
         throw new BadGatewayException(providerErrorBody(err, user.orgRole === 'admin'));
       }
       throw err;
     }
-    const prepared = await this.prepare(user, item, data, known, reply, 502);
+    const prepared = await subject.prepare(reply, 502);
     return {
       itemId,
-      baseUpdatedAt: prepared.updatedAt,
-      revision: toWireRevision(prepared.revision),
-      changes: this.changesOf(prepared),
-      notes: prepared.revision.notDone.concat(prepared.notes),
+      baseUpdatedAt: subject.updatedAt,
+      revision: prepared.wire,
+      changes: prepared.changes,
+      notes: prepared.notes,
     };
   }
 
@@ -135,28 +157,94 @@ export class AiReviseService {
     }
     await this.items.assertCanEdit(user, itemId);
     const item = await this.items.get(user, itemId);
-    const data = this.readMap(item);
-    const known = await this.revisable(user, data);
-    const prepared = await this.prepare(user, item, data, known, raw, 400);
-    if (isEmptyRevision(prepared.revision) || this.changesOf(prepared).length === 0) {
+    const subject = await this.subjectOf(user, item);
+    const prepared = await subject.prepare(raw, 400);
+    if (prepared.empty || prepared.changes.length === 0) {
       throw new BadRequestException({
         statusCode: 400,
         code: 'ai_revision_empty',
         error: 'Bad Request',
-        message: 'That change does not alter the map.',
+        message: 'That change does not alter anything.',
       });
     }
     await this.items.update(user, itemId, {
       data: prepared.next as unknown as Prisma.InputJsonValue,
-      ...(prepared.revision.title ? { title: prepared.revision.title } : {}),
-      // A map saved by someone else since the preview is a conflict, not an overwrite.
+      ...(prepared.title ? { title: prepared.title } : {}),
+      // Saved by someone else since the preview is a conflict, not an overwrite.
       expectedUpdatedAt: baseUpdatedAt,
     });
+    return { itemId, changes: prepared.changes, notes: prepared.notes };
+  }
+
+  /**
+   * What a change to this item is made of: the prompt the model gets
+   * and how a reply, or an approved change, becomes the item's next
+   * data. A map and an app differ only here.
+   */
+  private async subjectOf(
+    user: AuthUser,
+    item: { id: string; type: string; title: string; data: unknown; updatedAt: Date | string },
+  ): Promise<Subject> {
+    const updatedAt =
+      item.updatedAt instanceof Date ? item.updatedAt.toISOString() : String(item.updatedAt);
+    if (item.type === 'web_app') {
+      if (!isRevisableApp(item.data)) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'ai_revise_unsupported',
+          error: 'Bad Request',
+          message: 'Only a viewer app or a custom app can be changed this way for now.',
+        });
+      }
+      const data = item.data as WebAppData;
+      return {
+        updatedAt,
+        prompt: (instruction) => renderAppRevisionPrompt(item.title, data, instruction),
+        prepare: async (raw, status) => {
+          let revision = this.parseOr(() => parseAppRevision(raw), status);
+          if (revision.title === item.title) revision = { ...revision, title: null };
+          const notes: PlanNote[] = [];
+          const next = applyAppRevision(data, revision, notes);
+          return {
+            wire: toWireAppRevision(revision),
+            next,
+            title: revision.title,
+            empty: isEmptyAppRevision(revision),
+            changes: describeAppChanges(data, next, item.title, revision.title),
+            notes: revision.notDone.concat(notes),
+          };
+        },
+      };
+    }
+    const data = this.readMap(item);
+    const known = await this.revisable(user, data);
     return {
-      itemId,
-      changes: this.changesOf(prepared),
-      notes: prepared.revision.notDone.concat(prepared.notes),
+      updatedAt,
+      prompt: (instruction) => renderRevisionPrompt(item.title, data, known, instruction),
+      prepare: async (raw, status) => {
+        const prepared = await this.prepare(user, item, data, known, raw, status);
+        return {
+          wire: toWireRevision(prepared.revision),
+          next: prepared.next,
+          title: prepared.revision.title,
+          empty: isEmptyRevision(prepared.revision),
+          changes: this.changesOf(prepared),
+          notes: prepared.revision.notDone.concat(prepared.notes),
+        };
+      },
     };
+  }
+
+  private parseOr<T>(read: () => T, status: 400 | 502): T {
+    try {
+      return read();
+    } catch (err) {
+      if (!(err instanceof UnusablePlanError)) throw err;
+      const body = { statusCode: status, code: 'ai_plan_unusable', message: err.message };
+      throw status === 400
+        ? new BadRequestException({ ...body, error: 'Bad Request' })
+        : new BadGatewayException({ ...body, error: 'Bad Gateway' });
+    }
   }
 
   private assertMayRevise(user: AuthUser): void {
@@ -179,7 +267,7 @@ export class AiReviseService {
         statusCode: 400,
         code: 'ai_revise_unsupported',
         error: 'Bad Request',
-        message: 'Only a map can be changed this way for now.',
+        message: 'Only a map or an app can be changed this way for now.',
       });
     }
     const data = item.data as MapData | null;
@@ -303,5 +391,22 @@ export function renderRevisionPrompt(
       'Use only layer ids from the list. Anything else the person asked for (legends, popups, labels, filters, adding layers, apps) goes in "notDone" as one short sentence each. Never leave a request out without saying so.',
     ].join('\n'),
     user: `Map: ${title}\npitch=${data.pitch ?? 0} bearing=${data.bearing ?? 0}\nLayers:\n${lines.join('\n') || '(none)'}\n\nChange requested:\n${instruction}`,
+  };
+}
+
+function renderAppRevisionPrompt(
+  title: string,
+  data: WebAppData,
+  instruction: string,
+): { system: string; user: string } {
+  const have = widgetKindsOf(data);
+  return {
+    system: [
+      'You change an existing GratisGIS app. Reply with one JSON object and no other text.',
+      `Shape: {"summary":"","title":null,"add":[],"remove":[],"notDone":[]}`,
+      `add and remove are lists of widget names, from: ${APP_WIDGETS.join(', ')}. Add only what the person asked for and remove only what they asked to take off. Leave title null unless they asked to rename the app.`,
+      'Anything else the person asked for (layout, colors, themes, new pages, other widget settings) goes in "notDone" as one short sentence each. Never leave a request out without saying so.',
+    ].join('\n'),
+    user: `App: ${title}\nKind: ${data.template === 'custom' ? 'custom app' : 'plain viewer'}\nWidgets now: ${have.join(', ') || '(none)'}\n\nChange requested:\n${instruction}`,
   };
 }

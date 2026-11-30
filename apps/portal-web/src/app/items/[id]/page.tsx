@@ -946,8 +946,8 @@ export default async function ItemDetailPage(props: Props) {
       {!isBuilderView ? (
         <AiDraftPanel itemId={item.id} isAdmin={me.orgRole === 'admin'} />
       ) : null}
-      {!isBuilderView && item.type === 'map' && itemCanEdit ? (
-        <AiRevisePanel itemId={item.id} />
+      {!isBuilderView && (item.type === 'map' || item.type === 'web_app') && itemCanEdit ? (
+        <AiRevisePanel itemId={item.id} kind={item.type === 'map' ? 'map' : 'app'} />
       ) : null}
       {/* #73: the scope is a no-op for everything except a v3
           data_layer, where it holds the schema draft both the Data

@@ -15,10 +15,12 @@ interface StyleValue {
 
 interface Raised {
   field: string;
-  unit: 'meters' | 'feet';
+  unit: 'meters' | 'feet' | 'scaled';
+  multiplier: number;
 }
 
 type Change =
+  | { scope: 'app'; what: 'widget-added' | 'widget-removed'; widget: string }
   | { scope: 'map'; what: 'title'; before: string; after: string }
   | { scope: 'map'; what: 'pitch' | 'bearing'; before: number; after: number }
   | { scope: 'layer'; layerId: string; layerTitle: string; what: 'color'; before: string; after: string }
@@ -42,7 +44,7 @@ interface Preview {
  * list of every value that would change; approving writes it to this
  * same map, so its links and shares keep working.
  */
-export function AiRevisePanel({ itemId }: { itemId: string }) {
+export function AiRevisePanel({ itemId, kind = 'map' }: { itemId: string; kind?: 'map' | 'app' }) {
   const t = useT();
   const router = useRouter();
   const aiConfigured = useAiConfigured();
@@ -62,6 +64,15 @@ export function AiRevisePanel({ itemId }: { itemId: string }) {
         : value.kind === 'unique-values'
           ? t('aiRevise.styleUnique', { field: value.field ?? '' })
           : t('aiRevise.styleSimple');
+    if (change.scope === 'app') {
+      const key = `aiRevise.widget${change.widget
+        .split('-')
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join('')}`;
+      return t(change.what === 'widget-added' ? 'aiRevise.changeWidgetAdded' : 'aiRevise.changeWidgetRemoved', {
+        widget: t(key as never),
+      });
+    }
     switch (change.what) {
       case 'title':
         return t('aiRevise.changeTitle', { before: change.before, after: change.after });
@@ -82,7 +93,12 @@ export function AiRevisePanel({ itemId }: { itemId: string }) {
           value
             ? t('aiRevise.raisedBy', {
                 field: value.field,
-                unit: t(value.unit === 'feet' ? 'aiRevise.unitFeet' : 'aiRevise.unitMeters'),
+                unit:
+                  value.unit === 'feet'
+                    ? t('aiRevise.unitFeet')
+                    : value.unit === 'scaled'
+                      ? t('aiRevise.unitScaled', { multiplier: value.multiplier })
+                      : t('aiRevise.unitMeters'),
               })
             : t('aiRevise.flat');
         return t('aiRevise.changeExtrusion', {
@@ -164,16 +180,16 @@ export function AiRevisePanel({ itemId }: { itemId: string }) {
     <section className="mb-6 rounded-lg border border-border bg-surface-1 p-4 shadow-card">
       <div className="mb-2 flex items-center gap-2">
         <Wand2 className="h-4 w-4 text-accent" />
-        <h2 className="text-sm font-medium text-ink-0">{t('aiRevise.title')}</h2>
+        <h2 className="text-sm font-medium text-ink-0">{t(kind === 'app' ? 'aiRevise.titleApp' : 'aiRevise.title')}</h2>
       </div>
-      <p className="mb-3 text-xs text-muted">{t('aiRevise.intro')}</p>
+      <p className="mb-3 text-xs text-muted">{t(kind === 'app' ? 'aiRevise.introApp' : 'aiRevise.intro')}</p>
       <textarea
         value={instruction}
         onChange={(e) => setInstruction(e.target.value)}
         disabled={preview !== null}
         maxLength={2000}
         rows={2}
-        placeholder={t('aiRevise.placeholder')}
+        placeholder={t(kind === 'app' ? 'aiRevise.placeholderApp' : 'aiRevise.placeholder')}
         className="w-full resize-y rounded-md border border-border bg-surface-1 px-2 py-1.5 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
       />
       {preview === null ? (
@@ -230,7 +246,7 @@ export function AiRevisePanel({ itemId }: { itemId: string }) {
           </div>
         </div>
       )}
-      {done ? <p className="mt-2 text-xs text-ink-1">{t('aiRevise.done')}</p> : null}
+      {done ? <p className="mt-2 text-xs text-ink-1">{t(kind === 'app' ? 'aiRevise.doneApp' : 'aiRevise.done')}</p> : null}
       {differed && applied ? (
         <div role="note" className="mt-2">
           <p className="text-xs text-ink-0">{t('aiRevise.differed')}</p>

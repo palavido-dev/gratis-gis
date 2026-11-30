@@ -228,7 +228,9 @@ export function applyRevision(
 /** How a layer is raised: by which field, in which unit. */
 export interface RaisedValue {
   field: string;
-  unit: 'meters' | 'feet';
+  /** 'scaled' is any other multiplier, such as one set by hand in the map editor. */
+  unit: 'meters' | 'feet' | 'scaled';
+  multiplier: number;
 }
 
 /** What a layer's style is, in terms a person can read and a client can translate. */
@@ -245,6 +247,7 @@ export interface StyleValue {
  * one line per kind per layer.
  */
 export type RevisionChange =
+  | { scope: 'app'; what: 'widget-added' | 'widget-removed'; widget: string }
   | { scope: 'map'; what: 'title'; before: string; after: string }
   | { scope: 'map'; what: 'pitch' | 'bearing'; before: number; after: number }
   | { scope: 'layer'; layerId: string; layerTitle: string; what: 'color'; before: string; after: string }
@@ -271,7 +274,13 @@ function raisedBy(layer: MapData['layers'][number]): RaisedValue | null {
   if (!extrusion?.enabled) return null;
   return {
     field: extrusion.heightField,
-    unit: extrusion.heightMultiplier === 0.3048 ? 'feet' : 'meters',
+    unit:
+      (extrusion.heightMultiplier ?? 1) === 1
+        ? 'meters'
+        : extrusion.heightMultiplier === 0.3048
+          ? 'feet'
+          : 'scaled',
+    multiplier: extrusion.heightMultiplier ?? 1,
   };
 }
 
