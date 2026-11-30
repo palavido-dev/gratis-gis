@@ -421,6 +421,13 @@ Keycloak's realm import will fail re-import on a duplicate user.
 For a clean reseed, drop the database (`pnpm infra:reset`) and
 re-run.
 
+**`pnpm install` warns "Failed to create bin ... arrow2csv"**: the
+full line looks like `WARN  Failed to create bin at
+.../node_modules/.bin/arrow2csv. ENOENT: no such file or directory`.
+It comes from the `apache-arrow` dependency and is harmless: install
+and dev both work, so you can ignore it. Run `pnpm install` to see
+the exact text on your machine.
+
 
 ## 10. What lives where
 

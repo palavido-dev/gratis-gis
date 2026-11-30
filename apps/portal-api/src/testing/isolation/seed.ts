@@ -574,6 +574,11 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     ],
     [`INSERT INTO org_usage_event (org_id, threshold, used_bytes, limit_bytes) VALUES ($1, 80, 1, 1)`, [id]],
     [
+      `INSERT INTO area_of_interest (id, org_id, geom, square_meters, bytes)
+       VALUES ($1, $2, ST_GeomFromText('POINT(0 0)', 4326), 0, 32)`,
+      [randomUUID().replace(/-/g, ''), id],
+    ],
+    [
       `INSERT INTO operator_request (key, action, request_hash, status, org_id)
        VALUES ($1, 'seed', 'seed', 'done', $2)`,
       [`seed-${randomUUID()}`, id],

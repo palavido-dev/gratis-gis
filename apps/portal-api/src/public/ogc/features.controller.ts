@@ -168,6 +168,7 @@ export class OgcFeaturesController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       row.publicGeoBoundaryId,
+      row.orgId,
     );
 
     const base = absoluteBase(req);
@@ -225,6 +226,7 @@ export class OgcFeaturesController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       row.publicGeoBoundaryId,
+      row.orgId,
     );
     const fc = await this.v3.listFeatures(row.itemId, row.layerId, {
       entity: featureId,
@@ -285,9 +287,11 @@ export class OgcFeaturesController {
     const boundaries = new Map(
       rows.map((r) => [r.id, r.publicGeoBoundaryId ?? null]),
     );
+    const orgs = new Map(rows.map((r) => [r.id, r.orgId]));
     return expandCollectionRows(rows).map((row) => ({
       ...row,
       publicGeoBoundaryId: boundaries.get(row.itemId) ?? null,
+      orgId: orgs.get(row.itemId) ?? '',
     }));
   }
 
@@ -343,6 +347,7 @@ export class OgcFeaturesController {
       license: item.license,
       updatedAt: item.updatedAt,
       publicGeoBoundaryId: item.publicGeoBoundaryId ?? null,
+      orgId: item.orgId,
     };
   }
 }
@@ -351,4 +356,6 @@ interface DataLayerRow extends CollectionRow {
   /** #80 tier boundary. Every read off this row must clip by it; the
    *  OGC feed is a public mirror like any other. */
   publicGeoBoundaryId: string | null;
+  /** The layer's org: the boundary must belong with it (see publicTierGeoLimit). */
+  orgId: string;
 }
