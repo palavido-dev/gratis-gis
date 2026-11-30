@@ -17,6 +17,10 @@ import {
   type LayerPlan,
 } from './esri-convert.js';
 import { AgoTokenError, AgoWriteError, type AgoWriteClient, type FilePart } from './ago-write-client.js';
+import { agoMsg, agoScoped, agoText, type ExportAgoMsg } from './export-ago-msg.js';
+
+export type { ExportAgoMsg } from './export-ago-msg.js';
+export { agoMsg, agoText, agoScoped, encodeAgoError, decodeAgoError } from './export-ago-msg.js';
 
 /**
  * Planning and running an export to ArcGIS (#870). The same walk serves
@@ -73,7 +77,7 @@ export interface LayerEntry {
     attachments: number;
   }>;
   status: EntryStatus;
-  notes: string[];
+  notes: ExportAgoMsg[];
 }
 
 export interface FileEntry {
@@ -82,7 +86,7 @@ export interface FileEntry {
   fileName: string;
   bytes: number | null;
   status: EntryStatus;
-  notes: string[];
+  notes: ExportAgoMsg[];
 }
 
 export interface PlanReport {
@@ -91,10 +95,10 @@ export interface PlanReport {
   layers: LayerEntry[];
   files: FileEntry[];
   /** Things this version does not send, by item type, with the reason. */
-  notSent: Array<{ type: string; count: number; reason: string }>;
-  warnings: string[];
+  notSent: Array<{ type: string; count: number; reason: ExportAgoMsg }>;
+  warnings: ExportAgoMsg[];
   /** Reasons a run cannot start (missing ArcGIS privileges). */
-  blockers: string[];
+  blockers: ExportAgoMsg[];
   totals: { layerItems: number; features: number; attachments: number; files: number; bytes: number };
 }
 
@@ -102,9 +106,9 @@ export interface RunResult {
   startedAt: string;
   finishedAt: string;
   sent: Array<{ kind: MapKind; sourceId: string; title: string; targetId: string; targetUrl: string | null; features?: number; attachments?: number }>;
-  skipped: Array<{ kind: MapKind; sourceId: string; title: string; reason: string }>;
-  failed: Array<{ kind: MapKind; sourceId: string; title: string; error: string }>;
-  notes: string[];
+  skipped: Array<{ kind: MapKind; sourceId: string; title: string; reason: ExportAgoMsg }>;
+  failed: Array<{ kind: MapKind; sourceId: string; title: string; error: ExportAgoMsg }>;
+  notes: ExportAgoMsg[];
   throttleWaits: number;
 }
 
@@ -247,7 +251,12 @@ export async function planExport(args: {
     const entry: LayerEntry = { itemId: item.id, title: item.title, layers: [], status: 'create', notes: [] };
     if (defs.length === 0) {
       entry.status = 'blocked';
-      entry.notes.push('This layer has no stored layer definition, so there is nothing to send.');
+      entry.notes.push(
+        agoMsg(
+          'layer.noDefinition',
+          'This layer has no stored layer definition, so there is nothing to send.',
+        ),
+      );
       report.layers.push(entry);
       done++;
       continue;
@@ -264,12 +273,23 @@ export async function planExport(args: {
         features: pass.features,
         attachments: att,
       });
-      entry.notes.push(...pass.plan.notes.map((n) => `${def.name}: ${n}`));
+      entry.notes.push(...pass.plan.notes.map((n) => agoScoped(def.name, n)));
       entry.notes.push(
-        ...statNotes(pass.stats, (t) => pass.plan.fields.find((f) => f.target === t)?.source ?? t).map((n) => `${def.name}: ${n}`),
+        ...statNotes(pass.stats, (t) => pass.plan.fields.find((f) => f.target === t)?.source ?? t).map((n) =>
+          agoScoped(def.name, n),
+        ),
       );
       const big = (attachmentsByLayer.get(`${item.id}:${def.id}`) ?? []).filter((a) => (a.sizeBytes ?? 0) > MAX_ATTACHMENT_BYTES).length;
-      if (big > 0) entry.notes.push(`${def.name}: ${big} attachment(s) are larger than ${Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MB and will not be sent.`);
+      if (big > 0) {
+        const mb = Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024);
+        entry.notes.push(
+          agoMsg(
+            'layer.bigAttachments',
+            `${def.name}: ${big} attachment(s) are larger than ${mb} MB and will not be sent.`,
+            { scope: def.name, count: big, mb },
+          ),
+        );
+      }
       parts.push(pass.schemaHash, pass.dataHash, String(att));
       report.totals.features += pass.features;
       report.totals.attachments += att;
@@ -278,16 +298,35 @@ export async function planExport(args: {
     const there = existing ? await client.itemExists(existing.targetId) : false;
     entry.status = statusFor(existing, sha(parts), selection.onChanged, there);
     if (entry.status === 'changed_skip') {
-      entry.notes.push('Sent before and changed since. It is left as it is in ArcGIS; choose "replace" to send the changes.');
+      entry.notes.push(
+        agoMsg(
+          'layer.changedSkip',
+          'Sent before and changed since. It is left as it is in ArcGIS; choose "replace" to send the changes.',
+        ),
+      );
     }
-    if (entry.status === 'resume') entry.notes.push('An earlier run stopped partway. The copy in ArcGIS is rebuilt from scratch.');
+    if (entry.status === 'resume') {
+      entry.notes.push(
+        agoMsg(
+          'layer.resume',
+          'An earlier run stopped partway. The copy in ArcGIS is rebuilt from scratch.',
+        ),
+      );
+    }
     report.totals.layerItems += 1;
     report.layers.push(entry);
     done++;
   }
 
-  if (report.layers.length > 0) report.warnings.push('ArcGIS removes unsafe markup (such as script tags) from text values when they are added. Values that contain it will arrive changed.');
-  const warn = (m: string) => report.warnings.push(m);
+  if (report.layers.length > 0) {
+    report.warnings.push(
+      agoMsg(
+        'warn.xssStrip',
+        'ArcGIS removes unsafe markup (such as script tags) from text values when they are added. Values that contain it will arrive changed.',
+      ),
+    );
+  }
+  const warn = (m: ExportAgoMsg) => report.warnings.push(m);
   for (const item of fileItems) {
     await args.progress?.(done, total, item.title);
     const keys = itemFileKeysOf(item, args.orgId, warn);
@@ -304,13 +343,20 @@ export async function planExport(args: {
     const entry: FileEntry = { itemId: item.id, title: item.title, fileName: keys?.fileName ?? item.title, bytes: keys?.size ?? null, status: 'create', notes: [] };
     if (!keys) {
       entry.status = 'blocked';
-      entry.notes.push('The stored file could not be found for this item.');
+      entry.notes.push(agoMsg('file.notFound', 'The stored file could not be found for this item.'));
     } else if (!fileTypeOf(keys.fileName)) {
       entry.status = 'blocked';
-      entry.notes.push('ArcGIS has no matching item type for this kind of file.');
+      entry.notes.push(agoMsg('file.noType', 'ArcGIS has no matching item type for this kind of file.'));
     } else if ((keys.size ?? 0) > MAX_FILE_BYTES) {
+      const mb = Math.round(MAX_FILE_BYTES / 1024 / 1024);
       entry.status = 'blocked';
-      entry.notes.push(`Larger than ${Math.round(MAX_FILE_BYTES / 1024 / 1024)} MB, which this version does not upload. Send it from ArcGIS Pro or the web page by hand.`);
+      entry.notes.push(
+        agoMsg(
+          'file.tooLarge',
+          `Larger than ${mb} MB, which this version does not upload. Send it from ArcGIS Pro or the web page by hand.`,
+          { mb },
+        ),
+      );
     } else {
       const fp = fileFingerprint(item, keys);
       const existing = await store.get('file', item.id);
@@ -329,15 +375,27 @@ export async function planExport(args: {
     if (i.type === 'data_layer' || i.type === 'file') continue;
     counts.set(i.type, (counts.get(i.type) ?? 0) + 1);
   }
-  const reasonFor = (t: string): string =>
+  const reasonFor = (t: string): ExportAgoMsg =>
     t === 'map'
-      ? 'Maps are sent in a later step.'
+      ? agoMsg('notSent.mapsLater', 'Maps are sent in a later step.')
       : t === 'tile_layer' || t === 'point_cloud'
-        ? 'ArcGIS has no equivalent that takes the stored file as is.'
-        : 'Not sent by this version.';
+        ? agoMsg('notSent.noEquivalent', 'ArcGIS has no equivalent that takes the stored file as is.')
+        : agoMsg('notSent.generic', 'Not sent by this version.');
   for (const [type, count] of [...counts.entries()].sort()) report.notSent.push({ type, count, reason: reasonFor(type) });
-  if (source.groups.length > 0) report.notSent.push({ type: 'group', count: source.groups.length, reason: 'Groups are sent in a later step.' });
-  if (source.users.length > 0) report.notSent.push({ type: 'user', count: source.users.length, reason: 'People are not sent; items go to the signed-in ArcGIS user.' });
+  if (source.groups.length > 0) {
+    report.notSent.push({
+      type: 'group',
+      count: source.groups.length,
+      reason: agoMsg('notSent.groupsLater', 'Groups are sent in a later step.'),
+    });
+  }
+  if (source.users.length > 0) {
+    report.notSent.push({
+      type: 'user',
+      count: source.users.length,
+      reason: agoMsg('notSent.users', 'People are not sent; items go to the signed-in ArcGIS user.'),
+    });
+  }
   await args.progress?.(total, total, 'Done');
   return report;
 }
@@ -368,7 +426,13 @@ export async function runExport(args: {
   };
   const inPlan = (i: ExportItem) => {
     if (!args.planned || args.planned.has(i.id)) return true;
-    result.notes.push(`"${i.title}" was added after the dry run and was not sent. Run the dry run again to include it.`);
+    result.notes.push(
+      agoMsg(
+        'note.addedAfterPlan',
+        `"${i.title}" was added after the dry run and was not sent. Run the dry run again to include it.`,
+        { title: i.title },
+      ),
+    );
     return false;
   };
   const layerItems = source.items.filter((i) => i.type === 'data_layer' && selected(selection, i, 'feature_layers') && inPlan(i));
@@ -376,6 +440,8 @@ export async function runExport(args: {
   const total = layerItems.length + fileItems.length;
   let done = 0;
   const attachmentsByLayer = await attachmentIndex(source);
+  const cancelledNote = () =>
+    agoMsg('note.cancelled', 'Stopped because it was cancelled.');
 
   const guard = async (kind: MapKind, item: ExportItem, fn: () => Promise<void>) => {
     try {
@@ -384,13 +450,13 @@ export async function runExport(args: {
       // An expired sign-in ends the run; everything else fails one item.
       if (e instanceof AgoTokenError) throw e;
       const msg = e instanceof AgoWriteError || e instanceof Error ? e.message : String(e);
-      result.failed.push({ kind, sourceId: item.id, title: item.title, error: msg });
+      result.failed.push({ kind, sourceId: item.id, title: item.title, error: agoText(msg) });
     }
   };
 
   for (const item of layerItems) {
     if (await args.cancelled()) {
-      result.notes.push('Stopped because it was cancelled.');
+      result.notes.push(cancelledNote());
       break;
     }
     await args.progress(done, total, item.title);
@@ -399,7 +465,7 @@ export async function runExport(args: {
   }
   for (const item of fileItems) {
     if (await args.cancelled()) {
-      result.notes.push('Stopped because it was cancelled.');
+      result.notes.push(cancelledNote());
       break;
     }
     await args.progress(done, total, item.title);
@@ -425,7 +491,12 @@ async function sendLayerItem(a: {
   const { source, selection, store, client, username, item, result } = a;
   const defs = layerDefs(item.data);
   if (defs.length === 0) {
-    result.skipped.push({ kind: 'feature_layer', sourceId: item.id, title: item.title, reason: 'No stored layer definition.' });
+    result.skipped.push({
+      kind: 'feature_layer',
+      sourceId: item.id,
+      title: item.title,
+      reason: agoMsg('skip.noDefinition', 'No stored layer definition.'),
+    });
     return;
   }
   // Read pass for the fingerprint, before anything is sent.
@@ -437,11 +508,21 @@ async function sendLayerItem(a: {
   const there = existing ? await client.itemExists(existing.targetId) : false;
   const status = statusFor(existing, fingerprint, selection.onChanged, there);
   if (status === 'unchanged') {
-    result.skipped.push({ kind: 'feature_layer', sourceId: item.id, title: item.title, reason: 'Already sent and unchanged.' });
+    result.skipped.push({
+      kind: 'feature_layer',
+      sourceId: item.id,
+      title: item.title,
+      reason: agoMsg('skip.unchanged', 'Already sent and unchanged.'),
+    });
     return;
   }
   if (status === 'changed_skip') {
-    result.skipped.push({ kind: 'feature_layer', sourceId: item.id, title: item.title, reason: 'Already sent and changed since; left as it is.' });
+    result.skipped.push({
+      kind: 'feature_layer',
+      sourceId: item.id,
+      title: item.title,
+      reason: agoMsg('skip.changed', 'Already sent and changed since; left as it is.'),
+    });
     return;
   }
   // An interrupted replace refills the same item, so what was built on it survives.
@@ -465,7 +546,10 @@ async function sendLayerItem(a: {
         kind: 'feature_layer',
         sourceId: item.id,
         title: item.title,
-        reason: 'The fields changed since it was sent. Delete the copy in ArcGIS and run again to send the new fields.',
+        reason: agoMsg(
+          'skip.schemaChanged',
+          'The fields changed since it was sent. Delete the copy in ArcGIS and run again to send the new fields.',
+        ),
       });
       return;
     }
@@ -541,7 +625,7 @@ async function sendLayerItem(a: {
       }
     }
     for (const n of statNotes(stats, (t) => plan.fields.find((f) => f.target === t)?.source ?? t)) {
-      result.notes.push(`${item.title} / ${def.name}: ${n}`);
+      result.notes.push(agoScoped(`${item.title} / ${def.name}`, n));
     }
   }
 
@@ -571,24 +655,44 @@ async function sendAttachment(
     const obj = await source.openObject(at.storageKey);
     const bytes = await readAll(obj.body, MAX_ATTACHMENT_BYTES);
     if (!bytes) {
-      result.notes.push(`Attachment "${at.fileName}" is larger than ${Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MB and was not sent.`);
+      const mb = Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024);
+      result.notes.push(
+        agoMsg(
+          'note.attachmentTooLarge',
+          `Attachment "${at.fileName}" is larger than ${mb} MB and was not sent.`,
+          { fileName: at.fileName, mb },
+        ),
+      );
       return false;
     }
     await client.addAttachment(layerUrl, objectId, { field: 'attachment', fileName: at.fileName, mime: at.mime || 'application/octet-stream', bytes });
     return true;
   } catch (e) {
     if (e instanceof AgoTokenError) throw e;
-    result.notes.push(`Attachment "${at.fileName}" was not sent: ${e instanceof Error ? e.message : String(e)}`);
+    const error = e instanceof Error ? e.message : String(e);
+    result.notes.push(
+      agoMsg(
+        'note.attachmentFailed',
+        `Attachment "${at.fileName}" was not sent: ${error}`,
+        { fileName: at.fileName, error },
+      ),
+    );
     return false;
   }
 }
 
-function itemFileKeysOf(item: ExportItem, orgId: string, warn: (m: string) => void): { key: string; fileName: string; size: number | null } | null {
+function itemFileKeysOf(item: ExportItem, orgId: string, warn: (m: ExportAgoMsg) => void): { key: string; fileName: string; size: number | null } | null {
   const d = item.data as Record<string, unknown> | null;
   if (!d || typeof d.storageKey !== 'string' || !d.storageKey) return null;
   const key = d.storageKey;
   if (!keyIsOursToRead(key, 'item-file', orgId)) {
-    warn(`Skipped a file of "${item.title}" that is not stored where files are kept.`);
+    warn(
+      agoMsg(
+        'warn.fileKeyForeign',
+        `Skipped a file of "${item.title}" that is not stored where files are kept.`,
+        { title: item.title },
+      ),
+    );
     return null;
   }
   const fileName = typeof d.fileName === 'string' && d.fileName ? d.fileName : key.split('/').pop()!;
@@ -616,11 +720,21 @@ async function sendFileItem(a: {
   const keys = itemFileKeysOf(item, a.orgId, (m) => result.notes.push(m));
   const kind = keys ? fileTypeOf(keys.fileName) : null;
   if (!keys || !kind) {
-    result.skipped.push({ kind: 'file', sourceId: item.id, title: item.title, reason: 'No stored file, or no matching ArcGIS item type.' });
+    result.skipped.push({
+      kind: 'file',
+      sourceId: item.id,
+      title: item.title,
+      reason: agoMsg('skip.noFileOrType', 'No stored file, or no matching ArcGIS item type.'),
+    });
     return;
   }
   if ((keys.size ?? 0) > MAX_FILE_BYTES) {
-    result.skipped.push({ kind: 'file', sourceId: item.id, title: item.title, reason: 'Too large for this version.' });
+    result.skipped.push({
+      kind: 'file',
+      sourceId: item.id,
+      title: item.title,
+      reason: agoMsg('skip.tooLarge', 'Too large for this version.'),
+    });
     return;
   }
   const fingerprint = fileFingerprint(item, keys);
@@ -632,14 +746,22 @@ async function sendFileItem(a: {
       kind: 'file',
       sourceId: item.id,
       title: item.title,
-      reason: status === 'unchanged' ? 'Already sent and unchanged.' : 'Already sent and changed since; left as it is.',
+      reason:
+        status === 'unchanged'
+          ? agoMsg('skip.unchanged', 'Already sent and unchanged.')
+          : agoMsg('skip.changed', 'Already sent and changed since; left as it is.'),
     });
     return;
   }
   const obj = await source.openObject(keys.key);
   const bytes = await readAll(obj.body, MAX_FILE_BYTES);
   if (!bytes) {
-    result.skipped.push({ kind: 'file', sourceId: item.id, title: item.title, reason: 'Too large for this version.' });
+    result.skipped.push({
+      kind: 'file',
+      sourceId: item.id,
+      title: item.title,
+      reason: agoMsg('skip.tooLarge', 'Too large for this version.'),
+    });
     return;
   }
   const file: FilePart = { field: 'file', fileName: keys.fileName, mime: kind.mime, bytes };

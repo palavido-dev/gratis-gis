@@ -292,7 +292,8 @@ d('export to ArcGIS', () => {
     const job = await signIn();
     await svc.startPlan(userA, job.id, {});
     const planned = await settle(job.id, ['planned']);
-    expect(planned.plan!.blockers.join(' ')).toMatch(/publishFeatures/);
+    expect(planned.plan!.blockers.map((b) => (typeof b === 'string' ? b : b.text)).join(' ')).toMatch(/publishFeatures/);
+    expect(planned.plan!.blockers.some((b) => typeof b !== 'string' && b.code === 'blocker.missingPrivilege')).toBe(true);
     await expect(svc.startRun(userA, job.id, {})).rejects.toThrow(/cannot be sent yet/);
   });
 
@@ -310,7 +311,9 @@ d('export to ArcGIS', () => {
     await svc.startRun(userA, job.id, {});
     const failed = await settle(job.id, ['failed', 'succeeded']);
     expect(failed.status).toBe('failed');
-    expect(failed.errorMessage).toMatch(/Sign in again/);
+    expect(
+      typeof failed.errorMessage === 'string' ? failed.errorMessage : failed.errorMessage?.text,
+    ).toMatch(/Sign in again/);
     expect(failed.tokenExpiresAt).toBeNull();
   });
 
@@ -360,7 +363,10 @@ d('export to ArcGIS', () => {
     expect((await pool.query(`SELECT encrypted_token FROM ago_export_job WHERE id = $1`, [job.id])).rows[0].encrypted_token).toBeNull();
     const after = await svc.get(userA, stuck.id);
     expect(after.status).toBe('failed');
-    expect(after.errorMessage).toMatch(/Sign in again/);
+    expect(
+      typeof after.errorMessage === 'string' ? after.errorMessage : after.errorMessage?.text,
+    ).toMatch(/Sign in again/);
+    expect(typeof after.errorMessage === 'object' && after.errorMessage?.code).toBe('error.stale');
     expect((await pool.query(`SELECT encrypted_token FROM ago_export_job WHERE id = $1`, [stuck.id])).rows[0].encrypted_token).toBeNull();
   });
 });

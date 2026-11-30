@@ -5175,6 +5175,149 @@ export const es: Partial<CatalogShape> = {
       cancelled:
         'Cancelado',
     },
+    itemType: {
+      map: 'Mapa',
+      tile_layer: 'Capa de teselas',
+      point_cloud: 'Nube de puntos',
+      group: 'Grupo',
+      user: 'Usuario',
+      form: 'Formulario',
+      web_app: 'Aplicación web',
+      dashboard: 'Panel',
+      basemap: 'Mapa base',
+      pick_list: 'Lista de selección',
+      derived_layer: 'Capa derivada',
+      folder: 'Carpeta',
+      editor: 'Editor',
+      tool: 'Herramienta',
+      service: 'Servicio',
+      arcgis_service: 'Servicio ArcGIS',
+      wms_service: 'Servicio WMS',
+      wfs_service: 'Servicio WFS',
+      geocoding_service: 'Servicio de geocodificación',
+      report_template: 'Plantilla de informe',
+      print_template: 'Plantilla de impresión',
+      app_template: 'Plantilla de aplicación',
+      theme: 'Tema',
+      data_collection: 'Recopilación de datos',
+      geo_boundary: 'Límite geográfico',
+      layer_package: 'Paquete de capas',
+      widget_package: 'Paquete de widgets',
+      form_submission_collection: 'Colección de envíos de formulario',
+      script: 'Script',
+    },
+    msg: {
+      layer: {
+        noDefinition:
+          'Esta capa no tiene una definición de capa almacenada, por lo que no hay nada que enviar.',
+        changedSkip:
+          'Ya se envió y ha cambiado desde entonces. En ArcGIS se deja como está; elija «reemplazar» para enviar los cambios.',
+        resume:
+          'Una ejecución anterior se detuvo a mitad. La copia en ArcGIS se reconstruye desde cero.',
+        bigAttachments:
+          '{count, plural, one {# adjunto es} other {# adjuntos son}} mayor(es) que {mb} MB y no se enviará(n).',
+      },
+      file: {
+        notFound:
+          'No se encontró el archivo almacenado de este elemento.',
+        noType:
+          'ArcGIS no tiene un tipo de elemento coincidente para este tipo de archivo.',
+        tooLarge:
+          'Supera los {mb} MB, que esta versión no carga. Envíelo manualmente desde ArcGIS Pro o desde la página web.',
+      },
+      warn: {
+        xssStrip:
+          'ArcGIS elimina el marcado no seguro (como etiquetas script) de los valores de texto al añadirlos. Los valores que lo contengan llegarán modificados.',
+        fileKeyForeign:
+          'Se omitió un archivo de «{title}» que no está almacenado donde se guardan los archivos.',
+        privilegesUnknown:
+          'ArcGIS no enumeró los privilegios de este usuario, por lo que no se comprobaron. Una ejecución puede detenerse en lo primero que el usuario no pueda hacer.',
+        serversUnknown:
+          'ArcGIS no enumeró los servidores que usa, por lo que una ejecución puede rechazar un servicio creado en otro servidor. Es habitual en portales Enterprise con un servidor de alojamiento aparte; la ejecución lo informa si ocurre.',
+        throttled:
+          'ArcGIS nos pidió ir más despacio durante la comprobación.',
+      },
+      notSent: {
+        mapsLater:
+          'Los mapas se envían en un paso posterior.',
+        noEquivalent:
+          'ArcGIS no tiene un equivalente que acepte el archivo almacenado tal cual.',
+        generic:
+          'No lo envía esta versión.',
+        groupsLater:
+          'Los grupos se envían en un paso posterior.',
+        users:
+          'Las personas no se envían; los elementos van al usuario de ArcGIS con el que se inició sesión.',
+      },
+      note: {
+        addedAfterPlan:
+          '«{title}» se añadió después de la simulación y no se envió. Ejecute de nuevo la simulación para incluirlo.',
+        cancelled:
+          'Se detuvo porque se canceló.',
+        attachmentTooLarge:
+          'El adjunto «{fileName}» supera los {mb} MB y no se envió.',
+        attachmentFailed:
+          'El adjunto «{fileName}» no se envió: {error}',
+      },
+      skip: {
+        noDefinition:
+          'No hay definición de capa almacenada.',
+        unchanged:
+          'Ya enviado y sin cambios.',
+        changed:
+          'Ya enviado y cambiado desde entonces; se deja como está.',
+        schemaChanged:
+          'Los campos cambiaron desde que se envió. Elimine la copia en ArcGIS y vuelva a ejecutar para enviar los campos nuevos.',
+        noFileOrType:
+          'No hay archivo almacenado, o no hay un tipo de elemento de ArcGIS coincidente.',
+        tooLarge:
+          'Demasiado grande para esta versión.',
+      },
+      blocker: {
+        missingPrivilege:
+          'El usuario de ArcGIS «{user}» no tiene el privilegio {privilege}, necesario para enviar {category}. Pida a un administrador de ArcGIS un rol que lo tenga.',
+      },
+      error: {
+        couldNotRun:
+          'La exportación no pudo ejecutarse.',
+        signInExpired:
+          'La sesión de ArcGIS ha caducado. Inicie sesión de nuevo.',
+        dryRunFailed:
+          'La simulación falló.',
+        cancelled:
+          'Cancelado.',
+        signInExpiredMidRun:
+          'La sesión de ArcGIS caducó a mitad. Inicie sesión de nuevo y vuelva a ejecutar: lo ya enviado se recuerda y no se envía dos veces.',
+        exportFailed:
+          'La exportación falló.',
+        stale:
+          'La exportación se detuvo antes de terminar (el servidor se interrumpió). Inicie sesión de nuevo y vuelva a ejecutar: lo ya enviado se recuerda.',
+      },
+      convert: {
+        fieldRenamed:
+          'El campo «{source}» se llama «{target}» allí (los nombres son letras, dígitos y guion bajo).',
+        multiSelect:
+          'El campo «{name}» contiene varias opciones; se envían como un solo texto separado por comas.',
+        pickListNonNumeric:
+          'La lista de selección de «{name}» tiene códigos que no son números, por lo que no se envió.',
+        pickListShared:
+          'La lista de selección de «{name}» es un elemento de lista compartido; no se envió como dominio.',
+        rangeNotNumber:
+          'El rango de «{name}» no se envió (no es una columna numérica).',
+        notPoint:
+          'Una entidad de una capa de puntos que no es un solo punto se dejó sin ubicación.',
+        notLine:
+          'Una entidad de una capa de líneas que no es una línea se dejó sin ubicación.',
+        notPolygon:
+          'Una entidad de una capa de polígonos que no es un polígono se dejó sin ubicación.',
+        truncated:
+          '{count, plural, one {# valor} other {# valores}} de «{field}» superaban el ancho del campo y se truncaron.',
+        outOfRange:
+          '{count, plural, one {# valor} other {# valores}} de «{field}» no son números enteros en el rango y se dejaron vacíos.',
+        noGeometry:
+          '{count, plural, one {# entidad no tiene} other {# entidades no tienen}} una ubicación usable y se enviaron sin ella.',
+      },
+    },
   },
 
   /** Form designer + runtime (#162). */

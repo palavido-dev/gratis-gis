@@ -5105,6 +5105,149 @@ export const fr: Partial<CatalogShape> = {
       cancelled:
         'Annulé',
     },
+    itemType: {
+      map: 'Carte',
+      tile_layer: 'Couche de tuiles',
+      point_cloud: 'Nuage de points',
+      group: 'Groupe',
+      user: 'Utilisateur',
+      form: 'Formulaire',
+      web_app: 'Application web',
+      dashboard: 'Tableau de bord',
+      basemap: 'Fond de carte',
+      pick_list: 'Liste de choix',
+      derived_layer: 'Couche dérivée',
+      folder: 'Dossier',
+      editor: 'Éditeur',
+      tool: 'Outil',
+      service: 'Service',
+      arcgis_service: 'Service ArcGIS',
+      wms_service: 'Service WMS',
+      wfs_service: 'Service WFS',
+      geocoding_service: 'Service de géocodage',
+      report_template: 'Modèle de rapport',
+      print_template: 'Modèle d\'impression',
+      app_template: 'Modèle d\'application',
+      theme: 'Thème',
+      data_collection: 'Collecte de données',
+      geo_boundary: 'Limite géographique',
+      layer_package: 'Paquetage de couches',
+      widget_package: 'Paquetage de widgets',
+      form_submission_collection: 'Collection de réponses de formulaire',
+      script: 'Script',
+    },
+    msg: {
+      layer: {
+        noDefinition:
+          'Cette couche n\'a pas de définition de couche enregistrée, il n\'y a donc rien à envoyer.',
+        changedSkip:
+          'Déjà envoyée et modifiée depuis. Elle reste telle quelle dans ArcGIS ; choisissez « remplacer » pour envoyer les modifications.',
+        resume:
+          'Une exécution précédente s\'est arrêtée en cours de route. La copie dans ArcGIS est reconstruite depuis le début.',
+        bigAttachments:
+          '{count, plural, one {# pièce jointe est} other {# pièces jointes sont}} plus grande(s) que {mb} Mo et ne sera(ont) pas envoyée(s).',
+      },
+      file: {
+        notFound:
+          'Le fichier enregistré de cet élément est introuvable.',
+        noType:
+          'ArcGIS n\'a pas de type d\'élément correspondant à ce type de fichier.',
+        tooLarge:
+          'Plus grand que {mb} Mo, taille que cette version n\'envoie pas. Envoyez-le manuellement depuis ArcGIS Pro ou la page web.',
+      },
+      warn: {
+        xssStrip:
+          'ArcGIS supprime le balisage non sûr (comme les balises script) des valeurs textuelles lors de l\'ajout. Les valeurs qui en contiennent arriveront modifiées.',
+        fileKeyForeign:
+          'Un fichier de « {title} » a été ignoré car il n\'est pas stocké là où les fichiers sont conservés.',
+        privilegesUnknown:
+          'ArcGIS n\'a pas listé les privilèges de cet utilisateur, ils n\'ont donc pas été vérifiés. Une exécution peut s\'arrêter au premier acte que l\'utilisateur n\'a pas le droit de faire.',
+        serversUnknown:
+          'ArcGIS n\'a pas listé les serveurs qu\'il utilise ; une exécution peut refuser un service créé sur un autre serveur. C\'est courant sur les portails Enterprise avec un serveur d\'hébergement distinct ; l\'exécution le signale le cas échéant.',
+        throttled:
+          'ArcGIS nous a demandé de ralentir pendant la vérification.',
+      },
+      notSent: {
+        mapsLater:
+          'Les cartes sont envoyées dans une étape ultérieure.',
+        noEquivalent:
+          'ArcGIS n\'a pas d\'équivalent qui prenne le fichier enregistré tel quel.',
+        generic:
+          'Non envoyé par cette version.',
+        groupsLater:
+          'Les groupes sont envoyés dans une étape ultérieure.',
+        users:
+          'Les personnes ne sont pas envoyées ; les éléments vont à l\'utilisateur ArcGIS connecté.',
+      },
+      note: {
+        addedAfterPlan:
+          '« {title} » a été ajouté après la simulation et n\'a pas été envoyé. Relancez la simulation pour l\'inclure.',
+        cancelled:
+          'Arrêté car l\'export a été annulé.',
+        attachmentTooLarge:
+          'La pièce jointe « {fileName} » dépasse {mb} Mo et n\'a pas été envoyée.',
+        attachmentFailed:
+          'La pièce jointe « {fileName} » n\'a pas été envoyée : {error}',
+      },
+      skip: {
+        noDefinition:
+          'Aucune définition de couche enregistrée.',
+        unchanged:
+          'Déjà envoyé et inchangé.',
+        changed:
+          'Déjà envoyé et modifié depuis ; laissé tel quel.',
+        schemaChanged:
+          'Les champs ont changé depuis l\'envoi. Supprimez la copie dans ArcGIS et relancez pour envoyer les nouveaux champs.',
+        noFileOrType:
+          'Aucun fichier enregistré, ou aucun type d\'élément ArcGIS correspondant.',
+        tooLarge:
+          'Trop volumineux pour cette version.',
+      },
+      blocker: {
+        missingPrivilege:
+          'L\'utilisateur ArcGIS « {user} » n\'a pas le privilège {privilege}, nécessaire pour envoyer {category}. Demandez à un administrateur ArcGIS un rôle qui le possède.',
+      },
+      error: {
+        couldNotRun:
+          'L\'export n\'a pas pu s\'exécuter.',
+        signInExpired:
+          'La connexion ArcGIS a expiré. Connectez-vous à nouveau.',
+        dryRunFailed:
+          'La simulation a échoué.',
+        cancelled:
+          'Annulé.',
+        signInExpiredMidRun:
+          'La connexion ArcGIS a expiré en cours de route. Connectez-vous à nouveau et relancez : ce qui a déjà été envoyé est mémorisé et n\'est pas renvoyé.',
+        exportFailed:
+          'L\'export a échoué.',
+        stale:
+          'L\'export s\'est arrêté avant la fin (le serveur a été interrompu). Connectez-vous à nouveau et relancez : ce qui a déjà été envoyé est mémorisé.',
+      },
+      convert: {
+        fieldRenamed:
+          'Le champ « {source} » s\'appelle « {target} » de l\'autre côté (les noms sont des lettres, des chiffres et le soulignement).',
+        multiSelect:
+          'Le champ « {name} » contient plusieurs choix ; ils sont envoyés sous forme d\'un seul texte séparé par des virgules.',
+        pickListNonNumeric:
+          'La liste de choix de « {name} » a des codes qui ne sont pas des nombres, elle n\'a donc pas été envoyée.',
+        pickListShared:
+          'La liste de choix de « {name} » est un élément de liste partagé ; elle n\'a pas été envoyée comme domaine.',
+        rangeNotNumber:
+          'La plage de « {name} » n\'a pas été envoyée (ce n\'est pas une colonne numérique).',
+        notPoint:
+          'Une entité de couche ponctuelle qui n\'est pas un point unique a été laissée sans emplacement.',
+        notLine:
+          'Une entité de couche linéaire qui n\'est pas une ligne a été laissée sans emplacement.',
+        notPolygon:
+          'Une entité de couche surfacique qui n\'est pas un polygone a été laissée sans emplacement.',
+        truncated:
+          '{count, plural, one {# valeur} other {# valeurs}} de « {field} » dépassai(en)t la largeur du champ et ont été tronquée(s).',
+        outOfRange:
+          '{count, plural, one {# valeur} other {# valeurs}} de « {field} » ne sont pas des nombres entiers dans la plage et ont été laissée(s) vide(s).',
+        noGeometry:
+          '{count, plural, one {# entité n\'a} other {# entités n\'ont}} pas d\'emplacement utilisable et ont été envoyée(s) sans.',
+      },
+    },
   },
 
   /** Form designer + runtime (#162). */

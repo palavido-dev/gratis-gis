@@ -5339,6 +5339,149 @@ export const en = {
       cancelled:
         'Cancelled',
     },
+    itemType: {
+      map: 'Map',
+      tile_layer: 'Tile layer',
+      point_cloud: 'Point cloud',
+      group: 'Group',
+      user: 'User',
+      form: 'Form',
+      web_app: 'Web app',
+      dashboard: 'Dashboard',
+      basemap: 'Basemap',
+      pick_list: 'Pick list',
+      derived_layer: 'Derived layer',
+      folder: 'Folder',
+      editor: 'Editor',
+      tool: 'Tool',
+      service: 'Service',
+      arcgis_service: 'ArcGIS service',
+      wms_service: 'WMS service',
+      wfs_service: 'WFS service',
+      geocoding_service: 'Geocoding service',
+      report_template: 'Report template',
+      print_template: 'Print template',
+      app_template: 'App template',
+      theme: 'Theme',
+      data_collection: 'Data collection',
+      geo_boundary: 'Geo boundary',
+      layer_package: 'Layer package',
+      widget_package: 'Widget package',
+      form_submission_collection: 'Form submission collection',
+      script: 'Script',
+    },
+    msg: {
+      layer: {
+        noDefinition:
+          'This layer has no stored layer definition, so there is nothing to send.',
+        changedSkip:
+          'Sent before and changed since. It is left as it is in ArcGIS; choose "replace" to send the changes.',
+        resume:
+          'An earlier run stopped partway. The copy in ArcGIS is rebuilt from scratch.',
+        bigAttachments:
+          '{count, plural, one {# attachment is} other {# attachments are}} larger than {mb} MB and will not be sent.',
+      },
+      file: {
+        notFound:
+          'The stored file could not be found for this item.',
+        noType:
+          'ArcGIS has no matching item type for this kind of file.',
+        tooLarge:
+          'Larger than {mb} MB, which this version does not upload. Send it from ArcGIS Pro or the web page by hand.',
+      },
+      warn: {
+        xssStrip:
+          'ArcGIS removes unsafe markup (such as script tags) from text values when they are added. Values that contain it will arrive changed.',
+        fileKeyForeign:
+          'Skipped a file of "{title}" that is not stored where files are kept.',
+        privilegesUnknown:
+          'ArcGIS did not list this user\'s privileges, so they were not checked. A run may stop at the first thing the user may not do.',
+        serversUnknown:
+          'ArcGIS did not list the servers it uses, so a run may refuse a service it creates on another server. This is usual on Enterprise portals set up with a separate hosting server; the run reports it if it happens.',
+        throttled:
+          'ArcGIS asked us to slow down during the check.',
+      },
+      notSent: {
+        mapsLater:
+          'Maps are sent in a later step.',
+        noEquivalent:
+          'ArcGIS has no equivalent that takes the stored file as is.',
+        generic:
+          'Not sent by this version.',
+        groupsLater:
+          'Groups are sent in a later step.',
+        users:
+          'People are not sent; items go to the signed-in ArcGIS user.',
+      },
+      note: {
+        addedAfterPlan:
+          '"{title}" was added after the dry run and was not sent. Run the dry run again to include it.',
+        cancelled:
+          'Stopped because it was cancelled.',
+        attachmentTooLarge:
+          'Attachment "{fileName}" is larger than {mb} MB and was not sent.',
+        attachmentFailed:
+          'Attachment "{fileName}" was not sent: {error}',
+      },
+      skip: {
+        noDefinition:
+          'No stored layer definition.',
+        unchanged:
+          'Already sent and unchanged.',
+        changed:
+          'Already sent and changed since; left as it is.',
+        schemaChanged:
+          'The fields changed since it was sent. Delete the copy in ArcGIS and run again to send the new fields.',
+        noFileOrType:
+          'No stored file, or no matching ArcGIS item type.',
+        tooLarge:
+          'Too large for this version.',
+      },
+      blocker: {
+        missingPrivilege:
+          'The ArcGIS user "{user}" lacks the privilege {privilege}, which sending {category} needs. Ask an ArcGIS administrator for a role that has it.',
+      },
+      error: {
+        couldNotRun:
+          'The export could not run.',
+        signInExpired:
+          'The ArcGIS sign-in has expired. Sign in again.',
+        dryRunFailed:
+          'The dry run failed.',
+        cancelled:
+          'Cancelled.',
+        signInExpiredMidRun:
+          'The ArcGIS sign-in expired part way. Sign in again and run it again: what was already sent is remembered and not sent twice.',
+        exportFailed:
+          'The export failed.',
+        stale:
+          'The export stopped before it finished (the server was interrupted). Sign in again and run it again: what was already sent is remembered.',
+      },
+      convert: {
+        fieldRenamed:
+          'Field "{source}" is named "{target}" there (names are letters, digits and underscore).',
+        multiSelect:
+          'Field "{name}" holds several choices; they are sent as one comma separated text.',
+        pickListNonNumeric:
+          'The pick list of "{name}" has codes that are not numbers, so it was not sent.',
+        pickListShared:
+          'The pick list of "{name}" is a shared list item; it was not sent as a domain.',
+        rangeNotNumber:
+          'The range of "{name}" was not sent (not a number column).',
+        notPoint:
+          'A point layer feature that is not a single point was left without a location.',
+        notLine:
+          'A line layer feature that is not a line was left without a location.',
+        notPolygon:
+          'A polygon layer feature that is not a polygon was left without a location.',
+        truncated:
+          '{count, plural, one {# value} other {# values}} of "{field}" were longer than the field width and were cut.',
+        outOfRange:
+          '{count, plural, one {# value} other {# values}} of "{field}" are not whole numbers in range and were left empty.',
+        noGeometry:
+          '{count, plural, one {# feature has} other {# features have}} no usable location and were sent without one.',
+      },
+    },
   },
 
   /** Form designer + runtime (#162). */

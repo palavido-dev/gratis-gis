@@ -5,11 +5,18 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, Loader2, LogIn } from 'lucide-react';
 import { apiErrorMessage } from '@/lib/api-error';
+import {
+  formatExportAgoItemType,
+  formatExportAgoMessage,
+  type ExportAgoMsg,
+} from '@/lib/export-ago-message';
 import { useT } from '@/lib/i18n/locale-context';
 
 const BASE = '/api/portal/admin/export-ago';
 const CATEGORIES = ['feature_layers', 'files'] as const;
 type Category = (typeof CATEGORIES)[number];
+/** Older jobs may still hold a plain English string. */
+type AgoMsg = ExportAgoMsg | string;
 
 interface Connection {
   id: string;
@@ -21,7 +28,7 @@ interface PlanEntry {
   itemId: string;
   title: string;
   status: string;
-  notes: string[];
+  notes: AgoMsg[];
   layers?: Array<{ layerId: string; name: string; features: number; attachments: number }>;
   fileName?: string;
 }
@@ -30,16 +37,16 @@ interface Plan {
   selection: { categories: Category[]; excludeItemIds: string[]; onChanged: 'skip' | 'replace' };
   layers: PlanEntry[];
   files: PlanEntry[];
-  notSent: Array<{ type: string; count: number; reason: string }>;
-  warnings: string[];
-  blockers: string[];
+  notSent: Array<{ type: string; count: number; reason: AgoMsg }>;
+  warnings: AgoMsg[];
+  blockers: AgoMsg[];
 }
 
 interface RunResult {
   sent: Array<{ title: string; features?: number; attachments?: number }>;
-  skipped: Array<{ title: string; reason: string }>;
-  failed: Array<{ title: string; error: string }>;
-  notes: string[];
+  skipped: Array<{ title: string; reason: AgoMsg }>;
+  failed: Array<{ title: string; error: AgoMsg }>;
+  notes: AgoMsg[];
 }
 
 interface Job {
@@ -52,7 +59,7 @@ interface Job {
   total: number;
   done: number;
   currentItem: string | null;
-  errorMessage: string | null;
+  errorMessage: AgoMsg | null;
   tokenExpiresAt: string | null;
 }
 
@@ -238,7 +245,7 @@ export function ToAgoView() {
       {job.errorMessage && (
         <p className="flex items-start gap-1.5 text-sm text-danger">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          {job.errorMessage}
+          {formatExportAgoMessage(t, job.errorMessage)}
         </p>
       )}
       {busyNow && (
@@ -252,11 +259,11 @@ export function ToAgoView() {
       {plan && (
         <section className="rounded-lg border border-border bg-surface-1 p-4">
           <h2 className="text-sm font-semibold">{t('adminExportAgo.planHeading')}</h2>
-          {plan.blockers.map((b) => (
-            <p key={b} className="mt-2 text-sm text-danger">{b}</p>
+          {plan.blockers.map((b, i) => (
+            <p key={i} className="mt-2 text-sm text-danger">{formatExportAgoMessage(t, b)}</p>
           ))}
           {plan.warnings.map((w, i) => (
-            <p key={i} className="mt-2 text-sm text-warn">{w}</p>
+            <p key={i} className="mt-2 text-sm text-warn">{formatExportAgoMessage(t, w)}</p>
           ))}
           <table className="mt-3 w-full text-left text-sm">
             <tbody>
@@ -271,7 +278,7 @@ export function ToAgoView() {
                   <td className="py-1.5">
                     {statusLabel(e.status)}
                     {e.notes.map((n, i) => (
-                      <p key={i} className="text-xs text-muted">{n}</p>
+                      <p key={i} className="text-xs text-muted">{formatExportAgoMessage(t, n)}</p>
                     ))}
                   </td>
                 </tr>
@@ -283,7 +290,9 @@ export function ToAgoView() {
               <h3 className="text-xs font-medium text-muted">{t('adminExportAgo.notSentHeading')}</h3>
               <ul className="mt-1 text-sm text-muted">
                 {plan.notSent.map((n) => (
-                  <li key={n.type}>{n.type} × {n.count}: {n.reason}</li>
+                  <li key={n.type}>
+                    {formatExportAgoItemType(t, n.type)} × {n.count}: {formatExportAgoMessage(t, n.reason)}
+                  </li>
                 ))}
               </ul>
             </div>
@@ -347,13 +356,17 @@ export function ToAgoView() {
             })}
           </p>
           {job.report.failed.map((f) => (
-            <p key={f.title} className="mt-1 text-sm text-danger">{f.title}: {f.error}</p>
+            <p key={f.title} className="mt-1 text-sm text-danger">
+              {f.title}: {formatExportAgoMessage(t, f.error)}
+            </p>
           ))}
           {job.report.skipped.map((s) => (
-            <p key={s.title} className="mt-1 text-xs text-muted">{s.title}: {s.reason}</p>
+            <p key={s.title} className="mt-1 text-xs text-muted">
+              {s.title}: {formatExportAgoMessage(t, s.reason)}
+            </p>
           ))}
           {job.report.notes.map((n, i) => (
-            <p key={i} className="mt-1 text-xs text-muted">{n}</p>
+            <p key={i} className="mt-1 text-xs text-muted">{formatExportAgoMessage(t, n)}</p>
           ))}
         </section>
       )}

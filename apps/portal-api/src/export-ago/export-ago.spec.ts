@@ -94,7 +94,8 @@ describe('esri conversion', () => {
     expect(byName['seen']!.field.type).toBe('esriFieldTypeDate');
     expect(byName['tags']!.field.type).toBe('esriFieldTypeString');
     expect((byName['kind']!.field.domain as { type: string }).type).toBe('codedValue');
-    expect(plan.notes.join(' ')).toMatch(/several choices/);
+    expect(plan.notes.map((n) => n.text).join(' ')).toMatch(/several choices/);
+    expect(plan.notes.some((n) => n.code === 'convert.multiSelect')).toBe(true);
     expect(esriFieldName('1abc', new Set())).toBe('f_1abc');
   });
 
@@ -460,7 +461,9 @@ describe('export to ArcGIS against the fixture server', () => {
     expect(plan.files[0]).toMatchObject({ title: 'Manual', status: 'create' });
     expect(plan.totals).toMatchObject({ layerItems: 1, features: 5, attachments: 1, files: 1 });
     // The map item is named as not sent, not dropped quietly.
-    expect(plan.notSent).toEqual([{ type: 'map', count: 1, reason: expect.stringMatching(/later step/) }]);
+    expect(plan.notSent).toEqual([
+      { type: 'map', count: 1, reason: expect.objectContaining({ code: 'notSent.mapsLater', text: expect.stringMatching(/later step/) }) },
+    ]);
   });
 
   it('counts match per layer after a run, with attachments and the file', async () => {
@@ -492,7 +495,10 @@ describe('export to ArcGIS against the fixture server', () => {
     ago.log.length = 0;
     const second = await run();
     expect(second.sent).toEqual([]);
-    expect(second.skipped.map((s) => s.reason)).toEqual(['Already sent and unchanged.', 'Already sent and unchanged.']);
+    expect(second.skipped.map((s) => s.reason)).toEqual([
+      expect.objectContaining({ code: 'skip.unchanged', text: 'Already sent and unchanged.' }),
+      expect.objectContaining({ code: 'skip.unchanged', text: 'Already sent and unchanged.' }),
+    ]);
     expect(writes()).toHaveLength(0);
     expect(ago.services.size).toBe(1);
   });
@@ -502,7 +508,8 @@ describe('export to ArcGIS against the fixture server', () => {
     mem.layers.get(`${LAYER_ITEM}:main`)!.push(feature('f4', { name: 'H4', psi: 40 }, [-103, 43]));
     ago.log.length = 0;
     const skipped = await run();
-    expect(skipped.skipped[0]!.reason).toMatch(/changed since/);
+    expect(skipped.skipped[0]!.reason.text).toMatch(/changed since/);
+    expect(skipped.skipped[0]!.reason.code).toBe('skip.changed');
     expect(writes()).toHaveLength(0);
 
     const planned = await planExport({ orgId: ORG, source: mem.source(), selection: { ...SELECTION, onChanged: 'replace' }, store: mem.store(), client });
@@ -523,7 +530,8 @@ describe('export to ArcGIS against the fixture server', () => {
     const it = mem.items[0]!;
     (it.data as { layers: Array<{ fields: unknown[] }> }).layers[0]!.fields.push({ name: 'extra', label: 'Extra', type: 'string', nullable: true });
     const res = await run({ ...SELECTION, onChanged: 'replace' });
-    expect(res.skipped[0]!.reason).toMatch(/fields changed/);
+    expect(res.skipped[0]!.reason.text).toMatch(/fields changed/);
+    expect(res.skipped[0]!.reason.code).toBe('skip.schemaChanged');
   });
 
   it('an interrupted replace refills the same ArcGIS item instead of deleting it', async () => {
@@ -567,7 +575,8 @@ describe('export to ArcGIS against the fixture server', () => {
       cancelled: async () => false,
     });
     expect(res.sent.map((s) => s.title)).toEqual(['Manual']);
-    expect(res.notes.join(' ')).toMatch(/Hydrants.*added after the dry run/);
+    expect(res.notes.map((n) => n.text).join(' ')).toMatch(/Hydrants.*added after the dry run/);
+    expect(res.notes.some((n) => n.code === 'note.addedAfterPlan')).toBe(true);
   });
 
   it('rebuilds a layer an earlier run left half done, without a second copy', async () => {
@@ -639,7 +648,8 @@ describe('export to ArcGIS against the fixture server', () => {
       cancelled: async () => ++calls > 1,
     });
     expect(result.sent.map((s) => s.title)).toEqual(['Hydrants']);
-    expect(result.notes.join(' ')).toMatch(/cancelled/);
+    expect(result.notes.map((n) => n.text).join(' ')).toMatch(/cancelled/);
+    expect(result.notes.some((n) => n.code === 'note.cancelled')).toBe(true);
   });
 
   it('refuses a service address on a server the portal does not list, and cleans up', async () => {
@@ -654,7 +664,8 @@ describe('export to ArcGIS against the fixture server', () => {
       return res;
     }) as typeof fetch;
     const result = await run({ ...SELECTION, categories: ['feature_layers'] });
-    expect(result.failed[0]!.error).toMatch(/does not list/);
+    expect(result.failed[0]!.error.text).toMatch(/does not list/);
+    expect(result.failed[0]!.error.code).toBe('legacy.text');
     expect(ago.log.every((r) => !r.url.includes('attacker.example.test'))).toBe(true);
     expect(ago.services.size).toBe(0);
   });
@@ -673,7 +684,8 @@ describe('export to ArcGIS against the fixture server', () => {
     mem.objects.set(`item-file/o/${ORG}/bin`, Buffer.from('x'));
     const plan = await planExport({ orgId: ORG, source: mem.source(), selection: SELECTION, store: mem.store(), client });
     expect(plan.files.filter((f) => f.status === 'blocked').map((f) => f.title).sort()).toEqual(['Binary', 'Other org']);
-    expect(plan.warnings.join(' ')).toMatch(/not stored where files are kept/);
+    expect(plan.warnings.map((w) => w.text).join(' ')).toMatch(/not stored where files are kept/);
+    expect(plan.warnings.some((w) => w.code === 'warn.fileKeyForeign')).toBe(true);
     const res = await run();
     expect(res.sent.filter((s) => s.kind === 'file')).toHaveLength(1);
   });

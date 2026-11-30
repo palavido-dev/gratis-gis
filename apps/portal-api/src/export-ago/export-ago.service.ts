@@ -36,8 +36,13 @@ import {
 } from './export-oauth.js';
 import {
   EXPORT_CATEGORIES,
+  agoMsg,
+  agoText,
+  decodeAgoError,
+  encodeAgoError,
   planExport,
   runExport,
+  type ExportAgoMsg,
   type ExportCategory,
   type ExportSelection,
   type MapKind,
@@ -63,8 +68,10 @@ export const CONSENT_STATEMENT = [
 const HEARTBEAT_MS = 30_000;
 const RECLAIM_INTERVAL_MS = 60_000;
 const RECLAIM_AFTER_MS = 5 * 60_000;
-const STALE_MESSAGE =
-  'The export stopped before it finished (the server was interrupted). Sign in again and run it again: what was already sent is remembered.';
+const STALE_MESSAGE = agoMsg(
+  'error.stale',
+  'The export stopped before it finished (the server was interrupted). Sign in again and run it again: what was already sent is remembered.',
+);
 
 /** ArcGIS privileges a run needs, by what is sent. */
 const PRIVILEGES: Record<ExportCategory, string[]> = {
@@ -84,7 +91,8 @@ export interface AgoExportJobDto {
   total: number;
   done: number;
   currentItem: string | null;
-  errorMessage: string | null;
+  /** Structured message (code + English text). Plain strings from older jobs are wrapped as legacy.text. */
+  errorMessage: ExportAgoMsg | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -105,7 +113,7 @@ function toDto(row: AgoExportJob): AgoExportJobDto {
     total: row.total,
     done: row.done,
     currentItem: row.currentItem,
-    errorMessage: row.errorMessage,
+    errorMessage: decodeAgoError(row.errorMessage),
     createdAt: row.createdAt.toISOString(),
     startedAt: row.startedAt?.toISOString() ?? null,
     finishedAt: row.finishedAt?.toISOString() ?? null,
@@ -335,7 +343,10 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
     if (job.status !== 'planned' || !job.plan) throw new ConflictException('Run the dry run first, then send.');
     this.assertToken(job);
     const plan = job.plan as unknown as PlanReport;
-    if (plan.blockers?.length) throw new ConflictException(`This cannot be sent yet: ${plan.blockers[0]}`);
+    if (plan.blockers?.length) {
+      const first = plan.blockers[0]!;
+      throw new ConflictException(`This cannot be sent yet: ${typeof first === 'string' ? first : first.text}`);
+    }
     const consent = job.consent as { categories: string[] };
     const selection = normalizeSelection(raw ?? (job.selection as Partial<ExportSelection>), consent.categories);
     if (selectionHash(selection) !== selectionHash(plan.selection)) {
@@ -442,7 +453,9 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       void runAsOrg(orgId, fn)
         .catch(async (e: unknown) => {
           this.log.error(`Export ${id} failed outside its handler: ${e instanceof Error ? e.message : String(e)}`);
-          await this.finish(orgId, id, 'failed', { errorMessage: 'The export could not run.' }).catch(() => undefined);
+          await this.finish(orgId, id, 'failed', {
+            errorMessage: encodeAgoError(agoMsg('error.couldNotRun', 'The export could not run.')),
+          }).catch(() => undefined);
         })
         .finally(() => {
           this.running -= 1;
@@ -558,14 +571,39 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       if (Array.isArray(privileges)) {
         for (const cat of selection.categories) {
           for (const p of PRIVILEGES[cat]) {
-            if (!privileges.includes(p)) report.blockers.push(`The ArcGIS user "${job.targetUsername}" lacks the privilege ${p}, which sending ${cat.replace('_', ' ')} needs. Ask an ArcGIS administrator for a role that has it.`);
+            if (!privileges.includes(p)) {
+              const category = cat.replaceAll('_', ' ');
+              report.blockers.push(
+                agoMsg(
+                  'blocker.missingPrivilege',
+                  `The ArcGIS user "${job.targetUsername}" lacks the privilege ${p}, which sending ${category} needs. Ask an ArcGIS administrator for a role that has it.`,
+                  { user: job.targetUsername, privilege: p, category },
+                ),
+              );
+            }
           }
         }
       } else {
-        report.warnings.push('ArcGIS did not list this user\'s privileges, so they were not checked. A run may stop at the first thing the user may not do.');
+        report.warnings.push(
+          agoMsg(
+            'warn.privilegesUnknown',
+            'ArcGIS did not list this user\'s privileges, so they were not checked. A run may stop at the first thing the user may not do.',
+          ),
+        );
       }
-      if (!client.serversReadable) report.warnings.push('ArcGIS did not list the servers it uses, so a run may refuse a service it creates on another server. This is usual on Enterprise portals set up with a separate hosting server; the run reports it if it happens.');
-      if (client.throttleWaits > 0) report.warnings.push('ArcGIS asked us to slow down during the check.');
+      if (!client.serversReadable) {
+        report.warnings.push(
+          agoMsg(
+            'warn.serversUnknown',
+            'ArcGIS did not list the servers it uses, so a run may refuse a service it creates on another server. This is usual on Enterprise portals set up with a separate hosting server; the run reports it if it happens.',
+          ),
+        );
+      }
+      if (client.throttleWaits > 0) {
+        report.warnings.push(
+          agoMsg('warn.throttled', 'ArcGIS asked us to slow down during the check.'),
+        );
+      }
       await this.finish(orgId, id, 'planned', {
         plan: report as unknown as Prisma.InputJsonValue,
         done: report.layers.length + report.files.length,
@@ -575,9 +613,12 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       await this.prisma.agoExportJob.updateMany({ where: { id, orgId }, data: { finishedAt: null } });
     } catch (e) {
       const expired = e instanceof AgoTokenError;
-      await this.finish(orgId, id, 'failed', {
-        errorMessage: expired ? 'The ArcGIS sign-in has expired. Sign in again.' : e instanceof Error ? e.message : 'The dry run failed.',
-      });
+      const msg = expired
+        ? agoMsg('error.signInExpired', 'The ArcGIS sign-in has expired. Sign in again.')
+        : e instanceof Error
+          ? agoText(e.message)
+          : agoMsg('error.dryRunFailed', 'The dry run failed.');
+      await this.finish(orgId, id, 'failed', { errorMessage: encodeAgoError(msg) });
     } finally {
       clearInterval(heartbeat);
     }
@@ -618,14 +659,18 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
     } catch (e) {
       const expired = e instanceof AgoTokenError;
       const wasCancelled = await this.cancelled(id).catch(() => false);
+      const msg = wasCancelled
+        ? agoMsg('error.cancelled', 'Cancelled.')
+        : expired
+          ? agoMsg(
+              'error.signInExpiredMidRun',
+              'The ArcGIS sign-in expired part way. Sign in again and run it again: what was already sent is remembered and not sent twice.',
+            )
+          : e instanceof Error
+            ? agoText(e.message)
+            : agoMsg('error.exportFailed', 'The export failed.');
       await this.finish(orgId, id, wasCancelled ? 'cancelled' : 'failed', {
-        errorMessage: wasCancelled
-          ? 'Cancelled.'
-          : expired
-            ? 'The ArcGIS sign-in expired part way. Sign in again and run it again: what was already sent is remembered and not sent twice.'
-            : e instanceof Error
-              ? e.message
-              : 'The export failed.',
+        errorMessage: encodeAgoError(msg),
       });
     } finally {
       clearInterval(heartbeat);
@@ -652,7 +697,14 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
         status: { in: ['planning', 'queued', 'running'] },
         OR: [{ lastHeartbeatAt: { lt: cutoff } }, { lastHeartbeatAt: null, createdAt: { lt: cutoff } }],
       },
-      data: { status: 'failed', finishedAt: new Date(), currentItem: null, errorMessage: STALE_MESSAGE, encryptedToken: null, tokenIv: null },
+      data: {
+        status: 'failed',
+        finishedAt: new Date(),
+        currentItem: null,
+        errorMessage: encodeAgoError(STALE_MESSAGE),
+        encryptedToken: null,
+        tokenIv: null,
+      },
     });
     await this.prisma.agoExportJob.updateMany({
       where: { encryptedToken: { not: null }, tokenExpiresAt: { lt: new Date() } },

@@ -5113,6 +5113,149 @@ export const de: Partial<CatalogShape> = {
       cancelled:
         'Abgebrochen',
     },
+    itemType: {
+      map: 'Karte',
+      tile_layer: 'Kachel-Layer',
+      point_cloud: 'Punktwolke',
+      group: 'Gruppe',
+      user: 'Benutzer',
+      form: 'Formular',
+      web_app: 'Web-App',
+      dashboard: 'Dashboard',
+      basemap: 'Grundkarte',
+      pick_list: 'Auswahlliste',
+      derived_layer: 'Abgeleiteter Layer',
+      folder: 'Ordner',
+      editor: 'Editor',
+      tool: 'Werkzeug',
+      service: 'Dienst',
+      arcgis_service: 'ArcGIS-Dienst',
+      wms_service: 'WMS-Dienst',
+      wfs_service: 'WFS-Dienst',
+      geocoding_service: 'Geokodierungsdienst',
+      report_template: 'Berichtsvorlage',
+      print_template: 'Druckvorlage',
+      app_template: 'App-Vorlage',
+      theme: 'Design',
+      data_collection: 'Datenerfassung',
+      geo_boundary: 'Geo-Grenze',
+      layer_package: 'Layer-Paket',
+      widget_package: 'Widget-Paket',
+      form_submission_collection: 'Formularantworten',
+      script: 'Skript',
+    },
+    msg: {
+      layer: {
+        noDefinition:
+          'Für diesen Layer ist keine Layerdefinition gespeichert, daher gibt es nichts zu senden.',
+        changedSkip:
+          'Bereits gesendet und seitdem geändert. In ArcGIS bleibt der Stand unverändert; wählen Sie „Ersetzen“, um die Änderungen zu senden.',
+        resume:
+          'Ein früherer Lauf wurde unterbrochen. Die Kopie in ArcGIS wird von Grund auf neu aufgebaut.',
+        bigAttachments:
+          '{count, plural, one {# Anhang ist} other {# Anhänge sind}} größer als {mb} MB und wird nicht gesendet.',
+      },
+      file: {
+        notFound:
+          'Die gespeicherte Datei für dieses Element wurde nicht gefunden.',
+        noType:
+          'ArcGIS hat keinen passenden Elementtyp für diese Dateiart.',
+        tooLarge:
+          'Größer als {mb} MB; diese Version lädt das nicht hoch. Senden Sie die Datei manuell aus ArcGIS Pro oder über die Webseite.',
+      },
+      warn: {
+        xssStrip:
+          'ArcGIS entfernt unsicheres Markup (etwa Script-Tags) aus Textwerten beim Hinzufügen. Werte, die solches Markup enthalten, kommen verändert an.',
+        fileKeyForeign:
+          'Eine Datei von „{title}“ wurde übersprungen, weil sie nicht dort gespeichert ist, wo Dateien liegen.',
+        privilegesUnknown:
+          'ArcGIS hat die Berechtigungen dieses Benutzers nicht aufgelistet, daher wurden sie nicht geprüft. Ein Lauf kann beim ersten fehlenden Recht abbrechen.',
+        serversUnknown:
+          'ArcGIS hat die verwendeten Server nicht aufgelistet; ein Lauf kann einen Dienst ablehnen, der auf einem anderen Server angelegt wird. Das ist bei Enterprise-Portalen mit getrenntem Hosting-Server üblich; der Lauf meldet es, falls es vorkommt.',
+        throttled:
+          'ArcGIS hat uns während der Prüfung gebeten, langsamer zu werden.',
+      },
+      notSent: {
+        mapsLater:
+          'Karten werden in einem späteren Schritt gesendet.',
+        noEquivalent:
+          'ArcGIS hat kein Äquivalent, das die gespeicherte Datei unverändert übernimmt.',
+        generic:
+          'Von dieser Version nicht gesendet.',
+        groupsLater:
+          'Gruppen werden in einem späteren Schritt gesendet.',
+        users:
+          'Personen werden nicht gesendet; Elemente gehen an den angemeldeten ArcGIS-Benutzer.',
+      },
+      note: {
+        addedAfterPlan:
+          '„{title}“ wurde nach dem Testlauf hinzugefügt und nicht gesendet. Führen Sie den Testlauf erneut aus, um es einzubeziehen.',
+        cancelled:
+          'Angehalten, weil der Export abgebrochen wurde.',
+        attachmentTooLarge:
+          'Der Anhang „{fileName}“ ist größer als {mb} MB und wurde nicht gesendet.',
+        attachmentFailed:
+          'Der Anhang „{fileName}“ wurde nicht gesendet: {error}',
+      },
+      skip: {
+        noDefinition:
+          'Keine gespeicherte Layerdefinition.',
+        unchanged:
+          'Bereits gesendet und unverändert.',
+        changed:
+          'Bereits gesendet und seitdem geändert; bleibt unverändert.',
+        schemaChanged:
+          'Die Felder haben sich seit dem Senden geändert. Löschen Sie die Kopie in ArcGIS und führen Sie den Lauf erneut aus, um die neuen Felder zu senden.',
+        noFileOrType:
+          'Keine gespeicherte Datei oder kein passender ArcGIS-Elementtyp.',
+        tooLarge:
+          'Für diese Version zu groß.',
+      },
+      blocker: {
+        missingPrivilege:
+          'Dem ArcGIS-Benutzer „{user}“ fehlt die Berechtigung {privilege}, die zum Senden von {category} nötig ist. Bitten Sie einen ArcGIS-Administrator um eine Rolle mit dieser Berechtigung.',
+      },
+      error: {
+        couldNotRun:
+          'Der Export konnte nicht ausgeführt werden.',
+        signInExpired:
+          'Die ArcGIS-Anmeldung ist abgelaufen. Melden Sie sich erneut an.',
+        dryRunFailed:
+          'Der Testlauf ist fehlgeschlagen.',
+        cancelled:
+          'Abgebrochen.',
+        signInExpiredMidRun:
+          'Die ArcGIS-Anmeldung ist währenddessen abgelaufen. Melden Sie sich erneut an und führen Sie den Lauf erneut aus: bereits Gesendetes wird gemerkt und nicht zweimal gesendet.',
+        exportFailed:
+          'Der Export ist fehlgeschlagen.',
+        stale:
+          'Der Export wurde unterbrochen, bevor er fertig war (der Server wurde unterbrochen). Melden Sie sich erneut an und führen Sie ihn erneut aus: bereits Gesendetes wird gemerkt.',
+      },
+      convert: {
+        fieldRenamed:
+          'Das Feld „{source}“ heißt dort „{target}“ (Namen bestehen aus Buchstaben, Ziffern und Unterstrich).',
+        multiSelect:
+          'Das Feld „{name}“ enthält mehrere Auswahlen; sie werden als ein kommagetrennter Text gesendet.',
+        pickListNonNumeric:
+          'Die Auswahlliste von „{name}“ hat Codes, die keine Zahlen sind, und wurde daher nicht gesendet.',
+        pickListShared:
+          'Die Auswahlliste von „{name}“ ist ein gemeinsames Listenelement; sie wurde nicht als Domäne gesendet.',
+        rangeNotNumber:
+          'Der Wertebereich von „{name}“ wurde nicht gesendet (keine Zahlenspalte).',
+        notPoint:
+          'Ein Feature eines Punkt-Layers, das kein einzelner Punkt ist, wurde ohne Lage belassen.',
+        notLine:
+          'Ein Feature eines Linien-Layers, das keine Linie ist, wurde ohne Lage belassen.',
+        notPolygon:
+          'Ein Feature eines Polygon-Layers, das kein Polygon ist, wurde ohne Lage belassen.',
+        truncated:
+          '{count, plural, one {# Wert} other {# Werte}} von „{field}“ waren länger als die Feldbreite und wurden gekürzt.',
+        outOfRange:
+          '{count, plural, one {# Wert} other {# Werte}} von „{field}“ sind keine ganzen Zahlen im zulässigen Bereich und wurden leer belassen.',
+        noGeometry:
+          '{count, plural, one {# Feature hat} other {# Features haben}} keine nutzbare Lage und wurden ohne Lage gesendet.',
+      },
+    },
   },
 
   /** Form designer + runtime (#162). */
