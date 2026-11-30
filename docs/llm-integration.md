@@ -46,8 +46,8 @@ The server does not write the item. The user copies the draft.
 | `DELETE` | `/api/admin/ai` | Org admin. Remove the provider and the key. Refused when AI config is locked. |
 | `GET` | `/api/ai/status` | Any signed-in user. `{ configured, buildDisabled, configLocked, quota }`. |
 | `POST` | `/api/ai/draft` | Any signed-in user who can read the item. Body: `{ "itemId", "instruction" }`. |
-| `POST` | `/api/ai/build/preview` | A contributor or admin. Body: `{ "instruction" }`. Asks the model for a plan and returns `{ plan, notes }`. Creates nothing. Spends one use of the AI allowance. |
-| `POST` | `/api/ai/build/approve` | A contributor or admin. Body: `{ "plan" }`, the plan from a preview, edited or not. Checks it again as the caller and creates the items. No model call. |
+| `POST` | `/api/ai/build/preview` | A contributor or admin. Body: `{ "instruction", "answers"? }`. Asks the model for a plan and returns `{ kind: "plan", plan, notes }`, or `{ kind: "questions", questions }` when the request is too open to plan (one to three questions, each with up to five suggested choices). Send the questions back as `answers` (`{ question, answer }`, at most three) to get the plan; once answers are sent the model is told not to ask again. Creates nothing. Spends one use of the AI allowance. |
+| `POST` | `/api/ai/build/approve` | A contributor or admin. Body: `{ "plan" }`, the plan from a preview, edited or not. Checks it again as the caller and creates the items. A plan whose `version` differs from the current one is refused with code `ai_plan_version`. Each layer it reuses is checked by direct access, so any layer the caller can read can be reused, not only the most recent ones. No model call. |
 | `POST` | `/api/ai/build` | A contributor or admin. Body: `{ "instruction" }`. Plans and creates in one step, for scripts. May be disabled on the public demo. |
 | `POST` | `/api/ai/features` | Any signed-in user who can read the data layer. Body: `{ "itemId", "question", "layerId"? }`. Answers from a sample of attribute text. |
 
