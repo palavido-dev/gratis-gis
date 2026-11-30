@@ -82,6 +82,8 @@ export interface RunResult {
   unchanged: number;
   error: string | null;
   note: string | null;
+  /** Switch the feed off: the person who set it up may no longer change it. */
+  pause?: boolean;
 }
 
 /** Feeds one organization may have, in many-org mode. */
@@ -346,6 +348,7 @@ export class FeedRefreshService {
         failureCount,
         nextRunAt: new Date(now.getTime() + nextRunDelayMs(row.intervalMinutes, failureCount)),
         ...(failed ? {} : { ownerNotifiedAt: null }),
+        ...(result.pause === true ? { enabled: false } : {}),
       },
     });
   }

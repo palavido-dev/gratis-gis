@@ -130,6 +130,12 @@ export class FeedRunner {
       result = failure('The refresh stopped unexpectedly. It will try again.');
     }
     const updated = await runAsOrg(row.orgId, () => this.feeds.finish(row, result), { userId: row.createdBy });
+    if (result.pause === true) {
+      await runAsOrg(row.orgId, () => this.tellOwnerAndAdmins(updated, result.error ?? ''), {
+        userId: row.createdBy,
+      }).catch((err) => this.log.warn(`Could not tell the owners of feed ${row.id}: ${String(err)}`));
+      return;
+    }
     if (updated.failureCount >= FEED_NOTIFY_AFTER_FAILURES && updated.ownerNotifiedAt === null) {
       await runAsOrg(row.orgId, () => this.tellOwner(updated, result.error ?? result.note ?? ''), {
         userId: row.createdBy,
@@ -147,6 +153,35 @@ export class FeedRunner {
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  /** A paused feed goes to the item's owner and every active org admin. */
+  private async tellOwnerAndAdmins(row: FeedRefresh, error: string): Promise<void> {
+    if (!this.notifications) return;
+    const item = await this.prisma.item.findFirst({
+      where: { id: row.itemId },
+      select: { title: true, ownerId: true },
+    });
+    const admins = await this.prisma.user.findMany({
+      where: { orgId: row.orgId, orgRole: 'admin', deletedAt: null, disabledAt: null },
+      select: { id: true },
+    });
+    const owner = item
+      ? await this.prisma.user.findFirst({
+          where: { id: item.ownerId, orgId: row.orgId, deletedAt: null, disabledAt: null },
+          select: { id: true },
+        })
+      : null;
+    const ids = new Set([...admins.map((a) => a.id), ...(owner ? [owner.id] : [])]);
+    for (const id of ids) {
+      await this.notifications.notify(id, 'feed_refresh_failing', {
+        itemId: row.itemId,
+        itemTitle: item?.title ?? '',
+        failures: row.failureCount,
+        error: error.slice(0, 500),
+      });
+    }
+    await this.feeds.markNotified(row.id);
   }
 
   private async tellOwner(row: FeedRefresh, error: string): Promise<void> {
@@ -172,12 +207,21 @@ export class FeedRunner {
       select: { id: true, ownerId: true, deletedAt: true },
     });
     if (!item || item.deletedAt !== null) return failure('The layer no longer exists.');
-    const actor = await this.prisma.user.findFirst({
-      where: { id: row.createdBy },
-      select: { id: true, username: true },
+    // The feed writes as the person who set it up, so that person must
+    // still be allowed to: active in this organization, and the item's
+    // owner or an organization admin (the same rule as setting a feed up).
+    const author = await this.prisma.user.findFirst({
+      where: { id: row.createdBy, orgId: row.orgId, deletedAt: null, disabledAt: null },
+      select: { id: true, username: true, orgRole: true },
     });
-    const author = actor ?? (await this.prisma.user.findFirst({ where: { id: item.ownerId }, select: { id: true, username: true } }));
-    if (!author) return failure('The person who set this feed up no longer has an account.');
+    if (!author || (author.id !== item.ownerId && author.orgRole !== 'admin')) {
+      return {
+        ...failure(
+          'The person who set this feed up can no longer change this layer, so the feed was paused. Open the layer and save the feed again to turn it back on.',
+        ),
+        pause: true,
+      };
+    }
 
     let schema: LayerSchema;
     try {
