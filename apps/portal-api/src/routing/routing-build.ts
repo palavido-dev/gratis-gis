@@ -9,7 +9,7 @@
  * what the supervisor writes, so the two images need no shared code
  * and neither needs the other's tools.
  */
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export interface RoutingPaths {
@@ -65,11 +65,19 @@ export async function readBuildStatus(paths: RoutingPaths): Promise<BuildStatus 
 /** The last lines of build.log, for the admin page. */
 export async function readBuildLog(paths: RoutingPaths, lines: number): Promise<string[]> {
   try {
-    const file = join(paths.dir, 'build.log');
-    const size = (await stat(file)).size;
-    // The tail is enough; a build log can run to many megabytes.
-    const raw = await readFile(file, 'utf8');
-    const text = size > 64 * 1024 ? raw.slice(-64 * 1024) : raw;
+    // One open file for the size and the read, so the file cannot change between them.
+    const handle = await open(join(paths.dir, 'build.log'), 'r');
+    let text: string;
+    try {
+      const size = (await handle.stat()).size;
+      // The tail is enough; a build log can run to many megabytes.
+      const length = Math.min(size, 64 * 1024);
+      const buf = Buffer.alloc(length);
+      await handle.read(buf, 0, length, size - length);
+      text = buf.toString('utf8');
+    } finally {
+      await handle.close();
+    }
     return text
       .split(/\r\n|\r|\n/)
       // eslint-disable-next-line no-control-regex
