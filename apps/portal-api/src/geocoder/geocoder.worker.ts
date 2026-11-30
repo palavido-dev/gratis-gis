@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 
-import { LeaderElectionService } from '../cron/leader-election.service.js';
+import { JobLeaderService } from '../cron/job-leader.service.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { geofabrikRegions } from './geocoder-regions.js';
@@ -43,7 +43,7 @@ export class GeocoderWorker implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly leader: LeaderElectionService,
+    private readonly leader: JobLeaderService,
   ) {}
 
   async onModuleInit(): Promise<void> {
