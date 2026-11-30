@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The hand-off between portal-worker and the routing container.
+ *
+ * Both mount one folder. The worker puts the downloaded extracts in
+ * `input/` and writes `request.json`; the container's supervisor
+ * (infra/routing/supervisor.sh) builds the tiles, appends to
+ * `build.log` and keeps `status.json` current. The worker only reads
+ * what the supervisor writes, so the two images need no shared code
+ * and neither needs the other's tools.
+ */
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+export interface RoutingPaths {
+  dir: string;
+}
+
+export function routingPaths(env: NodeJS.ProcessEnv = process.env): RoutingPaths {
+  return { dir: env.ROUTING_DIR?.trim() || '/var/lib/gratis/routing' };
+}
+
+export interface BuildRequest {
+  /** Changes with every build, so a repeat request is never mistaken for an old one. */
+  id: string;
+  regions: string[];
+  requestedAt: string;
+}
+
+export interface BuildStatus {
+  requestId: string;
+  state: 'building' | 'ready' | 'failed';
+  message: string | null;
+  /** When the tiles were finished (ISO), on ready. */
+  builtAt: string | null;
+  tilesBytes: number | null;
+}
+
+export async function writeBuildRequest(paths: RoutingPaths, request: BuildRequest): Promise<void> {
+  await writeFile(join(paths.dir, 'request.json'), JSON.stringify(request), 'utf8');
+}
+
+/** Read status.json. Anything malformed or missing reads as no status. */
+export function parseBuildStatus(raw: unknown): BuildStatus | null {
+  const v = (raw && typeof raw === 'object' ? raw : null) as Record<string, unknown> | null;
+  if (!v || typeof v.requestId !== 'string') return null;
+  if (v.state !== 'building' && v.state !== 'ready' && v.state !== 'failed') return null;
+  return {
+    requestId: v.requestId,
+    state: v.state,
+    message: typeof v.message === 'string' ? v.message.slice(0, 300) : null,
+    builtAt: typeof v.builtAt === 'string' ? v.builtAt : null,
+    tilesBytes: typeof v.tilesBytes === 'number' && Number.isFinite(v.tilesBytes) ? v.tilesBytes : null,
+  };
+}
+
+export async function readBuildStatus(paths: RoutingPaths): Promise<BuildStatus | null> {
+  try {
+    return parseBuildStatus(JSON.parse(await readFile(join(paths.dir, 'status.json'), 'utf8')));
+  } catch {
+    return null;
+  }
+}
+
+/** The last lines of build.log, for the admin page. */
+export async function readBuildLog(paths: RoutingPaths, lines: number): Promise<string[]> {
+  try {
+    const file = join(paths.dir, 'build.log');
+    const size = (await stat(file)).size;
+    // The tail is enough; a build log can run to many megabytes.
+    const raw = await readFile(file, 'utf8');
+    const text = size > 64 * 1024 ? raw.slice(-64 * 1024) : raw;
+    return text
+      .split(/\r\n|\r|\n/)
+      // eslint-disable-next-line no-control-regex
+      .map((l) => l.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trimEnd())
+      .filter((l) => l.length > 0)
+      .slice(-lines);
+  } catch {
+    return [];
+  }
+}
+
+/** Seconds since the routing container last wrote its heartbeat, or null when it never has. */
+export async function heartbeatAgeSeconds(paths: RoutingPaths, now = Date.now()): Promise<number | null> {
+  try {
+    const at = Number((await readFile(join(paths.dir, 'heartbeat'), 'utf8')).trim());
+    return Number.isFinite(at) && at > 0 ? Math.max(0, Math.round(now / 1000 - at)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The container writes a heartbeat every 5 seconds; this allows for a busy build. */
+export const HEARTBEAT_FRESH_SECONDS = 30;

@@ -45,6 +45,20 @@ class ProdComposeTests(unittest.TestCase):
             self.assertIn("no-new-privileges:true", block, name)
             self.assertRegex(block, r"cap_drop:\n\s+- ALL", name)
 
+    def test_routing_is_off_unless_asked_for(self):
+        block = service_block("routing")
+        self.assertIn('profiles: ["routing"]', block)
+        self.assertIn("no-new-privileges:true", block)
+        self.assertRegex(block, r"cap_drop:\n\s+- ALL")
+        # Nothing is published to the host: portal-api is its only caller.
+        self.assertNotRegex(uncommented(block), r"(?m)^\s+ports:")
+        # The worker hands it map data through the shared volume.
+        self.assertIn("routing-data:/var/lib/gratis/routing", service_block("portal-worker"))
+        self.assertIn("routing-data:/data", block)
+        # Both ends know where it is.
+        for name in ("portal-api", "portal-worker"):
+            self.assertIn("ROUTING_URL: ${ROUTING_URL:-http://routing:8002}", service_block(name), name)
+
     def test_chromium_is_pinned(self):
         for name in ("chromium-1", "chromium-2"):
             self.assertIn("chromium:latest@sha256:", service_block(name), name)

@@ -180,6 +180,9 @@ OPERATOR_CONFIRM_HOST nas hosted service only; skips the address check on a loca
 OPERATOR_REQUEST_LEASE_MS nas hosted service only; test hook for the operator interface
 GEOCODER_DIR both managed geocoder data folder; the image default matches the compose volume, override only for local dev
 GEOCODER_PORT both managed geocoder port; MANAGED_GEOCODER_URL in compose assumes the default 8091
+ROUTING_DIR both travel time data folder; the image default matches the compose volume, override only for local dev
+ROUTING_URL nas travel time (#857) runs on the VPS stack for now; the NAS stack has no routing container yet, so the mode stays hidden
+ROUTING_REGIONS nas travel time (#857) runs on the VPS stack for now; the NAS stack has no routing container yet
 OPEN_GEOCODE_BIN both path to the open-geocode binary; the image installs it at the default, override only for local dev
 
 # Key rotation is documented for the VPS stack. nas-init.py rewrites
