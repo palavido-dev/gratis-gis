@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
+    <!-- Only words used by more than one module belong here (tab names, Back).
+         A feature module keeps its own strings in its own res/values*/strings.xml. -->
     <string name="screen_collections">Collections</string>
     <string name="screen_map">Map</string>
     <string name="screen_outbox">Outbox</string>

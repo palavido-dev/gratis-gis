@@ -592,6 +592,25 @@ and Account (1l) are pushed on top as Navigation 3 keys in
 `app/.../ui/Destinations.kt`, each rendered by a composable from the module
 that owns it.
 
+Rules for modules that build on the shell:
+
+- Feature modules cannot see the navigation keys (they live in `:app`). A feature
+  screen takes callbacks (`onOpenCamera`, `onOpenForm`) and `:app` wires them to
+  `backStack.add(...)`.
+- Strings: only cross-module words (tab names, Back) live in `:core:design`. A
+  feature module keeps its own strings in its own `res/values*/strings.xml`, in
+  all five locales.
+- The camera hands photos back to the form through a result holder that
+  `:feature:camera` owns (brief A1), not through navigation results: the camera
+  writes captured blob ids keyed by form question, the form's photo question only
+  calls `onTakePhoto(questionKey)` and renders what the holder returns for that
+  key. F1 codes against that shape (a stub until A1 merges); A1 defines the
+  interface first, in its first push, so F1 can use it.
+- `ui/FieldApp.kt` is shared: each brief edits only its own `entry<...>` line, its
+  own tab branch and its own shortcut line, and removes its entry from the
+  destination list in `ShellNavigationTest` in the same PR. New emulator tests go
+  in a new test class.
+
 Testing: JVM unit tests run in the CI `Android client` job. Emulator tests
 (`src/androidTest`) run in the `Android emulator` job against the fixture portal
 in `:core:testing`, with no network; see `clients/android/core/testing/README.md`.

@@ -59,5 +59,9 @@ FixtureSession.install(signedIn = true)
 val scenario = ActivityScenario.launch(MainActivity::class.java)
 ```
 
-Other modules that need the same wiring should call the same helper (move it
-here when a second module needs it).
+`FixtureSession` needs `FieldApplication` and `MainActivity`, so it lives in
+`app/src/androidTest` (`:core:testing` cannot depend on `:app`). App-level
+emulator tests that launch `MainActivity` against the fixture go there, in a new
+test class per brief. Feature modules test their own composables directly with
+`createComposeRule()`, and hand `PortalClient` or `AuthSession` a
+`portal.engine()` where they need the network.

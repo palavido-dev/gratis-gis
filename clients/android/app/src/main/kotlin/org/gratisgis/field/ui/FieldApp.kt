@@ -27,6 +27,7 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import org.gratisgis.field.BuildConfig
 import org.gratisgis.field.R
 import org.gratisgis.field.core.design.R as Design
 import org.gratisgis.field.core.design.Spacing
@@ -89,7 +90,11 @@ private fun MainTabs(viewModel: HomeViewModel, open: (NavKey) -> Unit) {
     val modifier = Modifier.padding(inner)
     when (tab) {
       Tab.Collections -> HomeScreen(viewModel = viewModel, modifier = modifier)
-      Tab.Map -> MapPlaceholder(modifier) { DestinationShortcuts(open) }
+      Tab.Map -> MapPlaceholder(modifier) {
+        // Developer shortcuts: never in a release build (it would reach
+        // the crew). Debug builds, the emulator tests and the CI APK keep them.
+        if (BuildConfig.DEBUG) DestinationShortcuts(open)
+      }
       Tab.Outbox -> OutboxPlaceholder(modifier)
     }
   }
@@ -101,7 +106,8 @@ private fun MainTabs(viewModel: HomeViewModel, open: (NavKey) -> Unit) {
  * Each brief deletes the button its own flow replaces: M1's add button
  * for the form, A1's photo question for the camera, M1's identify tap
  * for feature details, and O2's collection menu for offline areas and
- * account. Remove this composable when the list is empty.
+ * account. Remove this composable when the list is empty. Shown in debug
+ * builds only.
  */
 @Composable
 private fun DestinationShortcuts(open: (NavKey) -> Unit) {

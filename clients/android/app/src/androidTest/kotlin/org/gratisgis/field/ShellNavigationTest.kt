@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field
 
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
@@ -33,15 +34,7 @@ class ShellNavigationTest {
 
   @After
   fun tearDown() {
-    try {
-      scenario?.close()
-    } catch (e: AssertionError) {
-      // After the redirect test the activity can stay PAUSED behind
-      // the system's own window instead of reaching DESTROYED, which
-      // is the harness waiting, not the app failing. Every assertion
-      // about the app has already run by now.
-      compose.waitForIdle()
-    }
+    scenario?.close()
   }
 
   private fun waitForTag(tag: String, timeoutMs: Long = 20_000) {
@@ -109,8 +102,13 @@ class ShellNavigationTest {
     // What AuthCallbackActivity does after the browser: bring the
     // running (singleTop) activity forward with the redirect as data.
     val redirect = Uri.parse("gratisgis://auth-callback?code=fixture-code&state=${FixtureSession.PENDING_STATE}")
+    // MAIN + LAUNCHER, like the intent AuthCallbackActivity forwards and
+    // like the one ActivityScenario launched with: the scenario only
+    // follows an activity whose intent still matches its own.
     scenario!!.onActivity { activity ->
-      activity.startActivity(Intent(context, MainActivity::class.java).setData(redirect))
+      activity.startActivity(
+        Intent.makeMainActivity(ComponentName(context, MainActivity::class.java)).setData(redirect),
+      )
     }
 
     // The redirect is exchanged at the fixture token endpoint, the
@@ -121,6 +119,10 @@ class ShellNavigationTest {
     }
     val tokenCalls = FixtureSession.portal.requestsTo("/protocol/openid-connect/token")
     check(tokenCalls.size == 1) { "expected one token exchange, saw ${tokenCalls.size}" }
+    val form = tokenCalls.single().body.orEmpty()
+    check("grant_type=authorization_code" in form) { "wrong grant: $form" }
+    check("code=fixture-code" in form) { "redirect code was not exchanged: $form" }
+    check("code_verifier=${FixtureSession.PENDING_VERIFIER}" in form) { "PKCE verifier was not sent: $form" }
     shot("shell-after-signin")
   }
 }

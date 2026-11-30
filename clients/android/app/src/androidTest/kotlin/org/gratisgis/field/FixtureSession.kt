@@ -44,5 +44,5 @@ object FixtureSession {
   }
 
   const val PENDING_STATE = "fixture-state-1"
-  private const val PENDING_VERIFIER = "fixture-verifier-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  const val PENDING_VERIFIER = "fixture-verifier-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }

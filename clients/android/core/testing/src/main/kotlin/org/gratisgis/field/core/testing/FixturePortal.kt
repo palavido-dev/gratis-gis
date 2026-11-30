@@ -7,6 +7,8 @@ import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
+import io.ktor.client.request.forms.FormDataContent
+import io.ktor.http.formUrlEncode
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
@@ -114,7 +116,11 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
       path = path,
       query = request.url.encodedQuery,
       authorization = request.headers[HttpHeaders.Authorization],
-      body = (request.body as? TextContent)?.text,
+      body = when (val b = request.body) {
+        is TextContent -> b.text
+        is FormDataContent -> b.formData.formUrlEncode()
+        else -> null
+      },
     )
     if (networkDown) throw IOException("fixture network is down")
     val failure = failures.firstOrNull { f ->
