@@ -56,11 +56,20 @@ The shared `routing-data` folder belongs to the group `gratis-routing` (gid 1010
 the portal-api image. portal-worker's user is in that group and the routing service runs as
 `10100:10100`, so neither side needs root.
 
-The container limit defaults to 1.5 GB (`ROUTING_MEM_LIMIT`), which is enough for one state. A build of
-West Virginia, Virginia and Ohio together was killed at that limit during the graph
-enhancing step, and the admin page now says the build ran out of memory. For several states,
-raise `ROUTING_MEM_LIMIT`; `ROUTING_BUILD_THREADS` (default 2) trades build speed for less
-memory at once. The memory a given set of states needs has not been measured yet. The API caps a trip at 60
+The container limit defaults to 1.5 GB (`ROUTING_MEM_LIMIT`), which is enough for one state. Measured sizes:
+
+| Regions | Limit | Result |
+| --- | --- | --- |
+| West Virginia | 1.5 GB | Builds. Serving uses about 100 MB idle and 160 MB under load. |
+| West Virginia, Virginia and Ohio (about 860 MB of map data) | 1.5 GB | Build killed while enhancing the graph. The admin page says the build ran out of memory. |
+| West Virginia, Virginia and Ohio | 4 GB, 2 build threads | Builds in about 6 minutes. The container peaked at the 4 GB cap including file cache (the build process itself peaked near 1.6 GB), so there is little headroom. Serving used 54 MB idle, 334 MB just after the build, and up to 620 MB after 60 minute drives. |
+
+Use 1.5 GB for one state and 4 GB for about three states or 1 GB of map data, and raise it if a
+build is reported as out of memory. `ROUTING_BUILD_THREADS` (default 2) trades build speed for
+less memory at once. Other sizes have not been measured. Disk: the packed tiles and the
+unpacked tile folder are both kept, so the three states above used about 3.1 GB.
+
+The API caps a trip at 60
 minutes for every mode to keep memory down.
 
 ## Limits to know about
