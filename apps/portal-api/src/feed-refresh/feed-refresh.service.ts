@@ -227,6 +227,12 @@ export class FeedRefreshService {
       const enc = encryptFeedSecret(id, input.secret);
       secret = { encryptedSecret: enc.ciphertext, secretIv: enc.iv };
     } else {
+      // A stored key belongs to the origin it was saved for.
+      if (existing?.encryptedSecret && !sameOrigin(existing.url, input.url.trim())) {
+        throw new BadRequestException(
+          'The address is on a different site. Enter the access key again, or clear it.',
+        );
+      }
       secret = {
         encryptedSecret: existing?.encryptedSecret ?? null,
         secretIv: existing?.secretIv ?? null,
@@ -346,5 +352,14 @@ export class FeedRefreshService {
 
   async markNotified(id: string, now: Date = new Date()): Promise<void> {
     await this.prisma.feedRefresh.update({ where: { id }, data: { ownerNotifiedAt: now } });
+  }
+}
+
+/** True when both addresses have the same scheme, host and port. */
+export function sameOrigin(a: string, b: string): boolean {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
   }
 }

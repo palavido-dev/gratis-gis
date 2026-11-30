@@ -24,7 +24,11 @@ export interface FeedSource {
   format: FeedFormat;
   secret: { placement: FeedAuthPlacement; name: string; value: string } | null;
   options?: FeedOptions;
+  /** Lower byte cap for this read (the setup preview uses one). */
+  maxBytes?: number;
 }
+
+const MAX_KEY_REDIRECTS = 5;
 
 /** Most bytes one response may have. Default 64 MiB. */
 export function feedMaxBytes(): number {
@@ -70,20 +74,61 @@ function describe(err: unknown, secret: string | null | undefined): string {
 }
 
 async function get(url: URL, source: FeedSource, accept: string): Promise<string> {
-  const target = new URL(url);
-  const headers = new Headers({ accept, 'user-agent': 'GratisGIS-feed-refresh' });
-  if (source.secret) {
-    if (source.secret.placement === 'header') {
-      if (!/^[A-Za-z0-9-]{1,64}$/.test(source.secret.name)) {
-        throw new FeedFetchError('The access key header name is not valid.');
-      }
-      headers.set(source.secret.name, source.secret.value);
-    } else target.searchParams.set(source.secret.name, source.secret.value);
-  }
+  let target = new URL(url);
+  const cap = Math.min(feedMaxBytes(), source.maxBytes ?? Number.MAX_SAFE_INTEGER);
+  const attach = (): Headers => {
+    const headers = new Headers({ accept, 'user-agent': 'GratisGIS-feed-refresh' });
+    if (source.secret) {
+      if (source.secret.placement === 'header') {
+        if (!/^[A-Za-z0-9-]{1,64}$/.test(source.secret.name)) {
+          throw new FeedFetchError('The access key header name is not valid.');
+        }
+        headers.set(source.secret.name, source.secret.value);
+      } else target.searchParams.set(source.secret.name, source.secret.value);
+    }
+    return headers;
+  };
   let res: Response;
   try {
-    res = await safeFetch(target.toString(), { headers }, { maxBytes: feedMaxBytes() });
+    if (!source.secret) {
+      const headers = attach();
+      res = await safeFetch(target.toString(), { headers }, { maxBytes: cap });
+    } else {
+      // With a key set, redirects are followed here, one hop at a time,
+      // and only inside the origin the author entered. The key is never
+      // sent to another origin.
+      const origin = target.origin;
+      let hops = 0;
+      for (;;) {
+        const headers = attach();
+        res = await safeFetch(target.toString(), { headers, redirect: 'manual' }, { maxBytes: cap });
+        if (![301, 302, 303, 307, 308].includes(res.status)) break;
+        const location = res.headers.get('location');
+        try {
+          await res.body?.cancel();
+        } catch {
+          /* already closed */
+        }
+        if (!location || hops++ >= MAX_KEY_REDIRECTS) {
+          throw new FeedFetchError('The address redirects too many times.');
+        }
+        let next: URL;
+        try {
+          next = new URL(location, target);
+        } catch {
+          throw new FeedFetchError('The address redirects to an invalid address.');
+        }
+        if (next.origin !== origin) {
+          throw new FeedFetchError(
+            'The address redirects to another site, so the access key was not sent. Enter the final address instead.',
+          );
+        }
+        next.searchParams.delete(source.secret.name);
+        target = next;
+      }
+    }
   } catch (err) {
+    if (err instanceof FeedFetchError) throw err;
     throw new FeedFetchError(describe(err, source.secret?.value));
   }
   if (!res.ok) {
@@ -97,7 +142,7 @@ async function get(url: URL, source: FeedSource, accept: string): Promise<string
   }
   try {
     const body = await res.text();
-    if (Buffer.byteLength(body, 'utf8') > feedMaxBytes()) {
+    if (Buffer.byteLength(body, 'utf8') > cap) {
       throw new FeedFetchError('The response is larger than the limit for a feed.');
     }
     return body;

@@ -95,3 +95,14 @@ describe('the view of a feed', () => {
     expect(Object.keys(view)).not.toContain('encryptedSecret');
   });
 });
+
+describe('sameOrigin', () => {
+  it('compares scheme, host and port', () => {
+    const { sameOrigin } = jest.requireActual('./feed-refresh.service.js');
+    expect(sameOrigin('https://a.test/x', 'https://a.test/y?z=1')).toBe(true);
+    expect(sameOrigin('https://a.test/x', 'http://a.test/x')).toBe(false);
+    expect(sameOrigin('https://a.test/x', 'https://b.test/x')).toBe(false);
+    expect(sameOrigin('https://a.test/x', 'https://a.test:8443/x')).toBe(false);
+    expect(sameOrigin('https://a.test/x', 'not a url')).toBe(false);
+  });
+});

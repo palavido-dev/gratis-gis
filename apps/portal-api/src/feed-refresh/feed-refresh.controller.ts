@@ -33,7 +33,8 @@ import { SharingService } from '../items/sharing.service.js';
 import { FeedFetchError, readFeed } from './feed-fetch.js';
 import { FeedParseError } from './feed-parse.js';
 import { effectiveFieldMap } from './feed-runner.js';
-import { FeedRefreshService, type FeedInput, type FeedView } from './feed-refresh.service.js';
+import { Throttle } from '@nestjs/throttler';
+import { FeedRefreshService, sameOrigin, type FeedInput, type FeedView } from './feed-refresh.service.js';
 import { decryptFeedSecret } from './feed-secret.js';
 import {
   FEED_AUTH_PLACEMENTS,
@@ -84,6 +85,9 @@ class PreviewDto {
  * it finds into the layer. The access key is encrypted at rest and is
  * never returned.
  */
+/** The setup preview reads at most this much. */
+const PREVIEW_MAX_BYTES = 8 * 1024 * 1024;
+
 @ApiTags('items', 'feeds')
 @ApiBearerAuth()
 @Controller('items/:id/layers/:layerId/feed')
@@ -168,6 +172,7 @@ export class FeedRefreshController {
    * the columns, a few rows, and how they would map onto the layer.
    * For the setup form's field mapper.
    */
+  @Throttle({ default: { ttl: 60_000, limit: 6 } })
   @Post('preview')
   @HttpCode(200)
   async preview(
@@ -179,6 +184,11 @@ export class FeedRefreshController {
     await this.admin(user, id, layerId, { write: true });
     const stored = await this.feeds.get(id, layerId);
     const typed = typeof dto.secret === 'string' && dto.secret !== '';
+    if (!typed && stored?.encryptedSecret && !sameOrigin(stored.url, dto.url.trim())) {
+      throw new BadRequestException(
+        'The address is on a different site. Enter the access key again, or clear it.',
+      );
+    }
     const value = typed ? (dto.secret as string) : stored ? decryptFeedSecret(stored.id, stored) : null;
     const placement = dto.authPlacement ?? null;
     if (placement !== null && !dto.authName) throw new BadRequestException('Enter the name the access key is sent under.');
@@ -188,6 +198,7 @@ export class FeedRefreshController {
         url: dto.url.trim(),
         format: dto.format,
         options: dto.options ?? {},
+        maxBytes: PREVIEW_MAX_BYTES,
         secret: placement !== null && dto.authName && value ? { placement, name: dto.authName, value } : null,
       });
     } catch (err) {

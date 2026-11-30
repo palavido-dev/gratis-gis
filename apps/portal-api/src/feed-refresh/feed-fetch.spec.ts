@@ -71,6 +71,12 @@ function handler(req: IncomingMessage, res: ServerResponse): unknown {
       return send(200, 'text/plain', 'x'.repeat(5000));
     case '/boom':
       return send(503, 'text/plain', 'down');
+    case '/redir-same':
+      res.writeHead(302, { location: '/keyed' });
+      return res.end();
+    case '/redir-other':
+      res.writeHead(302, { location: 'https://other.example/keyed' });
+      return res.end();
     case '/to-private':
       res.writeHead(302, { location: 'http://internal.example/secret' });
       return res.end();
@@ -221,6 +227,36 @@ describe('bad responses', () => {
 
   it('an HTML page where JSON was expected is a parse error, not a crash', async () => {
     await expect(readFeed({ url: `${HOST}/html`, format: 'geojson', secret: null })).rejects.toThrow(/not valid JSON/);
+  });
+});
+
+describe('a key and redirects', () => {
+  const key = { placement: 'header' as const, name: 'X-Api-Key', value: SECRET };
+
+  it('follows a redirect inside the same origin and keeps sending the key', async () => {
+    const out = await readFeed({ url: `${HOST}/redir-same`, format: 'geojson', secret: key });
+    expect(out.features).toHaveLength(2);
+    expect(seen.map((s) => s.headers['x-api-key'])).toEqual([SECRET, SECRET]);
+  });
+
+  it('refuses a redirect to another origin and never contacts it', async () => {
+    await expect(readFeed({ url: `${HOST}/redir-other`, format: 'geojson', secret: key })).rejects.toThrow(
+      /another site/,
+    );
+    expect(seen).toHaveLength(1);
+  });
+
+  it('still follows a cross-origin redirect when no key is set', async () => {
+    // Without a key there is nothing to leak; safeFetch validates each hop.
+    await expect(readFeed({ url: `${HOST}/to-private`, format: 'geojson', secret: null })).rejects.toThrow();
+  });
+});
+
+describe('a lower byte cap for one read', () => {
+  it('refuses a response over the caller cap even when the global cap allows it', async () => {
+    await expect(
+      readFeed({ url: `${HOST}/big`, format: 'csv', secret: null, maxBytes: 1024 }),
+    ).rejects.toThrow(FeedFetchError);
   });
 });
 

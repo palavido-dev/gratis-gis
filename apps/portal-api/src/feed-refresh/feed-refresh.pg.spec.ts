@@ -215,6 +215,18 @@ d('feed refresh end to end', () => {
     expect(again.hasSecret).toBe(true);
   });
 
+  it('will not send a stored key to a different origin', async () => {
+    await feeds.upsert(ORG, USER, ITEM, LAYER, base);
+    const moved = { ...base, secret: undefined, url: 'https://elsewhere.example.test/feed.geojson' };
+    await expect(feeds.upsert(ORG, USER, ITEM, LAYER, moved)).rejects.toThrow(/different site/);
+    // Typing the key again, or clearing it, is allowed.
+    await expect(feeds.upsert(ORG, USER, ITEM, LAYER, { ...moved, secret: 'fresh' })).resolves.toBeTruthy();
+    const cleared = await feeds.upsert(ORG, USER, ITEM, LAYER, { ...moved, secret: null, authPlacement: null });
+    expect(cleared.hasSecret).toBe(false);
+    // Put the shared feed back as the other tests expect it.
+    await feeds.upsert(ORG, USER, ITEM, LAYER, base);
+  });
+
   it('adds the features of the first run, sending the key as a header', async () => {
     body = gj([['a', 1], ['b', 2], ['c', 3]]);
     const { result, stored } = await run();
