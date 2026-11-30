@@ -286,6 +286,8 @@ model Organization {
   items                 Item[]
   agoOauthConnections   AgoOauthConnection[]
   orgExports            OrgExport[]
+  agoExportJobs         AgoExportJob[]
+  agoExportMaps         AgoExportMap[]
   feedRefreshes         FeedRefresh[]
   orgImports            OrgImport[]
   orgImportKeys         OrgImportKey[]
@@ -2598,4 +2600,73 @@ model FeedRefresh {
   @@index([enabled, nextRunAt], map: "feed_refresh_due_idx")
   @@index([orgId], map: "feed_refresh_org_idx")
   @@map("feed_refresh")
+}
+
+/// One sign-in to an ArcGIS Online or Enterprise org to send this org's
+/// content there (#870). The row carries the whole flow: signed in,
+/// dry-run report, run, result. The target token is encrypted with the
+/// credential key (AAD `ago-export:<id>`), never leaves the server, and
+/// is wiped when the job ends or the token expires.
+model AgoExportJob {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String    @map("org_id") @db.Uuid
+  createdBy       String    @map("created_by") @db.Uuid
+  /// signed_in, planning, planned, queued, running, succeeded, failed,
+  /// cancelled.
+  status          String
+  /// Sharing REST base of the target, e.g. https://x.maps.arcgis.com/sharing/rest.
+  portalUrl       String    @map("portal_url")
+  /// Host plus the target org's id; keys the id mapping.
+  targetKey       String    @map("target_key")
+  targetUsername  String    @map("target_username")
+  /// What the admin agreed to send: categories, who, when.
+  consent         Json
+  /// Which categories this run sends, and the options chosen.
+  selection       Json      @default("{}")
+  encryptedToken  String?   @map("encrypted_token")
+  tokenIv         String?   @map("token_iv")
+  tokenExpiresAt  DateTime? @map("token_expires_at")
+  /// The dry-run report the admin looked at.
+  plan            Json?
+  total           Int       @default(0)
+  done            Int       @default(0)
+  currentItem     String?   @map("current_item")
+  /// The result of the run, with everything that did not map.
+  report          Json?
+  errorMessage    String?   @map("error_message")
+  cancelRequested Boolean   @default(false) @map("cancel_requested")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  startedAt       DateTime? @map("started_at")
+  finishedAt      DateTime? @map("finished_at")
+  lastHeartbeatAt DateTime? @map("last_heartbeat_at")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt(sort: Desc)])
+  @@map("ago_export_job")
+}
+
+/// Which of our things already went to which ArcGIS org (#870), so a
+/// re-run skips or updates them instead of sending copies.
+model AgoExportMap {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId       String   @map("org_id") @db.Uuid
+  targetKey   String   @map("target_key")
+  /// feature_layer, file, web_map, group.
+  kind        String
+  /// Our id: the item id, `<item id>:<layer id>` for a layer, a group id.
+  sourceId    String   @map("source_id")
+  targetId    String   @map("target_id")
+  targetUrl   String?  @map("target_url")
+  /// creating while a layer is still being filled; done after.
+  state       String
+  /// Hash of what was sent, to tell a changed source from an unchanged one.
+  fingerprint String
+  meta        Json     @default("{}")
+  sentAt      DateTime @default(now()) @map("sent_at")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, targetKey, kind, sourceId])
+  @@map("ago_export_map")
 }

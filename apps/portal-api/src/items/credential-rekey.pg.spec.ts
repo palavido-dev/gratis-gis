@@ -217,6 +217,8 @@ d('credential key rotation on Postgres', () => {
       ['item_credential', 3, 3],
       ['org_ai_provider', 1, 1],
       ['feed_refresh', 1, 1],
+      // A sign-in token only lives for its job; none is stored here.
+      ['ago_export_job', 0, 0],
       ['system_setting', 2, 2],
       ['backup_config', 1, 1],
       ['backup_config', 1, 1],

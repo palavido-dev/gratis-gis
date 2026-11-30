@@ -52,6 +52,8 @@ export const AUDIT_ACTIONS = [
   'operator.org.owner_invite',
   'operator.org.entitlement',
   'feature_audit.flag',
+  'export.ago.consent',
+  'export.ago.run',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

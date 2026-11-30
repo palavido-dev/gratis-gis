@@ -315,6 +315,21 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/admin/import-ago/run': skip('org-private', 'calls an outside portal'),
   'POST /api/admin/import-ago/run/start': skip('org-private', 'calls an outside portal'),
   'POST /api/admin/import-ago/run/:id/cancel': write({ params: { id: 'job:agoImport' } }),
+  'GET /api/admin/export-ago/jobs': list(),
+  'GET /api/admin/export-ago/jobs/:id': read({ params: { id: 'job:agoExport' } }),
+  'POST /api/admin/export-ago/jobs/:id/plan': write({ params: { id: 'job:agoExport' } }),
+  'POST /api/admin/export-ago/jobs/:id/run': write({ params: { id: 'job:agoExport' } }),
+  'POST /api/admin/export-ago/jobs/:id/cancel': write({ params: { id: 'job:agoExport' } }),
+  'POST /api/admin/export-ago/oauth/start': read({
+    body: (victim) => ({
+      connectionId: victim.jobs.agoConnection,
+      redirectUri: 'https://portal.example.test/admin/migrations/to-ago/callback',
+      categories: ['files'],
+      acknowledge: true,
+    }),
+    single: { check: 'skip', reason: 'single mode has no org boundary; rows have no owner' },
+  }),
+  'POST /api/admin/export-ago/oauth/callback': skip('org-private', 'trades a one-time code with an outside portal; the sealed state binds the org and user'),
   'GET /api/admin/jobs': list(),
   'POST /api/admin/jobs/:id/cancel': write({
     params: { id: 'job:import' },
@@ -1197,12 +1212,18 @@ const PROFILE = 'sign-in, profile and personal settings of the person, not org d
 const CANCEL = 'stopping a job helps the org and writes nothing new';
 const DEVICE = 'a field device reports what it holds; refusing it would hide stuck edits';
 const PRESENCE = 'viewing a map live is a read';
+const SEND_OUT = 'sending a copy of the org to ArcGIS changes none of the org content; the job rows are bookkeeping';
 const EXPORT = 'an org must always be able to take its data out, and to remove the finished export';
 
 export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/admin/diagnostics/bundle': READ,
   'POST /api/admin/notifications/templates/preview': READ,
   'POST /api/admin/import-ago/preview': READ,
+  'POST /api/admin/export-ago/oauth/start': SEND_OUT,
+  'POST /api/admin/export-ago/oauth/callback': SEND_OUT,
+  'POST /api/admin/export-ago/jobs/:id/plan': SEND_OUT,
+  'POST /api/admin/export-ago/jobs/:id/run': SEND_OUT,
+  'POST /api/admin/export-ago/jobs/:id/cancel': SEND_OUT,
   'POST /api/geocode/probe-arcgis': READ,
   'POST /api/items/derived-layer:preview': READ,
   'POST /api/items/app-package/preview': READ,

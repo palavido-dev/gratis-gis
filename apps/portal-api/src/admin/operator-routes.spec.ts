@@ -93,6 +93,10 @@ const RULES: Record<string, Rule> = {
       'searchIndexBuildStatus',
     ],
   },
+  'export-ago/export-ago.controller.ts': {
+    kind: 'org',
+    why: "sends the signed-in admin's own organization to ArcGIS, using that admin's own ArcGIS sign-in",
+  },
   'import-ago/import-ago.controller.ts': {
     kind: 'mixed',
     operator: ['createConnection', 'updateConnection', 'deleteConnection'],
