@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import { AiReviseService } from './ai-revise.service.js';
 import { applyRevision, describeChanges, parseRevision, type RevisableLayer } from './revision-plan.js';
@@ -214,7 +214,7 @@ function setup(opts: { canEdit?: boolean; answer?: string } = {}) {
       }
       throw new NotFoundException();
     }),
-    update: jest.fn(async () => ({})),
+    update: jest.fn(async () => ({ updatedAt: new Date('2026-01-02T00:00:00Z') })),
     create: jest.fn(),
   };
   const answer =
@@ -235,15 +235,32 @@ function setup(opts: { canEdit?: boolean; answer?: string } = {}) {
       colors: ['#1', '#2', '#3', '#4', '#5', '#6', '#7'],
     })),
   };
+  const taken: Array<{ id: string; itemId: string; note: string | null; data: unknown }> = [];
+  const snapshots = {
+    list: jest.fn(async () => taken.map((row) => ({ id: row.id, note: row.note }))),
+    get: jest.fn(async (id: string) => {
+      const row = taken.find((entry) => entry.id === id);
+      if (!row) throw new NotFoundException();
+      return row;
+    }),
+  };
+  // Saving with a snapshot note takes the snapshot of what was there, as the real service does.
+  items.update.mockImplementation((async (_u: unknown, id: string, _i: unknown, opts?: { snapshotNote?: string }) => {
+    if (opts?.snapshotNote) {
+      taken.unshift({ id: `snap-${taken.length + 1}`, itemId: id, note: opts.snapshotNote, data: structuredClone(map.data) });
+    }
+    return { updatedAt: new Date('2026-01-02T00:00:00Z') };
+  }) as never);
   const service = new AiReviseService(
     items as never,
     config as never,
     client as never,
     quota as never,
     builds as never,
+    snapshots as never,
   );
   const user = { id: 'u', orgId: 'o', orgRole: 'contributor', capabilities: new Set(['can_publish_items']) };
-  return { service, user, items, client, quota, builds };
+  return { service, user, items, client, quota, builds, taken, map };
 }
 
 describe('AiReviseService', () => {
@@ -505,5 +522,60 @@ describe('app revisions', () => {
       response: { code: 'ai_revise_unsupported' },
     });
     expect(client.complete).not.toHaveBeenCalled();
+  });
+});
+
+describe('undo of an AI change', () => {
+  it('puts back the exact data and the title, only for its own snapshot', async () => {
+    const { service, user, items, taken, map } = setup();
+    const original = structuredClone(map.data);
+    const preview = await service.preview(user as never, MAP, 'x');
+    const done = await service.approve(user as never, MAP, preview.revision, preview.baseUpdatedAt);
+    expect(done.snapshotId).toBe(taken[0]!.id);
+    expect(done.updatedAt).toBe('2026-01-02T00:00:00.000Z');
+    // The state before was snapshotted first, with the title.
+    expect(taken[0]!.data).toEqual(original);
+    expect(taken[0]!.note).toContain('Old title');
+
+    items.update.mockClear();
+    await service.undo(user as never, MAP, done.snapshotId!, done.updatedAt);
+    const [, id, input] = items.update.mock.calls[0] as unknown as [
+      unknown,
+      string,
+      { data: unknown; title?: string; expectedUpdatedAt: string },
+    ];
+    expect(id).toBe(MAP);
+    expect(input.data).toEqual(original);
+    expect(input.title).toBe('Old title');
+    expect(input.expectedUpdatedAt).toBe(done.updatedAt);
+    expect(items.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a snapshot that is not an AI change, or belongs to another item', async () => {
+    const { service, user, taken, items } = setup();
+    taken.push({ id: 'manual', itemId: MAP, note: 'pre-update', data: {} });
+    taken.push({ id: 'other', itemId: 'someone-else', note: 'ai-revise:{}', data: {} });
+    for (const id of ['manual', 'other']) {
+      await expect(service.undo(user as never, MAP, id, 'x')).rejects.toMatchObject({
+        response: { code: 'ai_undo_unavailable' },
+      });
+    }
+    expect(items.update).not.toHaveBeenCalled();
+  });
+
+  it('is a conflict, not an overwrite, when the item was saved since', async () => {
+    const { service, user, items } = setup();
+    const preview = await service.preview(user as never, MAP, 'x');
+    const done = await service.approve(user as never, MAP, preview.revision, preview.baseUpdatedAt);
+    items.update.mockRejectedValueOnce(new ConflictException());
+    await expect(
+      service.undo(user as never, MAP, done.snapshotId!, done.updatedAt),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('needs edit access', async () => {
+    const { service, user, taken } = setup({ canEdit: false });
+    taken.push({ id: 's', itemId: MAP, note: 'ai-revise:{}', data: {} });
+    await expect(service.undo(user as never, MAP, 's', 'x')).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

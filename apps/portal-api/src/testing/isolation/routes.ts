@@ -385,6 +385,10 @@ export const ROUTES: Record<string, RouteEntry> = {
     'org-private',
     'edits a map the caller can edit and reads layers as the caller; covered by ai-revise specs',
   ),
+  'POST /api/ai/revise/undo': skip(
+    'org-private',
+    'restores an item the caller can edit from one of its own AI snapshots; covered by ai-revise specs',
+  ),
   'POST /api/ai/draft': write({
     body: (v) => ({ itemId: ids(v).layer, instruction: 'describe' }),
     expect: [404, 503],

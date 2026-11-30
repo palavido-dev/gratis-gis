@@ -11,6 +11,7 @@ import type { MapData, MapLayerRenderer, WebAppData } from '@gratis-gis/shared-t
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { hasCapability } from '../auth/capabilities.js';
+import { DataSnapshotService } from '../items/data-snapshot.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { AiBuildService } from './ai-build.service.js';
 import { AiConfigService } from './ai-config.service.js';
@@ -40,6 +41,8 @@ import {
   type RevisableLayer,
 } from './revision-plan.js';
 
+/** Marks the snapshot an AI change takes first, so undo knows which ones are its own. */
+export const UNDO_NOTE = 'ai-revise:';
 const INSTRUCTION_MAX = 2000;
 const MAX_LAYERS = 12;
 const MAX_FIELDS = 40;
@@ -58,6 +61,10 @@ export interface RevisionPreview {
 
 export interface RevisionResult {
   itemId: string;
+  /** The saved state before this change, for undo. Null if it could not be found. */
+  snapshotId: string | null;
+  /** The item's updatedAt after this change; send it back to undo. */
+  updatedAt: string;
   changes: RevisionChange[];
   notes: PlanNote[];
 }
@@ -101,6 +108,7 @@ export class AiReviseService {
     private readonly client: AiProviderClient,
     private readonly quota: AiQuotaService,
     private readonly builds: AiBuildService,
+    private readonly snapshots: DataSnapshotService,
   ) {}
 
   async preview(user: AuthUser, itemId: string, rawInstruction: string): Promise<RevisionPreview> {
@@ -167,13 +175,70 @@ export class AiReviseService {
         message: 'That change does not alter anything.',
       });
     }
-    await this.items.update(user, itemId, {
-      data: prepared.next as unknown as Prisma.InputJsonValue,
-      ...(prepared.title ? { title: prepared.title } : {}),
-      // Saved by someone else since the preview is a conflict, not an overwrite.
-      expectedUpdatedAt: baseUpdatedAt,
-    });
-    return { itemId, changes: prepared.changes, notes: prepared.notes };
+    // The state before is saved first, with the title, so it can be put back whole.
+    const updated = await this.items.update(
+      user,
+      itemId,
+      {
+        data: prepared.next as unknown as Prisma.InputJsonValue,
+        ...(prepared.title ? { title: prepared.title } : {}),
+        // Saved by someone else since the preview is a conflict, not an overwrite.
+        expectedUpdatedAt: baseUpdatedAt,
+      },
+      { snapshotNote: `${UNDO_NOTE}${JSON.stringify({ title: item.title })}` },
+    );
+    const mine = (await this.snapshots.list(itemId)).find((row) => row.note?.startsWith(UNDO_NOTE));
+    return {
+      itemId,
+      snapshotId: mine?.id ?? null,
+      updatedAt: stamp((updated as { updatedAt?: Date | string }).updatedAt),
+      changes: prepared.changes,
+      notes: prepared.notes,
+    };
+  }
+
+  /**
+   * Put an item back as it was before one AI change: its data exactly
+   * as saved, and its title. Only a snapshot an AI change made counts,
+   * and only while nothing has saved the item since (`baseUpdatedAt`
+   * from the change), so undo never overwrites later work. The undo is
+   * itself a save that is snapshotted first, as any revert is.
+   */
+  async undo(
+    user: AuthUser,
+    itemId: string,
+    snapshotId: string,
+    baseUpdatedAt: string,
+  ): Promise<{ itemId: string; updatedAt: string }> {
+    this.assertMayRevise(user);
+    await this.items.assertCanEdit(user, itemId);
+    const snap = await this.snapshots.get(snapshotId);
+    if (snap.itemId !== itemId || !snap.note?.startsWith(UNDO_NOTE)) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: 'ai_undo_unavailable',
+        error: 'Bad Request',
+        message: 'That is not a saved state from an AI change to this item.',
+      });
+    }
+    let title: string | null = null;
+    try {
+      const saved = JSON.parse(snap.note.slice(UNDO_NOTE.length)) as { title?: unknown };
+      if (typeof saved.title === 'string' && saved.title) title = saved.title;
+    } catch {
+      title = null;
+    }
+    const updated = await this.items.update(
+      user,
+      itemId,
+      {
+        data: snap.data as Prisma.InputJsonValue,
+        ...(title ? { title } : {}),
+        expectedUpdatedAt: baseUpdatedAt,
+      },
+      { snapshotNote: `pre-undo of snapshot ${snap.id}` },
+    );
+    return { itemId, updatedAt: stamp((updated as { updatedAt?: Date | string }).updatedAt) };
   }
 
   /**
@@ -409,4 +474,8 @@ function renderAppRevisionPrompt(
     ].join('\n'),
     user: `App: ${title}\nKind: ${data.template === 'custom' ? 'custom app' : 'plain viewer'}\nWidgets now on its first page (the only page you change): ${have.join(', ') || '(none)'}\n\nChange requested:\n${instruction}`,
   };
+}
+
+function stamp(value: Date | string | undefined): string {
+  return value instanceof Date ? value.toISOString() : String(value ?? '');
 }

@@ -55,6 +55,13 @@ class ApproveReviseDto {
   @IsString() @MaxLength(64) baseUpdatedAt!: string;
 }
 
+class UndoReviseDto {
+  @IsUUID('loose') itemId!: string;
+  @IsUUID('loose') snapshotId!: string;
+  /** The updatedAt the change returned. A later save makes undo a 409. */
+  @IsString() @MaxLength(64) baseUpdatedAt!: string;
+}
+
 class ApproveBuildDto {
   /** The plan from a preview, as the person edited it. Read like model text. */
   @IsObject() plan!: Record<string, unknown>;
@@ -159,6 +166,17 @@ export class AiController {
   @Throttle({ default: { ttl: 60_000, limit: 12 } })
   reviseApprove(@CurrentUser() user: AuthUser, @Body() dto: ApproveReviseDto) {
     return this.revisions.approve(user, dto.itemId, dto.revision, dto.baseUpdatedAt);
+  }
+
+  /**
+   * Put an item back as it was before one AI change. Only while
+   * nothing has saved it since. Makes no model call.
+   */
+  @Post('revise/undo')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 12 } })
+  reviseUndo(@CurrentUser() user: AuthUser, @Body() dto: UndoReviseDto) {
+    return this.revisions.undo(user, dto.itemId, dto.snapshotId, dto.baseUpdatedAt);
   }
 
   /**
