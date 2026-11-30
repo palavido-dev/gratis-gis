@@ -106,9 +106,7 @@ function clearUnresolvedKeys(
     if (Array.isArray(v)) return v.map((x) => clean(x, depth + 1));
     const rec = asRecord(v);
     if (rec) {
-      const next: Record<string, unknown> = {};
-      for (const [k, x] of Object.entries(rec)) next[k] = clean(x, depth + 1);
-      return next;
+      return Object.fromEntries(Object.entries(rec).map(([k, x]) => [k, clean(x, depth + 1)]));
     }
     return v;
   };
