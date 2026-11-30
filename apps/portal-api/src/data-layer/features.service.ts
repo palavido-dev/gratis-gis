@@ -1052,6 +1052,7 @@ export class DataLayerFeaturesService {
        * screen reports the whole layer.
        */
       areaOfInterestId?: string;
+      areaOfInterestGeometry?: string;
       ownRowsOnly?: { userId: string };
       /**
        * Attribute predicate. Forwarded, not interpreted: the caller
@@ -1113,6 +1114,9 @@ export class DataLayerFeaturesService {
         : {}),
       ...(args.areaOfInterestId !== undefined
         ? { areaOfInterestId: args.areaOfInterestId }
+        : {}),
+      ...(args.areaOfInterestGeometry !== undefined
+        ? { areaOfInterestGeometry: args.areaOfInterestGeometry }
         : {}),
       ...(args.ownRowsOnly !== undefined
         ? { ownRowsOnly: args.ownRowsOnly }

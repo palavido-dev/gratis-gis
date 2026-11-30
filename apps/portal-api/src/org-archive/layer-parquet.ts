@@ -21,7 +21,9 @@ import { geometryToWkb, wkbToGeometry } from './wkb.js';
  *
  * Rows stream in from the layer reader in batches into a staging table
  * in a file-backed DuckDB database (so memory stays near the cap
- * whatever the layer size), and one COPY writes the parquet file. The
+ * whatever the layer size), and one COPY writes the parquet file in the
+ * order the rows arrived (a sort of the whole layer is what held the
+ * most memory, and nothing reads the file in id order). The
  * reader streams the same way, one vector chunk at a time.
  *
  * Values keep what the layer stored, as far as the declared field type
@@ -31,7 +33,18 @@ import { geometryToWkb, wkbToGeometry } from './wkb.js';
  * counted, so the archive reports it instead of hiding it.
  */
 
-const DUCKDB_MEMORY = process.env['ARCHIVE_DUCKDB_MAX_MEMORY'] || '512MB';
+const DUCKDB_MEMORY = process.env['ARCHIVE_DUCKDB_MAX_MEMORY'] || '256MB';
+/**
+ * DuckDB's process footprint runs well past max_memory (each thread keeps
+ * its own write buffers), so threads are capped too. Measured on a 5
+ * million point layer: 512 MB and all cores peaked at about 1,150 MB of
+ * resident memory writing the file; 256 MB and two threads about 620 MB.
+ */
+const DUCKDB_THREADS = process.env['ARCHIVE_DUCKDB_THREADS'] || '2';
+
+function duckOptions(): Record<string, string> {
+  return { max_memory: DUCKDB_MEMORY, threads: DUCKDB_THREADS };
+}
 
 export interface LayerBatchFeature {
   id: string;
@@ -143,7 +156,7 @@ export async function writeLayerParquet(args: WriteLayerArgs): Promise<WriteLaye
   const duckdb = await loadDuckDb();
   const plan = planColumns(args.fields);
   const stagingPath = join(args.workDir, 'staging.duckdb');
-  const instance = await duckdb.DuckDBInstance.create(stagingPath, { max_memory: DUCKDB_MEMORY });
+  const instance = await duckdb.DuckDBInstance.create(stagingPath, duckOptions());
   const connection = await instance.connect();
   let rows = 0;
   let mismatches = 0;
@@ -201,7 +214,7 @@ export async function writeLayerParquet(args: WriteLayerArgs): Promise<WriteLaye
         )}'}`
       : '';
     await connection.run(
-      `COPY (SELECT ${select} FROM layer_rows ORDER BY ${quoteIdent(plan.idColumn)}) ` +
+      `COPY (SELECT ${select} FROM layer_rows) ` +
         `TO '${escapeSqlLiteral(args.outPath)}' (FORMAT PARQUET${geo})`,
     );
   } finally {
@@ -248,7 +261,7 @@ function bytesOf(value: unknown): Uint8Array | null {
  */
 export async function readLayerParquet(args: ReadLayerArgs): Promise<{ rows: number }> {
   const duckdb = await loadDuckDb();
-  const instance = await duckdb.DuckDBInstance.create(':memory:', { max_memory: DUCKDB_MEMORY });
+  const instance = await duckdb.DuckDBInstance.create(':memory:', duckOptions());
   const connection = await instance.connect();
   const batchSize = Math.max(1, args.batchSize ?? 2000);
   try {
@@ -314,7 +327,7 @@ export async function readLayerParquet(args: ReadLayerArgs): Promise<{ rows: num
 /** Count rows of a layer file without reading its values. */
 export async function countLayerRows(filePath: string): Promise<number> {
   const duckdb = await loadDuckDb();
-  const instance = await duckdb.DuckDBInstance.create(':memory:', { max_memory: DUCKDB_MEMORY });
+  const instance = await duckdb.DuckDBInstance.create(':memory:', duckOptions());
   const connection = await instance.connect();
   try {
     const r = await connection.runAndReadAll(
