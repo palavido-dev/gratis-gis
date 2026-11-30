@@ -501,6 +501,7 @@ export class PublicController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
+      item.orgId,
     );
     if (tierClip) opts.geoLimit = tierClip;
     if (bbox) {
@@ -652,6 +653,7 @@ export class PublicController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
+      item.orgId,
     );
     if (tierClip) opts.geoLimit = tierClip;
     if (fields) {
@@ -768,6 +770,7 @@ export class PublicController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
+      item.orgId,
     );
     if (tierClip) opts.geoLimit = tierClip;
     // Same error mapping as the authenticated endpoint; the two must
@@ -918,6 +921,7 @@ export class PublicController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
+      item.orgId,
     );
     if (tierClip) opts.geoLimit = tierClip;
     return this.v3.pageFeatures(itemId, layerId, opts);
@@ -990,6 +994,7 @@ export class PublicController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
+      item.orgId,
     );
     if (tierClip) opts.geoLimit = tierClip;
     const bbox = await this.v3.filteredExtent(itemId, layerId, opts);
@@ -1049,6 +1054,7 @@ export class PublicController {
     const parentTierClip = await publicTierGeoLimit(
       this.prisma,
       parentItem.publicGeoBoundaryId,
+      parentItem.orgId,
     );
     return {
       myField: parsed.myField,
@@ -1205,6 +1211,7 @@ export class PublicController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
+      item.orgId,
     );
     if (tierClip) opts.geoLimit = tierClip;
 

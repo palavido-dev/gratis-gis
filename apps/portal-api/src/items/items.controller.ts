@@ -613,7 +613,7 @@ export class ItemsController {
       item.ownerId === user.id ||
       (user.orgRole === 'admin' && item.orgId === user.orgId);
     if (item.access === 'public' && boundaryId && canFix) {
-      const clip = await publicTierGeoLimit(this.prisma, boundaryId);
+      const clip = await publicTierGeoLimit(this.prisma, boundaryId, item.orgId);
       if (clip === CLOSED_GEO_LIMIT) {
         return { ...item, publicBoundaryWarning: PUBLIC_BOUNDARY_WARNING };
       }
