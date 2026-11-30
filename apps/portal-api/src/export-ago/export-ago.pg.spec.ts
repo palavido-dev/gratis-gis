@@ -286,6 +286,53 @@ d('export to ArcGIS', () => {
     expect((await pool.query(`SELECT count(*)::int AS n FROM ago_export_map WHERE org_id = $1`, [ORG_B])).rows[0].n).toBe(0);
   });
 
+  it('sends a web map, a group and sharing through the real database and remembers them', async () => {
+    const MAP_A = '77777777-7777-4777-8777-777777777777';
+    const GROUP_A = '88888888-8888-4888-8888-888888888888';
+    await pool.query(
+      `INSERT INTO item (id, org_id, owner_id, type, title, data_json, access, updated_at) VALUES ($1, $2, $3, 'map'::"ItemType", 'Alpha map', $4::jsonb, 'org', now())`,
+      [
+        MAP_A,
+        ORG_A,
+        ADMIN_A,
+        JSON.stringify({
+          version: 1,
+          basemap: '',
+          center: [0, 0],
+          zoom: 3,
+          layers: [{ id: 'l1', title: 'Alpha points', visible: true, opacity: 1, source: { kind: 'data-layer', itemId: LAYER_A, layerKey: 'poi' } }],
+        }),
+      ],
+    );
+    await pool.query(`INSERT INTO "group" (id, org_id, title, description, access, owner_id) VALUES ($1, $2, 'Crew', 'd', 'private', $3)`, [GROUP_A, ORG_A, ADMIN_A]);
+    ago = new FakeAgo({ privileges: null });
+    globalThis.fetch = ago.fetch as typeof fetch;
+    const all = ['feature_layers', 'files', 'web_maps', 'groups', 'sharing'];
+    const job = await signIn(all);
+    await svc.startPlan(userA, job.id, {});
+    const planned = await settle(job.id, ['planned']);
+    expect(planned.plan!.webMaps).toEqual([expect.objectContaining({ title: 'Alpha map', layers: 1, status: 'create' })]);
+    expect(planned.plan!.groups).toEqual([expect.objectContaining({ title: 'Crew', status: 'create' })]);
+    await svc.startRun(userA, job.id, {});
+    const done = await settle(job.id, ['succeeded', 'failed']);
+    expect(done.report!.failed).toEqual([]);
+    expect(done.report!.sent.map((s) => s.kind).sort()).toEqual(['feature_layer', 'file', 'group', 'web_map']);
+    const rows = await pool.query(`SELECT kind, state FROM ago_export_map WHERE org_id = $1 ORDER BY kind`, [ORG_A]);
+    expect(rows.rows.map((r) => r.kind)).toEqual(['feature_layer', 'file', 'group', 'web_map']);
+    expect([...ago.items.values()].find((i) => i.type === 'Web Map')!.org).toBe(true);
+    expect(ago.calls('/share').every((c) => c.params.everyone === 'false')).toBe(true);
+
+    // The next sign-in finds all of it unchanged.
+    const again = await signIn(all);
+    await svc.startPlan(userA, again.id, {});
+    const plan2 = await settle(again.id, ['planned']);
+    expect(plan2.plan!.webMaps[0]!.status).toBe('unchanged');
+    expect(plan2.plan!.groups[0]!.status).toBe('unchanged');
+    await pool.query(`DELETE FROM "group" WHERE id = $1`, [GROUP_A]);
+    await pool.query(`DELETE FROM item WHERE id = $1`, [MAP_A]);
+    await pool.query(`DELETE FROM ago_export_map WHERE org_id = $1`, [ORG_A]);
+  });
+
   it('refuses to run when the ArcGIS user lacks a privilege the run needs', async () => {
     ago = new FakeAgo({ privileges: ['portal:user:createItem'] });
     globalThis.fetch = ago.fetch as typeof fetch;

@@ -6,10 +6,67 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-01
+
+Major release. It adds row-level security and a many-organization hosting
+mode, travel time areas in What's Here (on a self-hosted Valhalla routing
+engine), What's Here for each organization, AI build and AI changes to
+maps and apps, organization export, archive and import, export to ArcGIS
+Online and Enterprise, custom app export and import, layers that refresh
+from a web address, more basemaps, and editing from ArcGIS Pro. Nothing
+in the public API was removed. The number goes to 2.0 because the
+database, the deployment and the hosting model changed a lot.
+
+**Upgrading from 1.7.x.** Read [docs/upgrades/1.7-to-2.0.md](./docs/upgrades/1.7-to-2.0.md)
+first. Back up, then run `./infra/deploy.sh`. A single-organization
+install needs no configuration change.
+
+Changes to know about before you upgrade, each with what to do:
+
+- Breaking: the Postgres container must be restarted once. `deploy.sh`
+  does this. pg_partman's background worker is no longer loaded; the API
+  runs the same maintenance hourly. Do nothing else.
+- Breaking: `CREDENTIAL_ENCRYPTION_KEY` must be plain base64 that
+  decodes to 32 bytes. 1.7 skipped stray characters in the key; 2.0 does
+  not, and a key it cannot read makes every saved credential fail when
+  it is used. Installs made by `bootstrap.sh` already comply. Check yours
+  before upgrading (the guide has the commands).
+- Breaking: the API, worker, script runner and point cloud worker stop at
+  start if `GRATIS_TENANCY` is anything but `single` or `multi`, or if a
+  hosted-only setting (`CLOUD_BASE_DOMAIN`, `SYSTEM_DATABASE_URL`,
+  `OPERATOR_API_TOKEN_SHA256`) is set while it is single. Remove those
+  lines from `infra/.env.prod` if you copied them from an example.
+- Breaking: a public feature read with no `limit` or `cursor`
+  (`/api/public/items/:id/layers/:layer/features` and `/geojson`) now
+  stops at 64 MiB or 60 seconds, with a 400 or a cut connection. Page
+  through big layers.
+- Breaking: an unknown paper size in a print template answers 400,
+  including from an older saved template. Pick a supported size.
+- Breaking: saving an item refuses a newly added reference to an item the
+  author cannot read. Scripts that build maps or apps from other
+  people's private items now get an error.
+- Breaking (hosted installs only): an id that belongs to another
+  organization answers 404, where it answered 403 before.
+- The 32 migrations include one that can stop on bad data
+  (`notification_type_default`, text to enum). The guide has a check to
+  run first.
+- Breaking: a NAS install pasted from `docker-compose.nas.yml` must paste
+  the new file (compose revision 4). The Updates page says so.
+- Breaking: ArcGIS Pro and QGIS ask to sign in again once, because their
+  tokens use a new signing secret (`GRATIS_SIGNING_SECRET`, added for you).
+- Breaking: rolling back to 1.7.x needs a volume snapshot taken before
+  you upgrade. Down migrations are not provided, the first 2.0 start
+  upgrades PostGIS to 3.7, and credentials saved on 2.0 are written in a
+  format 1.7 cannot read.
+- The Postgres image moves from `postgis/postgis:17-3.6` to `17-3.7`, and
+  the Keycloak image is pinned to 26.0.8.
+
+
 ### Added
 
 - A custom app or an app template can be moved to another install (#856). On the item page, **Export app** downloads one file with the app, its theme, the images it shows and a list of what it depends on (maps and layers with their field names and types), and **Import app** reads such a file, lets you match each map and layer to one on this install or skip it, lists any field the app reads that the chosen layer does not have, and creates a new app. Nothing is ever overwritten. The file holds no feature data, tokens or details of people. Widgets on a skipped layer now read "Needs a source" instead of "No layer bound". The file records its own format version, and an app saved under an older app schema is brought up to date on import.
-- An organization admin can send the organization's feature layers and files to ArcGIS Online or ArcGIS Enterprise (#870, first part). The page is Admin, Migrations, To ArcGIS Online: pick a saved ArcGIS connection, tick what to send, read and agree to what signing in allows, sign in, run the dry run, then send. The admin agrees to what will be sent (this consent is separate from the import connection) and signs in to the ArcGIS organization with the authorization code flow, so the ArcGIS token never reaches the browser: it is kept encrypted on the server, used only for that export, and deleted when the export ends, is cancelled or expires. A dry run comes first. It reads everything here, sends nothing, and reports each layer's fields, feature and attachment counts, what was already sent, what changed since, what ArcGIS cannot take (values cut to a field width, a pick list that is a shared item, files over 50 MB or of a type ArcGIS has no item for), and anything this version does not send, such as maps and groups. The run then creates one hosted feature service per layer item (with schema, pick lists, data and attachments) and one ArcGIS file item per uploaded file. What was sent is remembered, so running again sends nothing that is already there; something changed here is left alone unless you choose "replace", which empties and refills the same ArcGIS layer so anything built on it keeps working. A run that stopped partway is rebuilt from scratch on the next run. ArcGIS throttling (HTTP 429 or 503) is waited out with backoff, honoring Retry-After. A new migration adds the `ago_export_job` and `ago_export_map` tables with row-level security. Sending maps, groups and sharing follows in the next part.
+- An organization admin can send the organization's feature layers and files to ArcGIS Online or ArcGIS Enterprise (#870, first part). The page is Admin, Migrations, To ArcGIS Online: pick a saved ArcGIS connection, tick what to send, read and agree to what signing in allows, sign in, run the dry run, then send. The admin agrees to what will be sent (this consent is separate from the import connection) and signs in to the ArcGIS organization with the authorization code flow, so the ArcGIS token never reaches the browser: it is kept encrypted on the server, used only for that export, and deleted when the export ends, is cancelled or expires. A dry run comes first. It reads everything here, sends nothing, and reports each layer's fields, feature and attachment counts, what was already sent, what changed since, what ArcGIS cannot take (values cut to a field width, a pick list that is a shared item, files over 50 MB or of a type ArcGIS has no item for), and anything this version does not send, such as maps and groups. The run then creates one hosted feature service per layer item (with schema, pick lists, data and attachments) and one ArcGIS file item per uploaded file. What was sent is remembered, so running again sends nothing that is already there; something changed here is left alone unless you choose "replace", which empties and refills the same ArcGIS layer so anything built on it keeps working. A run that stopped partway is rebuilt from scratch on the next run. ArcGIS throttling (HTTP 429 or 503) is waited out with backoff, honoring Retry-After. A new migration adds the `ago_export_job` and `ago_export_map` tables with row-level security.
+- The ArcGIS export (#870) now also sends maps, groups and sharing. Tick "Maps", "Groups" and "Sharing" on the page, and the dry run lists each one. A map becomes a web map in ArcGIS whose layers point at the feature services that were sent, in the same stacking order, with its basemap, starting view, visibility, opacity, zoom limits, simple filters, simple, unique-value and class-break colours, and popup fields. What does not carry over (labels, icons, expression fields, time and boundary filters, zoom-dependent symbols, drawings, 3D terrain) is named in the report, and a layer whose data was not sent is left out and named. Groups are created with only the signed-in ArcGIS user as a member. Sharing puts items in the ArcGIS organization or in the groups they are shared with here, and never makes anything public. Running again skips what is unchanged and updates a changed map or group only when you choose "replace". Credentials in a basemap or service address are taken out of the web map, and a basemap that uses this install's own key is left out. Filters are sent so that "is not" keeps empty values and "contains" ignores case; one that cannot be said exactly is left off and reported. Group sharing removed here is removed in ArcGIS on the next run, and organization sharing that cannot be removed is listed. The consent statement gained a line about sharing, so its version is 3. People are still not sent.
 - An AI change to a map or an app can be undone. After a change is applied, the panel offers "Undo this change", which puts the item back exactly as it was, including its title. The state before is saved first, so nothing is lost, and undo stops with a message if someone has saved the item since, instead of overwriting their work. Maps and apps now keep a saved state only for AI changes and their undos, not for every save in the editor.
 - The custom app Filter widget can now compare as well as pick (#852). Set "Readers" to "Type a value and compare" and a number field offers equals, does not equal, more than, at least, less than, at most and between; a date field offers the same except "does not equal", plus "in the year" and "from the year on"; a text field offers equals, does not equal and contains. Dates compare by calendar day, so a record stamped late on the last day of a year is still in that year. You can fix the comparison and leave only the value open, or fix the value as well so readers only turn the filter on or off. Clearing the box removes the filter. Filters now combine: a filter widget no longer replaces another filter widget or a chart click, so a category pick and a threshold narrow the map, charts, indicators, lists and tables together (all of them must match). A chart click still replaces the previous chart click. Existing filter widgets keep listing values. A filter on a date field written in the layer filter or the API (for example `opened >= 2000-01-01`) now works instead of matching nothing.
 - Travel time memory and disk figures for one state and for three states, so an operator can size the routing container before building more than one state.
@@ -165,8 +222,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   a rotation, and `credential-rekey.main.js` re-encrypts stored
   credentials one at a time (dry run by default, `--apply` to write,
   safe to stop and run again). See `docs/operations/secret-rotation.md`.
-  Keys must now be valid base64 that decodes to 32 bytes, and the
-  portal refuses to start otherwise. Rolling back to an older release
+  Keys must be plain base64 that decodes to 32 bytes; stray characters
+  that 1.7 skipped are now rejected. Rolling back to an older release
   loses credentials saved since the upgrade; see `docs/UPGRADING.md`.
 - A separate operator interface for creating and managing
   organizations, for a control system rather than for people. It has
@@ -449,8 +506,6 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - New uploads are stored under a key that names their organization
   (`<kind>/o/<orgId>/<id>`). Existing files keep their keys and stay
   readable; nothing is moved.
-
-### Changed
 
 - Internal: every `findUnique` lookup in the API is now `findFirst`
   and the three array-form transactions use the callback form. Results

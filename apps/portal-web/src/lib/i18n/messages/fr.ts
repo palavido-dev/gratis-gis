@@ -5000,7 +5000,7 @@ export const fr: Partial<CatalogShape> = {
       'Reproduisez cartes web, services hébergés, couches tuilées et pièces jointes d\'un portail AGO dans GratisGIS. Arborescence et périmètre de partage sont conservés. Apps, tableaux de bord et formulaires ne sont pas importés (leurs environnements d\'exécution ne se traduisent pas proprement).',
     cardAgoExportTitle: 'Vers ArcGIS Online',
     cardAgoExportDescription:
-      'Renvoyez cartes et couches du portail vers AGO. Pas encore implémenté.',
+      'Envoyez les couches, fichiers, cartes et groupes de cette organisation vers une organisation ArcGIS Online ou Enterprise.',
     cardQgisTitle: 'Depuis un projet QGIS',
     cardQgisDescription:
       'Lisez un fichier .qgs / .qgz et recréez ses couches et styles comme éléments du portail. Pas encore implémenté.',
@@ -5015,7 +5015,7 @@ export const fr: Partial<CatalogShape> = {
     title:
       'Vers ArcGIS Online ou Enterprise',
     intro:
-      'Envoyez les couches d\'entités et les fichiers téléversés de cette organisation vers une organisation ArcGIS. Connectez-vous, lancez une simulation pour voir ce qui va se passer, puis envoyez. Les cartes et les groupes ne sont pas encore envoyés.',
+      'Envoyez les couches d\'entités, les fichiers téléversés, les cartes et les groupes de cette organisation vers une organisation ArcGIS. Connectez-vous, lancez une simulation pour voir ce qui va se passer, puis envoyez. Les personnes ne sont pas envoyées.',
     connection:
       'Connexion ArcGIS',
     noConnections:
@@ -5027,6 +5027,12 @@ export const fr: Partial<CatalogShape> = {
         'Couches d\'entités (champs, listes de choix, entités, pièces jointes)',
       files:
         'Fichiers téléversés',
+      web_maps:
+        'Cartes (en cartes web pointant vers les couches envoyées)',
+      groups:
+        'Groupes (vous êtes le seul membre)',
+      sharing:
+        'Partage (organisation et groupes, jamais public)',
     },
     consentHeading:
       'Avant de vous connecter',
@@ -5038,6 +5044,12 @@ export const fr: Partial<CatalogShape> = {
       'Tout est créé sous le compte ArcGIS avec lequel vous vous connectez.',
     consent4:
       'Si vous choisissez de remplacer les couches modifiées, chacune de ces couches ArcGIS est vidée puis remplie à nouveau.',
+    consent5:
+      'Le partage définit qui peut voir ce que vous avez envoyé, dans votre organisation ArcGIS et dans les groupes envoyés. Rien n\'est rendu public, et les groupes sont créés avec vous seul comme membre.',
+    sharingSummary:
+      'Partage : {org} éléments avec l\'organisation, {groups} avec des groupes.',
+    webMapLayers:
+      '{count} couches',
     consentCheck:
       'J\'accepte d\'envoyer le contenu de cette organisation vers l\'organisation ArcGIS à laquelle je me connecte.',
     signIn:

@@ -16,6 +16,8 @@ import {
   type ConvertStats,
   type LayerPlan,
 } from './esri-convert.js';
+import { fieldsOf, planExtras, runExtras, type GroupEntry, type PlannedFields, type SharingPlan, type WebMapEntry } from './export-extras.js';
+import { sha, statusFor } from './export-status.js';
 import { AgoTokenError, AgoWriteError, type AgoWriteClient, type FilePart } from './ago-write-client.js';
 
 /**
@@ -25,7 +27,7 @@ import { AgoTokenError, AgoWriteError, type AgoWriteClient, type FilePart } from
  * an in-memory ArcGIS and an in-memory id map.
  */
 
-export const EXPORT_CATEGORIES = ['feature_layers', 'files'] as const;
+export const EXPORT_CATEGORIES = ['feature_layers', 'files', 'web_maps', 'groups', 'sharing'] as const;
 export type ExportCategory = (typeof EXPORT_CATEGORIES)[number];
 
 export interface ExportSelection {
@@ -36,7 +38,7 @@ export interface ExportSelection {
   onChanged: 'skip' | 'replace';
 }
 
-export type MapKind = 'feature_layer' | 'file';
+export type MapKind = 'feature_layer' | 'file' | 'web_map' | 'group';
 
 export interface MapRow {
   kind: MapKind;
@@ -90,6 +92,9 @@ export interface PlanReport {
   selection: ExportSelection;
   layers: LayerEntry[];
   files: FileEntry[];
+  webMaps: WebMapEntry[];
+  groups: GroupEntry[];
+  sharing: SharingPlan | null;
   /** Things this version does not send, by item type, with the reason. */
   notSent: Array<{ type: string; count: number; reason: string }>;
   warnings: string[];
@@ -136,12 +141,6 @@ const FILE_TYPES: Record<string, { type: string; mime: string }> = {
 export function fileTypeOf(fileName: string): { type: string; mime: string } | null {
   const ext = fileName.split('.').pop()?.toLowerCase() ?? '';
   return FILE_TYPES[ext] ?? null;
-}
-
-function sha(parts: Array<string | number>): string {
-  const h = createHash('sha256');
-  for (const p of parts) h.update(String(p)).update('\u0000');
-  return h.digest('hex');
 }
 
 function suffixOf(id: string): string {
@@ -197,18 +196,6 @@ async function passLayer(
   return { layerId: def.id, name: def.name, plan, schemaHash, dataHash: data.digest('hex'), features, stats };
 }
 
-function statusFor(
-  existing: MapRow | null,
-  fingerprint: string,
-  onChanged: ExportSelection['onChanged'],
-  targetStillThere: boolean,
-): EntryStatus {
-  if (!existing || !targetStillThere) return 'create';
-  if (existing.state === 'creating') return 'resume';
-  if (existing.fingerprint === fingerprint) return 'unchanged';
-  return onChanged === 'replace' ? 'changed_replace' : 'changed_skip';
-}
-
 function selected(selection: ExportSelection, item: ExportItem, cat: ExportCategory): boolean {
   return selection.categories.includes(cat) && !selection.excludeItemIds.includes(item.id);
 }
@@ -226,15 +213,20 @@ export async function planExport(args: {
   const { source, selection, store, client } = args;
   const layerItems = source.items.filter((i) => i.type === 'data_layer' && selected(selection, i, 'feature_layers'));
   const fileItems = source.items.filter((i) => i.type === 'file' && selected(selection, i, 'files'));
-  const total = layerItems.length + fileItems.length;
+  const mapItems = selection.categories.includes('web_maps') ? source.items.filter((i) => i.type === 'map' && !selection.excludeItemIds.includes(i.id)) : [];
+  const total = layerItems.length + fileItems.length + mapItems.length;
   let done = 0;
 
   const attachmentsByLayer = await attachmentIndex(source);
+  const plannedFields: PlannedFields = new Map();
   const report: PlanReport = {
     generatedAt: new Date().toISOString(),
     selection,
     layers: [],
     files: [],
+    webMaps: [],
+    groups: [],
+    sharing: null,
     notSent: [],
     warnings: [],
     blockers: [],
@@ -271,6 +263,7 @@ export async function planExport(args: {
       const big = (attachmentsByLayer.get(`${item.id}:${def.id}`) ?? []).filter((a) => (a.sizeBytes ?? 0) > MAX_ATTACHMENT_BYTES).length;
       if (big > 0) entry.notes.push(`${def.name}: ${big} attachment(s) are larger than ${Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MB and will not be sent.`);
       parts.push(pass.schemaHash, pass.dataHash, String(att));
+      plannedFields.set(`${item.id}:${def.id}`, fieldsOf(pass.plan));
       report.totals.features += pass.features;
       report.totals.attachments += att;
     }
@@ -323,20 +316,34 @@ export async function planExport(args: {
     done++;
   }
 
+  const extras = await planExtras({
+    source,
+    selection,
+    store,
+    client,
+    planned: plannedFields,
+    layerItemIds: new Set(layerItems.map((i) => i.id)),
+  });
+  report.webMaps = extras.webMaps;
+  report.groups = extras.groups;
+  report.sharing = extras.sharing;
+  report.warnings.push(...extras.warnings);
+
   // What this version leaves behind, so nothing is dropped quietly.
   const counts = new Map<string, number>();
   for (const i of source.items) {
     if (i.type === 'data_layer' || i.type === 'file') continue;
+    if (i.type === 'map' && selection.categories.includes('web_maps')) continue;
     counts.set(i.type, (counts.get(i.type) ?? 0) + 1);
   }
   const reasonFor = (t: string): string =>
     t === 'map'
-      ? 'Maps are sent in a later step.'
+      ? 'Maps were not selected to be sent.'
       : t === 'tile_layer' || t === 'point_cloud'
         ? 'ArcGIS has no equivalent that takes the stored file as is.'
         : 'Not sent by this version.';
   for (const [type, count] of [...counts.entries()].sort()) report.notSent.push({ type, count, reason: reasonFor(type) });
-  if (source.groups.length > 0) report.notSent.push({ type: 'group', count: source.groups.length, reason: 'Groups are sent in a later step.' });
+  if (source.groups.length > 0 && !selection.categories.includes('groups')) report.notSent.push({ type: 'group', count: source.groups.length, reason: 'Groups were not selected to be sent.' });
   if (source.users.length > 0) report.notSent.push({ type: 'user', count: source.users.length, reason: 'People are not sent; items go to the signed-in ArcGIS user.' });
   await args.progress?.(total, total, 'Done');
   return report;
@@ -366,14 +373,16 @@ export async function runExport(args: {
     notes: [],
     throttleWaits: 0,
   };
-  const inPlan = (i: ExportItem) => {
+  const inPlan = (i: { id: string; title: string }) => {
     if (!args.planned || args.planned.has(i.id)) return true;
     result.notes.push(`"${i.title}" was added after the dry run and was not sent. Run the dry run again to include it.`);
     return false;
   };
   const layerItems = source.items.filter((i) => i.type === 'data_layer' && selected(selection, i, 'feature_layers') && inPlan(i));
   const fileItems = source.items.filter((i) => i.type === 'file' && selected(selection, i, 'files') && inPlan(i));
-  const total = layerItems.length + fileItems.length;
+  const groupCount = selection.categories.includes('groups') ? source.groups.filter((g) => !selection.excludeItemIds.includes(g.id) && (!args.planned || args.planned.has(g.id))).length : 0;
+  const mapCount = selection.categories.includes('web_maps') ? source.items.filter((i) => i.type === 'map' && selected(selection, i, 'web_maps') && (!args.planned || args.planned.has(i.id))).length : 0;
+  const total = layerItems.length + fileItems.length + groupCount + mapCount;
   let done = 0;
   const attachmentsByLayer = await attachmentIndex(source);
 
@@ -405,6 +414,24 @@ export async function runExport(args: {
     await args.progress(done, total, item.title);
     await guard('file', item, () => sendFileItem({ orgId: args.orgId, source, selection, store, client, username, item, result }));
     done++;
+  }
+  if (!(await args.cancelled())) {
+    await runExtras({
+      source,
+      selection,
+      store,
+      client,
+      username,
+      result,
+      inPlan,
+      cancelled: args.cancelled,
+      tick: async (note) => {
+        await args.progress(done, total, note);
+        done++;
+      },
+    });
+  } else {
+    result.notes.push('Stopped because it was cancelled.');
   }
   await args.progress(done, total, 'Done');
   result.throttleWaits = client.throttleWaits;
@@ -553,7 +580,9 @@ async function sendLayerItem(a: {
     state: 'done',
     fingerprint,
     meta: {
-      layers: passes.map((p) => ({ layerId: p.layerId, index: layerIndex.get(p.layerId)!, schemaHash: p.schemaHash, features: p.features })),
+      // What an earlier run shared it with survives a refill, so sharing can be narrowed later.
+      ...(existing?.meta.shared ? { shared: existing.meta.shared } : {}),
+      layers: passes.map((p) => ({ layerId: p.layerId, index: layerIndex.get(p.layerId)!, schemaHash: p.schemaHash, features: p.features, fields: fieldsOf(p.plan) })),
     },
   });
   result.sent.push({ kind: 'feature_layer', sourceId: item.id, title: item.title, targetId, targetUrl: serviceUrl, features: featureTotal, attachments: attachmentTotal });
@@ -658,7 +687,7 @@ async function sendFileItem(a: {
       file,
     }));
   }
-  await store.put({ kind: 'file', sourceId: item.id, targetId, targetUrl: null, state: 'done', fingerprint, meta: { fileName: keys.fileName } });
+  await store.put({ kind: 'file', sourceId: item.id, targetId, targetUrl: null, state: 'done', fingerprint, meta: { fileName: keys.fileName, ...(status === 'changed_replace' && existing?.meta.shared ? { shared: existing.meta.shared } : {}) } });
   result.sent.push({ kind: 'file', sourceId: item.id, title: item.title, targetId, targetUrl: null });
 }
 
