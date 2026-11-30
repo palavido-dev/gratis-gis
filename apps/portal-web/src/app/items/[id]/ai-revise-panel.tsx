@@ -21,7 +21,7 @@ interface Raised {
 
 type Change =
   | { scope: 'app'; what: 'widget-added' | 'widget-removed'; widget: string }
-  | { scope: 'map'; what: 'title'; before: string; after: string }
+  | { scope: 'item'; what: 'title'; before: string; after: string }
   | { scope: 'map'; what: 'pitch' | 'bearing'; before: number; after: number }
   | { scope: 'layer'; layerId: string; layerTitle: string; what: 'color'; before: string; after: string }
   | { scope: 'layer'; layerId: string; layerTitle: string; what: 'style'; before: StyleValue; after: StyleValue }

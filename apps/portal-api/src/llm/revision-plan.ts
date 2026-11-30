@@ -248,7 +248,7 @@ export interface StyleValue {
  */
 export type RevisionChange =
   | { scope: 'app'; what: 'widget-added' | 'widget-removed'; widget: string }
-  | { scope: 'map'; what: 'title'; before: string; after: string }
+  | { scope: 'item'; what: 'title'; before: string; after: string }
   | { scope: 'map'; what: 'pitch' | 'bearing'; before: number; after: number }
   | { scope: 'layer'; layerId: string; layerTitle: string; what: 'color'; before: string; after: string }
   | { scope: 'layer'; layerId: string; layerTitle: string; what: 'style'; before: StyleValue; after: StyleValue }
@@ -303,7 +303,7 @@ export function describeChanges(
 ): RevisionChange[] {
   const out: RevisionChange[] = [];
   if (titleAfter && titleAfter !== titleBefore) {
-    out.push({ scope: 'map', what: 'title', before: titleBefore, after: titleAfter });
+    out.push({ scope: 'item', what: 'title', before: titleBefore, after: titleAfter });
   }
   if ((before.pitch ?? 0) !== (after.pitch ?? 0)) {
     out.push({ scope: 'map', what: 'pitch', before: before.pitch ?? 0, after: after.pitch ?? 0 });

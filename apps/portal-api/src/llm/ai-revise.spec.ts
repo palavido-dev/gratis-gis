@@ -417,6 +417,88 @@ describe('app revisions', () => {
     expect(widgets.find((w) => w.kind === 'search')!.layout.row).toBeGreaterThanOrEqual(49);
   });
 
+  const wid = (id: string, kind: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    kind,
+    layout: { col: 1, row: 1, colSpan: 4, rowSpan: 4 },
+    config: { kind, mapWidgetId: 'w_map', ...extra },
+  });
+  const customOf = (pages: unknown[], version = 5) => ({
+    version: 1,
+    template: 'custom',
+    config: { template: 'custom', custom: { version, mapId: MAP, targets: [], pages } },
+  });
+  const savedWidgets = (calls: unknown[][]) =>
+    (calls[0] as unknown as [unknown, string, { data: { config: { custom: { pages: Array<{ widgets: Array<Record<string, unknown> & { id: string; kind: string; layout: { col: number; row: number } }> }> } } } }])[2].data.config.custom.pages;
+
+  it('only changes and reports the first page of a multi-page app', async () => {
+    const app = customOf([
+      { id: 'p1', title: 'One', widgets: [wid('w_map', 'map'), wid('a', 'legend')] },
+      { id: 'p2', title: 'Two', widgets: [wid('b', 'legend'), wid('c', 'search')] },
+    ]);
+    const { service, user, items } = appSetup(app, { remove: ['legend'], add: ['search'] });
+    const preview = await service.preview(user as never, 'app1', 'x');
+    // Search is on page 2 only, so on page 1 it is added; the page 1 legend is removed.
+    expect(preview.changes).toEqual(
+      expect.arrayContaining([
+        { scope: 'app', what: 'widget-removed', widget: 'legend' },
+        { scope: 'app', what: 'widget-added', widget: 'search' },
+      ]),
+    );
+    await service.approve(user as never, 'app1', preview.revision, preview.baseUpdatedAt);
+    const pages = savedWidgets(items.update.mock.calls as never);
+    expect(pages[0]!.widgets.map((w) => w.kind).sort()).toEqual(['map', 'search']);
+    expect(pages[1]!.widgets.map((w) => w.id)).toEqual(['b', 'c']);
+  });
+
+  it('puts new widgets in the current grid on an app saved in the first grid', async () => {
+    const app = customOf(
+      [{ id: 'p1', title: 'One', widgets: [{ ...wid('w_map', 'map'), layout: { col: 1, row: 1, colSpan: 9, rowSpan: 12 } }] }],
+      1,
+    );
+    const { service, user, items } = appSetup(app, { add: ['search'] });
+    const preview = await service.preview(user as never, 'app1', 'x');
+    await service.approve(user as never, 'app1', preview.revision, preview.baseUpdatedAt);
+    const [, , input] = items.update.mock.calls[0] as unknown as [unknown, string, { data: { config: { custom: { version: number } } } }];
+    expect(input.data.config.custom.version).toBe(5);
+    const widgets = savedWidgets(items.update.mock.calls as never)[0]!.widgets;
+    const map = widgets.find((w) => w.kind === 'map')!;
+    const search = widgets.find((w) => w.kind === 'search')!;
+    // The map was scaled to the current grid, and the new widget sits below it.
+    expect(map.layout).toMatchObject({ colSpan: 9 * 16, rowSpan: 12 * 16 });
+    expect(search.layout.row).toBeGreaterThanOrEqual(1 + 12 * 16);
+  });
+
+  it('sees and removes a tool inside a container, and does not reuse its id', async () => {
+    const app = customOf([
+      {
+        id: 'p1',
+        title: 'One',
+        widgets: [
+          wid('w_map', 'map'),
+          { ...wid('box', 'container'), config: { kind: 'container', widgets: [wid('w_legend', 'legend')] } },
+        ],
+      },
+    ]);
+    const { service, user, items } = appSetup(app, { remove: ['legend'], add: ['print'] });
+    const preview = await service.preview(user as never, 'app1', 'x');
+    expect(preview.changes).toEqual(
+      expect.arrayContaining([{ scope: 'app', what: 'widget-removed', widget: 'legend' }]),
+    );
+    await service.approve(user as never, 'app1', preview.revision, preview.baseUpdatedAt);
+    const box = savedWidgets(items.update.mock.calls as never)[0]!.widgets.find((w) => w.id === 'box')!;
+    expect((box.config as { widgets: unknown[] }).widgets).toEqual([]);
+  });
+
+  it('does not fail on a viewer that has no tools list', async () => {
+    const app = { version: 1, template: 'viewer', config: { template: 'viewer', viewer: { version: 1, mapId: MAP, targets: [] } } };
+    const { service, user, items } = appSetup(app, { add: ['print'] });
+    const preview = await service.preview(user as never, 'app1', 'x');
+    await service.approve(user as never, 'app1', preview.revision, preview.baseUpdatedAt);
+    const [, , input] = items.update.mock.calls[0] as unknown as [unknown, string, { data: { config: { viewer: { tools: string[] } } } }];
+    expect(input.data.config.viewer.tools).toEqual(['print']);
+  });
+
   it('refuses an app of another template before any model call', async () => {
     const { service, user, client } = appSetup({ version: 1, template: 'editor', config: {} }, {});
     await expect(service.preview(user as never, 'app1', 'x')).rejects.toMatchObject({

@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { CustomAppData, CustomWidget, ViewerData, ViewerTool, WebAppData } from '@gratis-gis/shared-types';
+import {
+  migrateCustomAppData,
+  type CustomAppData,
+  type CustomWidget,
+  type ViewerData,
+  type ViewerTool,
+  type WebAppData,
+} from '@gratis-gis/shared-types';
 
 import { customWidgetsFor, viewerToolFor } from './build-app.js';
 import {
@@ -100,6 +107,43 @@ function customOf(data: WebAppData): CustomAppData | undefined {
   return data.config?.template === 'custom' ? (data.config.custom as CustomAppData) : undefined;
 }
 
+/** Every widget list nested in a widget: container children and tab contents. */
+function childLists(widget: CustomWidget): CustomWidget[][] {
+  const config = widget.config as unknown as {
+    widgets?: CustomWidget[];
+    tabs?: Array<{ widgets?: CustomWidget[] }>;
+  };
+  const out: CustomWidget[][] = [];
+  if (Array.isArray(config.widgets)) out.push(config.widgets);
+  for (const tab of Array.isArray(config.tabs) ? config.tabs : []) {
+    if (Array.isArray(tab.widgets)) out.push(tab.widgets);
+  }
+  return out;
+}
+
+/** Visit every widget in a list, including those nested in containers and tabs. */
+function walk(widgets: CustomWidget[], visit: (widget: CustomWidget) => void): void {
+  for (const widget of widgets) {
+    visit(widget);
+    for (const list of childLists(widget)) walk(list, visit);
+  }
+}
+
+/** Take every widget of a kind out of a list and its nested lists; the count taken. */
+function removeKind(widgets: CustomWidget[], kind: string): number {
+  let removed = 0;
+  for (let index = widgets.length - 1; index >= 0; index -= 1) {
+    const widget = widgets[index]!;
+    if (widget.kind === kind) {
+      widgets.splice(index, 1);
+      removed += 1;
+    } else {
+      for (const list of childLists(widget)) removed += removeKind(list, kind);
+    }
+  }
+  return removed;
+}
+
 /** The fixed-list widgets an app holds now, whichever template it is. */
 export function widgetKindsOf(data: WebAppData): AppWidget[] {
   const out: AppWidget[] = [];
@@ -112,13 +156,13 @@ export function widgetKindsOf(data: WebAppData): AppWidget[] {
       if (tool && tools.includes(tool)) out.push(kind);
     }
   } else if (custom) {
-    for (const page of custom.pages ?? []) {
-      for (const widget of page.widgets) {
-        if (WIDGET_SET.has(widget.kind) && !out.includes(widget.kind as AppWidget)) {
-          out.push(widget.kind as AppWidget);
-        }
+    // The first page only, which is the page a revision changes, so what the
+    // model is told and what the preview compares match what is written.
+    walk(custom.pages?.[0]?.widgets ?? [], (widget) => {
+      if (WIDGET_SET.has(widget.kind) && !out.includes(widget.kind as AppWidget)) {
+        out.push(widget.kind as AppWidget);
       }
-    }
+    });
   }
   return out;
 }
@@ -143,7 +187,7 @@ export function applyAppRevision(
   const next = structuredClone(data);
   const viewer = viewerOf(next);
   if (viewer) {
-    let tools = [...viewer.tools] as ViewerTool[];
+    let tools = [...(viewer.tools ?? [])] as ViewerTool[];
     for (const kind of revision.remove) {
       const tool = viewerToolFor(kind);
       if (tool) tools = tools.filter((entry) => entry !== tool);
@@ -161,14 +205,17 @@ export function applyAppRevision(
     viewer.tools = tools;
     return next;
   }
-  const custom = customOf(next);
-  if (custom) {
+  const stored = customOf(next);
+  if (stored) {
+    // An app saved before the last grid change is still in the old grid. The
+    // designer migrates it on load, so do the same first: new widgets are made in
+    // the current grid and would otherwise be scaled a second time on load.
+    const custom = migrateCustomAppData(stored);
+    (next.config as { custom: CustomAppData }).custom = custom;
     const page = custom.pages[0];
     if (!page) return next;
     for (const kind of revision.remove) {
-      const before = page.widgets.length;
-      page.widgets = page.widgets.filter((widget) => widget.kind !== kind);
-      if (page.widgets.length === before) {
+      if (removeKind(page.widgets, kind) === 0) {
         notes.push({ source: 'server', text: `This app does not have "${kind}" on its first page, so there was nothing to remove.` });
       }
     }
@@ -178,8 +225,11 @@ export function applyAppRevision(
         notes.push({ source: 'server', text: `"${kind}" cannot be added to a custom app from here. Add it in the app builder.` });
         return false;
       }
-      if (page.widgets.some((widget) => widget.kind === kind)) return false;
-      return true;
+      let present = false;
+      walk(page.widgets, (widget) => {
+        if (widget.kind === kind) present = true;
+      });
+      return !present;
     });
     if (wanted.length > 0 && !map) {
       notes.push({ source: 'server', text: 'This app has no map widget on its first page, so nothing was added.' });
@@ -207,8 +257,10 @@ export function applyAppRevision(
 }
 
 function uniqueId(widgets: CustomWidget[], wanted: string): string {
+  const taken = new Set<string>();
+  walk(widgets, (widget) => taken.add(widget.id));
   let id = wanted;
-  for (let n = 2; widgets.some((widget) => widget.id === id); n += 1) id = `${wanted}_${n}`;
+  for (let n = 2; taken.has(id); n += 1) id = `${wanted}_${n}`;
   return id;
 }
 
@@ -221,7 +273,7 @@ export function describeAppChanges(
 ): RevisionChange[] {
   const out: RevisionChange[] = [];
   if (titleAfter && titleAfter !== titleBefore) {
-    out.push({ scope: 'map', what: 'title', before: titleBefore, after: titleAfter });
+    out.push({ scope: 'item', what: 'title', before: titleBefore, after: titleAfter });
   }
   const was = widgetKindsOf(before);
   const now = widgetKindsOf(after);

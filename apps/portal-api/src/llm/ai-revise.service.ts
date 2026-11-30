@@ -407,6 +407,6 @@ function renderAppRevisionPrompt(
       `add and remove are lists of widget names, from: ${APP_WIDGETS.join(', ')}. Add only what the person asked for and remove only what they asked to take off. Leave title null unless they asked to rename the app.`,
       'Anything else the person asked for (layout, colors, themes, new pages, other widget settings) goes in "notDone" as one short sentence each. Never leave a request out without saying so.',
     ].join('\n'),
-    user: `App: ${title}\nKind: ${data.template === 'custom' ? 'custom app' : 'plain viewer'}\nWidgets now: ${have.join(', ') || '(none)'}\n\nChange requested:\n${instruction}`,
+    user: `App: ${title}\nKind: ${data.template === 'custom' ? 'custom app' : 'plain viewer'}\nWidgets now on its first page (the only page you change): ${have.join(', ') || '(none)'}\n\nChange requested:\n${instruction}`,
   };
 }

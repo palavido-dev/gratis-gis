@@ -946,7 +946,11 @@ export default async function ItemDetailPage(props: Props) {
       {!isBuilderView ? (
         <AiDraftPanel itemId={item.id} isAdmin={me.orgRole === 'admin'} />
       ) : null}
-      {!isBuilderView && (item.type === 'map' || item.type === 'web_app') && itemCanEdit ? (
+      {!isBuilderView &&
+      itemCanEdit &&
+      (item.type === 'map' ||
+        (item.type === 'web_app' &&
+          ['viewer', 'custom'].includes((item.data as { template?: string } | null)?.template ?? ''))) ? (
         <AiRevisePanel itemId={item.id} kind={item.type === 'map' ? 'map' : 'app'} />
       ) : null}
       {/* #73: the scope is a no-op for everything except a v3
