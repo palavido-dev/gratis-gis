@@ -42,4 +42,23 @@ export class WhatsHereController {
     res.setHeader('content-disposition', contentDisposition('attachment', name));
     res.end(pdf);
   }
+
+  /**
+   * Every per-layer aggregate for one area in a single request. The
+   * panel used to send one request per layer (and one per Detail by),
+   * which the public mirror's 60 a minute limit turned into 429s on
+   * a big screening map. Same access rules as the single layer route,
+   * applied per entry; see WhatsHereReportService.aggregateBatch.
+   */
+  @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
+  @HttpCode(200)
+  @Post('aggregate')
+  @AllowWhenReadOnly()
+  async aggregate(
+    @Req() req: Request & { user?: AuthUser },
+    @Body() body: unknown,
+  ): Promise<unknown> {
+    return this.reports.aggregateBatch(req.user ?? null, body);
+  }
 }

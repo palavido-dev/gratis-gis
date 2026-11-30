@@ -79,7 +79,7 @@ function setup() {
     v3 as never,
     reports as never,
   );
-  return { svc, v3, sharing, reports };
+  return { svc, v3, sharing, reports, areas };
 }
 
 const body = (itemId: string) => ({
@@ -279,5 +279,86 @@ describe('WhatsHereReportService with many layers (#796)', () => {
       expect(at).toBeGreaterThan(last);
       last = at;
     }
+  });
+});
+
+describe('WhatsHereReportService combined aggregate', () => {
+  const entry = (itemId: string, extra: Record<string, unknown> = {}) => ({
+    itemId,
+    layerKey: 'parcels',
+    aggs: ['count', 'sum:value'],
+    ...extra,
+  });
+
+  it('answers every layer in one call, each under the caller own scope', async () => {
+    const { svc, v3, sharing } = setup();
+    const out = await svc.aggregateBatch({ id: 'u1', orgId: 'o1' } as never, {
+      areaId: AREA,
+      requests: [entry(PUBLIC_ITEM), entry(PUBLIC_ITEM, { groupBy: 'zone', limit: 50 })],
+    });
+    expect(out.results).toHaveLength(2);
+    expect(out.results[0]).toMatchObject({ ok: true, truncated: false });
+    expect(v3.aggregateFeatures).toHaveBeenCalledTimes(2);
+    expect(sharing.featureScopeFor).toHaveBeenCalledTimes(2);
+    const args = v3.aggregateFeatures.mock.calls[1]![2] as unknown as {
+      aggs: Array<{ as: string }>;
+    };
+    expect(args).toMatchObject({
+      groupBy: ['zone'],
+      limit: 50,
+      areaOfInterestId: AREA,
+      geoLimit: { type: 'Polygon' },
+      ownRowsOnly: { userId: 'u1' },
+    });
+    expect(args.aggs.map((a) => a.as)).toEqual(['count', 'sum:value']);
+  });
+
+  it('reports an unreadable layer as a failed entry and still answers the others', async () => {
+    const { svc } = setup();
+    const out = await svc.aggregateBatch({ id: 'u1', orgId: 'o1' } as never, {
+      areaId: AREA,
+      requests: [entry(PRIVATE_ITEM), entry(PUBLIC_ITEM)],
+    });
+    expect(out.results[0]).toEqual({ ok: false, status: 404, message: 'Not found.' });
+    expect(out.results[1]).toMatchObject({ ok: true });
+  });
+
+  it('refuses a field the layer does not have, without reading it', async () => {
+    const { svc, v3 } = setup();
+    const out = await svc.aggregateBatch({ id: 'u1', orgId: 'o1' } as never, {
+      areaId: AREA,
+      requests: [entry(PUBLIC_ITEM, { aggs: ['sum:nope'] }), entry(PUBLIC_ITEM, { groupBy: 'gone' })],
+    });
+    expect(out.results[0]).toMatchObject({ ok: false, status: 400 });
+    expect(out.results[1]).toMatchObject({ ok: false, status: 400 });
+    expect(v3.aggregateFeatures).not.toHaveBeenCalled();
+  });
+
+  it('lets an anonymous caller read public layers only', async () => {
+    const { svc } = setup();
+    const out = await svc.aggregateBatch(null, {
+      areaId: AREA,
+      requests: [entry(PUBLIC_ITEM), entry(PRIVATE_ITEM)],
+    });
+    expect(out.results[0]).toMatchObject({ ok: true });
+    expect(out.results[1]).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it('does not leak an unexpected failure message', async () => {
+    const { svc, v3 } = setup();
+    v3.aggregateFeatures.mockRejectedValueOnce(new Error('relation "secret" does not exist'));
+    const out = await svc.aggregateBatch({ id: 'u1', orgId: 'o1' } as never, {
+      areaId: AREA,
+      requests: [entry(PUBLIC_ITEM)],
+    });
+    expect(out.results[0]).toEqual({ ok: false, status: 500, message: 'This layer could not be read.' });
+  });
+
+  it('refuses an area that has expired', async () => {
+    const { svc, areas } = setup();
+    areas.resolve.mockResolvedValueOnce(undefined as never);
+    await expect(
+      svc.aggregateBatch(null, { areaId: AREA, requests: [entry(PUBLIC_ITEM)] }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import type { FeatureField } from '@gratis-gis/shared-types';
 import type { ItemShare } from '@prisma/client';
 
@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { publicTierGeoLimit, PUBLIC_TIER_SELECT } from '../public/public-geo-limit.js';
 import { ReportsService } from '../reports/reports.service.js';
 import { renderWhatsHereReport, type ReportLayer, type ReportRow } from './report-html.js';
+import { parseBatchRequest, type BatchEntry } from './batch-request.js';
 import { parseReportRequest, type ReportLayerRequest } from './report-request.js';
 
 /** Breakdown rows per layer, the same cap the panel shows. */
@@ -21,6 +22,16 @@ const BREAKDOWN_LIMIT = 50;
 const AGG_BATCH = 8;
 /** Layers read at once while building one report. */
 const REPORT_CONCURRENCY = 4;
+
+/** One entry of a combined aggregate answer: the same groups the single
+ *  layer route returns, or why this layer could not be read. */
+export type BatchResult =
+  | {
+      ok: true;
+      groups: Array<{ key: Record<string, string | null>; values: Record<string, number | null> }>;
+      truncated: boolean;
+    }
+  | { ok: false; status: number; message: string };
 
 interface V3Layer {
   id: string;
@@ -322,6 +333,77 @@ export class WhatsHereReportService {
       }
     }
     return first!;
+  }
+
+  /**
+   * Every per-layer aggregate the panel needs for one area, in one
+   * request. Each entry is read under the caller's own access exactly
+   * as the single layer route does (share geo limits and own-rows scope
+   * when signed in, the public tier clip when anonymous), so a layer
+   * the caller cannot read comes back as a failed entry rather than as
+   * numbers, and never stops the others.
+   */
+  async aggregateBatch(user: AuthUser | null, body: unknown): Promise<{ results: BatchResult[] }> {
+    const req = parseBatchRequest(body);
+    const area = await this.areas.resolve(req.areaId);
+    if (!area) throw new NotFoundException('This area has expired. Pick it again.');
+    const results: BatchResult[] = new Array(req.entries.length);
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < req.entries.length) {
+        const i = next++;
+        results[i] = await this.batchEntry(user, req.entries[i]!, area.id, area.geometry);
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(REPORT_CONCURRENCY, req.entries.length) }, worker),
+    );
+    return { results };
+  }
+
+  private async batchEntry(
+    user: AuthUser | null,
+    e: BatchEntry,
+    areaOfInterestId: string,
+    areaGeometry: string | undefined,
+  ): Promise<BatchResult> {
+    try {
+      const access = user
+        ? await this.signedIn(user, { itemId: e.itemId, layerKey: e.layerKey } as ReportLayerRequest)
+        : await this.anonymous({ itemId: e.itemId, layerKey: e.layerKey } as ReportLayerRequest);
+      // Group and aggregate fields must name real fields on this layer,
+      // the same rule the single layer route applies: a misspelled one
+      // is a 400, not a silent zero.
+      const known = new Set((access.layer.fields ?? []).map((f) => f.name));
+      const named = [
+        ...(e.groupBy ? [e.groupBy] : []),
+        ...e.aggs.flatMap((a) => [a.field, a.weight]).filter((n): n is string => !!n),
+      ];
+      const bad = named.find((n) => !known.has(n));
+      if (bad) return { ok: false, status: 400, message: `"${bad}" is not a field on this layer.` };
+      const out = await this.v3.aggregateFeatures(e.itemId, e.layerKey, {
+        aggs: e.aggs.map((a) => ({
+          op: a.op,
+          ...(a.field ? { field: a.field } : {}),
+          ...(a.weight ? { weight: a.weight } : {}),
+          as: a.as,
+        })),
+        ...(e.groupBy ? { groupBy: [e.groupBy] } : {}),
+        ...(e.limit !== undefined ? { limit: e.limit } : {}),
+        areaOfInterestId,
+        ...(areaGeometry !== undefined ? { areaOfInterestGeometry: areaGeometry } : {}),
+        ...(access.geoLimit ? { geoLimit: access.geoLimit } : {}),
+        ...(access.ownRowsOnly ? { ownRowsOnly: access.ownRowsOnly } : {}),
+      });
+      return { ok: true, groups: out.groups, truncated: out.truncated };
+    } catch (err) {
+      // Not found, not shared and not a data layer all read the same.
+      if (err instanceof HttpException) {
+        const status = err.getStatus();
+        return { ok: false, status, message: status === 404 ? 'Not found.' : err.message };
+      }
+      return { ok: false, status: 500, message: 'This layer could not be read.' };
+    }
   }
 
   /** The same read scope the signed-in aggregate route resolves. */

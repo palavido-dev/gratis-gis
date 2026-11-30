@@ -18,6 +18,7 @@ import {
   figureCount,
   fetchAggregateBatched,
   screenLayer,
+  screenLayers,
   toMeters,
   type ScreenLayer,
 } from './whats-here';
@@ -589,5 +590,100 @@ describe('count only the part inside (#862)', () => {
     const [head, row] = csv.slice(1).split('\r\n');
     expect(head!.endsWith(',Total Population,Counted,Inside %')).toBe(true);
     expect(row!.endsWith(',620,Part inside,62')).toBe(true);
+  });
+});
+
+describe('screenLayers, one combined request for every layer', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+  const layer = (id: string, key: string) => ({
+    ...landCover,
+    mapLayerId: id,
+    layerKey: key,
+    numberFields: [{ name: 'POP', label: 'Population' }],
+  });
+
+  it('sends every layer and breakdown in one POST and reads each answer in order', async () => {
+    const bodies: Array<{ areaId: string; requests: Array<{ layerKey: string; aggs: string[]; groupBy?: string }> }> = [];
+    global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      bodies.push(body);
+      return new Response(
+        JSON.stringify({
+          results: body.requests.map((r: { layerKey: string; groupBy?: string }) =>
+            r.layerKey === 'gone'
+              ? { ok: false, status: 404, message: 'Not found.' }
+              : {
+                  ok: true,
+                  truncated: false,
+                  groups: r.groupBy
+                    ? [{ key: { CLASS: 'Crop' }, values: { count: 2, area: 20 } }]
+                    : [{ key: {}, values: { count: 5, area: 50 } }],
+                },
+          ),
+        }),
+        { status: 200 },
+      );
+    }) as never;
+
+    const out = await screenLayers(
+      [
+        { layer: layer('a', 'one'), breakdownField: 'CLASS' },
+        { layer: layer('b', 'gone') },
+        { layer: layer('c', 'three') },
+      ],
+      'f'.repeat(32),
+    );
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(bodies[0]!.areaId).toBe('f'.repeat(32));
+    expect(bodies[0]!.requests.map((r) => `${r.layerKey}${r.groupBy ? '/' + r.groupBy : ''}`)).toEqual([
+      'one',
+      'one/CLASS',
+      'gone',
+      'three',
+    ]);
+    expect(out[0]).toMatchObject({ total: { count: 5, measure: 50 }, breakdown: { rows: [{ value: 'Crop', count: 2 }] } });
+    // One unreadable layer is its own error and leaves the others alone.
+    expect(out[1]).toBeInstanceOf(Error);
+    expect(out[2]).toMatchObject({ total: { count: 5 } });
+  });
+
+  it('cuts a layer with many figures into entries of at most eight and joins them', async () => {
+    const sizes: number[] = [];
+    global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      sizes.push(...body.requests.map((r: { aggs: string[] }) => r.aggs.length));
+      return new Response(
+        JSON.stringify({
+          results: body.requests.map((r: { aggs: string[] }) => ({
+            ok: true,
+            truncated: false,
+            groups: [{ key: {}, values: Object.fromEntries(r.aggs.map((a) => [a, 1])) }],
+          })),
+        }),
+        { status: 200 },
+      );
+    }) as never;
+    const many = {
+      ...landCover,
+      numberFields: Array.from({ length: 8 }, (_, i) => ({ name: `F${i}`, label: `F${i}` })),
+    };
+    await screenLayers(
+      [{ layer: many, sumFields: many.numberFields.map((f) => f.name) }],
+      'a'.repeat(32),
+    );
+    expect(sizes.every((n) => n <= 8)).toBe(true);
+    expect(sizes.length).toBeGreaterThan(1);
+  });
+
+  it('raises AreaExpiredError when the area has gone, so the panel registers it again', async () => {
+    global.fetch = jest.fn(
+      async () => new Response(JSON.stringify({ message: 'This area has expired.' }), { status: 410 }),
+    ) as never;
+    await expect(screenLayers([{ layer: layer('a', 'one') }], 'a'.repeat(32))).rejects.toBeInstanceOf(
+      AreaExpiredError,
+    );
   });
 });
