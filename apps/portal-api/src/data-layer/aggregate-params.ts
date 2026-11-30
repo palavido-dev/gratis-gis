@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import {
   FILTER_IN_FIELD,
   FILTER_IN_MAX_VALUES,
+  filterDateDay,
   filterInValues,
   type MapFilterOp,
   type ScopedLayerFilter,
@@ -469,10 +470,11 @@ function whereFromObject(
     // nothing while "< abc" matched the entire layer. Refuse instead.
     if (
       (op === '>' || op === '>=' || op === '<' || op === '<=') &&
-      !Number.isFinite(strictNumber(value))
+      !Number.isFinite(strictNumber(value)) &&
+      filterDateDay(value) === null
     ) {
       throw new BadRequestException(
-        `${path}.clauses[${i}].value must be a number for "${op}"; ` +
+        `${path}.clauses[${i}].value must be a number or a date (YYYY-MM-DD) for "${op}"; ` +
           `got "${String(value)}".`,
       );
     }
