@@ -166,7 +166,6 @@ import {
 import { LayerSwatch } from '../map/layer-swatch';
 import { fetchFeatureFromServer } from '../map/fetch-feature';
 import {
-  FEATURE_LIST_DEFAULT_PAGE,
   buildFeatureListParams,
   clampPageSize,
   geometryBbox,
