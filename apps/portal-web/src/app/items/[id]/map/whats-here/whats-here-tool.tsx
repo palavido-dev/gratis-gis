@@ -71,6 +71,7 @@ import {
   applyLayerSettings,
   formatTotal,
   initialSelections,
+  usableBreakdowns,
   clearShareHash,
   decodeSharedArea,
   encodeSharedArea,
@@ -251,7 +252,7 @@ export function WhatsHereTool({
   const [results, setResults] = useState<Record<string, LayerState>>({});
   // The author's choices open the panel; a viewer may change them
   // unless the author said not to.
-  const [breakdowns, setBreakdowns] = useState<Record<string, string>>(
+  const [rawBreakdowns, setBreakdowns] = useState<Record<string, string>>(
     () => initialSelections(layerSettings).breakdowns,
   );
   // Map layer id to the number fields its results add up.
@@ -295,6 +296,9 @@ export function WhatsHereTool({
   );
   const orgItemIdRef = useRef<string | undefined>(undefined);
   orgItemIdRef.current = itemId ?? layers[0]?.itemId;
+  // A "Detail by" field the layer no longer has (the author's default,
+  // or a shared link's) is dropped, not shown as one empty category.
+  const breakdowns = useMemo(() => usableBreakdowns(rawBreakdowns, layers), [rawBreakdowns, layers]);
   const layersRef = useRef(layers);
   layersRef.current = layers;
 
@@ -962,7 +966,6 @@ export function WhatsHereTool({
       areaUnit,
       lengthUnit,
       areaPerUnit,
-      locale,
       headers: {
         layer: t('whatsHere.csvLayer'),
         category: t('whatsHere.csvCategory'),

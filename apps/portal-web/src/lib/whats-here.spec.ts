@@ -12,6 +12,7 @@ import {
   applyLayerSettings,
   initialSelections,
   formatTotal,
+  usableBreakdowns,
   screenLayer,
   toMeters,
   type ScreenLayer,
@@ -307,7 +308,13 @@ describe('the author totals (#858)', () => {
     expect(initialSelections(undefined)).toEqual({ sums: {}, breakdowns: {} });
   });
 
-  it('prints a formatted total in the panel and the spreadsheet the same way', () => {
+  it('drops a Detail by field the layer no longer has', () => {
+    const layers = [{ mapLayerId: 'a', categoryFields: [{ name: 'CLASS', label: 'Class' }] }];
+    expect(usableBreakdowns({ a: 'CLASS', b: 'X' }, layers)).toEqual({ a: 'CLASS', b: 'X' });
+    expect(usableBreakdowns({ a: 'GONE' }, layers)).toEqual({});
+  });
+
+  it('prints a formatted total in the panel, and plain numbers with the unit in the header in the spreadsheet', () => {
     const [l] = applyLayerSettings([layer('a')], settings);
     const fmt = l!.numberFormats!.POP;
     expect(formatTotal(1500.25, fmt, 'en-US')).toBe('R$ 1,500.3');
@@ -323,14 +330,13 @@ describe('the author totals (#858)', () => {
       areaUnit: 'acres',
       lengthUnit: 'feet',
       areaPerUnit: SQM_PER_ACRE,
-      locale: 'en-US',
       headers: {
         layer: 'Layer', category: 'Category', count: 'Count', area: 'Area', length: 'Length',
         percent: 'Percent', sum: (x) => `Total ${x}`,
       },
     });
     const [head, row] = csv.slice(1).split('\r\n');
-    expect(head!.endsWith(',Total Residents,Total Households')).toBe(true);
-    expect(row!.endsWith(',"R$ 1,500.3",3')).toBe(true);
+    expect(head!.endsWith(',Total Residents (R$),Total Households')).toBe(true);
+    expect(row!.endsWith(',1500.25,3')).toBe(true);
   });
 });

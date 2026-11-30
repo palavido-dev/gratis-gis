@@ -82,6 +82,21 @@ export function initialSelections(settings: WhatsHereLayerSetting[] | undefined)
   return { sums, breakdowns };
 }
 
+/** Keep only the "Detail by" fields the layer still has. One that was
+ *  removed (the author's default, or a shared link's) is dropped, so
+ *  the panel shows no breakdown rather than one empty category. */
+export function usableBreakdowns(
+  raw: Record<string, string>,
+  layers: Array<Pick<ScreenLayer, 'mapLayerId' | 'categoryFields'>>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [id, field] of Object.entries(raw)) {
+    const layer = layers.find((l) => l.mapLayerId === id);
+    if (!layer || layer.categoryFields.some((c) => c.name === field)) out[id] = field;
+  }
+  return out;
+}
+
 /** A total as the panel and the spreadsheet print it. */
 export function formatTotal(
   v: number | null | undefined,
@@ -398,8 +413,6 @@ export function screenCsv(args: {
     /** "Total {field}" for an added-up field's column. */
     sum: (label: string) => string;
   };
-  /** Needed to print totals the author gave a number format. */
-  locale?: string;
 }): string {
   const lengthPer = METERS_PER[args.lengthUnit];
   const fmt = (n: number) => Number(n.toFixed(4));
@@ -412,6 +425,15 @@ export function screenCsv(args: {
       if (!sumLabels.includes(label)) sumLabels.push(label);
     }
   }
+  // The currency or unit the author put around a total, for its header.
+  const sumUnits = new Map<string, string>();
+  for (const { layer } of args.layers) {
+    for (const n of layer.numberFields) {
+      const f = layer.numberFormats?.[n.name];
+      const unit = `${f?.prefix ?? ''}${f?.suffix ?? ''}`.trim();
+      if (unit && !sumUnits.has(n.label)) sumUnits.set(n.label, unit);
+    }
+  }
   const lines: string[] = [];
   lines.push(
     [
@@ -421,7 +443,11 @@ export function screenCsv(args: {
       `${args.headers.area} (${args.areaUnit})`,
       `${args.headers.length} (${args.lengthUnit})`,
       args.headers.percent,
-      ...sumLabels.map(args.headers.sum),
+      ...sumLabels.map((label) => {
+        const unit = sumUnits.get(label);
+        const head = args.headers.sum(label);
+        return unit ? `${head} (${unit})` : head;
+      }),
     ]
       .map(csvCell)
       .join(','),
@@ -438,11 +464,9 @@ export function screenCsv(args: {
       const field = layer.numberFields.find((n) => n.label === label)?.name ?? label;
       const v = row.sums?.[field];
       if (v === undefined || v === null) return null;
-      // A total the author formatted (R$, a suffix) reads as the panel
-      // does; unformatted totals stay plain numbers a spreadsheet can
-      // add up.
-      const authorFormat = layer.numberFormats?.[field];
-      return authorFormat ? formatNumberValue(v, authorFormat, args.locale ?? 'en') : fmt(v);
+      // Always a plain number a spreadsheet can add up; the author's
+      // currency or unit is in the column header.
+      return fmt(v);
     });
     return [
       title,
