@@ -378,6 +378,33 @@ export async function registerArea(
   return (await res.json()) as ResolvedArea;
 }
 
+/** The aggregate endpoint takes at most this many figures a request. */
+export const AGG_BATCH = 8;
+
+/**
+ * Ask for any number of figures: cut the list into requests of at most
+ * AGG_BATCH, each starting with `count` so the groups come back in the
+ * same order, and join the answers on the group key.
+ */
+export async function fetchAggregateBatched(
+  req: Parameters<typeof fetchAggregate>[0],
+): Promise<Awaited<ReturnType<typeof fetchAggregate>>> {
+  const [lead, ...rest] = req.aggs;
+  if (!lead || req.aggs.length <= AGG_BATCH) return fetchAggregate(req);
+  const batches: Array<typeof req.aggs> = [];
+  for (let i = 0; i < rest.length; i += AGG_BATCH - 1) {
+    batches.push([lead, ...rest.slice(i, i + AGG_BATCH - 1)]);
+  }
+  const [first, ...others] = await Promise.all(
+    batches.map((aggs) => fetchAggregate({ ...req, aggs })),
+  );
+  for (const other of others) {
+    const by = new Map(other!.groups.map((g) => [JSON.stringify(g.key), g.values]));
+    for (const g of first!.groups) Object.assign(g.values, by.get(JSON.stringify(g.key)) ?? {});
+  }
+  return first!;
+}
+
 function rowFrom(
   values: Record<string, number | null>,
   op: 'area' | 'length' | null,
@@ -389,7 +416,10 @@ function rowFrom(
   const all: Record<string, number | null> = {};
   for (const f of figures) all[f.key] = values[f.key] ?? null;
   for (const f of figures) {
-    if (f.stat === 'average') all[`n:${f.field}`] = values[`countValues:${f.field}`] ?? 0;
+    if (f.stat === 'average') {
+      all[`n:${f.field}`] =
+        values[f.weightBy ? `countValues:${f.field}:${f.weightBy}` : `countValues:${f.field}`] ?? 0;
+    }
   }
   return {
     value,
@@ -430,7 +460,15 @@ export async function screenLayer(args: {
     else if (f.stat === 'max') aggs.push({ op: 'max', field: f.field });
     else if (f.weightBy) aggs.push({ op: 'wavg', field: f.field, weight: f.weightBy });
     else aggs.push({ op: 'avg', field: f.field });
-    if (f.stat === 'average') aggs.push({ op: 'countValues', field: f.field });
+    if (f.stat === 'average') {
+      // With a weight, count the features that have both, as the
+      // weighted average does.
+      aggs.push({
+        op: 'countValues',
+        field: f.field,
+        ...(f.weightBy ? { weight: f.weightBy } : {}),
+      });
+    }
   }
   const base = {
     itemId: args.layer.itemId,
@@ -441,8 +479,8 @@ export async function screenLayer(args: {
   };
   const field = args.breakdownField ?? null;
   const [whole, grouped] = await Promise.all([
-    fetchAggregate(base),
-    field ? fetchAggregate({ ...base, groupBy: [field], limit: 50 }) : null,
+    fetchAggregateBatched(base),
+    field ? fetchAggregateBatched({ ...base, groupBy: [field], limit: 50 }) : null,
   ]);
   const total = rowFrom(whole.groups[0]?.values ?? {}, op, null, sumFields, figures);
   const sumPart = sumFields.length > 0 ? { sumFields } : {};

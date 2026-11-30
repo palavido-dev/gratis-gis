@@ -3803,10 +3803,15 @@ export class DataLayerEngine {
         return Prisma.sql`SUM(${value} * ${weight}) / NULLIF(SUM(CASE WHEN ${value} IS NOT NULL THEN ${weight} END), 0) AS ${alias}`;
       }
       switch (a.op) {
-        case 'countValues':
+        case 'countValues': {
           // COUNT of the coerced value skips NULL and non-numeric
-          // alike: "has a number", the same test the sums use.
-          return Prisma.sql`COUNT(${value})::double precision AS ${alias}`;
+          // alike: "has a number", the same test the sums use. With a
+          // weight, only features that also have a weight count: the
+          // rows a weighted average actually used.
+          if (!a.weight) return Prisma.sql`COUNT(${value})::double precision AS ${alias}`;
+          const w = Prisma.sql`CASE WHEN pg_input_is_valid(attrs->>${a.weight}, 'double precision') THEN (attrs->>${a.weight})::double precision END`;
+          return Prisma.sql`COUNT(CASE WHEN ${w} IS NOT NULL THEN ${value} END)::double precision AS ${alias}`;
+        }
         case 'sum':
           return Prisma.sql`SUM(${value}) AS ${alias}`;
         case 'avg':

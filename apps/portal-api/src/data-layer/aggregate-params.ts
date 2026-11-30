@@ -565,6 +565,18 @@ export function parseAggregateQuery(query: {
         `${op} needs a field, e.g. ?agg=${op}:acres.`,
       );
     }
+    if (op === 'countValues' && field.includes(':')) {
+      // countValues:field:weight counts the features that have BOTH a
+      // number in the field and one in the weight, the same rows a
+      // weighted average uses.
+      const [value, weight, ...extra] = field.split(':').map((x) => x.trim());
+      if (!value || !weight || extra.length > 0) {
+        throw new BadRequestException(
+          'countValues takes a field and optionally a weight field, e.g. ?agg=countValues:price:units.',
+        );
+      }
+      return { op, field: value, weight, as: `countValues:${value}:${weight}` };
+    }
     if (op === 'wavg') {
       const [value, weight, ...extra] = field.split(':').map((x) => x.trim());
       if (!value || !weight || extra.length > 0) {

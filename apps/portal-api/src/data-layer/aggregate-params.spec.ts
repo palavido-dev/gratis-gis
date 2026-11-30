@@ -92,6 +92,13 @@ describe('parseAggregateQuery', () => {
     ]);
   });
 
+  it('parses countValues with a weight (#853)', () => {
+    expect(parseAggregateQuery({ agg: 'countValues:price:units' }).aggs).toEqual([
+      { op: 'countValues', field: 'price', weight: 'units', as: 'countValues:price:units' },
+    ]);
+    expect(() => parseAggregateQuery({ agg: 'countValues:price:' })).toThrow(BadRequestException);
+  });
+
   it('refuses a wavg without a weight, with too many parts, or countValues without a field', () => {
     for (const agg of ['wavg:price', 'wavg:price:', 'wavg:a:b:c', 'wavg', 'countValues']) {
       expect(() => parseAggregateQuery({ agg })).toThrow(BadRequestException);

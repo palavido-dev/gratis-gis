@@ -1889,6 +1889,20 @@ d('observation-log read paths against real PostGIS', () => {
       expect(v.avg).toBe(200);
     });
 
+    it('counts only features with both a value and a weight beside a weighted average', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [
+          { op: 'countValues', field: 'PRICE', as: 'plain' },
+          { op: 'countValues', field: 'PRICE', weight: 'UNITS', as: 'both' },
+        ],
+      });
+      // Three prices (100, 200, 300), but the 300 has no UNITS.
+      expect(out.groups[0]!.values.plain).toBe(3);
+      expect(out.groups[0]!.values.both).toBe(2);
+    });
+
     it('weights by another field over the rows that have both', async () => {
       const out = await makeEngine().aggregateFeatures({
         itemId,

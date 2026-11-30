@@ -19,6 +19,7 @@ const layerData = {
       fields: [
         { name: 'value', label: 'Assessed value', type: 'number' },
         { name: 'units', label: 'Units', type: 'number' },
+        { name: 'value2', label: 'Second value', type: 'number' },
         { name: 'code', type: 'number', domain: { type: 'coded-value', values: [] } },
         {
           name: 'zone',
@@ -154,6 +155,37 @@ describe('WhatsHereReportService (#796)', () => {
         { op: 'max', field: 'value', as: 'fig_2' },
       ],
     });
+  });
+
+  it('splits a long list of figures into requests the engine accepts (#853)', async () => {
+    const { svc, v3 } = setup();
+    await svc.pdf({ id: 'u1' } as never, {
+      ...body(PUBLIC_ITEM),
+      layers: [
+        {
+          itemId: PUBLIC_ITEM,
+          layerKey: 'parcels',
+          title: 'Parcels',
+          sumFields: ['value', 'units', 'value2'],
+          fields: ['value', 'units', 'value2'].map((name) => ({
+            name,
+            stats: ['total', 'average', 'min', 'max'] as const,
+          })),
+        },
+      ],
+    });
+    const calls = v3.aggregateFeatures.mock.calls.map(
+      (c) => (c[2] as { aggs: Array<{ op: string; as: string }> }).aggs,
+    );
+    // count, area, 12 figures and 3 counts behind the averages.
+    expect(calls.length).toBeGreaterThan(1);
+    for (const aggs of calls) {
+      expect(aggs.length).toBeLessThanOrEqual(8);
+      expect(aggs[0]).toMatchObject({ op: 'count', as: 'count' });
+    }
+    const all = calls.flatMap((a) => a.slice(1));
+    expect(all.filter((a) => a.as.startsWith('fig_'))).toHaveLength(12);
+    expect(all.filter((a) => a.as.startsWith('n_'))).toHaveLength(3);
   });
 
   it('names a layer the caller cannot read as unavailable and reads nothing from it', async () => {

@@ -16,6 +16,7 @@ import {
   figuresFor,
   figureValue,
   figureCount,
+  fetchAggregateBatched,
   screenLayer,
   toMeters,
   type ScreenLayer,
@@ -470,5 +471,36 @@ describe('averages, minimum and maximum (#853)', () => {
     const [head, row] = csv.slice(1).split('\r\n');
     expect(head!.endsWith(',Total Price,average Price by Units,With a value Price,max Price')).toBe(true);
     expect(row!.endsWith(',3000,187.5,14,400')).toBe(true);
+  });
+});
+
+describe('fetchAggregateBatched (#853)', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it('keeps every request to eight figures and joins the answers by group', async () => {
+    const asked: string[][] = [];
+    global.fetch = jest.fn(async (url: string) => {
+      const aggs = new URL(url, 'http://x').searchParams.getAll('agg');
+      asked.push(aggs);
+      const values = Object.fromEntries(aggs.map((a, i) => [a, i]));
+      return new Response(
+        JSON.stringify({ groups: [{ key: {}, values }, ], truncated: false }),
+        { status: 200 },
+      );
+    }) as never;
+    const aggs = [
+      { op: 'count' as const },
+      ...Array.from({ length: 16 }, (_, i) => ({ op: 'sum' as const, field: `F${i}` })),
+    ];
+    const out = await fetchAggregateBatched({ itemId: 'i', layerId: 'l', aggs });
+    expect(asked.length).toBe(3);
+    for (const a of asked) {
+      expect(a.length).toBeLessThanOrEqual(8);
+      expect(a[0]).toBe('count');
+    }
+    expect(Object.keys(out.groups[0]!.values)).toHaveLength(17);
   });
 });

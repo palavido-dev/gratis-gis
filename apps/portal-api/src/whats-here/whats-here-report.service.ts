@@ -17,6 +17,8 @@ import { parseReportRequest, type ReportLayerRequest } from './report-request.js
 
 /** Breakdown rows per layer, the same cap the panel shows. */
 const BREAKDOWN_LIMIT = 50;
+/** The engine's per request aggregate limit (AGG_MAX_AGGS). */
+const AGG_BATCH = 8;
 /** Layers read at once while building one report. */
 const REPORT_CONCURRENCY = 4;
 
@@ -195,7 +197,12 @@ export class WhatsHereReportService {
                 : { op: 'avg' as const, field: g.field.name };
       aggs.push({ ...spec, as: `fig_${i}` });
       if (g.kind === 'average') {
-        aggs.push({ op: 'countValues', field: g.field.name, as: `n_${i}` });
+        aggs.push({
+          op: 'countValues',
+          field: g.field.name,
+          ...(g.weight ? { weight: g.weight.name } : {}),
+          as: `n_${i}`,
+        });
       }
     });
     const base = {
@@ -217,7 +224,7 @@ export class WhatsHereReportService {
         : {}),
     });
 
-    const whole = await this.v3.aggregateFeatures(req.itemId, req.layerKey, base);
+    const whole = await this.aggregateBatched(req, base);
     const out: ReportLayer = {
       title: req.title,
       geometry,
@@ -240,7 +247,7 @@ export class WhatsHereReportService {
     // A field that is not on the layer is left out rather than refused:
     // the layer may have changed since the panel was opened.
     if (field && out.total!.count > 0) {
-      const grouped = await this.v3.aggregateFeatures(req.itemId, req.layerKey, {
+      const grouped = await this.aggregateBatched(req, {
         ...base,
         groupBy: [field.name],
         limit: BREAKDOWN_LIMIT,
@@ -259,6 +266,35 @@ export class WhatsHereReportService {
       };
     }
     return out;
+  }
+
+  /**
+   * One aggregate call per AGG_BATCH figures. The engine takes at most
+   * eight per request, and a few fully configured fields (all four
+   * statistics and a count) exceed that, so the list is cut into
+   * batches that each start with `count` and the results are joined on
+   * the group key. The engine's limit stays as it is.
+   */
+  private async aggregateBatched(
+    req: ReportLayerRequest,
+    base: Parameters<DataLayerFeaturesService['aggregateFeatures']>[2],
+  ) {
+    const [lead, ...rest] = base.aggs;
+    const batches: Array<typeof base.aggs> = [];
+    for (let i = 0; i < Math.max(rest.length, 1); i += AGG_BATCH - 1) {
+      batches.push([lead!, ...rest.slice(i, i + AGG_BATCH - 1)]);
+    }
+    const results = await Promise.all(
+      batches.map((aggs) => this.v3.aggregateFeatures(req.itemId, req.layerKey, { ...base, aggs })),
+    );
+    const [first, ...others] = results;
+    for (const other of others) {
+      const by = new Map(other.groups.map((g) => [JSON.stringify(g.key), g.values]));
+      for (const g of first!.groups) {
+        Object.assign(g.values, by.get(JSON.stringify(g.key)) ?? {});
+      }
+    }
+    return first!;
   }
 
   /** The same read scope the signed-in aggregate route resolves. */
