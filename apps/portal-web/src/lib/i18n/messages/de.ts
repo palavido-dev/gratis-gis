@@ -1725,6 +1725,46 @@ export const de: Partial<CatalogShape> = {
     removeParameterAria: 'Parameter entfernen',
     removeStepAria: 'Schritt entfernen',
   },
+  basemapProviders: {
+    title:
+      'Weltweite Luftbilder von einem Anbieter',
+    hint:
+      'Wählen Sie einen Anbieter und fügen Sie den Schlüssel aus Ihrem eigenen Konto ein. Jede Organisation nutzt ihren eigenen Schlüssel und stimmt den Anbieterbedingungen selbst zu.',
+    keyLabel:
+      'Anbieterschlüssel',
+    keyPlaceholderNew:
+      'Schlüssel einfügen',
+    keyPlaceholderStored:
+      'Ein Schlüssel ist gespeichert. Fügen Sie einen neuen ein, um ihn zu ersetzen.',
+    saveKey:
+      'Schlüssel speichern',
+    saving:
+      'Wird gespeichert ...',
+    removeKey:
+      'Schlüssel entfernen',
+    keyStored:
+      'Schlüssel für Ihre Organisation gespeichert.',
+    keyMissing:
+      'Noch kein Schlüssel. Diese Basemap wird erst angezeigt, wenn Sie einen hinzufügen.',
+    keyPending:
+      'Der Schlüssel wird gespeichert, wenn Sie die Basemap erstellen.',
+    restrictHint:
+      'Beschränken Sie den Schlüssel beim Anbieter auf die Adresse dieser Website. Ein Schlüssel, den ein Browser verwendet, ist in diesem Browser sichtbar, und bei einer öffentlichen Karte für jeden.',
+    terms:
+      'Anbieterbedingungen',
+    keySaved:
+      'Schlüssel gespeichert.',
+    keyRemoved:
+      'Schlüssel entfernt.',
+    keyError:
+      'Der Schlüssel konnte nicht gespeichert werden (HTTP {status}).',
+    savedFirst:
+      'Speichern Sie zuerst die Basemap und fügen Sie dann den Schlüssel hinzu.',
+    pickPreset:
+      'Mit einem Anbieter beginnen',
+    keyNotVisible:
+      'Nach dem Speichern wird der Schlüssel nie wieder angezeigt.',
+  },
   basemapEditor: {
     source: 'Basemap-Quelle',
     sourceHintEdit:
