@@ -146,7 +146,7 @@ export class WhatsHereReportService {
     if (!geometry) return { title: req.title, geometry: null };
     const op: AggregateOp | null =
       geometry === 'polygon' ? 'area' : geometry === 'line' ? 'length' : null;
-    const aggs: Array<{ op: AggregateOp; field?: string; as: string }> = [
+    const aggs: Array<{ op: AggregateOp; field?: string; weight?: string; as: string }> = [
       { op: 'count', as: 'count' },
     ];
     if (op) aggs.push({ op, as: 'measure' });
@@ -161,7 +161,43 @@ export class WhatsHereReportService {
           f.domain?.type !== 'coded-value' &&
           f.domain?.type !== 'coded-value-ref',
       );
-    sumFields.forEach((f, i) => aggs.push({ op: 'sum', field: f.name, as: `sum_${i}` }));
+    // One figure per field and chosen stat (#853), in a fixed order so
+    // the heading list lines up with the values. An average also asks
+    // how many features had a value, for "n of m".
+    const byName = new Map((req.fields ?? []).map((f) => [f.name, f]));
+    const known = new Set((access.layer.fields ?? []).map((f) => f.name));
+    const figures: Array<{
+      field: FeatureField;
+      kind: 'total' | 'average' | 'min' | 'max';
+      weight?: FeatureField;
+    }> = [];
+    for (const f of sumFields) {
+      const set = byName.get(f.name);
+      const kinds = set?.stats ?? ['total'];
+      const weight =
+        set?.weightBy && known.has(set.weightBy)
+          ? access.layer.fields?.find((x) => x.name === set.weightBy && x.type === 'number')
+          : undefined;
+      for (const kind of kinds) {
+        figures.push({ field: f, kind, ...(kind === 'average' && weight ? { weight } : {}) });
+      }
+    }
+    figures.forEach((g, i) => {
+      const spec =
+        g.kind === 'total'
+          ? { op: 'sum' as const, field: g.field.name }
+          : g.kind === 'min'
+            ? { op: 'min' as const, field: g.field.name }
+            : g.kind === 'max'
+              ? { op: 'max' as const, field: g.field.name }
+              : g.weight
+                ? { op: 'wavg' as const, field: g.field.name, weight: g.weight.name }
+                : { op: 'avg' as const, field: g.field.name };
+      aggs.push({ ...spec, as: `fig_${i}` });
+      if (g.kind === 'average') {
+        aggs.push({ op: 'countValues', field: g.field.name, as: `n_${i}` });
+      }
+    });
     const base = {
       aggs,
       areaOfInterestId,
@@ -173,7 +209,12 @@ export class WhatsHereReportService {
       value,
       count: values.count ?? 0,
       measure: op ? (values.measure ?? 0) : null,
-      ...(sumFields.length > 0 ? { sums: sumFields.map((_, i) => values[`sum_${i}`] ?? null) } : {}),
+      ...(figures.length > 0
+        ? {
+            sums: figures.map((_, i) => values[`fig_${i}`] ?? null),
+            counts: figures.map((g, i) => (g.kind === 'average' ? (values[`n_${i}`] ?? 0) : null)),
+          }
+        : {}),
     });
 
     const whole = await this.v3.aggregateFeatures(req.itemId, req.layerKey, base);
@@ -181,15 +222,14 @@ export class WhatsHereReportService {
       title: req.title,
       geometry,
       total: toRow(whole.groups[0]?.values ?? {}, null),
-      ...(sumFields.length > 0
+      ...(figures.length > 0
         ? {
-            sumLabels: sumFields.map(
-              (f) =>
-                req.fields?.find((x) => x.name === f.name)?.label?.trim() ||
-                f.label?.trim() ||
-                f.name,
+            sumLabels: figures.map(
+              (g) => byName.get(g.field.name)?.label?.trim() || g.field.label?.trim() || g.field.name,
             ),
-            sumFormats: sumFields.map((f) => req.fields?.find((x) => x.name === f.name)?.format),
+            sumFormats: figures.map((g) => byName.get(g.field.name)?.format),
+            sumKinds: figures.map((g) => g.kind),
+            sumWeights: figures.map((g) => g.weight?.label?.trim() || g.weight?.name),
           }
         : {}),
     };

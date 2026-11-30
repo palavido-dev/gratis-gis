@@ -47,7 +47,14 @@ export type AggOp =
   // Ground area (m²) and length (m) of the features, or with `area`,
   // of the part inside it (#796). No field: they measure the shape.
   | 'area'
-  | 'length';
+  | 'length'
+  // How many features have a usable number in the field (#853): the
+  // "14" in "average of 14 of 16". `count` takes no field because
+  // count(field) would be read as this, so this one is spelled out.
+  | 'countValues'
+  // Average of a field weighted by another, sum(v*w) / sum(w) over the
+  // rows where both are numbers. Spelled `wavg:field:weight`.
+  | 'wavg';
 
 /** Ops that measure the row or its shape rather than a field. */
 const FIELDLESS_OPS = new Set<AggOp>(['count', 'area', 'length']);
@@ -55,6 +62,8 @@ const FIELDLESS_OPS = new Set<AggOp>(['count', 'area', 'length']);
 export interface AggSpec {
   op: AggOp;
   field?: string;
+  /** The weight field of `wavg`. */
+  weight?: string;
   as: string;
 }
 
@@ -286,6 +295,8 @@ const OPS = new Set<AggOp>([
   'max',
   'area',
   'length',
+  'countValues',
+  'wavg',
 ]);
 
 const FILTER_OPS = new Set<MapFilterOp>([
@@ -553,6 +564,15 @@ export function parseAggregateQuery(query: {
       throw new BadRequestException(
         `${op} needs a field, e.g. ?agg=${op}:acres.`,
       );
+    }
+    if (op === 'wavg') {
+      const [value, weight, ...extra] = field.split(':').map((x) => x.trim());
+      if (!value || !weight || extra.length > 0) {
+        throw new BadRequestException(
+          'wavg needs a field and a weight field, e.g. ?agg=wavg:price:units.',
+        );
+      }
+      return { op, field: value, weight, as: `wavg:${value}:${weight}` };
     }
     return { op, field, as: `${op}:${field}` };
   });

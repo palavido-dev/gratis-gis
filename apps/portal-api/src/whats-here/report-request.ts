@@ -59,6 +59,14 @@ export const REPORT_LABEL_KEYS = [
   // "Total {label}", for a number field the report adds up.
   'totalOf',
   'sumNote',
+  // "Average {label}", "Minimum {label}", "Maximum {label}" (#853).
+  'averageOf',
+  'minOf',
+  'maxOf',
+  // "{label} weighted by {weight}".
+  'weightedBy',
+  // "{n} of {m}", the features with a value out of those found.
+  'nOfM',
 ] as const;
 export type ReportLabels = Record<(typeof REPORT_LABEL_KEYS)[number], string>;
 
@@ -73,10 +81,18 @@ export interface ReportLayerRequest {
   fields?: ReportFieldSetting[];
 }
 
+/** What a number field reports: its total, average, smallest or
+ *  largest value (#853). Total when none is given. */
+export const REPORT_STATS = ['total', 'average', 'min', 'max'] as const;
+export type ReportStat = (typeof REPORT_STATS)[number];
+
 export interface ReportFieldSetting {
   name: string;
   label?: string;
   format?: NumberFormat;
+  stats?: ReportStat[];
+  /** Field the average is weighted by. */
+  weightBy?: string;
 }
 
 /** Number fields one layer adds up, at most. Same cap as the panel. */
@@ -157,7 +173,26 @@ function parseFieldSettings(raw: unknown, where: string): ReportFieldSetting[] {
         ...(suffix ? { suffix } : {}),
       };
     }
-    return { name: f.name, ...(label ? { label } : {}), ...(format ? { format } : {}) };
+    let stats: ReportStat[] | undefined;
+    if (f.stats !== undefined && f.stats !== null) {
+      if (
+        !Array.isArray(f.stats) ||
+        f.stats.length === 0 ||
+        !f.stats.every((x) => (REPORT_STATS as readonly unknown[]).includes(x))
+      ) {
+        bad(`${where}[${j}].stats must be a list of ${REPORT_STATS.join(', ')}.`);
+      }
+      stats = REPORT_STATS.filter((x) => (f.stats as unknown[]).includes(x));
+    }
+    const weightBy = text(f.weightBy, `${where}[${j}].weightBy`, 100);
+    if (weightBy !== undefined && !FIELD_RE.test(weightBy)) bad(`${where}[${j}].weightBy is not a field name.`);
+    return {
+      name: f.name,
+      ...(label ? { label } : {}),
+      ...(format ? { format } : {}),
+      ...(stats ? { stats } : {}),
+      ...(weightBy ? { weightBy } : {}),
+    };
   });
 }
 

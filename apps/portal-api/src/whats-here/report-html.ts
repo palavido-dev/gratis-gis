@@ -26,8 +26,11 @@ export interface ReportRow {
   count: number;
   /** m² for polygons, m for lines, null for points. */
   measure: number | null;
-  /** Added-up number fields, in the layer's sumLabels order. */
+  /** Figures for the number fields, in the layer's sumLabels order. */
   sums?: Array<number | null>;
+  /** For an average: how many features had a value, in sums order
+   *  (null where it does not apply). */
+  counts?: Array<number | null>;
 }
 
 export interface ReportLayer {
@@ -39,6 +42,11 @@ export interface ReportLayer {
   sumLabels?: string[];
   /** The author's number format per sum, in sumLabels order. */
   sumFormats?: Array<NumberFormat | undefined>;
+  /** What each figure is: total, average, min or max (#853). Total
+   *  where absent. */
+  sumKinds?: Array<'total' | 'average' | 'min' | 'max'>;
+  /** Label of the weight field of a weighted average, in sums order. */
+  sumWeights?: Array<string | undefined>;
   breakdown?: { fieldLabel: string; rows: ReportRow[]; truncated: boolean };
 }
 
@@ -156,7 +164,24 @@ function amount(v: number | null | undefined, locale: string, fmt?: NumberFormat
 
 export function renderWhatsHereReport(doc: ReportDoc): string {
   const L = doc.labels;
-  const totalOf = (label: string) => L.totalOf.replace('{label}', label);
+  // The heading of figure i of a layer: "Total X", "Average X", and so
+  // on, with the weight named when the average is weighted.
+  const figureTitle = (layer: ReportLayer, i: number) => {
+    const label = layer.sumLabels?.[i] ?? '';
+    const kind = layer.sumKinds?.[i] ?? 'total';
+    const weight = layer.sumWeights?.[i];
+    const base = kind === 'average' ? L.averageOf : kind === 'min' ? L.minOf : kind === 'max' ? L.maxOf : L.totalOf;
+    const named = base.replace('{label}', label);
+    return weight ? `${named} ${L.weightedBy.replace('{weight}', weight)}` : named;
+  };
+  // A figure's value, with "n of m" after an average.
+  const figureValue = (layer: ReportLayer, row: ReportRow, i: number) => {
+    const text = amount(row.sums?.[i], doc.locale, layer.sumFormats?.[i]);
+    const n = row.counts?.[i];
+    return n === null || n === undefined
+      ? text
+      : `${text} (${L.nOfM.replace('{n}', number(n, doc.locale)).replace('{m}', number(row.count, doc.locale))})`;
+  };
   const found = doc.layers.filter((l) => l.total && l.total.count > 0);
   const empty = doc.layers.filter((l) => l.total && l.total.count === 0);
   const unreadable = doc.layers.filter((l) => !l.total);
@@ -206,7 +231,7 @@ export function renderWhatsHereReport(doc: ReportDoc): string {
       const sumLine =
         layer.sumLabels && layer.sumLabels.length > 0
           ? `<tr class="sums"><td colspan="${cells.length}">${layer.sumLabels
-              .map((label, i) => `${esc(totalOf(label))} ${esc(amount(row.sums?.[i], doc.locale, layer.sumFormats?.[i]))}`)
+              .map((_, i) => `${esc(figureTitle(layer, i))} ${esc(figureValue(layer, row, i))}`)
               .join(' · ')}</td></tr>`
           : '';
       return `<tr>${cells.join('')}</tr>${sumLine}`;
@@ -225,7 +250,7 @@ export function renderWhatsHereReport(doc: ReportDoc): string {
         L.count,
         ...(bArea ? [L.areaCol, L.percentCol] : []),
         ...(bLength ? [L.lengthCol] : []),
-        ...sumLabels.map(totalOf),
+        ...sumLabels.map((_, i) => figureTitle(layer, i)),
       ];
       const rows = b.rows
         .map((r) => {
@@ -235,7 +260,7 @@ export function renderWhatsHereReport(doc: ReportDoc): string {
               ? `<td class="n">${esc(m.area)}</td><td class="n">${esc(percent(r, layer, doc.areaSquareMeters, doc.locale))}</td>`
               : ''
           }${bLength ? `<td class="n">${esc(m.length)}</td>` : ''}${sumLabels
-            .map((_, i) => `<td class="n">${esc(amount(r.sums?.[i], doc.locale, layer.sumFormats?.[i]))}</td>`)
+            .map((_, i) => `<td class="n">${esc(figureValue(layer, r, i))}</td>`)
             .join('')}</tr>`;
         })
         .join('');
