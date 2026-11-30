@@ -2354,6 +2354,7 @@ export const es: Partial<CatalogShape> = {
     dialogTitle: 'Importar una aplicación',
     dialogIntro: 'Elija un archivo exportado desde GratisGIS. Esto crea un elemento nuevo y nunca modifica uno existente.',
     chooseFile: 'Archivo de aplicación (.json)',
+    tooBig: 'Ese archivo supera los 10 MB, más de lo que puede ocupar un archivo de aplicación.',
     notJson: 'Ese archivo no es un JSON válido.',
     notAnAppFile: 'Ese archivo no es un archivo de aplicación de GratisGIS.',
     readFailed: 'No se pudo leer el archivo.',

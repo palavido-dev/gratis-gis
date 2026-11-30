@@ -83,6 +83,7 @@ export function ImportAppDialog({ onClose }: { onClose: () => void }) {
     setError(null);
     setBusy(true);
     try {
+      if (file.size > 10 * 1024 * 1024) throw new Error(t('appPackage.tooBig'));
       let parsed: unknown;
       try {
         parsed = JSON.parse(await file.text());

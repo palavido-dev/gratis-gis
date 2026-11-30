@@ -145,6 +145,47 @@ export function checkLayers(
   });
 }
 
+/**
+ * The most an export may weigh. An import sends the file in one JSON
+ * body, which the API caps at 10 MB, so a larger file could be made but
+ * never imported.
+ */
+export const APP_PACKAGE_MAX_FILE_BYTES = 9.5 * 1024 * 1024;
+
+/**
+ * Make the finished package small enough to import. Images go first,
+ * largest first, each named in a note; if it is still too big with no
+ * images the export is refused, because the file could not be imported.
+ */
+export function fitPackageToLimit(pkg: AppPackage, maxBytes: number): AppPackage {
+  const size = (p: AppPackage): number => Buffer.byteLength(JSON.stringify(p));
+  if (size(pkg) <= maxBytes) return pkg;
+  let cur: AppPackage = { ...pkg, notes: [...(pkg.notes ?? [])] };
+  const images = [...(cur.images ?? [])].sort((a, b) => b.sizeBytes - a.sizeBytes);
+  while (images.length > 0 && size(cur) > maxBytes) {
+    const drop = images.shift()!;
+    const title = cur.dependencies.find((d) => d.id === drop.id)?.title || drop.fileName;
+    cur = {
+      ...cur,
+      ...(images.length > 0 ? { images: [...images] } : {}),
+      dependencies: cur.dependencies.map((d) => {
+        if (d.id !== drop.id) return d;
+        const { included: _i, ...rest } = d;
+        void _i;
+        return rest;
+      }),
+      notes: [...(cur.notes ?? []), `The image "${title}" was left out so the file stays small enough to import.`],
+    };
+    if (images.length === 0) delete cur.images;
+  }
+  if (size(cur) > maxBytes) {
+    throw new BadRequestException(
+      'This app is too large to export as one file that can be imported (the limit is about 9.5 MB, and images are already left out). Remove unused pages or widgets and try again.',
+    );
+  }
+  return cur;
+}
+
 function slug(title: string): string {
   const s = title
     .toLowerCase()
@@ -317,8 +358,8 @@ export class AppPackageService {
     };
     // Last pass over the finished file, so nothing the above assembled
     // (a theme, a dependency title) carries a credential or a person.
-    const final = sanitizeAppValue(pkg).value;
-    return { fileName: `${slug(item.title)}.gratisgis-app.json`, body: JSON.stringify(final) };
+    const fitted = fitPackageToLimit(sanitizeAppValue(pkg).value as AppPackage, APP_PACKAGE_MAX_FILE_BYTES);
+    return { fileName: `${slug(item.title)}.gratisgis-app.json`, body: JSON.stringify(fitted) };
   }
 
   // ------------------------------------------------------------------ import
@@ -329,23 +370,33 @@ export class AppPackageService {
     }
   }
 
-  /** Items the caller can read of one type, for picking a match. */
+  /**
+   * Items the caller can read of one type, for picking a match. Items
+   * with the dependency's own title come first, found by a search so
+   * they are found however many items of the type there are, then the
+   * most recent items fill the list.
+   */
   private async candidatesFor(user: AuthUser, dep: AppPackageDependency): Promise<AppPackageCandidate[]> {
     if (dep.unavailable || !/^[a-z_]+$/.test(dep.type) || dep.type === 'unknown') return [];
-    let rows: Array<{ id: string; title: string }>;
-    try {
-      rows = (await this.items.list(user, {
-        type: dep.type as ItemType,
-        lite: true,
-        limit: CANDIDATE_LIMIT,
-      })) as Array<{ id: string; title: string }>;
-    } catch {
-      return [];
-    }
+    const type = dep.type as ItemType;
     const want = dep.title.trim().toLowerCase();
-    const same = rows.filter((r) => r.title.trim().toLowerCase() === want);
-    const rest = rows.filter((r) => r.title.trim().toLowerCase() !== want);
-    return [...same, ...rest].map((r) => ({ id: r.id, title: r.title }));
+    type Row = { id: string; title: string };
+    const run = async (q?: string): Promise<Row[]> => {
+      try {
+        return (await this.items.list(user, {
+          type,
+          lite: true,
+          limit: CANDIDATE_LIMIT,
+          ...(q ? { q } : {}),
+        })) as Row[];
+      } catch {
+        return [];
+      }
+    };
+    const searched = want ? (await run(dep.title.trim())).filter((r) => r.title.trim().toLowerCase() === want) : [];
+    const seen = new Set(searched.map((r) => r.id));
+    const rest = (await run()).filter((r) => !seen.has(r.id) && r.title.trim().toLowerCase() !== want);
+    return [...searched, ...rest].map((r) => ({ id: r.id, title: r.title }));
   }
 
   /** Field check of one dependency against one item the caller picked. */
@@ -452,7 +503,9 @@ export class AppPackageService {
           const bytes = Buffer.from(img.data, 'base64');
           const up = await this.storage.uploadBuffer('item-file', { orgId: user.orgId }, bytes, img.mimeType);
           uploadedKeys.add(up.key);
-          const f = await this.items.create(user, {
+          let f: { id: string };
+          try {
+            f = await this.items.create(user, {
             type: 'file',
             title: dep.title || img.fileName,
             data: {
@@ -466,6 +519,11 @@ export class AppPackageService {
             } as Prisma.InputJsonValue,
             access: 'private',
           });
+          } catch (err) {
+            // The upload never became an item, so nothing else would remove it.
+            await this.storage.deleteObject(up.key, orgOwner(user.orgId)).catch(() => undefined);
+            throw err;
+          }
           createdItemIds.push(f.id);
           resolved.set(dep.id, { newId: f.id });
           createdFiles.set(dep.id, { newId: f.id, url: up.publicUrl, fileName: img.fileName });
@@ -585,13 +643,9 @@ export class AppPackageService {
     given: unknown,
   ): Promise<AppPackageChoice> {
     if (given === undefined) {
-      // Same default the preview shows: an exact title match, else what
-      // the file carries, else skip.
-      const candidates = await this.candidatesFor(user, dep);
-      const first = candidates[0];
-      if (first && first.title.trim().toLowerCase() === dep.title.trim().toLowerCase()) {
-        return { action: 'use', itemId: first.id };
-      }
+      // Nothing is matched for the caller: an item is used only when it
+      // is named. The preview shows the suggested match, and a client
+      // sends it back as a choice.
       return this.carries(pkg, dep) ? { action: 'create' } : { action: 'skip' };
     }
     const o = rec(given);

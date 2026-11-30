@@ -7,6 +7,7 @@ import {
   APP_PACKAGE_MAX_IMAGE_BYTES,
   APP_PACKAGE_MAX_IMAGE_TOTAL_BYTES,
   APP_PACKAGE_VERSION,
+  CURRENT_CUSTOM_APP_VERSION,
   type AppPackage,
   type AppPackageDependency,
   type AppPackageImage,
@@ -29,8 +30,6 @@ import { isUuidShape } from '../common/uuid-shape.js';
  * does (archive-item-check) after the ids are rewritten.
  */
 
-/** Newest app schema version this build knows. See CustomAppData.version. */
-const NEWEST_APP_VERSION = 5;
 
 /** Image types a package may carry, with the first bytes each must start with. */
 const IMAGE_SIGNATURES: ReadonlyArray<{ mime: string; test: (b: Buffer) => boolean }> = [
@@ -39,7 +38,10 @@ const IMAGE_SIGNATURES: ReadonlyArray<{ mime: string; test: (b: Buffer) => boole
     test: (b) => b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
   },
   { mime: 'image/jpeg', test: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
-  { mime: 'image/gif', test: (b) => b.length > 6 && b.subarray(0, 3).toString('latin1') === 'GIF' },
+  {
+    mime: 'image/gif',
+    test: (b) => b.length > 6 && ['GIF87a', 'GIF89a'].includes(b.subarray(0, 6).toString('latin1')),
+  },
   {
     mime: 'image/webp',
     test: (b) =>
@@ -178,7 +180,7 @@ export function parseAppPackage(raw: unknown): AppPackage {
   if (typeof appVersion !== 'number' || !Number.isInteger(appVersion) || appVersion < 1) {
     fail('The app in the file has no valid version.');
   }
-  if (appVersion > NEWEST_APP_VERSION) {
+  if (appVersion > CURRENT_CUSTOM_APP_VERSION) {
     fail(
       'The app in this file was saved by a newer version of GratisGIS than this install. Update this install and try again.',
     );

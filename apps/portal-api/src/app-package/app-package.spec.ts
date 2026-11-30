@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
-import { APP_PACKAGE_FORMAT, type AppPackage, type CustomAppData } from '@gratis-gis/shared-types';
+import {
+  APP_PACKAGE_FORMAT,
+  CURRENT_CUSTOM_APP_VERSION,
+  migrateCustomAppData,
+  type AppPackage,
+  type CustomAppData,
+} from '@gratis-gis/shared-types';
 
 import { collectFieldsBySource } from './app-package-fields.js';
 import { parseAppPackage } from './app-package-parse.js';
 import { rewriteAppForImport } from './app-package-rewrite.js';
 import { sanitizeAppValue } from './app-package-sanitize.js';
-import { checkLayers } from './app-package.service.js';
+import { checkLayers, fitPackageToLimit } from './app-package.service.js';
 
 const LAYER_A = 'aaaaaaaa-0000-4000-8000-00000000000a';
 const LAYER_B = 'bbbbbbbb-0000-4000-8000-00000000000b';
@@ -262,5 +268,46 @@ describe('parseAppPackage', () => {
 
   it('accepts an app saved at an older schema version', () => {
     expect(() => parseAppPackage(pkg({ app: { version: 3, pages: [] , targets: []} }))).not.toThrow();
+  });
+});
+
+describe('app version', () => {
+  it('the parser accepts exactly what the migration produces', () => {
+    const migrated = migrateCustomAppData({ version: 1, targets: [], pages: [] } as unknown as CustomAppData);
+    expect(migrated.version).toBe(CURRENT_CUSTOM_APP_VERSION);
+    const file = { format: APP_PACKAGE_FORMAT, formatVersion: 1, kind: 'app', title: 'x', app: { version: CURRENT_CUSTOM_APP_VERSION, pages: [] }, dependencies: [] };
+    expect(() => parseAppPackage(file)).not.toThrow();
+    expect(() => parseAppPackage({ ...file, app: { version: CURRENT_CUSTOM_APP_VERSION + 1, pages: [] } })).toThrow(/newer version/);
+  });
+});
+
+describe('fitPackageToLimit', () => {
+  const img = (id: string, kb: number) => ({ id, fileName: `${id}.png`, mimeType: 'image/png', sizeBytes: kb * 1024, data: 'A'.repeat(kb * 1024) });
+  const base = (): AppPackage => ({
+    format: APP_PACKAGE_FORMAT,
+    formatVersion: 1,
+    exportedAt: '',
+    kind: 'app',
+    title: 'x',
+    app: { version: 5, targets: [], pages: [] } as unknown as CustomAppData,
+    dependencies: [
+      { id: LOGO, type: 'file', title: 'Logo', included: true },
+      { id: THEME, type: 'file', title: 'Photo', included: true },
+    ],
+    images: [img(LOGO, 10), img(THEME, 400)],
+  });
+
+  it('leaves a small file alone', () => {
+    const p = base();
+    expect(fitPackageToLimit(p, 10 * 1024 * 1024)).toBe(p);
+  });
+  it('drops the largest image first and says so', () => {
+    const out = fitPackageToLimit(base(), 100 * 1024);
+    expect(out.images!.map((i) => i.id)).toEqual([LOGO]);
+    expect(out.dependencies.find((d) => d.id === THEME)!.included).toBeUndefined();
+    expect(out.notes!.join(' ')).toMatch(/Photo.*left out/);
+  });
+  it('refuses when the app alone is too large', () => {
+    expect(() => fitPackageToLimit(base(), 100)).toThrow(/too large/);
   });
 });

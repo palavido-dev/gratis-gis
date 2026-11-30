@@ -2171,6 +2171,19 @@ function mapWidgetChildren(
   return w;
 }
 
+/**
+ * The schema version `migrateCustomAppData` brings an app to. Anything
+ * that must know the newest version (the app file importer refuses a
+ * newer one) reads it here. Bump it with the migration, never by hand
+ * elsewhere.
+ *
+ * Export files carry the app as saved, and the app file export reads
+ * only the app's own JSON, layer field lists and images, so nothing in
+ * `CustomAppData` may hold query results or feature data: an export
+ * would carry it (docs/app-package-format.md).
+ */
+export const CURRENT_CUSTOM_APP_VERSION = 5;
+
 export function migrateCustomAppData(data: CustomAppData): CustomAppData {
   let cur = data;
   if (cur.version === 1) {

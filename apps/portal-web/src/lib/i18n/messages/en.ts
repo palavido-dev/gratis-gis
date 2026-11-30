@@ -2460,6 +2460,7 @@ export const en = {
     dialogTitle: 'Import an app',
     dialogIntro: 'Pick a file exported from GratisGIS. This creates a new item and never changes an existing one.',
     chooseFile: 'App file (.json)',
+    tooBig: 'That file is over 10 MB, which is more than an app file can be.',
     notJson: 'That file is not valid JSON.',
     notAnAppFile: 'That file is not a GratisGIS app file.',
     readFailed: 'The file could not be read.',

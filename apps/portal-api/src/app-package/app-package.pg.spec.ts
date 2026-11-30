@@ -50,6 +50,7 @@ d('export and import of custom apps between two organizations', () => {
   let app: IsolationApp;
   let fx: Fixtures;
   let logins: LockLogins;
+  let ownerUrl: string;
   let a: OrgFixture;
   let b: OrgFixture;
 
@@ -119,6 +120,7 @@ d('export and import of custom apps between two organizations', () => {
 
   beforeAll(async () => {
     const url = await createMigratedDatabase(TEST_URL!, DB);
+    ownerUrl = url;
     logins = createLockLogins(TEST_URL!, DB);
     setHostBase(undefined);
     app = await bootIsolationApp({
@@ -191,6 +193,12 @@ d('export and import of custom apps between two organizations', () => {
       /* not a file */
     }
     return { status: r.status, text: r.text, json };
+  }
+
+  /** What the dialog sends: the preview's suggested choice for every dependency. */
+  async function suggested(user: { token: string }, file: Json): Promise<Record<string, unknown>> {
+    const pv = await call(user, 'POST', '/api/items/app-package/preview', { package: file });
+    return Object.fromEntries(((pv.body as Json).dependencies as Json[]).map((x) => [x.id, x.defaultChoice]));
   }
 
   it('exports one file with the app, its dependencies by name and type, the theme and the logo', async () => {
@@ -268,7 +276,7 @@ d('export and import of custom apps between two organizations', () => {
 
     const imported = await call(b.users.admin, 'POST', '/api/items/app-package/import', {
       package: file,
-      choices: { [publicLayerId]: { action: 'skip' } },
+      choices: { ...(await suggested(b.users.admin, file)), [publicLayerId]: { action: 'skip' } },
     });
     expect(imported.status).toBe(201);
     const res = imported.body as { id: string; createdItemIds: string[]; warnings: string[] };
@@ -380,7 +388,10 @@ d('export and import of custom apps between two organizations', () => {
     });
     const file = (await exportApp(a.users.admin, old)).json;
     expect(file.app.version).toBe(3);
-    const r = await call(b.users.admin, 'POST', '/api/items/app-package/import', { package: file });
+    const r = await call(b.users.admin, 'POST', '/api/items/app-package/import', {
+      package: file,
+      choices: await suggested(b.users.admin, file),
+    });
     expect(r.status).toBe(201);
     const made = (await call(b.users.admin, 'GET', `/api/items/${(r.body as Json).id}`)).body as Json;
     const custom = made.data.config.custom as Json;
@@ -409,6 +420,38 @@ d('export and import of custom apps between two organizations', () => {
     expect(made.type).toBe('app_template');
     expect(made.data.themePresetId).toBe('forest');
     expect(made.data.pages).toHaveLength(1);
+  });
+
+  it('finds the match by title however many items of the type there are', async () => {
+    const owner = new Pool({ connectionString: ownerUrl, max: 1 });
+    const data = JSON.stringify({
+      version: 3,
+      layers: [{ id: 'sites', name: 'Sites', geometryType: 'point', fields: [{ name: 'status', type: 'string', label: 'S', nullable: true }] }],
+    });
+    const insert = (title: string, age: number) =>
+      owner.query(
+        `INSERT INTO item (id, org_id, owner_id, type, title, access, data_json, updated_at)
+         VALUES ($1, $2, $3, 'data-layer', $4, 'org', $5, now() - ($6 || ' minutes')::interval)`,
+        [randomUUID(), b.orgId, b.users.admin.id, title, data, String(age)],
+      );
+    // The match is the oldest of 101 newer layers, past any first page of 100.
+    await insert('Needle layer', 1000);
+    for (let i = 0; i < 101; i++) await insert(`Filler layer ${i}`, i);
+    await owner.end();
+    const file = JSON.parse(JSON.stringify((await exportApp(a.users.admin)).json)) as Json;
+    file.dependencies.find((x: Json) => x.id === layerId).title = 'Needle layer';
+    const pv = (await call(b.users.admin, 'POST', '/api/items/app-package/preview', { package: file })).body as Json;
+    const dep = pv.dependencies.find((x: Json) => x.id === layerId);
+    expect(dep.candidates[0].title).toBe('Needle layer');
+    expect(dep.defaultChoice).toEqual({ action: 'use', itemId: dep.candidates[0].id });
+  });
+
+  it('does not match anything for a caller that sends no choices', async () => {
+    const file = (await exportApp(a.users.admin)).json;
+    const r = await call(b.users.admin, 'POST', '/api/items/app-package/import', { package: file });
+    expect(r.status).toBe(201);
+    const made = (await call(b.users.admin, 'GET', `/api/items/${(r.body as Json).id}`)).body as Json;
+    expect(made.data.config.custom.sources).toEqual([]);
   });
 
   it('refuses to export an item that is not an app', async () => {

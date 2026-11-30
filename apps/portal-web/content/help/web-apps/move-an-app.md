@@ -36,7 +36,8 @@ The file holds:
 - a list of what the app depends on, by name and type: web maps, layers
   (with their field names and types), print templates and the like.
 
-The file never holds the features in your layers, a password or access
+The file carries the app's own text as you wrote it, so read any text
+widget or button link before you share it. The file never holds the features in your layers, a password or access
 token, or anything about the people on your install. A web address in the
 app that carries a key or token in it is exported without that part, and
 the notes in the file say so. Add the key back after you import if the
