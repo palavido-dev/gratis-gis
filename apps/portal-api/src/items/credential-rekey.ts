@@ -61,6 +61,14 @@ export const CREDENTIAL_SOURCES: readonly CredentialSource[] = [
     iv: 'encrypted_secret_iv',
     aadSql: "'ai-provider:' || org_id::text",
   },
+  // feed-refresh: AAD is `feed-refresh:<id>`.
+  {
+    table: 'feed_refresh',
+    pk: 'id',
+    ciphertext: 'encrypted_secret',
+    iv: 'secret_iv',
+    aadSql: "'feed-refresh:' || id::text",
+  },
   // system-settings.service.ts (smtp) and geocoder-settings.ts
   // (managed-geocoder): AAD is the setting key.
   { table: 'system_setting', pk: 'key', ciphertext: 'encrypted_secret', iv: 'encrypted_secret_iv', aadSql: 'key' },

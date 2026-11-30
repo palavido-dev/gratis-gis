@@ -11,6 +11,7 @@ import { ScriptsModule } from './scripts/scripts.module.js';
 import { SearchIndexWorkerModule } from './data-layer/search-index-worker.module.js';
 import { GeocoderWorkerModule } from './geocoder/geocoder-worker.module.js';
 import { OrgExportWorkerModule } from './org-export/org-export-worker.module.js';
+import { FeedRefreshWorkerModule } from './feed-refresh/feed-refresh-worker.module.js';
 
 /**
  * Module graph for the portal-worker process.
@@ -55,6 +56,8 @@ import { OrgExportWorkerModule } from './org-export/org-export-worker.module.js'
     GeocoderWorkerModule,
     // #869: builds the zip of an org's data.
     OrgExportWorkerModule,
+    // #871: refreshes layers from a web address on a schedule.
+    FeedRefreshWorkerModule,
   ],
 })
 export class WorkerAppModule {}

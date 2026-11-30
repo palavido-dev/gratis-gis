@@ -147,6 +147,7 @@ describe('credential rekey sources', () => {
     walk(root);
     expect(callers.sort()).toEqual([
       'backup/offsite.service.ts',
+      'feed-refresh/feed-secret.ts',
       'geocoder/geocoder-settings.ts',
       'items/credential.service.ts',
       'llm/ai-config.service.ts',

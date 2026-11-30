@@ -15,6 +15,8 @@ import {
   type SetStateAction,
 } from 'react';
 import { safeHttpHref, safeNavigationUrl } from '@gratis-gis/shared-types';
+import { AppHeaderBar } from './app-header';
+import { isThemedHeader, pageTabClasses } from '@/lib/app-header-style';
 import { featuresBbox } from '@/lib/geo-bbox';
 import {
   ArrowLeft,
@@ -719,6 +721,7 @@ export function CustomRuntimeClient({
 }: Props) {
   const fmt = useFormat();
   const t = useT();
+  const tabStyle = pageTabClasses(isThemedHeader(app.header));
   // Multi-page support (#342). Track which page is showing; render
   // only that page's widgets, but seed map state from EVERY page so
   // a Map's layer toggles persist when the user switches pages and
@@ -1107,23 +1110,14 @@ export function CustomRuntimeClient({
         (app.header?.title?.trim() ||
           app.header?.subtitle?.trim() ||
           app.header) ? (
-          <header className="shrink-0 border-b border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-4 py-3">
-            <h1 className="text-balance text-lg font-semibold leading-tight text-[hsl(var(--app-ink-0))]">
-              {app.header?.title?.trim() || itemTitle}
-            </h1>
-            {app.header?.subtitle?.trim() ? (
-              <p className="mt-0.5 text-xs leading-snug text-[hsl(var(--app-muted))]">
-                {app.header.subtitle}
-              </p>
-            ) : null}
-          </header>
+          <AppHeaderBar header={app.header} itemTitle={itemTitle} />
         ) : null}
 
         {/* Page tabs (#342). Hidden when the app has only one page so
             single-page apps stay chrome-free. */}
         {app.pages.length > 1 && (
           <nav
-            className="flex shrink-0 items-end gap-0 overflow-x-auto border-b border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-3"
+            className={tabStyle.nav}
             aria-label={t('customRuntime.chrome.appPagesAria')}
           >
             {app.pages.map((p, i) => {
@@ -1134,17 +1128,13 @@ export function CustomRuntimeClient({
                   type="button"
                   onClick={() => setActivePageIdx(i)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative px-3 py-2 text-sm font-medium transition-colors ${
-                    active
-                      ? 'text-[hsl(var(--app-ink-0))]'
-                      : 'text-[hsl(var(--app-muted))] hover:text-[hsl(var(--app-ink-1))]'
-                  }`}
+                  className={tabStyle.tab(active)}
                 >
                   {p.title}
                   {active && (
                     <span
                       aria-hidden
-                      className="pointer-events-none absolute -bottom-px left-2 right-2 h-0.5 rounded-full bg-[hsl(var(--app-ink-0))]"
+                      className={tabStyle.underline}
                     />
                   )}
                 </button>
@@ -2910,7 +2900,7 @@ function LayerRowKebabMenu({
       <button
         type="button"
         onClick={openMenu}
-        aria-label={`Actions for ${layer.title}`}
+        aria-label={t('customRuntime.a11y.actionsFor', { title: layer.title })}
         title={t('customRuntime.common.moreActions')}
         className="inline-flex h-5 w-5 items-center justify-center rounded text-[hsl(var(--app-muted))] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[hsl(var(--app-surface-1))] hover:text-[hsl(var(--app-ink-1))]"
       >
@@ -2922,7 +2912,7 @@ function LayerRowKebabMenu({
         <div
           ref={menuRef}
           role="menu"
-          aria-label={`Actions for ${layer.title}`}
+          aria-label={t('customRuntime.a11y.actionsFor', { title: layer.title })}
           style={{
             position: 'fixed',
             left: pos.x,
@@ -3216,8 +3206,7 @@ function LayerPropertiesDialog({
           </dd>
         </dl>
         <p className="border-t border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-0))] px-4 py-2 text-2xs italic text-[hsl(var(--app-muted))]">
-          Properties shown here are session-only. Refreshing the
-          page resets them.
+          {t('customRuntime.symbologyDialog.propertiesSessionOnly')}
         </p>
       </DialogContent>
     </Dialog>
@@ -3400,7 +3389,7 @@ function LegendWidgetRender({ widget }: { widget: CustomWidget }) {
         <p className="p-2 text-xs italic text-[hsl(var(--app-muted))]">{t('customRuntime.empty.noBoundMap')}</p>
       ) : layers.length === 0 ? (
         <p className="p-2 text-xs italic text-[hsl(var(--app-muted))]">
-          Nothing visible to describe.
+          {t('customRuntime.empty.nothingVisibleDescribe')}
         </p>
       ) : (
         <>
@@ -3599,7 +3588,7 @@ function SearchWidgetRender({ widget }: { widget: CustomWidget }) {
     return (
       <WidgetFrame icon={SearchIcon} title={t('customRuntime.widgets.search')}>
         <p className="p-3 text-xs italic text-[hsl(var(--app-muted))]">
-          Bind to a Map widget to enable.
+          {t('customRuntime.empty.bindMapToEnableSearch')}
         </p>
       </WidgetFrame>
     );
@@ -3933,7 +3922,7 @@ function PrintWidgetRender({ widget }: { widget: CustomWidget }) {
             className="inline-flex items-center gap-1.5 rounded-md border border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-3 py-1.5 text-xs font-medium text-[hsl(var(--app-ink-1))] hover:bg-[hsl(var(--app-surface-2))] disabled:opacity-50"
           >
             <Printer className="h-3.5 w-3.5" />
-            Browser print
+            {t('customRuntime.common.browserPrint')}
           </button>
         </div>
       </WidgetFrame>
@@ -6339,7 +6328,7 @@ function ImageWidgetRender({ widget }: { widget: CustomWidget }) {
   if (!resolvedUrl) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-[hsl(var(--app-surface-2)/0.4)] text-xs text-[hsl(var(--app-muted))]">
-        No image set
+        {t('customRuntime.common.noImageSet')}
       </div>
     );
   }
@@ -7020,7 +7009,7 @@ function OsmAttributionChip({
       <div className="pointer-events-none fixed left-0 right-0 top-20 z-900 flex justify-center">
         <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[hsl(var(--app-warn)/0.4)] bg-[hsl(var(--app-warn)/0.1)] px-3 py-1.5 text-2xs shadow-raised">
           <span className="font-medium text-[hsl(var(--app-warn))]">
-            No matches in this area
+            {t('customRuntime.common.noMatchesInArea')}
           </span>
           <span className="text-[hsl(var(--app-warn))]">·</span>
           <a
@@ -7073,7 +7062,7 @@ function OsmAttributionChip({
             aria-label={t('customRuntime.a11y.saveFeaturesAsLayer')}
             title={t('customRuntime.a11y.saveFeaturesAsLayer')}
           >
-            Save as layer
+            {t('customRuntime.common.saveAsLayer')}
           </button>
         ) : null}
         {saveState.kind === 'saving' ? (
@@ -7086,13 +7075,13 @@ function OsmAttributionChip({
             rel="noopener noreferrer"
             className="rounded-md border border-[hsl(var(--app-accent)/0.4)] bg-[hsl(var(--app-accent)/0.1)] px-2 text-2xs font-medium text-[hsl(var(--app-accent))] hover:bg-[hsl(var(--app-accent)/0.2)]"
           >
-            Saved. Open layer
+            {t('customRuntime.common.savedOpenLayer')}
           </a>
         ) : null}
         {saveState.kind === 'error' ? (
           <>
             <span className="text-[hsl(var(--app-danger))]" title={saveState.message}>
-              Save failed
+              {t('customRuntime.common.saveFailed')}
             </span>
             <button
               type="button"
@@ -7869,12 +7858,13 @@ function DividerWidgetRender({ widget }: { widget: CustomWidget }) {
 }
 
 function EmbedWidgetRender({ widget }: { widget: CustomWidget }) {
+  const t = useT();
   if (widget.config.kind !== 'embed') return null;
   const { url, title, strict } = widget.config;
   if (!url) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-[hsl(var(--app-surface-2)/0.4)] text-xs text-[hsl(var(--app-muted))]">
-        No URL set
+        {t('customRuntime.common.noUrlSet')}
       </div>
     );
   }
@@ -8478,7 +8468,7 @@ function MagicOutlineWidgetRender({ widget }: { widget: CustomWidget }) {
                     }
                   }}
                 />
-                Review before saving
+                {t('customRuntime.common.reviewBeforeSaving')}
               </label>
               {pending ? (
                 <div className="flex items-center gap-2 rounded-full bg-[hsl(var(--app-surface-0)/0.95)] px-2 py-1 shadow-lg backdrop-blur-xs">
@@ -8491,7 +8481,7 @@ function MagicOutlineWidgetRender({ widget }: { widget: CustomWidget }) {
                     }}
                     className="rounded-full bg-[hsl(var(--app-accent))] px-3 py-1 text-2xs font-medium text-white hover:opacity-90"
                   >
-                    Save outline
+                    {t('customRuntime.common.saveOutline')}
                   </button>
                   <button
                     type="button"
@@ -9301,7 +9291,7 @@ function CreateFeatureWidgetRender({ widget }: { widget: CustomWidget }) {
       {phase.kind === 'picking' ? (
         <div className="flex-1 overflow-auto rounded-md border border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-0))]">
           <p className="border-b border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-3 py-1.5 text-2xs font-semibold uppercase tracking-wide text-[hsl(var(--app-muted))]">
-            Pick a layer to add to
+            {t('customRuntime.features.pickLayerToAdd')}
           </p>
           <ul>
             {targets.map((t) => (
@@ -9344,7 +9334,7 @@ function CreateFeatureWidgetRender({ widget }: { widget: CustomWidget }) {
           ) : needsGeometry && !phase.point ? (
             <div className="space-y-2 p-3 text-xs text-[hsl(var(--app-ink-1))]">
               <p>
-                Adding to <strong>{phase.target.title}</strong>.
+                {t('customRuntime.features.addingToTitle', { title: phase.target.title })}
               </p>
               {unsupportedGeometry ? (
                 <p className="text-[hsl(var(--app-muted))]">
@@ -9638,7 +9628,7 @@ function EditFeatureWidgetRender({ widget }: { widget: CustomWidget }) {
                     role="status"
                     className="pointer-events-none rounded-full bg-[hsl(var(--app-surface-0)/0.95)] px-4 py-1.5 text-xs font-medium text-[hsl(var(--app-ink-1))] shadow-lg backdrop-blur-xs"
                   >
-                    Click any editable feature on the map.
+                    {t('customRuntime.features.clickAnyEditable')}
                   </div>
                 ) : (
                   <div className="max-h-[70vh] w-full overflow-auto shadow-lg">
@@ -9672,7 +9662,7 @@ function EditFeatureWidgetRender({ widget }: { widget: CustomWidget }) {
       </button>
       {active && !editing ? (
         <p className="rounded-md border border-[hsl(var(--app-accent)/0.5)] bg-[hsl(var(--app-accent)/0.1)] p-2 text-2xs text-[hsl(var(--app-ink-1))]">
-          Click any editable feature on the map.
+          {t('customRuntime.features.clickAnyEditable')}
         </p>
       ) : null}
       {editing ? <div className="flex-1">{formCard}</div> : null}

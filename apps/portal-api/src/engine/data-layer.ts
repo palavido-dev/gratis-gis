@@ -1365,15 +1365,24 @@ export class DataLayerEngine {
         [args.itemId],
       );
     }
+    // The ids this load wrote are needed only to tell a replace which old
+    // entities the new file left out. A plain create load needs to know
+    // whether it wrote anything, and asking for every id would hold one
+    // string per feature in memory (about 800 MB for five million).
+    const needsWrittenIds =
+      args.replace === true || args.removedEntityIds.length > 0;
     const fresh = await writer.query<{ entity: string }>(
       `SELECT entity::text AS entity
        FROM observation
        WHERE scope = $1
          AND xmin = pg_current_xact_id()::xid
-         AND kind <> 'delete'`,
+         AND kind <> 'delete'${needsWrittenIds ? '' : '\n       LIMIT 1'}`,
       [scope],
     );
-    const written = new Set(fresh.rows.map((row) => row.entity));
+    const written = needsWrittenIds
+      ? new Set(fresh.rows.map((row) => row.entity))
+      : new Set<string>();
+    const wroteAny = fresh.rows.length > 0;
     const removedSet = new Set(
       args.removedEntityIds.filter((id) => !written.has(id)),
     );
@@ -1397,7 +1406,7 @@ export class DataLayerEngine {
       }
     }
     const removed = [...removedSet];
-    if (written.size === 0 && removed.length === 0) {
+    if (!wroteAny && removed.length === 0) {
       const current = await writer.query<{ data_json: unknown }>(
         'SELECT data_json FROM item WHERE id = $1::uuid',
         [args.itemId],
@@ -5064,6 +5073,35 @@ export class DataLayerEngine {
       return Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
     }
     return Buffer.alloc(0);
+  }
+
+  /**
+   * Bulk variant of `writeFeatureDelete`, last writer wins: one batched
+   * insert of tombstones. For callers that remove many features at once
+   * inside a transaction of their own (a feed refresh).
+   */
+  async writeFeaturesDelete(
+    inputs: DeleteFeatureArgs[],
+    db?: Prisma.TransactionClient,
+  ): Promise<Array<{ globalId: string; observationId: string }>> {
+    if (inputs.length === 0) return [];
+    const observations: Observation[] = inputs.map((args) => ({
+      scope: this.scope(args.itemId, args.layerId),
+      entity: args.globalId,
+      kind: 'delete',
+      validFrom: new Date(),
+      validTo: null,
+      attrs: null,
+      geom: null,
+      author: args.principal,
+      source: args.source ?? DEFAULT_SOURCE,
+      parents: [],
+    }));
+    const written = await this.engine.writeMany(observations, db);
+    return written.map((obs) => ({
+      globalId: obs.entity,
+      observationId: requireId(obs.id),
+    }));
   }
 }
 
