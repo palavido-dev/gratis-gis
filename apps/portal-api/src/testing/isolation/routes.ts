@@ -368,6 +368,11 @@ export const ROUTES: Record<string, RouteEntry> = {
 
   // ---------------------------------------------------------------- AI
   'POST /api/ai/build': skip('org-private', 'needs a configured AI provider (outside call)'),
+  'POST /api/ai/build/preview': skip('org-private', 'needs a configured AI provider (outside call)'),
+  'POST /api/ai/build/approve': skip(
+    'org-private',
+    'creates items from a plan checked against the caller\'s own layers; covered by ai-build specs',
+  ),
   'POST /api/ai/draft': write({
     body: (v) => ({ itemId: ids(v).layer, instruction: 'describe' }),
     expect: [404, 503],

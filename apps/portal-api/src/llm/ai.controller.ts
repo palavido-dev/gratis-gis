@@ -3,6 +3,7 @@ import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -16,6 +17,11 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AiBuildService } from './ai-build.service.js';
 import { AiDraftService } from './ai-draft.service.js';
 import { AiFeaturesService } from './ai-features.service.js';
+
+class ApproveBuildDto {
+  /** The plan from a preview, as the person edited it. Read like model text. */
+  @IsObject() plan!: Record<string, unknown>;
+}
 
 class DraftAiDto {
   @IsUUID('loose') itemId!: string;
@@ -74,6 +80,29 @@ export class AiController {
   @Throttle({ default: { ttl: 60_000, limit: 8 } })
   build(@CurrentUser() user: AuthUser, @Body() dto: BuildAiDto) {
     return this.builds.build(user, dto.instruction);
+  }
+
+  /**
+   * Ask the model for a plan and hand it back to look at and edit.
+   * Creates nothing. Spends one use of the AI allowance.
+   */
+  @Post('build/preview')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 8 } })
+  buildPreview(@CurrentUser() user: AuthUser, @Body() dto: BuildAiDto) {
+    return this.builds.preview(user, dto.instruction);
+  }
+
+  /**
+   * Create what an approved plan describes. The plan is parsed again
+   * with every check, as the caller, so editing it cannot reach more
+   * than the model could. Makes no model call.
+   */
+  @Post('build/approve')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 12 } })
+  buildApprove(@CurrentUser() user: AuthUser, @Body() dto: ApproveBuildDto) {
+    return this.builds.approve(user, dto.plan);
   }
 
   /**

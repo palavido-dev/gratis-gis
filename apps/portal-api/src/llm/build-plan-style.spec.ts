@@ -96,8 +96,12 @@ describe('parseBuildPlan: renderers', () => {
     ['unique values on an unknown field', { kind: 'unique-values', field: 'owner' }],
     ['too many unique values', { kind: 'unique-values', field: 'use', maxValues: 40 }],
     ['a renderer that is not an object', 'class-breaks'],
-  ])('refuses %s', (_label, renderer) => {
-    expect(() => parseBuildPlan(plan({ renderer }), catalog)).toThrow(UnusablePlanError);
+  ])('leaves out %s, with a note, and keeps one color', (_label, renderer) => {
+    const parsed = parseBuildPlan(plan({ renderer }), catalog);
+    expect(parsed.map?.layers[0]?.renderer).toEqual({ kind: 'simple' });
+    expect(parsed.notDone).toEqual([
+      expect.objectContaining({ source: 'server', text: expect.stringContaining('left out') }),
+    ]);
   });
 
   it('checks fields on a layer the plan creates, by its own field types', () => {
@@ -119,17 +123,19 @@ describe('parseBuildPlan: renderers', () => {
     expect(
       parseBuildPlan(own({ kind: 'class-breaks', field: 'acres' }), []).map?.layers[0]?.renderer.kind,
     ).toBe('class-breaks');
-    expect(() => parseBuildPlan(own({ kind: 'class-breaks', field: 'owner' }), [])).toThrow(
-      UnusablePlanError,
-    );
+    const bad = parseBuildPlan(own({ kind: 'class-breaks', field: 'owner' }), []);
+    expect(bad.map?.layers[0]?.renderer.kind).toBe('simple');
+    expect(bad.notDone[0]?.text).toMatch(/not a number/);
   });
 
   it('cannot class by a field of a catalog layer whose types are unknown', () => {
     const untyped: CatalogLayer = { ...buildings, fieldTypes: undefined as never };
     delete (untyped as { fieldTypes?: unknown }).fieldTypes;
-    expect(() =>
-      parseBuildPlan(plan({ renderer: { kind: 'class-breaks', field: 'height' } }), [untyped]),
-    ).toThrow(UnusablePlanError);
+    const parsed = parseBuildPlan(plan({ renderer: { kind: 'class-breaks', field: 'height' } }), [
+      untyped,
+    ]);
+    expect(parsed.map?.layers[0]?.renderer.kind).toBe('simple');
+    expect(parsed.notDone[0]?.text).toMatch(/not a number/);
   });
 });
 
@@ -163,16 +169,21 @@ describe('parseBuildPlan: 3D', () => {
     ['a field that is not a number', { field: 'use' }],
     ['an unknown unit', { field: 'height', unit: 'furlongs' }],
     ['an extrusion that is not an object', 'height'],
-  ])('refuses 3D with %s', (_label, extrusion) => {
-    expect(() => parseBuildPlan(plan({ extrusion }), catalog)).toThrow(UnusablePlanError);
+  ])('leaves out 3D with %s, with a note', (_label, extrusion) => {
+    const parsed = parseBuildPlan(plan({ extrusion }), catalog);
+    expect(parsed.map?.layers[0]?.extrusion).toBeNull();
+    expect(parsed.map?.pitch).toBe(0);
+    expect(parsed.notDone[0]?.source).toBe('server');
   });
 
-  it('refuses 3D on a point layer', () => {
+  it('leaves out 3D on a point layer', () => {
     const raw = JSON.stringify({
       layers: [{ ref: 'hydrants', reuseItemId: hydrants.id }],
       map: { title: 'M', layers: [{ ref: 'hydrants', extrusion: { field: 'flow' } }] },
     });
-    expect(() => parseBuildPlan(raw, catalog)).toThrow(UnusablePlanError);
+    const parsed = parseBuildPlan(raw, catalog);
+    expect(parsed.map?.layers[0]?.extrusion).toBeNull();
+    expect(parsed.notDone[0]?.text).toMatch(/only polygon/);
   });
 
   it.each([
@@ -180,8 +191,11 @@ describe('parseBuildPlan: 3D', () => {
     ['pitch', { pitch: -5 }],
     ['pitch', { pitch: 'steep' }],
     ['bearing', { bearing: 400 }],
-  ])('refuses a bad %s', (_label, mapExtra) => {
-    expect(() => parseBuildPlan(plan({}, {}, mapExtra), catalog)).toThrow(UnusablePlanError);
+  ])('flat-lines a bad %s, with a note', (_label, mapExtra) => {
+    const parsed = parseBuildPlan(plan({}, {}, mapExtra), catalog);
+    expect(parsed.map?.pitch).toBe(0);
+    expect(parsed.map?.bearing).toBe(0);
+    expect(parsed.notDone[0]?.source).toBe('server');
   });
 });
 
@@ -191,7 +205,11 @@ describe('parseBuildPlan: app widgets and "could not do"', () => {
       plan({}, { app: { title: 'A', widgets: ['whats-here', 'legend', 'whats-here', 'search'] } }),
       catalog,
     );
-    expect(parsed.app?.widgets).toEqual(['whats-here', 'legend', 'search']);
+    expect(parsed.app?.widgets).toEqual([
+      { kind: 'whats-here' },
+      { kind: 'legend' },
+      { kind: 'search' },
+    ]);
   });
 
   it('gives an app with no widgets an empty list, the plain viewer', () => {
@@ -199,13 +217,32 @@ describe('parseBuildPlan: app widgets and "could not do"', () => {
   });
 
   it.each([
-    ['an unknown widget', ['whats-here', 'weather']],
-    ['a widget that is not text', [42]],
-    ['widgets that are not a list', 'whats-here'],
-  ])('refuses %s', (_label, widgets) => {
-    expect(() => parseBuildPlan(plan({}, { app: { title: 'A', widgets } }), catalog)).toThrow(
-      UnusablePlanError,
+    ['an unknown widget', ['whats-here', 'weather'], [{ kind: 'whats-here' }]],
+    ['a widget that is not text', [42], []],
+    ['widgets that are not a list', 'whats-here', []],
+  ])('leaves out %s, with a note', (_label, widgets, kept) => {
+    const parsed = parseBuildPlan(plan({}, { app: { title: 'A', widgets } }), catalog);
+    expect(parsed.app?.widgets).toEqual(kept);
+    expect(parsed.notDone[0]?.source).toBe('server');
+  });
+
+  it('reads a widget given as an object, and lets a table name its layer', () => {
+    const parsed = parseBuildPlan(
+      plan({}, { app: { title: 'A', widgets: [{ kind: 'attribute-table', layerRef: 'buildings' }, { kind: 'legend', layerRef: 'buildings' }] } }),
+      catalog,
     );
+    expect(parsed.app?.widgets).toEqual([
+      { kind: 'attribute-table', layerRef: 'buildings' },
+      { kind: 'legend' },
+    ]);
+  });
+
+  it('ignores a table layer that is not in the plan', () => {
+    const parsed = parseBuildPlan(
+      plan({}, { app: { title: 'A', widgets: [{ kind: 'attribute-table', layerRef: 'nope' }] } }),
+      catalog,
+    );
+    expect(parsed.app?.widgets).toEqual([{ kind: 'attribute-table' }]);
   });
 
   it('says so when measure cannot sit beside What\'s Here, and drops it', () => {
@@ -213,8 +250,8 @@ describe('parseBuildPlan: app widgets and "could not do"', () => {
       plan({}, { app: { title: 'A', widgets: ['whats-here', 'measure'] } }),
       catalog,
     );
-    expect(parsed.app?.widgets).toEqual(['whats-here']);
-    expect(parsed.notDone.join(' ')).toMatch(/measure/i);
+    expect(parsed.app?.widgets).toEqual([{ kind: 'whats-here' }]);
+    expect(parsed.notDone.map((note) => note.text).join(' ')).toMatch(/measure/i);
   });
 
   it('keeps measure in a plain viewer', () => {
@@ -222,7 +259,7 @@ describe('parseBuildPlan: app widgets and "could not do"', () => {
       plan({}, { app: { title: 'A', widgets: ['measure', 'print'] } }),
       catalog,
     );
-    expect(parsed.app?.widgets).toEqual(['measure', 'print']);
+    expect(parsed.app?.widgets).toEqual([{ kind: 'measure' }, { kind: 'print' }]);
     expect(parsed.notDone).toEqual([]);
   });
 
@@ -232,9 +269,9 @@ describe('parseBuildPlan: app widgets and "could not do"', () => {
       plan({}, { notDone: ['Color the roads by speed limit', '', 7, ...many] }),
       catalog,
     );
-    expect(parsed.notDone[0]).toBe('Color the roads by speed limit');
+    expect(parsed.notDone[0]).toEqual({ source: 'model', text: 'Color the roads by speed limit' });
     expect(parsed.notDone.length).toBeLessThanOrEqual(10);
-    expect(parsed.notDone).not.toContain('');
+    expect(parsed.notDone.map((note) => note.text)).not.toContain('');
   });
 
   it('has an empty list when nothing was left out', () => {

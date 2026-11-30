@@ -33,25 +33,27 @@ const VIEWER_TOOL_FOR: Partial<Record<AppWidget, ViewerTool>> = {
 const TOOL_BUTTONS = ['whats-here', 'search', 'basemap-gallery', 'print'] as const;
 
 export function needsCustomApp(app: BuildApp): boolean {
-  return app.widgets.some((widget) => CUSTOM_ONLY_WIDGETS.has(widget));
+  return app.widgets.some((widget) => CUSTOM_ONLY_WIDGETS.has(widget.kind));
 }
 
 export function buildAppData(
   app: BuildApp,
   mapId: string,
   targets: ViewerTarget[],
+  /** The plan ref of each target, in the same order, so a widget can name its layer. */
+  targetRefs: string[] = [],
 ): WebAppData {
   if (needsCustomApp(app)) {
     return {
       version: 1,
       template: 'custom',
-      config: { template: 'custom', custom: customApp(app, mapId, targets) },
+      config: { template: 'custom', custom: customApp(app, mapId, targets, targetRefs) },
     };
   }
   const tools: ViewerTool[] =
     app.widgets.length === 0
       ? [...DEFAULT_VIEWER_TOOLS]
-      : ['select', ...app.widgets.flatMap((widget) => VIEWER_TOOL_FOR[widget] ?? [])];
+      : ['select', ...app.widgets.flatMap((widget) => VIEWER_TOOL_FOR[widget.kind] ?? [])];
   const viewer: ViewerData = { version: 1, mapId, targets, tools };
   return { version: 1, template: 'viewer', config: { template: 'viewer', viewer } };
 }
@@ -90,8 +92,9 @@ function customApp(
   app: BuildApp,
   mapId: string,
   targets: ViewerTarget[],
+  targetRefs: string[],
 ): CustomAppData {
-  const wanted = new Set(app.widgets);
+  const wanted = new Set(app.widgets.map((widget) => widget.kind));
   const mapWidgetId = 'w_map';
   const widgets: CustomWidget[] = [
     {
@@ -144,6 +147,8 @@ function customApp(
     row += 4;
   }
 
+  const tableRef = app.widgets.find((widget) => widget.kind === 'attribute-table')?.layerRef;
+  const tableIndex = tableRef ? Math.max(0, targetRefs.indexOf(tableRef)) : 0;
   if (wanted.has('attribute-table') && targets.length > 0) {
     widgets.push({
       id: 'w_attribute-table',
@@ -151,7 +156,7 @@ function customApp(
       layout: { col: 1, row: 13, colSpan: 12, rowSpan: 4 },
       config: {
         kind: 'attribute-table',
-        targetIndex: 0,
+        targetIndex: tableIndex,
         syncWithMapWidgetId: mapWidgetId,
       },
     });

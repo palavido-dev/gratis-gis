@@ -138,7 +138,7 @@ describe('AI build, the Elkins prompt', () => {
     expect(custom.sources?.[0]?.layer).toEqual({ dataLayerId: BUILDINGS, layerKey: 'buildings' });
 
     expect(result.notDone).toEqual([
-      'Show shadows for the time of day: shadows are not a map setting.',
+      { source: 'model', text: 'Show shadows for the time of day: shadows are not a map setting.' },
     ]);
   });
 
@@ -170,7 +170,7 @@ describe('AI build, the Elkins prompt', () => {
     const result = await service.build(user as never, 'Elkins buildings by height');
     const map = created.find((item) => item.type === 'map')!.data as MapData;
     expect(map.layers[0]!.renderer).toEqual({ kind: 'simple' });
-    expect(result.notDone.join(' ')).toMatch(/values could not be read/);
+    expect(result.notDone.map((note) => note.text).join(' ')).toMatch(/values could not be read/);
   });
 
   it('says so when the numbers do not vary', async () => {
@@ -180,7 +180,7 @@ describe('AI build, the Elkins prompt', () => {
     const result = await service.build(user as never, 'Elkins buildings by height');
     const map = created.find((item) => item.type === 'map')!.data as MapData;
     expect(map.layers[0]!.renderer).toEqual({ kind: 'simple' });
-    expect(result.notDone.join(' ')).toMatch(/do not vary/);
+    expect(result.notDone.map((note) => note.text).join(' ')).toMatch(/do not vary/);
   });
 
   it('says so when the data supports fewer classes than asked', async () => {
@@ -195,7 +195,7 @@ describe('AI build, the Elkins prompt', () => {
       },
     });
     const result = await service.build(user as never, 'Elkins buildings by height');
-    expect(result.notDone.join(' ')).toMatch(/asked for 4 classes, the data supports 2/);
+    expect(result.notDone.map((note) => note.text).join(' ')).toMatch(/asked for 4 classes, the data supports 2/);
   });
 
   it('does not measure a layer it created empty, and says to style it later', async () => {
@@ -218,7 +218,7 @@ describe('AI build, the Elkins prompt', () => {
     expect(layerStats.histogram).not.toHaveBeenCalled();
     const map = created.find((item) => item.type === 'map')!.data as MapData;
     expect(map.layers[0]!.renderer).toEqual({ kind: 'simple' });
-    expect(result.notDone.join(' ')).toMatch(/created empty/);
+    expect(result.notDone.map((note) => note.text).join(' ')).toMatch(/created empty/);
   });
 
   it('colors by the most common values and says when it cut the list', async () => {
@@ -239,10 +239,10 @@ describe('AI build, the Elkins prompt', () => {
       field: 'name',
       categories: [{ value: 'A' }, { value: 'B' }, { value: 'C' }],
     });
-    expect(result.notDone.join(' ')).toMatch(/3 most common values/);
+    expect(result.notDone.map((note) => note.text).join(' ')).toMatch(/3 most common values/);
   });
 
-  it('creates nothing when the plan names a field the layer does not have', async () => {
+  it('keeps one color and says so when the plan names a field the layer does not have', async () => {
     const answer = JSON.stringify({
       layers: [{ ref: 'buildings', reuseItemId: BUILDINGS }],
       map: {
@@ -250,11 +250,13 @@ describe('AI build, the Elkins prompt', () => {
         layers: [{ ref: 'buildings', renderer: { kind: 'class-breaks', field: 'storeys' } }],
       },
     });
-    const { service, user, items } = setup(answer);
-    await expect(service.build(user as never, 'x')).rejects.toMatchObject({
-      response: { code: 'ai_plan_unusable' },
-    });
-    expect(items.create).not.toHaveBeenCalled();
+    const { service, user, created } = setup(answer);
+    const result = await service.build(user as never, 'x');
+    const map = created.find((item) => item.type === 'map')!.data as MapData;
+    expect(map.layers[0]!.renderer).toEqual({ kind: 'simple' });
+    expect(result.notDone).toEqual([
+      expect.objectContaining({ source: 'server', text: expect.stringContaining('"storeys"') }),
+    ]);
   });
 
   it('uses feet as a height multiplier', async () => {
