@@ -5009,6 +5009,103 @@ export const fr: Partial<CatalogShape> = {
       'Importez un schéma ou une table d\'une base PostGIS externe vers une couche data_layer du portail. Pas encore implémenté.',
   },
 
+  adminExportAgo: {
+    back:
+      'Retour aux migrations',
+    title:
+      'Vers ArcGIS Online ou Enterprise',
+    intro:
+      'Envoyez les couches d\'entités et les fichiers téléversés de cette organisation vers une organisation ArcGIS. Connectez-vous, lancez une simulation pour voir ce qui va se passer, puis envoyez. Les cartes et les groupes ne sont pas encore envoyés.',
+    connection:
+      'Connexion ArcGIS',
+    noConnections:
+      'Ajoutez d\'abord une connexion sur la page d\'importation (Gérer les connexions).',
+    whatToSend:
+      'Quoi envoyer',
+    cat: {
+      feature_layers:
+        'Couches d\'entités (champs, listes de choix, entités, pièces jointes)',
+      files:
+        'Fichiers téléversés',
+    },
+    consentHeading:
+      'Avant de vous connecter',
+    consent1:
+      'En vous connectant, vous donnez à ce portail l\'usage de tout le compte ArcGIS utilisé, pendant deux heures au plus. Les connexions ArcGIS n\'ont pas de portée plus étroite. Le portail ne crée que les éléments listés dans la simulation et supprime la connexion à la fin de l\'export.',
+    consent2:
+      'Un export d\'organisation inclut les éléments de tous les membres, y compris les éléments privés.',
+    consent3:
+      'Tout est créé sous le compte ArcGIS avec lequel vous vous connectez.',
+    consent4:
+      'Si vous choisissez de remplacer les couches modifiées, chacune de ces couches ArcGIS est vidée puis remplie à nouveau.',
+    consentCheck:
+      'J\'accepte d\'envoyer le contenu de cette organisation vers l\'organisation ArcGIS à laquelle je me connecte.',
+    signIn:
+      'Se connecter à ArcGIS',
+    callbackWorking:
+      'Finalisation de la connexion...',
+    callbackFailed:
+      'Échec de la connexion',
+    callbackMissing:
+      'ArcGIS n\'a pas renvoyé de code de connexion. La fenêtre a peut-être été annulée.',
+    startOver:
+      'Recommencer',
+    signedInAs:
+      'Connecté à {host} en tant que {user}',
+    runDryRun:
+      'Lancer la simulation',
+    send:
+      'Envoyer maintenant',
+    cancel:
+      'Annuler cet export',
+    replaceOption:
+      'Si un élément déjà envoyé a changé, le remplacer dans ArcGIS (vide puis remplit à nouveau la couche)',
+    progress:
+      '{done} sur {total} terminés',
+    planHeading:
+      'Simulation : ce qui va se passer',
+    notSentHeading:
+      'Non envoyé par cette version',
+    layerCounts:
+      '{name} : {features} entités, {attachments} pièces jointes',
+    resultHeading:
+      'Résultat',
+    resultCounts:
+      'Envoyés {sent}, ignorés {skipped}, en échec {failed}.',
+    status: {
+      create:
+        'Sera créé',
+      resume:
+        'Sera refait (une exécution précédente s\'est arrêtée)',
+      unchanged:
+        'Déjà envoyé, inchangé',
+      changed_skip:
+        'Modifié depuis l\'envoi, laissé tel quel',
+      changed_replace:
+        'Modifié depuis l\'envoi, sera remplacé',
+      blocked:
+        'Ne peut pas être envoyé',
+    },
+    jobStatus: {
+      signed_in:
+        'Connecté',
+      planning:
+        'Simulation en cours',
+      planned:
+        'Simulation prête',
+      queued:
+        'En attente de démarrage',
+      running:
+        'Envoi en cours',
+      succeeded:
+        'Terminé',
+      failed:
+        'Échec',
+      cancelled:
+        'Annulé',
+    },
+  },
+
   /** Form designer + runtime (#162). */
   formDesigner: {
     shell: {

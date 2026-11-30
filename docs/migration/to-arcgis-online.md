@@ -6,8 +6,8 @@ Enterprise organization, so leaving is always possible.
 
 > **Status:** first part (#870). Feature layers (schema, pick lists,
 > data, attachments) and uploaded files are sent. Maps, groups, sharing
-> and people follow. The API is `/api/admin/export-ago`; the admin page
-> follows. This was built and tested against a model of the ArcGIS REST
+> and people follow. The page is Admin, Migrations, To ArcGIS Online
+> (the API is `/api/admin/export-ago`). This was built and tested against a model of the ArcGIS REST
 > API. It has not yet been run against a live ArcGIS organization; see
 > "First live run" below.
 

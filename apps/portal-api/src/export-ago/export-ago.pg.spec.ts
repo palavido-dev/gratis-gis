@@ -175,7 +175,11 @@ d('export to ArcGIS', () => {
   async function settle(id: string, until: string[]): Promise<AgoExportJobDto> {
     for (let i = 0; i < 200; i++) {
       const j = await svc.get(userA, id);
-      if (until.includes(j.status)) return j;
+      if (until.includes(j.status)) {
+        // The runner gives its slot back just after it writes the status.
+        await new Promise((r) => setTimeout(r, 30));
+        return j;
+      }
       await new Promise((r) => setTimeout(r, 50));
     }
     throw new Error(`job ${id} never reached ${until.join('/')}`);
@@ -327,6 +331,17 @@ d('export to ArcGIS', () => {
     await pool.query(`UPDATE ago_export_job SET status = 'cancelled', encrypted_token = NULL WHERE id = $1`, [busy.id]);
     await svc.startPlan(userA, other.id, {});
     await settle(other.id, ['planned']);
+  });
+
+  it('takes the server slot at once, gives it back when a start fails, and refuses when it is full', async () => {
+    const job = await signIn();
+    const inner = svc as unknown as { running: number };
+    inner.running = 1;
+    await expect(svc.startPlan(userA, job.id, {})).rejects.toThrow(/Another export is running/);
+    expect(inner.running).toBe(1);
+    inner.running = 0;
+    await expect(svc.startPlan(userA2, job.id, {})).rejects.toThrow(/Only the admin/);
+    expect(inner.running).toBe(0);
   });
 
   it('cancel drops the token of a sign-in that was never used', async () => {

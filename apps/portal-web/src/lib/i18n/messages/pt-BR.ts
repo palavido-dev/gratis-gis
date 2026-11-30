@@ -4999,6 +4999,103 @@ export const ptBR: Partial<CatalogShape> = {
       'Puxe um esquema ou tabela de um banco PostGIS externo para uma data_layer do portal. Ainda não implementado.',
   },
 
+  adminExportAgo: {
+    back:
+      'Voltar às migrações',
+    title:
+      'Para o ArcGIS Online ou Enterprise',
+    intro:
+      'Envie as camadas de feições e os arquivos enviados desta organização para uma organização ArcGIS. Entre, execute uma simulação para ver o que vai acontecer e depois envie. Mapas e grupos ainda não são enviados.',
+    connection:
+      'Conexão ArcGIS',
+    noConnections:
+      'Adicione primeiro uma conexão na página de importação (Gerenciar conexões).',
+    whatToSend:
+      'O que enviar',
+    cat: {
+      feature_layers:
+        'Camadas de feições (campos, listas de opções, feições, anexos)',
+      files:
+        'Arquivos enviados',
+    },
+    consentHeading:
+      'Antes de entrar',
+    consent1:
+      'Ao entrar, este portal passa a poder usar toda a conta ArcGIS com a qual você entrou por até duas horas. As entradas do ArcGIS não têm um escopo mais restrito. O portal só cria os itens listados na simulação e apaga a entrada quando a exportação termina.',
+    consent2:
+      'Uma exportação da organização inclui os itens de todos os membros, inclusive os privados.',
+    consent3:
+      'Tudo é criado na conta ArcGIS com a qual você entrou.',
+    consent4:
+      'Se você optar por substituir camadas alteradas, cada uma dessas camadas do ArcGIS será esvaziada e preenchida novamente.',
+    consentCheck:
+      'Concordo em enviar o conteúdo desta organização para a organização ArcGIS em que entrei.',
+    signIn:
+      'Entrar no ArcGIS',
+    callbackWorking:
+      'Concluindo a entrada...',
+    callbackFailed:
+      'Falha na entrada',
+    callbackMissing:
+      'O ArcGIS não devolveu um código de entrada. A janela de entrada pode ter sido cancelada.',
+    startOver:
+      'Começar de novo',
+    signedInAs:
+      'Conectado a {host} como {user}',
+    runDryRun:
+      'Executar a simulação',
+    send:
+      'Enviar agora',
+    cancel:
+      'Cancelar esta exportação',
+    replaceOption:
+      'Se algo que já enviei mudou, substituir no ArcGIS (esvazia e preenche a camada novamente)',
+    progress:
+      '{done} de {total} concluídos',
+    planHeading:
+      'Simulação: o que vai acontecer',
+    notSentHeading:
+      'Não enviado por esta versão',
+    layerCounts:
+      '{name}: {features} feições, {attachments} anexos',
+    resultHeading:
+      'Resultado',
+    resultCounts:
+      'Enviados {sent}, ignorados {skipped}, com falha {failed}.',
+    status: {
+      create:
+        'Será criado',
+      resume:
+        'Será refeito (uma execução anterior parou)',
+      unchanged:
+        'Já enviado, sem alterações',
+      changed_skip:
+        'Alterado depois do envio, mantido como está',
+      changed_replace:
+        'Alterado depois do envio, será substituído',
+      blocked:
+        'Não pode ser enviado',
+    },
+    jobStatus: {
+      signed_in:
+        'Conectado',
+      planning:
+        'Simulação em andamento',
+      planned:
+        'Simulação pronta',
+      queued:
+        'Aguardando início',
+      running:
+        'Enviando',
+      succeeded:
+        'Concluído',
+      failed:
+        'Falhou',
+      cancelled:
+        'Cancelado',
+    },
+  },
+
   /** Form designer + runtime (#162). */
   formDesigner: {
     shell: {

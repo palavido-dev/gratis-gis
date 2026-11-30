@@ -5079,6 +5079,103 @@ export const es: Partial<CatalogShape> = {
       'Extrae un esquema o tabla de una base PostGIS externa a una capa data_layer del portal. Aún no implementado.',
   },
 
+  adminExportAgo: {
+    back:
+      'Volver a migraciones',
+    title:
+      'Hacia ArcGIS Online o Enterprise',
+    intro:
+      'Envíe las capas de entidades y los archivos subidos de esta organización a una organización de ArcGIS. Inicie sesión, ejecute una simulación para ver qué pasará y luego envíe. Los mapas y los grupos aún no se envían.',
+    connection:
+      'Conexión de ArcGIS',
+    noConnections:
+      'Primero agregue una conexión en la página de importación (Administrar conexiones).',
+    whatToSend:
+      'Qué enviar',
+    cat: {
+      feature_layers:
+        'Capas de entidades (campos, listas de opciones, entidades, adjuntos)',
+      files:
+        'Archivos subidos',
+    },
+    consentHeading:
+      'Antes de iniciar sesión',
+    consent1:
+      'Al iniciar sesión, este portal puede usar toda la cuenta de ArcGIS con la que inicia sesión durante un máximo de dos horas. Los inicios de sesión de ArcGIS no tienen un alcance más limitado. El portal solo crea los elementos de la simulación y elimina el inicio de sesión cuando termina la exportación.',
+    consent2:
+      'Una exportación de la organización incluye los elementos de todos los miembros, también los privados.',
+    consent3:
+      'Todo se crea en la cuenta de ArcGIS con la que inicia sesión.',
+    consent4:
+      'Si elige reemplazar las capas modificadas, cada una de esas capas de ArcGIS se vacía y se vuelve a llenar.',
+    consentCheck:
+      'Acepto enviar el contenido de esta organización a la organización de ArcGIS en la que inicio sesión.',
+    signIn:
+      'Iniciar sesión en ArcGIS',
+    callbackWorking:
+      'Finalizando el inicio de sesión...',
+    callbackFailed:
+      'Falló el inicio de sesión',
+    callbackMissing:
+      'ArcGIS no devolvió un código de inicio de sesión. Es posible que se haya cancelado la ventana.',
+    startOver:
+      'Empezar de nuevo',
+    signedInAs:
+      'Sesión iniciada en {host} como {user}',
+    runDryRun:
+      'Ejecutar la simulación',
+    send:
+      'Enviar ahora',
+    cancel:
+      'Cancelar esta exportación',
+    replaceOption:
+      'Si algo que ya envié cambió, reemplazarlo en ArcGIS (vacía y vuelve a llenar esa capa)',
+    progress:
+      '{done} de {total} listos',
+    planHeading:
+      'Simulación: qué pasará',
+    notSentHeading:
+      'No enviado por esta versión',
+    layerCounts:
+      '{name}: {features} entidades, {attachments} adjuntos',
+    resultHeading:
+      'Resultado',
+    resultCounts:
+      'Enviados {sent}, omitidos {skipped}, con error {failed}.',
+    status: {
+      create:
+        'Se creará',
+      resume:
+        'Se rehará (una ejecución anterior se detuvo)',
+      unchanged:
+        'Ya enviado, sin cambios',
+      changed_skip:
+        'Cambió después de enviarse, se deja como está',
+      changed_replace:
+        'Cambió después de enviarse, se reemplazará',
+      blocked:
+        'No se puede enviar',
+    },
+    jobStatus: {
+      signed_in:
+        'Sesión iniciada',
+      planning:
+        'Simulación en curso',
+      planned:
+        'Simulación lista',
+      queued:
+        'Esperando para empezar',
+      running:
+        'Enviando',
+      succeeded:
+        'Terminado',
+      failed:
+        'Falló',
+      cancelled:
+        'Cancelado',
+    },
+  },
+
   /** Form designer + runtime (#162). */
   formDesigner: {
     shell: {

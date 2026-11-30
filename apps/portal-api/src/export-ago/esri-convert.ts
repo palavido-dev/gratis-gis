@@ -349,7 +349,7 @@ function bump(m: Map<string, number>, k: string): void {
 function dateMs(v: unknown): number | null {
   if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.getTime();
   if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  if (typeof v === 'string' && v) {
+  if (typeof v === 'string') {
     const t = Date.parse(v);
     return Number.isNaN(t) ? null : t;
   }
