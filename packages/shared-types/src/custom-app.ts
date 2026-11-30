@@ -110,6 +110,26 @@ export interface CustomAppData {
     /** Set false to hide the bar on an app that does not want one
      *  (a map app inside an iframe, say). Absent means shown. */
     show?: boolean;
+    /**
+     * Paint the bar and the page tabs with the theme's header tokens
+     * (`--app-header-bg`, `-ink`, `-muted`, `-border`) instead of the
+     * plain white surface. Absent means off, so apps saved before this
+     * existed look exactly as they did. Every built-in theme has a
+     * dark header band, so turning it on gives a branded bar.
+     */
+    themed?: boolean;
+    /** Hide the title text when the logo already carries the name. The
+     *  title is still the page's accessible heading. */
+    hideTitle?: boolean;
+    /** Optional logo shown left of the title, height capped to the bar. */
+    logo?: {
+      /** Uploaded file item or external URL, as the image widget stores. */
+      asset?: AssetRef;
+      /** What a screen reader says. Empty means decorative. */
+      alt?: string;
+      /** Optional link, opened in the same tab. http(s) only. */
+      href?: string;
+    };
   };
   /**
    * Cosmetic origin marker, set when the app was stamped from a
