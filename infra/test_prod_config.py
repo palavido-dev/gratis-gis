@@ -45,6 +45,27 @@ class ProdComposeTests(unittest.TestCase):
             self.assertIn("no-new-privileges:true", block, name)
             self.assertRegex(block, r"cap_drop:\n\s+- ALL", name)
 
+    def test_routing_is_off_unless_asked_for(self):
+        block = service_block("routing")
+        self.assertIn('profiles: ["routing"]', block)
+        self.assertIn("no-new-privileges:true", block)
+        self.assertRegex(block, r"cap_drop:\n\s+- ALL")
+        # Nothing is published to the host: portal-api is its only caller.
+        self.assertNotRegex(uncommented(block), r"(?m)^\s+ports:")
+        # The worker hands it map data through the shared volume.
+        self.assertIn("routing-data:/var/lib/gratis/routing", service_block("portal-worker"))
+        self.assertIn("routing-data:/data", block)
+        # Not root, and in the group that owns the shared folder in the image.
+        self.assertIn('user: "10100:10100"', block)
+        # portal-worker mounts the shared volume first so the volume takes the image's ownership.
+        self.assertRegex(block, r"depends_on:\n\s+- portal-worker")
+        dockerfile = (INFRA.parent / "apps/portal-api/Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("groupadd -g 10100 gratis-routing", dockerfile)
+        self.assertIn("chmod 2775 /var/lib/gratis/routing", dockerfile)
+        # Both ends know where it is.
+        for name in ("portal-api", "portal-worker"):
+            self.assertIn("ROUTING_URL: ${ROUTING_URL:-http://routing:8002}", service_block(name), name)
+
     def test_chromium_is_pinned(self):
         for name in ("chromium-1", "chromium-2"):
             self.assertIn("chromium:latest@sha256:", service_block(name), name)
