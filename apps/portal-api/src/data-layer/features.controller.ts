@@ -1022,7 +1022,9 @@ export class DataLayerFeaturesController {
     // NULL, a confidently wrong zero on the dashboard.
     for (const name of [
       ...parsed.groupBy,
-      ...parsed.aggs.map((a) => a.field).filter((f): f is string => !!f),
+      ...parsed.aggs
+        .flatMap((a) => [a.field, a.weight])
+        .filter((f): f is string => !!f),
       // Filter fields get the same treatment. A predicate on a
       // misspelled column matches nothing, and "0 of 625" reads as a
       // finding rather than as a typo.

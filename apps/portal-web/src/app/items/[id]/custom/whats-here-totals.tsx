@@ -8,10 +8,18 @@ import type {
   NumberFormat,
   WhatsHereFieldSetting,
   WhatsHereLayerSetting,
+  WhatsHereStat,
 } from '@gratis-gis/shared-types';
 
 import { useScreenLayers } from '../map/whats-here/use-screen-layers';
 import { MAX_SUM_FIELDS } from '@/lib/whats-here';
+
+const STAT_CHOICES: Array<[WhatsHereStat, string]> = [
+  ['total', 'Total'],
+  ['average', 'Average'],
+  ['min', 'Minimum'],
+  ['max', 'Maximum'],
+];
 
 /**
  * Builder settings for What's Here (#858): per layer, whether it shows,
@@ -208,6 +216,56 @@ export function WhatsHereTotalsEditor({
                                 }
                                 className="h-7 rounded border border-border bg-surface-1 px-2"
                               />
+                              <div className="col-span-2 flex flex-wrap gap-x-3 gap-y-1">
+                                {STAT_CHOICES.map(([stat, name]) => (
+                                  <label key={stat} className="flex items-center gap-1">
+                                    <input
+                                      type="checkbox"
+                                      disabled={!canEdit}
+                                      checked={(f.stats ?? ['total']).includes(stat)}
+                                      onChange={(e) => {
+                                        const cur = f.stats ?? ['total'];
+                                        const next = STAT_CHOICES.map(([x]) => x).filter((x) =>
+                                          x === stat ? e.target.checked : cur.includes(x),
+                                        );
+                                        // At least one figure always shows.
+                                        if (next.length === 0) return;
+                                        setField(layer.mapLayerId, nf.name, {
+                                          stats: next,
+                                          ...(next.includes('average')
+                                            ? {}
+                                            : { weightBy: undefined as unknown as string }),
+                                        });
+                                      }}
+                                    />
+                                    {name}
+                                  </label>
+                                ))}
+                              </div>
+                              {(f.stats ?? []).includes('average') ? (
+                                <label className="col-span-2 flex flex-col gap-1">
+                                  Weight the average by
+                                  <select
+                                    disabled={!canEdit}
+                                    value={f.weightBy ?? ''}
+                                    onChange={(e) =>
+                                      setField(layer.mapLayerId, nf.name, {
+                                        weightBy: (e.target.value || undefined) as string,
+                                      })
+                                    }
+                                    className="h-7 rounded border border-border bg-surface-1 px-2"
+                                  >
+                                    <option value="">Not weighted</option>
+                                    {layer.numberFields
+                                      .filter((x) => x.name !== nf.name)
+                                      .map((x) => (
+                                        <option key={x.name} value={x.name}>
+                                          {x.label}
+                                        </option>
+                                      ))}
+                                  </select>
+                                </label>
+                              ) : null}
                               <input
                                 aria-label="Decimal places"
                                 placeholder="Decimals"

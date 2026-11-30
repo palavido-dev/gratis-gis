@@ -963,7 +963,9 @@ export type AggregateOp =
   | 'min'
   | 'max'
   | 'area'
-  | 'length';
+  | 'length'
+  | 'countValues'
+  | 'wavg';
 
 export interface AggregateFeaturesArgs {
     itemId: string;
@@ -985,6 +987,8 @@ export interface AggregateFeaturesArgs {
     aggs: Array<{
       op: AggregateOp;
       field?: string;
+      /** The weight field of `wavg`. */
+      weight?: string;
       /** Result key. Caller-supplied so the widget can address it. */
       as: string;
     }>;
@@ -3790,7 +3794,24 @@ export class DataLayerEngine {
       // needs PostgreSQL 16+; this project's floor is 17 (see
       // infra/docker-compose.yml and docs/SETUP.md).
       const value = Prisma.sql`CASE WHEN pg_input_is_valid(attrs->>${a.field!}, 'double precision') THEN (attrs->>${a.field!})::double precision END`;
+      if (a.op === 'wavg') {
+        // sum(v*w) / sum(w) over the rows where BOTH are numbers, so a
+        // feature missing either one drops out of numerator and
+        // denominator alike. A zero total weight is NULL, not a
+        // division error.
+        const weight = Prisma.sql`CASE WHEN pg_input_is_valid(attrs->>${a.weight!}, 'double precision') THEN (attrs->>${a.weight!})::double precision END`;
+        return Prisma.sql`SUM(${value} * ${weight}) / NULLIF(SUM(CASE WHEN ${value} IS NOT NULL THEN ${weight} END), 0) AS ${alias}`;
+      }
       switch (a.op) {
+        case 'countValues': {
+          // COUNT of the coerced value skips NULL and non-numeric
+          // alike: "has a number", the same test the sums use. With a
+          // weight, only features that also have a weight count: the
+          // rows a weighted average actually used.
+          if (!a.weight) return Prisma.sql`COUNT(${value})::double precision AS ${alias}`;
+          const w = Prisma.sql`CASE WHEN pg_input_is_valid(attrs->>${a.weight}, 'double precision') THEN (attrs->>${a.weight})::double precision END`;
+          return Prisma.sql`COUNT(CASE WHEN ${w} IS NOT NULL THEN ${value} END)::double precision AS ${alias}`;
+        }
         case 'sum':
           return Prisma.sql`SUM(${value}) AS ${alias}`;
         case 'avg':
@@ -3818,7 +3839,11 @@ export class DataLayerEngine {
     const orderClause = binEdges
       ? Prisma.sql`ORDER BY ${Prisma.join(groupRefs, ', ')} ASC NULLS LAST`
       : groupRefs.length > 0
-        ? Prisma.sql`ORDER BY ${Prisma.raw('a0')} DESC NULLS LAST`
+        ? // The group keys break ties, so the same top N comes back
+          // every time and a request split into batches (What's Here
+          // asks for more figures than one request holds) keeps the
+          // same categories in every part.
+          Prisma.sql`ORDER BY ${Prisma.raw('a0')} DESC NULLS LAST, ${Prisma.join(groupRefs, ', ')} ASC NULLS LAST`
         : Prisma.empty;
     const fetchN = cap + 1;
 

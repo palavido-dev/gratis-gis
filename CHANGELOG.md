@@ -593,6 +593,13 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
   the panel and the PDF, plus the exact square metres, as two columns
   on every row. The header stays on the first line so the file loads
   cleanly into other tools. The shared link shows the same figure. (#860)
+- What's Here can report a number field's average, minimum or maximum
+  next to its total. The app author picks which figures each field
+  shows, and can weight an average by another field (price weighted by
+  units). An average skips features with no value and says how many had
+  one, such as "14 of 16". The panel, PDF and spreadsheet show the same
+  figures, and the panel and PDF say that a feature only partly inside
+  the area counts with its full value. (#853)
 - The Build page now says up front when AI build is turned off, instead
   of showing an enabled button that fails with a 403 after you type a
   description. The text box and buttons are disabled and a notice

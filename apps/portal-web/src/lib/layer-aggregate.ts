@@ -33,7 +33,11 @@ export type AggOp =
   // Ground area (m²) and length (m) of the shapes, cut to `areaId`
   // when one is given (What's Here, #796). Take no field.
   | 'area'
-  | 'length';
+  | 'length'
+  // Features with a usable number in the field, and an average
+  // weighted by a second field (What's Here, #853).
+  | 'countValues'
+  | 'wavg';
 
 /** Ops that measure the row or its shape and take no field. */
 const FIELDLESS_OPS: ReadonlySet<AggOp> = new Set<AggOp>(['count', 'area', 'length']);
@@ -52,7 +56,7 @@ export class AreaExpiredError extends Error {
 export interface AggregateRequest {
   itemId: string;
   layerId: string;
-  aggs: Array<{ op: AggOp; field?: string }>;
+  aggs: Array<{ op: AggOp; field?: string; weight?: string }>;
   groupBy?: string[];
   bbox?: [number, number, number, number];
   /**
@@ -168,8 +172,9 @@ export function binFilterFor(
 }
 
 /** The result key the server assigns a spec: `count`, `sum:acres`. */
-export function aggKey(op: AggOp, field?: string): string {
-  return FIELDLESS_OPS.has(op) ? op : `${op}:${field ?? ''}`;
+export function aggKey(op: AggOp, field?: string, weight?: string): string {
+  if (FIELDLESS_OPS.has(op)) return op;
+  return weight ? `${op}:${field ?? ''}:${weight}` : `${op}:${field ?? ''}`;
 }
 
 /** Ops that summarise a measurement, and so need a numeric field. */
@@ -185,7 +190,7 @@ export async function fetchAggregate(
 ): Promise<AggregateResult> {
   const params = new URLSearchParams();
   for (const a of req.aggs) {
-    params.append('agg', aggKey(a.op, a.field));
+    params.append('agg', aggKey(a.op, a.field, a.weight));
   }
   if (req.groupBy && req.groupBy.length > 0) {
     params.set('groupBy', req.groupBy.join(','));

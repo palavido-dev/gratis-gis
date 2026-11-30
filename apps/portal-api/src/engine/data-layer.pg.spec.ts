@@ -1840,6 +1840,111 @@ d('observation-log read paths against real PostGIS', () => {
     });
   });
 
+  describe('scenario 8b: averages skip empty values and weight by another field (#853)', () => {
+    const itemId = uuidv7();
+    const layerId = 'layer-avg';
+    const scope = dataLayerScope(itemId, layerId);
+    const here: [number, number] = [-118.25, 34.05];
+
+    beforeAll(async () => {
+      const rows: Array<Record<string, unknown>> = [
+        { PRICE: 100, UNITS: 2 },
+        { PRICE: 200, UNITS: 3 },
+        { UNITS: 5 },
+        { PRICE: 'n/a', UNITS: 1 },
+        { PRICE: 300 },
+      ];
+      for (const attrs of rows) {
+        const ts = nextTs();
+        await engineSvc.write({
+          scope,
+          entity: uuidv7(),
+          kind: 'create',
+          validFrom: ts,
+          validTo: null,
+          txTime: ts,
+          attrs,
+          geom: { type: 'Point', coordinates: here },
+          author: { sub: 'avg-alice', displayName: 'Alice' },
+          source: { kind: 'itest' },
+          parents: [],
+        });
+      }
+    });
+
+    it('counts only the features that have a number, and averages those', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [
+          { op: 'count', as: 'count' },
+          { op: 'countValues', field: 'PRICE', as: 'n' },
+          { op: 'avg', field: 'PRICE', as: 'avg' },
+        ],
+      });
+      const v = out.groups[0]!.values;
+      expect(v.count).toBe(5);
+      // 100, 200 and 300: the missing value and the text one do not count.
+      expect(v.n).toBe(3);
+      expect(v.avg).toBe(200);
+    });
+
+    it('counts only features with both a value and a weight beside a weighted average', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [
+          { op: 'countValues', field: 'PRICE', as: 'plain' },
+          { op: 'countValues', field: 'PRICE', weight: 'UNITS', as: 'both' },
+        ],
+      });
+      // Three prices (100, 200, 300), but the 300 has no UNITS.
+      expect(out.groups[0]!.values.plain).toBe(3);
+      expect(out.groups[0]!.values.both).toBe(2);
+    });
+
+    it('weights by another field over the rows that have both', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [{ op: 'wavg', field: 'PRICE', weight: 'UNITS', as: 'w' }],
+      });
+      // (100*2 + 200*3) / (2 + 3) = 160. The rows missing either field
+      // leave both the numerator and the denominator.
+      expect(out.groups[0]!.values.w).toBeCloseTo(160, 9);
+    });
+
+    it('breaks count ties by the group key so a split request agrees on the top groups', async () => {
+      const one = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        groupBy: ['UNITS'],
+        aggs: [{ op: 'count', as: 'count' }],
+        limit: 2,
+      });
+      const two = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        groupBy: ['UNITS'],
+        aggs: [{ op: 'count', as: 'count' }, { op: 'avg', field: 'PRICE', as: 'avg' }],
+        limit: 2,
+      });
+      // Every UNITS value has one feature, so all counts tie: the order
+      // falls back to the key, and both requests keep the same two.
+      expect(one.groups.map((g) => g.key.UNITS)).toEqual(['1', '2']);
+      expect(two.groups.map((g) => g.key.UNITS)).toEqual(['1', '2']);
+    });
+
+    it('is empty, not an error, when no weight adds up', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [{ op: 'wavg', field: 'PRICE', weight: 'NOPE', as: 'w' }],
+      });
+      expect(out.groups[0]!.values.w).toBeNull();
+    });
+  });
+
   describe('scenario 8: aggregates answer from live rows only (#29 f/u)', () => {
     const itemId = uuidv7();
     const layerId = 'layer-agg';

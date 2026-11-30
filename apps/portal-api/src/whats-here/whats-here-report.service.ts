@@ -17,6 +17,8 @@ import { parseReportRequest, type ReportLayerRequest } from './report-request.js
 
 /** Breakdown rows per layer, the same cap the panel shows. */
 const BREAKDOWN_LIMIT = 50;
+/** The engine's per request aggregate limit (AGG_MAX_AGGS). */
+const AGG_BATCH = 8;
 /** Layers read at once while building one report. */
 const REPORT_CONCURRENCY = 4;
 
@@ -146,7 +148,7 @@ export class WhatsHereReportService {
     if (!geometry) return { title: req.title, geometry: null };
     const op: AggregateOp | null =
       geometry === 'polygon' ? 'area' : geometry === 'line' ? 'length' : null;
-    const aggs: Array<{ op: AggregateOp; field?: string; as: string }> = [
+    const aggs: Array<{ op: AggregateOp; field?: string; weight?: string; as: string }> = [
       { op: 'count', as: 'count' },
     ];
     if (op) aggs.push({ op, as: 'measure' });
@@ -161,7 +163,48 @@ export class WhatsHereReportService {
           f.domain?.type !== 'coded-value' &&
           f.domain?.type !== 'coded-value-ref',
       );
-    sumFields.forEach((f, i) => aggs.push({ op: 'sum', field: f.name, as: `sum_${i}` }));
+    // One figure per field and chosen stat (#853), in a fixed order so
+    // the heading list lines up with the values. An average also asks
+    // how many features had a value, for "n of m".
+    const byName = new Map((req.fields ?? []).map((f) => [f.name, f]));
+    const known = new Set((access.layer.fields ?? []).map((f) => f.name));
+    const figures: Array<{
+      field: FeatureField;
+      kind: 'total' | 'average' | 'min' | 'max';
+      weight?: FeatureField;
+    }> = [];
+    for (const f of sumFields) {
+      const set = byName.get(f.name);
+      const kinds = set?.stats ?? ['total'];
+      const weight =
+        set?.weightBy && known.has(set.weightBy)
+          ? access.layer.fields?.find((x) => x.name === set.weightBy && x.type === 'number')
+          : undefined;
+      for (const kind of kinds) {
+        figures.push({ field: f, kind, ...(kind === 'average' && weight ? { weight } : {}) });
+      }
+    }
+    figures.forEach((g, i) => {
+      const spec =
+        g.kind === 'total'
+          ? { op: 'sum' as const, field: g.field.name }
+          : g.kind === 'min'
+            ? { op: 'min' as const, field: g.field.name }
+            : g.kind === 'max'
+              ? { op: 'max' as const, field: g.field.name }
+              : g.weight
+                ? { op: 'wavg' as const, field: g.field.name, weight: g.weight.name }
+                : { op: 'avg' as const, field: g.field.name };
+      aggs.push({ ...spec, as: `fig_${i}` });
+      if (g.kind === 'average') {
+        aggs.push({
+          op: 'countValues',
+          field: g.field.name,
+          ...(g.weight ? { weight: g.weight.name } : {}),
+          as: `n_${i}`,
+        });
+      }
+    });
     const base = {
       aggs,
       areaOfInterestId,
@@ -173,23 +216,27 @@ export class WhatsHereReportService {
       value,
       count: values.count ?? 0,
       measure: op ? (values.measure ?? 0) : null,
-      ...(sumFields.length > 0 ? { sums: sumFields.map((_, i) => values[`sum_${i}`] ?? null) } : {}),
+      ...(figures.length > 0
+        ? {
+            sums: figures.map((_, i) => values[`fig_${i}`] ?? null),
+            counts: figures.map((g, i) => (g.kind === 'average' ? (values[`n_${i}`] ?? 0) : null)),
+          }
+        : {}),
     });
 
-    const whole = await this.v3.aggregateFeatures(req.itemId, req.layerKey, base);
+    const whole = await this.aggregateBatched(req, base);
     const out: ReportLayer = {
       title: req.title,
       geometry,
       total: toRow(whole.groups[0]?.values ?? {}, null),
-      ...(sumFields.length > 0
+      ...(figures.length > 0
         ? {
-            sumLabels: sumFields.map(
-              (f) =>
-                req.fields?.find((x) => x.name === f.name)?.label?.trim() ||
-                f.label?.trim() ||
-                f.name,
+            sumLabels: figures.map(
+              (g) => byName.get(g.field.name)?.label?.trim() || g.field.label?.trim() || g.field.name,
             ),
-            sumFormats: sumFields.map((f) => req.fields?.find((x) => x.name === f.name)?.format),
+            sumFormats: figures.map((g) => byName.get(g.field.name)?.format),
+            sumKinds: figures.map((g) => g.kind),
+            sumWeights: figures.map((g) => g.weight?.label?.trim() || g.weight?.name),
           }
         : {}),
     };
@@ -200,7 +247,7 @@ export class WhatsHereReportService {
     // A field that is not on the layer is left out rather than refused:
     // the layer may have changed since the panel was opened.
     if (field && out.total!.count > 0) {
-      const grouped = await this.v3.aggregateFeatures(req.itemId, req.layerKey, {
+      const grouped = await this.aggregateBatched(req, {
         ...base,
         groupBy: [field.name],
         limit: BREAKDOWN_LIMIT,
@@ -219,6 +266,35 @@ export class WhatsHereReportService {
       };
     }
     return out;
+  }
+
+  /**
+   * One aggregate call per AGG_BATCH figures. The engine takes at most
+   * eight per request, and a few fully configured fields (all four
+   * statistics and a count) exceed that, so the list is cut into
+   * batches that each start with `count` and the results are joined on
+   * the group key. The engine's limit stays as it is.
+   */
+  private async aggregateBatched(
+    req: ReportLayerRequest,
+    base: Parameters<DataLayerFeaturesService['aggregateFeatures']>[2],
+  ) {
+    const [lead, ...rest] = base.aggs;
+    const batches: Array<typeof base.aggs> = [];
+    for (let i = 0; i < Math.max(rest.length, 1); i += AGG_BATCH - 1) {
+      batches.push([lead!, ...rest.slice(i, i + AGG_BATCH - 1)]);
+    }
+    const results = await Promise.all(
+      batches.map((aggs) => this.v3.aggregateFeatures(req.itemId, req.layerKey, { ...base, aggs })),
+    );
+    const [first, ...others] = results;
+    for (const other of others) {
+      const by = new Map(other.groups.map((g) => [JSON.stringify(g.key), g.values]));
+      for (const g of first!.groups) {
+        Object.assign(g.values, by.get(JSON.stringify(g.key)) ?? {});
+      }
+    }
+    return first!;
   }
 
   /** The same read scope the signed-in aggregate route resolves. */

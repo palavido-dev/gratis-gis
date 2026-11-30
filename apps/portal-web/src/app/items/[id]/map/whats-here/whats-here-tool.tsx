@@ -70,7 +70,12 @@ import {
   DISTANCE_PRESETS,
   applyLayerSettings,
   formatTotal,
+  figureCount,
+  figureValue,
+  figuresFor,
   initialSelections,
+  type Figure,
+  type ScreenRow,
   usableBreakdowns,
   clearShareHash,
   decodeSharedArea,
@@ -977,6 +982,18 @@ export function WhatsHereTool({
         length: t('whatsHere.csvLength'),
         percent: t('whatsHere.csvPercent'),
         sum: (label) => t('whatsHere.csvSum', { label }),
+        stat: (stat, label, weight) => {
+          const base = t(
+            stat === 'average'
+              ? 'whatsHere.csvAverage'
+              : stat === 'min'
+                ? 'whatsHere.csvMin'
+                : 'whatsHere.csvMax',
+            { label },
+          );
+          return weight ? `${base} ${t('whatsHere.weightedBy', { weight })}` : base;
+        },
+        valuesOf: (label) => t('whatsHere.csvValuesOf', { label }),
       },
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -1005,8 +1022,18 @@ export function WhatsHereTool({
           const fields = added.flatMap((name) => {
             const label = l.numberFields.find((n) => n.name === name)?.label;
             const format = l.numberFormats?.[name];
-            return label || format
-              ? [{ name, ...(label ? { label } : {}), ...(format ? { format } : {}) }]
+            const stats = l.fieldStats?.[name]?.stats;
+            const weightBy = l.fieldStats?.[name]?.weightBy;
+            return label || format || stats || weightBy
+              ? [
+                  {
+                    name,
+                    ...(label ? { label } : {}),
+                    ...(format ? { format } : {}),
+                    ...(stats ? { stats } : {}),
+                    ...(weightBy ? { weightBy } : {}),
+                  },
+                ]
               : [];
           });
           return {
@@ -1044,6 +1071,11 @@ export function WhatsHereTool({
           truncated: t('whatsHere.breakdownTruncated'),
           totalOf: t('whatsHere.report.totalOf'),
           sumNote: t('whatsHere.report.sumNote'),
+          averageOf: t('whatsHere.report.averageOf'),
+          minOf: t('whatsHere.report.minOf'),
+          maxOf: t('whatsHere.report.maxOf'),
+          weightedBy: t('whatsHere.weightedBy'),
+          nOfM: t('whatsHere.nOfM'),
         },
         ...((mode === 'address' || mode === 'link') && placeLabel ? { place: placeLabel } : {}),
         picked: mode === 'features' ? picked.slice(0, 200).map((p) => `${p.label} (${p.layerTitle})`) : [],
@@ -1699,10 +1731,31 @@ function LayerCard({
     formatTotal(v, field ? layer.numberFormats?.[field] : undefined, locale);
   // Shown sums follow the last answer, not the checkboxes, so a
   // number never sits beside a field it was not computed for.
-  const shownSums = (screen.sumFields ?? []).map((name) => ({
-    name,
-    label: layer.numberFields.find((f) => f.name === name)?.label ?? name,
-  }));
+  const labelOf = (name: string) => layer.numberFields.find((f) => f.name === name)?.label ?? name;
+  const shownSums = figuresFor(layer, screen.sumFields ?? []).map((fig) => {
+    const label = labelOf(fig.field);
+    const key =
+      fig.stat === 'average'
+        ? 'whatsHere.averageOf'
+        : fig.stat === 'min'
+          ? 'whatsHere.minOf'
+          : fig.stat === 'max'
+            ? 'whatsHere.maxOf'
+            : 'whatsHere.totalOf';
+    return {
+      fig,
+      name: fig.key,
+      field: fig.field,
+      label: fig.weightBy
+        ? t('whatsHere.averageWeightedOf', { label, weight: labelOf(fig.weightBy) })
+        : t(key, { label }),
+    };
+  });
+  // "14 of 16": features with a number, out of those found.
+  const countNote = (row: ScreenRow, fig: Figure) => {
+    const n = figureCount(row, fig);
+    return n === null ? '' : ` (${t('whatsHere.nOfM', { n, m: row.count })})`;
+  };
   const toggleSum = (name: string, on: boolean) => {
     const next = on
       ? [...sumFields.filter((f) => f !== name), name].slice(0, MAX_SUM_FIELDS)
@@ -1742,8 +1795,11 @@ function LayerCard({
         <ul className="mt-0.5 space-y-0.5 text-xs text-ink-1">
           {shownSums.map((f) => (
             <li key={f.name}>
-              {t('whatsHere.totalOf', { label: f.label })}{' '}
-              <span className="font-mono">{amount(total.sums?.[f.name], f.name)}</span>
+              {f.label}{' '}
+              <span className="font-mono">
+                {amount(figureValue(total, f.fig), f.field)}
+                {countNote(total, f.fig)}
+              </span>
             </li>
           ))}
         </ul>
@@ -1807,7 +1863,8 @@ function LayerCard({
                 ) : null}
                 {shownSums.map((f) => (
                   <td key={f.name} className="py-0.5 pl-2 text-right font-mono text-ink-1" title={f.label}>
-                    {amount(r.sums?.[f.name], f.name)}
+                    {amount(figureValue(r, f.fig), f.field)}
+                    {countNote(r, f.fig)}
                   </td>
                 ))}
               </tr>

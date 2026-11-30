@@ -41,6 +41,33 @@ describe('parseReportRequest (#796)', () => {
     ]);
   });
 
+  it('keeps the stats and the weight of a field, in a fixed order (#853)', () => {
+    const r = parseReportRequest({
+      ...base(),
+      layers: [
+        {
+          ...base().layers[0],
+          sumFields: ['PRICE'],
+          fields: [{ name: 'PRICE', stats: ['max', 'average'], weightBy: 'UNITS' }],
+        },
+      ],
+    });
+    expect(r.layers[0]!.fields).toEqual([
+      { name: 'PRICE', stats: ['average', 'max'], weightBy: 'UNITS' },
+    ]);
+  });
+
+  it('refuses an unknown stat or an empty list (#853)', () => {
+    for (const stats of [['median'], [], 'average']) {
+      expect(() =>
+        parseReportRequest({
+          ...base(),
+          layers: [{ ...base().layers[0], fields: [{ name: 'PRICE', stats }] }],
+        }),
+      ).toThrow(BadRequestException);
+    }
+  });
+
   it('refuses a bad field setting (#858)', () => {
     for (const fields of [
       [{ name: 'a b' }],

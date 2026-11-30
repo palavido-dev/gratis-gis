@@ -1670,7 +1670,20 @@ export interface WhatsHereFieldSetting {
   label?: string;
   /** Number rendering, same as the indicator's. */
   format?: NumberFormat;
+  /**
+   * What the panel, PDF and spreadsheet report for this field, in
+   * this order: its total, average, smallest or largest value (#853).
+   * Unset is the total alone, which is what apps saved before this
+   * existed show. An average ignores features with no number and says
+   * how many had one ("14 of 16").
+   */
+  stats?: WhatsHereStat[];
+  /** Weights the average by another number field: the sum of value
+   *  times weight over the sum of weight, on features that have both. */
+  weightBy?: string;
 }
+
+export type WhatsHereStat = 'total' | 'average' | 'min' | 'max';
 
 export interface WhatsHereLayerSetting {
   /** MapLayer.id of the layer in the bound map. */

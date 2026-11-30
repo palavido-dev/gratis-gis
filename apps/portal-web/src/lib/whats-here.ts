@@ -5,10 +5,11 @@ import {
   formatNumberValue,
   type NumberFormat,
   type WhatsHereLayerSetting,
+  type WhatsHereStat,
 } from '@gratis-gis/shared-types';
 
 import { parseApiError } from '@/lib/api-error';
-import { AreaExpiredError, fetchAggregate } from '@/lib/layer-aggregate';
+import { AreaExpiredError, fetchAggregate, type AggOp } from '@/lib/layer-aggregate';
 import type { AreaUnit, DistanceUnit } from '@/lib/measure';
 import { profileUnitSystem as readProfileUnitSystem } from '@/lib/profile-units';
 
@@ -37,6 +38,58 @@ export interface ScreenLayer {
   /** Author's number format per total (#858). A field with none
    *  prints as before. */
   numberFormats?: Record<string, NumberFormat>;
+  /** Which figures each number field reports, and its average weight
+   *  (#853). A field with none reports its total. */
+  fieldStats?: Record<string, { stats: WhatsHereStat[]; weightBy?: string }>;
+}
+
+/** One number a layer card, the spreadsheet and the PDF show: a
+ *  field's total, average, minimum or maximum. */
+export interface Figure {
+  /** The aggregate key the server answers it under. */
+  key: string;
+  field: string;
+  stat: WhatsHereStat;
+  /** The weight field of a weighted average. */
+  weightBy?: string;
+}
+
+const STAT_ORDER: WhatsHereStat[] = ['total', 'average', 'min', 'max'];
+
+/** The figures for the number fields a layer adds up, in field order
+ *  and then total, average, minimum, maximum. */
+export function figuresFor(layer: ScreenLayer, sumFields: string[]): Figure[] {
+  const numeric = new Set(layer.numberFields.map((n) => n.name));
+  const out: Figure[] = [];
+  for (const field of sumFields) {
+    const set = layer.fieldStats?.[field];
+    const wanted = set?.stats && set.stats.length > 0 ? set.stats : (['total'] as WhatsHereStat[]);
+    const weightBy = set?.weightBy && numeric.has(set.weightBy) ? set.weightBy : undefined;
+    for (const stat of STAT_ORDER.filter((s) => wanted.includes(s))) {
+      if (stat === 'total') out.push({ key: `sum:${field}`, field, stat });
+      else if (stat === 'min') out.push({ key: `min:${field}`, field, stat });
+      else if (stat === 'max') out.push({ key: `max:${field}`, field, stat });
+      else if (weightBy) {
+        out.push({ key: `wavg:${field}:${weightBy}`, field, stat, weightBy });
+      } else out.push({ key: `avg:${field}`, field, stat });
+    }
+  }
+  return out;
+}
+
+/** A figure's value in a row. Totals also read the older `sums`. */
+export function figureValue(row: ScreenRow, fig: Figure): number | null | undefined {
+  const v = row.figures?.[fig.key];
+  if (v !== undefined) return v;
+  return fig.stat === 'total' ? row.sums?.[fig.field] : undefined;
+}
+
+/** How many features had a number, for "average of 14 of 16". Only an
+ *  average has one. */
+export function figureCount(row: ScreenRow, fig: Figure): number | null {
+  if (fig.stat !== 'average') return null;
+  const n = row.figures?.[`n:${fig.field}`];
+  return n === undefined || n === null ? null : n;
 }
 
 /**
@@ -57,13 +110,22 @@ export function applyLayerSettings<L extends ScreenLayer>(
       const fields = by.get(l.mapLayerId)?.fields;
       if (!fields || fields.length === 0) return l;
       const numberFormats: Record<string, NumberFormat> = { ...l.numberFormats };
+      const fieldStats: NonNullable<ScreenLayer['fieldStats']> = { ...l.fieldStats };
+      for (const f of fields) {
+        if ((f.stats && f.stats.length > 0) || f.weightBy) {
+          fieldStats[f.name] = {
+            stats: f.stats && f.stats.length > 0 ? f.stats : ['total'],
+            ...(f.weightBy ? { weightBy: f.weightBy } : {}),
+          };
+        }
+      }
       const numberFields = l.numberFields.map((n) => {
         const f = fields.find((x) => x.name === n.name);
         if (f?.format) numberFormats[n.name] = f.format;
         const label = f?.label?.trim();
         return label ? { ...n, label } : n;
       });
-      return { ...l, numberFields, numberFormats };
+      return { ...l, numberFields, numberFormats, fieldStats };
     });
 }
 
@@ -127,6 +189,10 @@ export interface ScreenRow {
   /** Field name to its total over the features that touch the area.
    *  Whole values: a feature half inside still adds all of its value. */
   sums?: Record<string, number | null>;
+  /** Every figure by aggregate key (`avg:PRICE`, `wavg:PRICE:UNITS`,
+   *  `min:`, `max:`, `sum:`), plus `n:FIELD`, how many features had a
+   *  number in it (#853). */
+  figures?: Record<string, number | null>;
 }
 
 /** Number fields one layer's results add up, at most. */
@@ -312,19 +378,59 @@ export async function registerArea(
   return (await res.json()) as ResolvedArea;
 }
 
+/** The aggregate endpoint takes at most this many figures a request. */
+export const AGG_BATCH = 8;
+
+/**
+ * Ask for any number of figures: cut the list into requests of at most
+ * AGG_BATCH, each starting with `count` so the groups come back in the
+ * same order, and join the answers on the group key.
+ */
+export async function fetchAggregateBatched(
+  req: Parameters<typeof fetchAggregate>[0],
+): Promise<Awaited<ReturnType<typeof fetchAggregate>>> {
+  const [lead, ...rest] = req.aggs;
+  if (!lead || req.aggs.length <= AGG_BATCH) return fetchAggregate(req);
+  const batches: Array<typeof req.aggs> = [];
+  for (let i = 0; i < rest.length; i += AGG_BATCH - 1) {
+    batches.push([lead, ...rest.slice(i, i + AGG_BATCH - 1)]);
+  }
+  const [first, ...others] = await Promise.all(
+    batches.map((aggs) => fetchAggregate({ ...req, aggs })),
+  );
+  for (const other of others) {
+    const by = new Map(other!.groups.map((g) => [JSON.stringify(g.key), g.values]));
+    for (const g of first!.groups) Object.assign(g.values, by.get(JSON.stringify(g.key)) ?? {});
+  }
+  return first!;
+}
+
 function rowFrom(
   values: Record<string, number | null>,
   op: 'area' | 'length' | null,
   value: string | null,
   sumFields: string[],
+  figures: Figure[],
 ): ScreenRow {
+  const totals = figures.filter((f) => f.stat === 'total').map((f) => f.field);
+  const all: Record<string, number | null> = {};
+  for (const f of figures) all[f.key] = values[f.key] ?? null;
+  for (const f of figures) {
+    if (f.stat === 'average') {
+      all[`n:${f.field}`] =
+        values[f.weightBy ? `countValues:${f.field}:${f.weightBy}` : `countValues:${f.field}`] ?? 0;
+    }
+  }
   return {
     value,
     count: values.count ?? 0,
     measure: op ? (values[op] ?? 0) : null,
-    ...(sumFields.length > 0
-      ? { sums: Object.fromEntries(sumFields.map((f) => [f, values[`sum:${f}`] ?? null])) }
-      : {}),
+    ...(totals.length > 0
+      ? { sums: Object.fromEntries(totals.map((f) => [f, values[`sum:${f}`] ?? null])) }
+      : sumFields.length > 0
+        ? { sums: {} }
+        : {}),
+    ...(figures.length > 0 ? { figures: all } : {}),
   };
 }
 
@@ -345,9 +451,25 @@ export async function screenLayer(args: {
   const op = measureOpFor(args.layer.geometry);
   const known = new Set(args.layer.numberFields.map((f) => f.name));
   const sumFields = (args.sumFields ?? []).filter((f) => known.has(f)).slice(0, MAX_SUM_FIELDS);
-  const aggs: Array<{ op: 'count' | 'area' | 'length' | 'sum'; field?: string }> = [{ op: 'count' }];
+  const figures = figuresFor(args.layer, sumFields);
+  const aggs: Array<{ op: AggOp; field?: string; weight?: string }> = [{ op: 'count' }];
   if (op) aggs.push({ op });
-  for (const field of sumFields) aggs.push({ op: 'sum', field });
+  for (const f of figures) {
+    if (f.stat === 'total') aggs.push({ op: 'sum', field: f.field });
+    else if (f.stat === 'min') aggs.push({ op: 'min', field: f.field });
+    else if (f.stat === 'max') aggs.push({ op: 'max', field: f.field });
+    else if (f.weightBy) aggs.push({ op: 'wavg', field: f.field, weight: f.weightBy });
+    else aggs.push({ op: 'avg', field: f.field });
+    if (f.stat === 'average') {
+      // With a weight, count the features that have both, as the
+      // weighted average does.
+      aggs.push({
+        op: 'countValues',
+        field: f.field,
+        ...(f.weightBy ? { weight: f.weightBy } : {}),
+      });
+    }
+  }
   const base = {
     itemId: args.layer.itemId,
     layerId: args.layer.layerKey,
@@ -357,10 +479,10 @@ export async function screenLayer(args: {
   };
   const field = args.breakdownField ?? null;
   const [whole, grouped] = await Promise.all([
-    fetchAggregate(base),
-    field ? fetchAggregate({ ...base, groupBy: [field], limit: 50 }) : null,
+    fetchAggregateBatched(base),
+    field ? fetchAggregateBatched({ ...base, groupBy: [field], limit: 50 }) : null,
   ]);
-  const total = rowFrom(whole.groups[0]?.values ?? {}, op, null, sumFields);
+  const total = rowFrom(whole.groups[0]?.values ?? {}, op, null, sumFields, figures);
   const sumPart = sumFields.length > 0 ? { sumFields } : {};
   if (!field || !grouped) return { total, ...sumPart };
   return {
@@ -370,7 +492,7 @@ export async function screenLayer(args: {
       field,
       truncated: grouped.truncated,
       rows: grouped.groups
-        .map((g) => rowFrom(g.values, op, g.key[field] ?? null, sumFields))
+        .map((g) => rowFrom(g.values, op, g.key[field] ?? null, sumFields, figures))
         // Biggest share first: the server orders by count, but for a
         // screen the acreage is the answer.
         .sort((a, b) => (b.measure ?? b.count) - (a.measure ?? a.count)),
@@ -417,6 +539,11 @@ export function screenCsv(args: {
     areaExact?: string;
     /** Header for the readable area figure repeated on each row. */
     areaLabel?: string;
+    /** "Average {field}" and so on (#853), with the weight field's
+     *  label when the average is weighted. */
+    stat?: (stat: 'average' | 'min' | 'max', label: string, weight?: string) => string;
+    /** The count behind an average: "Features with a value: {field}". */
+    valuesOf?: (label: string) => string;
   };
   /** When given, every row carries the area as the panel and PDF show
    *  it (a size-based unit, locale formatted) and the exact square
@@ -425,22 +552,43 @@ export function screenCsv(args: {
 }): string {
   const lengthPer = METERS_PER[args.lengthUnit];
   const fmt = (n: number) => Number(n.toFixed(4));
-  // One column per added-up field label, across every layer: layers
-  // that share a field name (acres, population) share a column.
-  const sumLabels: string[] = [];
+  // One column per figure header, across every layer: layers that
+  // share a field label (acres, population) share a column. The
+  // author's currency or unit goes in the header so the cells stay
+  // plain numbers a spreadsheet can add up.
+  type Col = { header: string; cell: (row: ScreenRow) => number | null };
+  const columns: Col[] = [];
+  const layerCols = new Map<ScreenLayer, Map<string, Col['cell']>>();
+  const label = (layer: ScreenLayer, field: string) =>
+    layer.numberFields.find((n) => n.name === field)?.label ?? field;
   for (const { layer, screen } of args.layers) {
-    for (const f of screen.sumFields ?? []) {
-      const label = layer.numberFields.find((n) => n.name === f)?.label ?? f;
-      if (!sumLabels.includes(label)) sumLabels.push(label);
-    }
-  }
-  // The currency or unit the author put around a total, for its header.
-  const sumUnits = new Map<string, string>();
-  for (const { layer } of args.layers) {
-    for (const n of layer.numberFields) {
-      const f = layer.numberFormats?.[n.name];
+    const byHeader = new Map<string, Col['cell']>();
+    layerCols.set(layer, byHeader);
+    for (const fig of figuresFor(layer, screen.sumFields ?? [])) {
+      const text = label(layer, fig.field);
+      const f = layer.numberFormats?.[fig.field];
       const unit = `${f?.prefix ?? ''}${f?.suffix ?? ''}`.trim();
-      if (unit && !sumUnits.has(n.label)) sumUnits.set(n.label, unit);
+      const base =
+        fig.stat === 'total'
+          ? args.headers.sum(text)
+          : (args.headers.stat?.(
+              fig.stat,
+              text,
+              fig.weightBy ? label(layer, fig.weightBy) : undefined,
+            ) ?? `${fig.stat} ${text}`);
+      const header = unit ? `${base} (${unit})` : base;
+      const value = (row: ScreenRow) => {
+        const v = figureValue(row, fig);
+        return v === undefined || v === null ? null : fmt(v);
+      };
+      byHeader.set(header, value);
+      if (!columns.some((c) => c.header === header)) columns.push({ header, cell: value });
+      if (fig.stat === 'average') {
+        const nHeader = args.headers.valuesOf?.(text) ?? `Features with a value: ${text}`;
+        const n = (row: ScreenRow) => figureCount(row, fig);
+        byHeader.set(nHeader, n);
+        if (!columns.some((c) => c.header === nHeader)) columns.push({ header: nHeader, cell: n });
+      }
     }
   }
   const lines: string[] = [];
@@ -461,11 +609,7 @@ export function screenCsv(args: {
       `${args.headers.area} (${args.areaUnit})`,
       `${args.headers.length} (${args.lengthUnit})`,
       args.headers.percent,
-      ...sumLabels.map((label) => {
-        const unit = sumUnits.get(label);
-        const head = args.headers.sum(label);
-        return unit ? `${head} (${unit})` : head;
-      }),
+      ...columns.map((c) => c.header),
       ...(args.headline ? [args.headers.areaLabel ?? 'Area (readable)', args.headers.areaExact ?? 'm²'] : []),
     ]
       .map(csvCell)
@@ -479,14 +623,8 @@ export function screenCsv(args: {
     layer: ScreenLayer,
   ) => {
     const pct = percentOfArea(row.measure, args.area.squareMeters, geometry);
-    const sumCells = sumLabels.map((label) => {
-      const field = layer.numberFields.find((n) => n.label === label)?.name ?? label;
-      const v = row.sums?.[field];
-      if (v === undefined || v === null) return null;
-      // Always a plain number a spreadsheet can add up; the author's
-      // currency or unit is in the column header.
-      return fmt(v);
-    });
+    const have = layerCols.get(layer);
+    const sumCells = columns.map((c) => have?.get(c.header)?.(row) ?? null);
     return [
       title,
       category,

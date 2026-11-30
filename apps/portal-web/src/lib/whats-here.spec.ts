@@ -13,6 +13,10 @@ import {
   initialSelections,
   formatTotal,
   usableBreakdowns,
+  figuresFor,
+  figureValue,
+  figureCount,
+  fetchAggregateBatched,
   screenLayer,
   toMeters,
   type ScreenLayer,
@@ -384,5 +388,119 @@ describe('screenCsv area headline (#860)', () => {
       headline: { locale: 'en-US', system: 'imperial' },
     });
     expect(csv.slice(1).split('\r\n')[1]!.endsWith(',0.71 mi²,1840880.8')).toBe(true);
+  });
+});
+
+describe('averages, minimum and maximum (#853)', () => {
+  const layer = {
+    ...landCover,
+    mapLayerId: 'a',
+    numberFields: [
+      { name: 'PRICE', label: 'Price' },
+      { name: 'UNITS', label: 'Units' },
+    ],
+  };
+  const settings = [
+    {
+      mapLayerId: 'a',
+      fields: [{ name: 'PRICE', stats: ['average', 'total', 'max'] as const, weightBy: 'UNITS' }],
+    },
+  ];
+
+  it('lists figures in a fixed order, weighting only the average', () => {
+    const [l] = applyLayerSettings([layer], settings as never);
+    expect(figuresFor(l!, ['PRICE', 'UNITS']).map((f) => f.key)).toEqual([
+      'sum:PRICE',
+      'wavg:PRICE:UNITS',
+      'max:PRICE',
+      'sum:UNITS',
+    ]);
+  });
+
+  it('ignores a weight that is not a number field on the layer', () => {
+    const [l] = applyLayerSettings(
+      [layer],
+      [{ mapLayerId: 'a', fields: [{ name: 'PRICE', stats: ['average'], weightBy: 'NOPE' }] }],
+    );
+    expect(figuresFor(l!, ['PRICE']).map((f) => f.key)).toEqual(['avg:PRICE']);
+  });
+
+  it('leaves a saved app with no stats on its totals alone', () => {
+    const [l] = applyLayerSettings([layer], [{ mapLayerId: 'a', fields: [{ name: 'PRICE' }] }]);
+    expect(figuresFor(l!, ['PRICE']).map((f) => f.key)).toEqual(['sum:PRICE']);
+  });
+
+  it('reads a value and the "n of m" count from a row', () => {
+    const [l] = applyLayerSettings([layer], settings as never);
+    const avg = figuresFor(l!, ['PRICE']).find((f) => f.stat === 'average')!;
+    const row = { value: null, count: 16, measure: null, figures: { [avg.key]: 200, 'n:PRICE': 14 } };
+    expect(figureValue(row, avg)).toBe(200);
+    expect(figureCount(row, avg)).toBe(14);
+    expect(figureCount(row, figuresFor(l!, ['PRICE'])[0]!)).toBeNull();
+  });
+
+  it('writes each figure as its own spreadsheet column with the count behind an average', () => {
+    const [l] = applyLayerSettings([layer], settings as never);
+    const csv = screenCsv({
+      area: { squareMeters: SQM_PER_ACRE, distanceMeters: 0 },
+      layers: [
+        {
+          layer: l!,
+          screen: {
+            total: {
+              value: null,
+              count: 16,
+              measure: 1,
+              sums: { PRICE: 3000 },
+              figures: { 'sum:PRICE': 3000, 'wavg:PRICE:UNITS': 187.5, 'max:PRICE': 400, 'n:PRICE': 14 },
+            },
+            sumFields: ['PRICE'],
+          },
+        },
+      ],
+      areaUnit: 'acres',
+      lengthUnit: 'feet',
+      areaPerUnit: SQM_PER_ACRE,
+      headers: {
+        layer: 'Layer', category: 'Category', count: 'Count', area: 'Area', length: 'Length',
+        percent: 'Percent', sum: (x) => `Total ${x}`,
+        stat: (st, x, w) => `${st} ${x}${w ? ` by ${w}` : ''}`,
+        valuesOf: (x) => `With a value ${x}`,
+      },
+    });
+    const [head, row] = csv.slice(1).split('\r\n');
+    expect(head!.endsWith(',Total Price,average Price by Units,With a value Price,max Price')).toBe(true);
+    expect(row!.endsWith(',3000,187.5,14,400')).toBe(true);
+  });
+});
+
+describe('fetchAggregateBatched (#853)', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it('keeps every request to eight figures and joins the answers by group', async () => {
+    const asked: string[][] = [];
+    global.fetch = jest.fn(async (url: string) => {
+      const aggs = new URL(url, 'http://x').searchParams.getAll('agg');
+      asked.push(aggs);
+      const values = Object.fromEntries(aggs.map((a, i) => [a, i]));
+      return new Response(
+        JSON.stringify({ groups: [{ key: {}, values }, ], truncated: false }),
+        { status: 200 },
+      );
+    }) as never;
+    const aggs = [
+      { op: 'count' as const },
+      ...Array.from({ length: 16 }, (_, i) => ({ op: 'sum' as const, field: `F${i}` })),
+    ];
+    const out = await fetchAggregateBatched({ itemId: 'i', layerId: 'l', aggs });
+    expect(asked.length).toBe(3);
+    for (const a of asked) {
+      expect(a.length).toBeLessThanOrEqual(8);
+      expect(a[0]).toBe('count');
+    }
+    expect(Object.keys(out.groups[0]!.values)).toHaveLength(17);
   });
 });
