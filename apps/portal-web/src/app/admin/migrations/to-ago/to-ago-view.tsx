@@ -195,7 +195,7 @@ export function ToAgoView() {
             ))}
           </fieldset>
         </section>
-        <section className="rounded-lg border border-warning/40 bg-surface-1 p-4">
+        <section className="rounded-lg border border-warn/40 bg-surface-1 p-4">
           <h2 className="text-sm font-semibold">{t('adminExportAgo.consentHeading')}</h2>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">
             {['consent1', 'consent2', 'consent3', 'consent4'].map((k) => (
@@ -255,8 +255,8 @@ export function ToAgoView() {
           {plan.blockers.map((b) => (
             <p key={b} className="mt-2 text-sm text-danger">{b}</p>
           ))}
-          {plan.warnings.map((w) => (
-            <p key={w} className="mt-2 text-sm text-warning">{w}</p>
+          {plan.warnings.map((w, i) => (
+            <p key={i} className="mt-2 text-sm text-warn">{w}</p>
           ))}
           <table className="mt-3 w-full text-left text-sm">
             <tbody>
@@ -270,8 +270,8 @@ export function ToAgoView() {
                   </td>
                   <td className="py-1.5">
                     {statusLabel(e.status)}
-                    {e.notes.map((n) => (
-                      <p key={n} className="text-xs text-muted">{n}</p>
+                    {e.notes.map((n, i) => (
+                      <p key={i} className="text-xs text-muted">{n}</p>
                     ))}
                   </td>
                 </tr>
@@ -352,8 +352,8 @@ export function ToAgoView() {
           {job.report.skipped.map((s) => (
             <p key={s.title} className="mt-1 text-xs text-muted">{s.title}: {s.reason}</p>
           ))}
-          {job.report.notes.map((n) => (
-            <p key={n} className="mt-1 text-xs text-muted">{n}</p>
+          {job.report.notes.map((n, i) => (
+            <p key={i} className="mt-1 text-xs text-muted">{n}</p>
           ))}
         </section>
       )}
