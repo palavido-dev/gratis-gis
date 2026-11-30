@@ -157,6 +157,7 @@ import { OgcServiceEditor } from './ogc-service/editor';
 import { ServiceEditor } from './service/editor';
 import { ViewerDetail } from './viewer/detail';
 import { CustomAppDetail } from './custom/detail';
+import { AppPackageActions } from './app-package-actions';
 import { ToolDetail } from './tool/detail';
 import type { ToolItemData } from '@gratis-gis/shared-types';
 import type { FormSchema } from '@gratis-gis/form-schema';
@@ -854,6 +855,17 @@ export default async function ItemDetailPage(props: Props) {
               <UseInArcGisProButton itemId={item.id} title={item.title} />
             ) : null}
           </div>
+        ) : null}
+        {/* #856: export and import for a custom app or an app template.
+            Kept here on the item page, away from the builder. Export
+            needs only read access, so it shows to every reader; import
+            makes a new item, so it shows to people who can create one. */}
+        {isCustomAppItem(item) || item.type === 'app_template' ? (
+          <AppPackageActions
+            itemId={item.id}
+            isTemplate={item.type === 'app_template'}
+            canImport={hasCapability(me, 'can_publish_items')}
+          />
         ) : null}
         {canManage ? (
           <div className="flex shrink-0 items-center gap-2">
