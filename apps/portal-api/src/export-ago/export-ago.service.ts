@@ -53,7 +53,7 @@ export const TOKEN_MINUTES = 120;
 export const EXPORT_MAX_RUNNING = 1;
 
 /** Version of the consent the admin agreed to; bump when the wording changes. */
-export const CONSENT_VERSION = 1;
+export const CONSENT_VERSION = 2;
 export const CONSENT_STATEMENT = [
   'Signing in gives this portal the use of the whole ArcGIS account you sign in with for up to two hours. ArcGIS sign-ins have no narrower scope; the portal only uses it to create the items listed in the dry run, and deletes it when the export ends.',
   'An organization export includes every member\'s items, private ones too.',

@@ -5060,6 +5060,7 @@ export const fr: Partial<CatalogShape> = {
       'Annuler cet export',
     replaceOption:
       'Si un élément déjà envoyé a changé, le remplacer dans ArcGIS (vide puis remplit à nouveau la couche)',
+    rerunForChoice: 'Vous avez modifié ce choix. Relancez la simulation pour l\'appliquer.',
     progress:
       '{done} sur {total} terminés',
     planHeading:

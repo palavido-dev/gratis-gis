@@ -5068,6 +5068,7 @@ export const de: Partial<CatalogShape> = {
       'Diesen Export abbrechen',
     replaceOption:
       'Wenn sich bereits Gesendetes geändert hat, in ArcGIS ersetzen (leert den Layer und befüllt ihn neu)',
+    rerunForChoice: 'Sie haben diese Auswahl geändert. Führen Sie den Testlauf erneut aus, um sie anzuwenden.',
     progress:
       '{done} von {total} erledigt',
     planHeading:

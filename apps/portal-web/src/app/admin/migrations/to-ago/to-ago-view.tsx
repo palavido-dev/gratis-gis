@@ -104,6 +104,12 @@ export function ToAgoView() {
     void refresh();
   }, [refresh]);
 
+  // The box starts from the plan's own mode, so a reload shows what Send will do.
+  const planMode = job?.plan?.selection.onChanged;
+  useEffect(() => {
+    if (planMode) setReplace(planMode === 'replace');
+  }, [planMode, job?.plan]);
+
   useEffect(() => {
     if (!job || !BUSY.includes(job.status)) return;
     const id = window.setInterval(() => void refresh(), 1500);
@@ -301,7 +307,10 @@ export function ToAgoView() {
           >
             {t('adminExportAgo.runDryRun')}
           </button>
-          {job.status === 'planned' && plan && plan.blockers.length === 0 && (
+          {job.status === 'planned' && plan && plan.blockers.length === 0 && (replace ? 'replace' : 'skip') !== plan.selection.onChanged && (
+            <span className="text-sm text-muted">{t('adminExportAgo.rerunForChoice')}</span>
+          )}
+          {job.status === 'planned' && plan && plan.blockers.length === 0 && (replace ? 'replace' : 'skip') === plan.selection.onChanged && (
             <button
               type="button"
               disabled={busy}

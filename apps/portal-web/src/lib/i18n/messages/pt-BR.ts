@@ -5050,6 +5050,7 @@ export const ptBR: Partial<CatalogShape> = {
       'Cancelar esta exportação',
     replaceOption:
       'Se algo que já enviei mudou, substituir no ArcGIS (esvazia e preenche a camada novamente)',
+    rerunForChoice: 'Você alterou esta opção. Execute a simulação novamente para aplicá-la.',
     progress:
       '{done} de {total} concluídos',
     planHeading:

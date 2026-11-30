@@ -5294,6 +5294,7 @@ export const en = {
       'Cancel this export',
     replaceOption:
       'If something I already sent has changed, replace it in ArcGIS (empties and refills that layer)',
+    rerunForChoice: 'You changed this choice. Run the dry run again to apply it.',
     progress:
       '{done} of {total} done',
     planHeading:
