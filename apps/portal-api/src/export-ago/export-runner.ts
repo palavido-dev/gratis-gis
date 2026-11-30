@@ -580,6 +580,8 @@ async function sendLayerItem(a: {
     state: 'done',
     fingerprint,
     meta: {
+      // What an earlier run shared it with survives a refill, so sharing can be narrowed later.
+      ...(existing?.meta.shared ? { shared: existing.meta.shared } : {}),
       layers: passes.map((p) => ({ layerId: p.layerId, index: layerIndex.get(p.layerId)!, schemaHash: p.schemaHash, features: p.features, fields: fieldsOf(p.plan) })),
     },
   });
@@ -685,7 +687,7 @@ async function sendFileItem(a: {
       file,
     }));
   }
-  await store.put({ kind: 'file', sourceId: item.id, targetId, targetUrl: null, state: 'done', fingerprint, meta: { fileName: keys.fileName } });
+  await store.put({ kind: 'file', sourceId: item.id, targetId, targetUrl: null, state: 'done', fingerprint, meta: { fileName: keys.fileName, ...(status === 'changed_replace' && existing?.meta.shared ? { shared: existing.meta.shared } : {}) } });
   result.sent.push({ kind: 'file', sourceId: item.id, title: item.title, targetId, targetUrl: null });
 }
 

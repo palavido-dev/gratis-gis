@@ -856,6 +856,46 @@ describe('web maps, groups and sharing', () => {
     expect(r.notes.join(' ')).toMatch(/only you as a member/);
   });
 
+  it('takes a group off an item when the share was removed here, and says what it cannot undo', async () => {
+    await run();
+    const group = [...ago.groups.values()][0]!;
+    const layerItem = [...ago.items.values()].find((i) => i.type === 'Feature Service')!;
+    expect(layerItem.groups).toEqual([group.id]);
+
+    // Removed here: the group share goes, and the organization share too.
+    const layer = mem.items.find((i) => i.id === LAYER_ITEM)!;
+    layer.shares = [];
+    layer.access = 'private';
+    const planned = await plan();
+    expect(planned.sharing!.notes.join(' ')).toMatch(/shared in ArcGIS more widely than they are here/);
+    expect(planned.sharing!.notes.join(' ')).toMatch(/everyone in/);
+    ago.log.length = 0;
+    const r = await run();
+    expect(ago.calls('/unshare')).toHaveLength(1);
+    expect(ago.calls('/unshare')[0]!.params.groups).toBe(group.id);
+    expect(layerItem.groups).toEqual([]);
+    // The organization share is not removed by the API; it is named, every run, until fixed.
+    expect(r.notes.join(' ')).toMatch(/Still shared with your ArcGIS organization.*Hydrants/);
+    const again = await run();
+    expect(ago.calls('/unshare')).toHaveLength(1);
+    expect(again.notes.join(' ')).toMatch(/Still shared with your ArcGIS organization.*Hydrants/);
+  });
+
+  it('puts no credential from a basemap or service address into what it sends', async () => {
+    mem.items.find((i) => i.id === 'bm1')!.data = { tileUrl: 'https://tiles.example/{z}/{x}/{y}.png?apikey=SECRET1', attribution: '' };
+    const data = mapData();
+    (data.layers[1] as { source: { url: string } }).source.url += '?token=SECRET2';
+    mem.items.find((i) => i.id === MAP_ITEM)!.data = data;
+    const p = await plan();
+    expect(p.webMaps[0]!.notes.join(' ')).toMatch(/credential was taken out of the basemap/);
+    const r = await run();
+    expect(r.failed).toEqual([]);
+    const text = JSON.stringify([...ago.items.values()]);
+    expect(text).not.toContain('SECRET1');
+    expect(text).not.toContain('SECRET2');
+    for (const c of ago.log) expect(JSON.stringify(c.params)).not.toMatch(/SECRET[12]/);
+  });
+
   it('does not share anything when sharing was not selected', async () => {
     await run({ ...ALL, categories: ['feature_layers', 'files', 'web_maps', 'groups'] });
     expect(ago.calls('/share')).toHaveLength(0);

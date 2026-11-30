@@ -24,6 +24,18 @@ Enterprise organization, so leaving is always possible.
 | People | Not sent | Items go to the signed-in ArcGIS user. Group members are not added. |
 | Tile layers, point clouds, apps, forms | Not sent | Listed in the dry run. |
 
+A map's filter is sent as an ArcGIS definition expression. "Is not" keeps
+features with no value, as here, and "contains" ignores case. A filter
+that cannot be said the same way (a number comparison on a text field, a
+field that was not sent) is left off, which makes the layer show more in
+ArcGIS than here; the report says so for each. A credential in a basemap
+or service address (a token, key or password) is taken out and named; a
+basemap that uses this install's own key is left out. Sharing that was
+removed here is removed again in ArcGIS for groups. Sharing with the
+organization cannot be taken back through the ArcGIS API as far as we
+know, so the run lists such items every time until they are made private
+in ArcGIS.
+
 Maps are built after the layers, because a web map points at the layers
 that were sent. A map that depends on a layer you did not send is made
 without that layer. A changed map is left alone unless you choose

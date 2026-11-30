@@ -183,6 +183,14 @@ export class FakeAgo {
       it.groups = ok;
       return json({ itemId: it.id, notSharedWith: wanted.filter((g) => !this.groups.has(g)) });
     }
+    const unshare = p.match(/\/content\/users\/([^/]+)\/items\/([^/]+)\/unshare$/);
+    if (unshare) {
+      const it = this.items.get(unshare[2]!);
+      if (!it) return json({ error: { code: 400, message: 'Item does not exist' } });
+      const gone = (params.groups ?? '').split(',').filter(Boolean);
+      it.groups = (it.groups ?? []).filter((g) => !gone.includes(g));
+      return json({ itemId: it.id, notUnsharedFrom: [] });
+    }
     if (p.endsWith('/community/createGroup')) {
       const id = `grp${String(this.seq++).padStart(4, '0')}`;
       this.groups.set(id, { id, title: params.title ?? '', description: params.description ?? '', access: params.access ?? 'private' });

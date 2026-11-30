@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { scrubUrl } from '../common/scrub-url.js';
+
 /**
  * Our map to an ArcGIS Web Map document (#870). Pure: it reads the map's
  * stored data, a lookup for the feature layers already sent, and the
@@ -26,7 +28,8 @@ export interface WebMapContext {
   sent(itemId: string, layerKey: string | undefined): SentLayer | null;
   /** Title of one of our items, for the report. */
   titleOf(itemId: string): string | null;
-  basemap: { title: string; tileUrl: string; attribution: string | null } | null;
+  /** `fallback` is set when the map's own basemap was not one of this org's items. */
+  basemap: { title: string; tileUrl: string; attribution: string | null; fallback?: boolean } | null;
 }
 
 export interface WebMapResult {
@@ -119,17 +122,28 @@ function guessGeometry(layer: LooseLayer): Geometry {
   return 'point';
 }
 
-/** Largest double below `v`, so a break that belongs to the class above stays out of the one below. */
-function justBelow(v: number): number {
-  const eps = Math.max(Math.abs(v), 1) * 1e-9;
-  return v - eps;
+/** The largest double below `v`, so no representable value falls between two classes. */
+export function nextBelow(v: number): number {
+  if (!Number.isFinite(v)) return v;
+  if (v === 0) return -Number.MIN_VALUE;
+  const f = new Float64Array([v]);
+  const b = new BigInt64Array(f.buffer);
+  b[0] = b[0]! + (v > 0 ? -1n : 1n);
+  return f[0]!;
 }
 
 function sqlQuote(s: string): string {
   return `'${s.replace(/'/g, "''")}'`;
 }
 
-function definitionExpression(
+const COLUMN = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+/**
+ * Our filter as an ArcGIS definition expression, or null when it cannot be
+ * said the same way. A filter that cannot be said exactly is dropped whole
+ * and reported: half of one would show more than our map shows.
+ */
+export function definitionExpression(
   filter: LooseLayer['filter'],
   fields: SentLayer['fields'],
   notes: string[],
@@ -137,37 +151,39 @@ function definitionExpression(
 ): string | null {
   const clauses = filter?.clauses ?? [];
   if (clauses.length === 0) return null;
+  const drop = (why: string): null => {
+    notes.push(`${title}: ${why}, so the layer has no filter in ArcGIS and shows more than it does here.`);
+    return null;
+  };
   const parts: string[] = [];
   for (const c of clauses) {
     const f = fields.find((x) => x.source === c.field);
-    if (!f) {
-      // A partial filter would show more than our map shows, so none is better than half.
-      notes.push(`${title}: the filter uses "${c.field ?? ''}", which was not sent, so the layer has no filter.`);
-      return null;
-    }
+    if (!f || !COLUMN.test(f.target)) return drop(`the filter uses "${c.field ?? ''}", which was not sent`);
     const col = f.target;
     const raw = c.value === undefined || c.value === null ? '' : String(c.value);
     const asNumber = Number(raw);
-    const numeric = f.numeric && raw.trim() !== '' && Number.isFinite(asNumber);
+    const isNumber = raw.trim() !== '' && Number.isFinite(asNumber);
     switch (c.op) {
       case '==':
-        parts.push(`${col} = ${numeric ? asNumber : sqlQuote(raw)}`);
+      case '!=': {
+        if (f.numeric && !isNumber) return drop(`a filter compares the number field "${c.field}" with "${raw}", which is not a number`);
+        const lit = f.numeric ? String(asNumber) : sqlQuote(raw);
+        // Here "is not" includes features with no value; SQL <> does not.
+        parts.push(c.op === '==' ? `${col} = ${lit}` : `(${col} <> ${lit} OR ${col} IS NULL)`);
         break;
-      case '!=':
-        parts.push(`${col} <> ${numeric ? asNumber : sqlQuote(raw)}`);
-        break;
+      }
       case '>':
       case '>=':
       case '<':
       case '<=':
-        if (raw.trim() === '' || !Number.isFinite(asNumber)) {
-          notes.push(`${title}: a filter compares with "${raw}", which is not a number, so the layer has no filter.`);
-          return null;
-        }
+        // Text is not compared as numbers in ArcGIS the way it is here.
+        if (!f.numeric) return drop(`a filter compares the text field "${c.field}" as a number`);
+        if (!isNumber) return drop(`a filter compares with "${raw}", which is not a number`);
         parts.push(`${col} ${c.op} ${asNumber}`);
         break;
       case 'contains':
-        parts.push(`${col} LIKE ${sqlQuote(`%${raw.replace(/[%_\\]/g, (m) => `\\${m}`)}%`)} ESCAPE '\\'`);
+        // Our match ignores case; ArcGIS decides that by its database, so say it.
+        parts.push(`UPPER(${col}) LIKE UPPER(${sqlQuote(`%${raw.replace(/[%_\\]/g, (m) => `\\${m}`)}%`)}) ESCAPE '\\'`);
         break;
       case 'is-null':
         parts.push(`${col} IS NULL`);
@@ -176,15 +192,14 @@ function definitionExpression(
         parts.push(`${col} IS NOT NULL`);
         break;
       default:
-        notes.push(`${title}: the filter operator "${c.op ?? ''}" has no ArcGIS form, so the layer has no filter.`);
-        return null;
+        return drop(`the filter operator "${c.op ?? ''}" has no ArcGIS form`);
     }
   }
   const glue = filter?.combinator === 'any' ? ' OR ' : ' AND ';
   return parts.length === 1 ? parts[0]! : parts.map((p) => `(${p})`).join(glue);
 }
 
-function rendererFor(layer: LooseLayer, geometry: Geometry, fields: SentLayer['fields'], notes: string[], title: string): Record<string, unknown> {
+export function rendererFor(layer: LooseLayer, geometry: Geometry, fields: SentLayer['fields'], notes: string[], title: string): Record<string, unknown> {
   const r = layer.renderer ?? { kind: 'simple' };
   const base = symbolFor(layer, geometry, null);
   const field = fields.find((f) => f.source === r.field);
@@ -203,18 +218,22 @@ function rendererFor(layer: LooseLayer, geometry: Geometry, fields: SentLayer['f
   if (r.kind === 'class-breaks' && field) {
     const stops = r.stops ?? [];
     const colors = r.colors ?? [];
-    const infos = colors.map((color, i) => {
-      const lo = i === 0 ? -1e15 : stops[i - 1]!;
-      const hi = i === stops.length ? 1e15 : justBelow(stops[i]!);
-      return {
-        classMinValue: lo,
-        classMaxValue: hi,
-        label: i === 0 ? `< ${stops[0]}` : i === stops.length ? `>= ${stops[i - 1]}` : `${stops[i - 1]} to < ${stops[i]}`,
-        symbol: symbolFor(layer, geometry, color),
-      };
-    });
-    notes.push(`${title}: colour classes meet at the same values, with the edge value falling in the upper class as it does here; ArcGIS may draw a value exactly on an edge differently.`);
-    return { type: 'classBreaks', field: field.target, minValue: -1e15, classBreakInfos: infos, defaultSymbol: base };
+    const sane =
+      field.numeric &&
+      stops.length > 0 &&
+      colors.length === stops.length + 1 &&
+      stops.every((v, k) => typeof v === 'number' && Number.isFinite(v) && (k === 0 || v > stops[k - 1]!));
+    if (!sane) {
+      notes.push(`${title}: the colour classes are not usable (${field.numeric ? 'the break values and colours do not match' : 'the field is not a number'}), so one colour is used.`);
+      return { type: 'simple', symbol: base };
+    }
+    const infos = colors.map((color, i) => ({
+      classMinValue: i === 0 ? -Number.MAX_VALUE : stops[i - 1]!,
+      classMaxValue: i === stops.length ? Number.MAX_VALUE : nextBelow(stops[i]!),
+      label: i === 0 ? `< ${stops[0]}` : i === stops.length ? `>= ${stops[i - 1]}` : `${stops[i - 1]} to < ${stops[i]}`,
+      symbol: symbolFor(layer, geometry, color),
+    }));
+    return { type: 'classBreaks', field: field.target, minValue: -Number.MAX_VALUE, classBreakInfos: infos, defaultSymbol: base };
   }
   if (r.kind === 'time-bins') {
     notes.push(`${title}: colours by date ranges have no ArcGIS form here, so one colour is used.`);
@@ -225,6 +244,8 @@ function rendererFor(layer: LooseLayer, geometry: Geometry, fields: SentLayer['f
 function popupFor(layer: LooseLayer, fields: SentLayer['fields'], notes: string[], title: string): Record<string, unknown> | null {
   const p = layer.popup;
   if (!p || p.enabled === false) return null;
+  // Fields unknown (sent before their names were kept): ArcGIS then shows every field.
+  if (fields.length === 0) return null;
   if (p.mode === 'template') {
     notes.push(`${title}: the popup is a custom template, which is not carried over; ArcGIS shows all fields instead.`);
   }
@@ -263,6 +284,9 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
         continue;
       }
       const geometry = guessGeometry(layer);
+      if (sent.fields.length === 0 && sent.itemId !== 'pending') {
+        notes.push(`${title}: this layer was sent before its field names were kept. Send it again with "replace" to carry its filter, colours and popup fields.`);
+      }
       const where = definitionExpression(layer.filter, sent.fields, notes, title);
       const popup = popupFor(layer, sent.fields, notes, title);
       operational.push({
@@ -278,10 +302,13 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
         ...(popup ? { popupInfo: popup } : {}),
       });
     } else if (src.kind === 'arcgis-rest' && src.url) {
+      // The address is kept, a credential in it is not: the web map can be shared with a whole organization.
+      const clean = scrubUrl(src.url);
+      if (clean.changed) notes.push(`${title}: a credential was taken out of the layer's web address. Add it in ArcGIS if the service needs one.`);
       operational.push({
         id: layer.id ?? `layer-${i}`,
         title,
-        url: `${src.url.replace(/\/$/, '')}/${src.layerId ?? 0}`,
+        url: `${clean.value.replace(/\/$/, '')}/${src.layerId ?? 0}`,
         layerType: 'ArcGISFeatureLayer',
         visibility,
         opacity,
@@ -306,7 +333,16 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
   if (Array.isArray(data.drawings) && data.drawings.length > 0) notes.push('Drawings on the map are not carried over.');
   if (data.clipBoundaryId) notes.push('The default view scope is not carried over.');
 
-  const bm = ctx.basemap;
+  let bm = ctx.basemap;
+  if (bm?.fallback) notes.push(`The map's own basemap is not one of this organization's basemaps, so "${bm.title}" is used instead.`);
+  if (bm && /\{key\}/i.test(bm.tileUrl)) {
+    notes.push(`The basemap "${bm.title}" uses this install's own key, which is never sent. Pick a basemap in ArcGIS.`);
+    bm = null;
+  } else if (bm) {
+    const clean = scrubUrl(bm.tileUrl, { template: true });
+    if (clean.changed) notes.push(`A credential was taken out of the basemap's web address. The basemap may need one in ArcGIS.`);
+    bm = { ...bm, tileUrl: clean.value };
+  }
   const baseMap = bm
     ? {
         title: bm.title,
@@ -324,7 +360,7 @@ export function buildWebMap(args: { mapTitle: string; data: unknown; ctx: WebMap
         ],
       }
     : { title: 'Topographic', baseMapLayers: [] };
-  if (!bm) notes.push('The basemap could not be found, so the web map has no basemap.');
+  if (!bm) notes.push('The web map has no basemap of its own; ArcGIS shows its default.');
 
   const center = data.center;
   const view =

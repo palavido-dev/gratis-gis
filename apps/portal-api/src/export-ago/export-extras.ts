@@ -43,6 +43,12 @@ export function fieldsOf(plan: LayerPlan): SentLayer['fields'] {
 /** Everything about one layer item the web maps need, from the id map or from this plan. */
 export type PlannedFields = Map<string, SentLayer['fields']>;
 
+/** What an earlier run shared an item with, kept on its id-map row. Groups are our group ids. */
+export interface SharedMeta {
+  org: boolean;
+  groups: string[];
+}
+
 interface MetaLayer {
   layerId: string;
   index: number;
@@ -102,10 +108,17 @@ function referencedLayerItems(maps: ExportItem[]): Set<string> {
 function basemapFor(source: ExportSource, data: unknown): WebMapContext['basemap'] {
   const ref = (data as { basemap?: unknown } | null)?.basemap;
   const pool = source.items.filter((i) => i.type === 'basemap');
-  const pick = (typeof ref === 'string' && pool.find((i) => i.id === ref)) || pool.find((i) => (i.data as { seededKey?: string } | null)?.seededKey === 'osm') || pool[0];
+  const own = typeof ref === 'string' ? pool.find((i) => i.id === ref) : undefined;
+  const pick = own || pool.find((i) => (i.data as { seededKey?: string } | null)?.seededKey === 'osm') || pool[0];
   const d = pick?.data as { tileUrl?: unknown; attribution?: unknown } | undefined;
   if (!pick || typeof d?.tileUrl !== 'string' || d.tileUrl.length === 0) return null;
-  return { title: pick.title || 'Basemap', tileUrl: d.tileUrl, attribution: typeof d.attribution === 'string' && d.attribution ? d.attribution : null };
+  return {
+    title: pick.title || 'Basemap',
+    tileUrl: d.tileUrl,
+    attribution: typeof d.attribution === 'string' && d.attribution ? d.attribution : null,
+    // A map left on the org default has an empty reference: not worth a note.
+    ...(!own && typeof ref === 'string' && ref !== '' ? { fallback: true } : {}),
+  };
 }
 
 function groupAccess(access: string): 'private' | 'org' {
@@ -181,6 +194,24 @@ export async function planExtras(args: {
       groupShares += i.shares.filter((s) => s.principalType === 'group' && groupIds.has(s.principalId)).length;
     }
     if (wasPublic > 0) notes.push(`${wasPublic} item(s) are public here. They are shared with your ArcGIS organization, not with everyone.`);
+    let orgName = '';
+    try {
+      orgName = (await client.portalSelf()).name ?? '';
+    } catch (e) {
+      if (e instanceof AgoTokenError) throw e;
+    }
+    if (org > 0) notes.push(`"The organization" means everyone in ${orgName ? `"${orgName}"` : 'your ArcGIS organization'}, which can be a larger group than this one.`);
+    // What an earlier run shared that is wider than what is wanted now.
+    let wider = 0;
+    for (const i of sendable) {
+      const row = await store.get(i.type === 'data_layer' ? 'feature_layer' : i.type === 'map' ? 'web_map' : 'file', i.id);
+      const prev = (row?.meta as { shared?: SharedMeta } | undefined)?.shared;
+      if (!prev) continue;
+      const wantOrg = i.access === 'org' || i.access === 'public';
+      const wantGroups = new Set(i.shares.filter((s) => s.principalType === 'group').map((s) => s.principalId));
+      if ((prev.org && !wantOrg) || prev.groups.some((g) => !wantGroups.has(g))) wider++;
+    }
+    if (wider > 0) notes.push(`${wider} item(s) are shared in ArcGIS more widely than they are here. Groups are removed on the run. Sharing with the organization cannot be removed through the ArcGIS API as far as we know, so those items are listed in the result and need making private in ArcGIS by hand.`);
     if (!selection.categories.includes('groups')) notes.push('Groups are not part of this send, so sharing with groups only reaches groups sent earlier.');
     sharing = { org, groupShares, notes };
     warnings.push('Sharing never makes anything public in ArcGIS. People who can see an item there are members of your ArcGIS organization or of the groups you chose.');
@@ -290,29 +321,47 @@ async function runSharing(
   ];
   let shared = 0;
   let publicHere = 0;
+  const wider: string[] = [];
   for (const { type, kind } of kinds) {
     for (const item of source.items.filter((i) => i.type === type && inSelection(selection, i.id))) {
       if (await args.cancelled()) return;
       const row = await store.get(kind, item.id);
       if (!row || row.state !== 'done') continue;
-      const groupTargets: string[] = [];
-      for (const s of item.shares) {
-        if (s.principalType !== 'group') continue;
-        const g = await store.get('group', s.principalId);
-        if (g && g.state === 'done') groupTargets.push(g.targetId);
+      const groupTargets: Array<{ ours: string; theirs: string }> = [];
+      for (const sh of item.shares) {
+        if (sh.principalType !== 'group') continue;
+        const g = await store.get('group', sh.principalId);
+        if (g && g.state === 'done') groupTargets.push({ ours: sh.principalId, theirs: g.targetId });
       }
       const org = item.access === 'org' || item.access === 'public';
-      if (!org && groupTargets.length === 0) continue;
+      const prev = (row.meta as { shared?: SharedMeta }).shared;
+      const keepTheirs = new Set(groupTargets.map((g) => g.theirs));
+      const dropTheirs: string[] = [];
+      for (const ours of prev?.groups ?? []) {
+        const g = await store.get('group', ours);
+        if (g && g.state === 'done' && !keepTheirs.has(g.targetId)) dropTheirs.push(g.targetId);
+      }
+      if (!org && groupTargets.length === 0 && dropTheirs.length === 0 && !prev?.org) continue;
       await args.tick(item.title);
       await guard(kind, item.id, item.title, async () => {
-        const r = await client.shareItem({ username, itemId: row.targetId, org, groups: [...new Set(groupTargets)] });
-        if (r.notSharedWith.length > 0) {
-          result.notes.push(`${item.title}: ArcGIS did not share it with ${r.notSharedWith.length} group(s).`);
+        if (dropTheirs.length > 0) await client.unshareItem({ username, itemId: row.targetId, groups: dropTheirs });
+        if (org || groupTargets.length > 0) {
+          const r = await client.shareItem({ username, itemId: row.targetId, org, groups: [...new Set(groupTargets.map((g) => g.theirs))] });
+          if (r.notSharedWith.length > 0) {
+            result.notes.push(`${item.title}: ArcGIS did not share it with ${r.notSharedWith.length} group(s).`);
+          }
         }
+        // The organization share cannot be taken back here; keep saying so until someone does.
+        const stillOrg = org || prev?.org === true;
+        if (!org && prev?.org) wider.push(item.title);
+        await store.put({ ...row, meta: { ...row.meta, shared: { org: stillOrg, groups: groupTargets.map((g) => g.ours) } satisfies SharedMeta } });
         shared++;
         if (item.access === 'public') publicHere++;
       });
     }
+  }
+  if (wider.length > 0) {
+    result.notes.push(`Still shared with your ArcGIS organization, though not any more here (make them private in ArcGIS): ${wider.slice(0, 20).join(', ')}${wider.length > 20 ? `, and ${wider.length - 20} more` : ''}.`);
   }
   result.notes.push(`Shared ${shared} item(s) in ArcGIS.`);
   if (publicHere > 0) result.notes.push(`${publicHere} item(s) are public here. They are shared with your ArcGIS organization, not with everyone.`);

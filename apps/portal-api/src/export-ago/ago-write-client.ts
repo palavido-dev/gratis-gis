@@ -405,6 +405,11 @@ export class AgoWriteClient {
    * Share an item with the organization and with groups. Never with everyone:
    * nothing the export sends becomes public. Returns the groups ArcGIS refused.
    */
+  /** Take an item out of groups. Only groups this export made are ever named. */
+  async unshareItem(args: { username: string; itemId: string; groups: string[] }): Promise<void> {
+    await this.call(`/content/users/${enc(args.username)}/items/${enc(args.itemId)}/unshare`, { groups: args.groups.join(',') }, { idempotent: true });
+  }
+
   async shareItem(args: { username: string; itemId: string; org: boolean; groups: string[] }): Promise<{ notSharedWith: string[] }> {
     const r = await this.call<{ notSharedWith?: string[]; error?: unknown }>(
       `/content/users/${enc(args.username)}/items/${enc(args.itemId)}/share`,
