@@ -108,6 +108,7 @@ import type {
 } from '@gratis-gis/shared-types';
 import { resolveAssetRefSync } from '@gratis-gis/shared-types';
 import { AssetPicker } from '@/components/asset-picker';
+import { AppHeaderBar } from './app-header';
 import type { CustomBasemap } from '@/lib/custom-basemap';
 import { MapCanvas } from '../map/map-canvas';
 import { PickMapDialog } from '../editor/pick-map-dialog';
@@ -1193,6 +1194,7 @@ export function CustomAppDetail({
               themePresetId={app.themePresetId}
               themeTokens={resolvedThemeTokens}
               itemTitle={itemTitle}
+              header={app.header}
               onSetActiveTabIdx={setActiveTabIdx}
               onSelect={setSelectedWidgetId}
               onCanvasDrop={(kind, col, row, targetParentId, targetLayout) =>
@@ -2086,6 +2088,7 @@ function Canvas({
   themePresetId,
   themeTokens,
   itemTitle,
+  header,
   onSetActiveTabIdx,
   onSelect,
   onCanvasDrop,
@@ -2127,6 +2130,8 @@ function Canvas({
    * inline themed-containers render.
    */
   itemTitle: string;
+  /** The app's header settings, drawn above the canvas like the runtime. */
+  header: CustomAppData['header'];
   onSetActiveTabIdx: (widgetId: string, idx: number) => void;
   onSelect: (id: string | null) => void;
   onCanvasDrop: (
@@ -2796,8 +2801,13 @@ function Canvas({
       // of the canvas, no way to scroll if it goes off screen."
       // Theme font applied so the designer preview matches the runtime.
       style={{ fontFamily: 'var(--app-font, var(--font-sans))' }}
-      className="relative flex h-full w-full overflow-hidden rounded-lg border border-border bg-[hsl(var(--app-surface-0))]"
+      className="relative flex h-full w-full flex-col overflow-hidden rounded-lg border border-border bg-[hsl(var(--app-surface-0))]"
     >
+      {/* The app's header bar, so the logo, title and theme colors
+          show while designing the way they do in the runtime. */}
+      {header && header.show !== false ? (
+        <AppHeaderBar header={header} itemTitle={itemTitle} />
+      ) : null}
       <div
         ref={canvasRef}
         onDragOver={onDragOver}
@@ -3749,6 +3759,70 @@ function AppProperties({
           />
           Show the header bar
         </label>
+        <label className="flex items-center gap-2 text-xs text-ink-1">
+          <input
+            type="checkbox"
+            checked={app.header?.themed === true}
+            disabled={!canEdit || app.header?.show === false}
+            onChange={(e) =>
+              onUpdateApp({ header: patchHeaderFlag(app.header, 'themed', e.target.checked) })
+            }
+          />
+          Use the theme's header colors for the bar and page tabs
+        </label>
+        <div className="space-y-3 rounded-md border border-border p-3">
+          <p className="text-xs font-medium text-ink-0">Header logo</p>
+          <AssetPicker
+            value={app.header?.logo?.asset ?? null}
+            onChange={(next) =>
+              onUpdateApp({ header: patchHeaderLogo(app.header, { asset: next }) })
+            }
+            acceptMimePrefixes={['image/']}
+            disabled={!canEdit}
+            label="Logo image"
+            hint="Shown left of the title, scaled down to fit the bar."
+          />
+          {app.header?.logo?.asset ? (
+            <>
+              <Field
+                label="Logo alt text"
+                hint="What a screen reader says. Leave blank if the title already says it."
+              >
+                <input
+                  type="text"
+                  value={app.header.logo.alt ?? ''}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    onUpdateApp({ header: patchHeaderLogo(app.header, { alt: e.target.value }) })
+                  }
+                  className="w-full rounded-md border border-border bg-surface-1 px-2.5 py-1.5 text-sm focus:border-ink-1 focus:outline-hidden focus:ring-0"
+                />
+              </Field>
+              <Field label="Logo link" hint="Optional web address (http or https) the logo opens.">
+                <input
+                  type="url"
+                  value={app.header.logo.href ?? ''}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    onUpdateApp({ header: patchHeaderLogo(app.header, { href: e.target.value }) })
+                  }
+                  className="w-full rounded-md border border-border bg-surface-1 px-2.5 py-1.5 text-sm focus:border-ink-1 focus:outline-hidden focus:ring-0"
+                />
+              </Field>
+              <label className="flex items-center gap-2 text-xs text-ink-1">
+                <input
+                  type="checkbox"
+                  checked={app.header?.hideTitle === true}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    onUpdateApp({ header: patchHeaderFlag(app.header, 'hideTitle', e.target.checked) })
+                  }
+                />
+                Hide the title text (the logo carries the name)
+              </label>
+            </>
+          ) : null}
+        </div>
         {/* Auto-refresh had no control at all: the dashboard starters
             set it and nobody else could. */}
         <Field
@@ -8004,6 +8078,52 @@ function patchHeader(
   const value = raw.trim();
   if (value) next[key] = value;
   else delete next[key];
+  return next;
+}
+
+/** Set or clear one on/off header flag; an off flag is deleted, not stored. */
+function patchHeaderFlag(
+  header: CustomAppData['header'],
+  key: 'themed' | 'hideTitle',
+  on: boolean,
+): NonNullable<CustomAppData['header']> {
+  const next: NonNullable<CustomAppData['header']> = { ...(header ?? {}) };
+  if (on) next[key] = true;
+  else delete next[key];
+  return next;
+}
+
+/**
+ * Patch the header logo. Clearing the image drops the whole logo block
+ * and the hide-title switch with it, so a title can never be hidden
+ * with no logo to stand in for it.
+ */
+function patchHeaderLogo(
+  header: CustomAppData['header'],
+  patch: { asset?: AssetRef | null; alt?: string; href?: string },
+): NonNullable<CustomAppData['header']> {
+  const next: NonNullable<CustomAppData['header']> = { ...(header ?? {}) };
+  const logo: NonNullable<NonNullable<CustomAppData['header']>['logo']> = {
+    ...(next.logo ?? {}),
+  };
+  if ('asset' in patch) {
+    if (patch.asset) logo.asset = patch.asset;
+    else delete logo.asset;
+  }
+  if (patch.alt !== undefined) {
+    if (patch.alt.trim()) logo.alt = patch.alt;
+    else delete logo.alt;
+  }
+  if (patch.href !== undefined) {
+    if (patch.href.trim()) logo.href = patch.href.trim();
+    else delete logo.href;
+  }
+  if (logo.asset) {
+    next.logo = logo;
+  } else {
+    delete next.logo;
+    delete next.hideTitle;
+  }
   return next;
 }
 

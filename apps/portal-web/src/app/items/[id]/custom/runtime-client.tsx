@@ -15,6 +15,8 @@ import {
   type SetStateAction,
 } from 'react';
 import { safeHttpHref, safeNavigationUrl } from '@gratis-gis/shared-types';
+import { AppHeaderBar } from './app-header';
+import { isThemedHeader, pageTabClasses } from '@/lib/app-header-style';
 import { featuresBbox } from '@/lib/geo-bbox';
 import {
   ArrowLeft,
@@ -719,6 +721,7 @@ export function CustomRuntimeClient({
 }: Props) {
   const fmt = useFormat();
   const t = useT();
+  const tabStyle = pageTabClasses(isThemedHeader(app.header));
   // Multi-page support (#342). Track which page is showing; render
   // only that page's widgets, but seed map state from EVERY page so
   // a Map's layer toggles persist when the user switches pages and
@@ -1107,23 +1110,14 @@ export function CustomRuntimeClient({
         (app.header?.title?.trim() ||
           app.header?.subtitle?.trim() ||
           app.header) ? (
-          <header className="shrink-0 border-b border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-4 py-3">
-            <h1 className="text-balance text-lg font-semibold leading-tight text-[hsl(var(--app-ink-0))]">
-              {app.header?.title?.trim() || itemTitle}
-            </h1>
-            {app.header?.subtitle?.trim() ? (
-              <p className="mt-0.5 text-xs leading-snug text-[hsl(var(--app-muted))]">
-                {app.header.subtitle}
-              </p>
-            ) : null}
-          </header>
+          <AppHeaderBar header={app.header} itemTitle={itemTitle} />
         ) : null}
 
         {/* Page tabs (#342). Hidden when the app has only one page so
             single-page apps stay chrome-free. */}
         {app.pages.length > 1 && (
           <nav
-            className="flex shrink-0 items-end gap-0 overflow-x-auto border-b border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-3"
+            className={tabStyle.nav}
             aria-label={t('customRuntime.chrome.appPagesAria')}
           >
             {app.pages.map((p, i) => {
@@ -1134,17 +1128,13 @@ export function CustomRuntimeClient({
                   type="button"
                   onClick={() => setActivePageIdx(i)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative px-3 py-2 text-sm font-medium transition-colors ${
-                    active
-                      ? 'text-[hsl(var(--app-ink-0))]'
-                      : 'text-[hsl(var(--app-muted))] hover:text-[hsl(var(--app-ink-1))]'
-                  }`}
+                  className={tabStyle.tab(active)}
                 >
                   {p.title}
                   {active && (
                     <span
                       aria-hidden
-                      className="pointer-events-none absolute -bottom-px left-2 right-2 h-0.5 rounded-full bg-[hsl(var(--app-ink-0))]"
+                      className={tabStyle.underline}
                     />
                   )}
                 </button>
