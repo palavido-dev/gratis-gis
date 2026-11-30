@@ -138,11 +138,39 @@ Before every outbound model call the API:
 ## Building from a description
 
 `POST /api/ai/build` asks the model for a plan, checks it, and
-then creates the items. The model sees the titles, geometry, and
-field names of up to 30 data layers the caller can already read.
-It does not see feature rows. A plan may reuse one of those
+then creates the items. The model sees the titles, geometry,
+field names and field types of up to 30 data layers the caller can
+already read. It does not see feature rows. A plan may reuse one of those
 layers by id. Any other id is refused. New layers are empty:
 the builder does not invent geometries.
+
+What a plan can set:
+
+- **Map layer style.** One color, class breaks on a number field
+  (2 to 9 classes; natural breaks, quantile or equal interval; a
+  color ramp from the map editor's list), or unique values (up to
+  12). The model names the field and the count. The server measures
+  the break values and the values to color from the layer's rows,
+  within the caller's share limits (geographic limit, own rows
+  only). A layer the build creates is empty, so it keeps one color
+  and the result says so.
+- **3D.** Map pitch and bearing, and for a polygon layer a height
+  field (meters or feet) that raises each shape.
+- **App widgets.** From a fixed list: What's Here, search, legend,
+  layer list, attribute table, measure, print, basemap gallery. An
+  app with none of them is the plain viewer. What's Here, search,
+  the layer list and the basemap gallery only exist in a custom
+  app, so asking for one makes the app a custom app (and the
+  measure tool cannot be added to one yet).
+- **Could not do.** The plan has a `notDone` list for anything it
+  could not express, and the build adds its own notes (an empty
+  layer, values that do not vary, fewer classes than asked). The
+  response carries both as `notDone` and the page shows them.
+
+A plan that names a field the layer lacks, class breaks on a field
+that is not a number, a class count outside 2 to 9, or a widget,
+ramp, method or unit that is not in the lists above is refused
+(502 `ai_plan_unusable`) and nothing is created.
 
 The portal page is **Build** (`/assistant`). The Speak button uses
 the browser's speech recognition and only fills the text box.

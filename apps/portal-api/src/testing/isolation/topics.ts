@@ -1538,6 +1538,73 @@ function ownOrgListTopics(): Topic[] {
       },
     },
     {
+      name: "a signed-out What's Here on a public map of org A reads org B's public layer too",
+      modes: BOTH,
+      async run(state) {
+        const multiCentral = state.mode === 'multi' && !state.hosts;
+        const p: string[] = [];
+        const { A, B } = state.fx;
+        const layerA = A.items['data_layer:public']!;
+        const layerB = B.items['data_layer:public']!;
+        const made = await createItem(state, A.users.admin, {
+          type: 'map',
+          title: "A's What's Here map over B's layer",
+          access: 'public',
+          data: { layers: [mapLayer('l1', layerA), mapLayer('l2', layerB)] },
+        });
+        if (!made.id) return verdict([`A could not save the map: ${short(made.res)}`]);
+        // One shape over the public features of both orgs.
+        const shape = { type: 'Polygon', coordinates: (square([-116.75, 34], 0.8) as { coordinates: unknown }).coordinates };
+        const reg = await api(state.app.baseUrl, null, 'POST', '/api/areas-of-interest', {
+          geometry: shape,
+          itemId: made.id,
+        });
+        const areaId = (reg.body as { id?: string } | undefined)?.id;
+        if (reg.status < 200 || reg.status >= 300 || !areaId) {
+          await api(state.app.baseUrl, A.users.admin, 'DELETE', `/api/items/${made.id}`);
+          return verdict([`signed-out area register on A's map: expected 2xx, got ${short(reg)}`]);
+        }
+        const count = async (layer: string, area: string): Promise<{ status: number; n: number; text: string }> => {
+          const r = await api(
+            state.app.baseUrl,
+            null,
+            'GET',
+            `/api/public/items/${layer}/layers/${LAYER_ID}/aggregate?agg=count&area=${area}`,
+          );
+          const groups = (r.body as { groups?: Array<{ values?: { count?: number } }> } | undefined)?.groups;
+          return { status: r.status, n: Number(groups?.[0]?.values?.count ?? -1), text: short(r) };
+        };
+        // Control: A's own layer on A's map.
+        const own = await count(layerA, areaId);
+        if (own.status !== 200 || own.n < 1) p.push(`signed-out area over A's own layer: expected a count, got ${own.text}`);
+        // The mix: the area was saved for A's map, the layer is B's.
+        const mixed = await count(layerB, areaId);
+        if (mixed.status !== 200 || mixed.n < 1) {
+          p.push(`signed-out area over B's public layer on A's map: expected a count, got ${mixed.text}`);
+        }
+        // Registering again (what the client does after a 410) gives the same row.
+        const again = await api(state.app.baseUrl, null, 'POST', '/api/areas-of-interest', {
+          geometry: shape,
+          itemId: made.id,
+        });
+        if ((again.body as { id?: string } | undefined)?.id !== areaId) {
+          p.push('registering the same shape for the same map twice gave two ids');
+        }
+        // An area saved for A is not B's to read: B's admin gets it as expired.
+        if (multiCentral) {
+          const asB = await api(
+            state.app.baseUrl,
+            B.users.admin,
+            'GET',
+            `/api/items/${layerB}/layers/${LAYER_ID}/aggregate?agg=count&area=${areaId}`,
+          );
+          if (asB.status !== 410) p.push(`B's admin reading with A's area: expected 410, got ${short(asB)}`);
+        }
+        await api(state.app.baseUrl, A.users.admin, 'DELETE', `/api/items/${made.id}`);
+        return verdict(p);
+      },
+    },
+    {
       name: "a group cannot take a member from another org, so a group share never crosses orgs",
       modes: BOTH,
       async run({ app, fx, pool }) {

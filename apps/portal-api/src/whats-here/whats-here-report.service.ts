@@ -65,12 +65,20 @@ export class WhatsHereReportService {
     clientAddress?: string,
   ): Promise<{ pdf: Buffer; fileName: string }> {
     const req = parseReportRequest(body);
-    const areaId = (await this.areas.touch(req.areaId))!;
-    const row = await this.prisma.areaOfInterest.findFirst({
-      where: { id: areaId },
-      select: { squareMeters: true },
-    });
-    if (!row) throw new NotFoundException('This area has expired. Pick it again.');
+    // A signed-in caller's area is their org's. A signed-out caller's is
+    // read once, as the org that saved it (which may not be the org of
+    // the layers), and its shape is handed to the engine.
+    const area = (await this.areas.resolve(req.areaId))!;
+    const areaId = area.id;
+    const squareMeters =
+      area.squareMeters ??
+      (
+        await this.prisma.areaOfInterest.findFirst({
+          where: { id: areaId },
+          select: { squareMeters: true },
+        })
+      )?.squareMeters;
+    if (squareMeters === undefined) throw new NotFoundException('This area has expired. Pick it again.');
 
     // A few at a time, in order: a screening map can have dozens of
     // layers, and the aggregate lane is shared with every dashboard on
@@ -83,7 +91,7 @@ export class WhatsHereReportService {
     const worker = async (): Promise<void> => {
       while (next < req.layers.length) {
         const i = next++;
-        layers[i] = await this.screen(user, req.layers[i]!, areaId, seen);
+        layers[i] = await this.screen(user, req.layers[i]!, areaId, area.geometry, seen);
       }
     };
     await Promise.all(Array.from({ length: Math.min(REPORT_CONCURRENCY, req.layers.length) }, worker));
@@ -95,7 +103,7 @@ export class WhatsHereReportService {
       locale: req.locale,
       timeZone: req.timeZone,
       labels: req.labels,
-      areaSquareMeters: row.squareMeters,
+      areaSquareMeters: squareMeters,
       distanceMeters: req.distanceMeters,
       picked: req.picked,
       areaUnit: req.areaUnit,
@@ -120,6 +128,7 @@ export class WhatsHereReportService {
     user: AuthUser | null,
     req: ReportLayerRequest,
     areaOfInterestId: string,
+    areaGeometry: string | undefined,
     seen: { orgId?: string },
   ): Promise<ReportLayer> {
     let access: LayerAccess;
@@ -156,6 +165,7 @@ export class WhatsHereReportService {
     const base = {
       aggs,
       areaOfInterestId,
+      ...(areaGeometry !== undefined ? { areaOfInterestGeometry: areaGeometry } : {}),
       ...(access.geoLimit ? { geoLimit: access.geoLimit } : {}),
       ...(access.ownRowsOnly ? { ownRowsOnly: access.ownRowsOnly } : {}),
     };

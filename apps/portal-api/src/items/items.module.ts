@@ -4,6 +4,7 @@ import { ItemsController } from './items.controller.js';
 import { ItemsService } from './items.service.js';
 import { SharingService } from './sharing.service.js';
 import { DataSnapshotService } from './data-snapshot.service.js';
+import { BasemapKeyResolver } from './basemap-key.js';
 import { CredentialService } from './credential.service.js';
 import { ItemCredentialController } from './credential.controller.js';
 import { ItemProxyController } from './item-proxy.controller.js';
@@ -53,6 +54,7 @@ import { AdminAuditModule } from '../admin/admin-audit.module.js';
     SharingService,
     DataSnapshotService,
     CredentialService,
+    BasemapKeyResolver,
     EditorPolicyService,
     WebMapJsonService,
     WebMapJsonImportService,
@@ -65,6 +67,7 @@ import { AdminAuditModule } from '../admin/admin-audit.module.js';
     SharingService,
     DataSnapshotService,
     CredentialService,
+    BasemapKeyResolver,
     EditorPolicyService,
     WebMapJsonService,
     WebMapJsonImportService,

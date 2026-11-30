@@ -488,6 +488,15 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'org', ARRAY['csv'], 'ready', $3, 10) RETURNING id`,
     [id, admin.id, `org-export/o/${id}/${randomUUID()}`],
   );
+  // A layer feed owned by the org (#871). The host differs per org so a
+  // leak shows in a response.
+  const feedHost = `feed-${fx.slug}.example.test`;
+  fx.jobs.feed = await ins(
+    `INSERT INTO feed_refresh (org_id, item_id, layer_id, created_by, url, format, interval_minutes, mode, next_run_at)
+     VALUES ($1, $2, $3, $4, $5, 'geojson', 60, 'replace', now()) RETURNING id`,
+    [id, layer, LAYER_ID, admin.id, `https://${feedHost}/f.geojson`],
+  );
+  fx.secrets.push(feedHost);
   const script = fx.items['script:private'];
   if (script) {
     fx.jobs.script = await ins(
@@ -564,6 +573,11 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
       [id, `seed-${randomUUID()}`],
     ],
     [`INSERT INTO org_usage_event (org_id, threshold, used_bytes, limit_bytes) VALUES ($1, 80, 1, 1)`, [id]],
+    [
+      `INSERT INTO area_of_interest (id, org_id, geom, square_meters, bytes)
+       VALUES ($1, $2, ST_GeomFromText('POINT(0 0)', 4326), 0, 32)`,
+      [randomUUID().replace(/-/g, ''), id],
+    ],
     [
       `INSERT INTO operator_request (key, action, request_hash, status, org_id)
        VALUES ($1, 'seed', 'seed', 'done', $2)`,
