@@ -10,7 +10,12 @@
 // archive while sampling the process's resident memory, imports it into a
 // second database, and checks the counts. The ceiling for resident memory
 // is ARCHIVE_SCALE_MAX_RSS_MB (default 1536): it holds the test runner,
-// the database pools, and DuckDB's 512 MB working-memory cap.
+// the database pools, and DuckDB's 256 MB working-memory cap with two
+// threads. Run it with the same heap cap the worker has, for example
+// NODE_OPTIONS=--max-old-space-size=768: without a cap V8 lets garbage pile
+// up to a share of the machine's memory and the number says nothing about
+// what the archive code holds. ARCHIVE_SCALE_GC=1 with node --expose-gc
+// collects before each sample, which shows what is really retained.
 
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -137,8 +142,15 @@ d('org archive at scale', () => {
     console.log(`seeded ${N} features in ${Math.round((Date.now() - seedStart) / 1000)}s`);
 
     let peak = 0;
+    let atPeak = '';
     const sampler = setInterval(() => {
-      peak = Math.max(peak, process.memoryUsage().rss);
+      // ARCHIVE_SCALE_GC=1 (with node --expose-gc) collects before each sample, to tell retained memory from garbage.
+      if (process.env.ARCHIVE_SCALE_GC) (globalThis as { gc?: () => void }).gc?.();
+      const m = process.memoryUsage();
+      if (m.rss > peak) {
+        peak = m.rss;
+        atPeak = `heap ${(m.heapUsed / 1e6).toFixed(0)} MB, external ${(m.external / 1e6).toFixed(0)} MB, array buffers ${(m.arrayBuffers / 1e6).toFixed(0)} MB`;
+      }
     }, 200);
     const zipPath = join(work, 'big.zip');
     const t0 = Date.now();
@@ -155,7 +167,7 @@ d('org archive at scale', () => {
     const buildSecs = Math.round((Date.now() - t0) / 1000);
     expect(built.manifest.counts.features).toBe(N);
     console.log(
-      `archive: ${N} features, ${(statSync(zipPath).size / 1e6).toFixed(0)} MB, ${buildSecs}s, peak RSS ${(peak / 1e6).toFixed(0)} MB`,
+      `archive: ${N} features, ${(statSync(zipPath).size / 1e6).toFixed(0)} MB, ${buildSecs}s, peak RSS ${(peak / 1e6).toFixed(0)} MB (${atPeak})`,
     );
     const buildPeak = peak;
 
@@ -168,6 +180,7 @@ d('org archive at scale', () => {
     );
     process.env.DATABASE_URL = dstUrl;
     peak = 0;
+    atPeak = '';
     const t1 = Date.now();
     const importer = new ArchiveImportService(
       prismaDst as unknown as PrismaService,
@@ -177,7 +190,7 @@ d('org archive at scale', () => {
     const report = await importer.run({ archivePath: zipPath, apply: true, log: () => undefined });
     clearInterval(sampler);
     console.log(
-      `import: ${report.result?.featuresLoaded} features, ${Math.round((Date.now() - t1) / 1000)}s, peak RSS ${(peak / 1e6).toFixed(0)} MB`,
+      `import: ${report.result?.featuresLoaded} features, ${Math.round((Date.now() - t1) / 1000)}s, peak RSS ${(peak / 1e6).toFixed(0)} MB (${atPeak})`,
     );
     expect(report.result?.featuresLoaded).toBe(N);
     const n = await dst.query(`SELECT count(*)::int n FROM observation WHERE scope = $1`, [
