@@ -566,21 +566,35 @@ is at best partial. Plan on hand-writing. The surface is small enough.
 ## Android module layout
 
 ```
-:app                  Compose UI, navigation, the 13 handoff screens
-:core:design          Contour tokens as a Compose theme, type scale, shapes
-:core:model           kotlinx.serialization data classes mirroring shared-types
+:app                  Compose UI shell: Navigation 3 stack, the three tabs, sign-in
+:core:design          Contour tokens as a Compose theme, type scale, shapes, shared strings
+:core:model           kotlinx.serialization data classes mirroring shared-types (not yet split out)
 :core:engine          QuickJS host, bundle asset, the frozen call surface
 :core:network         HTTP client, auth interceptor, error taxonomy, 304/503
 :core:database        Room: collections, features, queue, blobs, forms, picklists
-:feature:auth         AppAuth PKCE, Keystore token store
-:feature:map          MapLibre Native, PMTiles offline, layer rendering
+:core:location        Platform LocationManager source for capture (empty until M2)
+:core:testing         Fixture portal (Ktor MockEngine), fake tokens, screenshot helper
+:feature:auth         PKCE sign-in in a Custom Tab, Keystore token store
+:feature:map          MapLibre Native, PMTiles offline, layer rendering, feature details
 :feature:capture      Reticle, fix averaging, offsets, vertex collection
 :feature:forms        Compose question renderers over :core:engine (no logic)
 :feature:sync         WorkManager drain over :core:engine fold/replay/outcome
 :feature:camera       CameraX plus the metadata stamp overlay
-:device:gnss          BLE NMEA, USB serial OTG, mock location provider
-:device:rangefinder   Bluetooth laser offset capture
+:feature:outbox       The Outbox screen (3a) and its row actions
+:feature:offline      Offline areas (1c) and the account and storage screen (1l)
+:device:gnss          BLE NMEA, USB serial OTG, mock location provider (later)
+:device:rangefinder   Bluetooth laser offset capture (later)
 ```
+
+Navigation: the back stack root is `Main`, the bottom-tab host (Collections,
+Map, Outbox). Form (1f), Camera (1j), Feature details (1h), Offline areas (1c)
+and Account (1l) are pushed on top as Navigation 3 keys in
+`app/.../ui/Destinations.kt`, each rendered by a composable from the module
+that owns it.
+
+Testing: JVM unit tests run in the CI `Android client` job. Emulator tests
+(`src/androidTest`) run in the `Android emulator` job against the fixture portal
+in `:core:testing`, with no network; see `clients/android/core/testing/README.md`.
 
 `:feature:forms` and `:feature:sync` contain no decision logic. If a
 pull request adds an `if` to either that decides whether a record is

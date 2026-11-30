@@ -93,7 +93,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       _state.update { it.copy(busy = true, error = null) }
       try {
-        val info = PortalClient.discover(url)
+        val info = app.discover(url)
         app.settings.portalUrl = url
         app.settings.portalInfoJson = json.encodeToString(PortalInfo.serializer(), info)
         app.connect(info)
