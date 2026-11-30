@@ -108,6 +108,7 @@ import type {
 } from '@gratis-gis/shared-types';
 import { resolveAssetRefSync } from '@gratis-gis/shared-types';
 import { AssetPicker } from '@/components/asset-picker';
+import { AppHeaderBar } from './app-header';
 import type { CustomBasemap } from '@/lib/custom-basemap';
 import { MapCanvas } from '../map/map-canvas';
 import { PickMapDialog } from '../editor/pick-map-dialog';
@@ -1193,6 +1194,7 @@ export function CustomAppDetail({
               themePresetId={app.themePresetId}
               themeTokens={resolvedThemeTokens}
               itemTitle={itemTitle}
+              header={app.header}
               onSetActiveTabIdx={setActiveTabIdx}
               onSelect={setSelectedWidgetId}
               onCanvasDrop={(kind, col, row, targetParentId, targetLayout) =>
@@ -2083,6 +2085,7 @@ function Canvas({
   themePresetId,
   themeTokens,
   itemTitle,
+  header,
   onSetActiveTabIdx,
   onSelect,
   onCanvasDrop,
@@ -2124,6 +2127,8 @@ function Canvas({
    * inline themed-containers render.
    */
   itemTitle: string;
+  /** The app's header settings, drawn above the canvas like the runtime. */
+  header: CustomAppData['header'];
   onSetActiveTabIdx: (widgetId: string, idx: number) => void;
   onSelect: (id: string | null) => void;
   onCanvasDrop: (
@@ -2793,8 +2798,13 @@ function Canvas({
       // of the canvas, no way to scroll if it goes off screen."
       // Theme font applied so the designer preview matches the runtime.
       style={{ fontFamily: 'var(--app-font, var(--font-sans))' }}
-      className="relative flex h-full w-full overflow-hidden rounded-lg border border-border bg-[hsl(var(--app-surface-0))]"
+      className="relative flex h-full w-full flex-col overflow-hidden rounded-lg border border-border bg-[hsl(var(--app-surface-0))]"
     >
+      {/* The app's header bar, so the logo, title and theme colors
+          show while designing the way they do in the runtime. */}
+      {header && header.show !== false ? (
+        <AppHeaderBar header={header} itemTitle={itemTitle} />
+      ) : null}
       <div
         ref={canvasRef}
         onDragOver={onDragOver}

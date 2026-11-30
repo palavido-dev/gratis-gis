@@ -255,7 +255,7 @@ export const APP_THEMES: Record<AppThemePresetId, AppThemeTokens> = {
       '--app-accent': '155 28% 38%',
       '--app-accent-ink': '45 50% 97%',
       '--app-accent-hover': '155 28% 30%',
-      '--app-header-bg': '155 22% 38%',
+      '--app-header-bg': '155 22% 30%',
       '--app-header-ink': '45 55% 96%',
       '--app-header-muted': '70 30% 97%',
       '--app-header-border': '155 22% 26%',
