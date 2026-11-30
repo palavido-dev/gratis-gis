@@ -141,10 +141,16 @@ and one PDF:
 6. Put a text value with markup (for example `<b>x</b>`) in a field and
    send it: ArcGIS removes unsafe markup, so check what arrives.
 
-For maps and groups, also check in ArcGIS: the web map opens, its layers
+For maps, groups and sharing, also check in ArcGIS: the web map opens, its layers
 draw in the same order as here, the filter, colours and popup fields are
 right, the starting view is right, the group exists, and each item is
-shared as the report says (and none is public).
+shared as the report says (and none is public). Then check what we could
+not confirm: make an item private here that was shared with the
+organization, run again, and see whether it stops being shared with the
+organization in ArcGIS. The run sends `org=false` only when the item is
+shared with groups too; if the organization share stays, tell us and the
+run will send it. Also take an item out of a group here and check it
+leaves that group in ArcGIS.
 
 Things the live run is the check for: the web map document as written
 (layer definition, renderer and popup shapes, the basemap tile address,
