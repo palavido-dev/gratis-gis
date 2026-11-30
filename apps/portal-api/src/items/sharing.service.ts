@@ -10,6 +10,7 @@ import {
   CLOSED_GEO_LIMIT,
   isClosedGeoLimit,
 } from '../common/closed-geo-limit.js';
+import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PolicyService } from '../policy/policy.service.js';
 import { buildEntityStore } from '../policy/entity-store.js';
@@ -272,14 +273,24 @@ export class SharingService {
     }
     const boundaryGeoms = new Map<string, unknown>();
     if (boundaryIds.size > 0) {
-      const rows = await this.prisma.item.findMany({
-        where: {
-          id: { in: Array.from(boundaryIds) },
-          type: 'geo_boundary',
-          deletedAt: null,
-        },
-        select: { id: true, data: true },
-      });
+      // System work: the ids come from the item's own tier and shares,
+      // and only the geometry is used. A boundary private to the item's
+      // org is hidden from a reader in another org, which would close
+      // the clip and hide every feature.
+      const rows = await runAsSystem('share-boundaries', async () =>
+        await this.prisma.item.findMany({
+          where: {
+            id: { in: Array.from(boundaryIds) },
+            type: 'geo_boundary',
+            deletedAt: null,
+            // The boundary must belong with the item: same org, or
+            // public (the rule ?clip= uses). Another org's private
+            // boundary closes the clip instead of being applied.
+            OR: [{ orgId: item.orgId }, { access: 'public' }],
+          },
+          select: { id: true, data: true },
+        }),
+      );
       for (const r of rows) {
         const geom = (r.data as { geometry?: unknown } | null)?.geometry;
         if (geom && typeof geom === 'object') boundaryGeoms.set(r.id, geom);
