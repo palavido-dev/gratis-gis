@@ -225,14 +225,14 @@ export class WhatsHereReportService {
   private async anonymous(req: ReportLayerRequest): Promise<LayerAccess> {
     const item = await this.prisma.item.findFirst({
       where: { id: req.itemId, type: 'data_layer', access: 'public', deletedAt: null },
-      select: { id: true, orgId: true, data: true, ...PUBLIC_TIER_SELECT },
+      select: { id: true, data: true, ...PUBLIC_TIER_SELECT },
     });
     if (!item) throw new NotFoundException();
     const layer = readLayer(item.data, req.layerKey);
     return {
       orgId: item.orgId,
       layer,
-      geoLimit: await publicTierGeoLimit(this.prisma, item.publicGeoBoundaryId),
+      geoLimit: await publicTierGeoLimit(this.prisma, item.publicGeoBoundaryId, item.orgId),
       readPickList: async (id) => {
         const pl = await this.prisma.item.findFirst({
           where: { id, access: 'public', deletedAt: null },
