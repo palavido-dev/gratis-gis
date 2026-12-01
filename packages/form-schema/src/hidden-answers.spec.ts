@@ -111,4 +111,52 @@ describe('hidden answers do not count (#1002)', () => {
     expect(requiredEngineVersion(form)).toBe(3);
     expect(requiredEngineVersion({ ...form, questions: [q({ id: 'x' })] })).toBe(1);
   });
+
+  it('a stale answer does not decide a later neq test', () => {
+    const f: FormSchema = {
+      ...form,
+      questions: [
+        q({ id: 'damage', type: 'boolean' }),
+        q({ id: 'kind', visibleIf: { op: 'eq', left: { ref: 'damage' }, right: { value: true } } }),
+        q({
+          id: 'followup',
+          visibleIf: { op: 'neq', left: { ref: 'kind' }, right: { value: 'water' } },
+        }),
+        q({
+          id: 'summary',
+          required: true,
+          visibleIf: { op: 'eq', left: { ref: 'followup' }, right: { value: 'foo' } },
+        }),
+      ],
+    };
+    const clean = { damage: false, followup: 'foo' };
+    const stale = { ...clean, kind: 'water' };
+    const errors = (r: object) => validate(f, r).errors.map((e) => e.questionId);
+    expect(errors(clean)).toEqual(['summary']);
+    expect(errors(stale)).toEqual(['summary']);
+  });
+
+  it('terminates on a visibility cycle', () => {
+    const f: FormSchema = {
+      ...form,
+      questions: [
+        q({
+          id: 'a',
+          visibleIf: {
+            op: 'not',
+            operand: { op: 'eq', left: { ref: 'b' }, right: { value: 'x' } },
+          },
+        }),
+        q({
+          id: 'b',
+          visibleIf: {
+            op: 'not',
+            operand: { op: 'eq', left: { ref: 'a' }, right: { value: 'x' } },
+          },
+        }),
+      ],
+    };
+    const first = evaluateFormState(f, { a: 'x', b: 'x' });
+    expect(evaluateFormState(f, { a: 'x', b: 'x' })).toEqual(first);
+  });
 });

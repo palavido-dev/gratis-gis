@@ -2530,28 +2530,55 @@ function calculateLevel(
 
 /**
  * The response as visibility and requiredness should read it: the
- * answers of hidden questions are removed, repeatedly, until nothing
- * more changes. A question that is hidden is not part of the answer,
- * so another question's `visibleIf` or `required` must not see what
- * it used to hold (#1002). One pass is not enough: hiding a parent
- * can hide its child, which can hide a grandchild. Keys only ever
- * leave, so the loop ends after at most one pass per question.
+ * answers of hidden questions are removed. A question that is hidden
+ * is not part of the answer, so another question's `visibleIf` or
+ * `required` must not see what it used to hold (#1002).
+ *
+ * One pass is not enough: hiding a parent can hide its child, which
+ * can hide a grandchild. And removing answers cumulatively is not
+ * enough either: a question hidden only because of a stale answer
+ * would stay removed after that answer is gone (a `neq` test
+ * downstream would then see it as empty). So each round rebuilds the
+ * hidden set from the original response minus the previous round's
+ * hidden set, until the set stops changing. A form without visibility
+ * cycles settles in at most depth + 1 rounds; the round cap only
+ * matters for a cycle, where it makes the result arbitrary but
+ * deterministic, the same in every client and on the server.
  *
  * `questions` is one level (the form, or a repeat group's children);
  * repeat instances are separate levels and are not entered. The
  * returned object is `response` itself when nothing was removed.
  */
 export function effectiveResponse(questions: Question[], response: Response): Response {
+  const cap = countLevel(questions) + 2;
+  let previous = '';
   let eff = response;
-  for (;;) {
+  for (let round = 0; round < cap; round += 1) {
     const hidden: string[] = [];
     collectHidden(questions, eff, true, hidden);
-    const drop = hidden.filter((id) => id in eff);
-    if (drop.length === 0) return eff;
-    const next: Response = { ...eff };
+    const drop = hidden.filter((id) => id in response);
+    const key = drop.join('\u0000');
+    if (key === previous) return eff;
+    previous = key;
+    if (drop.length === 0) {
+      eff = response;
+      continue;
+    }
+    const next: Response = { ...response };
     for (const id of drop) delete next[id];
     eff = next;
   }
+  return eff;
+}
+
+/** Questions at one level: non-repeat group children answer at the same level (#288). */
+function countLevel(questions: Question[]): number {
+  let n = 0;
+  for (const q of questions) {
+    n += 1;
+    if (q.type === 'group' && !q.repeat) n += countLevel(q.children);
+  }
+  return n;
 }
 
 function collectHidden(
