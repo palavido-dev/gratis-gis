@@ -21,7 +21,7 @@ GratisGIS ships no provider keys. Imagery providers license their tiles
 to the account holder, and several forbid sharing one account or key
 across separate companies (Stadia Maps) or reselling without a custom
 plan (MapTiler). A key per organization keeps each organization the
-licensee, and an operator of a hosted install is not reselling anything.
+licensee.
 
 Terms were checked on 2026-11-29 and change. Read the provider's terms
 before turning one on, and check the attribution text they require:
