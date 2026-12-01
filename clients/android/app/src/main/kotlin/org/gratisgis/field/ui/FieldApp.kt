@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -16,9 +18,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -37,7 +41,9 @@ import org.gratisgis.field.feature.map.FeatureDetailsPlaceholder
 import org.gratisgis.field.feature.map.MapPlaceholder
 import org.gratisgis.field.feature.offline.AccountPlaceholder
 import org.gratisgis.field.feature.offline.OfflineAreasPlaceholder
-import org.gratisgis.field.feature.outbox.OutboxPlaceholder
+import org.gratisgis.field.FieldApplication
+import org.gratisgis.field.feature.outbox.OutboxScreen
+import org.gratisgis.field.feature.outbox.observeBadge
 import org.gratisgis.field.ui.home.HomeScreen
 import org.gratisgis.field.ui.home.HomeViewModel
 
@@ -72,6 +78,9 @@ fun FieldApp(viewModel: HomeViewModel) {
 @Composable
 private fun MainTabs(viewModel: HomeViewModel, open: (NavKey) -> Unit) {
   var tab by rememberSaveable { mutableStateOf(Tab.Collections) }
+  val app = LocalContext.current.applicationContext as FieldApplication
+  // Rows not yet sent, for the Outbox tab's badge.
+  val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
   Scaffold(
     bottomBar = {
       NavigationBar {
@@ -79,7 +88,15 @@ private fun MainTabs(viewModel: HomeViewModel, open: (NavKey) -> Unit) {
           NavigationBarItem(
             selected = tab == t,
             onClick = { tab = t },
-            icon = { Icon(painterResource(t.icon), contentDescription = null) },
+            icon = {
+              if (t == Tab.Outbox && unsent > 0) {
+                BadgedBox(badge = { Badge(Modifier.testTag("badge.outbox")) { Text(unsent.toString()) } }) {
+                  Icon(painterResource(t.icon), contentDescription = null)
+                }
+              } else {
+                Icon(painterResource(t.icon), contentDescription = null)
+              }
+            },
             label = { Text(stringResource(t.label)) },
             modifier = Modifier.testTag(t.testTag),
           )
@@ -95,7 +112,7 @@ private fun MainTabs(viewModel: HomeViewModel, open: (NavKey) -> Unit) {
         // the crew). Debug builds, the emulator tests and the CI APK keep them.
         if (BuildConfig.DEBUG) DestinationShortcuts(open)
       }
-      Tab.Outbox -> OutboxPlaceholder(modifier)
+      Tab.Outbox -> OutboxScreen(app.outboxEnvironment, modifier)
     }
   }
 }

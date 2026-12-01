@@ -134,6 +134,33 @@ interface QueueDao {
   suspend fun byStatus(collectionId: String, status: String): List<QueueEntity>
   @Query("DELETE FROM queue WHERE collectionId = :collectionId AND id = :id") suspend fun delete(collectionId: String, id: String)
 
+  /** Every queued row, oldest first, for the Outbox screen and its badge. */
+  @Query("SELECT * FROM queue ORDER BY queuedAt") fun observeAll(): Flow<List<QueueEntity>>
+
+  /** Rows a drain can still send (pending or failed). Emits on every
+   *  change to the table, so the app reschedules the background drain. */
+  @Query("SELECT COUNT(*) FROM queue WHERE syncStatus IN ('pending', 'failed')")
+  fun observeSendableCount(): Flow<Int>
+
+  /** The collections that have at least one queued row. */
+  @Query("SELECT DISTINCT collectionId FROM queue") suspend fun queuedCollectionIds(): List<String>
+
+  /**
+   * Put a failed or refused row back in line: pending, with its
+   * refusal and attempt history cleared. Conditional, so a row a drain
+   * claimed in the meantime is left alone. Returns the rows changed.
+   */
+  @Query(
+    "UPDATE queue SET syncStatus = 'pending', failureJson = NULL, conflictCurrentJson = NULL, " +
+      "retryCount = NULL, lastAttemptAt = NULL " +
+      "WHERE collectionId = :collectionId AND id = :id AND syncStatus IN ('failed', 'rejected')",
+  )
+  suspend fun requeue(collectionId: String, id: String): Int
+
+  /** Delete a row unless a drain is sending it right now. */
+  @Query("DELETE FROM queue WHERE collectionId = :collectionId AND id = :id AND syncStatus != 'syncing'")
+  suspend fun deleteUnlessSending(collectionId: String, id: String): Int
+
   /**
    * Claim a row for a drain: flip it to 'syncing' and stamp the
    * attempt, but only if it is still in the state the caller saw.

@@ -8,6 +8,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import io.ktor.client.engine.HttpClientEngine
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.FieldDatabase
@@ -19,6 +20,14 @@ import org.gratisgis.field.core.network.PortalInfo
 import org.gratisgis.field.feature.auth.AuthSession
 import org.gratisgis.field.feature.auth.KeystoreTokenStore
 import org.gratisgis.field.feature.auth.TokenStore
+import org.gratisgis.field.feature.outbox.OutboxEnvironment
+import org.gratisgis.field.feature.sync.DrainContext
+import org.gratisgis.field.feature.sync.DrainEnvironment
+import org.gratisgis.field.feature.sync.DrainHost
+import org.gratisgis.field.feature.sync.DrainScheduler
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.serialization.json.Json
+import org.gratisgis.field.core.database.QueueEntity
 
 /**
  * Process-wide singletons. The engine is loaded once at process start
@@ -60,6 +69,73 @@ class FieldApplication : Application() {
     settings = PortalSettings(this)
     auth = AuthSession(KeystoreTokenStore(this))
     db = FieldDatabase.open(this)
+    startBackgroundSync()
+  }
+
+  /**
+   * Called after a queued row is thrown away from the Outbox, so what
+   * hangs off it (a photo's file and its upload row) goes too. Camera
+   * work registers here; nothing is registered until it does.
+   */
+  val discardHooks = CopyOnWriteArrayList<suspend (QueueEntity) -> Unit>()
+
+  /** What the Outbox screen and its tab badge need. */
+  val outboxEnvironment: OutboxEnvironment = object : OutboxEnvironment {
+    override val db: FieldDatabase get() = this@FieldApplication.db
+    override fun accountScope(): AccountScope? {
+      connectFromCache()
+      return this@FieldApplication.accountScope()
+    }
+    override suspend fun drainContext(): DrainContext? = this@FieldApplication.drainContext()
+    override suspend fun onDiscarded(row: QueueEntity) {
+      for (hook in discardHooks) hook(row)
+    }
+  }
+
+  /**
+   * Background drain: the worker finds its pieces through [DrainHost],
+   * and a new queued row (or the app starting with rows waiting)
+   * schedules it. The count query re-emits on every change to the
+   * queue table, so every caller that queues an edit is covered
+   * without knowing about the worker.
+   */
+  private fun startBackgroundSync() {
+    DrainHost.environment = DrainEnvironment { if (backgroundDrainEnabled) drainContext() else null }
+    appScope.launch {
+      db.queue().observeSendableCount().collect { n ->
+        if (n > 0 && backgroundDrainEnabled) DrainScheduler.enqueue(this@FieldApplication)
+      }
+    }
+  }
+
+  /**
+   * Whether queued rows are sent in the background. Always true in the
+   * app. The emulator tests turn it off (FixtureSession) so a test that
+   * inspects the queue is not racing a worker; the Outbox tests turn it
+   * on.
+   */
+  @Volatile
+  var backgroundDrainEnabled: Boolean = true
+
+  /**
+   * The pieces one drain needs for whoever is signed in, built from
+   * the cached discovery when no screen has connected yet (WorkManager
+   * can start the process with no UI). Null when nobody is signed in or
+   * no portal is known.
+   */
+  suspend fun drainContext(): DrainContext? {
+    val client = connectFromCache() ?: return null
+    val scope = accountScope() ?: return null
+    return DrainContext(db, engine.await(), client, scope)
+  }
+
+  @Synchronized
+  private fun connectFromCache(): PortalClient? {
+    portal?.let { return it }
+    val info = settings.portalInfoJson
+      ?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(PortalInfo.serializer(), it) }.getOrNull() }
+      ?: return null
+    return connect(info)
   }
 
   /**

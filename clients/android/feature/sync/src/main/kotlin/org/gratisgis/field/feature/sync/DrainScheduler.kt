@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.sync
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
+
+/**
+ * Asks WorkManager to run a [DrainWorker] once there is a connection.
+ *
+ * One unique work name, [ExistingWorkPolicy.KEEP]: calling this for
+ * every new queued row costs nothing while a drain is already waiting
+ * or running, and two drains never overlap. A row queued in the instant
+ * after a running worker last looked is picked up by that worker's
+ * retry (it retries while anything is still waiting), or by the next
+ * call.
+ */
+object DrainScheduler {
+  const val UNIQUE_NAME = "gratisgis-queue-drain"
+
+  /** First retry delay; doubles each time (WorkManager caps it at 5 hours). */
+  const val BACKOFF_SECONDS = 30L
+
+  fun enqueue(context: Context) {
+    val request = OneTimeWorkRequestBuilder<DrainWorker>()
+      .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+      .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
+      .build()
+    WorkManager.getInstance(context.applicationContext)
+      .enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.KEEP, request)
+  }
+}
