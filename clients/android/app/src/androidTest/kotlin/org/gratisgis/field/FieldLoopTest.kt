@@ -8,6 +8,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -101,7 +102,9 @@ class FieldLoopTest {
 
   /** Photo question of the open form: the camera opens, one picture is taken, back to the form. */
   private fun takePhoto() {
-    flow.tap("form.photo.add.photo")
+    // The question can be below the fold of the form: scroll to it, as a person would.
+    flow.waitForTag("form.photo.add.photo")
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
     flow.waitForTag("screen.camera")
     flow.waitFor(what = "shutter enabled") {
       compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
