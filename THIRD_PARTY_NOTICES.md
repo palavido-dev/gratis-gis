@@ -51,6 +51,12 @@ outside of npm, with their licenses and provenance.
   `apps/portal-web/src/app/items/[id]/map/map-icons.ts` by
   `scripts/gen-map-icons.cjs`, used as map point symbols.
 
+## Android app tab icons derived from lucide
+
+- Source: [lucide](https://lucide.dev/), ISC-licensed.
+- What we ship: the `list`, `map` and `send` glyphs as Android vector
+  drawables in `clients/android/core/design/src/main/res/drawable/`.
+
 ## open-geocode
 
 - Source: [open-geocode](https://github.com/open-geocode-rs/open-geocode),

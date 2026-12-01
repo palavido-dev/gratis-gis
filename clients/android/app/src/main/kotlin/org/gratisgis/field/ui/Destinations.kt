@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui
+
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.navigation3.runtime.NavKey
+import kotlinx.serialization.Serializable
+import org.gratisgis.field.core.design.R as Design
+
+/**
+ * Every place the app can be, as Navigation 3 back stack keys. [Main]
+ * is the tab host and always sits at the bottom; the rest are pushed on
+ * top of it. Keys with no arguments are `data object`s for now: the
+ * brief that builds a screen turns its key into a `data class` with the
+ * ids it needs (a collection id, a feature global id) and adds the
+ * argument where it pushes the key.
+ */
+@Serializable
+data object Main : NavKey
+
+/** 1f: the form over the map. Built by F1. */
+@Serializable
+data object FormDestination : NavKey
+
+/** 1j: the camera. Built by A1. */
+@Serializable
+data object CameraDestination : NavKey
+
+/** 1h: feature details. Built by M3. */
+@Serializable
+data object FeatureDetailsDestination : NavKey
+
+/** 1c: offline areas. Built by O2. */
+@Serializable
+data object OfflineAreasDestination : NavKey
+
+/** 1l: account and storage. Built by O2. */
+@Serializable
+data object AccountDestination : NavKey
+
+/** The three bottom tabs (design 1b, 1d, 3a). */
+enum class Tab(
+  @StringRes val label: Int,
+  @DrawableRes val icon: Int,
+  val testTag: String,
+) {
+  Collections(Design.string.screen_collections, Design.drawable.ic_tab_collections, "tab.collections"),
+  Map(Design.string.screen_map, Design.drawable.ic_tab_map, "tab.map"),
+  Outbox(Design.string.screen_outbox, Design.drawable.ic_tab_outbox, "tab.outbox"),
+}

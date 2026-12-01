@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import org.gratisgis.field.theme.GratisGISFieldTheme
-import org.gratisgis.field.ui.home.HomeScreen
+import org.gratisgis.field.core.design.GratisGISFieldTheme
+import org.gratisgis.field.ui.FieldApp
 import org.gratisgis.field.ui.home.HomeViewModel
 
 class MainActivity : ComponentActivity() {
@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
     setContent {
       GratisGISFieldTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-          HomeScreen(viewModel = viewModel)
+          FieldApp(viewModel = viewModel)
         }
       }
     }

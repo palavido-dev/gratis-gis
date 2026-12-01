@@ -1,0 +1,6 @@
+{
+  "issuer": "{{BASE}}/auth/realms/gratis-gis",
+  "authorization_endpoint": "{{BASE}}/auth/realms/gratis-gis/protocol/openid-connect/auth",
+  "token_endpoint": "{{BASE}}/auth/realms/gratis-gis/protocol/openid-connect/token",
+  "end_session_endpoint": "{{BASE}}/auth/realms/gratis-gis/protocol/openid-connect/logout"
+}

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <!-- Only words used by more than one module belong here (tab names, Back).
+         A feature module keeps its own strings in its own res/values*/strings.xml. -->
+    <string name="screen_collections">Collections</string>
+    <string name="screen_map">Map</string>
+    <string name="screen_outbox">Outbox</string>
+    <string name="screen_capture">Capture</string>
+    <string name="screen_form">Form</string>
+    <string name="screen_camera">Camera</string>
+    <string name="screen_feature_details">Feature details</string>
+    <string name="screen_offline_areas">Offline areas</string>
+    <string name="screen_account">Account</string>
+    <string name="placeholder_body">This screen is being built.</string>
+    <string name="nav_back">Back</string>
+</resources>
