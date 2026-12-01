@@ -19,6 +19,8 @@ import org.gratisgis.field.core.engine.loadFromAssets
 import java.io.File
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalInfo
+import org.gratisgis.field.core.location.LocationSource
+import org.gratisgis.field.core.location.PlatformLocationSource
 import org.gratisgis.field.feature.auth.AuthSession
 import org.gratisgis.field.feature.auth.KeystoreTokenStore
 import org.gratisgis.field.feature.auth.TokenStore
@@ -70,6 +72,23 @@ class FieldApplication : Application() {
 
   /** Whether the device has a network. Tests override it (the radio cannot be switched off from a test). */
   val connectivity: Connectivity by lazy { Connectivity(this) }
+
+  /**
+   * The device position, foreground only. The platform LocationManager
+   * unless a test installs its own ([useLocationSource]).
+   */
+  val locationSource: LocationSource get() = locationOverride ?: platformLocation
+
+  private val platformLocation: LocationSource by lazy { PlatformLocationSource(this) }
+
+  @Volatile
+  private var locationOverride: LocationSource? = null
+
+  /** Test seam: a [org.gratisgis.field.core.location.ManualLocationSource] in place of the radio. Null restores the platform one. */
+  internal fun useLocationSource(source: LocationSource?) {
+    locationOverride?.stop()
+    locationOverride = source
+  }
 
   /** What the Map tab draws: Room plus the web map's order and basemap. */
   val mapRepository: MapRepository by lazy {

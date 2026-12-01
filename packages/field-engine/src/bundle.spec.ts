@@ -205,6 +205,29 @@ const cases: Array<[string, unknown]> = [
     },
   ],
   ['feature.isServerStampedField', { name: 'submitted_by' }],
+  [
+    'geometry.validate',
+    { geometry: { type: 'Polygon', coordinates: [[[0, 0], [2, 2], [2, 0], [0, 2], [0, 0]]] }, expected: 'Polygon' },
+  ],
+  ['geometry.validate', { geometry: { type: 'Point', coordinates: [-117, 34] } }],
+  [
+    'feature.stampGps',
+    {
+      fields: [{ name: 'accuracy', label: 'accuracy', type: 'number', nullable: true }],
+      properties: { a: 1 },
+      geometry: { type: 'Point', coordinates: [-117, 34] },
+      fix: {
+        lon: -117,
+        lat: 34,
+        accuracyM: 4,
+        altitudeM: null,
+        altitudeAccuracyM: null,
+        headingDeg: null,
+        speedMps: null,
+        fixAt: 1790000000000,
+      },
+    },
+  ],
   ['feature.schemaCanonical', { fields }],
   [
     'filter.matches',

@@ -26,7 +26,10 @@ import org.gratisgis.field.core.database.DraftEntity
 import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.engine.CallResult
+import org.gratisgis.field.core.location.GpsFix
 import org.gratisgis.field.feature.camera.PhotoTarget
+import org.gratisgis.field.feature.capture.FieldEnginePlacement
+import org.gratisgis.field.ui.capture.FeatureStamps
 import org.gratisgis.field.feature.forms.FieldEngineFormEngine
 import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.FormSnapshot
@@ -67,6 +70,15 @@ class FormCaptureViewModel(
   /** Where the record goes. The map lane supplies a real one; until it
    *  merges the collection screen passes the centre of the offline area. */
   private val geometry: JsonElement?,
+  /** The device fix the record was placed with; the engine stamps it into the layer's GPS columns when it applies. */
+  private val gpsFix: GpsFix? = null,
+  /**
+   * Whether the answers are kept as a draft. A feature placed on the
+   * map is not: a draft holds the answers but not where it was
+   * placed, so reopening one later would put the record at the wrong
+   * spot. Backing out of such a form discards it.
+   */
+  private val keepDraft: Boolean = true,
 ) : AndroidViewModel(application) {
 
   private val app get() = getApplication<Application>() as FieldApplication
@@ -193,7 +205,7 @@ class FormCaptureViewModel(
 
   /** Write the draft now. A draft with no answers is not worth keeping. */
   private suspend fun persist() {
-    if (submitted || session == null) return
+    if (submitted || session == null || !keepDraft) return
     val owner = scope ?: return
     persistLock.withLock {
       val snap = _state.value.snapshot
@@ -230,7 +242,14 @@ class FormCaptureViewModel(
 
   fun leave(onDone: () -> Unit) {
     viewModelScope.launch {
-      runCatching { persist() }
+      if (!keepDraft && !submitted) {
+        // Nothing is kept, so photos taken for it go too.
+        runCatching {
+          scope?.let { app.blobStore.deleteForFeature(it, collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId) }
+        }
+      } else {
+        runCatching { persist() }
+      }
       onDone()
     }
   }
@@ -246,7 +265,12 @@ class FormCaptureViewModel(
           is SubmitOutcome.Valid -> {
             val engine = app.engine.await()
             val featureId = _state.value.draftId
-            val stamped = stamp(layer, out.properties, owner.userId)
+            val stamped = FieldEnginePlacement { engine }.stampGps(
+              layer.fieldsJson,
+              FeatureStamps.submission(engine, layer, out.properties, owner.userId),
+              geometry,
+              gpsFix,
+            )
             // The photos may be sent now. This comes before the insert is
             // queued, never after: a drain between the two would send the
             // record without them. Released photos with no queued insert
@@ -279,26 +303,6 @@ class FormCaptureViewModel(
       } finally {
         _state.update { it.copy(busy = false) }
       }
-    }
-  }
-
-  /** Fill the server-stamped columns the layer declares, as the web runtime does before it queues. */
-  private suspend fun stamp(layer: LayerEntity, properties: JsonObject, userId: String): JsonObject {
-    val engine = app.engine.await()
-    val r = engine.call(
-      "feature.stamp",
-      buildJsonObject {
-        put("fields", json.parseToJsonElement(layer.fieldsJson))
-        put("properties", properties)
-        put("context", buildJsonObject {
-          put("userId", userId)
-          put("capturedAt", Instant.now().toString())
-        })
-      },
-    )
-    return when (r) {
-      is CallResult.Ok -> r.result.jsonObject
-      is CallResult.Error -> error("${r.code}: ${r.message}")
     }
   }
 

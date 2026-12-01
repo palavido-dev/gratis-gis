@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="capture_add">Adicionar feição</string>
+    <string name="capture_pick_title">O que você vai adicionar?</string>
+    <string name="capture_kind_point">Ponto</string>
+    <string name="capture_kind_line">Linha</string>
+    <string name="capture_kind_polygon">Polígono</string>
+    <string name="capture_my_location">Minha localização</string>
+    <string name="capture_crosshair">Retículo</string>
+    <string name="capture_average">Média de %1$d leituras</string>
+    <string name="capture_averaging">Média de %1$d de %2$d leituras, ±%3$s m. Fique parado, ou aceite agora.</string>
+    <string name="capture_averaging_waiting">Média de %1$d de %2$d leituras. Aguardando uma leitura precisa.</string>
+    <string name="capture_accept_now">Aceitar agora</string>
+    <string name="capture_vertex_here">Adicionar vértice</string>
+    <string name="capture_vertex_gps">Vértice na minha localização</string>
+    <string name="capture_vertices">Vértices: %1$d</string>
+    <string name="capture_undo">Desfazer</string>
+    <string name="capture_finish">Concluir</string>
+    <string name="capture_cancel">Fechar</string>
+    <string name="capture_reticle">Retículo no centro do mapa</string>
+    <string name="capture_gps_waiting">Aguardando sinal de GPS</string>
+    <string name="capture_gps_off">O GPS está desligado</string>
+    <string name="capture_gps_no_permission">A localização está desativada. Toque para permitir.</string>
+    <string name="capture_gps_accuracy">GPS ±%1$s m</string>
+    <string name="capture_gps_accuracy_sats">GPS ±%1$s m · %2$d satélites</string>
+    <string name="capture_gps_accuracy_unknown">GPS, precisão desconhecida</string>
+    <string name="capture_permission_title">Usar sua localização?</string>
+    <string name="capture_permission_body">O GratisGIS usa sua localização para colocar novas feições onde você está. Ela só é lida enquanto o app está aberto e só é salva junto com as feições que você envia.</string>
+    <string name="capture_permission_continue">Continuar</string>
+    <string name="capture_permission_not_now">Agora não</string>
+    <string name="capture_problem_too_few">São necessários pelo menos %1$d vértices diferentes; há %2$d.</string>
+    <string name="capture_problem_self_intersection">O polígono se cruza. Desfaça um vértice ou coloque-o em outro lugar.</string>
+    <string name="capture_problem_zero_area">O polígono não envolve nenhuma área.</string>
+    <string name="capture_problem_not_closed">O polígono não está fechado.</string>
+    <string name="capture_problem_position">Esta posição não pode ser salva.</string>
+    <string name="capture_problem_engine">Não foi possível verificar a forma. Tente novamente.</string>
+    <string name="capture_notice_no_fix">Ainda sem sinal de GPS. Use o retículo, ou espere o aviso mostrar uma precisão.</string>
+    <string name="capture_notice_no_center">O mapa ainda não está pronto.</string>
+</resources>

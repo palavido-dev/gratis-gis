@@ -62,6 +62,8 @@ import org.maplibre.android.maps.MapView
  * @param controller handle for the capture flow; see [MapController].
  * @param onIdentify a tap landed on a feature. M3 opens the details screen from it.
  * @param onLocate the locate button was pressed. M2 starts watching the fix.
+ * @param onCollectionChanged the collection on screen changed (null when none),
+ *   so the capture flow knows which layers can be added to.
  */
 @Composable
 fun MapScreen(
@@ -72,6 +74,7 @@ fun MapScreen(
   controller: MapController = remember { MapController() },
   onIdentify: (IdentifiedFeature) -> Unit = {},
   onLocate: () -> Unit = {},
+  onCollectionChanged: (String?) -> Unit = {},
 ) {
   var collections by remember { mutableStateOf<List<MapCollection>?>(null) }
   var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -84,6 +87,8 @@ fun MapScreen(
       selectedId = list.firstOrNull { it.id == preferredCollectionId }?.id ?: list.firstOrNull()?.id
     }
   }
+  val onCollectionChangedNow by rememberUpdatedState(onCollectionChanged)
+  LaunchedEffect(selectedId) { onCollectionChangedNow(selectedId) }
   // Reload when the collection changes and when the network comes or goes:
   // the web map's order and basemap are only fetched while online.
   LaunchedEffect(selectedId, online) {

@@ -72,7 +72,7 @@ class MapRepository(
     val sampled = ArrayList<kotlinx.serialization.json.JsonElement>()
     for (spec in layers) {
       val rows = db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey)
-      geoJson[spec.id] = featureCollection(rows.map { it.featureJson })
+      geoJson[spec.id] = featureCollection(rows.map { it.featureJson } + queuedInserts(account, collectionId, spec, rows.map { it.globalId }.toSet()))
       if (sampled.size < BOUNDS_SAMPLE) {
         rows.take(BOUNDS_SAMPLE - sampled.size).forEach { row ->
           runCatching { json.parseToJsonElement(row.featureJson) }.getOrNull()?.let(sampled::add)
@@ -107,7 +107,48 @@ class MapRepository(
 
   /** One layer's current cached features, for a refresh after an edit. */
   suspend fun layerGeoJson(collectionId: String, spec: MapLayerSpec): String = withContext(Dispatchers.IO) {
-    featureCollection(db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey).map { it.featureJson })
+    val rows = db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey)
+    featureCollection(rows.map { it.featureJson } + queuedInserts(scope(), collectionId, spec, rows.map { it.globalId }.toSet()))
+  }
+
+  /**
+   * Features captured on this device and not yet on the server, as
+   * Feature texts, so a new record is on the map the moment it is
+   * queued and stays there until the server copy arrives. Rejected
+   * rows are left out (they wait in the Outbox for a decision), and so
+   * is any row whose feature the cache already holds.
+   */
+  private suspend fun queuedInserts(
+    account: AccountScope?,
+    collectionId: String,
+    spec: MapLayerSpec,
+    cachedIds: Set<String>,
+  ): List<String> {
+    if (account == null) return emptyList()
+    return db.queue().forCollection(collectionId)
+      .filter {
+        it.op == "insert" && it.dataLayerId == spec.dataLayerId && it.layerKey == spec.layerKey &&
+          account.ownsQueueRow(it) && it.syncStatus != "rejected" && it.syncStatus != "synced" &&
+          it.globalId !in cachedIds && it.geometryJson != null
+      }
+      .mapNotNull { row ->
+        runCatching {
+          val props = row.propertiesJson?.let { json.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap())
+          kotlinx.serialization.json.buildJsonObject {
+            put("type", JsonPrimitive("Feature"))
+            put("id", JsonPrimitive(row.globalId))
+            put("geometry", json.parseToJsonElement(row.geometryJson!!))
+            put(
+              "properties",
+              kotlinx.serialization.json.buildJsonObject {
+                props.forEach { (k, v) -> put(k, v) }
+                put("_global_id", JsonPrimitive(row.globalId))
+                put("_queued", JsonPrimitive(true))
+              },
+            )
+          }.toString()
+        }.getOrNull()
+      }
   }
 
   private suspend fun descriptorFor(mapId: String): MapDescriptor {

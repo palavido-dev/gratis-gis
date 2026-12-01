@@ -89,6 +89,9 @@ import {
   type DeltaPageLike,
 } from '../../shared-types/src/delta-sync';
 import { sanitizeOfflineMessage } from '../../shared-types/src/offline-message';
+import { validateGeometry } from '../../shared-types/src/geometry-validate';
+import { stampGpsMetadata, type GpsPosition } from '../../shared-types/src/gps-metadata-stamp';
+import { placedAtGpsFix } from '../../shared-types/src/gps-placement';
 
 /**
  * Every function the host can call, keyed by its wire name. Each takes
@@ -147,6 +150,31 @@ export const SURFACE = {
     properties: Record<string, unknown>;
     context: SubmissionStampContext;
   }) => stampSubmissionMetadata(a.fields, a.properties, a.context),
+
+  /** Is a placed geometry fit to save: enough vertices, sane
+   *  coordinates, no self-crossing polygon ring. `expected` is the
+   *  layer's geometry type when it has one. */
+  'geometry.validate': (a: {
+    geometry: unknown;
+    expected?: 'Point' | 'LineString' | 'Polygon';
+  }) => validateGeometry(a.geometry, a.expected),
+
+  /** Fill the GPS metadata columns a layer declares (accuracy,
+   *  altitude, fix time, ...) from the device fix, when the geometry
+   *  is a point placed at that fix. Returns the properties, changed
+   *  or not. A value already in `properties` is never overwritten. */
+  'feature.stampGps': (a: {
+    fields?: FeatureField[];
+    properties?: Record<string, unknown>;
+    geometry?: { type: string; coordinates?: unknown } | null;
+    fix?: GpsPosition | null;
+  }) => {
+    const properties = a.properties ?? {};
+    const fix = a.fix ?? null;
+    return placedAtGpsFix(a.geometry, fix)
+      ? stampGpsMetadata(a.fields ?? [], properties, fix)
+      : properties;
+  },
 
   /** Whether a column is one the server fills, so no form should ask. */
   'feature.isServerStampedField': (a: { name: string }) => isServerStampedField(a.name),

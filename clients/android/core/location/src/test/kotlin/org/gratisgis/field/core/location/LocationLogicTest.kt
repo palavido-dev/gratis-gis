@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.core.location
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LocationLogicTest {
+
+  private fun fix(lat: Double, lon: Double, acc: Double? = 3.0, at: Long = 0, alt: Double? = null) =
+    GpsFix(lat = lat, lon = lon, accuracyM = acc, altitudeM = alt, fixAtMs = 1_000 + at, elapsedMs = at)
+
+  @Test
+  fun averageOfFiveFixesIsTheMeanPosition() {
+    val a = FixAverager(target = 5)
+    val offsets = listOf(0.0, 2.0, -2.0, 4.0, -4.0)
+    offsets.forEachIndexed { i, d -> assertTrue(a.add(fix(34.0 + d * 1e-6, -117.0 - d * 1e-6, 3.0, at = i.toLong()))) }
+    assertTrue(a.complete)
+    val r = a.result()!!
+    assertEquals(34.0, r.lat, 1e-9)
+    assertEquals(-117.0, r.lon, 1e-9)
+    assertEquals(3.0, r.accuracyM!!, 1e-9)
+  }
+
+  @Test
+  fun reportedAccuracyIsTheMeanOfTheFixesNotABetterTheoreticalFigure() {
+    val a = FixAverager(target = 4)
+    listOf(2.0, 4.0, 2.0, 4.0).forEachIndexed { i, acc -> a.add(fix(34.0, -117.0, acc, i.toLong())) }
+    assertEquals(3.0, a.accuracyM!!, 1e-9)
+  }
+
+  @Test
+  fun fixesWorseThanTheLimitAreRejectedAndCounted() {
+    val a = FixAverager(target = 3, rejectOverM = 5.0)
+    assertFalse(a.add(fix(34.0, -117.0, 9.0, 0)))
+    assertTrue(a.add(fix(34.0, -117.0, 4.0, 1)))
+    assertEquals(1, a.size)
+    assertEquals(1, a.rejected)
+    assertFalse(a.complete)
+  }
+
+  @Test
+  fun theSameFixTwiceCountsOnce() {
+    val a = FixAverager(target = 3)
+    assertTrue(a.add(fix(34.0, -117.0, 3.0, 7)))
+    assertFalse(a.add(fix(34.0, -117.0, 3.0, 7)))
+    assertEquals(1, a.size)
+  }
+
+  @Test
+  fun anEmptyAveragerHasNoResult() {
+    assertNull(FixAverager().result())
+    assertNull(FixAverager().accuracyM)
+  }
+
+  @Test
+  fun noRejectLimitKeepsEverything() {
+    val a = FixAverager(target = 2, rejectOverM = null)
+    assertTrue(a.add(fix(34.0, -117.0, 80.0, 0)))
+    assertTrue(a.add(fix(34.0, -117.0, 90.0, 1)))
+    assertTrue(a.complete)
+  }
+
+  @Test
+  fun fixAgeIsOnTheMonotonicClock() {
+    val f = fix(34.0, -117.0, at = 5_000)
+    assertEquals(2_000, f.ageMs(7_000))
+    assertEquals(0, f.ageMs(1_000))
+    assertFalse(GpsBanners.isStale(f, 5_000 + 10_000))
+    assertTrue(GpsBanners.isStale(f, 5_000 + 10_001))
+  }
+
+  @Test
+  fun bandsFollowTheWebRuntime() {
+    assertEquals(GpsBand.Excellent, GpsBanners.band(5.0))
+    assertEquals(GpsBand.Good, GpsBanners.band(5.1))
+    assertEquals(GpsBand.Good, GpsBanners.band(15.0))
+    assertEquals(GpsBand.Fair, GpsBanners.band(50.0))
+    assertEquals(GpsBand.Poor, GpsBanners.band(50.1))
+    assertEquals(GpsBand.Unknown, GpsBanners.band(null))
+  }
+
+  @Test
+  fun bannerStateMapping() {
+    val now = 100_000L
+    val fresh = fix(34.0, -117.0, 4.0, at = now - 1_000)
+    val old = fix(34.0, -117.0, 4.0, at = now - 60_000)
+    assertEquals(GpsBanner.NoPermission, GpsBanners.of(LocationState(permissionGranted = false), now))
+    assertEquals(GpsBanner.Off, GpsBanners.of(LocationState(permissionGranted = true, providerEnabled = false), now))
+    assertEquals(GpsBanner.WaitingForFix, GpsBanners.of(LocationState(permissionGranted = true), now))
+    assertEquals(GpsBanner.WaitingForFix, GpsBanners.of(LocationState(permissionGranted = true, fix = old), now))
+    assertEquals(
+      GpsBanner.Accuracy(4.0, GpsBand.Excellent, 12, 18),
+      GpsBanners.of(LocationState(permissionGranted = true, fix = fresh, satellitesUsed = 12, satellitesInView = 18), now),
+    )
+  }
+
+  @Test
+  fun permissionBeatsProviderOff() {
+    assertEquals(
+      GpsBanner.NoPermission,
+      GpsBanners.of(LocationState(permissionGranted = false, providerEnabled = false), 0),
+    )
+  }
+
+  @Test
+  fun engineJsonCarriesTheFixAndNullsForMissingFields() {
+    val j = fix(34.5, -117.5, 3.0, at = 10).toEngineJson()
+    assertEquals("34.5", j["lat"].toString())
+    assertEquals("-117.5", j["lon"].toString())
+    assertEquals("null", j["altitudeM"].toString())
+    assertEquals("1010", j["fixAt"].toString())
+  }
+
+  @Test
+  fun aFixSurvivesTheEngineJsonRoundTripExceptItsClock() {
+    val f = GpsFix(34.5, -117.5, 3.5, 100.0, 4.0, 90.0, 1.5, 1_700_000_000_000, 55, 9)
+    val back = GpsFix.fromEngineJson(f.toEngineJson())!!
+    assertEquals(f.copy(elapsedMs = 0), back)
+    assertNull(GpsFix.fromEngineJson(kotlinx.serialization.json.JsonObject(emptyMap())))
+  }
+}

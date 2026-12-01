@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// :feature:capture: Owned by M2: reticle, fix averaging, vertex collection.
-// Placeholder screen from N1; the owning brief replaces it.
+// :feature:capture: Owned by M2: placing a point, line or polygon with the
+// reticle, the GPS and fix averaging, and the GPS banner (screens 1d, 1e).
 plugins {
   alias(libs.plugins.android.library)
   alias(libs.plugins.compose.compiler)
@@ -26,9 +26,21 @@ kotlin {
 }
 
 dependencies {
+  api(project(":core:location"))
   implementation(project(":core:design"))
+  implementation(project(":core:engine"))
+  // The sketch overlay, the camera centre and `LatLon` live with the map.
+  implementation(project(":feature:map"))
+  api(libs.kotlinx.serialization.json)
+  implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.lifecycle.runtime.compose)
+  implementation(libs.androidx.lifecycle.viewmodel.compose)
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.material3)
+
+  testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
 }

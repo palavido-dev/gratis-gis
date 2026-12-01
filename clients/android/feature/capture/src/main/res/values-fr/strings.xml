@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="capture_add">Ajouter un objet</string>
+    <string name="capture_pick_title">Que voulez-vous ajouter?</string>
+    <string name="capture_kind_point">Point</string>
+    <string name="capture_kind_line">Ligne</string>
+    <string name="capture_kind_polygon">Polygone</string>
+    <string name="capture_my_location">Ma position</string>
+    <string name="capture_crosshair">Réticule</string>
+    <string name="capture_average">Moyenne de %1$d positions</string>
+    <string name="capture_averaging">Moyenne de %1$d sur %2$d positions, ±%3$s m. Ne bougez pas, ou acceptez maintenant.</string>
+    <string name="capture_averaging_waiting">Moyenne de %1$d sur %2$d positions. En attente d\'une position précise.</string>
+    <string name="capture_accept_now">Accepter maintenant</string>
+    <string name="capture_vertex_here">Ajouter un sommet</string>
+    <string name="capture_vertex_gps">Sommet à ma position</string>
+    <string name="capture_vertices">Sommets : %1$d</string>
+    <string name="capture_undo">Annuler</string>
+    <string name="capture_finish">Terminer</string>
+    <string name="capture_cancel">Fermer</string>
+    <string name="capture_reticle">Réticule au centre de la carte</string>
+    <string name="capture_gps_waiting">En attente du signal GPS</string>
+    <string name="capture_gps_off">Le GPS est désactivé</string>
+    <string name="capture_gps_no_permission">La localisation est désactivée. Touchez pour l\'autoriser.</string>
+    <string name="capture_gps_accuracy">GPS ±%1$s m</string>
+    <string name="capture_gps_accuracy_sats">GPS ±%1$s m · %2$d satellites</string>
+    <string name="capture_gps_accuracy_unknown">GPS, précision inconnue</string>
+    <string name="capture_permission_title">Utiliser votre position?</string>
+    <string name="capture_permission_body">GratisGIS utilise votre position pour placer les nouveaux objets là où vous vous trouvez. Elle n\'est lue que lorsque l\'application est ouverte, et n\'est enregistrée qu\'avec les objets que vous envoyez.</string>
+    <string name="capture_permission_continue">Continuer</string>
+    <string name="capture_permission_not_now">Pas maintenant</string>
+    <string name="capture_problem_too_few">Il faut au moins %1$d sommets différents; il y en a %2$d.</string>
+    <string name="capture_problem_self_intersection">Le polygone se croise. Annulez un sommet ou placez-le ailleurs.</string>
+    <string name="capture_problem_zero_area">Le polygone n\'entoure aucune surface.</string>
+    <string name="capture_problem_not_closed">Le polygone n\'est pas fermé.</string>
+    <string name="capture_problem_position">Cette position ne peut pas être enregistrée.</string>
+    <string name="capture_problem_engine">La forme n\'a pas pu être vérifiée. Réessayez.</string>
+    <string name="capture_notice_no_fix">Pas encore de signal GPS. Utilisez le réticule, ou attendez que la bannière indique une précision.</string>
+    <string name="capture_notice_no_center">La carte n\'est pas encore prête.</string>
+</resources>
