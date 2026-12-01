@@ -2,12 +2,14 @@
 package org.gratisgis.field
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -188,15 +190,24 @@ class OutboxTest {
     )
     openOutbox()
 
-    for (status in listOf("Waiting", "Sending", "Failed", "Conflict")) {
+    // The emulator screen is small, so a long list composes only what is
+    // on screen: scroll to each state in turn.
+    waitForTag("outbox.list")
+    val list = compose.onNodeWithTag("outbox.list")
+    for (status in listOf("Conflict", "Failed", "Sending", "Waiting")) {
+      list.performScrollToNode(hasTestTag("outbox.status.$status"))
       waitForTag("outbox.status.$status")
     }
+    compose.waitForIdle()
+    Screenshots.captureScreen("outbox-four-states-bottom")
+    list.performScrollToNode(hasTestTag("outbox.status.Failed"))
     compose.onNodeWithText("Species is not one of the allowed values for this layer.").assertIsDisplayed()
+    list.performScrollToNode(hasTestTag("outbox.status.Conflict"))
     // The tab badge counts everything not yet sent.
     compose.onNodeWithTag("badge.outbox").assertIsDisplayed()
     assertTrue(compose.onAllNodesWithText("4", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
     compose.waitForIdle()
-    Screenshots.captureScreen("outbox-four-states")
+    Screenshots.captureScreen("outbox-four-states-top")
   }
 
   @Test
