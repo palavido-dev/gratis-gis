@@ -9,3 +9,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Signing material never goes in the repo (docs/operations/android-signing.md).
+*.jks
+*.keystore
+*.p12
