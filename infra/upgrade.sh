@@ -8,10 +8,11 @@
 #   ./infra/upgrade.sh --check      look at this server, change nothing
 #   ./infra/upgrade.sh --rollback   go back to the last safety copy
 #
-# An install that is older than this script can fetch it and run it:
+# An install that is older than this script can fetch it from the
+# release it is moving to (use that release's tag in the address, never
+# main, so the script is the one that was tested with that release):
 #
-#   curl -fsSL https://raw.githubusercontent.com/palavido-dev/gratis-gis/main/infra/upgrade.sh | bash
-#   curl -fsSL .../infra/upgrade.sh | bash -s -- 2.0.0
+#   curl -fsSL https://raw.githubusercontent.com/palavido-dev/gratis-gis/v2.0.0/infra/upgrade.sh | sudo bash -s -- 2.0.0
 #
 # What it does, in order:
 #   1. Looks at the server: Docker, the current and the new version.
@@ -21,10 +22,13 @@
 #   5. Checks that everything came up (doctor.sh, migrations, restarts).
 #   6. Starts any optional services that were running before.
 #   7. Says what happened and where the safety copy is.
-# If step 4 or 5 fails after the database could have been changed, it
-# puts the safety copy back and reinstalls the old version by itself.
+# Once the site has been stopped, any failure, Ctrl-C or kill puts things
+# back: before the install started it starts the old site again; after,
+# it restores the safety copy and reinstalls the old version. If this
+# script itself is killed hard, the next run says so and tells you the
+# one command to finish the job (--rollback).
 #
-# Options (environment):
+# Environment:
 #   GRATIS_DIR=/opt/gratis-gis    where the install is (when run via curl)
 #   GG_SNAPSHOT_DIR=/var/backups/gratisgis   where safety copies go
 #   GG_MIN_BUILD_GB=6             free disk wanted for building images
@@ -36,7 +40,13 @@
 # Everything runs inside main() so a partly downloaded copy of this
 # script cannot run half of it, and so the script can safely replace
 # the files it was started from while it works.
+# shellcheck disable=SC2329  # the exit handler and its helpers run from traps
 set -euo pipefail
+
+# Absolute path of this file, taken before anything changes directory.
+# Empty when the script is piped in from curl.
+SCRIPT_SRC="$(readlink -f "${BASH_SOURCE[0]:-}" 2>/dev/null || true)"
+[[ -f "$SCRIPT_SRC" ]] || SCRIPT_SRC=""
 
 GG_STEPS=7
 GG_PROJECT="${GG_COMPOSE_PROJECT:-gratis-gis-prod}"
@@ -46,14 +56,29 @@ GG_SNAPSHOT_ROOT="${GG_SNAPSHOT_DIR:-/var/backups/gratisgis}"
 # volumes are skipped on purpose: deleting them only costs a rebuild.
 GG_KEEP_VOLUMES=(pgdata miniodata portal-api-backups caddy-data)
 
-# Absolute path of this file, taken before anything changes directory.
-# Empty when the script is piped in from curl.
-SCRIPT_SRC="$(readlink -f "${BASH_SOURCE[0]:-}" 2>/dev/null || true)"
-[[ -f "$SCRIPT_SRC" ]] || SCRIPT_SRC=""
+# State shared with the exit handler.
+GG_PHASE=""        # copy, deploy, manual, or empty (nothing to undo)
+GG_DIR=""          # the safety copy folder of this run
+GG_LOG=""          # where progress is also written
+GG_PID=""          # a background child to stop on exit
+GG_RC=0
+GG_SEEN=0
+GG_LIB_FILE=""
+GG_TMP=()
+GG_MARKER=""
+GG_OWNER=""
 
-say() { printf '%s\n' "$*"; }
-step() { printf '\n[%s/%s] %s\n' "$1" "$GG_STEPS" "$2"; }
-die() { printf '\nStopped: %s\n' "$*" >&2; exit 1; }
+# Output must never end the script: an SSH session that dropped makes
+# every write fail, and the upgrade still has to be able to finish.
+say() {
+  printf '%s\n' "$*" 2>/dev/null || true
+  if [[ -n "$GG_LOG" ]]; then printf '%s\n' "$*" >> "$GG_LOG" 2>/dev/null || true; fi
+}
+step() { say ""; say "[$1/$GG_STEPS] $2"; }
+die() {
+  printf '\nStopped: %s\n' "$*" >&2 || true
+  exit 1
+}
 
 usage() {
   cat <<'EOT'
@@ -64,7 +89,10 @@ Usage: upgrade.sh [version] [--check] [--yes] [--snapshot-dir DIR]
   2.0.0          upgrade to that release
   --check        look at this server and change nothing
   --yes          do not ask before starting
-  --rollback     put the last safety copy and the old version back
+  --rollback     put the last complete safety copy and the old version back
+
+The site is offline while it runs. Run it in tmux or screen if you can;
+it also carries on if the connection drops.
 EOT
   exit 0
 }
@@ -72,9 +100,9 @@ EOT
 # Where the install lives: next to this script when it is inside a
 # checkout, otherwise GRATIS_DIR, /opt/gratis-gis, or the current dir.
 gg_find_root() {
-  local src="$SCRIPT_SRC" d
-  if [[ -n "$src" ]]; then
-    d="$(cd "$(dirname "$src")/.." 2>/dev/null && pwd || true)"
+  local d
+  if [[ -n "$SCRIPT_SRC" ]]; then
+    d="$(cd "$(dirname "$SCRIPT_SRC")/.." 2>/dev/null && pwd || true)"
     if [[ -n "$d" && -f "$d/infra/docker-compose.prod.yml" ]]; then
       printf '%s\n' "$d"
       return 0
@@ -102,18 +130,60 @@ gg_ref_commit() {
     || git rev-parse --verify --quiet "$1^{commit}"
 }
 
-# Run a command with its output going to a log file, and show only the
-# "=== step ===" headers deploy.sh prints, so progress is readable.
-# Sets GG_RC to the command's exit status.
-gg_run_logged() {
-  local log="$1" rcfile
-  shift
-  rcfile="$(mktemp)"
-  { "$@" 2>&1 && echo 0 > "$rcfile" || echo "$?" > "$rcfile"; } \
-    | tee -a "$log" \
-    | grep --line-buffered -E '^=== ' | sed -u 's/^=== \(.*\) ===$/      \1/' || true
-  GG_RC="$(cat "$rcfile")"
-  rm -f "$rcfile"
+# Stop whatever background child is running, with everything it started.
+gg_kill_child() {
+  [[ -n "$GG_PID" ]] || return 0
+  kill -TERM -- "-$GG_PID" 2>/dev/null || true
+  pkill -TERM -P "$GG_PID" 2>/dev/null || true
+  kill -TERM "$GG_PID" 2>/dev/null || true
+  wait "$GG_PID" 2>/dev/null || true
+  GG_PID=""
+}
+
+# Run a shell function in the background and wait for it. Unlike a
+# foreground command, `wait` returns at once when a signal arrives, so
+# Ctrl-C and kill are handled without waiting for a long copy to end.
+gg_bg() {
+  "$@" &
+  GG_PID=$!
+  local rc=0
+  wait "$GG_PID" || rc=$?
+  GG_PID=""
+  return "$rc"
+}
+
+# Print the "=== step ===" lines deploy.sh wrote since last time.
+gg_show_headers() {
+  local log="$1" n
+  n="$(grep -c '^=== ' "$log" 2>/dev/null || true)"
+  [[ -n "$n" ]] || n=0
+  if (( n > GG_SEEN )); then
+    local line
+    while IFS= read -r line; do
+      line="${line#=== }"
+      say "      ${line% ===}"
+    done < <(grep '^=== ' "$log" | sed -n "$((GG_SEEN + 1)),${n}p")
+    GG_SEEN="$n"
+  fi
+}
+
+# Run deploy.sh for a ref in its own session, so a dropped connection
+# or a Ctrl-C cannot kill it half way. Output goes to the log; only the
+# step headers are shown. Sets GG_RC.
+gg_run_deploy() {
+  local log="$1" ref="$2"
+  GG_SEEN="$(grep -c '^=== ' "$log" 2>/dev/null || true)"
+  [[ -n "$GG_SEEN" ]] || GG_SEEN=0
+  setsid env GG_REF="$ref" bash infra/deploy.sh >> "$log" 2>&1 &
+  GG_PID=$!
+  while kill -0 "$GG_PID" 2>/dev/null; do
+    gg_show_headers "$log"
+    sleep "${GG_POLL:-2}"
+  done
+  GG_RC=0
+  wait "$GG_PID" || GG_RC=$?
+  GG_PID=""
+  gg_show_headers "$log"
 }
 
 # Services that were running, so optional ones (travel time) can be
@@ -121,6 +191,11 @@ gg_run_logged() {
 gg_running_services() {
   docker ps --filter "label=com.docker.compose.project=$GG_PROJECT" \
     --format '{{.Label "com.docker.compose.service"}}' | sort -u
+}
+
+# Every container of the project, running or not, by id.
+gg_container_ids() {
+  docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$GG_PROJECT" | sort -u
 }
 
 gg_restart_services() {
@@ -143,12 +218,12 @@ gg_restart_services() {
 gg_stack_problems() {
   local tries="${GG_HEALTH_TRIES:-24}" bad="" code
   while (( tries-- > 0 )); do
-    bad="$("${COMPOSE[@]}" ps --all --format '{{.Service}} {{.State}}' 2>/dev/null \
-      | awk '$2=="restarting" || $2=="dead" {print $1 " is " $2}' || true)"
+    bad="$("${COMPOSE[@]}" ps --all --format '{{.Service}} {{.State}} {{.ExitCode}}' 2>/dev/null \
+      | awk '$2=="restarting" || $2=="dead" || $2=="created" || ($2=="exited" && $3!=0 && $1!="portal-migrate") {print $1 " is " $2}' || true)"
     [[ -z "$bad" ]] && break
     sleep "${GG_HEALTH_SLEEP:-5}"
   done
-  [[ -n "$bad" ]] && printf '%s\n' "$bad"
+  if [[ -n "$bad" ]]; then printf '%s\n' "$bad"; fi
   code="$(docker inspect -f '{{.State.ExitCode}}' "${GG_PROJECT}-portal-migrate" 2>/dev/null || echo missing)"
   if [[ "$code" != "0" && "$code" != "missing" ]]; then
     echo "the database update (portal-migrate) failed with code $code"
@@ -156,27 +231,33 @@ gg_stack_problems() {
   return 0
 }
 
+# The doctor.sh failures in a file, lower-cased with numbers removed so
+# a changed wording of a count does not look like a new problem.
+gg_doctor_fails() {
+  { grep '^FAIL' "$1" 2>/dev/null || true; } | tr '[:upper:]' '[:lower:]' | sed 's/[0-9][0-9.]*//g' | sort -u
+}
+
 gg_load_lib() {
   local cand tmp
   for cand in "${SCRIPT_SRC:+$(dirname "$SCRIPT_SRC")/lib-upgrade.sh}" "$ROOT/infra/lib-upgrade.sh"; do
-    [[ -n "$cand" ]] || continue
-    if [[ -f "$cand" ]]; then
-      # shellcheck source=infra/lib-upgrade.sh
-      . "$cand"
-      return 0
-    fi
+    [[ -n "$cand" && -s "$cand" ]] || continue
+    GG_LIB_FILE="$cand"
+    # shellcheck source=infra/lib-upgrade.sh
+    . "$cand"
+    return 0
   done
   # Run from curl on an install that has no copy yet: take it from the
   # release being installed.
-  tmp="$(mktemp)"
-  if git show "$TARGET_COMMIT:infra/lib-upgrade.sh" > "$tmp" 2>/dev/null; then
-    # shellcheck source=/dev/null
-    . "$tmp"
-    cp "$tmp" "$LIB_COPY_SRC"
-    rm -f "$tmp"
-    return 0
+  if [[ -n "${TARGET_COMMIT:-}" ]]; then
+    tmp="$(mktemp)"
+    GG_TMP+=("$tmp")
+    if git show "$TARGET_COMMIT:infra/lib-upgrade.sh" > "$tmp" 2>/dev/null && [[ -s "$tmp" ]]; then
+      GG_LIB_FILE="$tmp"
+      # shellcheck source=/dev/null
+      . "$tmp"
+      return 0
+    fi
   fi
-  rm -f "$tmp"
   die "this release does not contain the upgrade helper (infra/lib-upgrade.sh). Pick a newer release."
 }
 
@@ -191,29 +272,58 @@ gg_confirm() {
     || die "no changes were made. Run again with --yes to skip this question."
 }
 
-# Put the safety copy and the old version back. Used after a failed
-# upgrade and by --rollback.
-#   $1 snapshot dir   $2 1 when the database may have been changed
-gg_rollback() {
-  local dir="$1" restore_data="$2" prev_ref prev_commit log="$1/rollback.log"
-  prev_ref="$(sed -n 's/^FROM_REF=//p' "$dir/STATE")"
-  prev_commit="$(sed -n 's/^FROM_COMMIT=//p' "$dir/STATE")"
-  [[ -n "$prev_ref" && -n "$prev_commit" ]] || { say "STATE file in $dir is incomplete."; return 1; }
+# The checkout belongs to the user who made it. When this runs as root
+# (sudo), git writes root-owned files into .git; hand them back.
+gg_fix_owner() {
+  [[ "$(id -u)" == "0" && -n "$GG_OWNER" && "$GG_OWNER" != "root" && -d "${ROOT:-/nonexistent}/.git" ]] || return 0
+  chown -R "$GG_OWNER": "$ROOT/.git" 2>/dev/null || true
+}
+
+gg_write_marker() {
+  [[ -n "$GG_MARKER" ]] || return 0
+  printf 'DIR=%s\nPHASE=%s\n' "$GG_DIR" "$1" > "$GG_MARKER"
+}
+
+# Put the old version back. Used after a failed or interrupted upgrade
+# and by --rollback. The site is stopped by now.
+#   $1 safety copy folder
+#   $2 1 to put the data back from the copy, 0 when the data was never
+#      changed (the copy is incomplete or the install had not started)
+# The old containers and images still exist after `stop`, so when no
+# container was replaced the old site is simply started again, with no
+# rebuild and no network. Otherwise the old release is reinstalled.
+gg_recover() {
+  local dir="$1" restore="$2" prev_ref prev_commit log="$1/rollback.log"
+  prev_ref="$(sed -n 's/^FROM_REF=//p' "$dir/STATE" 2>/dev/null)"
+  prev_commit="$(sed -n 's/^FROM_COMMIT=//p' "$dir/STATE" 2>/dev/null)"
+  [[ -n "$prev_ref" && -n "$prev_commit" ]] || { say "      the STATE file in $dir is incomplete."; return 1; }
 
   say "      stopping the site"
   "${COMPOSE[@]}" --profile '*' stop >> "$log" 2>&1 || true
-  if [[ "$restore_data" == "1" ]]; then
+  if [[ "$restore" == "1" ]]; then
     say "      putting your data back from the safety copy"
     gg_restore_volumes "$HELPER_IMAGE" "$dir" >> "$log" 2>&1 \
-      || { say "      the restore failed; see $log"; return 1; }
+      || { say "      the restore did not finish; see $log"; return 1; }
   else
-    say "      your data was not touched, so nothing to restore"
+    say "      your data was not changed, so there is nothing to restore"
   fi
-  cp "$dir/env.prod" infra/.env.prod
+  git reset --hard --quiet "$prev_commit" >> "$log" 2>&1 \
+    || { say "      could not put the old code back; see $log"; return 1; }
+  cp "$dir/env.prod" infra/.env.prod || { say "      could not put .env.prod back"; return 1; }
   chmod 600 infra/.env.prod
-  say "      reinstalling $prev_ref"
-  git reset --hard --quiet "$prev_commit"
-  gg_run_logged "$log" env GG_DEPLOY_REEXEC=1 GG_REF="$prev_ref" bash infra/deploy.sh
+
+  if [[ -s "$dir/containers-before" ]] && [[ "$(gg_container_ids)" == "$(sort -u "$dir/containers-before")" ]]; then
+    say "      starting the old site again"
+    if "${COMPOSE[@]}" --profile '*' start >> "$log" 2>&1 && [[ -z "$(gg_stack_problems)" ]]; then
+      gg_restart_services "$dir/running-services"
+      return 0
+    fi
+    say "      that did not work; reinstalling $prev_ref instead"
+    "${COMPOSE[@]}" --profile '*' stop >> "$log" 2>&1 || true
+  else
+    say "      reinstalling $prev_ref (this rebuilds the old version)"
+  fi
+  gg_run_deploy "$log" "$prev_ref"
   if [[ "$GG_RC" -ne 0 ]]; then
     say "      reinstalling $prev_ref failed (code $GG_RC); see $log"
     return 1
@@ -228,13 +338,51 @@ manual_help() {
 
 The automatic way back did not finish. Your safety copy is intact:
   $dir
-Nothing in it has been changed or deleted. To try again by hand:
-  1. Stop the site:   docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod --profile '*' stop
-  2. Put the data back and reinstall the old version:
-       bash $dir/upgrade.sh --rollback $dir
-  3. If that fails too, open an issue and attach $dir/rollback.log
-     and the output of ./infra/doctor.sh.
+Nothing in it has been changed or deleted. To try again:
+  bash $dir/upgrade.sh --rollback $dir
+If that fails too, open an issue and attach $dir/rollback.log
+and the output of ./infra/doctor.sh.
 EOF
+}
+
+# Runs on every exit once the checkout is known. Does nothing unless the
+# site was stopped by this run and not yet put right.
+gg_on_exit() {
+  local rc=$?
+  trap - EXIT INT TERM
+  trap '' HUP
+  gg_kill_child
+  local phase="$GG_PHASE"
+  GG_PHASE=""
+  case "$phase" in
+    copy)
+      say ""
+      say "Stopped while copying your data. Putting the site back as it was."
+      [[ -n "$GG_DIR" && "$GG_DIR" == "$GG_SNAPSHOT_ROOT"/pre-upgrade-* ]] && rm -rf "$GG_DIR"
+      "${COMPOSE[@]}" --profile '*' start >/dev/null 2>&1 || say "      could not start the site; run: docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod --profile '*' start"
+      [[ -n "$GG_MARKER" ]] && rm -f "$GG_MARKER"
+      [[ "$rc" -eq 0 ]] && rc=1
+      ;;
+    deploy)
+      say ""
+      say "The upgrade stopped before it was checked. Going back to the old version."
+      if gg_recover "$GG_DIR" 1; then
+        [[ -n "$GG_MARKER" ]] && rm -f "$GG_MARKER"
+        say "You are back on the old version with your data as it was. The log is in $GG_DIR/upgrade.log"
+        rc=2
+      else
+        manual_help "$GG_DIR"
+        rc=3
+      fi
+      ;;
+    manual)
+      manual_help "$GG_DIR"
+      [[ "$rc" -eq 0 ]] && rc=3
+      ;;
+  esac
+  gg_fix_owner
+  if (( ${#GG_TMP[@]} )); then rm -f "${GG_TMP[@]}" 2>/dev/null || true; fi
+  exit "$rc"
 }
 
 main() {
@@ -259,44 +407,106 @@ main() {
   ROOT="$(gg_find_root)" || die "cannot find a GratisGIS install. Run this from the install folder, or set GRATIS_DIR=/path/to/gratis-gis."
   cd "$ROOT"
   COMPOSE=(docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod)
-  LIB_COPY_SRC="$(mktemp)"
+  GG_OWNER="$(stat -c %U "$ROOT" 2>/dev/null || true)"
+  # Run from inside a safety copy: its parent folder is where copies live.
+  if [[ -n "$SCRIPT_SRC" && "$(basename "$(dirname "$SCRIPT_SRC")")" == pre-upgrade-* && "$ROLLBACK" == "1" && -z "${GG_SNAPSHOT_DIR:-}" ]]; then
+    GG_SNAPSHOT_ROOT="$(dirname "$(dirname "$SCRIPT_SRC")")"
+  fi
+  if [[ -n "$ROLLBACK_DIR" && "$ROLLBACK" == "1" ]]; then
+    ROLLBACK_DIR="$(cd "$ROLLBACK_DIR" 2>/dev/null && pwd || echo "$ROLLBACK_DIR")"
+    GG_SNAPSHOT_ROOT="$(dirname "$ROLLBACK_DIR")"
+  fi
+  GG_MARKER="$GG_SNAPSHOT_ROOT/IN_PROGRESS"
   TARGET_COMMIT=""
+  trap gg_on_exit EXIT
+  trap 'exit 130' INT TERM
 
   # --- single-runner lock, shared with deploy.sh ---
   # deploy.sh sees GG_DEPLOY_REEXEC plus an open fd 9 and does not try
-  # to take the lock a second time.
+  # to take the lock a second time (v1.6.0 and later; older releases are
+  # refused below).
   local lock="${GRATISGIS_LOCK_FILE:-/var/lock/gratisgis-deploy.lock}"
   mkdir -p "$(dirname "$lock")"
   exec 9>"$lock"
   flock -n 9 || die "another deploy or upgrade is running (lock $lock). Wait for it to finish."
   export GG_DEPLOY_REEXEC=1
 
+  for bin in docker git flock setsid; do
+    command -v "$bin" >/dev/null || die "$bin is not installed."
+  done
+
+  # --- an earlier run that was killed hard ---
+  if [[ -f "$GG_MARKER" && "$ROLLBACK" != "1" ]]; then
+    local prev_dir
+    prev_dir="$(sed -n 's/^DIR=//p' "$GG_MARKER")"
+    cat >&2 <<EOF
+
+An earlier upgrade was stopped before it finished, and the site may be
+stopped or half upgraded. Nothing has been changed by this run.
+Finish the job first:
+  bash ${prev_dir:-<safety copy folder>}/upgrade.sh --rollback
+That puts the site back on the version and data it had before that
+upgrade. Do not run ./infra/deploy.sh now: on an old checkout it would
+install the newest release without a safety copy.
+EOF
+    exit 1
+  fi
+
   if [[ "$ROLLBACK" == "1" ]]; then
     gg_load_lib
-    command -v docker >/dev/null || die "docker is not installed."
-    [[ -z "$ROLLBACK_DIR" ]] && ROLLBACK_DIR="$(find "$GG_SNAPSHOT_ROOT" -maxdepth 1 -type d -name 'pre-upgrade-*' 2>/dev/null | sort | tail -n 1 || true)"
-    [[ -n "$ROLLBACK_DIR" && -f "$ROLLBACK_DIR/STATE" ]] || die "no safety copy found in $GG_SNAPSHOT_ROOT. Give the folder: --rollback /path/to/pre-upgrade-..."
+    docker info >/dev/null 2>&1 || die "cannot talk to Docker. Run this as root or as a user in the docker group."
+    local restore=1 phase=""
+    if [[ -f "$GG_MARKER" ]]; then
+      [[ -n "$ROLLBACK_DIR" ]] || ROLLBACK_DIR="$(sed -n 's/^DIR=//p' "$GG_MARKER")"
+      phase="$(sed -n 's/^PHASE=//p' "$GG_MARKER")"
+    fi
+    [[ -n "$ROLLBACK_DIR" ]] || ROLLBACK_DIR="$(gg_latest_complete "$GG_SNAPSHOT_ROOT" 'pre-upgrade-*')"
+    [[ -n "$ROLLBACK_DIR" && -f "$ROLLBACK_DIR/STATE" ]] \
+      || die "no complete safety copy found in $GG_SNAPSHOT_ROOT. Give the folder: --rollback /path/to/pre-upgrade-..."
+    if ! gg_is_complete "$ROLLBACK_DIR"; then
+      if [[ "$phase" == "copy" ]]; then
+        restore=0
+      else
+        die "$ROLLBACK_DIR is not a complete copy (it was never finished), so it cannot be restored."
+      fi
+    fi
+    [[ "$phase" == "copy" ]] && restore=0
+    GG_DIR="$ROLLBACK_DIR"
+    GG_LOG="$GG_DIR/rollback.log"
     HELPER_IMAGE="$(gg_helper_image gratis-gis-postgres:prod)" || die "the database image is missing, so the copy cannot be unpacked."
-    say "Going back to $(sed -n 's/^FROM_REF=//p' "$ROLLBACK_DIR/STATE") using the safety copy in $ROLLBACK_DIR"
-    say "Anything saved since that copy was made is lost."
+    local back_to made
+    back_to="$(sed -n 's/^FROM_REF=//p' "$ROLLBACK_DIR/STATE")"
+    made="$(sed -n 's/^CREATED=//p' "$ROLLBACK_DIR/STATE")"
+    say "Going back to $back_to using the safety copy made $made in $ROLLBACK_DIR"
+    if [[ "$restore" == "1" ]]; then
+      say "Anything saved since that copy was made is lost, except the backup archives in Admin, Backup: those are kept."
+    else
+      say "That copy was never finished, so your data is left as it is and the old site is started again."
+    fi
     gg_confirm
-    step 1 "Restoring"
-    gg_rollback "$ROLLBACK_DIR" 1 || { manual_help "$ROLLBACK_DIR"; exit 3; }
-    say ""
-    say "Done. The site is back on the old version with the old data."
-    exit 0
+    step 1 "Going back"
+    GG_PHASE=manual
+    gg_write_marker rollback
+    if gg_recover "$GG_DIR" "$restore"; then
+      GG_PHASE=""
+      rm -f "$GG_MARKER"
+      [[ "$restore" == "0" ]] && rm -rf "$GG_DIR"
+      say ""
+      say "Done. The site is back on $back_to."
+      exit 0
+    fi
+    exit 3
   fi
 
   # ---------------------------------------------------------------
   step 1 "Looking at this server"
-  for bin in docker git flock; do
-    command -v "$bin" >/dev/null || die "$bin is not installed."
-  done
   docker info >/dev/null 2>&1 || die "cannot talk to Docker. Run this as root or as a user in the docker group."
   docker compose version >/dev/null 2>&1 || die "the Docker Compose plugin is missing."
   [[ -f infra/.env.prod ]] || die "infra/.env.prod is missing, so this does not look like a finished install. Run ./infra/bootstrap.sh first."
   [[ -n "$(docker ps -q --filter "label=com.docker.compose.project=$GG_PROJECT")" ]] \
-    || die "GratisGIS is not running here (no containers in project $GG_PROJECT). Start it with ./infra/deploy.sh first, then upgrade."
+    || die "GratisGIS is not running here (no containers in project $GG_PROJECT). Start it again with: docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod start   and run this again."
+  grep -q 'GG_DEPLOY_REEXEC' infra/deploy.sh \
+    || die "this install is older than v1.6.0, whose deploy script this upgrade cannot work with. Move to v1.7.0 first: GG_REF=v1.7.0 ./infra/deploy.sh, then run this again."
 
   local from_desc from_ref from_commit
   from_desc="$(git describe --tags --always 2>/dev/null || echo unknown)"
@@ -309,10 +519,14 @@ main() {
 
   git fetch --quiet --tags origin || die "cannot reach the code repository (git fetch failed). Check this server's internet access."
   local to_ref
-  if [[ -n "${GG_REF:-}" ]]; then
-    to_ref="$GG_REF"
-  elif [[ -n "$TARGET_ARG" ]]; then
+  if [[ -n "$TARGET_ARG" ]]; then
     if [[ "$TARGET_ARG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then to_ref="v${TARGET_ARG#v}"; else to_ref="$TARGET_ARG"; fi
+    if [[ -n "${GG_REF:-}" && "$GG_REF" != "$to_ref" ]]; then
+      say "  note: GG_REF=$GG_REF is set in your environment and is ignored; using $to_ref."
+    fi
+  elif [[ -n "${GG_REF:-}" ]]; then
+    to_ref="$GG_REF"
+    say "  note: using GG_REF=$GG_REF from your environment."
   else
     to_ref="$(gg_newest_tag)"
     [[ -n "$to_ref" ]] || die "no release versions found in the repository."
@@ -352,13 +566,14 @@ main() {
   say "  Checking the site as it is now (doctor.sh)..."
   local doctor_before=0 doctor_tmp
   doctor_tmp="$(mktemp)"
+  GG_TMP+=("$doctor_tmp")
   bash infra/doctor.sh > "$doctor_tmp" 2>&1 || doctor_before=$?
   if [[ "$doctor_before" -eq 0 ]]; then
     say "  The site is healthy now."
   else
     say "  doctor.sh already reports problems before the upgrade:"
-    grep '^FAIL' "$doctor_tmp" | sed 's/^/    /' || true
-    say "  The upgrade can still go ahead, but a failed health check afterwards will not undo it."
+    { grep '^FAIL' "$doctor_tmp" || true; } | sed 's/^/    /'
+    say "  The upgrade can still go ahead. Only new problems afterwards count against it."
   fi
 
   # ---------------------------------------------------------------
@@ -377,8 +592,13 @@ main() {
   docker_root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)"
   [[ -d "$docker_root" ]] || docker_root="$GG_SNAPSHOT_ROOT"
   build_kb=$(( ${GG_MIN_BUILD_GB:-6} * 1024 * 1024 ))
-  gg_disk_check "$GG_SNAPSHOT_ROOT" "$docker_root" "$total_kb" "$build_kb" \
-    || die "free some disk space and run this again. Nothing was changed."
+  if ! gg_disk_check "$GG_SNAPSHOT_ROOT" "$docker_root" "$total_kb" "$build_kb"; then
+    if compgen -G "$GG_SNAPSHOT_ROOT/pre-upgrade-*" >/dev/null; then
+      say "  Older safety copies take space too. Delete the ones you no longer need:"
+      du -sh "$GG_SNAPSHOT_ROOT"/pre-upgrade-* 2>/dev/null | sed 's/^/    /' || true
+    fi
+    die "free some disk space and run this again. Nothing was changed."
+  fi
   if [[ "$(gg_device_of "$GG_SNAPSHOT_ROOT")" == "$(gg_device_of "$docker_root")" ]]; then
     say "  note: the safety copy goes on the same disk as the site. It protects you from a bad upgrade, not from losing the disk. Keep your off-site backup as well."
   fi
@@ -391,62 +611,74 @@ main() {
 
   say ""
   say "The site will be offline while the data is copied and the new version installs,"
-  say "usually 10 to 20 minutes, longer on a big database. If anything goes wrong the"
-  say "safety copy is put back automatically and you are on $from_desc again."
+  say "usually 10 to 20 minutes, longer on a big database. If anything goes wrong, or you"
+  say "press Ctrl-C, the safety copy is put back and you are on $from_desc again."
   gg_confirm
 
   # ---------------------------------------------------------------
   step 3 "Stopping the site and copying your data"
-  local stamp dir
+  local stamp
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-  dir="$GG_SNAPSHOT_ROOT/pre-upgrade-$stamp"
-  mkdir -p "$dir"
-  chmod 700 "$dir"
-  gg_running_services > "$dir/running-services"
-  cp infra/.env.prod "$dir/env.prod"
-  chmod 600 "$dir/env.prod"
+  GG_DIR="$GG_SNAPSHOT_ROOT/pre-upgrade-$stamp"
+  mkdir -p "$GG_DIR"
+  chmod 700 "$GG_DIR"
+  GG_LOG="$GG_DIR/upgrade.log"
+  gg_running_services > "$GG_DIR/running-services"
+  gg_container_ids > "$GG_DIR/containers-before"
+  cp infra/.env.prod "$GG_DIR/env.prod"
+  chmod 600 "$GG_DIR/env.prod"
   # Keep the script that made this copy next to it, so the way back
   # still works when the checkout is back on an older release that has
-  # no upgrade.sh.
-  [[ -z "$SCRIPT_SRC" ]] || cp "$SCRIPT_SRC" "$dir/upgrade.sh"
-  [[ -s "$dir/upgrade.sh" ]] || git show "$TARGET_COMMIT:infra/upgrade.sh" > "$dir/upgrade.sh"
-  if [[ -n "$SCRIPT_SRC" && -f "$(dirname "$SCRIPT_SRC")/lib-upgrade.sh" ]]; then
-    cp "$(dirname "$SCRIPT_SRC")/lib-upgrade.sh" "$dir/lib-upgrade.sh"
-  else
-    cp "$LIB_COPY_SRC" "$dir/lib-upgrade.sh" 2>/dev/null || git show "$TARGET_COMMIT:infra/lib-upgrade.sh" > "$dir/lib-upgrade.sh"
-  fi
+  # no upgrade.sh. Each file must really be there: an empty helper
+  # would only fail later, at the worst moment.
+  if [[ -n "$SCRIPT_SRC" ]]; then cp "$SCRIPT_SRC" "$GG_DIR/upgrade.sh"; else git show "$TARGET_COMMIT:infra/upgrade.sh" > "$GG_DIR/upgrade.sh"; fi
+  cp "$GG_LIB_FILE" "$GG_DIR/lib-upgrade.sh"
+  [[ -s "$GG_DIR/upgrade.sh" && -s "$GG_DIR/lib-upgrade.sh" ]] || { rm -rf "$GG_DIR"; die "could not save the rollback helper. Nothing was changed."; }
   {
     echo "FROM_REF=$from_ref"
     echo "FROM_COMMIT=$from_commit"
     echo "TO_REF=$to_ref"
     echo "PROJECT=$GG_PROJECT"
     echo "CREATED=$stamp"
-  } > "$dir/STATE"
+  } > "$GG_DIR/STATE"
 
+  # From here a failure or an interruption must put the site back.
+  trap '' HUP
+  gg_write_marker copy
+  GG_PHASE=copy
   say "  stopping the site"
-  "${COMPOSE[@]}" --profile '*' stop >> "$dir/upgrade.log" 2>&1 \
-    || die "could not stop the site. Nothing was changed."
-  if ! gg_snapshot_volumes "$HELPER_IMAGE" "$GG_PROJECT" "$dir" "${GG_KEEP_VOLUMES[@]}"; then
-    say "  the copy failed. Starting the site again; nothing was changed."
-    "${COMPOSE[@]}" --profile '*' start >> "$dir/upgrade.log" 2>&1 || true
-    gg_restart_services "$dir/running-services"
-    die "could not make the safety copy ($dir). The upgrade was not started."
+  "${COMPOSE[@]}" --profile '*' stop >> "$GG_LOG" 2>&1 || die "could not stop the site. Nothing was changed."
+  say "  copying (this can take several minutes on a big database)..."
+  if ! gg_bg gg_snapshot_volumes "$HELPER_IMAGE" "$GG_PROJECT" "$GG_DIR" "${GG_KEEP_VOLUMES[@]}" >> "$GG_LOG" 2>&1; then
+    # A half-written copy is worth nothing, and on a full disk it would
+    # keep the disk full for the database.
+    cat "$GG_LOG" 2>/dev/null | tail -n 5 | sed 's/^/    /' || true
+    say "  the copy failed (is the disk full?). Removing it and starting the site again."
+    GG_PHASE=""
+    local failed_dir="$GG_DIR"
+    GG_DIR=""
+    rm -rf "$failed_dir"
+    "${COMPOSE[@]}" --profile '*' start >/dev/null 2>&1 || true
+    rm -f "$GG_MARKER"
+    die "could not make the safety copy. The upgrade was not started and your site is running as before."
   fi
-  say "  safety copy saved and checked: $dir"
+  gg_mark_complete "$GG_DIR"
+  say "  safety copy saved and checked: $GG_DIR"
 
   # ---------------------------------------------------------------
   step 4 "Installing $to_ref (downloading, building, updating the database)"
-  say "      This is the long part. Details go to $dir/upgrade.log"
+  say "      This is the long part. Details go to $GG_DIR/upgrade.log"
+  GG_PHASE=deploy
+  gg_write_marker deploy
   git reset --hard --quiet "$TARGET_COMMIT"
-  gg_run_logged "$dir/upgrade.log" env GG_REF="$to_ref" bash infra/deploy.sh
-  local deploy_rc="$GG_RC" reached_up=0 problem=""
-  grep -q '^=== Bringing up stack ===' "$dir/upgrade.log" && reached_up=1
+  gg_run_deploy "$GG_LOG" "$to_ref"
+  local deploy_rc="$GG_RC" problem=""
 
   # ---------------------------------------------------------------
   step 5 "Checking that everything came up"
   if [[ "$deploy_rc" -ne 0 ]]; then
     problem="the install step failed (code $deploy_rc). Last lines of the log:
-$(tail -n 15 "$dir/upgrade.log" | sed 's/^/        /')"
+$(tail -n 15 "$GG_LOG" | sed 's/^/        /')"
   else
     local probs
     probs="$(gg_stack_problems)"
@@ -455,49 +687,64 @@ $(tail -n 15 "$dir/upgrade.log" | sed 's/^/        /')"
         ${probs//$'\n'/$'\n        '}"
     else
       say "  all services are running"
-      local doctor_after=0
-      bash infra/doctor.sh > "$dir/doctor-after.txt" 2>&1 || doctor_after=$?
+      local doctor_after=0 new_fails
+      bash infra/doctor.sh > "$GG_DIR/doctor-after.txt" 2>&1 || doctor_after=$?
+      new_fails="$(comm -13 <(gg_doctor_fails "$doctor_tmp") <(gg_doctor_fails "$GG_DIR/doctor-after.txt") || true)"
+      if [[ "$doctor_after" -ne 0 && ( -n "$new_fails" || ( "$doctor_before" -eq 0 && -z "$(gg_doctor_fails "$GG_DIR/doctor-after.txt")" ) ) ]]; then
+        # One quiet retry: some checks (a public address answering)
+        # fail for a moment right after a restart.
+        say "  doctor.sh reported a problem; checking once more in a moment..."
+        sleep "${GG_DOCTOR_RETRY_SLEEP:-45}"
+        doctor_after=0
+        bash infra/doctor.sh > "$GG_DIR/doctor-after.txt" 2>&1 || doctor_after=$?
+        new_fails="$(comm -13 <(gg_doctor_fails "$doctor_tmp") <(gg_doctor_fails "$GG_DIR/doctor-after.txt") || true)"
+      fi
       if [[ "$doctor_after" -eq 0 ]]; then
         say "  doctor.sh passes"
-      elif [[ "$doctor_before" -eq 0 ]]; then
+      elif [[ -n "$new_fails" || ( "$doctor_before" -eq 0 && -z "$(gg_doctor_fails "$GG_DIR/doctor-after.txt")" ) ]]; then
         problem="doctor.sh reports problems that were not there before:
-$(grep '^FAIL' "$dir/doctor-after.txt" | sed 's/^/        /')"
+$({ grep '^FAIL' "$GG_DIR/doctor-after.txt" || true; } | sed 's/^/        /')"
       else
-        say "  doctor.sh still reports problems (it did before too); see $dir/doctor-after.txt"
+        say "  doctor.sh still reports the problems it reported before; see $GG_DIR/doctor-after.txt"
       fi
     fi
   fi
 
   if [[ -n "$problem" ]]; then
-    printf '\nThe upgrade did not work: %s\n' "$problem"
+    say ""
+    say "The upgrade did not work: $problem"
     step 6 "Going back to $from_desc"
-    if gg_rollback "$dir" "$reached_up"; then
+    if gg_recover "$GG_DIR" 1; then
+      GG_PHASE=""
+      rm -f "$GG_MARKER"
       local back_ok=0
-      bash infra/doctor.sh > "$dir/doctor-rollback.txt" 2>&1 || back_ok=$?
+      bash infra/doctor.sh > "$GG_DIR/doctor-rollback.txt" 2>&1 || back_ok=$?
       say ""
       if [[ "$back_ok" -eq 0 ]]; then
         say "You are back on $from_desc and the site is healthy. Nothing was lost."
       else
-        say "You are back on $from_desc, but doctor.sh reports problems; see $dir/doctor-rollback.txt."
+        say "You are back on $from_desc, but doctor.sh reports problems; see $GG_DIR/doctor-rollback.txt."
       fi
-      say "Please open an issue and attach $dir/upgrade.log so we can fix the upgrade."
+      say "Please open an issue and attach $GG_DIR/upgrade.log so we can fix the upgrade."
       exit 2
     fi
-    manual_help "$dir"
+    GG_PHASE=manual
     exit 3
   fi
 
   # ---------------------------------------------------------------
   step 6 "Starting optional services that were running before"
-  gg_restart_services "$dir/running-services"
+  gg_restart_services "$GG_DIR/running-services"
 
+  GG_PHASE=""
+  rm -f "$GG_MARKER"
   step 7 "Done"
   say "  You are now on $(git describe --tags --always 2>/dev/null || echo "$to_ref")."
-  say "  The safety copy is kept in $dir"
-  say "  ($(du -sh "$dir" 2>/dev/null | cut -f1)). Once you are happy with the new version,"
-  say "  delete it to get the space back:  rm -rf $dir"
-  say "  To undo the upgrade later:        bash $dir/upgrade.sh --rollback $dir"
-  say "  (anything saved since the upgrade would be lost)"
+  say "  The safety copy is kept in $GG_DIR"
+  say "  ($(du -sh "$GG_DIR" 2>/dev/null | cut -f1)). Once you are happy with the new version,"
+  say "  delete it to get the space back:  rm -rf $GG_DIR"
+  say "  To undo the upgrade later:        bash $GG_DIR/upgrade.sh --rollback $GG_DIR"
+  say "  (anything saved since the upgrade would be lost, except backup archives)"
 }
 
 main "$@"

@@ -341,7 +341,7 @@ Backup archive is not a way back from 2.0 (see the 2.0 upgrade guide).
 1. Download two small files from the same release as your compose file:
 
    ```bash
-   B=https://raw.githubusercontent.com/palavido-dev/gratis-gis/main/infra
+   B=https://raw.githubusercontent.com/palavido-dev/gratis-gis/vX.Y.Z/infra
    curl -fsSLO $B/nas-snapshot.sh && curl -fsSLO $B/lib-upgrade.sh
    ```
 
@@ -356,7 +356,8 @@ Backup archive is not a way back from 2.0 (see the 2.0 upgrade guide).
    It says how much space it needs, copies `boot` (your generated
    passwords), the database, the stored files, the backup archives and
    the certificates, and reads each copy back. It refuses to run while
-   the app is up.
+   the app is up, deletes a copy that did not finish, and only a copy that
+   finished can be restored.
 4. Update as usual: paste the new compose file and start the app.
 5. If it does not come up, or you want to go back: stop the app, then
 

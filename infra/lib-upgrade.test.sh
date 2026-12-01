@@ -33,14 +33,15 @@ case "$1" in
     all="$*"; key="${all#*com.docker.compose.volume=}"; key="${key%% *}"
     awk -v k="$key" '$1==k {print $2}' "$FAKE/volkeys" ;;
   ps)
-    if [[ " $* " == *" -q "* ]]; then [[ -f "$FAKE/running" ]] && echo abc123 || true
+    if [[ " $* " == *" -aq "* ]]; then cat "$FAKE/ids"
+    elif [[ " $* " == *" -q "* ]]; then [[ -f "$FAKE/running" ]] && echo abc123 || true
     else cat "$FAKE/services"; fi ;;
   inspect) echo 0 ;;
   compose)
     case " $* " in
       *" version"*) echo v2 ;;
       *" stop"*) rm -f "$FAKE/running" ;;
-      *" start"*) touch "$FAKE/running" ;;
+      *" start"*) echo "start" >> "$FAKE/starts"; touch "$FAKE/running" ;;
       *" config --services"*) echo portal-api; echo routing ;;
       *" ps "*) [[ -f "$FAKE/unhealthy" ]] && cat "$FAKE/unhealthy" || true ;;
       *" up "*) ;;
@@ -64,6 +65,10 @@ case "$1" in
       for m in "${maps[@]}"; do a="${a//${m%%=*}/${m#*=}}"; done
       args+=("$a")
     done
+    if [[ "$ent" == tar && " ${args[*]} " == *" -cpf "* ]]; then
+      [[ -f "$FAKE/slow_copy" ]] && exec sleep 30
+      [[ -f "$FAKE/fail_copy" ]] && { echo partial > "${args[${#args[@]}-2]}" 2>/dev/null || true; exit 1; }
+    fi
     exec "$ent" "${args[@]}" ;;
   *) echo "unexpected docker call: $*" >&2; exit 2 ;;
 esac
@@ -123,6 +128,32 @@ rm "$work/bin/tar"
 # restore without a manifest fails
 if gg_restore_volumes img "$work/empty" >/dev/null 2>&1; then fail "restore without manifest"; fi
 
+
+# A damaged archive is found before anything is emptied.
+snap3="$work/snap3"; mkdir -p "$snap3"
+gg_snapshot_volumes img proj "$snap3" pgdata miniodata >/dev/null
+echo precious > "$FAKE/vols/gg_pgdata/precious"
+: > "$snap3/miniodata.tar"
+if gg_restore_volumes img "$snap3" >/dev/null 2>&1; then fail "damaged archive accepted"; fi
+eq "$(cat "$FAKE/vols/gg_pgdata/precious")" precious "volume untouched by a refused restore"
+rm "$FAKE/vols/gg_pgdata/precious"
+
+# Backup archives made after the copy survive a restore.
+mkvol portal-api-backups gg_bk
+echo old > "$FAKE/vols/gg_bk/a.zip"
+snap4="$work/snap4"; mkdir -p "$snap4"
+gg_snapshot_volumes img proj "$snap4" portal-api-backups pgdata >/dev/null
+echo newer > "$FAKE/vols/gg_bk/b.zip"; rm "$FAKE/vols/gg_bk/a.zip"
+gg_restore_volumes img "$snap4" >/dev/null
+eq "$(cat "$FAKE/vols/gg_bk/a.zip")" old "archive from the copy is back"
+eq "$(cat "$FAKE/vols/gg_bk/b.zip")" newer "newer archive kept"
+
+# Only complete copies are picked.
+mkdir -p "$work/cp/pre-upgrade-1" "$work/cp/pre-upgrade-2"
+echo x > "$work/cp/pre-upgrade-1/MANIFEST"; echo x > "$work/cp/pre-upgrade-2/MANIFEST"
+gg_mark_complete "$work/cp/pre-upgrade-1"
+eq "$(gg_latest_complete "$work/cp" 'pre-upgrade-*')" "$work/cp/pre-upgrade-1" "newest complete copy"
+
 # --- disk check ------------------------------------------------------
 gg_disk_check "$work" "$work" 1024 1024 >/dev/null || fail "small copy should fit"
 if gg_disk_check "$work" "$work" 999999999999 1024 >/dev/null; then fail "huge copy should not fit"; fi
@@ -137,13 +168,16 @@ mkdir -p "$origin/infra"
 cat > "$origin/infra/deploy.sh" <<'STUB'
 #!/usr/bin/env bash
 mode="$(head -n 1 "$FAKE/deploy_queue" 2>/dev/null || true)"; sed -i 1d "$FAKE/deploy_queue" 2>/dev/null || true
+# stub knows GG_DEPLOY_REEXEC like real deploy.sh since v1.6.0
 echo "=== Syncing repo to ${GG_REF} ==="
+[[ "$mode" == "slow" ]] && sleep 30
 [[ "$mode" == "fail_before_up" ]] && { echo "build exploded"; exit 1; }
 echo "=== Bringing up stack ==="
 touch "$FAKE/running"
+echo "new$RANDOM" > "$FAKE/ids"
 case "$mode" in
   fail_after_up) echo "UPGRADED" > "$FAKE/vols/gg_pgdata/marker"; echo "migrate exploded"; exit 1 ;;
-  unhealthy) echo "UPGRADED" > "$FAKE/vols/gg_pgdata/marker"; echo "portal-api restarting" > "$FAKE/unhealthy" ;;
+  unhealthy) echo "UPGRADED" > "$FAKE/vols/gg_pgdata/marker"; echo "portal-api restarting 0" > "$FAKE/unhealthy" ;;
 esac
 echo "deployed ${GG_REF}" >> "$FAKE/deployed"
 STUB
@@ -169,14 +203,15 @@ reset_site() {
   echo "KEY=1" > "$work/site/infra/.env.prod"
   touch "$FAKE/running"
   echo "portal-api" > "$FAKE/services"; echo "routing" >> "$FAKE/services"
-  rm -f "$FAKE/unhealthy" "$FAKE/deployed" "$FAKE/calls"
+  rm -f "$FAKE/unhealthy" "$FAKE/deployed" "$FAKE/calls" "$FAKE/starts" "$FAKE/slow_copy" "$FAKE/fail_copy"
+  echo old1 > "$FAKE/ids"
   rm -rf "$FAKE/vols/gg_pgdata" "$FAKE/vols/gg_miniodata" "$FAKE/vols/gg_caddy"
   mkdir -p "$FAKE/vols/gg_pgdata" "$FAKE/vols/gg_miniodata" "$FAKE/vols/gg_caddy"
   echo orig > "$FAKE/vols/gg_pgdata/data"
 }
 run_upgrade() {
   GRATIS_DIR="$work/site" GRATISGIS_LOCK_FILE="$work/lock" GG_SNAPSHOT_DIR="$work/snaps" \
-    GG_HEALTH_TRIES=1 GG_HEALTH_SLEEP=0 \
+    GG_HEALTH_TRIES=1 GG_HEALTH_SLEEP=0 GG_POLL=0.2 GG_DOCTOR_RETRY_SLEEP=0 \
     bash ${DEBUGX:+-x} "$work/site/infra/upgrade.sh" "$@" > "$work/out.txt" 2>&1
 }
 head_tag() { git -C "$work/site" describe --tags --exact-match; }
@@ -225,12 +260,15 @@ eq "$(cat "$FAKE/vols/gg_pgdata/data")" orig "data intact"
 grep -q "back on v1.0.0" "$work/out.txt" || fail "rollback message"
 grep -q "deployed v1.0.0" "$FAKE/deployed" || fail "old version redeployed"
 
-# fails before the stack was touched: no restore
+# fails before any container was replaced: the old site is started again
+# with no rebuild, and the data is restored anyway
 reset_site
-printf 'fail_before_up\nok\n' > "$FAKE/deploy_queue"; printf 'ok\nok\nok\n' > "$FAKE/doctor_queue"
+printf 'fail_before_up\n' > "$FAKE/deploy_queue"; printf 'ok\nok\nok\n' > "$FAKE/doctor_queue"
 set +e; run_upgrade 2.0.0 --yes; rc=$?; set -e
 eq "$rc" 2 "exit code early failure"
-grep -q "nothing to restore" "$work/out.txt" || fail "early failure should skip restore"
+grep -q "starting the old site again" "$work/out.txt" || fail "early failure should start the old site"
+[[ ! -e "$FAKE/deployed" ]] || fail "early failure must not rebuild the old version"
+eq "$(cat "$FAKE/vols/gg_pgdata/data")" orig "early failure data"
 eq "$(head_tag)" v1.0.0 "early failure version"
 
 # unhealthy services after a clean deploy
@@ -243,10 +281,17 @@ grep -q "portal-api is restarting" "$work/out.txt" || fail "unhealthy reported"
 
 # doctor fails only after the upgrade: roll back
 reset_site
-printf 'ok\nok\n' > "$FAKE/deploy_queue"; printf 'ok\nfail\nok\n' > "$FAKE/doctor_queue"
+printf 'ok\nok\n' > "$FAKE/deploy_queue"; printf 'ok\nfail\nfail\nok\n' > "$FAKE/doctor_queue"
 set +e; run_upgrade 2.0.0 --yes; rc=$?; set -e
 eq "$rc" 2 "exit code doctor"
 grep -q "not there before" "$work/out.txt" || fail "doctor message"
+
+# a doctor failure that goes away on the retry is not a reason to roll back
+reset_site
+printf 'ok\n' > "$FAKE/deploy_queue"; printf 'ok\nfail\nok\n' > "$FAKE/doctor_queue"
+run_upgrade 2.0.0 --yes || { cat "$work/out.txt"; fail "doctor retry"; }
+eq "$(head_tag)" v2.0.0 "doctor retry kept upgrade"
+grep -q "checking once more" "$work/out.txt" || fail "retry message"
 
 # doctor already failing before: not a reason to roll back
 reset_site
@@ -264,6 +309,107 @@ GRATIS_DIR="$work/site" GRATISGIS_LOCK_FILE="$work/lock" bash "$dir/upgrade.sh" 
   || { cat "$work/out.txt"; fail "manual rollback"; }
 eq "$(head_tag)" v1.0.0 "manual rollback version"
 eq "$(cat "$FAKE/vols/gg_pgdata/data")" orig "manual rollback data"
+
+
+# --- interrupted runs ------------------------------------------------
+start_upgrade() {
+  GRATIS_DIR="$work/site" GRATISGIS_LOCK_FILE="$work/lock" GG_SNAPSHOT_DIR="$work/snaps" \
+    GG_HEALTH_TRIES=1 GG_HEALTH_SLEEP=0 GG_POLL=0.2 GG_DOCTOR_RETRY_SLEEP=0 \
+    bash "$work/site/infra/upgrade.sh" 2.0.0 --yes > "$work/out.txt" 2>&1 &
+  UPID=$!
+}
+wait_for_phase() {
+  for _ in $(seq 1 100); do
+    grep -q "PHASE=$1" "$work/snaps/IN_PROGRESS" 2>/dev/null && { sleep 1; return 0; }
+    sleep 0.2
+  done
+  fail "never reached phase $1"
+}
+
+# Terminated during the copy: partial copy removed, old site started
+reset_site
+: > "$FAKE/deploy_queue"; : > "$FAKE/doctor_queue"
+touch "$FAKE/slow_copy"
+start_upgrade; wait_for_phase copy
+kill -TERM "$UPID"; set +e; wait "$UPID"; rc=$?; set -e
+eq "$rc" 130 "exit code after interrupt in copy"
+[[ -f "$FAKE/running" ]] || fail "site not started again after an interrupted copy"
+[[ ! -e "$work/snaps/IN_PROGRESS" ]] || fail "marker left after an interrupted copy"
+for d in "$work"/snaps/pre-upgrade-*; do [[ ! -e "$d" ]] || fail "partial copy left behind"; done
+eq "$(head_tag)" v1.0.0 "version after interrupted copy"
+rm -f "$FAKE/slow_copy"
+# and a second run works
+run_upgrade 2.0.0 --yes || { cat "$work/out.txt"; fail "run after interrupted copy"; }
+eq "$(head_tag)" v2.0.0 "upgrade after interrupted copy"
+
+# Terminated during the install: rolled back by itself
+reset_site
+printf 'slow\n' > "$FAKE/deploy_queue"; printf 'ok\nok\n' > "$FAKE/doctor_queue"
+sed -i 's|^\[\[ "\$mode" == "slow" \]\] && sleep 30|[[ "$mode" == "slow" ]] \&\& { echo UPGRADED > "$FAKE/vols/gg_pgdata/marker"; sleep 30; }|' "$origin/infra/deploy.sh"
+git -C "$origin" commit -qam "slow marker" && git -C "$origin" tag -f v2.0.0 >/dev/null
+git -C "$work/site" fetch -q --tags -f origin
+start_upgrade; wait_for_phase deploy
+kill -TERM "$UPID"; set +e; wait "$UPID"; rc=$?; set -e
+eq "$rc" 2 "exit code after interrupt in install"
+eq "$(head_tag)" v1.0.0 "version after interrupted install"
+[[ ! -e "$FAKE/vols/gg_pgdata/marker" ]] || fail "data not restored after interrupted install"
+[[ ! -e "$work/snaps/IN_PROGRESS" ]] || fail "marker left after recovery"
+[[ -f "$FAKE/running" ]] || fail "site not running after recovery"
+
+# A run that was killed hard leaves a marker: the next run refuses and says what to do
+reset_site
+mkdir -p "$work/snaps/pre-upgrade-x"
+printf 'DIR=%s\nPHASE=deploy\n' "$work/snaps/pre-upgrade-x" > "$work/snaps/IN_PROGRESS"
+if run_upgrade 2.0.0 --yes; then fail "ran over an unfinished upgrade"; fi
+grep -q -- "--rollback" "$work/out.txt" || fail "marker message"
+grep -q "Do not run ./infra/deploy.sh" "$work/out.txt" || fail "marker warning"
+eq "$(head_tag)" v1.0.0 "refused run changed nothing"
+
+# the copy itself fails (disk full): partial copy removed, site running, marker gone
+reset_site
+touch "$FAKE/fail_copy"
+if run_upgrade 2.0.0 --yes; then fail "copy failure accepted"; fi
+for d in "$work"/snaps/pre-upgrade-*; do [[ ! -e "$d" ]] || fail "failed copy left behind"; done
+[[ ! -e "$work/snaps/IN_PROGRESS" ]] || fail "marker after failed copy"
+[[ -f "$FAKE/running" ]] || fail "site down after failed copy"
+eq "$(head_tag)" v1.0.0 "version after failed copy"
+rm -f "$FAKE/fail_copy"
+
+# an install older than v1.6.0 (deploy.sh without the lock guard) is refused
+reset_site
+sed -i '/GG_DEPLOY_REEXEC/d' "$work/site/infra/deploy.sh"
+git -C "$work/site" -c user.name=t -c user.email=t@example.org commit -qam "old deploy"
+if run_upgrade 2.0.0 --yes; then fail "old deploy.sh accepted"; fi
+grep -q "older than v1.6.0" "$work/out.txt" || fail "old install message"
+
+# --rollback ignores an incomplete newer copy and uses the complete one
+reset_site
+: > "$FAKE/deploy_queue"; : > "$FAKE/doctor_queue"
+run_upgrade 2.0.0 --yes
+mkdir -p "$work/snaps/pre-upgrade-99999999T999999Z"
+printf 'FROM_REF=v1.0.0\nFROM_COMMIT=x\n' > "$work/snaps/pre-upgrade-99999999T999999Z/STATE"
+echo "x	y" > "$work/snaps/pre-upgrade-99999999T999999Z/MANIFEST"
+echo changed > "$FAKE/vols/gg_pgdata/data"
+GRATIS_DIR="$work/site" GRATISGIS_LOCK_FILE="$work/lock" GG_SNAPSHOT_DIR="$work/snaps" \
+  bash "$(ls -d "$work"/snaps/pre-upgrade-2*/ | head -n 1)upgrade.sh" --rollback --yes > "$work/out.txt" 2>&1 \
+  || { cat "$work/out.txt"; fail "rollback with newer incomplete copy"; }
+eq "$(cat "$FAKE/vols/gg_pgdata/data")" orig "rolled back to the complete copy"
+
+# curl mode (script read from stdin) on an install that already has the
+# helper: the saved helper is not empty and --rollback works from it
+reset_site
+git -C "$work/site" checkout -q v2.0.0
+git -C "$work/site" tag -f v0.9.0 >/dev/null 2>&1 || true
+reset_site
+git -C "$work/site" checkout -q v1.0.0
+cp "$root/infra/lib-upgrade.sh" "$work/site/infra/lib-upgrade.sh"
+: > "$FAKE/deploy_queue"; : > "$FAKE/doctor_queue"
+GRATIS_DIR="$work/site" GRATISGIS_LOCK_FILE="$work/lock" GG_SNAPSHOT_DIR="$work/snaps" \
+  GG_HEALTH_TRIES=1 GG_HEALTH_SLEEP=0 GG_POLL=0.2 GG_DOCTOR_RETRY_SLEEP=0 \
+  bash -s -- 2.0.0 --yes < "$root/infra/upgrade.sh" > "$work/out.txt" 2>&1 \
+  || { cat "$work/out.txt"; fail "curl mode"; }
+dir="$(ls -d "$work"/snaps/pre-upgrade-*)"
+[[ -s "$dir/lib-upgrade.sh" && -s "$dir/upgrade.sh" ]] || fail "saved helper empty in curl mode"
 
 # --- nas-snapshot.sh -------------------------------------------------
 mkvol boot gg_boot

@@ -92,7 +92,8 @@ gg_disk_check() {
 # Volumes that do not exist are skipped (a fresh install has none of
 # the optional ones); the list that was copied is what MANIFEST says.
 # Every tar is read back before this returns, so a half-written copy is
-# never mistaken for a good one.
+# never mistaken for a good one. A copy is only usable once the caller
+# has also run gg_mark_complete on the folder.
 # Usage: gg_snapshot_volumes <image> <project> <dir> <volume key...>
 gg_snapshot_volumes() {
   local image="$1" project="$2" dir="$3"
@@ -120,18 +121,58 @@ gg_snapshot_volumes() {
   [[ "$copied" -gt 0 ]]
 }
 
-# Put every volume in <dir>/MANIFEST back the way it was copied: empty
-# the volume, then unpack the tar into it.
+# A copy is complete only after it was fully written and read back.
+# Restores and --rollback look for this file and ignore folders without.
+gg_mark_complete() {
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$1/COMPLETE"
+}
+
+gg_is_complete() {
+  [[ -f "$1/COMPLETE" && -s "$1/MANIFEST" ]]
+}
+
+# The newest complete copy under <root>, matching <glob>, or nothing.
+# Usage: gg_latest_complete <root> <name glob>
+gg_latest_complete() {
+  local d latest=""
+  while IFS= read -r d; do
+    gg_is_complete "$d" && latest="$d"
+  done < <(find "$1" -maxdepth 1 -type d -name "$2" 2>/dev/null | sort)
+  [[ -n "$latest" ]] && printf '%s\n' "$latest"
+  return 0
+}
+
+# Put every volume in <dir>/MANIFEST back the way it was copied.
+#
+# Nothing is changed until every archive has been read through once, so
+# a moved, truncated or deleted tar can never leave an emptied volume.
+# Each volume is then emptied and the tar unpacked into it, except the
+# volumes named in GG_MERGE_VOLUMES (default portal-api-backups): those
+# are only unpacked over, so backup archives made after the copy was
+# taken are kept.
 # Usage: gg_restore_volumes <image> <dir>
 gg_restore_volumes() {
-  local image="$1" dir="$2" key vol
+  local image="$1" dir="$2" key vol mode
+  local merge=" ${GG_MERGE_VOLUMES-portal-api-backups} "
   [[ -s "$dir/MANIFEST" ]] || { echo "No MANIFEST in $dir." >&2; return 1; }
   while IFS=$'\t' read -r key vol; do
     [[ -z "$key" ]] && continue
+    docker run --rm --user 0:0 --entrypoint tar \
+      -v "$dir":/in:ro "$image" -tf "/in/$key.tar" >/dev/null 2>&1 || {
+      echo "  $key: the saved copy ($dir/$key.tar) is missing or damaged. Nothing was changed." >&2
+      return 1
+    }
+  done < "$dir/MANIFEST"
+  while IFS=$'\t' read -r key vol; do
+    [[ -z "$key" ]] && continue
+    mode=replace
+    [[ "$merge" == *" $key "* ]] && mode=merge
     echo "  $key: restoring..."
     docker run --rm --user 0:0 --entrypoint sh \
       -v "$vol":/data -v "$dir":/in:ro "$image" \
-      -c 'find /data -mindepth 1 -delete && tar -C /data --numeric-owner -xpf "/in/$0.tar"' \
-      "$key" || return 1
+      -c 'tar -tf "/in/$0.tar" >/dev/null || exit 1
+          if [ "$1" != merge ]; then find /data -mindepth 1 -delete || exit 1; fi
+          tar -C /data --numeric-owner -xpf "/in/$0.tar"' \
+      "$key" "$mode" || return 1
   done < "$dir/MANIFEST"
 }

@@ -47,7 +47,7 @@ cd /opt/gratis-gis
 ```
 
 An install from before this script existed can fetch it:
-`curl -fsSL https://raw.githubusercontent.com/palavido-dev/gratis-gis/main/infra/upgrade.sh | sudo bash`. To undo
+`curl -fsSL https://raw.githubusercontent.com/palavido-dev/gratis-gis/vX.Y.Z/infra/upgrade.sh | sudo bash -s -- X.Y.Z`, with the release you are moving to in place of X.Y.Z (always a release tag, never `main`, so the script is the one that was tested with that release). To undo
 an upgrade later: `bash /var/backups/gratisgis/pre-upgrade-<date>/upgrade.sh --rollback`.
 The rest of this section is what `deploy.sh` does, which `upgrade.sh`
 runs for you, and what to use if you want only the install step:

@@ -93,19 +93,24 @@ main() {
     mkdir -p "$out"
     chmod 700 "$out"
     say "Copying to $out"
-    gg_snapshot_volumes "$image" "$project" "$out" "${KEEP[@]}" || die "the copy failed. Nothing was changed on the app."
+    if ! gg_snapshot_volumes "$image" "$project" "$out" "${KEEP[@]}"; then
+      # A half-written copy is worth nothing and would fill the disk.
+      rm -rf "$out"
+      die "the copy failed (is the disk full?) and was removed. Nothing was changed on the app."
+    fi
     {
       echo "PROJECT=$project"
       echo "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     } > "$out/STATE"
+    gg_mark_complete "$out"
     say ""
     say "Done. The copy is checked and complete: $out"
     say "Now update the app. To undo it later: stop the app, then"
     say "  bash $0 restore --dir $out"
   else
-    [[ -s "$dir/MANIFEST" ]] || die "$dir has no MANIFEST. Give the pre-update-... folder itself."
-    say "This replaces the app's data with the copy in $dir."
-    say "Anything saved since the copy was made is lost."
+    gg_is_complete "$dir" || die "$dir is not a complete copy (no COMPLETE file). Give the pre-update-... folder of a finished backup."
+    say "This replaces the app's data with the copy in $dir, made $(cat "$dir/COMPLETE")."
+    say "Anything saved since the copy was made is lost, except backup archives made in Admin, Backup."
     local ans=""
     if [[ -r /dev/tty ]]; then
       printf 'Type yes to continue: ' > /dev/tty
