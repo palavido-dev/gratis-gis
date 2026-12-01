@@ -24,7 +24,11 @@ data class CollectionState(
   val progress: DownloadProgress? = null,
   val drafts: List<DraftEntity> = emptyList(),
   val error: String? = null,
+  /** A draft the person asked to discard, with how many photos go with it, waiting on the confirmation. */
+  val discardAsk: DiscardAsk? = null,
 )
+
+data class DiscardAsk(val draft: DraftEntity, val photos: Int)
 
 /**
  * One collection's page: take it offline (or refresh the copy) and the
@@ -81,8 +85,23 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
     }
   }
 
+  /** Ask first: how many photos would go with this draft. */
+  fun askDiscard(draft: DraftEntity) {
+    viewModelScope.launch {
+      val photos = runCatching {
+        app.db.blobs().forFeature(draft.collectionId, draft.dataLayerId.orEmpty(), draft.layerKey.orEmpty(), draft.id).size
+      }.getOrDefault(0)
+      _state.update { it.copy(discardAsk = DiscardAsk(draft, photos)) }
+    }
+  }
+
+  fun cancelDiscard() {
+    _state.update { it.copy(discardAsk = null) }
+  }
+
   /** Throw a draft away, with the photos taken for it. */
   fun discardDraft(draft: DraftEntity) {
+    _state.update { it.copy(discardAsk = null) }
     viewModelScope.launch {
       val scope = app.accountScope()
       if (scope != null && scope.ownsDraft(draft)) {

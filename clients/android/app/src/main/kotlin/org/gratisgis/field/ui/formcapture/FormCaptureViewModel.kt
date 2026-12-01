@@ -89,6 +89,13 @@ class FormCaptureViewModel(
 
   private var session: FormSession? = null
   private var submitted = false
+  /**
+   * Set when the form is left. A left form can outlive its screen (the
+   * view model store is the activity's), so from then on it must not
+   * listen to the shared photo holder or write its draft: another form
+   * is using both. Resuming the draft opens a new view model.
+   */
+  @Volatile private var closed = false
   private var photoWatch: kotlinx.coroutines.Job? = null
   private val persistLock = Mutex()
   /** Answers are applied one at a time, each on the result of the last. */
@@ -206,9 +213,11 @@ class FormCaptureViewModel(
 
   fun setAnswer(id: String, value: JsonElement?, raw: String?) {
     val s = session ?: return
+    if (closed) return
     viewModelScope.launch {
       try {
         answerLock.withLock {
+          if (closed) return@withLock
           val next = s.set(_state.value.snapshot, id, value, raw)
           _state.update { it.copy(snapshot = next, message = null) }
           persist()
@@ -230,6 +239,7 @@ class FormCaptureViewModel(
 
   /** Make each photo question's answer the holder's list for it. */
   private suspend fun applyPhotos(s: FormSession, held: Map<String, List<String>>) {
+    if (closed) return
     for (q in s.photoIds) {
       val want = held[q].orEmpty()
       val have = AnswerCodec.toBlobIds(_state.value.snapshot.response[q])
@@ -245,9 +255,10 @@ class FormCaptureViewModel(
 
   /** Write the draft now. */
   private suspend fun persist() {
-    if (submitted || session == null) return
+    if (submitted || closed || session == null) return
     val owner = scope ?: return
     persistLock.withLock {
+      if (closed) return
       val snap = _state.value.snapshot
       val id = _state.value.draftId
       // A feature placed on the map is worth keeping even with no answers
@@ -288,9 +299,35 @@ class FormCaptureViewModel(
   fun leave(onDone: () -> Unit) {
     viewModelScope.launch {
       runCatching { persist() }
+      // Nothing more from this form: stop following the photo holder and
+      // leave it clean for the next one.
+      closed = true
+      photoWatch?.cancel()
+      session?.photoIds?.forEach { app.photoResults.clear(it) }
       onDone()
     }
   }
+
+  /** Throw the feature away: its draft, its photos and the answers. The caller has confirmed. */
+  fun discard(onDone: () -> Unit) {
+    viewModelScope.launch {
+      // Closed first, so nothing in flight writes the draft back.
+      closed = true
+      photoWatch?.cancel()
+      val id = _state.value.draftId
+      runCatching {
+        scope?.let { app.blobStore.deleteForFeature(it, collectionId, layer.dataLayerId, layer.layerKey, id) }
+      }
+      runCatching { app.db.drafts().delete(id) }
+      session?.photoIds?.forEach { app.photoResults.clear(it) }
+      onDone()
+    }
+  }
+
+  /** How many photos are held for this feature, for the confirmation. */
+  suspend fun photoCount(): Int = runCatching {
+    app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId).size
+  }.getOrDefault(0)
 
   fun submit(onDone: () -> Unit) {
     val s = session ?: return
@@ -329,6 +366,7 @@ class FormCaptureViewModel(
               ),
             )
             submitted = true
+            closed = true
             photoWatch?.cancel()
             for (q in out.photos.keys) app.photoResults.clear(q)
             app.db.drafts().delete(featureId)
@@ -350,7 +388,7 @@ class FormCaptureViewModel(
     // The answers are written after every change; this only covers a
     // change still in flight when the screen is torn down.
     // Off the main thread: a slow disk must never hold the UI.
-    if (!submitted && session != null) {
+    if (!submitted && !closed && session != null) {
       CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { persist() } }
     }
     super.onCleared()

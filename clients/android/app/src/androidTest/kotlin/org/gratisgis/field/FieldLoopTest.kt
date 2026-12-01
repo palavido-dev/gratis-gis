@@ -101,21 +101,6 @@ class FieldLoopTest {
     flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
   }
 
-  /** Photo question of the open form: the camera opens, one picture is taken, back to the form. */
-  private fun takePhoto() {
-    // The question can be below the fold of the form: scroll to it, as a person would.
-    flow.waitForTag("form.photo.add.photo")
-    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
-    flow.waitForTag("screen.camera")
-    flow.waitFor(what = "shutter enabled") {
-      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-    }
-    compose.onNodeWithTag("camera.shutter").performClick()
-    flow.waitForTag("camera.thumb.0")
-    compose.onNodeWithTag("camera.done").performClick()
-    flow.waitForTag("form.submit")
-  }
-
   private fun postsTo(layerKey: String) =
     portal.requests.filter { it.method == "POST" && it.path.endsWith("/layers/$layerKey/features") }
 
@@ -140,7 +125,7 @@ class FieldLoopTest {
     flow.placePointAtCrosshair("points")
     flow.waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performTextInput("Oak")
-    takePhoto()
+    flow.takePhoto()
     Screenshots.captureScreen("loop-4-point-form")
     submitForm()
     waitForQueued(1)

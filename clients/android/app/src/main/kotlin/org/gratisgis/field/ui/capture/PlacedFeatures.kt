@@ -30,6 +30,11 @@ data class PendingPlacement(
   val layerKey: String,
   val geometry: JsonObject,
   val fix: GpsFix?,
+  /**
+   * Which opening of the form this is. Every open gets its own, so the
+   * form view model is never one a closed form left behind.
+   */
+  val openId: String = UUID.randomUUID().toString(),
 ) {
   fun toJson(): String = buildJsonObject {
     put("id", id)
@@ -38,6 +43,7 @@ data class PendingPlacement(
     put("layerKey", layerKey)
     put("geometry", geometry)
     put("fix", fix?.toEngineJson() ?: JsonNull)
+    put("openId", openId)
   }.toString()
 
   companion object {
@@ -71,6 +77,7 @@ data class PendingPlacement(
         layerKey = o["layerKey"]!!.jsonPrimitive.content,
         geometry = o["geometry"]!!.jsonObject,
         fix = (o["fix"] as? JsonObject)?.let(GpsFix::fromEngineJson),
+        openId = o["openId"]!!.jsonPrimitive.content,
       )
     }.getOrNull()
   }

@@ -18,7 +18,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import org.gratisgis.field.ui.DiscardDraftDialog
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -51,6 +53,15 @@ fun CollectionScreen(
     }.getOrDefault(it)
   }.orEmpty()
   val downloaded = s.downloadedAt != null
+  // What is on the device may have changed since this page was last shown (a draft left on the map).
+  LaunchedEffect(Unit) { viewModel.refresh() }
+  s.discardAsk?.let { ask ->
+    DiscardDraftDialog(
+      photoCount = ask.photos,
+      onConfirm = { viewModel.discardDraft(ask.draft) },
+      onCancel = viewModel::cancelDiscard,
+    )
+  }
 
   Column(
     modifier = modifier.fillMaxSize().padding(horizontal = 24.dp).verticalScroll(rememberScrollState()),
@@ -100,7 +111,7 @@ fun CollectionScreen(
               style = MaterialTheme.typography.bodyMedium,
               modifier = Modifier.weight(1f).padding(vertical = 8.dp),
             )
-            TextButton(onClick = { viewModel.discardDraft(d) }, modifier = Modifier.testTag("collection.draft.discard")) {
+            TextButton(onClick = { viewModel.askDiscard(d) }, modifier = Modifier.testTag("collection.draft.discard")) {
               Text(stringResource(R.string.collection_draft_discard))
             }
           }

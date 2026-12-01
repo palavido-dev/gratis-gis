@@ -24,4 +24,17 @@
         <item quantity="one">%1$d brouillon</item>
         <item quantity="other">%1$d brouillons</item>
     </plurals>
+    <string name="dialog_cancel">Annuler</string>
+    <string name="discard_title">Supprimer cette entité ?</string>
+    <string name="discard_body_no_photos">Ses réponses seront supprimées.</string>
+    <string name="signout_title">Se déconnecter ?</string>
+    <string name="signout_body">Pour vous reconnecter, il faut une connexion au portail.</string>
+    <plurals name="discard_body_photos">
+        <item quantity="one">Ses réponses et %1$d photo seront supprimées.</item>
+        <item quantity="other">Ses réponses et %1$d photos seront supprimées.</item>
+    </plurals>
+    <plurals name="signout_body_unsent">
+        <item quantity="one">%1$d modification n’est pas encore envoyée. Elle reste sur ce téléphone, mais pour vous reconnecter il faut une connexion au portail.</item>
+        <item quantity="other">%1$d modifications ne sont pas encore envoyées. Elles restent sur ce téléphone, mais pour vous reconnecter il faut une connexion au portail.</item>
+    </plurals>
 </resources>

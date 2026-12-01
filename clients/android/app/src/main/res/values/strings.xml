@@ -24,4 +24,17 @@
         <item quantity="one">%1$d draft</item>
         <item quantity="other">%1$d drafts</item>
     </plurals>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="discard_title">Discard this feature?</string>
+    <string name="discard_body_no_photos">Its answers will be deleted.</string>
+    <string name="signout_title">Sign out?</string>
+    <string name="signout_body">Signing in again needs a connection to the portal.</string>
+    <plurals name="discard_body_photos">
+        <item quantity="one">Its answers and %1$d photo will be deleted.</item>
+        <item quantity="other">Its answers and %1$d photos will be deleted.</item>
+    </plurals>
+    <plurals name="signout_body_unsent">
+        <item quantity="one">%1$d edit is not sent yet. It stays on this phone, but signing in again needs a connection to the portal.</item>
+        <item quantity="other">%1$d edits are not sent yet. They stay on this phone, but signing in again needs a connection to the portal.</item>
+    </plurals>
 </resources>

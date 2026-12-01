@@ -46,11 +46,16 @@ fun FormScreenContent(
   onSubmit: () -> Unit,
   modifier: Modifier = Modifier,
   photoThumbnail: PhotoThumbnail = { DefaultPhotoThumbnail(it) },
+  /** Throws the record away (the caller confirms). Null hides the button. */
+  onDiscard: (() -> Unit)? = null,
 ) {
   Column(modifier = modifier.fillMaxSize().safeDrawingPadding().imePadding().testTag("screen.form")) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
       TextButton(onClick = onBack, modifier = Modifier.testTag("form.back")) { Text(stringResource(R.string.form_back)) }
-      Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 8.dp))
+      Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 8.dp).weight(1f))
+      if (onDiscard != null && !drainOnly) {
+        TextButton(onClick = onDiscard, modifier = Modifier.testTag("form.discard")) { Text(stringResource(R.string.form_discard)) }
+      }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     Column(

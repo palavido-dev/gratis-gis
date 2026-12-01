@@ -154,6 +154,9 @@ abstract class FieldDatabase : RoomDatabase() {
     val MIGRATION_6_7 = object : Migration(6, 7) {
       override fun migrate(connection: SQLiteConnection) {
         connection.execSQL("DELETE FROM draft")
+        // The photos held for those drafts have nothing to go with. (Their files
+        // stay as small orphans; only a debug or dry-run install can have any.)
+        connection.execSQL("DELETE FROM blob WHERE state = 'held'")
         connection.execSQL("ALTER TABLE draft ADD COLUMN geometryJson TEXT")
         connection.execSQL("ALTER TABLE draft ADD COLUMN gpsFixJson TEXT")
       }

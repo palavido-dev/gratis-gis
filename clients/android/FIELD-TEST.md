@@ -9,6 +9,13 @@ polygon layer. Do this outside if you can, so the GPS has a sky.
 The app is not on the Play Store. It installs from the signed file on the
 GitHub release.
 
+**Before the public tag:** the person tagging runs the release workflow by
+hand first (Actions, Android release, Run workflow, version `0.2.0`, from
+main) and does this whole script with the APK from that dry run. It is
+built and minified exactly like the tag, and has the same version, so the
+tagged APK installs over it. If something breaks, nothing public needs a
+0.2.1. Only push the tag once the script passes on that APK.
+
 Write down anything that goes wrong, with what you tapped and what you
 saw. Screenshots help. A step that works needs no note.
 
@@ -47,8 +54,9 @@ the right.
 1. Turn on airplane mode. Turn Wi-Fi back off if the phone switched it
    on. The map may lose its online basemap; that is expected, and inside
    an offline area the offline basemap stays.
-2. Allow location when asked. Wait until the banner at the top shows a GPS
-   accuracy in metres.
+2. Nothing asks for location until you use it: tap the banner at the top
+   (it says location is off) or the My location button, and allow it. Wait
+   until the banner shows a GPS accuracy in metres.
 3. A point with a photo. Tap +, pick a point layer, then My location (or
    move the map and use the Crosshair). Fill in the form. For the photo
    question tap Add photo, allow the camera, take a photo, tap Done.
@@ -63,10 +71,13 @@ the right.
    Collections tab, tap the collection: the draft is listed. Tap it to
    carry on, then Submit.
 7. Open the Outbox tab.
+8. Still in airplane mode, swipe the app away from the recent apps list and
+   open it again.
 
-Check: the Outbox lists your records as waiting (five if you did all
-steps), and the tab shows a badge with the count. The new features are
-drawn on the map.
+Check: the Outbox lists your four records as waiting (the point, the line,
+the polygon and the draft point), and the tab shows a badge with the count.
+The new features are drawn on the map. After step 8 the app is still signed
+in, and the collection, the Outbox rows and the map are all still there.
 
 ## 5. Reconnect and send (2 minutes)
 
@@ -85,7 +96,8 @@ portal refuses stays with its reason; note the reason.
 Check, in the portal:
 
 - the point is where you stood, within the GPS accuracy the banner showed;
-- the line and polygon have the vertices you placed;
+- the line and polygon have the vertices you placed, and the point you
+  finished from the draft is there too;
 - the form answers are there, and the point has its photo;
 - nothing is doubled: each record appears once.
 

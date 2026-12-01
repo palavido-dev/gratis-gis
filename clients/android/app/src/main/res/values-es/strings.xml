@@ -24,4 +24,17 @@
         <item quantity="one">%1$d borrador</item>
         <item quantity="other">%1$d borradores</item>
     </plurals>
+    <string name="dialog_cancel">Cancelar</string>
+    <string name="discard_title">¿Descartar este elemento?</string>
+    <string name="discard_body_no_photos">Se eliminarán sus respuestas.</string>
+    <string name="signout_title">¿Cerrar sesión?</string>
+    <string name="signout_body">Para volver a iniciar sesión se necesita conexión con el portal.</string>
+    <plurals name="discard_body_photos">
+        <item quantity="one">Se eliminarán sus respuestas y %1$d foto.</item>
+        <item quantity="other">Se eliminarán sus respuestas y %1$d fotos.</item>
+    </plurals>
+    <plurals name="signout_body_unsent">
+        <item quantity="one">%1$d edición aún no se ha enviado. Se queda en este teléfono, pero para volver a iniciar sesión se necesita conexión con el portal.</item>
+        <item quantity="other">%1$d ediciones aún no se han enviado. Se quedan en este teléfono, pero para volver a iniciar sesión se necesita conexión con el portal.</item>
+    </plurals>
 </resources>

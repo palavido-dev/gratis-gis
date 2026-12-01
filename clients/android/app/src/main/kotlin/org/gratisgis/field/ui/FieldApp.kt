@@ -23,6 +23,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -42,6 +44,8 @@ import kotlinx.coroutines.withContext
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
@@ -94,6 +98,12 @@ fun FieldApp(viewModel: HomeViewModel) {
   NavDisplay(
     backStack = backStack,
     onBack = pop,
+    // A pushed screen's view models go when it is popped, so a page
+    // reopened later starts from what is on the device now.
+    entryDecorators = listOf(
+      rememberSaveableStateHolderNavEntryDecorator(),
+      rememberViewModelStoreNavEntryDecorator(),
+    ),
     entryProvider = entryProvider {
       entry<Main> {
         MainTabs(
@@ -108,8 +118,9 @@ fun FieldApp(viewModel: HomeViewModel) {
       entry<CollectionDestination> { key ->
         val item = state.collections.firstOrNull { it.id == key.collectionId }
         if (item == null) {
-          // The list changed under it (a sign-out, a refresh): nothing to show.
-          LaunchedEffect(Unit) { pop() }
+          // Nothing to show until the list is there (after a restart it loads a moment late);
+          // a list that loads without this collection means it is gone.
+          if (state.collections.isNotEmpty()) LaunchedEffect(Unit) { pop() }
         } else {
           PushedScreen(pop) {
             val collectionVm: CollectionViewModel = viewModel(
@@ -229,6 +240,7 @@ private fun MapTab(
   open: (NavKey) -> Unit,
 ) {
   val app = LocalContext.current.applicationContext as FieldApplication
+  val scope = rememberCoroutineScope()
   val state by viewModel.state.collectAsStateWithLifecycle()
   val online by app.connectivity.online.collectAsStateWithLifecycle()
   val controller = remember { MapController() }
@@ -289,7 +301,7 @@ private fun MapTab(
         controller.refreshLayer(layer.dataLayerId, layer.layerKey)
       }
       val formVm: FormCaptureViewModel = viewModel(
-        key = "map-form:${pending.id}",
+        key = "map-form:${pending.id}:${pending.openId}",
         factory = viewModelFactory {
           initializer {
             FormCaptureViewModel(
@@ -304,8 +316,26 @@ private fun MapTab(
           }
         },
       )
-      // Backing out keeps the feature as a draft; nothing is asked.
+      // Backing out keeps the feature as a draft; nothing is asked. Throwing it away is asked.
       BackHandler { formVm.leave { close() } }
+      var confirmDiscard by remember(pending.openId) { mutableStateOf(false) }
+      var photosToLose by remember(pending.openId) { mutableStateOf(0) }
+      if (confirmDiscard) {
+        DiscardDraftDialog(
+          photoCount = photosToLose,
+          onConfirm = {
+            confirmDiscard = false
+            formVm.discard { close() }
+          },
+          onCancel = { confirmDiscard = false },
+        )
+      }
+      val askDiscard: () -> Unit = {
+        scope.launch {
+          photosToLose = formVm.photoCount()
+          confirmDiscard = true
+        }
+      }
       Surface(
         Modifier
           .fillMaxSize()
@@ -323,6 +353,7 @@ private fun MapTab(
           onBack = { formVm.leave { close() } },
           onSubmitted = { close() },
           onTakePhoto = { target -> open(CameraDestination.from(target)) },
+          onDiscard = askDiscard,
         )
       }
     }

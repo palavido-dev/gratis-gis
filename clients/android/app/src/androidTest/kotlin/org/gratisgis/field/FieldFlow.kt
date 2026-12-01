@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field
 
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -106,5 +109,37 @@ class FieldFlow(private val compose: ComposeTestRule) {
     waitFor(what = "a layer bound to the form") {
       runBlocking(Dispatchers.IO) { app.db.layers().forCollection(ids.COLLECTION) }.any { it.boundFormItemId != null }
     }
+  }
+
+  /** The form of the open feature has a photo question named `photo`: take one picture and come back to the form. */
+  fun takePhoto() {
+    // The question can be below the fold of the form: scroll to it, as a person would.
+    waitForTag("form.photo.add.photo")
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitForTag("screen.camera")
+    waitFor(what = "shutter enabled") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag("camera.shutter").performClick()
+    waitForTag("camera.thumb.0")
+    compose.onNodeWithTag("camera.done").performClick()
+    waitForTag("form.submit")
+  }
+
+  /** Back on the Collections tab, into the fixture collection's page. */
+  fun reopenCollectionPage() {
+    tap("tab.collections")
+    openCollectionPage()
+  }
+
+  companion object {
+    /** A form with a photo question, as PhotoCaptureTest uses. */
+    val PHOTO_FORM = """
+      {"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Photo survey",
+       "questions":[
+        {"id":"name","type":"text","label":"Name"},
+        {"id":"photo","type":"photo","label":"Photo"}
+       ]}
+    """.trimIndent()
   }
 }

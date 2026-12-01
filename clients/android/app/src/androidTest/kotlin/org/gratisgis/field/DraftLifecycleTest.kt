@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field
+
+import android.Manifest
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.gratisgis.field.core.database.BlobStates
+import org.gratisgis.field.core.testing.Screenshots
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * What happens to features left as drafts while the crew keeps working:
+ * their photos stay theirs, the collection page always shows what is on
+ * the device now, and throwing something away, or signing out, is asked.
+ */
+@RunWith(AndroidJUnit4::class)
+class DraftLifecycleTest {
+
+  @get:Rule
+  val compose = createEmptyComposeRule()
+
+  private var scenario: ActivityScenario<MainActivity>? = null
+  private val flow by lazy { FieldFlow(compose) }
+  private val app get() = flow.app
+  private val collectionId get() = flow.ids.COLLECTION
+
+  @Before
+  fun grantCamera() {
+    InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.CAMERA)
+  }
+
+  @After
+  fun tearDown() {
+    scenario?.close()
+    app.useLocationSource(null)
+    flow.goOnline()
+  }
+
+  private fun drafts() = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(collectionId) }
+  private fun blobs() = runBlocking(Dispatchers.IO) { app.db.blobs().all() }
+  private fun queued() = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(collectionId) }
+
+  /** Signed in, the collection on the device with the photo form, the map open, offline. */
+  private fun openMapWithPhotoForm() {
+    FixtureSession.install(signedIn = true)
+    flow.useManualLocation()
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.download()
+    flow.bindForm(FieldFlow.PHOTO_FORM)
+    flow.goOffline()
+    flow.openOnMap()
+  }
+
+  private fun leaveForm() {
+    flow.tap("form.back")
+    flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
+  }
+
+  @Test
+  fun aLeftDraftKeepsItsOwnPhotoWhileAnotherFeatureIsCollected() {
+    openMapWithPhotoForm()
+
+    // Feature A, with a photo, left as a draft.
+    flow.placePointAtCrosshair()
+    flow.takePhoto()
+    val photoA = blobs().single().id
+    leaveForm()
+    assertTrue(drafts().single().responseJson.contains(photoA))
+
+    // Feature B, with its own photo, submitted.
+    flow.placePointAtCrosshair()
+    flow.takePhoto()
+    flow.tap("form.submit")
+    flow.waitFor(what = "B queued") { queued().size == 1 }
+    flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
+
+    // A still has exactly its photo, in the draft and on the device.
+    val draftA = drafts().single()
+    assertTrue("A keeps its photo", draftA.responseJson.contains(photoA))
+    val others = blobs().map { it.id }.filter { it != photoA }
+    assertTrue("B's photo is not in A", others.none { draftA.responseJson.contains(it) })
+    assertEquals(BlobStates.HELD, blobs().single { it.id == photoA }.state)
+
+    // Resuming A shows its photo, and leaving it again changes nothing.
+    flow.reopenCollectionPage()
+    flow.tap("collection.draft")
+    flow.waitForTag("form.photo.photo.$photoA")
+    Screenshots.captureScreen("draft-resumed-with-photo")
+    leaveForm()
+    assertTrue(drafts().single().responseJson.contains(photoA))
+    assertNotNull(blobs().firstOrNull { it.id == photoA })
+  }
+
+  @Test
+  fun aDiscardedDraftStaysGoneWhenAnotherFormIsOpened() {
+    openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    flow.takePhoto()
+    val photoA = blobs().single().id
+    leaveForm()
+
+    // The page lists it (the page was opened before the draft existed); discarding asks first.
+    flow.reopenCollectionPage()
+    flow.waitForTag("collection.draft")
+    flow.tap("collection.draft.discard")
+    flow.waitForTag("discard.dialog")
+    Screenshots.captureScreen("discard-draft-confirm")
+    flow.tap("discard.cancel")
+    flow.waitFor(what = "the dialog to close") { !flow.hasTag("discard.dialog") }
+    assertEquals(1, drafts().size)
+    flow.tap("collection.draft.discard")
+    flow.tap("discard.confirm")
+    flow.waitFor(what = "the draft to go") { drafts().isEmpty() }
+    assertTrue("its photo goes with it", blobs().none { it.id == photoA })
+    flow.waitFor(what = "the row to go") { !flow.hasTag("collection.draft") }
+
+    // Another feature with a photo, left as a draft: the first stays gone.
+    flow.tap("nav.back")
+    flow.tap("tab.map")
+    flow.waitForTag("capture.add")
+    flow.placePointAtCrosshair()
+    flow.takePhoto()
+    leaveForm()
+    assertEquals(1, drafts().size)
+    assertFalse(drafts().single().responseJson.contains(photoA))
+  }
+
+  @Test
+  fun discardingFromTheFormAsksFirstAndRemovesTheFeature() {
+    openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    flow.takePhoto()
+    flow.tap("form.discard")
+    flow.waitForTag("discard.dialog")
+    flow.tap("discard.cancel")
+    flow.waitFor(what = "the dialog to close") { !flow.hasTag("discard.dialog") }
+    assertTrue(flow.hasTag("capture.form"))
+    flow.tap("form.discard")
+    flow.tap("discard.confirm")
+    flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
+    flow.waitFor(what = "nothing kept") { drafts().isEmpty() && blobs().isEmpty() }
+    assertTrue(queued().isEmpty())
+  }
+
+  @Test
+  fun aDraftLeftAfterThePageWasOpenedIsListedWhenThePageIsOpenedAgain() {
+    // The field script's order: open the page, download, open on the map, place, Back, Collections, page.
+    openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    leaveForm()
+    flow.reopenCollectionPage()
+    flow.waitForTag("collection.draft")
+    Screenshots.captureScreen("collection-page-with-draft")
+  }
+
+  @Test
+  fun signingOutAsksFirstAndSaysSigningInNeedsAConnection() {
+    FixtureSession.install(signedIn = true)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.waitForCollectionList()
+    flow.tap("collections.sign_out")
+    flow.waitForTag("signout.dialog")
+    Screenshots.captureScreen("sign-out-confirm")
+    flow.tap("signout.cancel")
+    flow.waitFor(what = "the dialog to close") { !flow.hasTag("signout.dialog") }
+    assertTrue(flow.hasTag("collections.list"))
+    flow.tap("collections.sign_out")
+    flow.tap("signout.confirm")
+    flow.waitForTag("screen.signin")
+    assertTrue(compose.onAllNodesWithTag("collections.list").fetchSemanticsNodes().isEmpty())
+  }
+}

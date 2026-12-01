@@ -24,4 +24,17 @@
         <item quantity="one">%1$d rascunho</item>
         <item quantity="other">%1$d rascunhos</item>
     </plurals>
+    <string name="dialog_cancel">Cancelar</string>
+    <string name="discard_title">Descartar esta feição?</string>
+    <string name="discard_body_no_photos">As respostas dela serão excluídas.</string>
+    <string name="signout_title">Sair?</string>
+    <string name="signout_body">Para entrar de novo é preciso ter conexão com o portal.</string>
+    <plurals name="discard_body_photos">
+        <item quantity="one">As respostas e %1$d foto serão excluídas.</item>
+        <item quantity="other">As respostas e %1$d fotos serão excluídas.</item>
+    </plurals>
+    <plurals name="signout_body_unsent">
+        <item quantity="one">%1$d edição ainda não foi enviada. Ela fica neste aparelho, mas para entrar de novo é preciso ter conexão com o portal.</item>
+        <item quantity="other">%1$d edições ainda não foram enviadas. Elas ficam neste aparelho, mas para entrar de novo é preciso ter conexão com o portal.</item>
+    </plurals>
 </resources>

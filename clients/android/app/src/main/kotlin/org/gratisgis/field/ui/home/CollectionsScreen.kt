@@ -18,6 +18,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import org.gratisgis.field.FieldApplication
+import org.gratisgis.field.feature.outbox.observeBadge
+import org.gratisgis.field.ui.SignOutDialog
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -35,6 +42,19 @@ fun CollectionsScreen(
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val app = LocalContext.current.applicationContext as FieldApplication
+  val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
+  var confirmSignOut by remember { mutableStateOf(false) }
+  if (confirmSignOut) {
+    SignOutDialog(
+      unsentEdits = unsent,
+      onConfirm = {
+        confirmSignOut = false
+        viewModel.signOut()
+      },
+      onCancel = { confirmSignOut = false },
+    )
+  }
   // Drafts and downloads change while other screens are open.
   LaunchedEffect(Unit) { viewModel.refreshLocal() }
   Column(
@@ -46,7 +66,7 @@ fun CollectionsScreen(
       OutlinedButton(onClick = viewModel::loadCollections, enabled = !state.busy, modifier = Modifier.testTag("collections.refresh")) {
         Text(stringResource(R.string.collections_refresh))
       }
-      TextButton(onClick = viewModel::signOut, modifier = Modifier.testTag("collections.sign_out")) {
+      TextButton(onClick = { confirmSignOut = true }, modifier = Modifier.testTag("collections.sign_out")) {
         Text(stringResource(R.string.collections_sign_out))
       }
     }

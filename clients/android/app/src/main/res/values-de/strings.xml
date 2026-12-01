@@ -24,4 +24,17 @@
         <item quantity="one">%1$d Entwurf</item>
         <item quantity="other">%1$d Entwürfe</item>
     </plurals>
+    <string name="dialog_cancel">Abbrechen</string>
+    <string name="discard_title">Dieses Objekt verwerfen?</string>
+    <string name="discard_body_no_photos">Die Antworten werden gelöscht.</string>
+    <string name="signout_title">Abmelden?</string>
+    <string name="signout_body">Für die erneute Anmeldung ist eine Verbindung zum Portal nötig.</string>
+    <plurals name="discard_body_photos">
+        <item quantity="one">Die Antworten und %1$d Foto werden gelöscht.</item>
+        <item quantity="other">Die Antworten und %1$d Fotos werden gelöscht.</item>
+    </plurals>
+    <plurals name="signout_body_unsent">
+        <item quantity="one">%1$d Änderung ist noch nicht gesendet. Sie bleibt auf diesem Telefon, aber für die erneute Anmeldung ist eine Verbindung zum Portal nötig.</item>
+        <item quantity="other">%1$d Änderungen sind noch nicht gesendet. Sie bleiben auf diesem Telefon, aber für die erneute Anmeldung ist eine Verbindung zum Portal nötig.</item>
+    </plurals>
 </resources>
