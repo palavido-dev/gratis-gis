@@ -19,4 +19,5 @@
     <string name="form_back">Atrás</string>
     <string name="form_draft_saved">Borrador guardado</string>
     <string name="form_unsupported_title">Responde esta pregunta en la web</string>
+    <string name="form_web_required">Esta pregunta es obligatoria, así que este formulario aún no se puede enviar desde el teléfono. Rellénalo en la web.</string>
 </resources>

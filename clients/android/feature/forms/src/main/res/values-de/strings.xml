@@ -19,4 +19,5 @@
     <string name="form_back">Zurück</string>
     <string name="form_draft_saved">Entwurf gespeichert</string>
     <string name="form_unsupported_title">Diese Frage im Web beantworten</string>
+    <string name="form_web_required">Diese Frage ist erforderlich, daher kann dieses Formular noch nicht vom Telefon gesendet werden. Füllen Sie es im Web aus.</string>
 </resources>

@@ -19,4 +19,5 @@
     <string name="form_back">Voltar</string>
     <string name="form_draft_saved">Rascunho salvo</string>
     <string name="form_unsupported_title">Preencha esta pergunta na web</string>
+    <string name="form_web_required">Esta pergunta é obrigatória, então este formulário ainda não pode ser enviado pelo celular. Preencha-o na web.</string>
 </resources>

@@ -4,14 +4,15 @@ package org.gratisgis.field.ui.formcapture
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -289,8 +290,9 @@ class FormCaptureViewModel(
   override fun onCleared() {
     // The answers are written after every change; this only covers a
     // change still in flight when the screen is torn down.
+    // Off the main thread: a slow disk must never hold the UI.
     if (!submitted && session != null) {
-      runBlocking { withTimeoutOrNull(2_000) { runCatching { persist() } } }
+      CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { persist() } }
     }
     super.onCleared()
   }

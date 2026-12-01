@@ -131,12 +131,12 @@ private fun QuestionBody(
       onAdd = { cb.onTakePhoto(q.id) },
       onRemove = { blob -> cb.onRemovePhoto(q.id, blob) },
     )
-    else -> UnsupportedQuestion(q.id, label)
+    else -> UnsupportedQuestion(q.id, label, required)
   }
 }
 
 @Composable
-internal fun UnsupportedQuestion(id: String, label: String) {
+internal fun UnsupportedQuestion(id: String, label: String, required: Boolean = false) {
   Column(modifier = Modifier.testTag("form.web.$id")) {
     Text(label, style = MaterialTheme.typography.labelLarge)
     Text(
@@ -144,6 +144,14 @@ internal fun UnsupportedQuestion(id: String, label: String) {
       style = MaterialTheme.typography.bodyMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    if (required) {
+      Text(
+        stringResource(R.string.form_web_required),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.testTag("form.web_required.$id"),
+      )
+    }
   }
 }
 
