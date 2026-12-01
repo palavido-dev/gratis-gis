@@ -121,7 +121,9 @@ class MapController {
   }
 
   /** How many features of [specId] are drawn on screen right now (for tests). */
-  fun renderedFeatureCount(specId: String): Int {
+  fun renderedFeatureCount(specId: String): Int = onMain { renderedFeatureCountNow(specId) }
+
+  private fun renderedFeatureCountNow(specId: String): Int {
     val m = map ?: return 0
     val spec = layers.firstOrNull { it.id == specId } ?: return 0
     val rect = RectF(0f, 0f, (view?.width ?: 0).toFloat(), (view?.height ?: 0).toFloat())
@@ -129,8 +131,23 @@ class MapController {
   }
 
   /** Where [position] is on screen, in pixels of the map view (for tests). */
-  fun screenPointOf(position: LatLon): PointF? =
+  fun screenPointOf(position: LatLon): PointF? = onMain {
     map?.projection?.toScreenLocation(LatLng(position.lat, position.lon))
+  }
+
+  /** MapLibre insists on the main thread; tests call from their own. */
+  private fun <T> onMain(block: () -> T): T {
+    val looper = android.os.Looper.getMainLooper()
+    if (android.os.Looper.myLooper() === looper) return block()
+    val latch = java.util.concurrent.CountDownLatch(1)
+    var result: Result<T>? = null
+    android.os.Handler(looper).post {
+      result = runCatching(block)
+      latch.countDown()
+    }
+    latch.await()
+    return result!!.getOrThrow()
+  }
 
   companion object {
     const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
