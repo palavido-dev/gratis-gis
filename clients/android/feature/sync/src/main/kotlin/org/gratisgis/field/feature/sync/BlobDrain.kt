@@ -13,6 +13,7 @@ import org.gratisgis.field.core.database.BlobEntity
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalError
