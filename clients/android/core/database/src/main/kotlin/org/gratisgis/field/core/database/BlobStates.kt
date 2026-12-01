@@ -31,6 +31,9 @@ object BlobStates {
    * How long an uploaded photo's storage key is reused. The web reuses
    * one for a day; the server deletes an upload nothing has claimed
    * after 48 hours, so past a day the bytes are sent again.
+   *
+   * Mirrors `QUEUED_UPLOAD_REUSE_MS` in
+   * apps/portal-web/src/lib/form-attachment-upload.ts: change both together.
    */
   const val STORAGE_REUSE_MS = 24 * 60 * 60 * 1000L
 
