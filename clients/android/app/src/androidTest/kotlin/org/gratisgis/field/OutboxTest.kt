@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field
 
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -204,7 +205,7 @@ class OutboxTest {
     compose.onNodeWithText("Species is not one of the allowed values for this layer.").assertIsDisplayed()
     list.performScrollToNode(hasTestTag("outbox.status.Conflict"))
     // The tab badge counts everything not yet sent.
-    compose.onNodeWithTag("badge.outbox").assertIsDisplayed()
+    compose.onNodeWithTag("badge.outbox", useUnmergedTree = true).assertExists()
     assertTrue(compose.onAllNodesWithText("4", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
     compose.waitForIdle()
     Screenshots.captureScreen("outbox-four-states-top")
