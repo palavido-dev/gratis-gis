@@ -232,6 +232,18 @@ line. In TrueNAS, add them to the app's environment. Then restart.
   less, set `1536m` and `1024`, and keep the heap about 512 MB below
   the limit. An import that stops partway and then fails with "The
   import worker stopped partway through" ran out of this memory.
+- Travel time (the travel time mode in What's Here) is off until you
+  turn it on. Add `COMPOSE_PROFILES=routing` to the app's environment
+  and redeploy; this starts a `routing` container (about 1.5 GiB of
+  memory for one state). Then open **Admin -> Routing**, pick the
+  regions you want, and build. Nothing is downloaded or built until you
+  do that, and the mode stays hidden until the data is built. More
+  than one state needs more memory: set `ROUTING_MEM_LIMIT` (for
+  example `4g` for about 860 MB of map extracts), and raise
+  `ROUTING_MAX_EXTRACT_BYTES` (1 GiB of downloads by default) if a
+  build is refused. On a locked admin page, set `ROUTING_REGIONS` to
+  Geofabrik ids such as `us/west-virginia`. Remove the profile to stop
+  it; the built data stays in the `routing-data` volume.
 - `METRICS_TOKEN` turns on Prometheus metrics at `portal-api:4000/metrics`
   for a Prometheus on the stack's network
   (docs/operations/metrics.md).
