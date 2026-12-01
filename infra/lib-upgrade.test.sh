@@ -47,6 +47,7 @@ case "$1" in
           echo "no container for service scripts-runner" >&2; exit 1
         fi
         echo "start $*" >> "$FAKE/starts"; touch "$FAKE/running" ;;
+      *" logs "*) echo "migration 20261201_x failed: division by zero" ;;
       *" config --services"*) echo portal-api; echo routing ;;
       *" ps "*) [[ -f "$FAKE/unhealthy" ]] && cat "$FAKE/unhealthy" || true ;;
       *" up "*) ;;
@@ -244,6 +245,7 @@ run_upgrade 2.0.0 --yes || { cat "$work/out.txt"; fail "success run"; }
 eq "$(head_tag)" v2.0.0 "upgraded"
 grep -q "You are now on" "$work/out.txt" || fail "success message"
 dir="$(ls -d "$work/snaps"/pre-upgrade-*)"
+grep -qF "sudo GRATIS_DIR=$work/site bash $dir/upgrade.sh --rollback $dir" "$work/out.txt" || fail "rollback command not printed in full"
 [[ -s "$dir/pgdata.tar" && -s "$dir/env.prod" && -s "$dir/upgrade.sh" && -s "$dir/lib-upgrade.sh" ]] || fail "copy contents"
 eq "$(stat -c %a "$dir")" 700 "snapshot dir mode"
 [[ "$(wc -l < "$FAKE/vols/../deployed")" -ge 1 ]] || fail "deploy ran"
@@ -263,6 +265,7 @@ eq "$(head_tag)" v1.0.0 "rolled back version"
 [[ ! -e "$FAKE/vols/gg_pgdata/marker" ]] || fail "data not restored"
 eq "$(cat "$FAKE/vols/gg_pgdata/data")" orig "data intact"
 grep -q "back on v1.0.0" "$work/out.txt" || fail "rollback message"
+grep -q "division by zero" "$work"/snaps/pre-upgrade-*/upgrade.log || fail "migration error missing from upgrade.log"
 grep -q "deployed v1.0.0" "$FAKE/deployed" || fail "old version redeployed"
 
 # fails before any container was replaced: the old site is started again
@@ -338,6 +341,7 @@ touch "$FAKE/slow_copy"
 start_upgrade; wait_for_phase copy
 kill -TERM "$UPID"; set +e; wait "$UPID"; rc=$?; set -e
 eq "$rc" 130 "exit code after interrupt in copy"
+grep -q "Stopped while copying your data" "$work/out.txt" || fail "no message after an interrupted copy"
 [[ -f "$FAKE/running" ]] || fail "site not started again after an interrupted copy"
 grep -q "start .*portal-api" "$FAKE/starts" || fail "only the previously running services should be started"
 grep -q "routing" "$FAKE/starts" || fail "previously running routing not started"
@@ -370,6 +374,7 @@ printf 'DIR=%s\nPHASE=deploy\n' "$work/snaps/pre-upgrade-x" > "$work/site/.git/g
 if run_upgrade 2.0.0 --yes; then fail "ran over an unfinished upgrade"; fi
 grep -q -- "--rollback" "$work/out.txt" || fail "marker message"
 grep -q "Do not run ./infra/deploy.sh" "$work/out.txt" || fail "marker warning"
+grep -qF "sudo GRATIS_DIR=$work/site bash $work/snaps/pre-upgrade-x/upgrade.sh --rollback" "$work/out.txt" || fail "marker message lacks the full command"
 eq "$(head_tag)" v1.0.0 "refused run changed nothing"
 
 # the copy itself fails (disk full): partial copy removed, site running, marker gone
