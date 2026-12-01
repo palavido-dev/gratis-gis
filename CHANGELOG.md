@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: the Map tab now shows a downloaded collection's layers over the web map's basemap, or over its prepared offline basemap when the device is inside an offline area, with zoom, compass, layer toggles and tap to identify.
+
 ## [2.0.0] - 2026-12-01
 
 Major release. It adds row-level security and a many-organization hosting
@@ -54,9 +56,11 @@ Changes to know about before you upgrade, each with what to do:
   the new file (compose revision 4). The Updates page says so.
 - Breaking: ArcGIS Pro and QGIS ask to sign in again once, because their
   tokens use a new signing secret (`GRATIS_SIGNING_SECRET`, added for you).
-- Breaking: rolling back to 1.7.x needs a volume snapshot taken before
-  you upgrade. Down migrations are not provided, the first 2.0 start
-  upgrades PostGIS to 3.7, and credentials saved on 2.0 are written in a
+- Breaking: the only tested way back to 1.7.x is a volume snapshot taken
+  before you upgrade. Down migrations are not provided, and the first 2.0 start
+  upgrades PostGIS to 3.7, so 1.7 cannot start on the upgraded database
+  (restoring an Admin, Backup archive does not help, because the Admin
+  pages never start). Credentials saved on 2.0 are also written in a
   format 1.7 cannot read.
 - The Postgres image moves from `postgis/postgis:17-3.6` to `17-3.7`, and
   the Keycloak image is pinned to 26.0.8.

@@ -19,6 +19,7 @@ nav3Core = "1.0.1"
 room = "2.8.5"
 lifecycleViewmodelNav3 = "2.10.0"
 quickjsKt = "1.0.15"
+maplibre = "13.8.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
@@ -66,6 +67,10 @@ androidx-lifecycle-viewmodel-navigation3 = { module = "androidx.lifecycle:lifecy
 # emulator. See docs/mobile-field-app.md, "How the app hosts it".
 quickjs-kt = { module = "io.github.dokar3:quickjs-kt", version.ref = "quickjsKt" }
 quickjs-kt-jvm = { module = "io.github.dokar3:quickjs-kt-jvm", version.ref = "quickjsKt" }
+
+# MapLibre Native (BSD-2-Clause): the map in :feature:map. Vector tiles, GeoJSON
+# sources and local pmtiles:// archives, with no Google Play Services.
+maplibre-android = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }
