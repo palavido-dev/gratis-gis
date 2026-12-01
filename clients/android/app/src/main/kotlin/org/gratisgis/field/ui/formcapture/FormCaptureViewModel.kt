@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.formcapture
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.gratisgis.field.FieldApplication
+import org.gratisgis.field.core.database.DraftEntity
+import org.gratisgis.field.core.database.FormEntity
+import org.gratisgis.field.core.database.LayerEntity
+import org.gratisgis.field.core.engine.CallResult
+import org.gratisgis.field.feature.forms.FieldEngineFormEngine
+import org.gratisgis.field.feature.forms.FormSession
+import org.gratisgis.field.feature.forms.FormSnapshot
+import org.gratisgis.field.feature.forms.R as FormsR
+import org.gratisgis.field.feature.forms.SubmitOutcome
+import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.forms.model.FormModel
+import org.gratisgis.field.feature.sync.FeatureEdit
+import org.gratisgis.field.feature.sync.FeatureQueue
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * Hands the photos a submitted form carries to the camera lane, which
+ * attaches them to the new feature. [None] until that lane is wired in
+ * `:app`. [featureId] is the record's `globalId`; [photos] maps a
+ * question id to the blob ids captured for it.
+ */
+fun interface PhotoLinker {
+  suspend fun link(featureId: String, photos: Map<String, List<String>>)
+
+  companion object {
+    val None = PhotoLinker { _, _ -> }
+  }
+}
+
+data class FormCaptureState(
+  val layerLabel: String,
+  val draftId: String,
+  val model: FormModel? = null,
+  val snapshot: FormSnapshot = FormSnapshot(),
+  val busy: Boolean = false,
+  val message: String? = null,
+  /** The form needs a newer engine than this build carries: nothing
+   *  can be filled in, and [message] says to update. */
+  val drainOnly: Boolean = false,
+)
+
+/**
+ * One form being filled in for one new record. Every decision about
+ * the answers (visible, required, calculated, valid, pruned) is the
+ * engine's, reached through [FormSession]; this class loads the form,
+ * keeps the draft in Room after every change so a kill loses nothing,
+ * and on submit queues the record through [FeatureQueue].
+ */
+class FormCaptureViewModel(
+  application: Application,
+  private val collectionId: String,
+  private val formId: String,
+  private val layer: LayerEntity,
+  existingDraftId: String?,
+  /** Where the record goes. The map lane supplies a real one; until it
+   *  merges the collection screen passes the centre of the offline area. */
+  private val geometry: JsonElement?,
+  private val photoLinker: PhotoLinker = PhotoLinker.None,
+) : AndroidViewModel(application) {
+
+  private val app get() = getApplication<Application>() as FieldApplication
+  private val json = Json { ignoreUnknownKeys = true }
+  private val scope = app.accountScope()
+
+  private val _state = MutableStateFlow(
+    FormCaptureState(layerLabel = layer.label, draftId = existingDraftId ?: UUID.randomUUID().toString()),
+  )
+  val state: StateFlow<FormCaptureState> = _state
+
+  private var session: FormSession? = null
+  private var submitted = false
+  private val persistLock = Mutex()
+  /** Answers are applied one at a time, each on the result of the last. */
+  private val answerLock = Mutex()
+
+  init {
+    viewModelScope.launch { load(existingDraftId) }
+  }
+
+  private suspend fun load(existingDraftId: String?) {
+    _state.update { it.copy(busy = true, message = null) }
+    try {
+      val account = scope ?: error("Signed out. Sign in to fill in this form.")
+      val form = app.db.forms().get(formId)
+        ?: error("Form $formId not cached. Download the collection offline first.")
+      val schema = json.parseToJsonElement(form.schemaJson).jsonObject
+      val engine = app.engine.await()
+      val tooNew = engineGate(form, schema)
+      if (tooNew != null) {
+        _state.update { it.copy(drainOnly = true, message = tooNew) }
+        return
+      }
+      val s = FormSession(schema, FieldEngineFormEngine(engine))
+      session = s
+      // Resume only the draft that was asked for, and only the account's own.
+      val draftId = _state.value.draftId
+      val found = app.db.drafts().get(draftId) ?: existingDraftId?.let { app.db.drafts().get(it) }
+      val draft = found?.takeIf(account::ownsDraft)
+      if (found != null && draft == null) {
+        _state.update { it.copy(draftId = UUID.randomUUID().toString()) }
+      }
+      val initial = draft?.let { json.parseToJsonElement(it.responseJson).jsonObject } ?: JsonObject(emptyMap())
+      val snap = s.open(initial)
+      _state.update { it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap) }
+    } catch (t: Throwable) {
+      _state.update { it.copy(message = t.message ?: t.toString()) }
+    } finally {
+      _state.update { it.copy(busy = false) }
+    }
+  }
+
+  /**
+   * A form stamped with, or needing, a newer engine than this build
+   * carries is not evaluated. The server stamps `requiredEngineVersion`
+   * on save; the engine's own `form.requirement` covers forms saved
+   * before the stamp and anything this build does not recognise.
+   * Returns the message to show, or null when the form can be filled.
+   */
+  private suspend fun engineGate(form: FormEntity, schema: JsonObject): String? {
+    val engine = app.engine.await()
+    val walked = when (val r = engine.call("form.requirement", buildJsonObject { put("form", schema) })) {
+      is CallResult.Ok -> (r.result as? JsonObject)?.get("version")?.jsonPrimitive?.intOrNull
+      is CallResult.Error -> null
+    } ?: Int.MAX_VALUE
+    val needed = maxOf(form.requiredEngineVersion ?: 0, walked)
+    val have = engine.info.engineVersion
+    return if (needed > have) {
+      getApplication<Application>().getString(FormsR.string.form_needs_update, needed, have)
+    } else {
+      null
+    }
+  }
+
+  fun setAnswer(id: String, value: JsonElement?, raw: String?) {
+    val s = session ?: return
+    viewModelScope.launch {
+      try {
+        answerLock.withLock {
+          val next = s.set(_state.value.snapshot, id, value, raw)
+          _state.update { it.copy(snapshot = next, message = null) }
+          persist()
+        }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  /** The camera lane captured [blobId] for the photo question [questionKey]. */
+  fun addPhoto(questionKey: String, blobId: String) {
+    val current = AnswerCodec.toBlobIds(_state.value.snapshot.response[questionKey])
+    setAnswer(questionKey, AnswerCodec.fromBlobIds(current + blobId), null)
+  }
+
+  fun removePhoto(questionKey: String, blobId: String) {
+    val current = AnswerCodec.toBlobIds(_state.value.snapshot.response[questionKey])
+    setAnswer(questionKey, AnswerCodec.fromBlobIds(current - blobId), null)
+  }
+
+  /** Write the draft now. A draft with no answers is not worth keeping. */
+  private suspend fun persist() {
+    if (submitted || session == null) return
+    val owner = scope ?: return
+    persistLock.withLock {
+      val snap = _state.value.snapshot
+      val id = _state.value.draftId
+      if (snap.response.isEmpty()) {
+        app.db.drafts().delete(id)
+        return
+      }
+      app.db.drafts().upsert(
+        DraftEntity(
+          id = id,
+          collectionId = collectionId,
+          formId = formId,
+          layerKey = layer.layerKey,
+          dataLayerId = layer.dataLayerId,
+          responseJson = snap.response.toString(),
+          updatedAt = Instant.now().toString(),
+          ownerUserId = owner.userId,
+          portal = owner.portal,
+        ),
+      )
+    }
+  }
+
+  fun saveDraft() {
+    viewModelScope.launch {
+      try {
+        persist()
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  fun leave(onDone: () -> Unit) {
+    viewModelScope.launch {
+      runCatching { persist() }
+      onDone()
+    }
+  }
+
+  fun submit(onDone: () -> Unit) {
+    val s = session ?: return
+    viewModelScope.launch {
+      _state.update { it.copy(busy = true, message = null) }
+      try {
+        val owner = scope ?: error("Signed out")
+        when (val out = s.submit(answerLock.withLock { _state.value.snapshot })) {
+          is SubmitOutcome.Invalid -> _state.update { it.copy(snapshot = out.snapshot) }
+          is SubmitOutcome.Valid -> {
+            val engine = app.engine.await()
+            val featureId = _state.value.draftId
+            val stamped = stamp(layer, out.properties, owner.userId)
+            FeatureQueue(app.db, engine).enqueue(
+              FeatureEdit(
+                collectionId = collectionId,
+                op = "insert",
+                dataLayerId = layer.dataLayerId,
+                layerKey = layer.layerKey,
+                globalId = featureId,
+                geometry = geometry,
+                properties = stamped,
+                schemaHash = layer.schemaHash,
+                ownerUserId = owner.userId,
+                portal = owner.portal,
+              ),
+            )
+            photoLinker.link(featureId, out.photos)
+            submitted = true
+            app.db.drafts().delete(featureId)
+            _state.update { it.copy(snapshot = out.snapshot) }
+            onDone()
+          }
+        }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      } finally {
+        _state.update { it.copy(busy = false) }
+      }
+    }
+  }
+
+  /** Fill the server-stamped columns the layer declares, as the web runtime does before it queues. */
+  private suspend fun stamp(layer: LayerEntity, properties: JsonObject, userId: String): JsonObject {
+    val engine = app.engine.await()
+    val r = engine.call(
+      "feature.stamp",
+      buildJsonObject {
+        put("fields", json.parseToJsonElement(layer.fieldsJson))
+        put("properties", properties)
+        put("context", buildJsonObject {
+          put("userId", userId)
+          put("capturedAt", Instant.now().toString())
+        })
+      },
+    )
+    return when (r) {
+      is CallResult.Ok -> r.result.jsonObject
+      is CallResult.Error -> error("${r.code}: ${r.message}")
+    }
+  }
+
+  override fun onCleared() {
+    // The answers are written after every change; this only covers a
+    // change still in flight when the screen is torn down.
+    if (!submitted && session != null) {
+      runBlocking { withTimeoutOrNull(2_000) { runCatching { persist() } } }
+    }
+    super.onCleared()
+  }
+}

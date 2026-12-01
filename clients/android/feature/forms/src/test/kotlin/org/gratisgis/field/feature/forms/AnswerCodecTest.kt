@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.forms
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
+import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.forms.model.QuestionKind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Kotlin values to engine JSON for every phase 1 type. */
+class AnswerCodecTest {
+
+  @Test
+  fun textKindsKeepTheStringAndBlankMeansNoAnswer() {
+    for (k in listOf(QuestionKind.TEXT, QuestionKind.MULTILINE, QuestionKind.EMAIL, QuestionKind.URL, QuestionKind.PHONE)) {
+      val v = AnswerCodec.fromText(k, "hello world") as JsonPrimitive
+      assertTrue(v.isString)
+      assertEquals("hello world", v.content)
+      assertNull(AnswerCodec.fromText(k, "   "))
+      assertNull(AnswerCodec.fromText(k, ""))
+    }
+  }
+
+  @Test
+  fun integerBecomesANumberAndAnythingElseStaysTextForTheEngineToRefuse() {
+    val ok = AnswerCodec.fromText(QuestionKind.INTEGER, " 42 ") as JsonPrimitive
+    assertFalse(ok.isString)
+    assertEquals(42L, ok.longOrNull)
+    val bad = AnswerCodec.fromText(QuestionKind.INTEGER, "4.5") as JsonPrimitive
+    assertTrue(bad.isString)
+    assertEquals("4.5", bad.content)
+  }
+
+  @Test
+  fun decimalKeepsWholeNumbersWholeAndFractionsFractional() {
+    assertEquals(7L, (AnswerCodec.fromText(QuestionKind.NUMBER, "7") as JsonPrimitive).longOrNull)
+    assertEquals(3.25, (AnswerCodec.fromText(QuestionKind.NUMBER, "3.25") as JsonPrimitive).doubleOrNull!!, 0.0)
+    assertTrue((AnswerCodec.fromText(QuestionKind.NUMBER, "abc") as JsonPrimitive).isString)
+    assertTrue((AnswerCodec.fromText(QuestionKind.NUMBER, "NaN") as JsonPrimitive).isString)
+  }
+
+  @Test
+  fun booleanChoiceAndMultipleChoice() {
+    assertEquals(true, (AnswerCodec.fromBoolean(true) as JsonPrimitive).booleanOrNull)
+    assertEquals(false, (AnswerCodec.fromBoolean(false) as JsonPrimitive).booleanOrNull)
+    assertNull(AnswerCodec.fromBoolean(null))
+    assertEquals("pool", (AnswerCodec.fromChoice("pool") as JsonPrimitive).content)
+    assertNull(AnswerCodec.fromChoice(null))
+    val many = AnswerCodec.fromChoices(listOf("a", "b")) as JsonArray
+    assertEquals(listOf("a", "b"), AnswerCodec.toChoices(many))
+    assertNull(AnswerCodec.fromChoices(emptyList()))
+  }
+
+  @Test
+  fun dateTimeAndDateTimeUseTheFormsTheEngineChecks() {
+    assertEquals("2026-03-07", (AnswerCodec.date(2026, 3, 7) as JsonPrimitive).content)
+    assertEquals("09:05", (AnswerCodec.time(9, 5) as JsonPrimitive).content)
+    assertEquals("2026-03-07T09:05", (AnswerCodec.dateTime("2026-03-07", "09:05") as JsonPrimitive).content)
+    assertTrue(Regex("^\\d{4}-\\d{2}-\\d{2}$").matches((AnswerCodec.date(5, 1, 2) as JsonPrimitive).content))
+  }
+
+  @Test
+  fun photosAreAnArrayOfBlobIds() {
+    val v = AnswerCodec.fromBlobIds(listOf("b1", "b2"))
+    assertEquals(listOf("b1", "b2"), AnswerCodec.toBlobIds(v))
+    assertNull(AnswerCodec.fromBlobIds(emptyList()))
+  }
+
+  @Test
+  fun backToTextForControls() {
+    assertEquals("", AnswerCodec.toText(null))
+    assertEquals("12", AnswerCodec.toText(JsonPrimitive(12)))
+    assertEquals("a, b", AnswerCodec.toText(AnswerCodec.fromChoices(listOf("a", "b"))))
+    assertEquals(true, AnswerCodec.toBoolean(JsonPrimitive(true)))
+    assertNull(AnswerCodec.toBoolean(null))
+  }
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="form_yes">Oui</string>
+    <string name="form_no">Non</string>
+    <string name="form_clear">Effacer</string>
+    <string name="form_choose">Choisir</string>
+    <string name="form_pick_date">Choisir une date</string>
+    <string name="form_pick_time">Choisir une heure</string>
+    <string name="form_required">Obligatoire</string>
+    <string name="form_web_only">Répondez à cette question sur le web</string>
+    <string name="form_add_photo">Ajouter une photo</string>
+    <string name="form_remove_photo">Retirer la photo</string>
+    <string name="form_no_photos">Aucune photo pour l\'instant. Elles restent sur cet appareil et sont envoyées avec l\'enregistrement.</string>
+    <string name="form_photo_count">Photos : %1$d</string>
+    <string name="form_submit">Envoyer</string>
+    <string name="form_save_draft">Enregistrer le brouillon</string>
+    <string name="form_needs_update">Ce formulaire nécessite une version plus récente de l\'application de terrain (moteur de formulaires %1$d, cette application a %2$d). Mettez l\'application à jour pour le remplir.</string>
+    <string name="form_back">Retour</string>
+    <string name="form_draft_saved">Brouillon enregistré</string>
+    <string name="form_unsupported_title">Répondez à cette question sur le web</string>
+</resources>
