@@ -1,0 +1,87 @@
+{
+  "name": "number-bounds",
+  "description": "number and integer bounds, whole-number rule and numeric strings.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "depth",
+        "type": "number",
+        "label": "Depth",
+        "min": 0,
+        "max": 10
+      },
+      {
+        "id": "count",
+        "type": "integer",
+        "label": "Count",
+        "min": 1
+      },
+      {
+        "id": "count2",
+        "type": "integer",
+        "label": "Count 2"
+      },
+      {
+        "id": "as_text",
+        "type": "number",
+        "label": "Number typed as text"
+      },
+      {
+        "id": "junk",
+        "type": "number",
+        "label": "Junk"
+      }
+    ]
+  },
+  "response": {
+    "depth": 10.5,
+    "count": 0,
+    "count2": 2.5,
+    "as_text": "3.25",
+    "junk": "twelve"
+  },
+  "expected": {
+    "visible": {
+      "depth": true,
+      "count": true,
+      "count2": true,
+      "as_text": true,
+      "junk": true
+    },
+    "required": {
+      "depth": false,
+      "count": false,
+      "count2": false,
+      "as_text": false,
+      "junk": false
+    },
+    "calculated": {
+      "depth": 10.5,
+      "count": 0,
+      "count2": 2.5,
+      "as_text": "3.25",
+      "junk": "twelve"
+    },
+    "violations": [
+      {
+        "questionId": "depth",
+        "message": "Must be at most 10."
+      },
+      {
+        "questionId": "count",
+        "message": "Must be at least 1."
+      },
+      {
+        "questionId": "count2",
+        "message": "Expected a whole number."
+      },
+      {
+        "questionId": "junk",
+        "message": "Expected a number."
+      }
+    ]
+  }
+}

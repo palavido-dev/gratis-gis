@@ -19,7 +19,9 @@ val appVersionCode: Int = run {
     ?: error("androidVersionName must be MAJOR.MINOR.PATCH, got '$appVersionName'")
   val (major, minor, patch) = m.destructured.toList().map { it.toInt() }
   check(minor < 1000 && patch < 1000 && major < 2000) { "Version $appVersionName is out of range for versionCode" }
-  major * 1_000_000 + minor * 1_000 + patch
+  val code = major * 1_000_000 + minor * 1_000 + patch
+  check(code > 0) { "Version $appVersionName gives versionCode 0; Android needs a positive one. Use 0.0.1 or higher." }
+  code
 }
 
 // Release signing key, from the environment only (see

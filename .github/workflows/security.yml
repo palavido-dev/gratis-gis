@@ -145,6 +145,8 @@ jobs:
             dockerfile: ./apps/portal-web/Dockerfile
           - name: pointcloud-worker
             dockerfile: ./tools/pointcloud-worker/Dockerfile
+          - name: routing
+            dockerfile: ./infra/routing/Dockerfile
           # script-executor image: FROM portal-api + Python venv.
           # Claimer service reuses portal-api; this Dockerfile is the
           # one that was missing from Trivy (SEC-trivy-workers).

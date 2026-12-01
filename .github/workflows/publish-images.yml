@@ -117,6 +117,12 @@ jobs:
             file: tools/pointcloud-worker/Dockerfile
             context: .
             web: false
+          # Valhalla plus infra/routing/supervisor.sh, for the NAS stack
+          # (the VPS stack mounts the script into the stock image).
+          - name: routing
+            file: infra/routing/Dockerfile
+            context: .
+            web: false
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

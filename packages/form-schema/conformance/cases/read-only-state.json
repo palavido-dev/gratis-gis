@@ -1,0 +1,89 @@
+{
+  "name": "read-only-state",
+  "description": "readOnly as a flag and as an expression; a calculate is read-only.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "locked",
+        "type": "text",
+        "label": "Locked",
+        "readOnly": true
+      },
+      {
+        "id": "mode",
+        "type": "select-one",
+        "label": "Mode",
+        "choices": [
+          {
+            "value": "edit",
+            "label": "EDIT"
+          },
+          {
+            "value": "view",
+            "label": "VIEW"
+          }
+        ]
+      },
+      {
+        "id": "by_mode",
+        "type": "text",
+        "label": "By mode",
+        "readOnly": {
+          "op": "eq",
+          "left": {
+            "ref": "mode"
+          },
+          "right": {
+            "value": "view"
+          }
+        }
+      },
+      {
+        "id": "derived",
+        "type": "number",
+        "label": "Derived",
+        "calculate": {
+          "op": "mul",
+          "left": {
+            "value": 2
+          },
+          "right": {
+            "value": 21
+          }
+        }
+      },
+      {
+        "id": "plain",
+        "type": "text",
+        "label": "Plain"
+      }
+    ]
+  },
+  "response": {
+    "mode": "view"
+  },
+  "expected": {
+    "visible": {
+      "locked": true,
+      "mode": true,
+      "by_mode": true,
+      "derived": true,
+      "plain": true
+    },
+    "required": {
+      "locked": false,
+      "mode": false,
+      "by_mode": false,
+      "derived": false,
+      "plain": false
+    },
+    "calculated": {
+      "mode": "view",
+      "derived": 42
+    },
+    "violations": []
+  }
+}

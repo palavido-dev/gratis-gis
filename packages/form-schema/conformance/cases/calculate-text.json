@@ -1,0 +1,359 @@
+{
+  "name": "calculate-text",
+  "description": "concat, upper, lower, trim, substring, contains, starts_with, ends_with, len.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "first",
+        "type": "text",
+        "label": "First"
+      },
+      {
+        "id": "last",
+        "type": "text",
+        "label": "Last"
+      },
+      {
+        "id": "full",
+        "type": "text",
+        "label": "Full",
+        "calculate": {
+          "op": "concat",
+          "operands": [
+            {
+              "ref": "first"
+            },
+            {
+              "value": " "
+            },
+            {
+              "ref": "last"
+            }
+          ]
+        }
+      },
+      {
+        "id": "shout",
+        "type": "text",
+        "label": "Shout",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "upper",
+            "args": [
+              {
+                "ref": "full"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "quiet",
+        "type": "text",
+        "label": "Quiet",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "lower",
+            "args": [
+              {
+                "ref": "full"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "clean",
+        "type": "text",
+        "label": "Clean",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "trim",
+            "args": [
+              {
+                "value": "  padded  "
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "part",
+        "type": "text",
+        "label": "Part",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "substring",
+            "args": [
+              {
+                "ref": "full"
+              },
+              {
+                "value": 1
+              },
+              {
+                "value": 4
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "tail",
+        "type": "text",
+        "label": "Tail",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "substring",
+            "args": [
+              {
+                "ref": "full"
+              },
+              {
+                "value": 3
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "has",
+        "type": "boolean",
+        "label": "Has",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "contains",
+            "args": [
+              {
+                "ref": "full"
+              },
+              {
+                "value": "an"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "starts",
+        "type": "boolean",
+        "label": "Starts",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "starts_with",
+            "args": [
+              {
+                "ref": "full"
+              },
+              {
+                "value": "Ja"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "ends",
+        "type": "boolean",
+        "label": "Ends",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "ends_with",
+            "args": [
+              {
+                "ref": "full"
+              },
+              {
+                "value": "xx"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "n",
+        "type": "integer",
+        "label": "Length",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "len",
+            "args": [
+              {
+                "ref": "full"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "first": "Jan",
+    "last": "Müller"
+  },
+  "expected": {
+    "visible": {
+      "first": true,
+      "last": true,
+      "full": true,
+      "shout": true,
+      "quiet": true,
+      "clean": true,
+      "part": true,
+      "tail": true,
+      "has": true,
+      "starts": true,
+      "ends": true,
+      "n": true
+    },
+    "required": {
+      "first": false,
+      "last": false,
+      "full": false,
+      "shout": false,
+      "quiet": false,
+      "clean": false,
+      "part": false,
+      "tail": false,
+      "has": false,
+      "starts": false,
+      "ends": false,
+      "n": false
+    },
+    "calculated": {
+      "first": "Jan",
+      "last": "Müller",
+      "full": "Jan Müller",
+      "shout": "JAN MÜLLER",
+      "quiet": "jan müller",
+      "clean": "padded",
+      "part": "an ",
+      "tail": " Müller",
+      "has": true,
+      "starts": true,
+      "ends": false,
+      "n": 10
+    },
+    "violations": []
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "name": "date-and-time-shapes",
+  "description": "date, time and datetime accept only their own shapes.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "d",
+        "type": "date",
+        "label": "Date"
+      },
+      {
+        "id": "d_bad",
+        "type": "date",
+        "label": "Date bad"
+      },
+      {
+        "id": "t",
+        "type": "time",
+        "label": "Time"
+      },
+      {
+        "id": "t_bad",
+        "type": "time",
+        "label": "Time bad"
+      },
+      {
+        "id": "dt",
+        "type": "datetime",
+        "label": "Datetime"
+      },
+      {
+        "id": "dt_bad",
+        "type": "datetime",
+        "label": "Datetime bad"
+      }
+    ]
+  },
+  "response": {
+    "d": "2026-11-30",
+    "d_bad": "30/11/2026",
+    "t": "13:45",
+    "t_bad": "1pm",
+    "dt": "2026-11-30T13:45:00Z",
+    "dt_bad": "2026-11-30"
+  },
+  "expected": {
+    "visible": {
+      "d": true,
+      "d_bad": true,
+      "t": true,
+      "t_bad": true,
+      "dt": true,
+      "dt_bad": true
+    },
+    "required": {
+      "d": false,
+      "d_bad": false,
+      "t": false,
+      "t_bad": false,
+      "dt": false,
+      "dt_bad": false
+    },
+    "calculated": {
+      "d": "2026-11-30",
+      "d_bad": "30/11/2026",
+      "t": "13:45",
+      "t_bad": "1pm",
+      "dt": "2026-11-30T13:45:00Z",
+      "dt_bad": "2026-11-30"
+    },
+    "violations": [
+      {
+        "questionId": "d_bad",
+        "message": "Expected a date (YYYY-MM-DD)."
+      },
+      {
+        "questionId": "t_bad",
+        "message": "Expected a time (HH:MM)."
+      },
+      {
+        "questionId": "dt_bad",
+        "message": "Expected a date and time."
+      }
+    ]
+  }
+}

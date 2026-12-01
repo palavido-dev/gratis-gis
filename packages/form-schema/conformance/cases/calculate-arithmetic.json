@@ -1,0 +1,283 @@
+{
+  "name": "calculate-arithmetic",
+  "description": "add, sub, mul, div, round, floor, ceil, abs, and the usual float rounding.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "a",
+        "type": "number",
+        "label": "A"
+      },
+      {
+        "id": "b",
+        "type": "number",
+        "label": "B"
+      },
+      {
+        "id": "sum",
+        "type": "number",
+        "label": "Sum",
+        "calculate": {
+          "op": "add",
+          "left": {
+            "ref": "a"
+          },
+          "right": {
+            "ref": "b"
+          }
+        }
+      },
+      {
+        "id": "diff",
+        "type": "number",
+        "label": "Diff",
+        "calculate": {
+          "op": "sub",
+          "left": {
+            "ref": "a"
+          },
+          "right": {
+            "ref": "b"
+          }
+        }
+      },
+      {
+        "id": "prod",
+        "type": "number",
+        "label": "Product",
+        "calculate": {
+          "op": "mul",
+          "left": {
+            "ref": "a"
+          },
+          "right": {
+            "ref": "b"
+          }
+        }
+      },
+      {
+        "id": "quot",
+        "type": "number",
+        "label": "Quotient",
+        "calculate": {
+          "op": "div",
+          "left": {
+            "ref": "a"
+          },
+          "right": {
+            "ref": "b"
+          }
+        }
+      },
+      {
+        "id": "float",
+        "type": "number",
+        "label": "Float",
+        "calculate": {
+          "op": "add",
+          "left": {
+            "value": 0.1
+          },
+          "right": {
+            "value": 0.2
+          }
+        }
+      },
+      {
+        "id": "r0",
+        "type": "number",
+        "label": "Round",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "round",
+            "args": [
+              {
+                "value": 2.5
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "r2",
+        "type": "number",
+        "label": "Round 2",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "round",
+            "args": [
+              {
+                "ref": "quot"
+              },
+              {
+                "value": 2
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "fl",
+        "type": "number",
+        "label": "Floor",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "floor",
+            "args": [
+              {
+                "value": -1.5
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "ce",
+        "type": "number",
+        "label": "Ceil",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "ceil",
+            "args": [
+              {
+                "value": -1.5
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "ab",
+        "type": "number",
+        "label": "Abs",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "abs",
+            "args": [
+              {
+                "ref": "diff"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "a": 7,
+    "b": 3
+  },
+  "expected": {
+    "visible": {
+      "a": true,
+      "b": true,
+      "sum": true,
+      "diff": true,
+      "prod": true,
+      "quot": true,
+      "float": true,
+      "r0": true,
+      "r2": true,
+      "fl": true,
+      "ce": true,
+      "ab": true
+    },
+    "required": {
+      "a": false,
+      "b": false,
+      "sum": false,
+      "diff": false,
+      "prod": false,
+      "quot": false,
+      "float": false,
+      "r0": false,
+      "r2": false,
+      "fl": false,
+      "ce": false,
+      "ab": false
+    },
+    "calculated": {
+      "a": 7,
+      "b": 3,
+      "sum": 10,
+      "diff": 4,
+      "prod": 21,
+      "quot": 2.3333333333333335,
+      "float": 0.30000000000000004,
+      "r0": 3,
+      "r2": 2.33,
+      "fl": -2,
+      "ce": -1,
+      "ab": 4
+    },
+    "violations": []
+  }
+}
