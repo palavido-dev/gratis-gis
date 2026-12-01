@@ -242,7 +242,9 @@ line. In TrueNAS, add them to the app's environment. Then restart.
   - **TrueNAS ("Install via YAML"):** the app has no environment box
     that Compose reads for this, so delete the line
     `profiles: ["routing"]` under `routing:` in the file, then save.
-    Do it again each time you paste a new copy of the file.
+    Do it again each time you paste a new copy of the file. **This
+    step is not yet tested on TrueNAS.** The same stack was tested with
+    `COMPOSE_PROFILES=routing` on Docker Desktop.
 
   Then open **Admin -> Travel time**, pick the regions you want, and
   build. Nothing is downloaded or built until you do that, and the
@@ -251,8 +253,14 @@ line. In TrueNAS, add them to the app's environment. Then restart.
   860 MB of map extracts), and raise `ROUTING_MAX_EXTRACT_BYTES` (1 GiB
   of downloads by default) if a build is refused. On a locked admin
   page, set `ROUTING_REGIONS` to Geofabrik ids such as
-  `us/west-virginia`. To stop it, turn the profile off again; the built
-  data stays in the `routing-data` volume.
+  `us/west-virginia`. To turn it off, remove the setting (or put the
+  `profiles` line back), then **stop the stack and start it again** (in
+  Dockge, Down then Start; on the command line, `docker compose down`
+  then `docker compose up -d`), or remove the `routing` container. A
+  redeploy alone leaves the running routing container in place, because
+  Compose does not treat a service in an inactive profile as left over.
+  Whether Dockge's own redeploy button does the same is not tested. The
+  built data stays in the `routing-data` volume.
 - `METRICS_TOKEN` turns on Prometheus metrics at `portal-api:4000/metrics`
   for a Prometheus on the stack's network
   (docs/operations/metrics.md).
