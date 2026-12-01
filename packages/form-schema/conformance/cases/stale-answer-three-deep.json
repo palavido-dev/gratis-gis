@@ -1,0 +1,84 @@
+{
+  "name": "stale-answer-three-deep",
+  "description": "Hiding the first answer hides a chain of three; none of their stale answers count.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "a",
+        "type": "boolean",
+        "label": "A"
+      },
+      {
+        "id": "b",
+        "type": "text",
+        "label": "B",
+        "visibleIf": {
+          "op": "eq",
+          "left": {
+            "ref": "a"
+          },
+          "right": {
+            "value": true
+          }
+        }
+      },
+      {
+        "id": "c",
+        "type": "text",
+        "label": "C",
+        "visibleIf": {
+          "op": "eq",
+          "left": {
+            "ref": "b"
+          },
+          "right": {
+            "value": "x"
+          }
+        }
+      },
+      {
+        "id": "d",
+        "type": "text",
+        "label": "D",
+        "required": true,
+        "visibleIf": {
+          "op": "eq",
+          "left": {
+            "ref": "c"
+          },
+          "right": {
+            "value": "y"
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "a": false,
+    "b": "x",
+    "c": "y"
+  },
+  "expected": {
+    "visible": {
+      "a": true,
+      "b": false,
+      "c": false,
+      "d": false
+    },
+    "required": {
+      "a": false,
+      "b": false,
+      "c": false,
+      "d": true
+    },
+    "calculated": {
+      "a": false,
+      "b": "x",
+      "c": "y"
+    },
+    "violations": []
+  }
+}

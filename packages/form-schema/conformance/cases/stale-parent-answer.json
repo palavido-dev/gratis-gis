@@ -1,0 +1,66 @@
+{
+  "name": "stale-parent-answer",
+  "description": "A hidden question keeps a stale answer; the child that reads it is hidden and not required (#1002).",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "damage",
+        "type": "boolean",
+        "label": "Damage?"
+      },
+      {
+        "id": "kind",
+        "type": "text",
+        "label": "Kind",
+        "visibleIf": {
+          "op": "eq",
+          "left": {
+            "ref": "damage"
+          },
+          "right": {
+            "value": true
+          }
+        }
+      },
+      {
+        "id": "water_depth",
+        "type": "number",
+        "label": "Depth",
+        "required": true,
+        "visibleIf": {
+          "op": "eq",
+          "left": {
+            "ref": "kind"
+          },
+          "right": {
+            "value": "water"
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "damage": false,
+    "kind": "water"
+  },
+  "expected": {
+    "visible": {
+      "damage": true,
+      "kind": false,
+      "water_depth": false
+    },
+    "required": {
+      "damage": false,
+      "kind": false,
+      "water_depth": true
+    },
+    "calculated": {
+      "damage": false,
+      "kind": "water"
+    },
+    "violations": []
+  }
+}
