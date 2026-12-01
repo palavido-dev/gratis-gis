@@ -126,7 +126,7 @@ fun FieldApp(viewModel: HomeViewModel) {
             val collectionVm: CollectionViewModel = viewModel(
               key = item.id,
               factory = viewModelFactory {
-                initializer { CollectionViewModel(this[APPLICATION_KEY] as Application, item) }
+                initializer { CollectionViewModel(app, item) }
               },
             )
             CollectionScreen(
@@ -305,7 +305,7 @@ private fun MapTab(
         factory = viewModelFactory {
           initializer {
             FormCaptureViewModel(
-              this[APPLICATION_KEY] as Application,
+              app,
               collectionId = pending.collectionId,
               formId = layer.boundFormItemId,
               layer = layer,
