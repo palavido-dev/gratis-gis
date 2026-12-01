@@ -29,6 +29,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.ui.collection.CollectionScreen
 import org.gratisgis.field.ui.collection.CollectionViewModel
 
@@ -38,7 +39,12 @@ import org.gratisgis.field.ui.collection.CollectionViewModel
  * here is styled on purpose.
  */
 @Composable
-fun HomeScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
+fun HomeScreen(
+  viewModel: HomeViewModel,
+  modifier: Modifier = Modifier,
+  /** Opens the camera for a form's photo question (pushed by `:app`). */
+  onTakePhoto: (PhotoTarget) -> Unit = {},
+) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val selected = state.selected
   if (selected != null) {
@@ -49,7 +55,7 @@ fun HomeScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
         initializer { CollectionViewModel(this[APPLICATION_KEY] as Application, selected) }
       },
     )
-    CollectionScreen(collectionVm, onBack = { viewModel.select(null) }, modifier = modifier)
+    CollectionScreen(collectionVm, onBack = { viewModel.select(null) }, modifier = modifier, onTakePhoto = onTakePhoto)
     return
   }
   Column(

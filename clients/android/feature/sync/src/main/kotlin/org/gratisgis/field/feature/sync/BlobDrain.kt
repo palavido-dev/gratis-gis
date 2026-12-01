@@ -59,7 +59,8 @@ internal class BlobDrain(
 ) {
 
   suspend fun drain(collectionId: String, scope: AccountScope, manual: Boolean): BlobDrainResult {
-    val mine = db.blobs().forCollection(collectionId).filter { scope.ownsBlob(it) && scope.samePortal(it.portal) }
+    // Layer attachments only: a form's photos (they have a question key) ride with the feature's insert.
+    val mine = db.blobs().forCollection(collectionId).filter { it.fieldKey == null && scope.ownsBlob(it) && scope.samePortal(it.portal) }
     if (mine.isEmpty()) return BlobDrainResult()
     // A feature whose insert has not landed has no place for its files yet.
     val waitingForInsert = db.queue().forCollection(collectionId)
@@ -97,7 +98,8 @@ internal class BlobDrain(
     }
     // What a later drain can still do something about: not files held for an open form, not files parked for a person.
     val remaining = db.blobs().forCollection(collectionId).count {
-      scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD && it.state != BlobStates.REJECTED
+      it.fieldKey == null && scope.ownsBlob(it) && scope.samePortal(it.portal) &&
+        it.state != BlobStates.HELD && it.state != BlobStates.REJECTED
     }
     return BlobDrainResult(uploaded, failed, rejected, remaining, errors)
   }
@@ -149,24 +151,9 @@ internal class BlobDrain(
   private suspend fun uploadOnce(row: BlobEntity): Outcome {
     val file = File(row.filePath)
     return try {
-      var key = row.storageKey
-      var url = row.storageUrl
-      if (key == null || url == null) {
-        if (!file.isFile) return Outcome.Refused(message("sync.blobFileMissing", "name" to JsonPrimitive(row.fileName)), terminal = true)
-        val bytes = file.readBytes()
-        val presign = portal.presignAttachmentUpload(row.mimeType, bytes.size.toLong())
-        val cap = presign.maxBytes
-        if (cap != null && bytes.size > cap) {
-          return Outcome.Refused(
-            message("sync.blobTooLarge", "name" to JsonPrimitive(row.fileName), "maxBytes" to JsonPrimitive(cap)),
-            terminal = true,
-          )
-        }
-        portal.putPresigned(presign.uploadUrl, bytes, row.mimeType)
-        db.blobs().setStorage(row.id, presign.key, presign.publicUrl)
-        key = presign.key
-        url = presign.publicUrl
-      }
+      val stored = storeBytes(row)
+      val key = stored.first
+      val url = stored.second
       portal.registerAttachment(
         row.dataLayerId,
         row.layerKey,
@@ -199,6 +186,66 @@ internal class BlobDrain(
       Outcome.NoAnswer(message("sync.networkUnavailableDetail", "error" to JsonPrimitive(e.message ?: e.toString())))
     }
   }
+
+  /**
+   * Make sure the file's bytes are in object storage and return the
+   * storage key and URL. A file already stored (the row holds its key)
+   * is not sent again. Throws a [PortalError] for a refusal, an
+   * [IOException] when there is no answer.
+   */
+  private suspend fun storeBytes(row: BlobEntity): Pair<String, String> {
+    val haveKey = row.storageKey
+    val haveUrl = row.storageUrl
+    if (haveKey != null && haveUrl != null) return haveKey to haveUrl
+    val file = File(row.filePath)
+    if (!file.isFile) throw PortalError.Validation(422, "The photo ${row.fileName} is no longer on the device.")
+    val bytes = file.readBytes()
+    val presign = portal.presignAttachmentUpload(row.mimeType, bytes.size.toLong())
+    val cap = presign.maxBytes
+    if (cap != null && bytes.size > cap) {
+      throw PortalError.Validation(422, "The photo ${row.fileName} is ${bytes.size} bytes; this portal accepts at most $cap.")
+    }
+    portal.putPresigned(presign.uploadUrl, bytes, row.mimeType)
+    db.blobs().setStorage(row.id, presign.key, presign.publicUrl)
+    return presign.key to presign.publicUrl
+  }
+
+  /**
+   * Upload the photos a form captured for this queued insert and
+   * return the answers to merge into its properties, the way the web
+   * runtime does before it posts the feature: for each question, a list
+   * of `{name, mimeType, sizeBytes, url, key}`. Held photos (the form
+   * is not submitted) and other accounts' are left out. A failure
+   * leaves the files and any storage keys already recorded, so a retry
+   * only sends what is missing; it surfaces as the insert's own
+   * failure, through the same `sync.outcome` mapping.
+   */
+  suspend fun uploadFormPhotos(row: QueueEntity, scope: AccountScope): JsonObject {
+    val photos = formPhotos(row, scope)
+    if (photos.isEmpty()) return JsonObject(emptyMap())
+    val byQuestion = linkedMapOf<String, MutableList<JsonObject>>()
+    for (photo in photos) {
+      val (key, url) = storeBytes(photo)
+      byQuestion.getOrPut(photo.fieldKey!!) { mutableListOf() } += buildJsonObject {
+        put("name", JsonPrimitive(photo.fileName))
+        put("mimeType", JsonPrimitive(photo.mimeType))
+        put("sizeBytes", JsonPrimitive(photo.sizeBytes))
+        put("url", JsonPrimitive(url))
+        put("key", JsonPrimitive(key))
+      }
+    }
+    return JsonObject(byQuestion.mapValues { (_, list) -> kotlinx.serialization.json.JsonArray(list) })
+  }
+
+  /** Remove a feature's form photos once its insert has landed (held ones are not part of it, so they stay). */
+  suspend fun deleteFormPhotos(row: QueueEntity, scope: AccountScope) {
+    for (photo in formPhotos(row, scope)) blobs.delete(photo.id)
+  }
+
+  private suspend fun formPhotos(row: QueueEntity, scope: AccountScope): List<BlobEntity> =
+    db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).filter {
+      it.fieldKey != null && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD
+    }
 
   private fun message(code: String, vararg params: Pair<String, JsonPrimitive>): JsonObject = buildJsonObject {
     put("code", JsonPrimitive(code))

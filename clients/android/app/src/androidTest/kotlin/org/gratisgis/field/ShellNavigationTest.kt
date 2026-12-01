@@ -78,7 +78,6 @@ class ShellNavigationTest {
 
     val destinations = listOf(
       "shortcut.form" to "screen.form",
-      "shortcut.camera" to "screen.camera",
       "shortcut.feature_details" to "screen.feature_details",
       "shortcut.offline_areas" to "screen.offline_areas",
       "shortcut.account" to "screen.account",

@@ -30,6 +30,9 @@ interface LayerDao {
 @Dao
 interface FeatureDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(rows: List<FeatureEntity>)
+  /** Every cached feature of one sublayer, for the map to draw. */
+  @Query("SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
+  suspend fun forLayer(collectionId: String, dataLayerId: String, layerKey: String): List<FeatureEntity>
   @Query("SELECT COUNT(*) FROM feature WHERE collectionId = :collectionId") suspend fun countForCollection(collectionId: String): Int
   @Query("SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId")
   suspend fun get(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): FeatureEntity?
@@ -134,6 +137,33 @@ interface QueueDao {
   suspend fun byStatus(collectionId: String, status: String): List<QueueEntity>
   @Query("DELETE FROM queue WHERE collectionId = :collectionId AND id = :id") suspend fun delete(collectionId: String, id: String)
 
+  /** Every queued row, oldest first, for the Outbox screen and its badge. */
+  @Query("SELECT * FROM queue ORDER BY queuedAt") fun observeAll(): Flow<List<QueueEntity>>
+
+  /** Rows a drain can still send (pending or failed). Emits on every
+   *  change to the table, so the app reschedules the background drain. */
+  @Query("SELECT COUNT(*) FROM queue WHERE syncStatus IN ('pending', 'failed')")
+  fun observeSendableCount(): Flow<Int>
+
+  /** The collections that have at least one queued row. */
+  @Query("SELECT DISTINCT collectionId FROM queue") suspend fun queuedCollectionIds(): List<String>
+
+  /**
+   * Put a failed or refused row back in line: pending, with its
+   * refusal and attempt history cleared. Conditional, so a row a drain
+   * claimed in the meantime is left alone. Returns the rows changed.
+   */
+  @Query(
+    "UPDATE queue SET syncStatus = 'pending', failureJson = NULL, conflictCurrentJson = NULL, " +
+      "retryCount = NULL, lastAttemptAt = NULL " +
+      "WHERE collectionId = :collectionId AND id = :id AND syncStatus IN ('failed', 'rejected')",
+  )
+  suspend fun requeue(collectionId: String, id: String): Int
+
+  /** Delete a row unless a drain is sending it right now. */
+  @Query("DELETE FROM queue WHERE collectionId = :collectionId AND id = :id AND syncStatus != 'syncing'")
+  suspend fun deleteUnlessSending(collectionId: String, id: String): Int
+
   /**
    * Claim a row for a drain: flip it to 'syncing' and stamp the
    * attempt, but only if it is still in the state the caller saw.
@@ -209,6 +239,18 @@ interface BlobDao {
   @Query("SELECT * FROM blob WHERE ownerUserId IS :userId AND portal IS :portal ORDER BY capturedAt")
   suspend fun forAccount(userId: String?, portal: String?): List<BlobEntity>
   @Query("DELETE FROM blob WHERE id = :id") suspend fun delete(id: String)
+
+  /**
+   * Files a drain can still upload on their own: layer attachments
+   * (no form question) that are pending or failed. A form's photos go
+   * with the feature's insert instead, so they are counted by its queue
+   * row. Emits on every change, so the app reschedules the background drain.
+   */
+  @Query("SELECT COUNT(*) FROM blob WHERE fieldKey IS NULL AND state IN ('pending', 'failed')")
+  fun observeSendableCount(): Flow<Int>
+
+  @Query("SELECT DISTINCT collectionId FROM blob WHERE fieldKey IS NULL AND state IN ('pending', 'failed')")
+  suspend fun sendableCollectionIds(): List<String>
 
   /**
    * Claim a file for an upload attempt, only if it is still as the

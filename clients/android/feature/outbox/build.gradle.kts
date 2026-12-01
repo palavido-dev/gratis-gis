@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// :feature:outbox: Owned by O1: the Outbox screen and the background drain.
-// Placeholder screen from N1; the owning brief replaces it.
+// :feature:outbox: the Outbox screen (design 3a) and its badge. The
+// background drain itself lives in :feature:sync (DrainWorker).
 plugins {
   alias(libs.plugins.android.library)
   alias(libs.plugins.compose.compiler)
+  alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -27,8 +28,14 @@ kotlin {
 
 dependencies {
   implementation(project(":core:design"))
+  api(project(":core:database"))
+  api(project(":feature:sync"))
+  implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.kotlinx.serialization.json)
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.material3)
+
+  testImplementation(libs.junit)
 }

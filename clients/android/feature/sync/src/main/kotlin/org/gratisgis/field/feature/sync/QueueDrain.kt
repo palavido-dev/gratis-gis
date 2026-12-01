@@ -78,6 +78,7 @@ class QueueDrain(
   private val blobs: BlobStore,
 ) {
   private val json = Json { ignoreUnknownKeys = true }
+  private val blobDrain = BlobDrain(db, engine, portal, blobs)
 
   suspend fun drain(collectionId: String, scope: AccountScope, manual: Boolean): SyncResult {
     val nowMs = System.currentTimeMillis()
@@ -109,11 +110,13 @@ class QueueDrain(
       if (!claimed) continue
       // `record` was read before the claim; every write-back below keeps
       // the mark the claim set.
-      val outcome = replay(record)
+      val outcome = replay(record, scope)
       processed += 1
       when (outcome) {
         is Replay.Done -> {
           db.queue().delete(collectionId, record.id)
+          // The photos a form captured went up inside the insert.
+          if (record.op == "insert") runCatching { blobDrain.deleteFormPhotos(record, scope) }
           synced += 1
           if (outcome.head != null) rebaseAfterUpdate(record, outcome.head)
         }
@@ -160,7 +163,7 @@ class QueueDrain(
       }
     }
 
-    val blobResult = BlobDrain(db, engine, portal, blobs).drain(collectionId, scope, manual)
+    val blobResult = blobDrain.drain(collectionId, scope, manual)
     errors += blobResult.errors
 
     val pending = db.queue().byStatus(collectionId, "pending").count { mine(it) && ownedBy(it, currentUserId) }
@@ -197,9 +200,9 @@ class QueueDrain(
    * would be lost to the server's dedupe), and the stale-claim rule in
    * `queue.chainHeads` hands it to the next drain.
    */
-  private suspend fun replay(r: QueueEntity): Replay =
+  private suspend fun replay(r: QueueEntity, scope: AccountScope): Replay =
     try {
-      replayOnce(r)
+      replayOnce(r, scope)
     } catch (t: Throwable) {
       // Rethrows only when this coroutine was cancelled. A
       // CancellationException from inside a call while we are still
@@ -208,7 +211,7 @@ class QueueDrain(
       Replay.Refused(message("sync.unexpected", "error" to JsonPrimitive(t.message ?: t.toString())), terminal = false)
     }
 
-  private suspend fun replayOnce(r: QueueEntity): Replay {
+  private suspend fun replayOnce(r: QueueEntity, scope: AccountScope): Replay {
     val geometry = r.geometryJson?.let(json::parseToJsonElement)
     val properties = r.propertiesJson?.let { json.parseToJsonElement(it) as? JsonObject } ?: JsonObject(emptyMap())
     return try {
@@ -219,9 +222,12 @@ class QueueDrain(
           // lost. Look first, so a retry does not lean on the server's
           // dedupe to absorb a second create.
           if (r.mayHaveReachedServer && insertLanded(r)) return Replay.Done()
+          // A form's photos go up first, and their descriptors replace
+          // the question's answer, as the web runtime does.
+          val withPhotos = JsonObject(properties + blobDrain.uploadFormPhotos(r, scope))
           portal.insertFeatures(
             r.dataLayerId, r.layerKey,
-            InsertFeaturesRequest(listOf(FeatureInsert(r.globalId, geometry ?: JsonNull, properties))),
+            InsertFeaturesRequest(listOf(FeatureInsert(r.globalId, geometry ?: JsonNull, withPhotos))),
           )
         }
         "update" -> {

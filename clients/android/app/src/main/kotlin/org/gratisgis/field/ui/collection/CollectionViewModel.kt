@@ -70,6 +70,8 @@ data class FormTarget(
   val formId: String,
   val layer: LayerEntity,
   val draftId: String? = null,
+  /** Where the new record goes. Real capture (the map lane) replaces this. */
+  val geometry: kotlinx.serialization.json.JsonElement? = null,
 )
 
 /**
@@ -132,6 +134,24 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
   }
 
   /**
+   * Centre of the first declared offline area, so a record lands where
+   * the crew works and not in the Gulf of Guinea. Stands in for real
+   * capture (M2) until it merges.
+   */
+  private fun placeholderGeometry(): kotlinx.serialization.json.JsonObject {
+    val bbox = (_state.value.collection.data?.get("offlineAreas") as? kotlinx.serialization.json.JsonArray)
+      ?.firstOrNull()?.jsonObject?.get("bbox")?.jsonArray
+      ?.map { it.jsonPrimitive.content.toDouble() }
+      ?.takeIf { it.size == 4 }
+    val lon = bbox?.let { (it[0] + it[2]) / 2 } ?: 0.0
+    val lat = bbox?.let { (it[1] + it[3]) / 2 } ?: 0.0
+    return buildJsonObject {
+      put("type", "Point")
+      put("coordinates", buildJsonArray { add(JsonPrimitive(lon)); add(JsonPrimitive(lat)) })
+    }
+  }
+
+  /**
    * Queue an insert on the first addable point layer: a point at the
    * centre of the first downloaded area (or 0,0), attributes empty.
    * Whether the server accepts it is the point of the exercise; a
@@ -148,18 +168,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
           ?: return@launch fail("No addable layer; download the collection first")
         val scope = app.accountScope() ?: return@launch fail("Signed out")
         val userId = scope.userId
-        // Centre of the first declared offline area, so the record lands
-        // where the crew works and not in the Gulf of Guinea.
-        val bbox = (s.collection.data?.get("offlineAreas") as? kotlinx.serialization.json.JsonArray)
-          ?.firstOrNull()?.jsonObject?.get("bbox")?.jsonArray
-          ?.map { it.jsonPrimitive.content.toDouble() }
-          ?.takeIf { it.size == 4 }
-        val lon = bbox?.let { (it[0] + it[2]) / 2 } ?: 0.0
-        val lat = bbox?.let { (it[1] + it[3]) / 2 } ?: 0.0
-        val geometry = buildJsonObject {
-          put("type", "Point")
-          put("coordinates", buildJsonArray { add(JsonPrimitive(lon)); add(JsonPrimitive(lat)) })
-        }
+        val geometry = placeholderGeometry()
         val engine = app.engine.await()
         val fields = json.parseToJsonElement(layer.fieldsJson)
         // Fill the server-stamped columns the layer declares, as the
@@ -611,7 +620,11 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
   /** A1: open the first layer that has a bound form, or a specific draft. */
   fun openBoundForm(draftId: String? = null) {
     val layers = _state.value.layers
-    val layer = layers.firstOrNull { it.boundFormItemId != null }
+    // A draft reopens on the layer it was started on.
+    val draft = draftId?.let { id -> _state.value.drafts.firstOrNull { it.id == id } }
+    val layer = layers.firstOrNull {
+      it.boundFormItemId != null && (draft == null || (it.layerKey == draft.layerKey && it.dataLayerId == draft.dataLayerId))
+    } ?: layers.firstOrNull { it.boundFormItemId != null }
     if (layer == null) {
       fail("No bound form on this collection — download offline after binding a form in the portal")
       return
@@ -622,6 +635,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
           formId = layer.boundFormItemId!!,
           layer = layer,
           draftId = draftId,
+          geometry = placeholderGeometry(),
         ),
         error = null,
       )

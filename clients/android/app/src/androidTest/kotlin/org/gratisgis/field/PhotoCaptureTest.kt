@@ -8,6 +8,9 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -18,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobEntity
 import org.gratisgis.field.core.database.BlobStates
+import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.testing.FixturePortal
@@ -34,6 +38,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import java.time.Instant
 import java.util.UUID
 
@@ -74,16 +83,45 @@ class PhotoCaptureTest {
 
   private fun hasTag(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
-  @Test
-  fun theCameraSavesAPhotoToPrivateStorageAndShowsItsThumbnail() {
+  private val formSchema = """
+    {"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Photo survey",
+     "questions":[
+      {"id":"name","type":"text","label":"Name"},
+      {"id":"photo","type":"photo","label":"Photo"}
+     ]}
+  """.trimIndent()
+
+  /** Sign in, take the fixture collection offline, swap in a form with a photo question, open it. */
+  private fun openPhotoForm() {
     FixtureSession.install(signedIn = true)
     scenario = ActivityScenario.launch(MainActivity::class.java)
-    waitFor(what = "map tab") { hasTag("tab.map") }
-    compose.onNodeWithTag("tab.map").performClick()
-    waitFor(what = "map screen") { hasTag("screen.map") }
-    compose.onNodeWithTag("shortcut.camera").performClick()
-    waitFor(what = "camera screen") { hasTag("screen.camera") }
+    waitFor(what = "collection list") {
+      compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
+    waitFor(what = "collection screen") { hasTag("collection.download") }
+    compose.onNodeWithTag("collection.download").performScrollTo().performClick()
+    waitFor(what = "download") {
+      runBlocking(Dispatchers.IO) { app.db.collections().get(FixturePortal.Ids.COLLECTION)?.downloadedAt } != null
+    }
+    runBlocking(Dispatchers.IO) {
+      app.db.forms().upsert(FormEntity(FixturePortal.Ids.FORM, formSchema, null, Instant.now().toString()))
+    }
+    waitFor(what = "bound layer") {
+      runBlocking(Dispatchers.IO) { app.db.layers().forCollection(FixturePortal.Ids.COLLECTION) }.any { it.boundFormItemId != null }
+    }
+    compose.waitForIdle()
+    compose.onNodeWithTag("collection.open_form").performScrollTo().performClick()
+    waitFor(what = "form") { hasTag("form.submit") }
+  }
 
+  @Test
+  fun aPhotoTakenInTheFormIsHeldThenUploadedWithTheRecordInTheWebsShape() {
+    openPhotoForm()
+
+    // The photo question opens the camera.
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitFor(what = "camera screen") { hasTag("screen.camera") }
     // The shutter is enabled once the preview is bound to the emulator's virtual camera.
     waitFor(what = "shutter enabled") {
       compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
@@ -93,23 +131,70 @@ class PhotoCaptureTest {
     waitFor(what = "thumbnail") { hasTag("camera.thumb.0") }
     Screenshots.captureScreen("camera-after-capture")
 
-    val rows = runBlocking(Dispatchers.IO) { app.db.blobs().all() }
-    assertEquals(1, rows.size)
-    val row = rows.single()
+    val row = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
     val file = java.io.File(row.filePath)
     assertTrue("photo file should exist", file.isFile && file.length() > 0)
     assertTrue("photo is in private storage", file.path.startsWith(java.io.File(app.filesDir, "blobs").path))
     assertEquals("image/jpeg", row.mimeType)
     assertEquals("held until the form is submitted", BlobStates.HELD, row.state)
     assertEquals(file.length(), row.sizeBytes)
-    assertEquals("debug-photo", row.fieldKey)
+    assertEquals("photo", row.fieldKey)
     assertEquals(FixtureTokens.SUBJECT, row.ownerUserId)
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     assertTrue("decodes as an image", bounds.outWidth > 0 && bounds.outHeight > 0)
     assertTrue("longest edge is capped", maxOf(bounds.outWidth, bounds.outHeight) <= 2048)
 
-    // Delete removes the row and the file.
+    // Back in the form, the question shows the photo.
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "form again") { hasTag("form.submit") }
+    waitFor(what = "photo in the form") { hasTag("form.photo.photo.${row.id}") }
+
+    // A drain now (a background one, or Sync now on another collection) must not touch it.
+    val featureId = row.globalId
+    val before = drain()
+    assertEquals(0, before.blobsUploaded)
+    assertTrue(portal.requestsTo("presign-upload").isEmpty())
+
+    compose.onNodeWithTag("form.submit").performScrollTo().performClick()
+    waitFor(what = "record queued") {
+      runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isNotEmpty()
+    }
+    val released = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
+    assertEquals("released with the insert", BlobStates.PENDING, released.state)
+
+    val result = drain()
+    assertEquals(1, result.synced)
+    // Photo first, then the record that carries it, and no separate attachment call.
+    val steps = portal.requests
+      .filter { "presign-upload" in it.path || "/storage/upload/" in it.path || it.path.endsWith("/features") }
+      .map { it.method + " " + if ("presign-upload" in it.path) "presign" else if ("/storage/upload/" in it.path) "put" else "features" }
+    assertEquals(listOf("POST presign", "PUT put", "POST features"), steps)
+    assertTrue(portal.requestsTo("/attachments").isEmpty())
+    assertNull(portal.requests.single { it.method == "PUT" }.authorization)
+    val body = Json.parseToJsonElement(portal.requests.single { it.path.endsWith("/features") }.body!!).jsonObject
+    val feature = body.getValue("features").jsonArray.single().jsonObject
+    assertEquals(featureId, feature.getValue("globalId").jsonPrimitive.content)
+    val answer = feature.getValue("properties").jsonObject.getValue("photo").jsonArray.single().jsonObject
+    assertEquals(setOf("name", "mimeType", "sizeBytes", "url", "key"), answer.keys)
+    assertEquals("image/jpeg", answer.getValue("mimeType").jsonPrimitive.content)
+    assertEquals(row.sizeBytes, answer.getValue("sizeBytes").jsonPrimitive.long)
+    assertTrue(answer.getValue("key").jsonPrimitive.content.startsWith("fixture/"))
+    assertFalse("sent photo is deleted", file.exists())
+    assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+  }
+
+  @Test
+  fun deletingAPhotoInTheCameraRemovesTheRowAndTheFile() {
+    openPhotoForm()
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitFor(what = "shutter enabled") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag("camera.shutter").performClick()
+    waitFor(what = "thumbnail") { hasTag("camera.thumb.0") }
+    val file = java.io.File(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().filePath)
+
     compose.onNodeWithTag("camera.delete.0").performClick()
     waitFor(what = "thumbnail gone") { !hasTag("camera.thumb.0") }
     waitFor(what = "row gone") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty() }
@@ -198,29 +283,18 @@ class PhotoCaptureTest {
   }
 
   @Test
-  fun aPhotoTakenWhileTheFormIsOpenIsLeftAloneUntilTheFormIsSubmitted() {
+  fun aHeldFormPhotoIsNotSentWithItsRecordAndStaysOnTheDevice() {
     FixtureSession.install(signedIn = true)
     val globalId = UUID.randomUUID().toString()
-    // Captured, form still open: no queued insert yet.
-    val file = seedBlob(globalId, "open-form", BlobStates.HELD)
-
-    val during = drain()
-    assertEquals(0, during.blobsUploaded)
-    assertEquals(0, during.blobsRemaining)
-    assertTrue(file.isFile)
-    assertTrue("a held photo is never sent", portal.requestsTo("presign-upload").isEmpty())
-    assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
-
-    // Submit: the insert is queued and the photos released in one step.
     seedInsert(globalId)
-    val released = runBlocking(Dispatchers.IO) {
-      app.blobStore.release(scope, FixturePortal.Ids.COLLECTION, FixturePortal.Ids.DATA_LAYER, "points", globalId)
-    }
-    assertEquals(1, released)
-    val after = drain()
-    assertEquals(1, after.synced)
-    assertEquals(1, after.blobsUploaded)
-    assertFalse(file.exists())
+    val file = seedBlob(globalId, "open-form", BlobStates.HELD, fieldKey = "photo")
+
+    val result = drain()
+
+    assertEquals(1, result.synced)
+    assertTrue("a held photo is never uploaded", portal.requestsTo("presign-upload").isEmpty())
+    assertTrue(file.isFile)
+    assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
   }
 
   private fun drain(manual: Boolean = true): SyncResult = runBlocking(Dispatchers.IO) {
@@ -253,7 +327,12 @@ class PhotoCaptureTest {
     )
   }
 
-  private fun seedBlob(globalId: String, name: String, state: String = BlobStates.PENDING): java.io.File = runBlocking(Dispatchers.IO) {
+  private fun seedBlob(
+    globalId: String,
+    name: String,
+    state: String = BlobStates.PENDING,
+    fieldKey: String? = null,
+  ): java.io.File = runBlocking(Dispatchers.IO) {
     val id = UUID.randomUUID().toString()
     val file = app.blobStore.newFile(scope, id)
     file.writeBytes(ByteArray(2048) { (it % 251).toByte() } + name.toByteArray())
@@ -264,7 +343,7 @@ class PhotoCaptureTest {
         dataLayerId = FixturePortal.Ids.DATA_LAYER,
         layerKey = "points",
         globalId = globalId,
-        fieldKey = "photo",
+        fieldKey = fieldKey,
         fileName = "$name.jpg",
         mimeType = "image/jpeg",
         sizeBytes = file.length(),

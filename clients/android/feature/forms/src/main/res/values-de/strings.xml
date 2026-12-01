@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="form_yes">Ja</string>
+    <string name="form_no">Nein</string>
+    <string name="form_clear">Löschen</string>
+    <string name="form_choose">Auswählen</string>
+    <string name="form_pick_date">Datum wählen</string>
+    <string name="form_pick_time">Uhrzeit wählen</string>
+    <string name="form_required">Erforderlich</string>
+    <string name="form_web_only">Diese Frage im Web beantworten</string>
+    <string name="form_add_photo">Foto hinzufügen</string>
+    <string name="form_remove_photo">Foto entfernen</string>
+    <string name="form_no_photos">Noch keine Fotos. Sie bleiben auf diesem Gerät und werden mit dem Datensatz hochgeladen.</string>
+    <string name="form_photo_count">Fotos: %1$d</string>
+    <string name="form_submit">Senden</string>
+    <string name="form_save_draft">Entwurf speichern</string>
+    <string name="form_needs_update">Dieses Formular benötigt eine neuere Version der Feld-App (Formular-Engine %1$d, diese App hat %2$d). Aktualisieren Sie die App, um es auszufüllen.</string>
+    <string name="form_back">Zurück</string>
+    <string name="form_draft_saved">Entwurf gespeichert</string>
+    <string name="form_unsupported_title">Diese Frage im Web beantworten</string>
+    <string name="form_web_required">Diese Frage ist erforderlich, daher kann dieses Formular noch nicht vom Telefon gesendet werden. Füllen Sie es im Web aus.</string>
+</resources>

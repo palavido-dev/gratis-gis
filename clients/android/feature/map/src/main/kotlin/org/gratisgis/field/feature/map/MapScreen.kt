@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.map
+
+import android.graphics.PointF
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.gratisgis.field.core.design.Spacing
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+
+/**
+ * The Map tab (design 1d): the collection's layers over its basemap.
+ *
+ * @param repository where the collection's layers, packages and web map come from.
+ * @param online whether the device has a network; with a prepared package under
+ *   the view the package wins either way, see [chooseBasemap].
+ * @param preferredCollectionId opened first when it is downloaded.
+ * @param controller handle for the capture flow; see [MapController].
+ * @param onIdentify a tap landed on a feature. M3 opens the details screen from it.
+ * @param onLocate the locate button was pressed. M2 starts watching the fix.
+ */
+@Composable
+fun MapScreen(
+  repository: MapRepository,
+  online: Boolean,
+  modifier: Modifier = Modifier,
+  preferredCollectionId: String? = null,
+  controller: MapController = remember { MapController() },
+  onIdentify: (IdentifiedFeature) -> Unit = {},
+  onLocate: () -> Unit = {},
+) {
+  var collections by remember { mutableStateOf<List<MapCollection>?>(null) }
+  var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+  var content by remember { mutableStateOf<MapContent?>(null) }
+
+  LaunchedEffect(repository) { collections = repository.downloadedCollections() }
+  val list = collections
+  LaunchedEffect(list, preferredCollectionId) {
+    if (list != null && list.none { it.id == selectedId }) {
+      selectedId = list.firstOrNull { it.id == preferredCollectionId }?.id ?: list.firstOrNull()?.id
+    }
+  }
+  // Reload when the collection changes and when the network comes or goes:
+  // the web map's order and basemap are only fetched while online.
+  LaunchedEffect(selectedId, online) {
+    val id = selectedId
+    content = if (id == null) null else repository.load(id)
+  }
+
+  Box(modifier.fillMaxSize().testTag("screen.map")) {
+    val loaded = content
+    when {
+      list == null -> Text(stringResource(R.string.map_loading), Modifier.align(Alignment.Center))
+      loaded == null -> Text(
+        stringResource(R.string.map_no_collection),
+        Modifier.align(Alignment.Center).padding(Spacing.s16).testTag("map.empty"),
+      )
+      else -> MapContentView(
+        content = loaded,
+        collections = list,
+        online = online,
+        controller = controller,
+        onSelectCollection = { selectedId = it },
+        onIdentify = onIdentify,
+        onLocate = onLocate,
+        repository = repository,
+      )
+    }
+  }
+}
+
+@Composable
+private fun MapContentView(
+  content: MapContent,
+  collections: List<MapCollection>,
+  online: Boolean,
+  controller: MapController,
+  onSelectCollection: (String) -> Unit,
+  onIdentify: (IdentifiedFeature) -> Unit,
+  onLocate: () -> Unit,
+  repository: MapRepository,
+) {
+  val context = LocalContext.current
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  val mapView = remember {
+    MapLibre.getInstance(context.applicationContext)
+    MapView(context)
+  }
+  var map by remember { mutableStateOf<MapLibreMap?>(null) }
+  val visibility: SnapshotStateMap<String, Boolean> = remember(content.collectionId) {
+    mutableStateMapOf<String, Boolean>().also { m -> content.layers.forEach { m[it.id] = it.visible } }
+  }
+  var center by remember(content.collectionId) {
+    mutableStateOf(content.bounds?.takeIf { it.size == 4 }?.let { LatLon((it[1] + it[3]) / 2, (it[0] + it[2]) / 2) })
+  }
+  var bearing by remember { mutableStateOf(0.0) }
+  val onIdentifyNow by rememberUpdatedState(onIdentify)
+  val density = LocalDensity.current
+
+  DisposableEffect(lifecycle, mapView) {
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_CREATE -> mapView.onCreate(null)
+        Lifecycle.Event.ON_START -> mapView.onStart()
+        Lifecycle.Event.ON_RESUME -> mapView.onResume()
+        Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+        Lifecycle.Event.ON_STOP -> mapView.onStop()
+        Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+        else -> Unit
+      }
+    }
+    lifecycle.addObserver(observer)
+    onDispose {
+      lifecycle.removeObserver(observer)
+      // The screen leaving composition is not the activity dying; stop
+      // the renderer and release it either way, a new MapView is cheap.
+      mapView.onPause()
+      mapView.onStop()
+      mapView.onDestroy()
+    }
+  }
+
+  DisposableEffect(mapView) {
+    mapView.getMapAsync { m ->
+      controller.map = m
+      controller.view = mapView
+      m.uiSettings.isCompassEnabled = false
+      m.uiSettings.isRotateGesturesEnabled = true
+      m.addOnCameraIdleListener {
+        val target = m.cameraPosition.target
+        val latLon = target?.let { LatLon(it.latitude, it.longitude) }
+        center = latLon
+        controller.cameraMoved(latLon, m.cameraPosition.bearing, m.cameraPosition.zoom)
+        bearing = m.cameraPosition.bearing
+      }
+      m.addOnCameraMoveListener { bearing = m.cameraPosition.bearing }
+      m.addOnMapClickListener { latLng ->
+        val point: PointF = m.projection.toScreenLocation(latLng)
+        val hit = controller.identifyAt(point, with(density) { 22.dp.toPx() })
+        if (hit != null) {
+          MapTestHooks.lastIdentified = hit
+          onIdentifyNow(hit)
+        }
+        hit != null
+      }
+      map = m
+    }
+    MapTestHooks.controller = controller
+    onDispose {
+      if (MapTestHooks.controller === controller) MapTestHooks.controller = null
+      controller.map = null
+      controller.view = null
+      controller.style = null
+    }
+  }
+
+  controller.layers = content.layers
+  controller.visible.clear()
+  controller.visible.addAll(content.layers.filter { visibility[it.id] ?: it.visible }.map { it.id })
+
+  val choice = remember(online, content, center) {
+    chooseBasemap(online, content.packages, center, content.onlineBasemap)
+  }
+
+  // Frame the data once per collection, before the first style so the
+  // basemap choice above is made for the right place.
+  LaunchedEffect(map, content.collectionId) {
+    val m = map ?: return@LaunchedEffect
+    val b = content.bounds?.takeIf { it.size == 4 } ?: return@LaunchedEffect
+    val bounds = LatLngBounds.Builder()
+      .include(LatLng(b[1], b[0]))
+      .include(LatLng(b[3], b[2]))
+      .build()
+    val spanned = (b[2] - b[0]) > 1e-4 || (b[3] - b[1]) > 1e-4
+    if (spanned) {
+      val camera = m.getCameraForLatLngBounds(bounds, intArrayOf(96, 160, 96, 160))
+      if (camera != null) {
+        val zoom = camera.zoom.coerceAtMost(17.0)
+        m.moveCamera(
+          CameraUpdateFactory.newLatLngZoom(camera.target ?: LatLng((b[1] + b[3]) / 2, (b[0] + b[2]) / 2), zoom),
+        )
+      }
+    } else {
+      m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(b[1], b[0]), 14.0))
+    }
+  }
+
+  LaunchedEffect(map, choice, content.collectionId, content.layers) {
+    val m = map ?: return@LaunchedEffect
+    controller.style = null
+    val builder = MapStyleInstaller.build(
+      choice = choice,
+      content = content,
+      visible = controller.visible.toSet(),
+      sketchJson = controller.sketchJsonNow(),
+      deviceJson = controller.deviceJsonNow(),
+    )
+    m.setStyle(builder) { style -> controller.style = style }
+  }
+
+  // Layer toggles flip the style layers in place; no style reload.
+  LaunchedEffect(map, visibility.toMap()) {
+    val style = controller.style ?: return@LaunchedEffect
+    content.layers.forEach { spec ->
+      val shown = visibility[spec.id] ?: spec.visible
+      spec.styleLayerIds.forEach { id ->
+        style.getLayer(id)?.setProperties(
+          org.maplibre.android.style.layers.PropertyFactory.visibility(
+            if (shown) org.maplibre.android.style.layers.Property.VISIBLE else org.maplibre.android.style.layers.Property.NONE,
+          ),
+        )
+      }
+    }
+  }
+
+  LaunchedEffect(content.collectionId, controller) {
+    controller.refreshRequests.collect { (dataLayerId, layerKey) ->
+      val spec = content.layers.firstOrNull { it.dataLayerId == dataLayerId && it.layerKey == layerKey }
+        ?: return@collect
+      val geoJson = repository.layerGeoJson(content.collectionId, spec)
+      (controller.style?.getSource(spec.sourceId) as? org.maplibre.android.style.sources.GeoJsonSource)
+        ?.setGeoJson(geoJson)
+    }
+  }
+
+  Box(Modifier.fillMaxSize()) {
+    AndroidView(
+      factory = { mapView },
+      modifier = Modifier.fillMaxSize().testTag("map.view"),
+    )
+
+    StatusStrip(content.title, online, Modifier.align(Alignment.TopCenter), collections, onSelectCollection)
+
+    var layersOpen by remember { mutableStateOf(false) }
+    Box(Modifier.align(Alignment.TopStart).padding(top = 52.dp, start = Spacing.s12)) {
+      MapButton("map.layers", stringResource(R.string.map_layers)) { layersOpen = !layersOpen }
+    }
+    if (layersOpen) {
+      LayerList(
+        content.layers,
+        visibility,
+        Modifier.align(Alignment.TopStart).padding(top = 104.dp, start = Spacing.s12),
+      )
+    }
+
+    Column(
+      Modifier.align(Alignment.TopEnd).padding(top = 52.dp, end = Spacing.s12),
+      verticalArrangement = Arrangement.spacedBy(Spacing.s8),
+    ) {
+      MapButton("map.zoom_in", stringResource(R.string.map_zoom_in), "+") { controller.zoomIn() }
+      MapButton("map.zoom_out", stringResource(R.string.map_zoom_out), "−") { controller.zoomOut() }
+      MapButton("map.compass", stringResource(R.string.map_compass), "▲", Modifier.rotate((-bearing).toFloat())) {
+        controller.resetNorth()
+      }
+      MapButton("map.locate", stringResource(R.string.map_locate), "◎") { onLocate() }
+    }
+
+    if (choice is BasemapChoice.NoBasemapHere) {
+      Surface(
+        Modifier.align(Alignment.BottomStart).padding(Spacing.s12).testTag("map.no_basemap"),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+      ) {
+        Text(stringResource(R.string.map_no_basemap_here), Modifier.padding(Spacing.s12))
+      }
+    }
+  }
+}
+
+@Composable
+private fun StatusStrip(
+  title: String,
+  online: Boolean,
+  modifier: Modifier,
+  collections: List<MapCollection>,
+  onSelect: (String) -> Unit,
+) {
+  var menu by remember { mutableStateOf(false) }
+  Surface(modifier, tonalElevation = 2.dp, color = MaterialTheme.colorScheme.surface) {
+    Row(
+      Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Box(Modifier.weight(1f, fill = false)) {
+        TextButton(onClick = { if (collections.size > 1) menu = true }, modifier = Modifier.testTag("map.title")) {
+          Text(title, style = MaterialTheme.typography.titleSmall)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+          collections.forEach { c ->
+            DropdownMenuItem(text = { Text(c.title) }, onClick = { menu = false; onSelect(c.id) })
+          }
+        }
+      }
+      Text(
+        stringResource(if (online) R.string.map_online else R.string.map_offline),
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.padding(start = Spacing.s12).testTag(if (online) "map.status.online" else "map.status.offline"),
+      )
+    }
+  }
+}
+
+@Composable
+private fun LayerList(layers: List<MapLayerSpec>, visibility: SnapshotStateMap<String, Boolean>, modifier: Modifier) {
+  Surface(
+    modifier.widthIn(min = 220.dp).testTag("map.layer_list"),
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surface,
+    tonalElevation = 3.dp,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+  ) {
+    Column(Modifier.padding(Spacing.s8)) {
+      layers.forEach { spec ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Checkbox(
+            checked = visibility[spec.id] ?: spec.visible,
+            onCheckedChange = { visibility[spec.id] = it },
+            modifier = Modifier.testTag("map.layer.${spec.layerKey}"),
+          )
+          Text(spec.title)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun MapButton(
+  tag: String,
+  description: String,
+  glyph: String? = null,
+  glyphModifier: Modifier = Modifier,
+  onClick: () -> Unit,
+) {
+  OutlinedButton(
+    onClick = onClick,
+    modifier = Modifier.size(44.dp).testTag(tag).semantics { contentDescription = description },
+    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+    shape = MaterialTheme.shapes.small,
+  ) {
+    Text(glyph ?: description.take(1), glyphModifier)
+  }
+}
+
+/** Lets the emulator tests reach the live [MapController]. Not for app code. */
+object MapTestHooks {
+  @Volatile
+  var controller: MapController? = null
+
+  @Volatile
+  var lastIdentified: IdentifiedFeature? = null
+}

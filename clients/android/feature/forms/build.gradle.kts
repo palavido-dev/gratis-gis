@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // :feature:forms: Owned by F1: Compose question renderers driven by the engine, no decision logic.
-// Placeholder screen from N1; the owning brief replaces it.
+// Must not depend on :feature:camera. The photo question takes onTakePhoto(questionKey)
+// and blob ids as plain parameters; :app wires them to the camera lane.
 plugins {
   alias(libs.plugins.android.library)
   alias(libs.plugins.compose.compiler)
@@ -26,9 +27,15 @@ kotlin {
 }
 
 dependencies {
+  api(project(":core:engine"))
   implementation(project(":core:design"))
+  api(libs.kotlinx.serialization.json)
+  implementation(libs.kotlinx.coroutines.android)
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.material3)
+
+  testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
 }

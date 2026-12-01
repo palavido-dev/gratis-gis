@@ -3,11 +3,13 @@ package org.gratisgis.field
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import io.ktor.client.engine.HttpClientEngine
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStore
@@ -22,6 +24,16 @@ import org.gratisgis.field.feature.auth.KeystoreTokenStore
 import org.gratisgis.field.feature.auth.TokenStore
 import org.gratisgis.field.feature.camera.InMemoryPhotoResultHolder
 import org.gratisgis.field.feature.camera.PhotoResultHolder
+import org.gratisgis.field.feature.outbox.OutboxEnvironment
+import org.gratisgis.field.feature.sync.DrainContext
+import org.gratisgis.field.feature.sync.DrainEnvironment
+import org.gratisgis.field.feature.sync.DrainHost
+import org.gratisgis.field.feature.sync.DrainScheduler
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.serialization.json.Json
+import org.gratisgis.field.core.database.QueueEntity
+import org.gratisgis.field.feature.map.Connectivity
+import org.gratisgis.field.feature.map.MapRepository
 
 /**
  * Process-wide singletons. The engine is loaded once at process start
@@ -30,6 +42,8 @@ import org.gratisgis.field.feature.camera.PhotoResultHolder
  * No DI framework yet; when the module count justifies one this is
  * the seam it replaces.
  */
+private const val LOG_TAG = "GratisGISField"
+
 class FieldApplication : Application() {
 
   private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -54,6 +68,14 @@ class FieldApplication : Application() {
   /** The camera's results by form question; see [PhotoResultHolder]. */
   val photoResults: PhotoResultHolder = InMemoryPhotoResultHolder()
 
+  /** Whether the device has a network. Tests override it (the radio cannot be switched off from a test). */
+  val connectivity: Connectivity by lazy { Connectivity(this) }
+
+  /** What the Map tab draws: Room plus the web map's order and basemap. */
+  val mapRepository: MapRepository by lazy {
+    MapRepository(db, File(filesDir, "map-cache"), { accountScope() }, { portal })
+  }
+
   /** Where prepared basemap packages live: app-private, no permission. */
   val packageDir: File get() = File(filesDir, "offline-packages")
 
@@ -65,10 +87,96 @@ class FieldApplication : Application() {
 
   override fun onCreate() {
     super.onCreate()
-    engine = appScope.async { FieldEngine.loadFromAssets(this@FieldApplication) }
+    engine = appScope.async {
+      try {
+        FieldEngine.loadFromAssets(this@FieldApplication).also {
+          // Greppable by ci/release-smoke.sh: proves the shrunk release
+          // APK can still start QuickJS and evaluate the bundle.
+          Log.i(LOG_TAG, "field engine loaded")
+        }
+      } catch (e: Throwable) {
+        Log.e(LOG_TAG, "field engine failed to load", e)
+        throw e
+      }
+    }
     settings = PortalSettings(this)
     auth = AuthSession(KeystoreTokenStore(this))
     db = FieldDatabase.open(this)
+    startBackgroundSync()
+  }
+
+  /**
+   * Called after a queued row is thrown away from the Outbox, so what
+   * hangs off it (a photo's file and its upload row) goes too. Camera
+   * work registers here; nothing is registered until it does.
+   */
+  val discardHooks = CopyOnWriteArrayList<suspend (QueueEntity) -> Unit>()
+
+  /** What the Outbox screen and its tab badge need. */
+  val outboxEnvironment: OutboxEnvironment = object : OutboxEnvironment {
+    override val db: FieldDatabase get() = this@FieldApplication.db
+    override fun accountScope(): AccountScope? {
+      connectFromCache()
+      return this@FieldApplication.accountScope()
+    }
+    override suspend fun drainContext(): DrainContext? = this@FieldApplication.drainContext()
+    override suspend fun onDiscarded(row: QueueEntity) {
+      for (hook in discardHooks) hook(row)
+    }
+  }
+
+  /**
+   * Background drain: the worker finds its pieces through [DrainHost],
+   * and a new queued row (or the app starting with rows waiting)
+   * schedules it. The count query re-emits on every change to the
+   * queue table, so every caller that queues an edit is covered
+   * without knowing about the worker.
+   */
+  private fun startBackgroundSync() {
+    DrainHost.environment = DrainEnvironment { if (backgroundDrainEnabled) drainContext() else null }
+    // Photos are deleted with the insert that was thrown away from the Outbox.
+    discardHooks += { row ->
+      if (row.op == "insert") {
+        accountScope()?.let { blobStore.deleteForFeature(it, row.collectionId, row.dataLayerId, row.layerKey, row.globalId) }
+      }
+    }
+    appScope.launch {
+      // Queued rows, and layer attachments waiting on their own (a
+      // form's photos go with its insert, so its queue row covers them).
+      kotlinx.coroutines.flow.combine(db.queue().observeSendableCount(), db.blobs().observeSendableCount()) { rows, files -> rows + files }.collect { n ->
+        if (n > 0 && backgroundDrainEnabled) DrainScheduler.enqueue(this@FieldApplication)
+      }
+    }
+  }
+
+  /**
+   * Whether queued rows are sent in the background. Always true in the
+   * app. The emulator tests turn it off (FixtureSession) so a test that
+   * inspects the queue is not racing a worker; the Outbox tests turn it
+   * on.
+   */
+  @Volatile
+  var backgroundDrainEnabled: Boolean = true
+
+  /**
+   * The pieces one drain needs for whoever is signed in, built from
+   * the cached discovery when no screen has connected yet (WorkManager
+   * can start the process with no UI). Null when nobody is signed in or
+   * no portal is known.
+   */
+  suspend fun drainContext(): DrainContext? {
+    val client = connectFromCache() ?: return null
+    val scope = accountScope() ?: return null
+    return DrainContext(db, engine.await(), client, scope, blobStore)
+  }
+
+  @Synchronized
+  private fun connectFromCache(): PortalClient? {
+    portal?.let { return it }
+    val info = settings.portalInfoJson
+      ?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(PortalInfo.serializer(), it) }.getOrNull() }
+      ?: return null
+    return connect(info)
   }
 
   /**

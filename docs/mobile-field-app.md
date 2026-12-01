@@ -578,9 +578,9 @@ is at best partial. Plan on hand-writing. The surface is small enough.
 :feature:map          MapLibre Native, PMTiles offline, layer rendering, feature details
 :feature:capture      Reticle, fix averaging, offsets, vertex collection
 :feature:forms        Compose question renderers over :core:engine (no logic)
-:feature:sync         WorkManager drain over :core:engine fold/replay/outcome
+:feature:sync         Queue drain over :core:engine fold/replay/outcome, and its WorkManager worker
 :feature:camera       CameraX plus the metadata stamp overlay
-:feature:outbox       The Outbox screen (3a) and its row actions
+:feature:outbox       The Outbox screen (3a), its row actions and the tab badge
 :feature:offline      Offline areas (1c) and the account and storage screen (1l)
 :device:gnss          BLE NMEA, USB serial OTG, mock location provider (later)
 :device:rangefinder   Bluetooth laser offset capture (later)
@@ -611,18 +611,59 @@ Rules for modules that build on the shell:
 - Photos (A1): a photo is a row in the Room `blob` table (schema 6) plus a
   JPEG under `filesDir/blobs/<account>/<id>.jpg`, never the gallery. The camera
   scales it to 2048 px on the long edge at JPEG quality 85 (the web app sends the
-  camera's own file; the server's cap is 25 MB). `QueueDrain` uploads a
-  collection's files after the feature's insert has landed: presign, a `PUT` with
-  no `Authorization` header, then the attachment `POST`; the file is deleted only
-  after that answers 2xx. The storage key is kept on the row, so a failed
-  registration retries without sending the bytes again. A file waits while its
-  feature is still queued as an insert. `QueueDrain` takes the `BlobStore`;
-  whoever builds one (the outbox worker) passes `app.blobStore`. Discarding a
-  rejected insert in the Outbox must call `BlobStore.deleteForFeature`.
+  camera's own file; the server's cap is 25 MB; the web could adopt the same
+  numbers). A photo taken while a form is open is `held`: its feature is on no
+  server yet, so nothing sends it. The form's submit releases the feature's
+  photos (`BlobStore.release`) before it queues the insert. The camera hands blob
+  ids back through `PhotoResultHolder`, keyed by question; `:app` follows the
+  holder and keeps the question's answer equal to it.
+  Two kinds of file, told apart by `fieldKey`. A form photo has the question key.
+  `QueueDrain` uploads it just before the feature's insert (presign, a `PUT` with
+  no `Authorization` header) and puts `[{name, mimeType, sizeBytes, url, key}]` in
+  the properties under the question, the shape the web runtime stores; the file
+  is deleted once the insert lands. A layer attachment has no question key: it is
+  uploaded after its feature exists (presign, `PUT`, then the attachment `POST`),
+  and deleted after that answers 2xx. In both, the storage key is kept on the
+  row, so a retry does not send the bytes again, and when a file may be retried
+  comes from the engine's `queue.isClaimable`. `DrainContext` carries the
+  `BlobStore`. Discarding a rejected insert in the Outbox deletes its photos
+  (a `discardHooks` entry). Sign-out keeps the account's photos, because queued
+  inserts still need them; `BlobStore.deleteForAccount` is for an explicit
+  "remove this account's data".
 - `ui/FieldApp.kt` is shared: each brief edits only its own `entry<...>` line, its
   own tab branch and its own shortcut line, and removes its entry from the
   destination list in `ShellNavigationTest` in the same PR. New emulator tests go
   in a new test class.
+
+The map (`:feature:map`, brief M1). MapLibre Native in an `AndroidView`
+(not `maplibre-compose`: the Compose wrapper adds a layer between us and the
+style API the capture lane needs, and the plain `MapView` is what MapLibre's own
+PMTiles example uses). The Map tab picks one basemap by `chooseBasemap`: a
+prepared package whose box holds the view centre wins, online or not; otherwise
+the web map's basemap while online; otherwise "no basemap here" with the layers
+still drawn over a plain background. Packages are read in place with
+`pmtiles://file://<path>` (MapLibre Native 11.7 and later). Layers come from
+Room as GeoJSON sources with the plain per-geometry style of decision D7, in the
+web map's order (index 0 of `map.data.layers` is the top). The web map's layer
+order and basemap are fetched while online and cached under
+`files/map-cache/`, so they survive going offline; a Room-only collection falls
+back to Room's layer order. `MapController` is the handle for other lanes:
+`cameraCenter`, `setSketch` (and the `MapSketch` builders), `setDeviceLocation`,
+`refreshLayer`, `centerOn`, and the `onIdentify` callback of `MapScreen`.
+
+Background sync: `DrainWorker` (in `:feature:sync`) runs `QueueDrain` for every
+collection with queued rows, for the signed-in account, whenever there is a
+connection. `DrainScheduler.enqueue` uses one unique work name with `KEEP`, so
+two drains never overlap, and the worker asks for a retry (exponential, 30 s
+first) while anything is still waiting. `FieldApplication` registers how the
+worker finds the database, engine, portal and account (`DrainHost`), and
+schedules a drain whenever the queue holds a row that can be sent, which covers
+every caller that queues an edit and the app starting with rows waiting. There
+is no foreground service and no background location. A row thrown away from
+the Outbox runs the hooks in `FieldApplication.discardHooks`, which is where the
+camera registers deleting a photo's file and its upload row. Emulator tests turn
+the worker off (`FixtureSession.install(backgroundDrain = false)`, the default)
+so they are not racing it.
 
 Testing: JVM unit tests run in the CI `Android client` job. Emulator tests
 (`src/androidTest`) run in the `Android emulator` job against the fixture portal

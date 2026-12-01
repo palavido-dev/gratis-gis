@@ -31,6 +31,13 @@ and headers. `portal.failNext("/features", 500)` refuses the next matching
 request; `portal.networkDown = true` makes every request fail like a dead
 connection. `portal.reset()` clears all of it.
 
+Edits: a PATCH or DELETE of a feature answers the new head
+(`obs-after-<globalId>`). `portal.conflictNext(globalId, currentJson)` makes
+the next one answer 409 `feature-conflict` with that `current` version (or
+`"null"` for deleted in between), and `portal.setLiveFeature(globalId,
+featureJson)` is what the single-feature lookup (`?entity=`) returns, which the
+re-apply probe reads.
+
 ## Adding a fixture
 
 1. Get the real response. Call a real portal (a throwaway org on a dev install

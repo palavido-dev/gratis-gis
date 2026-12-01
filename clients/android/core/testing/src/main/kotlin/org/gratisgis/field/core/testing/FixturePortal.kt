@@ -50,9 +50,12 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   )
 
   private class Failure(val method: String?, val pathContains: String, val status: Int, var remaining: Int)
+  private class Conflict(val globalId: String, val currentJson: String, var remaining: Int)
 
   private val log = CopyOnWriteArrayList<Recorded>()
   private val failures = CopyOnWriteArrayList<Failure>()
+  private val conflicts = CopyOnWriteArrayList<Conflict>()
+  private val liveFeatures = java.util.concurrent.ConcurrentHashMap<String, String>()
   private val json = Json { ignoreUnknownKeys = true }
   private val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
   private var uploads = 0
@@ -90,7 +93,24 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   fun reset() {
     log.clear()
     failures.clear()
+    conflicts.clear()
+    liveFeatures.clear()
     networkDown = false
+  }
+
+  /**
+   * Make the next [times] PATCH or DELETE of [globalId] answer 409
+   * `feature-conflict`, carrying [currentJson] as the server's current
+   * version (a GeoJSON Feature, or the literal `null` for "deleted in
+   * between"), the way the real guard does.
+   */
+  fun conflictNext(globalId: String, currentJson: String = "null", times: Int = 1) {
+    conflicts += Conflict(globalId, currentJson, times)
+  }
+
+  /** What `GET .../features?entity={globalId}` returns for [globalId]: one GeoJSON Feature. Unset means no such feature. */
+  fun setLiveFeature(globalId: String, featureJson: String) {
+    liveFeatures[globalId] = featureJson
   }
 
   /** Make the next [times] requests whose path contains [pathContains] answer [status]. */
@@ -173,6 +193,23 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
       if (method == "GET" && tail == listOf("geojson")) return ok(resource("layer-$key-geojson.json"))
       if (method == "GET" && tail == listOf("delta")) return ok(resource("layer-delta.json"))
       if (method == "POST" && tail == listOf("features")) return ok(insertResponse(request))
+      if (method == "GET" && tail == listOf("features")) {
+        val live = request.url.parameters["entity"]?.let { liveFeatures[it] }
+        return ok("""{"type":"FeatureCollection","features":[${live ?: ""}]}""")
+      }
+      if ((method == "PATCH" || method == "DELETE") && tail.size == 2 && tail[0] == "features") {
+        val gid = tail[1]
+        val conflict = conflicts.firstOrNull { it.globalId == gid && it.remaining > 0 }
+        if (conflict != null) {
+          conflict.remaining -= 1
+          return respond(
+            """{"statusCode":409,"message":"This feature changed on the server.","code":"feature-conflict","current":${conflict.currentJson}}""",
+            HttpStatusCode.Conflict,
+            jsonHeaders,
+          )
+        }
+        return ok("""{"properties":{"_global_id":"$gid","_observation_id":"obs-after-$gid"}}""")
+      }
       if (method == "POST" && tail.size == 3 && tail[0] == "features" && tail[2] == "attachments") {
         return respond("""{"id":"attachment-1"}""", HttpStatusCode.Created, jsonHeaders)
       }
