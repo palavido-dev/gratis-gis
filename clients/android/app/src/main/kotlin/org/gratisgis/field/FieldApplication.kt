@@ -28,6 +28,8 @@ import org.gratisgis.field.feature.sync.DrainScheduler
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.Json
 import org.gratisgis.field.core.database.QueueEntity
+import org.gratisgis.field.feature.map.Connectivity
+import org.gratisgis.field.feature.map.MapRepository
 
 /**
  * Process-wide singletons. The engine is loaded once at process start
@@ -53,6 +55,14 @@ class FieldApplication : Application() {
 
   lateinit var db: FieldDatabase
     private set
+
+  /** Whether the device has a network. Tests override it (the radio cannot be switched off from a test). */
+  val connectivity: Connectivity by lazy { Connectivity(this) }
+
+  /** What the Map tab draws: Room plus the web map's order and basemap. */
+  val mapRepository: MapRepository by lazy {
+    MapRepository(db, File(filesDir, "map-cache"), { accountScope() }, { portal })
+  }
 
   /** Where prepared basemap packages live: app-private, no permission. */
   val packageDir: File get() = File(filesDir, "offline-packages")

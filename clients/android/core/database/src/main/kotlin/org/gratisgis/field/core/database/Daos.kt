@@ -30,6 +30,9 @@ interface LayerDao {
 @Dao
 interface FeatureDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(rows: List<FeatureEntity>)
+  /** Every cached feature of one sublayer, for the map to draw. */
+  @Query("SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
+  suspend fun forLayer(collectionId: String, dataLayerId: String, layerKey: String): List<FeatureEntity>
   @Query("SELECT COUNT(*) FROM feature WHERE collectionId = :collectionId") suspend fun countForCollection(collectionId: String): Int
   @Query("SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId")
   suspend fun get(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): FeatureEntity?

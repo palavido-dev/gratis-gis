@@ -3,6 +3,10 @@ package org.gratisgis.field.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -31,14 +35,16 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import androidx.compose.ui.platform.LocalContext
 import org.gratisgis.field.BuildConfig
+import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import org.gratisgis.field.core.design.R as Design
 import org.gratisgis.field.core.design.Spacing
 import org.gratisgis.field.feature.camera.CameraPlaceholder
 import org.gratisgis.field.feature.forms.FormPlaceholder
 import org.gratisgis.field.feature.map.FeatureDetailsPlaceholder
-import org.gratisgis.field.feature.map.MapPlaceholder
+import org.gratisgis.field.feature.map.MapScreen
 import org.gratisgis.field.feature.offline.AccountPlaceholder
 import org.gratisgis.field.feature.offline.OfflineAreasPlaceholder
 import org.gratisgis.field.FieldApplication
@@ -107,13 +113,31 @@ private fun MainTabs(viewModel: HomeViewModel, open: (NavKey) -> Unit) {
     val modifier = Modifier.padding(inner)
     when (tab) {
       Tab.Collections -> HomeScreen(viewModel = viewModel, modifier = modifier)
-      Tab.Map -> MapPlaceholder(modifier) {
-        // Developer shortcuts: never in a release build (it would reach
-        // the crew). Debug builds, the emulator tests and the CI APK keep them.
-        if (BuildConfig.DEBUG) DestinationShortcuts(open)
-      }
+      Tab.Map -> MapTab(viewModel, modifier, open)
       Tab.Outbox -> OutboxScreen(app.outboxEnvironment, modifier)
     }
+  }
+}
+
+/** The Map tab (design 1d). The developer shortcuts sit under the map in debug builds. */
+@Composable
+private fun MapTab(viewModel: HomeViewModel, modifier: Modifier, open: (NavKey) -> Unit) {
+  val app = LocalContext.current.applicationContext as FieldApplication
+  val state by viewModel.state.collectAsStateWithLifecycle()
+  val online by app.connectivity.online.collectAsStateWithLifecycle()
+  Column(modifier.fillMaxSize()) {
+    MapScreen(
+      repository = app.mapRepository,
+      online = online,
+      preferredCollectionId = state.selected?.id,
+      // M3 opens the details screen from the identify callback; until
+      // then the debug shortcut below is the way to reach it.
+      onIdentify = { },
+      modifier = Modifier.weight(1f),
+    )
+    // Developer shortcuts: never in a release build (it would reach
+    // the crew). Debug builds, the emulator tests and the CI APK keep them.
+    if (BuildConfig.DEBUG) DestinationShortcuts(open)
   }
 }
 
@@ -128,8 +152,8 @@ private fun MainTabs(viewModel: HomeViewModel, open: (NavKey) -> Unit) {
  */
 @Composable
 private fun DestinationShortcuts(open: (NavKey) -> Unit) {
-  Column(verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
-    Text(stringResource(R.string.shortcuts_title))
+  // One row under the map, so the map keeps the screen. Debug builds only.
+  Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s4), modifier = Modifier.fillMaxWidth()) {
     Shortcut("shortcut.form", Design.string.screen_form) { open(FormDestination) }
     Shortcut("shortcut.camera", Design.string.screen_camera) { open(CameraDestination) }
     Shortcut("shortcut.feature_details", Design.string.screen_feature_details) { open(FeatureDetailsDestination) }
@@ -139,8 +163,12 @@ private fun DestinationShortcuts(open: (NavKey) -> Unit) {
 }
 
 @Composable
-private fun Shortcut(tag: String, label: Int, onClick: () -> Unit) {
-  Button(onClick = onClick, modifier = Modifier.testTag(tag)) { Text(stringResource(label)) }
+private fun RowScope.Shortcut(tag: String, label: Int, onClick: () -> Unit) {
+  Button(
+    onClick = onClick,
+    modifier = Modifier.weight(1f).testTag(tag),
+    contentPadding = PaddingValues(horizontal = Spacing.s4),
+  ) { Text(stringResource(label), maxLines = 1) }
 }
 
 /** A pushed screen with a Back button. Each real screen brings its own top bar later. */
