@@ -267,8 +267,10 @@ private fun MapContentView(
       val spec = content.layers.firstOrNull { it.dataLayerId == dataLayerId && it.layerKey == layerKey }
         ?: return@collect
       val geoJson = repository.layerGeoJson(content.collectionId, spec)
-      (controller.style?.getSource(spec.sourceId) as? org.maplibre.android.style.sources.GeoJsonSource)
-        ?.setGeoJson(geoJson)
+      kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+        (controller.style?.getSource(spec.sourceId) as? org.maplibre.android.style.sources.GeoJsonSource)
+          ?.setGeoJson(geoJson)
+      }
     }
   }
 
