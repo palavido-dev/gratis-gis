@@ -66,7 +66,7 @@ class MapController {
    */
   fun setSketch(geoJson: String) {
     sketchJson = geoJson
-    (style?.getSource(SKETCH_SOURCE) as? GeoJsonSource)?.setGeoJson(geoJson)
+    ifMain { (style?.getSource(SKETCH_SOURCE) as? GeoJsonSource)?.setGeoJson(geoJson) }
   }
 
   fun clearSketch() = setSketch(EMPTY)
@@ -74,7 +74,7 @@ class MapController {
   /** The device's own position, drawn as a blue dot. Null removes it. M2 feeds this. */
   fun setDeviceLocation(position: LatLon?) {
     deviceJson = if (position == null) EMPTY else MapSketch.points(listOf(position))
-    (style?.getSource(DEVICE_SOURCE) as? GeoJsonSource)?.setGeoJson(deviceJson)
+    ifMain { (style?.getSource(DEVICE_SOURCE) as? GeoJsonSource)?.setGeoJson(deviceJson) }
   }
 
   /** Re-read one layer's features from Room and redraw it (after an edit lands). */
@@ -83,7 +83,7 @@ class MapController {
   }
 
   fun zoomIn() {
-    map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn())
+    ifMain { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn()) }
   }
 
   fun zoomOut() {
@@ -133,6 +133,12 @@ class MapController {
   /** Where [position] is on screen, in pixels of the map view (for tests). */
   fun screenPointOf(position: LatLon): PointF? = onMain {
     map?.projection?.toScreenLocation(LatLng(position.lat, position.lon))
+  }
+
+  /** Run [block] on the main thread, now when already there, otherwise posted (no waiting). */
+  private fun ifMain(block: () -> Unit) {
+    val looper = android.os.Looper.getMainLooper()
+    if (android.os.Looper.myLooper() === looper) block() else android.os.Handler(looper).post(block)
   }
 
   /** MapLibre insists on the main thread; tests call from their own. */

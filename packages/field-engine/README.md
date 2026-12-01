@@ -79,6 +79,8 @@ an argument or result shape, needs an `ENGINE_VERSION` bump in
 | `form.fromLayer` | `{ layer, options }` | generated `FormSchema` |
 | `feature.validate` | `{ fields?, properties?, options? }` | `ValidateFeatureResult` (persist `value`, not the input) |
 | `feature.stamp` | `{ fields?, properties, context }` | stamped properties |
+| `geometry.validate` | `{ geometry, expected? }` | `{ ok, problems: [{ code, need?, have? }] }`; codes `not-a-geometry`, `wrong-type`, `bad-coordinate`, `out-of-range`, `too-few-vertices`, `ring-not-closed`, `zero-area`, `self-intersection` |
+| `feature.stampGps` | `{ fields?, properties?, geometry?, fix? }` | the properties, with the layer's GPS metadata columns filled when `geometry` is a point placed at `fix` (a value already there wins) |
 | `feature.isServerStampedField` | `{ name }` | boolean |
 | `feature.schemaCanonical` | `{ fields }` | the string a layer schema hashes to; the host SHA-256s it and keeps 16 hex chars |
 | `filter.matches` | `{ properties?, filter? }` | boolean |

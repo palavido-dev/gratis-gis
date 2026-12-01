@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="capture_add">Add feature</string>
+    <string name="capture_pick_title">What are you adding?</string>
+    <string name="capture_kind_point">Point</string>
+    <string name="capture_kind_line">Line</string>
+    <string name="capture_kind_polygon">Polygon</string>
+    <string name="capture_my_location">My location</string>
+    <string name="capture_crosshair">Crosshair</string>
+    <string name="capture_average">Average %1$d fixes</string>
+    <string name="capture_averaging">Averaging %1$d of %2$d fixes, ±%3$s m. Hold still, or accept now.</string>
+    <string name="capture_averaging_waiting">Averaging %1$d of %2$d fixes. Waiting for an accurate fix.</string>
+    <string name="capture_accept_now">Accept now</string>
+    <string name="capture_vertex_here">Add vertex</string>
+    <string name="capture_vertex_gps">Vertex at my location</string>
+    <string name="capture_vertices">Vertices: %1$d</string>
+    <string name="capture_undo">Undo</string>
+    <string name="capture_finish">Finish</string>
+    <string name="capture_cancel">Cancel</string>
+    <string name="capture_reticle">Crosshair at the centre of the map</string>
+    <string name="capture_gps_waiting">Waiting for GPS fix</string>
+    <string name="capture_gps_off">GPS is off</string>
+    <string name="capture_gps_no_permission">Location is off. Tap to allow.</string>
+    <string name="capture_gps_accuracy">GPS ±%1$s m</string>
+    <string name="capture_gps_accuracy_sats">GPS ±%1$s m · %2$d satellites</string>
+    <string name="capture_gps_accuracy_unknown">GPS, accuracy unknown</string>
+    <string name="capture_permission_title">Use your location?</string>
+    <string name="capture_permission_body">GratisGIS uses your location to place new features where you are standing. It reads it only while the app is open, and it is saved only with the features you submit.</string>
+    <string name="capture_permission_continue">Continue</string>
+    <string name="capture_permission_not_now">Not now</string>
+    <string name="capture_problem_too_few">This needs at least %1$d different vertices; it has %2$d.</string>
+    <string name="capture_problem_self_intersection">The polygon crosses itself. Undo a vertex or place it elsewhere.</string>
+    <string name="capture_problem_zero_area">The polygon encloses no area.</string>
+    <string name="capture_problem_not_closed">The polygon is not closed.</string>
+    <string name="capture_problem_position">This position cannot be saved.</string>
+    <string name="capture_problem_engine">The shape could not be checked. Try again.</string>
+    <string name="capture_notice_no_fix">No GPS fix yet. Use the crosshair, or wait for the banner to show an accuracy.</string>
+    <string name="capture_notice_no_center">The map is not ready yet.</string>
+    <string name="capture_gps_approximate">Precise location is off. Tap to open settings.</string>
+    <string name="capture_averaging_skipped">%1$d skipped: worse than %2$s m.</string>
+    <string name="capture_discard_title">Discard this feature?</string>
+    <string name="capture_discard_body">The answers and photos you entered for it will be lost.</string>
+    <string name="capture_discard_confirm">Discard</string>
+    <string name="capture_discard_keep">Keep editing</string>
+</resources>

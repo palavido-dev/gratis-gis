@@ -572,11 +572,11 @@ is at best partial. Plan on hand-writing. The surface is small enough.
 :core:engine          QuickJS host, bundle asset, the frozen call surface
 :core:network         HTTP client, auth interceptor, error taxonomy, 304/503
 :core:database        Room: collections, features, queue, blobs, forms, picklists
-:core:location        Platform LocationManager source for capture (empty until M2)
+:core:location        Platform LocationManager source (GPS provider, GnssStatus), fix averaging, GPS banner states
 :core:testing         Fixture portal (Ktor MockEngine), fake tokens, screenshot helper
 :feature:auth         PKCE sign-in in a Custom Tab, Keystore token store
 :feature:map          MapLibre Native, PMTiles offline, layer rendering, feature details
-:feature:capture      Reticle, fix averaging, offsets, vertex collection
+:feature:capture      Add button, layer picker, reticle, placing points, lines and polygons, GPS banner (offsets later)
 :feature:forms        Compose question renderers over :core:engine (no logic)
 :feature:sync         Queue drain over :core:engine fold/replay/outcome, and its WorkManager worker
 :feature:camera       CameraX plus the metadata stamp overlay
@@ -650,6 +650,32 @@ order and basemap are fetched while online and cached under
 back to Room's layer order. `MapController` is the handle for other lanes:
 `cameraCenter`, `setSketch` (and the `MapSketch` builders), `setDeviceLocation`,
 `refreshLayer`, `centerOn`, and the `onIdentify` callback of `MapScreen`.
+
+Capture (M2): the Map tab hosts `CaptureOverlay` from `:feature:capture` over
+`MapScreen`. The add button lists the addable layers of the collection on screen
+(one layer skips the picker), the reticle sits at the camera centre, and a
+point or vertex is committed at the crosshair or at the GPS fix. `:core:location`
+reads the platform `LocationManager` only while the screen is started (D9: no
+background location) and exposes `LocationState`; the banner bands match the web
+runtime's (5, 15 and 50 m). A point can average ten fixes (any worse than 5 m is
+skipped; accept early with "Accept now"); the stored accuracy is the mean of the
+fixes' own accuracies, never the smaller figure averaging would claim. Without
+permission the banner says so and the crosshair still places. Whether a
+geometry can be saved is the engine's `geometry.validate` (enough distinct
+vertices, finite coordinates in range, no self-crossing polygon ring), and the
+layer's GPS metadata columns are filled by the engine's `feature.stampGps`, the
+web client's `stampGpsMetadata` and `placedAtGpsFix` moved into `shared-types`.
+The phone's own receiver stamps accuracy, altitude, heading, speed, fix time,
+satellites used and the source; fix type, DOP and receiver name stay empty until
+an external receiver (G1). Every layer opens the form with the placed geometry, the bound form or, when
+none is bound, one the engine builds from the layer's fields (`form.fromLayer`,
+as the web does). It is not kept as a draft (a draft stores answers, not where
+the feature was placed), so backing out of a filled form asks first. Location
+asks for precise and approximate together (Android 12 and later ignore a precise-only
+request); "Approximate" only is its own banner state that opens the app settings.
+Features queued on the device and not yet on the server are drawn from the queue
+(`MapRepository` adds queued inserts to each layer's source), so a new feature
+shows on the map at once.
 
 Background sync: `DrainWorker` (in `:feature:sync`) runs `QueueDrain` for every
 collection with queued rows, for the signed-in account, whenever there is a

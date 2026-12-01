@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// :core:location: device position for capture. Empty in N1; M2 fills it
-// with the platform LocationManager source (decision D3, no Play Services).
+// :core:location: device position for capture. The platform
+// LocationManager (decision D3, no Play Services), foreground only (D9).
 plugins {
   alias(libs.plugins.android.library)
 }
@@ -22,4 +22,9 @@ kotlin {
 }
 
 dependencies {
+  api(libs.kotlinx.serialization.json)
+  api(libs.kotlinx.coroutines.android)
+
+  testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
 }

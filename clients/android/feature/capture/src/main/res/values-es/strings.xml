@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="capture_add">Agregar elemento</string>
+    <string name="capture_pick_title">¿Qué va a agregar?</string>
+    <string name="capture_kind_point">Punto</string>
+    <string name="capture_kind_line">Línea</string>
+    <string name="capture_kind_polygon">Polígono</string>
+    <string name="capture_my_location">Mi ubicación</string>
+    <string name="capture_crosshair">Retícula</string>
+    <string name="capture_average">Promediar %1$d lecturas</string>
+    <string name="capture_averaging">Promediando %1$d de %2$d lecturas, ±%3$s m. No se mueva, o acepte ahora.</string>
+    <string name="capture_averaging_waiting">Promediando %1$d de %2$d lecturas. Esperando una lectura precisa.</string>
+    <string name="capture_accept_now">Aceptar ahora</string>
+    <string name="capture_vertex_here">Agregar vértice</string>
+    <string name="capture_vertex_gps">Vértice en mi ubicación</string>
+    <string name="capture_vertices">Vértices: %1$d</string>
+    <string name="capture_undo">Deshacer</string>
+    <string name="capture_finish">Terminar</string>
+    <string name="capture_cancel">Cerrar</string>
+    <string name="capture_reticle">Retícula en el centro del mapa</string>
+    <string name="capture_gps_waiting">Esperando señal GPS</string>
+    <string name="capture_gps_off">El GPS está apagado</string>
+    <string name="capture_gps_no_permission">La ubicación está desactivada. Toque para permitirla.</string>
+    <string name="capture_gps_accuracy">GPS ±%1$s m</string>
+    <string name="capture_gps_accuracy_sats">GPS ±%1$s m · %2$d satélites</string>
+    <string name="capture_gps_accuracy_unknown">GPS, precisión desconocida</string>
+    <string name="capture_permission_title">¿Usar su ubicación?</string>
+    <string name="capture_permission_body">GratisGIS usa su ubicación para colocar los nuevos elementos donde usted está. Solo la lee mientras la aplicación está abierta y solo se guarda con los elementos que envía.</string>
+    <string name="capture_permission_continue">Continuar</string>
+    <string name="capture_permission_not_now">Ahora no</string>
+    <string name="capture_problem_too_few">Se necesitan al menos %1$d vértices distintos; hay %2$d.</string>
+    <string name="capture_problem_self_intersection">El polígono se cruza. Deshaga un vértice o colóquelo en otro lugar.</string>
+    <string name="capture_problem_zero_area">El polígono no encierra ningún área.</string>
+    <string name="capture_problem_not_closed">El polígono no está cerrado.</string>
+    <string name="capture_problem_position">No se puede guardar esta posición.</string>
+    <string name="capture_problem_engine">No se pudo comprobar la forma. Inténtelo de nuevo.</string>
+    <string name="capture_notice_no_fix">Aún no hay señal GPS. Use la retícula, o espere a que el aviso muestre una precisión.</string>
+    <string name="capture_notice_no_center">El mapa aún no está listo.</string>
+    <string name="capture_gps_approximate">La ubicación precisa está desactivada. Toque para abrir los ajustes.</string>
+    <string name="capture_averaging_skipped">%1$d omitidas: peores que %2$s m.</string>
+    <string name="capture_discard_title">¿Descartar este elemento?</string>
+    <string name="capture_discard_body">Se perderán las respuestas y las fotos que ingresó.</string>
+    <string name="capture_discard_confirm">Descartar</string>
+    <string name="capture_discard_keep">Seguir editando</string>
+</resources>

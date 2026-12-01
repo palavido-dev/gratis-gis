@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,22 +17,34 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.app.Application
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -42,7 +55,16 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import org.gratisgis.field.core.design.R as Design
 import org.gratisgis.field.core.design.Spacing
+import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.feature.camera.CameraScreen
+import org.gratisgis.field.feature.capture.CaptureOverlay
+import org.gratisgis.field.feature.capture.CaptureTemplate
+import org.gratisgis.field.feature.capture.CaptureViewModel
+import org.gratisgis.field.feature.capture.DiscardFeatureDialog
+import org.gratisgis.field.feature.capture.FieldEnginePlacement
+import org.gratisgis.field.feature.capture.LocateRequest
+import org.gratisgis.field.feature.map.GeometryKind
+import org.gratisgis.field.feature.map.MapController
 import org.gratisgis.field.feature.forms.FormPlaceholder
 import org.gratisgis.field.feature.map.FeatureDetailsPlaceholder
 import org.gratisgis.field.feature.map.MapScreen
@@ -50,6 +72,9 @@ import org.gratisgis.field.feature.offline.AccountPlaceholder
 import org.gratisgis.field.feature.offline.OfflineAreasPlaceholder
 import org.gratisgis.field.feature.outbox.OutboxScreen
 import org.gratisgis.field.feature.outbox.observeBadge
+import org.gratisgis.field.ui.capture.PendingPlacement
+import org.gratisgis.field.ui.formcapture.FormCaptureScreen
+import org.gratisgis.field.ui.formcapture.FormCaptureViewModel
 import org.gratisgis.field.ui.home.HomeScreen
 import org.gratisgis.field.ui.home.HomeViewModel
 
@@ -140,22 +165,124 @@ private fun MainTabs(viewModel: HomeViewModel, open: (NavKey) -> Unit) {
   }
 }
 
-/** The Map tab (design 1d). The developer shortcuts sit under the map in debug builds. */
+/**
+ * The Map tab (design 1d, 1e): the map, and over it the capture flow.
+ * Add, pick a layer, place the geometry at the crosshair or the GPS
+ * fix, fill in the form (a layer with one) and submit; the new feature
+ * is on the map at once from the queue. The developer shortcuts sit
+ * under the map in debug builds.
+ */
 @Composable
 private fun MapTab(viewModel: HomeViewModel, modifier: Modifier, open: (NavKey) -> Unit) {
   val app = LocalContext.current.applicationContext as FieldApplication
   val state by viewModel.state.collectAsStateWithLifecycle()
   val online by app.connectivity.online.collectAsStateWithLifecycle()
-  Column(modifier.fillMaxSize()) {
-    MapScreen(
-      repository = app.mapRepository,
-      online = online,
-      preferredCollectionId = state.selected?.id,
-      // M3 opens the details screen from the identify callback; until
-      // then the debug shortcut below is the way to reach it.
-      onIdentify = { },
-      modifier = Modifier.weight(1f),
+  val controller = remember { MapController() }
+  val locate = remember { LocateRequest() }
+  val captureVm: CaptureViewModel = viewModel(
+    factory = viewModelFactory {
+      initializer { CaptureViewModel(app.locationSource, FieldEnginePlacement { app.engine.await() }) }
+    },
+  )
+
+  // The layers of the collection on screen that can take a new feature.
+  var shownCollection by remember { mutableStateOf<String?>(null) }
+  var layers by remember { mutableStateOf<List<LayerEntity>>(emptyList()) }
+  LaunchedEffect(shownCollection) {
+    val id = shownCollection
+    layers = if (id == null) emptyList() else withContext(Dispatchers.IO) { app.db.layers().forCollection(id) }
+    captureVm.setTemplates(
+      layers.mapNotNull { l ->
+        val kind = GeometryKind.from(l.geometryType)
+        if (l.addable && kind != null) CaptureTemplate(l.dataLayerId, l.layerKey, l.label, kind) else null
+      },
     )
+  }
+
+  // A placed feature waits here until its form is submitted or backed out of.
+  var pendingText by rememberSaveable { mutableStateOf<String?>(null) }
+  val pending = remember(pendingText) { PendingPlacement.fromJson(pendingText) }
+
+  Column(modifier.fillMaxSize()) {
+    Box(Modifier.weight(1f)) {
+      MapScreen(
+        repository = app.mapRepository,
+        online = online,
+        preferredCollectionId = state.selected?.id,
+        controller = controller,
+        // M3 opens the details screen from the identify callback; until
+        // then the debug shortcut below is the way to reach it.
+        onIdentify = { },
+        onLocate = locate::trigger,
+        onCollectionChanged = { shownCollection = it },
+        modifier = Modifier.fillMaxSize(),
+      )
+      CaptureOverlay(
+        viewModel = captureVm,
+        location = app.locationSource,
+        controller = controller,
+        locateRequest = locate,
+        onPlaced = { placed -> pendingText = PendingPlacement.of(placed).toJson() },
+      )
+
+      val collectionId = shownCollection
+      val layer = pending?.let { p -> layers.firstOrNull { it.dataLayerId == p.dataLayerId && it.layerKey == p.layerKey } }
+      if (pending != null && collectionId != null && layer != null) {
+        val close = {
+          pendingText = null
+          controller.refreshLayer(layer.dataLayerId, layer.layerKey)
+        }
+        val formVm: FormCaptureViewModel = viewModel(
+          key = "map-form:${pending.id}",
+          factory = viewModelFactory {
+            initializer {
+              FormCaptureViewModel(
+                this[APPLICATION_KEY] as Application,
+                collectionId = collectionId,
+                formId = layer.boundFormItemId,
+                layer = layer,
+                existingDraftId = pending.id,
+                geometry = pending.geometry,
+                gpsFix = pending.fix,
+                keepDraft = false,
+              )
+            }
+          },
+        )
+        // The answers are not kept as a draft, so ask before throwing a filled form away.
+        var confirmDiscard by remember { mutableStateOf(false) }
+        val back = { if (formVm.hasAnswers()) confirmDiscard = true else formVm.leave { close() } }
+        BackHandler { back() }
+        if (confirmDiscard) {
+          DiscardFeatureDialog(
+            onDiscard = {
+              confirmDiscard = false
+              formVm.leave { close() }
+            },
+            onKeep = { confirmDiscard = false },
+          )
+        }
+        Surface(
+          Modifier
+            .fillMaxSize()
+            // The map is still under the form: do not let a touch on empty form reach it.
+            .pointerInput(Unit) {
+              awaitPointerEventScope {
+                while (true) awaitPointerEvent().changes.forEach { it.consume() }
+              }
+            }
+            .testTag("capture.form"),
+          color = MaterialTheme.colorScheme.background,
+        ) {
+          FormCaptureScreen(
+            formVm,
+            onBack = { back() },
+            onSubmitted = { close() },
+            onTakePhoto = { target -> open(CameraDestination.from(target)) },
+          )
+        }
+      }
+    }
     // Developer shortcuts: never in a release build (it would reach
     // the crew). Debug builds, the emulator tests and the CI APK keep them.
     if (BuildConfig.DEBUG) DestinationShortcuts(open)

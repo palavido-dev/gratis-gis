@@ -1,0 +1,534 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.capture
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import org.gratisgis.field.core.design.Contour
+import org.gratisgis.field.core.design.Spacing
+import org.gratisgis.field.core.location.GpsBand
+import org.gratisgis.field.core.location.GpsBanner
+import org.gratisgis.field.core.location.GpsBanners
+import org.gratisgis.field.core.location.LocationPermissions
+import org.gratisgis.field.core.location.LocationSource
+import org.gratisgis.field.feature.map.GeometryKind
+import org.gratisgis.field.feature.map.LatLon
+import org.gratisgis.field.feature.map.MapController
+import java.util.Locale
+
+/**
+ * The locate button's request, from the map to the capture overlay,
+ * which owns the permission prompt and the location watch.
+ */
+class LocateRequest {
+  var count by mutableIntStateOf(0)
+    private set
+
+  fun trigger() {
+    count++
+  }
+}
+
+/**
+ * Everything the Map tab draws for capture (designs 1d and 1e): the GPS
+ * banner, the add button, the layer picker, the reticle and the panel
+ * with the commit buttons. It also keeps the map's sketch and device
+ * dot in step with what has been placed and where the fix is.
+ *
+ * Put it over the map, in the same box. The map under it is never
+ * covered except by the controls themselves.
+ */
+@Composable
+fun CaptureOverlay(
+  viewModel: CaptureViewModel,
+  location: LocationSource,
+  controller: MapController,
+  locateRequest: LocateRequest,
+  onPlaced: (PlacedFeature) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val ui by viewModel.state.collectAsStateWithLifecycle()
+  val loc by location.state.collectAsStateWithLifecycle()
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  val onPlacedNow by rememberUpdatedState(onPlaced)
+
+  // Foreground only (D9): watch while the screen is on top and started.
+  DisposableEffect(lifecycle, location) {
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_START -> location.start()
+        Lifecycle.Event.ON_STOP -> location.stop()
+        else -> Unit
+      }
+    }
+    lifecycle.addObserver(observer)
+    onDispose {
+      lifecycle.removeObserver(observer)
+      location.stop()
+    }
+  }
+
+  LaunchedEffect(viewModel) { viewModel.placed.collect { onPlacedNow(it) } }
+  LaunchedEffect(ui.sketch) { ui.sketch?.let(controller::setSketch) ?: controller.clearSketch() }
+  LaunchedEffect(loc.fix, loc.permissionGranted) {
+    controller.setDeviceLocation(if (loc.permissionGranted) loc.fix?.let { LatLon(it.lat, it.lon) } else null)
+  }
+
+  // The permission prompt, behind our own explanation.
+  var rationale by remember { mutableStateOf(false) }
+  var pendingLocate by remember { mutableStateOf(false) }
+  val context = LocalContext.current
+  val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+    location.refreshPermission()
+    location.start()
+    // Declined, or only "Approximate": do not jump to the fix if it is allowed later.
+    if (result[android.Manifest.permission.ACCESS_FINE_LOCATION] != true) pendingLocate = false
+  }
+  fun askPermission() {
+    rationale = true
+  }
+  fun openSettings() {
+    runCatching {
+      context.startActivity(
+        android.content.Intent(
+          android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+          android.net.Uri.fromParts("package", context.packageName, null),
+        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+      )
+    }
+  }
+
+  // Locate: centre on the fix, asking for permission first when needed.
+  var handledLocate by remember { mutableIntStateOf(locateRequest.count) }
+  LaunchedEffect(locateRequest.count) {
+    if (locateRequest.count == handledLocate) return@LaunchedEffect
+    handledLocate = locateRequest.count
+    val st = location.state.value
+    when {
+      st.permissionGranted -> pendingLocate = true
+      st.approximateOnly -> openSettings()
+      else -> askPermission()
+    }
+  }
+  LaunchedEffect(pendingLocate, loc.fix) {
+    val fix = loc.fix
+    if (pendingLocate && fix != null && !GpsBanners.isStale(fix, location.nowElapsedMs())) {
+      pendingLocate = false
+      controller.centerOn(LatLon(fix.lat, fix.lon), zoom = maxOf(controller.zoom.value, LOCATE_ZOOM))
+    }
+  }
+
+  // The banner ages: a fix that stops coming turns into "waiting".
+  val now by produceState(location.nowElapsedMs(), location, loc.fix) {
+    while (true) {
+      value = location.nowElapsedMs()
+      delay(1000)
+    }
+  }
+  val banner = GpsBanners.of(loc, now)
+
+  Box(modifier.fillMaxSize()) {
+    GpsPill(
+      banner = banner,
+      onClick = {
+        when (banner) {
+          GpsBanner.NoPermission -> askPermission()
+          GpsBanner.ApproximateOnly -> openSettings()
+          else -> Unit
+        }
+      },
+      modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp),
+    )
+
+    when (ui.phase) {
+      CapturePhase.Idle ->
+        if (ui.templates.isNotEmpty()) {
+          FloatingActionButton(
+            onClick = viewModel::start,
+            modifier = Modifier
+              .align(Alignment.BottomEnd)
+              .padding(end = Spacing.s16, bottom = Spacing.s24)
+              .size(Spacing.fab)
+              .testTag("capture.add"),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          ) {
+            val label = stringResource(R.string.capture_add)
+            Text("+", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { contentDescription = label })
+          }
+        }
+      CapturePhase.PickTemplate -> TemplatePicker(ui.templates, viewModel::choose, viewModel::cancel)
+      CapturePhase.Placing -> {
+        Reticle(Modifier.align(Alignment.Center))
+        PlacementPanel(
+          ui = ui,
+          banner = banner,
+          onReticle = { viewModel.placeAtReticle(controller.cameraCenter.value) },
+          viewModel = viewModel,
+          modifier = Modifier.align(Alignment.BottomCenter),
+        )
+      }
+    }
+
+    if (rationale) {
+      AlertDialog(
+        onDismissRequest = { rationale = false },
+        title = { Text(stringResource(R.string.capture_permission_title)) },
+        text = { Text(stringResource(R.string.capture_permission_body)) },
+        confirmButton = {
+          TextButton(
+            onClick = {
+              rationale = false
+              pendingLocate = true
+              launcher.launch(LocationPermissions.REQUEST)
+            },
+            modifier = Modifier.testTag("capture.permission.continue"),
+          ) { Text(stringResource(R.string.capture_permission_continue)) }
+        },
+        dismissButton = {
+          TextButton(onClick = { rationale = false }, modifier = Modifier.testTag("capture.permission.not_now")) {
+            Text(stringResource(R.string.capture_permission_not_now))
+          }
+        },
+        modifier = Modifier.testTag("capture.permission"),
+      )
+    }
+  }
+}
+
+private const val LOCATE_ZOOM = 17.0
+
+@Composable
+private fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier) {
+  val colors = Contour.colors
+  val (tint, text) = when (banner) {
+    GpsBanner.NoPermission -> colors.warn to stringResource(R.string.capture_gps_no_permission)
+    GpsBanner.ApproximateOnly -> colors.warn to stringResource(R.string.capture_gps_approximate)
+    GpsBanner.Off -> colors.danger to stringResource(R.string.capture_gps_off)
+    GpsBanner.WaitingForFix -> colors.warn to stringResource(R.string.capture_gps_waiting)
+    is GpsBanner.Accuracy -> {
+      val tone = when (banner.band) {
+        GpsBand.Excellent, GpsBand.Good -> colors.success
+        GpsBand.Fair, GpsBand.Unknown -> colors.warn
+        GpsBand.Poor -> colors.danger
+      }
+      val metres = banner.metres?.let { formatMetres(it) }
+      val label = when {
+        metres == null -> stringResource(R.string.capture_gps_accuracy_unknown)
+        banner.satellitesUsed != null ->
+          stringResource(R.string.capture_gps_accuracy_sats, metres, banner.satellitesUsed!!)
+        else -> stringResource(R.string.capture_gps_accuracy, metres)
+      }
+      tone to label
+    }
+  }
+  Surface(
+    modifier = modifier.clickable(onClick = onClick).testTag("capture.gps_banner"),
+    shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.surface,
+    tonalElevation = 2.dp,
+    border = BorderStroke(1.5.dp, tint),
+  ) {
+    Text(
+      text,
+      style = MaterialTheme.typography.labelLarge,
+      color = tint,
+      modifier = Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
+    )
+  }
+}
+
+/** The design's reticle: white outer ring, accent inner ring and dot, four ticks. Never takes touches. */
+@Composable
+private fun Reticle(modifier: Modifier) {
+  val accent = MaterialTheme.colorScheme.primary
+  val description = stringResource(R.string.capture_reticle)
+  Canvas(modifier.size(72.dp).testTag("capture.reticle").semantics { contentDescription = description }) {
+    val c = Offset(size.width / 2, size.height / 2)
+    val r = size.minDimension / 2
+    drawCircle(Color.White, radius = r - 2.dp.toPx(), center = c, style = Stroke(width = 4.dp.toPx()))
+    drawCircle(accent, radius = r - 8.dp.toPx(), center = c, style = Stroke(width = 2.dp.toPx()))
+    drawCircle(accent, radius = 3.dp.toPx(), center = c)
+    val tick = 14.dp.toPx()
+    for ((dx, dy) in listOf(0f to -1f, 0f to 1f, -1f to 0f, 1f to 0f)) {
+      drawLine(
+        accent,
+        start = Offset(c.x + dx * (r - tick), c.y + dy * (r - tick)),
+        end = Offset(c.x + dx * r, c.y + dy * r),
+        strokeWidth = 2.dp.toPx(),
+      )
+    }
+  }
+}
+
+@Composable
+private fun TemplatePicker(templates: List<CaptureTemplate>, onChoose: (CaptureTemplate) -> Unit, onDismiss: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(R.string.capture_pick_title)) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+        templates.forEach { t ->
+          OutlinedButton(
+            onClick = { onChoose(t) },
+            modifier = Modifier.fillMaxWidth().testTag("capture.template.${t.layerKey}"),
+          ) {
+            Text("${t.label} · ${kindLabel(t.kind)}")
+          }
+        }
+      }
+    },
+    confirmButton = {},
+    dismissButton = {
+      TextButton(onClick = onDismiss, modifier = Modifier.testTag("capture.template.cancel")) {
+        Text(stringResource(R.string.capture_cancel))
+      }
+    },
+    modifier = Modifier.testTag("capture.templates"),
+  )
+}
+
+@Composable
+private fun kindLabel(kind: GeometryKind): String = stringResource(
+  when (kind) {
+    GeometryKind.Point -> R.string.capture_kind_point
+    GeometryKind.Line -> R.string.capture_kind_line
+    GeometryKind.Polygon -> R.string.capture_kind_polygon
+  },
+)
+
+@Composable
+private fun PlacementPanel(
+  ui: CaptureUiState,
+  banner: GpsBanner,
+  onReticle: () -> Unit,
+  viewModel: CaptureViewModel,
+  modifier: Modifier,
+) {
+  val template = ui.template ?: return
+  val gpsReady = banner is GpsBanner.Accuracy
+  val metres = (banner as? GpsBanner.Accuracy)?.metres?.let { formatMetres(it) }
+  Surface(
+    modifier = modifier.fillMaxWidth().padding(Spacing.s12).testTag("capture.panel"),
+    shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.surface,
+    tonalElevation = 3.dp,
+    shadowElevation = 6.dp,
+  ) {
+    Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+          Text(template.label, style = MaterialTheme.typography.titleMedium)
+          Text(kindLabel(template.kind), style = MaterialTheme.typography.bodySmall, color = Contour.colors.muted)
+        }
+        if (template.kind != GeometryKind.Point) {
+          Text(
+            stringResource(R.string.capture_vertices, ui.vertices.size),
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.testTag("capture.vertex_count"),
+          )
+        }
+        TextButton(onClick = viewModel::cancel, modifier = Modifier.testTag("capture.cancel")) {
+          Text(stringResource(R.string.capture_cancel))
+        }
+      }
+
+      ui.averaging?.let { a ->
+        val text = if (a.accuracyM != null) {
+          stringResource(R.string.capture_averaging, a.counted, a.target, formatMetres(a.accuracyM!!))
+        } else {
+          stringResource(R.string.capture_averaging_waiting, a.counted, a.target)
+        }
+        Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("capture.averaging"))
+        if (a.rejected > 0) {
+          Text(
+            stringResource(R.string.capture_averaging_skipped, a.rejected, formatMetres(viewModel.rejectLimitM)),
+            style = MaterialTheme.typography.bodySmall,
+            color = Contour.colors.warn,
+            modifier = Modifier.testTag("capture.averaging_skipped"),
+          )
+        }
+      }
+
+      Problems(ui)
+
+      if (template.kind == GeometryKind.Point) {
+        PointCommits(ui, gpsReady, metres, onReticle, viewModel)
+      } else {
+        VertexCommits(ui, gpsReady, onReticle, viewModel)
+      }
+    }
+  }
+}
+
+@Composable
+private fun PointCommits(ui: CaptureUiState, gpsReady: Boolean, metres: String?, onReticle: () -> Unit, vm: CaptureViewModel) {
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    Text(
+      stringResource(R.string.capture_average, CaptureViewModel.AVERAGE_FIXES),
+      style = MaterialTheme.typography.bodyMedium,
+      modifier = Modifier.weight(1f),
+    )
+    Switch(
+      checked = ui.averageEnabled,
+      onCheckedChange = vm::setAverageEnabled,
+      modifier = Modifier.testTag("capture.average"),
+    )
+  }
+  Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.fillMaxWidth()) {
+    if (ui.averaging != null) {
+      Button(
+        onClick = vm::acceptAverage,
+        enabled = ui.averaging.counted > 0,
+        modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("capture.accept_now"),
+      ) { Text(stringResource(R.string.capture_accept_now)) }
+    } else {
+      Button(
+        onClick = vm::placeAtFix,
+        enabled = gpsReady && !ui.busy,
+        modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("capture.use_location"),
+      ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Text(stringResource(R.string.capture_my_location))
+          if (metres != null) Text("±$metres m", style = MaterialTheme.typography.labelSmall)
+        }
+      }
+    }
+    FilledTonalButton(
+      onClick = onReticle,
+      enabled = !ui.busy && ui.averaging == null,
+      modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("capture.crosshair"),
+    ) { Text(stringResource(R.string.capture_crosshair)) }
+  }
+}
+
+@Composable
+private fun VertexCommits(ui: CaptureUiState, gpsReady: Boolean, onReticle: () -> Unit, vm: CaptureViewModel) {
+  Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.fillMaxWidth()) {
+    Button(
+      onClick = onReticle,
+      enabled = !ui.busy,
+      modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("capture.vertex_here"),
+    ) { Text(stringResource(R.string.capture_vertex_here)) }
+    FilledTonalButton(
+      onClick = vm::placeAtFix,
+      enabled = gpsReady && !ui.busy,
+      modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("capture.vertex_gps"),
+    ) { Text(stringResource(R.string.capture_vertex_gps)) }
+  }
+  Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(
+      onClick = vm::undo,
+      enabled = ui.vertices.isNotEmpty() && !ui.busy,
+      modifier = Modifier.weight(1f).testTag("capture.undo"),
+    ) { Text(stringResource(R.string.capture_undo)) }
+    Button(
+      onClick = { vm.finish() },
+      enabled = ui.vertices.isNotEmpty() && !ui.busy,
+      modifier = Modifier.weight(1f).testTag("capture.finish"),
+    ) { Text(stringResource(R.string.capture_finish)) }
+  }
+}
+
+@Composable
+private fun Problems(ui: CaptureUiState) {
+  val lines = buildList {
+    ui.problems.forEach { p ->
+      add(
+        when (p.code) {
+          "too-few-vertices" -> stringResource(R.string.capture_problem_too_few, p.need ?: 0, p.have ?: 0)
+          "self-intersection" -> stringResource(R.string.capture_problem_self_intersection)
+          "zero-area" -> stringResource(R.string.capture_problem_zero_area)
+          "ring-not-closed" -> stringResource(R.string.capture_problem_not_closed)
+          "engine-error" -> stringResource(R.string.capture_problem_engine)
+          else -> stringResource(R.string.capture_problem_position)
+        },
+      )
+    }
+    when (ui.notice) {
+      CaptureNotice.NoFix -> add(stringResource(R.string.capture_notice_no_fix))
+      CaptureNotice.NoCenter -> add(stringResource(R.string.capture_notice_no_center))
+      null -> Unit
+    }
+  }
+  lines.forEach {
+    Text(
+      it,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.error,
+      modifier = Modifier.testTag("capture.problem"),
+    )
+  }
+}
+
+/** One decimal under 10 m, whole metres above, with the locale's own separator. */
+internal fun formatMetres(m: Double): String =
+  if (m < 10.0) String.format(Locale.getDefault(), "%.1f", m) else String.format(Locale.getDefault(), "%.0f", m)
+
+/** Asks before a filled-in form for a placed feature is thrown away (it is not kept as a draft). */
+@Composable
+fun DiscardFeatureDialog(onDiscard: () -> Unit, onKeep: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onKeep,
+    title = { Text(stringResource(R.string.capture_discard_title)) },
+    text = { Text(stringResource(R.string.capture_discard_body)) },
+    confirmButton = {
+      TextButton(onClick = onDiscard, modifier = Modifier.testTag("capture.discard.confirm")) {
+        Text(stringResource(R.string.capture_discard_confirm))
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onKeep, modifier = Modifier.testTag("capture.discard.keep")) {
+        Text(stringResource(R.string.capture_discard_keep))
+      }
+    },
+    modifier = Modifier.testTag("capture.discard"),
+  )
+}
