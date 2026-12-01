@@ -203,7 +203,7 @@ disabled until invited. If someone has since been invited, signed in or been
 given work, check before you rerun the command.
 
 Without `--apply` the command checks the archive and prints what it would do,
-and writes nothing. It works on a single-organization install.
+and writes nothing. It works on any install.
 
 What it does, in order:
 
