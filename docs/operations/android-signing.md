@@ -79,7 +79,7 @@ refuses `*.jks`, `*.keystore` and `*.p12` under `clients/android`.
 ### 3. Check it
 
 Run the **Android release** workflow by hand (Actions, Android release,
-Run workflow, version `0.0.0`). It is a dry run: it builds and signs the
+Run workflow, version `0.0.1`). It is a dry run: it builds and signs the
 APKs, prints their checksums and the signing certificate fingerprint,
 and uploads them as a workflow artifact. It does not create a release.
 Write the certificate fingerprint down; later releases must show the

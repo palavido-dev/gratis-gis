@@ -21,7 +21,7 @@ on:
       version:
         description: 'Version to build, MAJOR.MINOR.PATCH (dry run only)'
         required: true
-        default: '0.0.0'
+        default: '0.0.1'
 
 permissions:
   contents: read
