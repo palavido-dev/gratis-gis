@@ -23,7 +23,7 @@ Before any upgrade:
    `CREDENTIAL_ENCRYPTION_KEY` cannot simply be replaced without losing
    encrypted credentials. To change it, follow
    [secret-rotation.md](./operations/secret-rotation.md).
-3. Optionally, for extra safety on big jumps: stop the stack and
+3. Required for 2.0 and any release whose notes say so, optional otherwise: stop the stack and
    snapshot the PostgreSQL and MinIO Docker volumes at the host level.
    `./infra/upgrade.sh` does this for you on every upgrade.
 
@@ -46,7 +46,7 @@ cd /opt/gratis-gis
 ./infra/upgrade.sh --check      # look first, change nothing
 ```
 
-An install from before this script existed can fetch it:
+An install from before this script existed (every 1.7 install) can fetch it:
 `curl -fsSL https://raw.githubusercontent.com/palavido-dev/gratis-gis/vX.Y.Z/infra/upgrade.sh | sudo bash -s -- X.Y.Z`, with the release you are moving to in place of X.Y.Z (always a release tag, never `main`, so the script is the one that was tested with that release). To undo
 an upgrade later: `sudo GRATIS_DIR=/opt/gratis-gis bash /var/backups/gratisgis/pre-upgrade-<date>/upgrade.sh --rollback <that folder>` (the script prints this line, filled in, when it finishes).
 The rest of this section is what `deploy.sh` does, which `upgrade.sh`

@@ -23,12 +23,14 @@ the database, the deployment and the number of changes since 1.7 are
 large.
 
 **Upgrading from 1.7.x.** Read [docs/upgrades/1.7-to-2.0.md](./docs/upgrades/1.7-to-2.0.md)
-first. Then run one command, `./infra/upgrade.sh 2.0.0` (or fetch it with
-curl, the guide has the line): it makes the safety copy of your data,
+first. Then run one command (the guide has it):
+`curl -fsSL https://raw.githubusercontent.com/palavido-dev/gratis-gis/v2.0.0/infra/upgrade.sh | sudo bash -s -- 2.0.0`.
+(1.7 does not have `infra/upgrade.sh` yet, so fetch it this way; once on 2.0
+it is `./infra/upgrade.sh`.) It makes the safety copy of your data,
 installs 2.0, checks it, and goes back by itself if the check fails.
 A single-organization install needs no configuration change. Installs on
 a NAS paste the new compose file; `infra/nas-snapshot.sh` makes the same
-safety copy there.
+safety copy there (not yet run on a real NAS; tell us if it fails).
 
 Changes to know about before you upgrade, each with what to do:
 
@@ -70,12 +72,12 @@ Changes to know about before you upgrade, each with what to do:
   pages never start). Credentials saved on 2.0 are also written in a
   format 1.7 cannot read.
 - The Postgres image moves from `postgis/postgis:17-3.6` to `17-3.7`, and
-  the Keycloak image is pinned to 26.0.8.
+  the Keycloak image is pinned to 26.0.8 on the server stack.
 
 
 ### Added
 
-- NAS stack: travel time can be turned on (#994). The `routing` service is in `docker-compose.nas.yml` behind a `routing` profile and stays off until you turn it on: add `COMPOSE_PROFILES=routing` to the stack's environment (Dockge or the command line) or, on TrueNAS, delete the `profiles: ["routing"]` line under `routing:`. Then pick regions in Admin, Travel time. The routing image is public. Tested on Docker Desktop with the NAS compose file (a state builds in about 30 seconds after the download, peak memory 985 MB). Deleting the profiles line has not been tested on TrueNAS. To turn it off, stop the stack and start it again (a plain redeploy leaves a running routing container in place); the built data stays in the `routing-data` volume. See docs/truenas.md.
+- NAS stack: travel time can be turned on (#994). The `routing` service is in `docker-compose.nas.yml` behind a `routing` profile and stays off until you turn it on: add `COMPOSE_PROFILES=routing` to the stack's environment (Dockge or the command line) or, on TrueNAS, delete the `profiles: ["routing"]` line under `routing:`. Then pick regions in Admin, Travel time. The routing image is public. Tested at the engine level on Docker Desktop with the NAS compose file (download, a build of about 30 seconds, an area for a point, peak memory 985 MB). The Admin, Travel time page and What's Here were not yet checked on the NAS stack. Deleting the profiles line has not been tested on TrueNAS. To turn it off, stop the stack and start it again (a plain redeploy leaves a running routing container in place); the built data stays in the `routing-data` volume. See docs/truenas.md.
 - One-command upgrade (#995, #1011): `infra/upgrade.sh` makes the safety copy of the database, stored files, backup archives and certificates, installs the new release, checks that it works, and puts everything back by itself if it does not. `--check` looks first, `--rollback <copy>` goes back later. Tested on Docker with a seeded 1.7.0 install: the upgrade took about 10 minutes, and a failed build, a failed migration, Ctrl-C, a closed terminal and a killed script all ended with the data intact. The `curl | sudo bash` form, Podman, a full disk during the copy and the NAS stack were not tested (the NAS has `nas-snapshot.sh`).
 - A custom app or an app template can be moved to another install (#856). On the item page, **Export app** downloads one file with the app, its theme, the images it shows and a list of what it depends on (maps and layers with their field names and types), and **Import app** reads such a file, lets you match each map and layer to one on this install or skip it, lists any field the app reads that the chosen layer does not have, and creates a new app. Nothing is ever overwritten. The file holds no feature data, tokens or details of people. Widgets on a skipped layer now read "Needs a source" instead of "No layer bound". The file records its own format version, and an app saved under an older app schema is brought up to date on import.
 - An organization admin can send the organization's feature layers and files to ArcGIS Online or ArcGIS Enterprise (#870, first part). The page is Admin, Migrations, To ArcGIS Online: pick a saved ArcGIS connection, tick what to send, read and agree to what signing in allows, sign in, run the dry run, then send. The admin agrees to what will be sent (this consent is separate from the import connection) and signs in to the ArcGIS organization with the authorization code flow, so the ArcGIS token never reaches the browser: it is kept encrypted on the server, used only for that export, and deleted when the export ends, is cancelled or expires. A dry run comes first. It reads everything here, sends nothing, and reports each layer's fields, feature and attachment counts, what was already sent, what changed since, what ArcGIS cannot take (values cut to a field width, a pick list that is a shared item, files over 50 MB or of a type ArcGIS has no item for), and anything this version does not send, such as maps and groups. The run then creates one hosted feature service per layer item (with schema, pick lists, data and attachments) and one ArcGIS file item per uploaded file. What was sent is remembered, so running again sends nothing that is already there; something changed here is left alone unless you choose "replace", which empties and refills the same ArcGIS layer so anything built on it keeps working. A run that stopped partway is rebuilt from scratch on the next run. ArcGIS throttling (HTTP 429 or 503) is waited out with backoff, honoring Retry-After. A new migration adds the `ago_export_job` and `ago_export_map` tables with row-level security.
@@ -415,7 +417,7 @@ Changes to know about before you upgrade, each with what to do:
 
 ### Security
 
-- Updated cross-spawn and glob in the build tooling past published advisories (#1008).
+- Updated cross-spawn and glob in the build tooling past published advisories, in the build tooling and dependencies (#1008).
 - Every storage read, write, delete and signed upload URL now checks
   that the object belongs to the organization of the item that
   authorised it. A key, id or crafted path that names an object of
