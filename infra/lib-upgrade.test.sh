@@ -41,7 +41,12 @@ case "$1" in
     case " $* " in
       *" version"*) echo v2 ;;
       *" stop"*) rm -f "$FAKE/running" ;;
-      *" start"*) echo "start" >> "$FAKE/starts"; touch "$FAKE/running" ;;
+      *" start"*)
+        # a profile-wide start fails on a service that was never created
+        if [[ -f "$FAKE/never_created" && "$*" == *" start" ]]; then
+          echo "no container for service scripts-runner" >&2; exit 1
+        fi
+        echo "start $*" >> "$FAKE/starts"; touch "$FAKE/running" ;;
       *" config --services"*) echo portal-api; echo routing ;;
       *" ps "*) [[ -f "$FAKE/unhealthy" ]] && cat "$FAKE/unhealthy" || true ;;
       *" up "*) ;;
@@ -204,7 +209,7 @@ reset_site() {
   touch "$FAKE/running"
   echo "portal-api" > "$FAKE/services"; echo "routing" >> "$FAKE/services"
   rm -f "$FAKE/unhealthy" "$FAKE/deployed" "$FAKE/calls" "$FAKE/starts" "$FAKE/slow_copy" "$FAKE/fail_copy"
-  echo old1 > "$FAKE/ids"
+  echo old1 > "$FAKE/ids"; touch "$FAKE/never_created"
   rm -rf "$FAKE/vols/gg_pgdata" "$FAKE/vols/gg_miniodata" "$FAKE/vols/gg_caddy"
   mkdir -p "$FAKE/vols/gg_pgdata" "$FAKE/vols/gg_miniodata" "$FAKE/vols/gg_caddy"
   echo orig > "$FAKE/vols/gg_pgdata/data"
@@ -320,7 +325,7 @@ start_upgrade() {
 }
 wait_for_phase() {
   for _ in $(seq 1 100); do
-    grep -q "PHASE=$1" "$work/snaps/IN_PROGRESS" 2>/dev/null && { sleep 1; return 0; }
+    grep -q "PHASE=$1" "$work/site/.git/gratisgis-upgrade-in-progress" 2>/dev/null && { sleep 1; return 0; }
     sleep 0.2
   done
   fail "never reached phase $1"
@@ -334,7 +339,9 @@ start_upgrade; wait_for_phase copy
 kill -TERM "$UPID"; set +e; wait "$UPID"; rc=$?; set -e
 eq "$rc" 130 "exit code after interrupt in copy"
 [[ -f "$FAKE/running" ]] || fail "site not started again after an interrupted copy"
-[[ ! -e "$work/snaps/IN_PROGRESS" ]] || fail "marker left after an interrupted copy"
+grep -q "start .*portal-api" "$FAKE/starts" || fail "only the previously running services should be started"
+grep -q "routing" "$FAKE/starts" || fail "previously running routing not started"
+[[ ! -e "$work/site/.git/gratisgis-upgrade-in-progress" ]] || fail "marker left after an interrupted copy"
 for d in "$work"/snaps/pre-upgrade-*; do [[ ! -e "$d" ]] || fail "partial copy left behind"; done
 eq "$(head_tag)" v1.0.0 "version after interrupted copy"
 rm -f "$FAKE/slow_copy"
@@ -353,13 +360,13 @@ kill -TERM "$UPID"; set +e; wait "$UPID"; rc=$?; set -e
 eq "$rc" 2 "exit code after interrupt in install"
 eq "$(head_tag)" v1.0.0 "version after interrupted install"
 [[ ! -e "$FAKE/vols/gg_pgdata/marker" ]] || fail "data not restored after interrupted install"
-[[ ! -e "$work/snaps/IN_PROGRESS" ]] || fail "marker left after recovery"
+[[ ! -e "$work/site/.git/gratisgis-upgrade-in-progress" ]] || fail "marker left after recovery"
 [[ -f "$FAKE/running" ]] || fail "site not running after recovery"
 
 # A run that was killed hard leaves a marker: the next run refuses and says what to do
 reset_site
 mkdir -p "$work/snaps/pre-upgrade-x"
-printf 'DIR=%s\nPHASE=deploy\n' "$work/snaps/pre-upgrade-x" > "$work/snaps/IN_PROGRESS"
+printf 'DIR=%s\nPHASE=deploy\n' "$work/snaps/pre-upgrade-x" > "$work/site/.git/gratisgis-upgrade-in-progress"
 if run_upgrade 2.0.0 --yes; then fail "ran over an unfinished upgrade"; fi
 grep -q -- "--rollback" "$work/out.txt" || fail "marker message"
 grep -q "Do not run ./infra/deploy.sh" "$work/out.txt" || fail "marker warning"
@@ -370,7 +377,7 @@ reset_site
 touch "$FAKE/fail_copy"
 if run_upgrade 2.0.0 --yes; then fail "copy failure accepted"; fi
 for d in "$work"/snaps/pre-upgrade-*; do [[ ! -e "$d" ]] || fail "failed copy left behind"; done
-[[ ! -e "$work/snaps/IN_PROGRESS" ]] || fail "marker after failed copy"
+[[ ! -e "$work/site/.git/gratisgis-upgrade-in-progress" ]] || fail "marker after failed copy"
 [[ -f "$FAKE/running" ]] || fail "site down after failed copy"
 eq "$(head_tag)" v1.0.0 "version after failed copy"
 rm -f "$FAKE/fail_copy"

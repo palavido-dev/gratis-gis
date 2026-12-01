@@ -213,6 +213,23 @@ gg_restart_services() {
   done < "$listfile"
 }
 
+# Start again the services that were running before, and only those.
+# A profile-wide `start` fails on services that were never created (the
+# optional scripts services), and would start ones that were stopped on
+# purpose. Services that no longer exist in this release are skipped.
+# Usage: gg_start_previous <running-services file>
+gg_start_previous() {
+  local listfile="$1" svc all svcs=()
+  [[ -s "$listfile" ]] || return 0
+  all="$("${COMPOSE[@]}" --profile '*' config --services 2>/dev/null || true)"
+  while read -r svc; do
+    [[ -z "$svc" ]] && continue
+    grep -qxF -- "$svc" <<<"$all" && svcs+=("$svc")
+  done < "$listfile"
+  [[ "${#svcs[@]}" -gt 0 ]] || return 0
+  "${COMPOSE[@]}" --profile '*' start "${svcs[@]}"
+}
+
 # Wait for the stack to settle, then report problems, one per line.
 # Empty output means healthy.
 gg_stack_problems() {
@@ -273,10 +290,13 @@ gg_confirm() {
 }
 
 # The checkout belongs to the user who made it. When this runs as root
-# (sudo), git writes root-owned files into .git; hand them back.
+# (sudo), git and deploy.sh leave root-owned files behind; hand them back.
 gg_fix_owner() {
   [[ "$(id -u)" == "0" && -n "$GG_OWNER" && "$GG_OWNER" != "root" && -d "${ROOT:-/nonexistent}/.git" ]] || return 0
-  chown -R "$GG_OWNER": "$ROOT/.git" 2>/dev/null || true
+  # Only what root now owns, and not the Keycloak import folder, which
+  # deploy.sh makes root-owned on purpose.
+  find "$ROOT" -xdev -user root -not -path "$ROOT/infra/keycloak/import*" \
+    -exec chown -h "$GG_OWNER": {} + 2>/dev/null || true
 }
 
 gg_write_marker() {
@@ -314,7 +334,7 @@ gg_recover() {
 
   if [[ -s "$dir/containers-before" ]] && [[ "$(gg_container_ids)" == "$(sort -u "$dir/containers-before")" ]]; then
     say "      starting the old site again"
-    if "${COMPOSE[@]}" --profile '*' start >> "$log" 2>&1 && [[ -z "$(gg_stack_problems)" ]]; then
+    if gg_start_previous "$dir/running-services" >> "$log" 2>&1 && [[ -z "$(gg_stack_problems)" ]]; then
       gg_restart_services "$dir/running-services"
       return 0
     fi
@@ -352,14 +372,16 @@ gg_on_exit() {
   trap - EXIT INT TERM
   trap '' HUP
   gg_kill_child
-  local phase="$GG_PHASE"
+  local phase="$GG_PHASE" keep_list=""
   GG_PHASE=""
   case "$phase" in
     copy)
       say ""
       say "Stopped while copying your data. Putting the site back as it was."
+      keep_list="$(mktemp)"
+      cp "$GG_DIR/running-services" "$keep_list" 2>/dev/null || : > "$keep_list"
       [[ -n "$GG_DIR" && "$GG_DIR" == "$GG_SNAPSHOT_ROOT"/pre-upgrade-* ]] && rm -rf "$GG_DIR"
-      "${COMPOSE[@]}" --profile '*' start >/dev/null 2>&1 || say "      could not start the site; run: docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod --profile '*' start"
+      gg_start_previous "$keep_list" >/dev/null 2>&1 || say "      could not start the site; run: docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod up -d"
       [[ -n "$GG_MARKER" ]] && rm -f "$GG_MARKER"
       [[ "$rc" -eq 0 ]] && rc=1
       ;;
@@ -381,6 +403,7 @@ gg_on_exit() {
       ;;
   esac
   gg_fix_owner
+  [[ -z "$keep_list" ]] || rm -f "$keep_list"
   if (( ${#GG_TMP[@]} )); then rm -f "${GG_TMP[@]}" 2>/dev/null || true; fi
   exit "$rc"
 }
@@ -416,7 +439,9 @@ main() {
     ROLLBACK_DIR="$(cd "$ROLLBACK_DIR" 2>/dev/null && pwd || echo "$ROLLBACK_DIR")"
     GG_SNAPSHOT_ROOT="$(dirname "$ROLLBACK_DIR")"
   fi
-  GG_MARKER="$GG_SNAPSHOT_ROOT/IN_PROGRESS"
+  # Kept inside the checkout's .git, so it is found whatever folder the
+  # safety copies go to, and git never touches it.
+  GG_MARKER="$ROOT/.git/gratisgis-upgrade-in-progress"
   TARGET_COMMIT=""
   trap gg_on_exit EXIT
   trap 'exit 130' INT TERM
@@ -655,10 +680,13 @@ EOF
     cat "$GG_LOG" 2>/dev/null | tail -n 5 | sed 's/^/    /' || true
     say "  the copy failed (is the disk full?). Removing it and starting the site again."
     GG_PHASE=""
-    local failed_dir="$GG_DIR"
+    local failed_dir="$GG_DIR" keep_list
+    keep_list="$(mktemp)"
+    GG_TMP+=("$keep_list")
+    cp "$failed_dir/running-services" "$keep_list"
     GG_DIR=""
     rm -rf "$failed_dir"
-    "${COMPOSE[@]}" --profile '*' start >/dev/null 2>&1 || true
+    gg_start_previous "$keep_list" >/dev/null 2>&1 || true
     rm -f "$GG_MARKER"
     die "could not make the safety copy. The upgrade was not started and your site is running as before."
   fi
