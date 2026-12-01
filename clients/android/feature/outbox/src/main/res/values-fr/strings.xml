@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="outbox_empty_title">Rien en attente</string>
+    <string name="outbox_empty_body">Les modifications que vous saisissez apparaissent ici jusqu\'à leur arrivée sur le portail.</string>
+    <string name="outbox_signed_out">Connectez-vous pour voir les modifications en file d\'attente sur cet appareil.</string>
+    <string name="outbox_count_waiting">En attente</string>
+    <string name="outbox_count_failed">Refusées</string>
+    <string name="outbox_count_conflict">Conflit</string>
+    <string name="outbox_count_sending">Envoi</string>
+    <string name="outbox_status_waiting">En attente</string>
+    <string name="outbox_status_sending">Envoi en cours</string>
+    <string name="outbox_status_failed">Échec</string>
+    <string name="outbox_status_conflict">Conflit</string>
+    <string name="outbox_op_insert">Ajout</string>
+    <string name="outbox_op_update">Modification</string>
+    <string name="outbox_op_delete">Suppression</string>
+    <string name="outbox_row_title">%1$s · %2$s · %3$s</string>
+    <string name="outbox_sync_now">Synchroniser</string>
+    <string name="outbox_sync_now_count">Synchroniser (%1$d)</string>
+    <string name="outbox_syncing">Envoi…</string>
+    <string name="outbox_retry">Réessayer</string>
+    <string name="outbox_discard">Abandonner</string>
+    <string name="outbox_discard_confirm">Touchez à nouveau pour abandonner</string>
+    <string name="outbox_reapply">Réappliquer</string>
+    <string name="outbox_notice_signed_out">Connectez-vous pour envoyer vos modifications.</string>
+    <string name="outbox_notice_synced">Envoyées : %1$d. Toujours en attente : %2$d. À traiter : %3$d.</string>
+    <string name="outbox_notice_reapplied">Votre modification a été appliquée.</string>
+    <string name="outbox_notice_still_conflict">Quelqu\'un l\'a de nouveau modifié. Vérifiez la nouvelle version et réessayez.</string>
+    <string name="outbox_notice_problem">Un problème est survenu : %1$s</string>
+    <string name="outbox_reason_conflict">Quelqu\'un d\'autre a modifié cette entité avant l\'arrivée de votre modification.</string>
+    <string name="outbox_reason_network">Pas encore de connexion au portail. L\'envoi se fera dès que vous serez de nouveau en ligne.</string>
+    <string name="outbox_reason_unknown_op">Cette modification est d\'un type que l\'application ne comprend pas (%1$s).</string>
+    <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
+    <string name="outbox_reason_refused">Le portail a refusé cette modification.</string>
+    <string name="outbox_reason_unexpected">L\'application n\'a pas pu envoyer cette modification : %1$s</string>
+    <string name="outbox_reason_other">Le portail a donné une raison que cette version de l\'application ne sait pas afficher (%1$s).</string>
+    <string name="outbox_your_edit">Votre modification</string>
+    <string name="outbox_on_server">Sur le serveur maintenant</string>
+    <string name="outbox_deleted_on_server">Supprimée sur le serveur</string>
+    <string name="outbox_value_line">%1$s : %2$s</string>
+    <string name="outbox_reapply_title">Réappliquer cette modification ?</string>
+    <string name="outbox_reapply_patch">Cela remplace l\'entité en ligne par votre modification.</string>
+    <string name="outbox_reapply_delete">Cela supprime l\'entité en ligne pour correspondre à votre modification.</string>
+    <string name="outbox_reapply_post">L\'entité n\'existe plus sur le serveur. Cela la recrée à partir de votre modification.</string>
+    <string name="outbox_reapply_noop">L\'entité est déjà supprimée sur le serveur. Cela efface la ligne.</string>
+    <string name="outbox_reapply_confirm">Réappliquer</string>
+    <string name="outbox_reapply_cancel">Annuler</string>
+</resources>

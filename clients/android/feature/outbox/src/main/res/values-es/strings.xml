@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="outbox_empty_title">Nada pendiente</string>
+    <string name="outbox_empty_body">Las ediciones que recopile aparecen aquí hasta que lleguen al portal.</string>
+    <string name="outbox_signed_out">Inicie sesión para ver las ediciones en cola de este dispositivo.</string>
+    <string name="outbox_count_waiting">En espera</string>
+    <string name="outbox_count_failed">Rechazadas</string>
+    <string name="outbox_count_conflict">Conflicto</string>
+    <string name="outbox_count_sending">Enviando</string>
+    <string name="outbox_status_waiting">En espera</string>
+    <string name="outbox_status_sending">Enviando</string>
+    <string name="outbox_status_failed">Falló</string>
+    <string name="outbox_status_conflict">Conflicto</string>
+    <string name="outbox_op_insert">Añadido</string>
+    <string name="outbox_op_update">Editado</string>
+    <string name="outbox_op_delete">Eliminado</string>
+    <string name="outbox_row_title">%1$s · %2$s · %3$s</string>
+    <string name="outbox_sync_now">Sincronizar ahora</string>
+    <string name="outbox_sync_now_count">Sincronizar ahora (%1$d)</string>
+    <string name="outbox_syncing">Enviando…</string>
+    <string name="outbox_retry">Reintentar</string>
+    <string name="outbox_discard">Descartar</string>
+    <string name="outbox_discard_confirm">Toque de nuevo para descartar</string>
+    <string name="outbox_reapply">Volver a aplicar</string>
+    <string name="outbox_notice_signed_out">Inicie sesión para enviar sus ediciones.</string>
+    <string name="outbox_notice_synced">Enviadas: %1$d. Siguen en espera: %2$d. Requieren su atención: %3$d.</string>
+    <string name="outbox_notice_reapplied">Se aplicó su edición.</string>
+    <string name="outbox_notice_still_conflict">Alguien la editó de nuevo. Revise la nueva versión e inténtelo otra vez.</string>
+    <string name="outbox_notice_problem">Algo salió mal: %1$s</string>
+    <string name="outbox_reason_conflict">Otra persona cambió este elemento antes de que llegara su edición.</string>
+    <string name="outbox_reason_network">Aún no hay conexión con el portal. Se enviará cuando vuelva a tener conexión.</string>
+    <string name="outbox_reason_unknown_op">Esta edición es de un tipo que la aplicación no entiende (%1$s).</string>
+    <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
+    <string name="outbox_reason_refused">El portal rechazó esta edición.</string>
+    <string name="outbox_reason_unexpected">La aplicación no pudo enviar esta edición: %1$s</string>
+    <string name="outbox_reason_other">El portal dio un motivo que esta versión de la aplicación no puede mostrar (%1$s).</string>
+    <string name="outbox_your_edit">Su edición</string>
+    <string name="outbox_on_server">En el servidor ahora</string>
+    <string name="outbox_deleted_on_server">Eliminado en el servidor</string>
+    <string name="outbox_value_line">%1$s: %2$s</string>
+    <string name="outbox_reapply_title">¿Volver a aplicar esta edición?</string>
+    <string name="outbox_reapply_patch">Esto sobrescribe el elemento en línea con su edición.</string>
+    <string name="outbox_reapply_delete">Esto elimina el elemento en línea para coincidir con su edición.</string>
+    <string name="outbox_reapply_post">El elemento ya no existe en el servidor. Esto lo vuelve a crear a partir de su edición.</string>
+    <string name="outbox_reapply_noop">El elemento ya está eliminado en el servidor. Esto borra la fila.</string>
+    <string name="outbox_reapply_confirm">Volver a aplicar</string>
+    <string name="outbox_reapply_cancel">Cancelar</string>
+</resources>

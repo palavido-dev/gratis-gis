@@ -88,6 +88,7 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
 
   androidTestImplementation(project(":core:testing"))
+  androidTestImplementation(libs.androidx.work.testing)
   androidTestImplementation(libs.androidx.test.core)
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)
