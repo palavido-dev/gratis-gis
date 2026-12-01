@@ -271,8 +271,8 @@ interface BlobDao {
   suspend fun release(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, userId: String?, portal: String?): Int
 
   /** The bytes are in object storage; a retry goes straight to registering them. */
-  @Query("UPDATE blob SET storageKey = :key, storageUrl = :url WHERE id = :id")
-  suspend fun setStorage(id: String, key: String, url: String)
+  @Query("UPDATE blob SET storageKey = :key, storageUrl = :url, storedAt = :storedAt WHERE id = :id")
+  suspend fun setStorage(id: String, key: String, url: String, storedAt: String)
 
   /** Write back the result of an attempt. */
   @Query("UPDATE blob SET state = :state, retryCount = :retryCount, failureJson = :failureJson WHERE id = :id")

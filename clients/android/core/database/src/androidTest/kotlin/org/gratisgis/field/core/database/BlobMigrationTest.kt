@@ -40,9 +40,9 @@ class BlobMigrationTest {
     }
     db.execSQL(
       "INSERT INTO blob (id, collectionId, dataLayerId, layerKey, globalId, fieldKey, fileName, mimeType, sizeBytes, filePath, " +
-        "capturedAt, ownerUserId, portal, state, retryCount, lastAttemptAt, storageKey, storageUrl, failureJson) " +
+        "capturedAt, ownerUserId, portal, state, retryCount, lastAttemptAt, storageKey, storageUrl, failureJson, storedAt) " +
         "VALUES ('b1', 'c1', 'dl1', 'points', 'g1', 'photo', 'p.jpg', 'image/jpeg', 10, '/x', '2026-12-01T00:00:00Z', " +
-        "'u1', 'https://p.example/api', 'pending', 0, NULL, NULL, NULL, NULL)",
+        "'u1', 'https://p.example/api', 'pending', 0, NULL, NULL, NULL, NULL, NULL)",
     )
     db.query("SELECT COUNT(*) FROM blob").use { c ->
       assertTrue(c.moveToFirst())

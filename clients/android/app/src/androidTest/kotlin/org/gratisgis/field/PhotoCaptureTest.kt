@@ -297,6 +297,25 @@ class PhotoCaptureTest {
     assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
   }
 
+  @Test
+  fun anUploadIsReusedForADayButSentAgainAfterThat() {
+    FixtureSession.install(signedIn = true)
+    val fresh = seedBlob(UUID.randomUUID().toString(), "fresh", storedAt = Instant.now().minusSeconds(3600))
+    val stale = seedBlob(UUID.randomUUID().toString(), "stale", storedAt = Instant.now().minusSeconds(25 * 3600))
+
+    val result = drain()
+
+    assertEquals(2, result.blobsUploaded)
+    assertFalse(fresh.exists() || stale.exists())
+    // Only the old one went to storage again; both were registered.
+    assertEquals(1, portal.requestsTo("presign-upload").size)
+    assertEquals(1, portal.requestsTo("/storage/upload/").size)
+    val registered = portal.requestsTo("/attachments").map { it.body.orEmpty() }
+    assertEquals(2, registered.size)
+    assertTrue(registered.any { "earlier-fresh" in it })
+    assertTrue(registered.none { "earlier-stale" in it })
+  }
+
   private fun drain(manual: Boolean = true): SyncResult = runBlocking(Dispatchers.IO) {
     PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
       QueueDrain(app.db, app.engine.await(), client, app.blobStore)
@@ -332,6 +351,7 @@ class PhotoCaptureTest {
     name: String,
     state: String = BlobStates.PENDING,
     fieldKey: String? = null,
+    storedAt: Instant? = null,
   ): java.io.File = runBlocking(Dispatchers.IO) {
     val id = UUID.randomUUID().toString()
     val file = app.blobStore.newFile(scope, id)
@@ -354,9 +374,10 @@ class PhotoCaptureTest {
         state = state,
         retryCount = 0,
         lastAttemptAt = null,
-        storageKey = null,
-        storageUrl = null,
+        storageKey = storedAt?.let { "fixture/earlier-$name" },
+        storageUrl = storedAt?.let { "${portal.baseUrl}/storage/public/earlier-$name" },
         failureJson = null,
+        storedAt = storedAt?.toString(),
       ),
     )
     file

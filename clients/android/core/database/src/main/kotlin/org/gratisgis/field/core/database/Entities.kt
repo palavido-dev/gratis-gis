@@ -235,4 +235,10 @@ data class BlobEntity(
   val storageUrl: String?,
   /** The last refusal, as an `OfflineMessageEnvelope` JSON text. */
   val failureJson: String?,
+  /**
+   * When the bytes went to object storage. The server deletes an
+   * upload nothing has claimed after 48 hours, so [storageKey] is
+   * reused only while this is under [BlobStates.STORAGE_REUSE_MS] old.
+   */
+  val storedAt: String? = null,
 )

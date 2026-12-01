@@ -190,14 +190,18 @@ internal class BlobDrain(
 
   /**
    * Make sure the file's bytes are in object storage and return the
-   * storage key and URL. A file already stored (the row holds its key)
-   * is not sent again. Throws a [PortalError] for a refusal, an
+   * storage key and URL. A file stored within the last day (the row holds
+   * its key and time) is not sent again. Throws a [PortalError] for a refusal, an
    * [IOException] when there is no answer.
    */
   private suspend fun storeBytes(row: BlobEntity): Pair<String, String> {
     val haveKey = row.storageKey
     val haveUrl = row.storageUrl
-    if (haveKey != null && haveUrl != null) return haveKey to haveUrl
+    // Only while the object is young enough to still be there: the
+    // server drops an upload nothing has claimed after 48 hours.
+    if (haveKey != null && haveUrl != null && BlobStates.canReuseStorage(row.storedAt, System.currentTimeMillis())) {
+      return haveKey to haveUrl
+    }
     val file = File(row.filePath)
     if (!file.isFile) throw PortalError.Validation(422, "The photo ${row.fileName} is no longer on the device.")
     val bytes = file.readBytes()
@@ -207,7 +211,7 @@ internal class BlobDrain(
       throw PortalError.Validation(422, "The photo ${row.fileName} is ${bytes.size} bytes; this portal accepts at most $cap.")
     }
     portal.putPresigned(presign.uploadUrl, bytes, row.mimeType)
-    db.blobs().setStorage(row.id, presign.key, presign.publicUrl)
+    db.blobs().setStorage(row.id, presign.key, presign.publicUrl, Instant.now().toString())
     return presign.key to presign.publicUrl
   }
 

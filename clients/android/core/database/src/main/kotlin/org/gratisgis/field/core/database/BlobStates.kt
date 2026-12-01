@@ -27,6 +27,19 @@ object BlobStates {
   const val FAILED = "failed"
   const val REJECTED = "rejected"
 
+  /**
+   * How long an uploaded photo's storage key is reused. The web reuses
+   * one for a day; the server deletes an upload nothing has claimed
+   * after 48 hours, so past a day the bytes are sent again.
+   */
+  const val STORAGE_REUSE_MS = 24 * 60 * 60 * 1000L
+
+  /** Whether the object stored at [storedAt] (an ISO instant) can still be registered. */
+  fun canReuseStorage(storedAt: String?, nowMs: Long): Boolean {
+    val at = storedAt?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return false
+    return nowMs - at in 0 until STORAGE_REUSE_MS
+  }
+
   /** The queue's status word for a file's state, or null for a file nothing may send yet. */
   fun engineStatus(state: String): String? = when (state) {
     PENDING -> "pending"

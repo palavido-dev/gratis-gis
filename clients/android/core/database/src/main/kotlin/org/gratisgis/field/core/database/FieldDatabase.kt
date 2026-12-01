@@ -132,6 +132,7 @@ abstract class FieldDatabase : RoomDatabase() {
             "`storageKey` TEXT, " +
             "`storageUrl` TEXT, " +
             "`failureJson` TEXT, " +
+            "`storedAt` TEXT, " +
             "PRIMARY KEY(`id`))",
         )
         connection.execSQL("CREATE INDEX IF NOT EXISTS `index_blob_collectionId` ON `blob` (`collectionId`)")

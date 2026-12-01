@@ -66,4 +66,17 @@ class BlobStatesTest {
     assertFalse(a.ownsBlob(blob("user-b", a.portal)))
     assertFalse(a.ownsBlob(blob("user-a", "https://two.example/api")))
   }
+
+  @Test
+  fun anUploadIsReusedForADayAndNotAfter() {
+    val at = java.time.Instant.parse("2026-12-01T00:00:00Z")
+    val now = at.toEpochMilli()
+    assertTrue(BlobStates.canReuseStorage(at.toString(), now))
+    assertTrue(BlobStates.canReuseStorage(at.toString(), now + BlobStates.STORAGE_REUSE_MS - 1))
+    assertFalse(BlobStates.canReuseStorage(at.toString(), now + BlobStates.STORAGE_REUSE_MS))
+    // No time recorded, an unreadable one, or one in the future: send the bytes again.
+    assertFalse(BlobStates.canReuseStorage(null, now))
+    assertFalse(BlobStates.canReuseStorage("not a time", now))
+    assertFalse(BlobStates.canReuseStorage(at.plusSeconds(60).toString(), now))
+  }
 }

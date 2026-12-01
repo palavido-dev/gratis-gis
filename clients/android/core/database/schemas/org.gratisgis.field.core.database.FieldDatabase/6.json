@@ -527,7 +527,7 @@
       },
       {
         "tableName": "blob",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `collectionId` TEXT NOT NULL, `dataLayerId` TEXT NOT NULL, `layerKey` TEXT NOT NULL, `globalId` TEXT NOT NULL, `fieldKey` TEXT, `fileName` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `filePath` TEXT NOT NULL, `capturedAt` TEXT NOT NULL, `ownerUserId` TEXT, `portal` TEXT, `state` TEXT NOT NULL, `retryCount` INTEGER NOT NULL, `lastAttemptAt` TEXT, `storageKey` TEXT, `storageUrl` TEXT, `failureJson` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `collectionId` TEXT NOT NULL, `dataLayerId` TEXT NOT NULL, `layerKey` TEXT NOT NULL, `globalId` TEXT NOT NULL, `fieldKey` TEXT, `fileName` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL, `filePath` TEXT NOT NULL, `capturedAt` TEXT NOT NULL, `ownerUserId` TEXT, `portal` TEXT, `state` TEXT NOT NULL, `retryCount` INTEGER NOT NULL, `lastAttemptAt` TEXT, `storageKey` TEXT, `storageUrl` TEXT, `failureJson` TEXT, `storedAt` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -634,6 +634,11 @@
           {
             "fieldPath": "failureJson",
             "columnName": "failureJson",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "storedAt",
+            "columnName": "storedAt",
             "affinity": "TEXT"
           }
         ],
