@@ -1,0 +1,155 @@
+{
+  "name": "calculate-unicode",
+  "description": "Case mapping and length on non-ASCII text, which two JavaScript engines could disagree on.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "s",
+        "type": "text",
+        "label": "S"
+      },
+      {
+        "id": "up",
+        "type": "text",
+        "label": "Up",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "upper",
+            "args": [
+              {
+                "ref": "s"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "low",
+        "type": "text",
+        "label": "Low",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "lower",
+            "args": [
+              {
+                "value": "ÀÉÎÕÜ İ"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "n",
+        "type": "integer",
+        "label": "Length",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "len",
+            "args": [
+              {
+                "ref": "s"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "emoji",
+        "type": "integer",
+        "label": "Emoji length",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "len",
+            "args": [
+              {
+                "value": "a😀b"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "s": "straße ñandú"
+  },
+  "expected": {
+    "visible": {
+      "s": true,
+      "up": true,
+      "low": true,
+      "n": true,
+      "emoji": true
+    },
+    "required": {
+      "s": false,
+      "up": false,
+      "low": false,
+      "n": false,
+      "emoji": false
+    },
+    "calculated": {
+      "s": "straße ñandú",
+      "up": "STRASSE ÑANDÚ",
+      "low": "àéîõü i̇",
+      "n": 12,
+      "emoji": 4
+    },
+    "violations": []
+  }
+}

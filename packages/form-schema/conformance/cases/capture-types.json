@@ -1,0 +1,160 @@
+{
+  "name": "capture-types",
+  "description": "boolean, geopoint, rating, slider, acknowledge and signature answers.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "flag",
+        "type": "boolean",
+        "label": "Flag"
+      },
+      {
+        "id": "flag_bad",
+        "type": "boolean",
+        "label": "Flag bad"
+      },
+      {
+        "id": "where",
+        "type": "geopoint",
+        "label": "Where"
+      },
+      {
+        "id": "where_bad",
+        "type": "geopoint",
+        "label": "Where bad"
+      },
+      {
+        "id": "stars",
+        "type": "rating",
+        "label": "Stars",
+        "max": 5
+      },
+      {
+        "id": "stars_bad",
+        "type": "rating",
+        "label": "Stars bad",
+        "max": 5
+      },
+      {
+        "id": "level",
+        "type": "slider",
+        "label": "Level",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "id": "level_bad",
+        "type": "slider",
+        "label": "Level bad",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "id": "agree",
+        "type": "acknowledge",
+        "label": "Agree",
+        "text": "I agree.",
+        "required": true
+      },
+      {
+        "id": "sign",
+        "type": "signature",
+        "label": "Sign",
+        "required": true
+      }
+    ]
+  },
+  "response": {
+    "flag": true,
+    "flag_bad": "yes",
+    "where": {
+      "lat": 38.5,
+      "lng": -78.9
+    },
+    "where_bad": {
+      "lat": 91,
+      "lng": 0
+    },
+    "stars": 4,
+    "stars_bad": 6,
+    "level": 50,
+    "level_bad": 101,
+    "agree": {
+      "acknowledged": false
+    }
+  },
+  "expected": {
+    "visible": {
+      "flag": true,
+      "flag_bad": true,
+      "where": true,
+      "where_bad": true,
+      "stars": true,
+      "stars_bad": true,
+      "level": true,
+      "level_bad": true,
+      "agree": true,
+      "sign": true
+    },
+    "required": {
+      "flag": false,
+      "flag_bad": false,
+      "where": false,
+      "where_bad": false,
+      "stars": false,
+      "stars_bad": false,
+      "level": false,
+      "level_bad": false,
+      "agree": true,
+      "sign": true
+    },
+    "calculated": {
+      "flag": true,
+      "flag_bad": "yes",
+      "where": {
+        "lat": 38.5,
+        "lng": -78.9
+      },
+      "where_bad": {
+        "lat": 91,
+        "lng": 0
+      },
+      "stars": 4,
+      "stars_bad": 6,
+      "level": 50,
+      "level_bad": 101,
+      "agree": {
+        "acknowledged": false
+      }
+    },
+    "violations": [
+      {
+        "questionId": "flag_bad",
+        "message": "Expected yes or no."
+      },
+      {
+        "questionId": "where_bad",
+        "message": "Expected a location."
+      },
+      {
+        "questionId": "stars_bad",
+        "message": "Expected a rating from 1 to 5."
+      },
+      {
+        "questionId": "level_bad",
+        "message": "Expected a number from 0 to 100."
+      },
+      {
+        "questionId": "agree",
+        "message": "This field is required."
+      },
+      {
+        "questionId": "sign",
+        "message": "This field is required."
+      }
+    ]
+  }
+}

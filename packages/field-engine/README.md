@@ -105,7 +105,9 @@ a bare `node:vm` context (ES builtins only: no `console`, timers,
 `call`, comparing against the TypeScript run directly. A function
 that works from TypeScript but not from the bundle is the bug this
 exists to catch. The suite also fails if a surface function is added
-without a case.
+without a case. It also runs the shared form conformance cases
+(`packages/form-schema/conformance`) through the bundle; the Android
+emulator job runs the same files through QuickJS.
 
 ## Engine version
 

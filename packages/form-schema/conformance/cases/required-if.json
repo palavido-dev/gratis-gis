@@ -1,0 +1,135 @@
+{
+  "name": "required-if",
+  "description": "required as an expression, combined with and, or and not.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "type",
+        "type": "select-one",
+        "label": "Type",
+        "choices": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          },
+          {
+            "value": "c",
+            "label": "C"
+          }
+        ]
+      },
+      {
+        "id": "reason",
+        "type": "text",
+        "label": "Reason",
+        "required": {
+          "op": "or",
+          "operands": [
+            {
+              "op": "eq",
+              "left": {
+                "ref": "type"
+              },
+              "right": {
+                "value": "a"
+              }
+            },
+            {
+              "op": "eq",
+              "left": {
+                "ref": "type"
+              },
+              "right": {
+                "value": "b"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "extra",
+        "type": "text",
+        "label": "Extra",
+        "required": {
+          "op": "not",
+          "operand": {
+            "op": "eq",
+            "left": {
+              "ref": "type"
+            },
+            "right": {
+              "value": "c"
+            }
+          }
+        }
+      },
+      {
+        "id": "both",
+        "type": "text",
+        "label": "Both",
+        "required": {
+          "op": "and",
+          "operands": [
+            {
+              "op": "eq",
+              "left": {
+                "ref": "type"
+              },
+              "right": {
+                "value": "a"
+              }
+            },
+            {
+              "op": "neq",
+              "left": {
+                "ref": "reason"
+              },
+              "right": {
+                "value": ""
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "response": {
+    "type": "a",
+    "reason": "because"
+  },
+  "expected": {
+    "visible": {
+      "type": true,
+      "reason": true,
+      "extra": true,
+      "both": true
+    },
+    "required": {
+      "type": false,
+      "reason": true,
+      "extra": true,
+      "both": true
+    },
+    "calculated": {
+      "type": "a",
+      "reason": "because"
+    },
+    "violations": [
+      {
+        "questionId": "extra",
+        "message": "This field is required."
+      },
+      {
+        "questionId": "both",
+        "message": "This field is required."
+      }
+    ]
+  }
+}

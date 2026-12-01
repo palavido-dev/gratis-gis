@@ -1,0 +1,53 @@
+{
+  "name": "text-length-and-pattern",
+  "description": "maxLength counts UTF-16 code units; a text pattern must match the whole value.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "code",
+        "type": "text",
+        "label": "Code",
+        "required": true,
+        "maxLength": 5,
+        "pattern": "[A-Z]{2}[0-9]+"
+      },
+      {
+        "id": "note",
+        "type": "multiline",
+        "label": "Note",
+        "maxLength": 4
+      }
+    ]
+  },
+  "response": {
+    "code": "AB123456",
+    "note": "😀😀😀"
+  },
+  "expected": {
+    "visible": {
+      "code": true,
+      "note": true
+    },
+    "required": {
+      "code": true,
+      "note": false
+    },
+    "calculated": {
+      "code": "AB123456",
+      "note": "😀😀😀"
+    },
+    "violations": [
+      {
+        "questionId": "code",
+        "message": "Must be 5 characters or fewer."
+      },
+      {
+        "questionId": "note",
+        "message": "Must be 4 characters or fewer."
+      }
+    ]
+  }
+}

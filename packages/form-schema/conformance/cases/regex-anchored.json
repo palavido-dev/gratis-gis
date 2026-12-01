@@ -1,0 +1,58 @@
+{
+  "name": "regex-anchored",
+  "description": "A regex question matches the whole value, not a substring; flags apply.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "plate",
+        "type": "regex",
+        "label": "Plate",
+        "pattern": "[A-Z]{3}-[0-9]{3}"
+      },
+      {
+        "id": "plate_i",
+        "type": "regex",
+        "label": "Plate, any case",
+        "pattern": "[a-z]{3}-[0-9]{3}",
+        "flags": "i"
+      },
+      {
+        "id": "plate_sub",
+        "type": "regex",
+        "label": "Plate substring",
+        "pattern": "[A-Z]{3}-[0-9]{3}"
+      }
+    ]
+  },
+  "response": {
+    "plate": "ABC-123",
+    "plate_i": "ABC-123",
+    "plate_sub": "xABC-123x"
+  },
+  "expected": {
+    "visible": {
+      "plate": true,
+      "plate_i": true,
+      "plate_sub": true
+    },
+    "required": {
+      "plate": false,
+      "plate_i": false,
+      "plate_sub": false
+    },
+    "calculated": {
+      "plate": "ABC-123",
+      "plate_i": "ABC-123",
+      "plate_sub": "xABC-123x"
+    },
+    "violations": [
+      {
+        "questionId": "plate_sub",
+        "message": "Does not match the required format."
+      }
+    ]
+  }
+}

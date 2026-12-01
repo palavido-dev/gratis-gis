@@ -1,0 +1,136 @@
+{
+  "name": "uploaded-attachments",
+  "description": "A photo, file, audio and video answer in the uploaded shape (url and key, no dataUrl).",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "pic",
+        "type": "photo",
+        "label": "Photo",
+        "required": true
+      },
+      {
+        "id": "doc",
+        "type": "file",
+        "label": "File"
+      },
+      {
+        "id": "clip",
+        "type": "audio",
+        "label": "Audio"
+      },
+      {
+        "id": "film",
+        "type": "video",
+        "label": "Video"
+      },
+      {
+        "id": "missing",
+        "type": "photo",
+        "label": "Missing photo",
+        "required": true
+      }
+    ]
+  },
+  "response": {
+    "pic": [
+      {
+        "name": "a.jpg",
+        "mimeType": "image/jpeg",
+        "sizeBytes": 10,
+        "url": "/files/a.jpg",
+        "key": "k1"
+      }
+    ],
+    "doc": [
+      {
+        "name": "a.pdf",
+        "mimeType": "application/pdf",
+        "sizeBytes": 3,
+        "url": "/files/a.pdf",
+        "key": "k2"
+      }
+    ],
+    "clip": [
+      {
+        "name": "a.m4a",
+        "mimeType": "audio/mp4",
+        "sizeBytes": 3,
+        "url": "/files/a.m4a",
+        "key": "k3"
+      }
+    ],
+    "film": [
+      {
+        "name": "a.mp4",
+        "mimeType": "video/mp4",
+        "sizeBytes": 3,
+        "url": "/files/a.mp4",
+        "key": "k4"
+      }
+    ]
+  },
+  "expected": {
+    "visible": {
+      "pic": true,
+      "doc": true,
+      "clip": true,
+      "film": true,
+      "missing": true
+    },
+    "required": {
+      "pic": true,
+      "doc": false,
+      "clip": false,
+      "film": false,
+      "missing": true
+    },
+    "calculated": {
+      "pic": [
+        {
+          "name": "a.jpg",
+          "mimeType": "image/jpeg",
+          "sizeBytes": 10,
+          "url": "/files/a.jpg",
+          "key": "k1"
+        }
+      ],
+      "doc": [
+        {
+          "name": "a.pdf",
+          "mimeType": "application/pdf",
+          "sizeBytes": 3,
+          "url": "/files/a.pdf",
+          "key": "k2"
+        }
+      ],
+      "clip": [
+        {
+          "name": "a.m4a",
+          "mimeType": "audio/mp4",
+          "sizeBytes": 3,
+          "url": "/files/a.m4a",
+          "key": "k3"
+        }
+      ],
+      "film": [
+        {
+          "name": "a.mp4",
+          "mimeType": "video/mp4",
+          "sizeBytes": 3,
+          "url": "/files/a.mp4",
+          "key": "k4"
+        }
+      ]
+    },
+    "violations": [
+      {
+        "questionId": "missing",
+        "message": "This field is required."
+      }
+    ]
+  }
+}
