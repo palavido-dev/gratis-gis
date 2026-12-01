@@ -329,6 +329,52 @@ release.
 
 Set `UPDATE_CHECK=off` to stop the page from calling GitHub.
 
+### Safe updates: copy first, restore if it goes wrong
+
+TrueNAS and Dockge update an app from a pasted compose file, with no
+checkout of the code, so the one-command `upgrade.sh` from the server
+stack cannot run here. What you can have is the same safety copy as one
+command, run in the TrueNAS shell (System, Shell, or SSH). For releases
+that change the database, such as 2.0, do this every time. The Admin
+Backup archive is not a way back from 2.0 (see the 2.0 upgrade guide).
+
+1. Download two small files from the same release as your compose file:
+
+   ```bash
+   B=https://raw.githubusercontent.com/palavido-dev/gratis-gis/vX.Y.Z/infra
+   curl -fsSLO $B/nas-snapshot.sh && curl -fsSLO $B/lib-upgrade.sh
+   ```
+
+2. **Stop** the app (TrueNAS: Stop. Dockge: Stop). The copy has to be
+   taken with it stopped.
+3. Copy the data to a folder on another dataset or disk if you can:
+
+   ```bash
+   sudo bash nas-snapshot.sh backup --dir /mnt/tank/gratis-backups
+   ```
+
+   It says how much space it needs, copies `boot` (your generated
+   passwords), the database, the stored files, the backup archives and
+   the certificates, and reads each copy back. It refuses to run while
+   the app is up, deletes a copy that did not finish, and only a copy that
+   finished can be restored.
+4. Update as usual: paste the new compose file and start the app.
+5. If it does not come up, or you want to go back: stop the app, then
+
+   ```bash
+   sudo bash nas-snapshot.sh restore --dir /mnt/tank/gratis-backups/pre-update-<date>
+   ```
+
+   Then paste the compose file of your **old** version, with
+   `GG_IMAGE_TAG` set to the old version (for example `v1.7.0`), and
+   start the app. Anything saved since the copy was made is lost.
+
+A ZFS snapshot of the dataset that holds the app's Docker volumes can
+serve the same purpose on TrueNAS, but we have not tested restoring from
+one, so the steps are not written here. The script has not been run on a
+real NAS yet; if it fails on yours, tell us what it printed.
+
+
 ## Showcase dashboards
 
 On the items page, **Load showcase dashboards** adds the storm

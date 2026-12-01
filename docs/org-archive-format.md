@@ -3,8 +3,7 @@
 Format `gratisgis-org-archive`, version **1.0**. This is the file an
 organization takes with it: one zip holding everything the organization
 owns, in plain files, with a checksum for each. It backs the "no lock-in"
-promise, and it is how an organization moves between GratisGIS installs
-(including from a hosted one to a self-hosted one).
+promise, and it is how an organization moves between GratisGIS installs.
 
 It is not the install-level backup (`backup/`), which holds every
 organization together and is restored as a whole. It is also not the
@@ -204,8 +203,7 @@ disabled until invited. If someone has since been invited, signed in or been
 given work, check before you rerun the command.
 
 Without `--apply` the command checks the archive and prints what it would do,
-and writes nothing. It works on a single-org install, which is how a hosted
-organization moves to a self-hosted install, and on a multi-org install.
+and writes nothing. It works on any install.
 
 What it does, in order:
 
