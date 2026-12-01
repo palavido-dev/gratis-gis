@@ -578,9 +578,9 @@ is at best partial. Plan on hand-writing. The surface is small enough.
 :feature:map          MapLibre Native, PMTiles offline, layer rendering, feature details
 :feature:capture      Reticle, fix averaging, offsets, vertex collection
 :feature:forms        Compose question renderers over :core:engine (no logic)
-:feature:sync         WorkManager drain over :core:engine fold/replay/outcome
+:feature:sync         Queue drain over :core:engine fold/replay/outcome, and its WorkManager worker
 :feature:camera       CameraX plus the metadata stamp overlay
-:feature:outbox       The Outbox screen (3a) and its row actions
+:feature:outbox       The Outbox screen (3a), its row actions and the tab badge
 :feature:offline      Offline areas (1c) and the account and storage screen (1l)
 :device:gnss          BLE NMEA, USB serial OTG, mock location provider (later)
 :device:rangefinder   Bluetooth laser offset capture (later)
@@ -628,6 +628,20 @@ order and basemap are fetched while online and cached under
 back to Room's layer order. `MapController` is the handle for other lanes:
 `cameraCenter`, `setSketch` (and the `MapSketch` builders), `setDeviceLocation`,
 `refreshLayer`, `centerOn`, and the `onIdentify` callback of `MapScreen`.
+
+Background sync: `DrainWorker` (in `:feature:sync`) runs `QueueDrain` for every
+collection with queued rows, for the signed-in account, whenever there is a
+connection. `DrainScheduler.enqueue` uses one unique work name with `KEEP`, so
+two drains never overlap, and the worker asks for a retry (exponential, 30 s
+first) while anything is still waiting. `FieldApplication` registers how the
+worker finds the database, engine, portal and account (`DrainHost`), and
+schedules a drain whenever the queue holds a row that can be sent, which covers
+every caller that queues an edit and the app starting with rows waiting. There
+is no foreground service and no background location. A row thrown away from
+the Outbox runs the hooks in `FieldApplication.discardHooks`, which is where the
+camera registers deleting a photo's file and its upload row. Emulator tests turn
+the worker off (`FixtureSession.install(backgroundDrain = false)`, the default)
+so they are not racing it.
 
 Testing: JVM unit tests run in the CI `Android client` job. Emulator tests
 (`src/androidTest`) run in the `Android emulator` job against the fixture portal

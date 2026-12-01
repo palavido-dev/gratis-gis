@@ -165,4 +165,29 @@ class FixturePortalTest {
     }
   }
 
+  @Test
+  fun aPatchAnswersTheNewHeadAndAQueuedConflictAnswers409WithCurrent() = runTest {
+    portal.conflictNext("g1", """{"type":"Feature","properties":{"name":"Theirs"}}""")
+    client().use { c ->
+      try {
+        c.patchFeature(FixturePortal.Ids.DATA_LAYER, "points", "g1", buildJsonObject {}, null, baseObservationId = "o1", checkOnly = true)
+        fail("expected a conflict")
+      } catch (e: PortalError.Conflict) {
+        assertEquals("feature-conflict", e.code)
+        assertEquals("Theirs", e.current!!.jsonObject["properties"]!!.jsonObject["name"]!!.jsonPrimitive.content)
+      }
+      // The conflict was for one request; the next goes through and names the head.
+      val written = c.patchFeature(FixturePortal.Ids.DATA_LAYER, "points", "g1", buildJsonObject {}, null)
+      assertEquals("obs-after-g1", written!!["properties"]!!.jsonObject["_observation_id"]!!.jsonPrimitive.content)
+    }
+  }
+
+  @Test
+  fun theEntityLookupReturnsTheLiveFeatureOrNone() = runTest {
+    client().use { c ->
+      assertTrue(c.getFeaturesByEntity(FixturePortal.Ids.DATA_LAYER, "points", "g2").contains("\"features\":[]"))
+      portal.setLiveFeature("g2", """{"type":"Feature","properties":{"_observation_id":"obs-2"}}""")
+      assertTrue(c.getFeaturesByEntity(FixturePortal.Ids.DATA_LAYER, "points", "g2").contains("obs-2"))
+    }
+  }
 }
