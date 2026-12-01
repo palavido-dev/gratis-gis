@@ -10,14 +10,14 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [2.0.0] - 2026-12-01
 
-Major release. It adds row-level security and a many-organization hosting
-mode, travel time areas in What's Here (on a self-hosted Valhalla routing
-engine), What's Here for each organization, AI build and AI changes to
-maps and apps, organization export, archive and import, export to ArcGIS
-Online and Enterprise, custom app export and import, layers that refresh
-from a web address, more basemaps, and editing from ArcGIS Pro. Nothing
-in the public API was removed. The number goes to 2.0 because the
-database, the deployment and the hosting model changed a lot.
+Major release. It adds travel time areas in What's Here (on a
+self-hosted Valhalla routing engine), AI build and AI changes to maps and
+apps, organization export, archive and import, export to ArcGIS Online and
+Enterprise, custom app export and import, layers that refresh from a web
+address, more basemaps, encrypted off-site backups, and editing from ArcGIS
+Pro. Nothing in the public API was removed. The number goes to 2.0 because
+the database, the deployment and the number of changes since 1.7 are
+large.
 
 **Upgrading from 1.7.x.** Read [docs/upgrades/1.7-to-2.0.md](./docs/upgrades/1.7-to-2.0.md)
 first. Back up, then run `./infra/deploy.sh`. A single-organization
@@ -34,10 +34,9 @@ Changes to know about before you upgrade, each with what to do:
   it is used. Installs made by `bootstrap.sh` already comply. Check yours
   before upgrading (the guide has the commands).
 - Breaking: the API, worker, script runner and point cloud worker stop at
-  start if `GRATIS_TENANCY` is anything but `single` or `multi`, or if a
-  hosted-only setting (`CLOUD_BASE_DOMAIN`, `SYSTEM_DATABASE_URL`,
-  `OPERATOR_API_TOKEN_SHA256`) is set while it is single. Remove those
-  lines from `infra/.env.prod` if you copied them from an example.
+  start if `GRATIS_TENANCY` is set to anything but `single` or `multi`.
+  Leave it unset, which means `single`. Remove any settings you copied
+  from an example file that you do not use.
 - Breaking: a public feature read with no `limit` or `cursor`
   (`/api/public/items/:id/layers/:layer/features` and `/geojson`) now
   stops at 64 MiB or 60 seconds, with a 400 or a cut connection. Page
@@ -47,8 +46,9 @@ Changes to know about before you upgrade, each with what to do:
 - Breaking: saving an item refuses a newly added reference to an item the
   author cannot read. Scripts that build maps or apps from other
   people's private items now get an error.
-- Breaking (hosted installs only): an id that belongs to another
-  organization answers 404, where it answered 403 before.
+- The migrations add row-level security policies to the database. They
+  do not apply to the table owner login a standard install uses, so
+  nothing changes.
 - The 32 migrations include one that can stop on bad data
   (`notification_type_default`, text to enum). The guide has a check to
   run first.
@@ -103,80 +103,8 @@ Changes to know about before you upgrade, each with what to do:
   people are marked as waiting for an invite (new `user.pending_invite_at`
   column), so the Keycloak sync no longer treats them as removed from the
   realm.
-- An Export page in Admin (Admin, Data, Export organization data) and a "Download my items" entry in the user menu. An admin can start an export of the whole organization in the layer formats they tick, or the full organization archive, watch its progress, download the finished zip through a short-lived link, and delete it. Anyone can export the items they own from their own page, and sees only their own exports. The Export page keeps working while the organization is read-only or suspended, and the suspended notice now links to it.
-- What's Here areas now count against an organization. On an install serving more than one organization, each saved area is tagged with the organization it belongs to (a signed-in person's own, an organization's own address, or the organization of the public map named in the request), is hidden from every other organization, and counts against that organization's own ceiling of 5,000 areas and 32 MB (`AOI_MAX_ROWS_PER_ORG`, `AOI_MAX_BYTES_PER_ORG`). People who are not signed in may use half of that room, so a stranger cannot crowd out an organization's own members. A burst on one organization's public map can no longer use up the room other organizations have; the install-wide ceilings now apply only to areas that carry no organization (self-hosted installs). The map sends its item id with the request. Areas saved before this update carry no organization and simply expire within a week; a screen that held one registers it again on its own. Self-hosted installs are not changed.
-- The production compose file can now start a hosted install in multi mode. Setting `APP_DATABASE_URL` in `.env.prod` replaces the table owner login that the API, worker, script runner and point cloud worker use as `DATABASE_URL` (it is empty by default, so self-hosted installs are unchanged). The script runner now also receives `SYSTEM_DATABASE_URL` and `DB_SYSTEM_POOL_MAX`; without them it stopped at boot in multi mode. The header of `create-db-roles.sh` no longer tells you not to use the app login.
+- An Export page in Admin (Admin, Data, Export organization data) and a "Download my items" entry in the user menu. An admin can start an export of the whole organization in the layer formats they tick, or the full organization archive, watch its progress, download the finished zip through a short-lived link, and delete it. Anyone can export the items they own from their own page, and sees only their own exports.
 - The public area endpoint behind What's Here can no longer be used to fill the database. The table holds no organization, so it counted against nobody's storage. It now stops taking new shapes past a row and size ceiling (`AOI_MAX_ROWS`, default 50,000, and `AOI_MAX_BYTES`, default 512 MiB), drops shapes nobody read back after six hours instead of a week, and allows one address 1,000 registrations and 16 MiB of shapes a day. Reading an area also no longer writes to the row on every layer, only on the first read and about once an hour after.
-- On an install serving more than one organization, an organization can no longer queue analysis jobs without limit. Derived layers (hillshade, contours, viewshed and the rest), imagery mosaics, point cloud builds and imagery outline preparation now stop at the same waiting limit as imports (200 per organization, `JOB_QUEUE_MAX_PER_ORG`) with a plain message. The operator usage view now also counts an organization's analysis jobs. Self-hosted installs in the default mode are unchanged.
-- On an install serving more than one organization, point cloud and other analysis jobs now take turns between organizations and count against the same running limit (`maxConcurrentJobs`) as imports and offline package builds. An organization at its limit no longer takes one of the places the job picker looks at each round, so a crowd of such organizations cannot hide the ones that can run. Self-hosted installs in the default mode are unchanged. The queues for ArcGIS Online imports, tile pyramid builds and notification email are not on the fair queue yet.
-- Row-level security on the organization tables, for the hosted service
-  (`GRATIS_TENANCY=multi`). Each database connection is stamped with
-  the organization it is serving, and 25 tables hand back only that
-  organization's rows, so a query that forgets its organization filter
-  returns nothing from another organization. Work with no single
-  organization (sign-in lookups, job claims, scheduled and offline
-  jobs, the credential key rotation) runs on a second connection pool
-  that uses `SYSTEM_DATABASE_URL`, which is now required in multi mode.
-  `MIGRATE_DATABASE_URL` (the table owner) is required there for
-  partition maintenance, backup and restore. `DB_SYSTEM_POOL_MAX` sets
-  the system pool's share of `DB_POOL_MAX` (default a fifth). `/metrics`
-  reports both pools and how often a connection was stamped or reused.
-  Self-hosted installs are not changed: they keep one login, and
-  production and staging stay on the owner login until the hosted
-  switch. The test suites run with the lock on.
-- Row-level security on the four core tables, for the hosted service
-  (`GRATIS_TENANCY=multi`): items, groups, users and organizations.
-  An organization sees its own items, groups and users, plus other
-  organizations' public items that are not in the trash. Another
-  organization's public groups stay hidden on a hosted install. A connection that was never stamped sees none of them, public
-  or not. An organization reads and changes only its own row. Public
-  pages that show another organization's name, landing page or an item's
-  owner now read those through three narrow database functions that
-  return only public fields. Storage key lookups run as system work so
-  they keep their index. The bulk import writer, which opens its own
-  connection, is now stamped with the organization it imports for. The
-  test suite's tripwire also checks the organization id inside a whole
-  compound key. Self-hosted installs are not changed: they connect as
-  the table owner, which the lock does not apply to. With this, 29
-  tables are locked; the child tables and feature rows stay outside the
-  lock by earlier decision.
-- On an install serving more than one organization, one organization's burst of background work no longer holds up the others. The operator interface's `maxConcurrentJobs` on an org's entitlement now takes effect: imports and offline package builds count together, script runs and search index builds count together, and an org at its limit waits while the others carry on (leaving it out means no limit; 0 holds the org's jobs). Organizations still take turns, so an org that queues 100 imports does not push another org's one import behind them. An org may have at most 200 jobs waiting in a queue (`JOB_QUEUE_MAX_PER_ORG`); beyond that new imports, offline package builds and script runs are refused with a clear message. No organization can hold more than half of the print render, report render or GeoParquet export slots at once, so the rest stay free for others. The operator usage view (`GET /operator/v1/orgs/:id/usage`) lists each queue's waiting and running counts. `scripts/load/fair-queue.mjs` checks it against a scratch database. Self-hosted installs in the default mode are unchanged.
-- On an install serving more than one organization, the operator interface can set `historyRetentionDays` on an org's entitlement (7 or more). Each night, earlier versions of features that were replaced before that many days ago are deleted, and the org's storage count goes down with them. The version that was current at the cutoff, the latest version and every create row (who made the feature and when) are always kept. Leaving it out keeps all history, as before.
-- On an install serving more than one organization, org admins now get an email when storage reaches 80, 95 and 100 percent of the limit (once per crossing), and the admin home shows a storage bar for orgs that have a limit. A layer import refused because storage is full now says so in the reader's language. Merging point cloud tiles, building a mosaic and retrying a pyramid build check for room before the job is queued.
-- Switching an existing install to the several-organizations mode (`GRATIS_TENANCY=multi`) now has a required check first: run `node dist/storage/storage-usage-backfill.main.js` as a dry run (then with `--apply`) and review the count of stored files that no organization could be found for, and the examples listed with it. The usage fill now finds the owner of older files that are named only by an item data snapshot, a form response, the parameters of an unfinished analysis job, or deep inside item JSON, so those files stay served to their own organization after the switch. Self-hosted installs in the default mode are unchanged. See docs/UPGRADING.md.
-- On an install set to serve more than one organization and given a
-  base domain, each organization can have its own address
-  (`<name>.<base domain>`). The address says which organization a
-  request is for: pages, sign-in, the API, public catalogs and every
-  link in mail and documents use it. A sign-in, API key or token that
-  belongs to another organization is refused at an address, with a
-  message that names the right one. Cookies belong to one address only.
-  Names that belong to no organization, and organizations still being
-  set up, answer "not found". A shared address offers to email people
-  the address of their organization. Installs with one organization
-  are not changed. The shared address mails each person at most one
-  list of addresses every 15 minutes.
-- `infra/postgres/create-db-roles.sh` creates two restricted database
-  logins: one for request handling that row-level security applies to,
-  and one for work that has no single organization. Run it as a
-  database superuser. Self-hosted installs do not need it and keep
-  using one login. Do not point `DATABASE_URL` at the restricted app
-  login yet: run-time table changes, partition maintenance and in-app
-  backup and restore still need the owner login.
-- New optional settings `MIGRATE_DATABASE_URL` (the owner login used
-  for migrations when the app runs on a restricted login) and
-  `SYSTEM_DATABASE_URL`. Unset, nothing changes.
-- When an install is set to serve several organizations, the API now
-  refuses to start if its database login owns the tables (or is a
-  member of the role that does), is a superuser (or a member of a
-  superuser role), or can bypass row-level security.
-- The AGO connections page shows which connections the operator
-  shared with other organizations and lets the operator share or
-  unshare one. An organization cannot edit or remove a connection
-  that is not its own. `docs/UPGRADING.md` says what happens to
-  existing connections when an install switches to many
-  organizations.
-- A suspended, provisioning or deleting org on a hosted install no longer shows its public data through an org id in a list link, the file download route or an elevation stack, and sends no email while it is read-only, suspended or being set up.
 - Export all of an organization's data to one zip (#869). An admin
   asks for it (or anyone, for their own items), picks the layer
   formats (GeoJSON, Shapefile, File Geodatabase, GeoPackage, CSV with
@@ -187,12 +115,10 @@ Changes to know about before you upgrade, each with what to do:
   (owner, sharing, tags, settings), users and groups as CSV, and a
   README. Passwords, keys and tokens are left out. The finished zip is
   kept for 7 days (`ORG_EXPORT_RETENTION_DAYS`) and each download link
-  lasts 15 minutes. It never counts against storage limits. This
+  lasts 15 minutes. This
   release adds the API (`/api/org-exports`); the admin page follows.
   See docs/data-export.md.
-- Storage limits on a hosted install. Each organization can have a storage limit, set through the operator interface (`PUT /orgs/:id/entitlement`, read back with `GET /orgs/:id/usage`). Stored files, the estimated size of feature rows and the estimated size of edit history all count. At the limit, new uploads, imports and derived-data jobs are refused before any file is written, with HTTP 413 and the code `storage_limit_reached`; viewing, editing existing features, export and delete keep working, and uploads work again after space is freed. Field photo attachments may go 5 percent past the limit so a crew does not lose a day. Uploads that start at the same moment are counted together, so the total never passes the limit. Crossing 80, 95 and 100 percent is recorded once per crossing for the operator interface. The admin storage usage page now also reports the limit. Installs with one organization have no limit and are unchanged.
-- Organization archive and import (RB-20, #863). An admin can ask the export job for `formats: ["archive"]` and get one zip of everything the organization owns: people, groups, items with their settings and sharing, every feature layer as GeoParquet, attachments and uploaded files, comments, form answers, map icons and the audit log, with a manifest that lists every file with its size and SHA-256. Passwords, API key secrets, stored credentials, AI keys and ArcGIS Online tokens are never in it. The same job handles it, so it works while the organization is read only, never counts against storage, and a job that was interrupted carries on from the items it had already staged. `pnpm --filter portal-api operator org:import --archive <file>` checks an archive and prints what it would create, clash and skip, and writes nothing until you add `--apply`. It keeps ids that are free and rewrites every reference when one clashes, matches people by email (new people are created disabled until they are invited), loads features with COPY, runs every item through the checks a person's save goes through (a forged archive is refused), drops each script's record of who wrote its code so an imported script waits for its owner before it runs on a schedule, and removes everything it created if it fails partway. A run that was killed is cleaned up by running the same command again (every uploaded file is recorded as it goes up and rows are recorded only once they exist, so cleaning up never touches another import's rows, and `--resume` also clears a killed import of a different archive), and the same archive is refused a second time unless you add `--again`. It works on a self-hosted single-org install, which is how a hosted organization moves out. The format is in docs/org-archive-format.md; an archive written by a newer major version is refused.
-- Organization lifecycle states on a hosted install: trial, active, read-only, suspended and deleting. A read-only org can view and export its data but not change it (writes answer 403 `org_read_only`); a suspended org lets only its admins sign in and export; public pages of a suspended org read as not found. Background jobs of an org that is not trial or active wait in the queue. The control plane moves an org with `PATCH /orgs/:id` on the operator API, and only the moves the lifecycle allows are accepted. The web app shows a banner for trial and read-only orgs and a notice for a suspended one, in all five languages. The field apps keep queued edits on the device and retry them when the org answers `org_read_only`. A self-hosted install is unchanged.
+- Organization archive and import (#863). An admin can ask the export job for `formats: ["archive"]` and get one zip of everything the organization owns: people, groups, items with their settings and sharing, every feature layer as GeoParquet, attachments and uploaded files, comments, form answers, map icons and the audit log, with a manifest that lists every file with its size and SHA-256. Passwords, API key secrets, stored credentials, AI keys and ArcGIS Online tokens are never in it. The same job handles it, so a job that was interrupted carries on from the items it had already staged. `pnpm --filter portal-api operator org:import --archive <file>` checks an archive and prints what it would create, clash and skip, and writes nothing until you add `--apply`. It keeps ids that are free and rewrites every reference when one clashes, matches people by email (new people are created disabled until they are invited), loads features with COPY, runs every item through the checks a person's save goes through (a forged archive is refused), drops each script's record of who wrote its code so an imported script waits for its owner before it runs on a schedule, and removes everything it created if it fails partway. A run that was killed is cleaned up by running the same command again (every uploaded file is recorded as it goes up and rows are recorded only once they exist, so cleaning up never touches another import's rows, and `--resume` also clears a killed import of a different archive), and the same archive is refused a second time unless you add `--again`. It works on a self-hosted single-org install, which is how a hosted organization moves out. The format is in docs/org-archive-format.md; an archive written by a newer major version is refused.
 - A new check in CI (`pnpm check:prisma-batching`) fails when the API
   code uses `findUnique`, `findUniqueOrThrow` or the array form of
   `$transaction`. Prisma holds those calls for one tick and runs them
@@ -204,22 +130,6 @@ Changes to know about before you upgrade, each with what to do:
   It now also fails a `findFirst` whose filter is a variable it cannot
   read (unless the variable's type has only required keys) and any
   `$transaction` called with an array.
-- Hosted installs: work run for one organization or as system work now
-  sends its database query inside that context. A query written as
-  `runAsSystem('x', () => prisma.a.findFirst(...))` used to start after
-  the context had ended, so it ran as whoever was waiting on it. Eight
-  places did this (organization state, host and link lookups, the org finder and the import
-  heartbeat). A new check (`pnpm check:lazy-context`) fails when it comes
-  back, and the context now starts such a query itself as a backstop.
-- Hosted installs: the API refuses the array form of
-  `$transaction([...])` at run time, as a second guard behind the CI
-  check. A sign-in token with no `sub` or no `preferred_username` is
-  refused before any user lookup. Self-hosted installs are unchanged.
-- Hosted installs: a nightly check (4:10 UTC, on the leader) reads the
-  feature rows written since its last run and records a flag in the
-  organization's admin audit log when a layer names no item, names an
-  item that has been in the trash past its retention window, or has rows
-  written by a user of another organization who has no share on it.
 - Credential encryption key rotation for the VPS stack. Each stored
   credential now records which key encrypted it, the portal reads with
   both the current key and `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` during
@@ -229,20 +139,6 @@ Changes to know about before you upgrade, each with what to do:
   Keys must be plain base64 that decodes to 32 bytes; stray characters
   that 1.7 skipped are now rejected. Rolling back to an older release
   loses credentials saved since the upgrade; see `docs/UPGRADING.md`.
-- A separate operator interface for creating and managing
-  organizations, for a control system rather than for people. It has
-  its own credential (a stored hash, never a user sign-in), answers
-  only on the internal network, and is off unless the install is set
-  to serve more than one organization. A new organization is set up in
-  recorded steps that can be repeated safely after a stop at any
-  point, and cannot be signed in to until the last step is done. Also
-  adds an `operator` command for the same job, and
-  `docs/operator-api.yaml`. Installs with one organization are
-  unchanged. The one step that needs to edit the web sign-in client
-  needs a second Keycloak account limited to that client
-  (`infra/keycloak/provisioner-account.py`); the API's own account
-  keeps its current rights and is never used for it. The production
-  compose file now pins Keycloak to 26.0.8.
 - A monthly release schedule: a new version on the second Tuesday of
   each month at 9:00 AM Pacific, starting 2027-01-12, with patch
   releases in between only for security, data loss or blocking bugs.
@@ -326,7 +222,6 @@ Changes to know about before you upgrade, each with what to do:
   records to add and can wait for them, and the install ends by waiting
   for the portal to answer over HTTPS, with the doctor's findings if it
   does not. `install.sh --check` only checks.
-- `GET /api/portal-info` reports `tenancy` (`single` unless `GRATIS_TENANCY=multi`).
 - **Off-site backups.** Each backup can be copied to an S3-compatible
   bucket at another provider (Backblaze B2, Cloudflare R2, AWS S3,
   Hetzner Object Storage and others), encrypted on the server to the
@@ -429,7 +324,6 @@ Changes to know about before you upgrade, each with what to do:
   off-site copies off the same way, with a new install id and no
   signing key from the bundle. `install.sh --check` says whether
   off-site backups are set up.
-- `GET /api/portal-info` reports a `tenancy` field (`single` on a standard install).
 - The public catalog feeds (OGC API Records, Features collections and
   Styles, STAC, CSW) take `?org=<slug>` like `catalog.json` does: the
   answer lists that organization's public items only, and the links in
@@ -488,12 +382,7 @@ Changes to know about before you upgrade, each with what to do:
   large bucket it can take a while. `node
   dist/storage/storage-usage-backfill.main.js --apply` does the same
   work by hand (dry run without `--apply`) and can be run right after
-  migrating. On an install set up to keep several organizations apart,
-  files stored before this release are served under the item
-  permission checks alone until the first fill has finished, and
-  after it such a file that no row ties to an organization is not
-  served (each refusal is logged at most once a minute and counted in
-  `gratisgis_storage_legacy_key_refusals_total`).
+  migrating.
   `gratisgis_storage_usage_first_fill_pending` is 1 until the first
   fill has finished. Files with no known owner are never deleted; the
   daily check logs a warning with their count.
@@ -524,7 +413,6 @@ Changes to know about before you upgrade, each with what to do:
 - Analysis jobs (hillshade, contours, mosaics, point cloud merges, the
   outline tool and the others) refuse a source file whose key names an
   organization other than that of the item the job runs on.
-- On an install serving more than one organization, one visitor can no longer use up the signed-out report slot for everyone. The What's Here PDF for a public map now has two render slots instead of one, and no organization may hold more than one of them, so a bot on one organization's public map leaves the other organizations' public maps able to print. Self-hosted installs in the default mode keep one slot.
 - An anonymous unpaged feature read (`/api/public/items/:id/layers/:layer/features`
   or `/geojson` with no `limit` or `cursor`) now stops at 64 MiB or 60
   seconds. Under the limit nothing changes. Over it, the request is
@@ -543,7 +431,6 @@ Changes to know about before you upgrade, each with what to do:
   a truncated 200.
   `GRATIS_FEATURE_QUERY_PAGE=required` now also applies to the public
   routes, which kept streaming whole layers.
-- A mistyped `GRATIS_TENANCY` no longer turns tenant isolation off without a word. The API, worker, script runner and point cloud worker now stop at startup when it holds anything other than `single` or `multi` (unset still means `single`), and when a hosted-only setting (`CLOUD_BASE_DOMAIN`, `SYSTEM_DATABASE_URL`, `OPERATOR_API_TOKEN_SHA256`) is set while the mode is `single`. The message names what to fix. A self-hosted install that sets none of these is unaffected.
 - The offline recovery bundle reader (`infra/field-bundle/read-recovery.mjs`)
   now treats a bundle as untrusted. It refuses compression methods
   other than store and deflate, encrypted and ZIP64 entries, payloads
@@ -615,16 +502,6 @@ Changes to know about before you upgrade, each with what to do:
   400, and an unknown orientation still prints portrait. The
   designer's margin field keeps to zero to a quarter of the sheet's
   shorter side.
-- On a hosted install that serves many organizations
-  (`GRATIS_TENANCY=multi`), AGO import connections now belong to one
-  organization. Before, any org admin could list another org's
-  connections and start a sign-in with them. Now each org's admins
-  create, list, edit, delete and use only their own connections, and
-  the same AGO portal can be registered by more than one org. The
-  operator's own connections stay private unless the operator marks
-  one as shared, and then other orgs can use it but not change it.
-  Self-hosted installs are unchanged.
-
 ### Fixed
 
 - Custom apps opened in Portuguese, Spanish, French or German no longer show English from GratisGIS itself. The remaining hard-coded sentences in the app runtime (empty states, save messages, the recipe panel, drawers, menus and screen reader labels) now use the language catalogs, and about 190 runtime texts that were still English copies in the four other languages are translated. A test now fails when a runtime text is left identical to English in another language.
@@ -634,7 +511,6 @@ Changes to know about before you upgrade, each with what to do:
 - Deleting a feature attachment no longer answers 404 after the row was
   already deleted, when the stored file's key names another organization.
   The file is left in storage and a warning is logged.
-- On an install serving more than one organization, picking the next queued job now looks only at organizations that have a job waiting, instead of every active organization, so the cost of each poll follows the size of the queue rather than the number of organizations. Which job is picked and the turn order are unchanged.
 - The limit of open import uploads per person, and the open uploads
   counted in the free disk space check, work on MinIO and Silo. Those
   stores list no open uploads for a folder prefix, so the count was
