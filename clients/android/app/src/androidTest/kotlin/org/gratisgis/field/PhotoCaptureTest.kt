@@ -156,7 +156,7 @@ class PhotoCaptureTest {
     assertEquals(0, before.blobsUploaded)
     assertTrue(portal.requestsTo("presign-upload").isEmpty())
 
-    compose.onNodeWithTag("form.submit").performScrollTo().performClick()
+    compose.onNodeWithTag("form.submit").performClick()
     waitFor(what = "record queued") {
       runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isNotEmpty()
     }
