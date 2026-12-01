@@ -22,8 +22,12 @@ the database, the deployment and the number of changes since 1.7 are
 large.
 
 **Upgrading from 1.7.x.** Read [docs/upgrades/1.7-to-2.0.md](./docs/upgrades/1.7-to-2.0.md)
-first. Back up, then run `./infra/deploy.sh`. A single-organization
-install needs no configuration change.
+first. Then run one command, `./infra/upgrade.sh 2.0.0` (or fetch it with
+curl, the guide has the line): it makes the safety copy of your data,
+installs 2.0, checks it, and goes back by itself if the check fails.
+A single-organization install needs no configuration change. Installs on
+a NAS paste the new compose file; `infra/nas-snapshot.sh` makes the same
+safety copy there.
 
 Changes to know about before you upgrade, each with what to do:
 
@@ -59,7 +63,7 @@ Changes to know about before you upgrade, each with what to do:
 - Breaking: ArcGIS Pro and QGIS ask to sign in again once, because their
   tokens use a new signing secret (`GRATIS_SIGNING_SECRET`, added for you).
 - Breaking: the only tested way back to 1.7.x is a volume snapshot taken
-  before you upgrade. Down migrations are not provided, and the first 2.0 start
+  before you upgrade (`upgrade.sh` takes it for you). Down migrations are not provided, and the first 2.0 start
   upgrades PostGIS to 3.7, so 1.7 cannot start on the upgraded database
   (restoring an Admin, Backup archive does not help, because the Admin
   pages never start). Credentials saved on 2.0 are also written in a
