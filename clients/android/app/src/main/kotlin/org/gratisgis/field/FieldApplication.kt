@@ -3,6 +3,7 @@ package org.gratisgis.field
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,8 @@ import org.gratisgis.field.feature.map.MapRepository
  * No DI framework yet; when the module count justifies one this is
  * the seam it replaces.
  */
+private const val LOG_TAG = "GratisGISField"
+
 class FieldApplication : Application() {
 
   private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -75,7 +78,18 @@ class FieldApplication : Application() {
 
   override fun onCreate() {
     super.onCreate()
-    engine = appScope.async { FieldEngine.loadFromAssets(this@FieldApplication) }
+    engine = appScope.async {
+      try {
+        FieldEngine.loadFromAssets(this@FieldApplication).also {
+          // Greppable by ci/release-smoke.sh: proves the shrunk release
+          // APK can still start QuickJS and evaluate the bundle.
+          Log.i(LOG_TAG, "field engine loaded")
+        }
+      } catch (e: Throwable) {
+        Log.e(LOG_TAG, "field engine failed to load", e)
+        throw e
+      }
+    }
     settings = PortalSettings(this)
     auth = AuthSession(KeystoreTokenStore(this))
     db = FieldDatabase.open(this)
