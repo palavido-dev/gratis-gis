@@ -187,7 +187,9 @@ private fun MainTabs(
   val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
   Scaffold(
     bottomBar = {
-      NavigationBar {
+      // No tabs while a feature's form is open: switching away (or resuming
+      // another draft) would replace the form without closing it.
+      if (pendingText == null) NavigationBar {
         Tab.entries.forEach { t ->
           NavigationBarItem(
             selected = tab == t,

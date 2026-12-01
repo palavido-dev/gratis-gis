@@ -168,6 +168,18 @@ class DraftLifecycleTest {
   }
 
   @Test
+  fun theTabsAreHiddenWhileAFormIsOpenSoItCannotBeReplaced() {
+    openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    flow.waitForTag("form.submit")
+    assertFalse(flow.hasTag("tab.collections"))
+    assertFalse(flow.hasTag("tab.map"))
+    assertFalse(flow.hasTag("tab.outbox"))
+    leaveForm()
+    flow.waitForTag("tab.collections")
+  }
+
+  @Test
   fun signingOutAsksFirstAndSaysSigningInNeedsAConnection() {
     FixtureSession.install(signedIn = true)
     scenario = ActivityScenario.launch(MainActivity::class.java)
