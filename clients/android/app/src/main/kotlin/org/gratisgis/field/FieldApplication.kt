@@ -28,6 +28,8 @@ import org.gratisgis.field.feature.auth.TokenStore
  * No DI framework yet; when the module count justifies one this is
  * the seam it replaces.
  */
+private const val LOG_TAG = "GratisGISField"
+
 class FieldApplication : Application() {
 
   private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -140,7 +142,6 @@ class PortalSettings(context: Context) {
     set(value) = prefs.edit().putString("portalInfo", value).apply()
 
   companion object {
-    private const val LOG_TAG = "GratisGISField"
     const val DEFAULT_PORTAL_URL = "https://demo.gratisgis.org"
   }
 }
