@@ -670,7 +670,14 @@ jobs:
         # Room writes schemas/<db>/<version>.json during the build above.
         # A schema change without its committed JSON would leave the next
         # migration to be diffed against the wrong file.
-        run: git diff --exit-code -- clients/android/core/database/schemas
+        # Run the Room step again, uncached, so a restored build cache
+        # cannot hide a stale file.
+        working-directory: clients/android
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+        run: |
+          ./gradlew --no-daemon --console=plain --no-build-cache :core:database:kspDebugKotlin --rerun
+          git diff --exit-code -- core/database/schemas
 
       - name: Upload unit test reports
         if: failure()
