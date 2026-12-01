@@ -23,9 +23,13 @@ object FixtureSession {
    * @param signedIn start with a live session (the usual case). When
    *   false the session is empty and a sign-in is pending with state
    *   [PENDING_STATE], so a test can deliver the redirect.
+   * @param backgroundDrain let the app's WorkManager drain send queued rows.
    */
-  fun install(signedIn: Boolean = true): InMemoryTokenStore {
+  fun install(signedIn: Boolean = true, backgroundDrain: Boolean = false): InMemoryTokenStore {
     val app = ApplicationProvider.getApplicationContext<FieldApplication>()
+    // Off by default so a test that looks at the queue is not racing the
+    // background worker; the Outbox tests pass true.
+    app.backgroundDrainEnabled = backgroundDrain
     runBlocking(Dispatchers.IO) { app.db.clearAllTables() }
     portal.reset()
     val store = InMemoryTokenStore()
