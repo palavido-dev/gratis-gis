@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,6 +20,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.gratisgis.field.core.database.CollectionEntity
+import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.core.location.ManualLocationSource
@@ -95,7 +97,7 @@ class CaptureTest {
     FixturePortal::class.java.classLoader!!.getResourceAsStream("fixtures/$name")!!.use { it.readBytes().toString(Charsets.UTF_8) }
 
   /** The collection on the device with one addable layer of each kind and no bound form. */
-  private fun seed() = runBlocking(Dispatchers.IO) {
+  private fun seed(pointFields: String = "[]", boundForm: String? = null) = runBlocking(Dispatchers.IO) {
     val scope = checkNotNull(app.accountScope()) { "not signed in to the fixture portal" }
     val item = Json.parseToJsonElement(resource("item-collection.json")).jsonObject
     app.db.collections().upsert(
@@ -117,26 +119,34 @@ class CaptureTest {
           layerKey = key,
           label = "Sample $key",
           geometryType = geometry,
-          fieldsJson = "[]",
+          fieldsJson = if (key == "points") pointFields else "[]",
           schemaHash = "fixture",
           editingPolicy = "all-rows",
           addable = true,
-          boundFormItemId = null,
+          boundFormItemId = if (key == "points") boundForm else null,
         )
       },
     )
+    if (boundForm != null) {
+      app.db.forms().upsert(FormEntity(boundForm, SAMPLE_FORM, null, java.time.Instant.now().toString()))
+    }
   }
 
-  private fun openMap(permission: Boolean = true): ManualLocationSource {
+  private fun openMap(
+    permission: Boolean = true,
+    approximateOnly: Boolean = false,
+    pointFields: String = "[]",
+    boundForm: String? = null,
+  ): ManualLocationSource {
     FixtureSession.install(signedIn = true)
-    val source = ManualLocationSource(permissionGranted = permission)
+    val source = ManualLocationSource(permissionGranted = permission, approximateOnly = approximateOnly)
     app.useLocationSource(source)
     scenario = ActivityScenario.launch(MainActivity::class.java)
     waitForTag("tab.map")
     waitFor(what = "the fixture collection") {
       compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
     }
-    seed()
+    seed(pointFields, boundForm)
     app.connectivity.setOverride(false)
     FixtureSession.portal.networkDown = true
     compose.onNodeWithTag("tab.map").performClick()
@@ -147,6 +157,13 @@ class CaptureTest {
 
   private fun queued(): List<QueueEntity> =
     runBlocking(Dispatchers.IO) { app.db.queue().forCollection(ids.COLLECTION) }
+
+  /** The form opens after every placement (a generated one when the layer has none bound); submit it. */
+  private fun submitForm() {
+    waitForTag("form.submit")
+    compose.onNodeWithTag("form.submit").performClick()
+    compose.waitForIdle()
+  }
 
   private fun waitForQueued(count: Int): List<QueueEntity> {
     waitFor(what = "$count queued row(s)") { queued().size >= count }
@@ -186,6 +203,7 @@ class CaptureTest {
     waitForTag("capture.panel")
     fix(gps, 38.3581, -81.6349)
     tapWhenEnabled("capture.use_location")
+    submitForm()
     val row = waitForQueued(1).single()
     assertEquals("insert", row.op)
     assertEquals("points", row.layerKey)
@@ -217,6 +235,7 @@ class CaptureTest {
         compose.onAllNodesWithText("Averaging 5", substring = true).fetchSemanticsNodes().isNotEmpty()
     }
     tap("capture.accept_now")
+    submitForm()
     val g = geometry(waitForQueued(1).single())
     val (lon, lat) = lonLat(g["coordinates"]!!)
     assertEquals(-81.6349, lon, 1e-8)
@@ -235,6 +254,7 @@ class CaptureTest {
     compose.waitForIdle()
     Screenshots.captureScreen("1e-mid-line")
     tap("capture.finish")
+    submitForm()
     val g = geometry(waitForQueued(1).single())
     assertEquals("LineString", g["type"]!!.jsonPrimitive.content)
     val coords = g["coordinates"]!!.jsonArray
@@ -254,6 +274,7 @@ class CaptureTest {
     compose.waitForIdle()
     Screenshots.captureScreen("1e-mid-polygon")
     tap("capture.finish")
+    submitForm()
     val g = geometry(waitForQueued(1).single())
     assertEquals("Polygon", g["type"]!!.jsonPrimitive.content)
     val ring = g["coordinates"]!!.jsonArray[0].jsonArray
@@ -279,6 +300,7 @@ class CaptureTest {
     // Undo the last vertex: three are a plain triangle.
     tap("capture.undo")
     tap("capture.finish")
+    submitForm()
     val g = geometry(waitForQueued(1).single())
     assertEquals("Polygon", g["type"]!!.jsonPrimitive.content)
   }
@@ -295,6 +317,7 @@ class CaptureTest {
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     val centre = checkNotNull(MapTestHooks.controller!!.cameraCenter.value)
     tap("capture.crosshair")
+    submitForm()
     val g = geometry(waitForQueued(1).single())
     val (lon, lat) = lonLat(g["coordinates"]!!)
     assertEquals(centre.lon, lon, 1e-9)
@@ -314,8 +337,126 @@ class CaptureTest {
       c != null && Math.abs(c.lat - target.lat) < 1e-4 && Math.abs(c.lon - target.lon) < 1e-4
     }
     tap("capture.crosshair")
+    submitForm()
     val (lon, lat) = lonLat(geometry(waitForQueued(1).single())["coordinates"]!!)
     assertEquals(target.lat, lat, 1e-3)
     assertEquals(target.lon, lon, 1e-3)
+  }
+
+  private val pointFields = """[{"name":"name","label":"Name","type":"string","nullable":true},
+    {"name":"accuracy","label":"accuracy","type":"number","nullable":true},
+    {"name":"num_sats","label":"num_sats","type":"number","nullable":true}]"""
+
+  private fun props(row: QueueEntity): JsonObject = Json.parseToJsonElement(checkNotNull(row.propertiesJson)).jsonObject
+
+  @Test
+  fun aPointAtTheFixOpensItsFormAndTheFixIsStampedIntoTheLayersGpsColumns() {
+    val gps = openMap(pointFields = pointFields, boundForm = ids.FORM)
+    choose("points")
+    waitForTag("capture.panel")
+    Thread.sleep(15)
+    gps.emit(38.3581, -81.6349, accuracyM = 3.5, satellitesUsed = 9)
+    tapWhenEnabled("capture.use_location")
+    waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performTextInput("Oak")
+    compose.waitForIdle()
+    Screenshots.captureScreen("1f-form-over-map")
+    submitForm()
+    val row = waitForQueued(1).single()
+    val p = props(row)
+    assertEquals("Oak", p["name"]!!.jsonPrimitive.content)
+    assertEquals(3.5, p["accuracy"]!!.jsonPrimitive.doubleOrNull!!, 1e-9)
+    assertEquals(9.0, p["num_sats"]!!.jsonPrimitive.doubleOrNull!!, 1e-9)
+    val (lon, lat) = lonLat(geometry(row)["coordinates"]!!)
+    assertEquals(-81.6349, lon, 1e-9)
+    assertEquals(38.3581, lat, 1e-9)
+  }
+
+  @Test
+  fun aPointPlacedByTheCrosshairFarFromTheFixIsNotStamped() {
+    val gps = openMap(pointFields = pointFields, boundForm = ids.FORM)
+    choose("points")
+    waitForTag("capture.panel")
+    // The fix is kilometres from where the map is looking.
+    Thread.sleep(15)
+    gps.emit(38.45, -81.50, accuracyM = 3.5, satellitesUsed = 9)
+    waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
+    tap("capture.crosshair")
+    waitForTag("form.input.name")
+    submitForm()
+    val p = props(waitForQueued(1).single())
+    assertTrue("accuracy must not be stamped", "accuracy" !in p)
+    assertTrue("num_sats must not be stamped", "num_sats" !in p)
+  }
+
+  @Test
+  fun aLayerWithNoBoundFormGetsAFormBuiltFromItsFields() {
+    openMap(pointFields = pointFields, boundForm = null)
+    choose("points")
+    waitForTag("capture.panel")
+    waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
+    tap("capture.crosshair")
+    waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performTextInput("Pine")
+    submitForm()
+    assertEquals("Pine", props(waitForQueued(1).single())["name"]!!.jsonPrimitive.content)
+  }
+
+  @Test
+  fun backingOutOfAFilledFormAsksFirstAndAnEmptyOneJustCloses() {
+    openMap(pointFields = pointFields, boundForm = ids.FORM)
+    // Empty form: back closes it at once.
+    choose("points")
+    waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
+    tap("capture.crosshair")
+    waitForTag("form.input.name")
+    tap("form.back")
+    waitFor(what = "the form to close") { compose.onAllNodesWithTag("capture.form").fetchSemanticsNodes().isEmpty() }
+
+    // Filled form: asks, "keep editing" keeps it, "discard" drops it and queues nothing.
+    choose("points")
+    tap("capture.crosshair")
+    waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performTextInput("Oak")
+    compose.waitForIdle()
+    tap("form.back")
+    waitForTag("capture.discard")
+    Screenshots.captureScreen("1f-discard-confirm")
+    tap("capture.discard.keep")
+    assertTrue(compose.onAllNodesWithTag("capture.form").fetchSemanticsNodes().isNotEmpty())
+    tap("form.back")
+    tap("capture.discard.confirm")
+    waitFor(what = "the form to close") { compose.onAllNodesWithTag("capture.form").fetchSemanticsNodes().isEmpty() }
+    assertTrue(queued().isEmpty())
+  }
+
+  @Test
+  fun averagingWithEveryFixTooInaccurateSaysSoAndAcceptNowIsOff() {
+    val gps = openMap()
+    choose("points")
+    waitForTag("capture.panel")
+    tap("capture.average")
+    Thread.sleep(15)
+    gps.emit(38.3581, -81.6349, accuracyM = 9.0)
+    tapWhenEnabled("capture.use_location")
+    waitForTag("capture.averaging")
+    Thread.sleep(15)
+    gps.emit(38.3582, -81.6349, accuracyM = 9.0)
+    waitForTag("capture.averaging_skipped")
+    assertTrue(!enabled("capture.accept_now"))
+    compose.waitForIdle()
+    Screenshots.captureScreen("1e-averaging-skipped")
+  }
+
+  @Test
+  fun approximateOnlyPermissionHasItsOwnBannerAndPlacingByCrosshairStillWorks() {
+    openMap(permission = false, approximateOnly = true)
+    waitForTag("capture.gps_banner")
+    assertTrue(compose.onAllNodesWithText("Precise location is off", substring = true).fetchSemanticsNodes().isNotEmpty())
+  }
+
+  private companion object {
+    val SAMPLE_FORM = """{"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Samples",
+      "questions":[{"id":"name","type":"text","label":"Name"}]}"""
   }
 }

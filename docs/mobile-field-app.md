@@ -667,9 +667,12 @@ layer's GPS metadata columns are filled by the engine's `feature.stampGps`, the
 web client's `stampGpsMetadata` and `placedAtGpsFix` moved into `shared-types`.
 The phone's own receiver stamps accuracy, altitude, heading, speed, fix time,
 satellites used and the source; fix type, DOP and receiver name stay empty until
-an external receiver (G1). A layer with a bound form opens the form with the
-placed geometry (not kept as a draft: a draft stores answers, not where the
-feature was placed); a layer with none queues the feature with no attributes.
+an external receiver (G1). Every layer opens the form with the placed geometry, the bound form or, when
+none is bound, one the engine builds from the layer's fields (`form.fromLayer`,
+as the web does). It is not kept as a draft (a draft stores answers, not where
+the feature was placed), so backing out of a filled form asks first. Location
+asks for precise and approximate together (Android 12 and later ignore a precise-only
+request); "Approximate" only is its own banner state that opens the app settings.
 Features queued on the device and not yet on the server are drawn from the queue
 (`MapRepository` adds queued inserts to each layer's source), so a new feature
 shows on the map at once.

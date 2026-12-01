@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -55,6 +56,7 @@ import org.gratisgis.field.core.design.Spacing
 import org.gratisgis.field.core.location.GpsBand
 import org.gratisgis.field.core.location.GpsBanner
 import org.gratisgis.field.core.location.GpsBanners
+import org.gratisgis.field.core.location.LocationPermissions
 import org.gratisgis.field.core.location.LocationSource
 import org.gratisgis.field.feature.map.GeometryKind
 import org.gratisgis.field.feature.map.LatLon
@@ -122,12 +124,25 @@ fun CaptureOverlay(
   // The permission prompt, behind our own explanation.
   var rationale by remember { mutableStateOf(false) }
   var pendingLocate by remember { mutableStateOf(false) }
-  val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+  val context = LocalContext.current
+  val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
     location.refreshPermission()
     location.start()
+    // Declined, or only "Approximate": do not jump to the fix if it is allowed later.
+    if (result[android.Manifest.permission.ACCESS_FINE_LOCATION] != true) pendingLocate = false
   }
   fun askPermission() {
     rationale = true
+  }
+  fun openSettings() {
+    runCatching {
+      context.startActivity(
+        android.content.Intent(
+          android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+          android.net.Uri.fromParts("package", context.packageName, null),
+        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+      )
+    }
   }
 
   // Locate: centre on the fix, asking for permission first when needed.
@@ -135,7 +150,12 @@ fun CaptureOverlay(
   LaunchedEffect(locateRequest.count) {
     if (locateRequest.count == handledLocate) return@LaunchedEffect
     handledLocate = locateRequest.count
-    if (!location.state.value.permissionGranted) askPermission() else pendingLocate = true
+    val st = location.state.value
+    when {
+      st.permissionGranted -> pendingLocate = true
+      st.approximateOnly -> openSettings()
+      else -> askPermission()
+    }
   }
   LaunchedEffect(pendingLocate, loc.fix) {
     val fix = loc.fix
@@ -157,7 +177,13 @@ fun CaptureOverlay(
   Box(modifier.fillMaxSize()) {
     GpsPill(
       banner = banner,
-      onClick = { if (banner is GpsBanner.NoPermission) askPermission() },
+      onClick = {
+        when (banner) {
+          GpsBanner.NoPermission -> askPermission()
+          GpsBanner.ApproximateOnly -> openSettings()
+          else -> Unit
+        }
+      },
       modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp),
     )
 
@@ -201,7 +227,7 @@ fun CaptureOverlay(
             onClick = {
               rationale = false
               pendingLocate = true
-              launcher.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
+              launcher.launch(LocationPermissions.REQUEST)
             },
             modifier = Modifier.testTag("capture.permission.continue"),
           ) { Text(stringResource(R.string.capture_permission_continue)) }
@@ -224,6 +250,7 @@ private fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier) 
   val colors = Contour.colors
   val (tint, text) = when (banner) {
     GpsBanner.NoPermission -> colors.warn to stringResource(R.string.capture_gps_no_permission)
+    GpsBanner.ApproximateOnly -> colors.warn to stringResource(R.string.capture_gps_approximate)
     GpsBanner.Off -> colors.danger to stringResource(R.string.capture_gps_off)
     GpsBanner.WaitingForFix -> colors.warn to stringResource(R.string.capture_gps_waiting)
     is GpsBanner.Accuracy -> {
@@ -360,6 +387,14 @@ private fun PlacementPanel(
           stringResource(R.string.capture_averaging_waiting, a.counted, a.target)
         }
         Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("capture.averaging"))
+        if (a.rejected > 0) {
+          Text(
+            stringResource(R.string.capture_averaging_skipped, a.rejected, formatMetres(viewModel.rejectLimitM)),
+            style = MaterialTheme.typography.bodySmall,
+            color = Contour.colors.warn,
+            modifier = Modifier.testTag("capture.averaging_skipped"),
+          )
+        }
       }
 
       Problems(ui)
@@ -391,6 +426,7 @@ private fun PointCommits(ui: CaptureUiState, gpsReady: Boolean, metres: String?,
     if (ui.averaging != null) {
       Button(
         onClick = vm::acceptAverage,
+        enabled = ui.averaging.counted > 0,
         modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("capture.accept_now"),
       ) { Text(stringResource(R.string.capture_accept_now)) }
     } else {
@@ -475,3 +511,24 @@ private fun Problems(ui: CaptureUiState) {
 /** One decimal under 10 m, whole metres above, with the locale's own separator. */
 internal fun formatMetres(m: Double): String =
   if (m < 10.0) String.format(Locale.getDefault(), "%.1f", m) else String.format(Locale.getDefault(), "%.0f", m)
+
+/** Asks before a filled-in form for a placed feature is thrown away (it is not kept as a draft). */
+@Composable
+fun DiscardFeatureDialog(onDiscard: () -> Unit, onKeep: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onKeep,
+    title = { Text(stringResource(R.string.capture_discard_title)) },
+    text = { Text(stringResource(R.string.capture_discard_body)) },
+    confirmButton = {
+      TextButton(onClick = onDiscard, modifier = Modifier.testTag("capture.discard.confirm")) {
+        Text(stringResource(R.string.capture_discard_confirm))
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onKeep, modifier = Modifier.testTag("capture.discard.keep")) {
+        Text(stringResource(R.string.capture_discard_keep))
+      }
+    },
+    modifier = Modifier.testTag("capture.discard"),
+  )
+}

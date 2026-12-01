@@ -21,7 +21,7 @@ import org.gratisgis.field.feature.map.LatLon
 enum class CapturePhase { Idle, PickTemplate, Placing }
 
 /** The running average of a point being placed at the GPS fix. */
-data class Averaging(val counted: Int, val target: Int, val accuracyM: Double?)
+data class Averaging(val counted: Int, val target: Int, val accuracyM: Double?, val rejected: Int = 0)
 
 /** Why the last tap did nothing. */
 enum class CaptureNotice { NoFix, NoCenter }
@@ -151,10 +151,14 @@ class CaptureViewModel(
     if (t.kind == GeometryKind.Point) finish(fix)
   }
 
-  /** Take the average as it stands, before the target count is reached. */
+  /** Take the average as it stands, before the target count is reached. Nothing to take until one fix has counted. */
   fun acceptAverage() {
+    if (averageResult == null) return
     commitAverage()
   }
+
+  /** The average's rejection limit in metres, for the "skipped" line. */
+  val rejectLimitM: Double get() = FixAverager.DEFAULT_REJECT_OVER_M
 
   /** Check the geometry with the engine and, when it passes, hand it on. */
   fun finish(fix: GpsFix? = freshFix()) {
@@ -180,6 +184,7 @@ class CaptureViewModel(
   }
 
   private fun addVertex(p: LatLon) {
+    if (_state.value.busy) return
     _state.update {
       val kind = it.template?.kind
       val next = if (kind == GeometryKind.Point) listOf(p) else it.vertices + p
@@ -196,13 +201,13 @@ class CaptureViewModel(
   private fun startAveraging() {
     stopAveraging()
     val averager = FixAverager()
-    _state.update { it.copy(averaging = Averaging(0, averager.target, null), problems = emptyList(), notice = null) }
+    _state.update { it.copy(averaging = Averaging(0, averager.target, null, 0), problems = emptyList(), notice = null) }
     averageJob = viewModelScope.launch {
       location.state.collect { st ->
         val fix = st.fix ?: return@collect
         if (GpsBanners.isStale(fix, location.nowElapsedMs())) return@collect
         averager.add(fix)
-        _state.update { it.copy(averaging = Averaging(averager.size, averager.target, averager.accuracyM)) }
+        _state.update { it.copy(averaging = Averaging(averager.size, averager.target, averager.accuracyM, averager.rejected)) }
         if (averager.complete) {
           averageResult = averager.result()
           commitAverage()

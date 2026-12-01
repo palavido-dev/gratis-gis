@@ -37,4 +37,10 @@
     <string name="capture_problem_engine">Die Form konnte nicht geprüft werden. Versuchen Sie es erneut.</string>
     <string name="capture_notice_no_fix">Noch kein GPS-Signal. Nutzen Sie das Fadenkreuz, oder warten Sie, bis das Banner eine Genauigkeit zeigt.</string>
     <string name="capture_notice_no_center">Die Karte ist noch nicht bereit.</string>
+    <string name="capture_gps_approximate">Genauer Standort ist aus. Zum Öffnen der Einstellungen tippen.</string>
+    <string name="capture_averaging_skipped">%1$d übersprungen: schlechter als %2$s m.</string>
+    <string name="capture_discard_title">Dieses Objekt verwerfen?</string>
+    <string name="capture_discard_body">Die eingegebenen Antworten und Fotos gehen verloren.</string>
+    <string name="capture_discard_confirm">Verwerfen</string>
+    <string name="capture_discard_keep">Weiter bearbeiten</string>
 </resources>

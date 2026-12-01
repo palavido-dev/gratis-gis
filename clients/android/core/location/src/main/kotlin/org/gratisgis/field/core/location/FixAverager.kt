@@ -11,8 +11,8 @@ package org.gratisgis.field.core.location
  * mean of the fixes' own accuracies, never the smaller figure that
  * averaging in theory earns: independent errors do not apply to a
  * receiver whose errors drift together, so claiming the better number
- * would overstate the position. A fix with no accuracy counts toward
- * the position but not toward the accuracy.
+ * would overstate the position. With a limit set, a fix with no
+ * accuracy is left out too.
  */
 class FixAverager(
   /** How many fixes make a full average. */
@@ -48,7 +48,8 @@ class FixAverager(
     if (fix.elapsedMs == lastKey) return false
     lastKey = fix.elapsedMs
     val acc = fix.accuracyM
-    if (rejectOverM != null && acc != null && acc > rejectOverM) {
+    // With a limit set, a fix that does not say how good it is cannot pass it.
+    if (rejectOverM != null && (acc == null || acc > rejectOverM)) {
       rejected++
       return false
     }

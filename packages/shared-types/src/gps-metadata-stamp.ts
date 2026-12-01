@@ -41,16 +41,19 @@
  * The generic names (x, y, z, lat, lon, alt, accuracy, heading,
  * speed) are kept on purpose. Layers built for Field Maps style
  * collection use them, and stamping only happens when the new point
- * sits at the live fix (placedAtGpsFix in lib/gps-placement.ts,
- * checked at the call site), so a point tapped away from the fix, a
- * line, a polygon or a table row is never stamped. Requiring a gps_ prefix would stop filling columns that
- * layers rely on today. capture_method is always 'point-collected'
+ * sits at the live fix (placedAtGpsFix in gps-placement.ts, checked
+ * at the call site on the web and inside the engine's feature.stampGps
+ * on Android), so a point tapped away from the fix, a line, a polygon
+ * or a table row is never stamped. Requiring a gps_ prefix would stop
+ * filling columns that layers rely on today. capture_method is always 'point-collected'
  * for the same reason: nothing else reaches the stamp.
  *
  * Receiver details (fix type, satellites, DOP, correction age, base
  * station, error estimates, receiver name) come only from an external
  * GNSS receiver; the browser's location has none of them, so those
- * columns stay empty on a phone's own fix. Field Maps' `esrignss_*`
+ * columns stay empty on a phone's own fix. The one exception is the
+ * satellite count of a phone's own receiver (`satellites`), which the
+ * Android client reports. Field Maps' `esrignss_*`
  * names are recognised too, so a layer moved from ArcGIS Online fills
  * the same columns it did there. Codes follow Esri: `esrignss_fixtype`
  * is the GGA fix quality, `esrignss_positionsourcetype` is 2 for the

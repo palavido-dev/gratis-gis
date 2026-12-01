@@ -7,6 +7,12 @@ import kotlinx.coroutines.flow.StateFlow
 data class LocationState(
   /** Whether the app may read the device location at all. */
   val permissionGranted: Boolean = false,
+  /**
+   * The person chose "Approximate" in the system dialog: only coarse
+   * location is allowed. The GPS provider needs precise location, so
+   * nothing can be watched until they allow it in the settings.
+   */
+  val approximateOnly: Boolean = false,
   /** Whether the GPS provider is switched on in system settings. */
   val providerEnabled: Boolean = true,
   /** The latest fix since [LocationSource.start], null before the first. */
@@ -14,6 +20,14 @@ data class LocationState(
   val satellitesUsed: Int? = null,
   val satellitesInView: Int? = null,
 )
+
+/** The permissions to ask for. Both, always: Android 12 and later ignore a request for precise location alone. */
+object LocationPermissions {
+  val REQUEST: Array<String> = arrayOf(
+    android.Manifest.permission.ACCESS_FINE_LOCATION,
+    android.Manifest.permission.ACCESS_COARSE_LOCATION,
+  )
+}
 
 /**
  * The device position, foreground only (decision D9): nothing is read

@@ -8,15 +8,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.engine.CallResult
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.location.GpsFix
-import org.gratisgis.field.feature.capture.FieldEnginePlacement
 import org.gratisgis.field.feature.capture.PlacedFeature
-import org.gratisgis.field.feature.sync.FeatureEdit
-import org.gratisgis.field.feature.sync.FeatureQueue
 import java.time.Instant
 import java.util.UUID
 
@@ -85,36 +81,4 @@ object FeatureStamps {
       is CallResult.Error -> error("${r.code}: ${r.message}")
     }
   }
-}
-
-/**
- * Queue a placed feature on a layer that has no bound form, with no
- * attributes beyond what the server stamps and the GPS columns. The
- * layer's own required fields may make the server refuse it; that
- * lands in the Outbox like any rejected row.
- */
-suspend fun queuePlacedWithoutForm(
-  app: FieldApplication,
-  collectionId: String,
-  layer: LayerEntity,
-  placement: PendingPlacement,
-) {
-  val account = app.accountScope() ?: error("Signed out. Sign in to add features.")
-  val engine = app.engine.await()
-  val stamped = FeatureStamps.submission(engine, layer, JsonObject(emptyMap()), account.userId)
-  val withGps = FieldEnginePlacement { engine }.stampGps(layer.fieldsJson, stamped, placement.geometry, placement.fix)
-  FeatureQueue(app.db, engine).enqueue(
-    FeatureEdit(
-      collectionId = collectionId,
-      op = "insert",
-      dataLayerId = layer.dataLayerId,
-      layerKey = layer.layerKey,
-      globalId = placement.id,
-      geometry = placement.geometry,
-      properties = withGps,
-      schemaHash = layer.schemaHash,
-      ownerUserId = account.userId,
-      portal = account.portal,
-    ),
-  )
 }

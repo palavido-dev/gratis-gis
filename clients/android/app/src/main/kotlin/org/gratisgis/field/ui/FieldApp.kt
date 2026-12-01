@@ -29,10 +29,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -46,7 +44,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -63,6 +60,7 @@ import org.gratisgis.field.feature.camera.CameraScreen
 import org.gratisgis.field.feature.capture.CaptureOverlay
 import org.gratisgis.field.feature.capture.CaptureTemplate
 import org.gratisgis.field.feature.capture.CaptureViewModel
+import org.gratisgis.field.feature.capture.DiscardFeatureDialog
 import org.gratisgis.field.feature.capture.FieldEnginePlacement
 import org.gratisgis.field.feature.capture.LocateRequest
 import org.gratisgis.field.feature.map.GeometryKind
@@ -75,7 +73,6 @@ import org.gratisgis.field.feature.offline.OfflineAreasPlaceholder
 import org.gratisgis.field.feature.outbox.OutboxScreen
 import org.gratisgis.field.feature.outbox.observeBadge
 import org.gratisgis.field.ui.capture.PendingPlacement
-import org.gratisgis.field.ui.capture.queuePlacedWithoutForm
 import org.gratisgis.field.ui.formcapture.FormCaptureScreen
 import org.gratisgis.field.ui.formcapture.FormCaptureViewModel
 import org.gratisgis.field.ui.home.HomeScreen
@@ -180,7 +177,6 @@ private fun MapTab(viewModel: HomeViewModel, modifier: Modifier, open: (NavKey) 
   val app = LocalContext.current.applicationContext as FieldApplication
   val state by viewModel.state.collectAsStateWithLifecycle()
   val online by app.connectivity.online.collectAsStateWithLifecycle()
-  val scope = rememberCoroutineScope()
   val controller = remember { MapController() }
   val locate = remember { LocateRequest() }
   val captureVm: CaptureViewModel = viewModel(
@@ -206,7 +202,6 @@ private fun MapTab(viewModel: HomeViewModel, modifier: Modifier, open: (NavKey) 
   // A placed feature waits here until its form is submitted or backed out of.
   var pendingText by rememberSaveable { mutableStateOf<String?>(null) }
   val pending = remember(pendingText) { PendingPlacement.fromJson(pendingText) }
-  var error by remember { mutableStateOf<String?>(null) }
 
   Column(modifier.fillMaxSize()) {
     Box(Modifier.weight(1f)) {
@@ -227,37 +222,12 @@ private fun MapTab(viewModel: HomeViewModel, modifier: Modifier, open: (NavKey) 
         location = app.locationSource,
         controller = controller,
         locateRequest = locate,
-        onPlaced = { placed ->
-          val collectionId = shownCollection ?: return@CaptureOverlay
-          val layer = layers.firstOrNull { it.dataLayerId == placed.template.dataLayerId && it.layerKey == placed.template.layerKey }
-            ?: return@CaptureOverlay
-          val placement = PendingPlacement.of(placed)
-          error = null
-          if (layer.boundFormItemId != null) {
-            pendingText = placement.toJson()
-          } else {
-            scope.launch {
-              try {
-                queuePlacedWithoutForm(app, collectionId, layer, placement)
-                controller.refreshLayer(layer.dataLayerId, layer.layerKey)
-              } catch (t: Throwable) {
-                error = t.message ?: t.toString()
-              }
-            }
-          }
-        },
+        onPlaced = { placed -> pendingText = PendingPlacement.of(placed).toJson() },
       )
-      error?.let {
-        Text(
-          it,
-          color = MaterialTheme.colorScheme.error,
-          modifier = Modifier.align(Alignment.TopCenter).padding(top = 96.dp).testTag("capture.error"),
-        )
-      }
 
       val collectionId = shownCollection
       val layer = pending?.let { p -> layers.firstOrNull { it.dataLayerId == p.dataLayerId && it.layerKey == p.layerKey } }
-      if (pending != null && collectionId != null && layer != null && layer.boundFormItemId != null) {
+      if (pending != null && collectionId != null && layer != null) {
         val close = {
           pendingText = null
           controller.refreshLayer(layer.dataLayerId, layer.layerKey)
@@ -269,7 +239,7 @@ private fun MapTab(viewModel: HomeViewModel, modifier: Modifier, open: (NavKey) 
               FormCaptureViewModel(
                 this[APPLICATION_KEY] as Application,
                 collectionId = collectionId,
-                formId = layer.boundFormItemId!!,
+                formId = layer.boundFormItemId,
                 layer = layer,
                 existingDraftId = pending.id,
                 geometry = pending.geometry,
@@ -279,7 +249,19 @@ private fun MapTab(viewModel: HomeViewModel, modifier: Modifier, open: (NavKey) 
             }
           },
         )
-        BackHandler { formVm.leave { close() } }
+        // The answers are not kept as a draft, so ask before throwing a filled form away.
+        var confirmDiscard by remember { mutableStateOf(false) }
+        val back = { if (formVm.hasAnswers()) confirmDiscard = true else formVm.leave { close() } }
+        BackHandler { back() }
+        if (confirmDiscard) {
+          DiscardFeatureDialog(
+            onDiscard = {
+              confirmDiscard = false
+              formVm.leave { close() }
+            },
+            onKeep = { confirmDiscard = false },
+          )
+        }
         Surface(
           Modifier
             .fillMaxSize()
@@ -294,7 +276,7 @@ private fun MapTab(viewModel: HomeViewModel, modifier: Modifier, open: (NavKey) 
         ) {
           FormCaptureScreen(
             formVm,
-            onBack = { formVm.leave { close() } },
+            onBack = { back() },
             onSubmitted = { close() },
             onTakePhoto = { target -> open(CameraDestination.from(target)) },
           )

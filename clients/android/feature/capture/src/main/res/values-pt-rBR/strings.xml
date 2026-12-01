@@ -37,4 +37,10 @@
     <string name="capture_problem_engine">Não foi possível verificar a forma. Tente novamente.</string>
     <string name="capture_notice_no_fix">Ainda sem sinal de GPS. Use o retículo, ou espere o aviso mostrar uma precisão.</string>
     <string name="capture_notice_no_center">O mapa ainda não está pronto.</string>
+    <string name="capture_gps_approximate">A localização precisa está desativada. Toque para abrir as configurações.</string>
+    <string name="capture_averaging_skipped">%1$d ignoradas: piores que %2$s m.</string>
+    <string name="capture_discard_title">Descartar esta feição?</string>
+    <string name="capture_discard_body">As respostas e as fotos que você inseriu serão perdidas.</string>
+    <string name="capture_discard_confirm">Descartar</string>
+    <string name="capture_discard_keep">Continuar editando</string>
 </resources>

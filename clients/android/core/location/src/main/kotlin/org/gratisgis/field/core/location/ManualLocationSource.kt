@@ -12,11 +12,12 @@ import kotlinx.coroutines.flow.update
 class ManualLocationSource(
   permissionGranted: Boolean = true,
   providerEnabled: Boolean = true,
+  approximateOnly: Boolean = false,
   private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) : LocationSource {
 
   private val _state = MutableStateFlow(
-    LocationState(permissionGranted = permissionGranted, providerEnabled = providerEnabled),
+    LocationState(permissionGranted = permissionGranted, approximateOnly = approximateOnly, providerEnabled = providerEnabled),
   )
   override val state: StateFlow<LocationState> get() = _state
 
@@ -37,6 +38,8 @@ class ManualLocationSource(
   override fun nowElapsedMs(): Long = clock()
 
   fun setPermission(granted: Boolean) = _state.update { it.copy(permissionGranted = granted) }
+
+  fun setApproximateOnly(on: Boolean) = _state.update { it.copy(approximateOnly = on) }
 
   fun setProviderEnabled(enabled: Boolean) = _state.update { it.copy(providerEnabled = enabled) }
 

@@ -121,4 +121,29 @@ class LocationLogicTest {
     assertEquals(f.copy(elapsedMs = 0), back)
     assertNull(GpsFix.fromEngineJson(kotlinx.serialization.json.JsonObject(emptyMap())))
   }
+
+  @Test
+  fun aFixWithNoAccuracyIsSkippedWhenThereIsALimit() {
+    val a = FixAverager(target = 2, rejectOverM = 5.0)
+    assertFalse(a.add(fix(34.0, -117.0, null, 0)))
+    assertEquals(1, a.rejected)
+    val open = FixAverager(target = 2, rejectOverM = null)
+    assertTrue(open.add(fix(34.0, -117.0, null, 0)))
+  }
+
+  @Test
+  fun approximateOnlyHasItsOwnBannerAndNeverCountsAsWatching() {
+    assertEquals(
+      GpsBanner.ApproximateOnly,
+      GpsBanners.of(LocationState(permissionGranted = false, approximateOnly = true), 0),
+    )
+  }
+
+  @Test
+  fun bothLocationPermissionsAreRequested() {
+    assertEquals(
+      listOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"),
+      LocationPermissions.REQUEST.toList(),
+    )
+  }
 }

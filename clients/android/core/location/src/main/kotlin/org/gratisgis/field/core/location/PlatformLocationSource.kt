@@ -29,7 +29,7 @@ class PlatformLocationSource(context: Context) : LocationSource {
   private val main = Looper.getMainLooper()
 
   private val _state = MutableStateFlow(
-    LocationState(permissionGranted = granted(), providerEnabled = gpsEnabled()),
+    LocationState(permissionGranted = granted(), approximateOnly = approximate(), providerEnabled = gpsEnabled()),
   )
   override val state: StateFlow<LocationState> get() = _state
 
@@ -62,7 +62,7 @@ class PlatformLocationSource(context: Context) : LocationSource {
   }
 
   override fun refreshPermission() {
-    _state.update { it.copy(permissionGranted = granted(), providerEnabled = gpsEnabled()) }
+    _state.update { it.copy(permissionGranted = granted(), approximateOnly = approximate(), providerEnabled = gpsEnabled()) }
   }
 
   @SuppressLint("MissingPermission")
@@ -93,6 +93,10 @@ class PlatformLocationSource(context: Context) : LocationSource {
 
   private fun granted(): Boolean =
     appContext.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+  /** Only coarse location is allowed (the person chose "Approximate"). */
+  private fun approximate(): Boolean =
+    !granted() && appContext.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
   private fun gpsEnabled(): Boolean = runCatching { manager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)
 

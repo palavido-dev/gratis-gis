@@ -255,6 +255,22 @@ class CaptureViewModelTest {
   }
 
   @Test
+  fun averagingCountsSkippedFixesAndAcceptDoesNothingUntilOneCounted() = runTest {
+    vm.setTemplates(listOf(pointLayer))
+    vm.start()
+    vm.setAverageEnabled(true)
+    fixAt(34.0, -117.0, 9.0)
+    vm.placeAtFix()
+    vm.acceptAverage()
+    assertEquals(0, vm.state.value.averaging!!.counted)
+    assertEquals(1, vm.state.value.averaging!!.rejected)
+    assertNull(nextPlaced())
+    fixAt(34.0, -117.0, 4.0)
+    vm.acceptAverage()
+    assertNotNull(nextPlaced())
+  }
+
+  @Test
   fun changingCollectionDropsAHalfPlacedFeature() {
     vm.setTemplates(listOf(lineLayer))
     vm.start()

@@ -8,6 +8,9 @@ sealed interface GpsBanner {
   /** The app may not read the location. Placing by map still works. */
   data object NoPermission : GpsBanner
 
+  /** Only approximate location is allowed; the GPS needs precise. Opens the app's settings. */
+  data object ApproximateOnly : GpsBanner
+
   /** GPS is switched off in the system settings. */
   data object Off : GpsBanner
 
@@ -39,7 +42,7 @@ object GpsBanners {
     fix.ageMs(nowElapsedMs) > staleAfterMs
 
   fun of(state: LocationState, nowElapsedMs: Long): GpsBanner {
-    if (!state.permissionGranted) return GpsBanner.NoPermission
+    if (!state.permissionGranted) return if (state.approximateOnly) GpsBanner.ApproximateOnly else GpsBanner.NoPermission
     if (!state.providerEnabled) return GpsBanner.Off
     val fix = state.fix
     if (fix == null || isStale(fix, nowElapsedMs)) return GpsBanner.WaitingForFix

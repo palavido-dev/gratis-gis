@@ -37,4 +37,10 @@
     <string name="capture_problem_engine">La forme n\'a pas pu être vérifiée. Réessayez.</string>
     <string name="capture_notice_no_fix">Pas encore de signal GPS. Utilisez le réticule, ou attendez que la bannière indique une précision.</string>
     <string name="capture_notice_no_center">La carte n\'est pas encore prête.</string>
+    <string name="capture_gps_approximate">La localisation précise est désactivée. Touchez pour ouvrir les réglages.</string>
+    <string name="capture_averaging_skipped">%1$d ignorées : moins précises que %2$s m.</string>
+    <string name="capture_discard_title">Abandonner cet objet?</string>
+    <string name="capture_discard_body">Les réponses et les photos saisies seront perdues.</string>
+    <string name="capture_discard_confirm">Abandonner</string>
+    <string name="capture_discard_keep">Continuer la saisie</string>
 </resources>
