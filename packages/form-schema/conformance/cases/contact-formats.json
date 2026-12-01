@@ -1,0 +1,89 @@
+{
+  "name": "contact-formats",
+  "description": "email, url and phone validation.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "mail",
+        "type": "email",
+        "label": "Email"
+      },
+      {
+        "id": "site",
+        "type": "url",
+        "label": "URL"
+      },
+      {
+        "id": "tel",
+        "type": "phone",
+        "label": "Phone"
+      },
+      {
+        "id": "mail_ok",
+        "type": "email",
+        "label": "Email ok"
+      },
+      {
+        "id": "site_ok",
+        "type": "url",
+        "label": "URL ok"
+      },
+      {
+        "id": "tel_ok",
+        "type": "phone",
+        "label": "Phone ok"
+      }
+    ]
+  },
+  "response": {
+    "mail": "not-an-email",
+    "site": "ftp//bad",
+    "tel": "abc",
+    "mail_ok": "a@b.org",
+    "site_ok": "https://gratisgis.org/x",
+    "tel_ok": "+1 (555) 010-0199"
+  },
+  "expected": {
+    "visible": {
+      "mail": true,
+      "site": true,
+      "tel": true,
+      "mail_ok": true,
+      "site_ok": true,
+      "tel_ok": true
+    },
+    "required": {
+      "mail": false,
+      "site": false,
+      "tel": false,
+      "mail_ok": false,
+      "site_ok": false,
+      "tel_ok": false
+    },
+    "calculated": {
+      "mail": "not-an-email",
+      "site": "ftp//bad",
+      "tel": "abc",
+      "mail_ok": "a@b.org",
+      "site_ok": "https://gratisgis.org/x",
+      "tel_ok": "+1 (555) 010-0199"
+    },
+    "violations": [
+      {
+        "questionId": "mail",
+        "message": "Enter a valid email address."
+      },
+      {
+        "questionId": "site",
+        "message": "Enter a valid URL."
+      },
+      {
+        "questionId": "tel",
+        "message": "Enter a valid phone number."
+      }
+    ]
+  }
+}

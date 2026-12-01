@@ -1,0 +1,153 @@
+{
+  "name": "comparison-coercion",
+  "description": "Comparing a designer literal with an answer stored as text, and in/between/matches.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "r",
+        "type": "text",
+        "label": "R"
+      },
+      {
+        "id": "eq",
+        "type": "boolean",
+        "label": "eq",
+        "calculate": {
+          "op": "eq",
+          "left": {
+            "ref": "r"
+          },
+          "right": {
+            "value": 2
+          }
+        }
+      },
+      {
+        "id": "neq",
+        "type": "boolean",
+        "label": "neq",
+        "calculate": {
+          "op": "neq",
+          "left": {
+            "ref": "r"
+          },
+          "right": {
+            "value": 2
+          }
+        }
+      },
+      {
+        "id": "gt",
+        "type": "boolean",
+        "label": "gt",
+        "calculate": {
+          "op": "gt",
+          "left": {
+            "ref": "r"
+          },
+          "right": {
+            "value": 18
+          }
+        }
+      },
+      {
+        "id": "in",
+        "type": "boolean",
+        "label": "in",
+        "calculate": {
+          "op": "in",
+          "left": {
+            "ref": "r"
+          },
+          "right": {
+            "value": "1,2,3"
+          }
+        }
+      },
+      {
+        "id": "btw",
+        "type": "boolean",
+        "label": "between",
+        "calculate": {
+          "op": "between",
+          "value": {
+            "ref": "r"
+          },
+          "min": {
+            "value": 1
+          },
+          "max": {
+            "value": 3
+          }
+        }
+      },
+      {
+        "id": "mt",
+        "type": "boolean",
+        "label": "matches",
+        "calculate": {
+          "op": "matches",
+          "left": {
+            "ref": "r"
+          },
+          "right": {
+            "value": "[0-9]+"
+          }
+        }
+      },
+      {
+        "id": "mt_sub",
+        "type": "boolean",
+        "label": "matches substring",
+        "calculate": {
+          "op": "matches",
+          "left": {
+            "value": "abc"
+          },
+          "right": {
+            "value": "b"
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "r": "2"
+  },
+  "expected": {
+    "visible": {
+      "r": true,
+      "eq": true,
+      "neq": true,
+      "gt": true,
+      "in": true,
+      "btw": true,
+      "mt": true,
+      "mt_sub": true
+    },
+    "required": {
+      "r": false,
+      "eq": false,
+      "neq": false,
+      "gt": false,
+      "in": false,
+      "btw": false,
+      "mt": false,
+      "mt_sub": false
+    },
+    "calculated": {
+      "r": "2",
+      "eq": true,
+      "neq": false,
+      "gt": false,
+      "in": true,
+      "btw": true,
+      "mt": true,
+      "mt_sub": false
+    },
+    "violations": []
+  }
+}
