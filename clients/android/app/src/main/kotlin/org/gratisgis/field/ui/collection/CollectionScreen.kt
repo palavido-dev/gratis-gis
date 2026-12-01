@@ -23,14 +23,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
-import org.gratisgis.field.ui.form.FormScreen
-import org.gratisgis.field.ui.form.FormViewModel
+import org.gratisgis.field.ui.formcapture.FormCaptureScreen
+import org.gratisgis.field.ui.formcapture.FormCaptureViewModel
 
 @Composable
 fun CollectionScreen(viewModel: CollectionViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -50,22 +51,28 @@ fun CollectionScreen(viewModel: CollectionViewModel, onBack: () -> Unit, modifie
   }
   val formTarget = s.formTarget
   if (formTarget != null) {
-    val formVm: FormViewModel = viewModel(
+    val formVm: FormCaptureViewModel = viewModel(
       key = "${formTarget.formId}:${formTarget.draftId ?: "new"}",
       factory = viewModelFactory {
         initializer {
-          FormViewModel(
+          FormCaptureViewModel(
             this[APPLICATION_KEY] as Application,
             collectionId = s.collection.id,
             formId = formTarget.formId,
             layer = formTarget.layer,
             existingDraftId = formTarget.draftId,
+            geometry = formTarget.geometry,
           )
         }
       },
     )
     BackHandler { formVm.leave { viewModel.closeForm() } }
-    FormScreen(formVm, onBack = { formVm.leave { viewModel.closeForm() } }, modifier = modifier)
+    FormCaptureScreen(
+      formVm,
+      onBack = { formVm.leave { viewModel.closeForm() } },
+      onSubmitted = { viewModel.closeForm() },
+      modifier = modifier,
+    )
     return
   }
 
@@ -104,17 +111,18 @@ fun CollectionScreen(viewModel: CollectionViewModel, onBack: () -> Unit, modifie
         )
       }
     }
-    Button(onClick = viewModel::download, enabled = !s.busy) { Text("Download offline") }
+    Button(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.testTag("collection.download")) { Text("Download offline") }
 
-    Text("Form (A1)", style = MaterialTheme.typography.titleMedium)
+    Text("Form", style = MaterialTheme.typography.titleMedium)
     Button(
       onClick = { viewModel.openBoundForm() },
       enabled = !s.busy && s.layers.any { it.boundFormItemId != null },
+      modifier = Modifier.testTag("collection.open_form"),
     ) { Text("Open bound form") }
     if (s.drafts.isNotEmpty()) {
       Text("Drafts (${s.drafts.size})", style = MaterialTheme.typography.titleSmall)
       s.drafts.forEach { d ->
-        Card(onClick = { viewModel.openBoundForm(d.id) }, modifier = Modifier.fillMaxWidth()) {
+        Card(onClick = { viewModel.openBoundForm(d.id) }, modifier = Modifier.fillMaxWidth().testTag("collection.draft")) {
           Column(Modifier.padding(12.dp)) {
             Text("Draft ${d.id.take(8)}… · form ${d.formId.take(8)}…", style = MaterialTheme.typography.bodyMedium)
             Text("Updated ${d.updatedAt}", style = MaterialTheme.typography.bodySmall)
