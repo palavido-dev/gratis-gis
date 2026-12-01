@@ -51,6 +51,15 @@ outside of npm, with their licenses and provenance.
   `apps/portal-web/src/app/items/[id]/map/map-icons.ts` by
   `scripts/gen-map-icons.cjs`, used as map point symbols.
 
+## MapLibre Native for Android
+
+- Source: [maplibre/maplibre-native](https://github.com/maplibre/maplibre-native)
+- License: BSD-2-Clause.
+- What we ship: the `org.maplibre.gl:android-sdk` library inside the
+  Android field app (`clients/android/feature/map`), fetched from Maven
+  Central at build time. It draws the map, the collection layers and the
+  offline `pmtiles://` basemap. It needs no Google Play Services.
+
 ## Android app tab icons derived from lucide
 
 - Source: [lucide](https://lucide.dev/), ISC-licensed.

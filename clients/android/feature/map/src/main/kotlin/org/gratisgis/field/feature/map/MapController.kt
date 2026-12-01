@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.map
+
+import android.graphics.PointF
+import android.graphics.RectF
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.sources.GeoJsonSource
+
+/**
+ * What the capture flow (M2) and the details screen (M3) use to talk to
+ * the map. One per [MapScreen]; pass your own to keep hold of it.
+ *
+ * Everything here is main thread only, like MapLibre itself.
+ */
+class MapController {
+
+  internal var map: MapLibreMap? = null
+  internal var style: Style? = null
+  internal var view: android.view.View? = null
+
+  /** The layers on screen, top first, and which of them are switched on. */
+  internal var layers: List<MapLayerSpec> = emptyList()
+  internal val visible = HashSet<String>()
+
+  private var sketchJson: String = EMPTY
+  private var deviceJson: String = EMPTY
+
+  private val _center = MutableStateFlow<LatLon?>(null)
+
+  /** The middle of the visible map, updated when the camera stops. */
+  val cameraCenter: StateFlow<LatLon?> get() = _center
+
+  private val _bearing = MutableStateFlow(0.0)
+  val bearing: StateFlow<Double> get() = _bearing
+
+  private val _zoom = MutableStateFlow(0.0)
+  val zoom: StateFlow<Double> get() = _zoom
+
+  private val refreshes = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 16)
+
+  /** (dataLayerId, layerKey) of layers whose source must be re-read from Room. */
+  internal val refreshRequests: SharedFlow<Pair<String, String>> get() = refreshes
+
+  internal fun cameraMoved(center: LatLon?, bearing: Double, zoom: Double) {
+    _center.value = center
+    _bearing.value = bearing
+    _zoom.value = zoom
+  }
+
+  /**
+   * Draw a temporary shape over the layers: the thing being placed.
+   * [geoJson] is a GeoJSON `FeatureCollection`: points draw as dots,
+   * lines and polygon outlines as lines, polygons with a light fill.
+   * See [MapSketch] for a builder.
+   */
+  fun setSketch(geoJson: String) {
+    sketchJson = geoJson
+    (style?.getSource(SKETCH_SOURCE) as? GeoJsonSource)?.setGeoJson(geoJson)
+  }
+
+  fun clearSketch() = setSketch(EMPTY)
+
+  /** The device's own position, drawn as a blue dot. Null removes it. M2 feeds this. */
+  fun setDeviceLocation(position: LatLon?) {
+    deviceJson = if (position == null) EMPTY else MapSketch.points(listOf(position))
+    (style?.getSource(DEVICE_SOURCE) as? GeoJsonSource)?.setGeoJson(deviceJson)
+  }
+
+  /** Re-read one layer's features from Room and redraw it (after an edit lands). */
+  fun refreshLayer(dataLayerId: String, layerKey: String) {
+    refreshes.tryEmit(dataLayerId to layerKey)
+  }
+
+  fun zoomIn() {
+    map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn())
+  }
+
+  fun zoomOut() {
+    map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut())
+  }
+
+  fun resetNorth() {
+    map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.bearingTo(0.0))
+  }
+
+  /** Move the camera over [position], keeping the zoom unless [zoom] is given. */
+  fun centerOn(position: LatLon, zoom: Double? = null) {
+    val update = if (zoom != null) {
+      org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(position.lat, position.lon), zoom)
+    } else {
+      org.maplibre.android.camera.CameraUpdateFactory.newLatLng(LatLng(position.lat, position.lon))
+    }
+    map?.animateCamera(update)
+  }
+
+  internal fun sketchJsonNow(): String = sketchJson
+  internal fun deviceJsonNow(): String = deviceJson
+
+  /** The layer under [screen] (within [radiusPx]), top layer first, or null. */
+  internal fun identifyAt(screen: PointF, radiusPx: Float): IdentifiedFeature? {
+    val m = map ?: return null
+    val rect = RectF(screen.x - radiusPx, screen.y - radiusPx, screen.x + radiusPx, screen.y + radiusPx)
+    for (spec in layers) {
+      if (spec.id !in visible) continue
+      val hit = m.queryRenderedFeatures(rect, *spec.hitLayerIds.toTypedArray()).firstOrNull() ?: continue
+      val gid = runCatching { hit.getStringProperty("_global_id") }.getOrNull() ?: hit.id() ?: continue
+      return IdentifiedFeature(spec.dataLayerId, spec.layerKey, gid)
+    }
+    return null
+  }
+
+  /** How many features of [specId] are drawn on screen right now (for tests). */
+  fun renderedFeatureCount(specId: String): Int = onMain { renderedFeatureCountNow(specId) }
+
+  private fun renderedFeatureCountNow(specId: String): Int {
+    val m = map ?: return 0
+    val spec = layers.firstOrNull { it.id == specId } ?: return 0
+    val rect = RectF(0f, 0f, (view?.width ?: 0).toFloat(), (view?.height ?: 0).toFloat())
+    return m.queryRenderedFeatures(rect, *spec.styleLayerIds.toTypedArray()).size
+  }
+
+  /** Where [position] is on screen, in pixels of the map view (for tests). */
+  fun screenPointOf(position: LatLon): PointF? = onMain {
+    map?.projection?.toScreenLocation(LatLng(position.lat, position.lon))
+  }
+
+  /** MapLibre insists on the main thread; tests call from their own. */
+  private fun <T> onMain(block: () -> T): T {
+    val looper = android.os.Looper.getMainLooper()
+    if (android.os.Looper.myLooper() === looper) return block()
+    val latch = java.util.concurrent.CountDownLatch(1)
+    var result: Result<T>? = null
+    android.os.Handler(looper).post {
+      result = runCatching(block)
+      latch.countDown()
+    }
+    latch.await()
+    return result!!.getOrThrow()
+  }
+
+  companion object {
+    const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
+    const val SKETCH_SOURCE = "gg-sketch"
+    const val DEVICE_SOURCE = "gg-device"
+  }
+}
+
+/** Builders for the GeoJSON [MapController.setSketch] takes. */
+object MapSketch {
+
+  fun points(points: List<LatLon>): String = collection(points.map { point(it) })
+
+  /** A line through [vertices], with a dot on each vertex. */
+  fun line(vertices: List<LatLon>): String = collection(
+    listOfNotNull(if (vertices.size >= 2) lineString(vertices) else null) + vertices.map { point(it) },
+  )
+
+  /** A polygon over [vertices] (closed for you), with a dot on each vertex. */
+  fun polygon(vertices: List<LatLon>): String = collection(
+    listOfNotNull(
+      when {
+        vertices.size >= 3 -> polygonFeature(vertices)
+        vertices.size == 2 -> lineString(vertices)
+        else -> null
+      },
+    ) + vertices.map { point(it) },
+  )
+
+  private fun collection(features: List<kotlinx.serialization.json.JsonElement>): String =
+    buildJsonObject {
+      put("type", "FeatureCollection")
+      put("features", JsonArray(features))
+    }.toString()
+
+  private fun position(p: LatLon): JsonArray = buildJsonArray { add(JsonPrimitive(p.lon)); add(JsonPrimitive(p.lat)) }
+
+  private fun feature(geometry: kotlinx.serialization.json.JsonObject) = buildJsonObject {
+    put("type", "Feature")
+    put("properties", buildJsonObject { })
+    put("geometry", geometry)
+  }
+
+  private fun point(p: LatLon) = feature(
+    buildJsonObject { put("type", "Point"); put("coordinates", position(p)) },
+  )
+
+  private fun lineString(v: List<LatLon>) = feature(
+    buildJsonObject { put("type", "LineString"); put("coordinates", JsonArray(v.map(::position))) },
+  )
+
+  private fun polygonFeature(v: List<LatLon>): kotlinx.serialization.json.JsonObject {
+    val ring = if (v.first() == v.last()) v else v + v.first()
+    return feature(
+      buildJsonObject {
+        put("type", "Polygon")
+        put("coordinates", JsonArray(listOf(JsonArray(ring.map(::position)))))
+      },
+    )
+  }
+}

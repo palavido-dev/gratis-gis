@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.map
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+
+/** One entry of the web map's `data.layers` that points at a data layer. */
+data class MapLayerRef(
+  val dataLayerId: String,
+  val layerKey: String,
+  val title: String?,
+  val visible: Boolean,
+)
+
+/** What the map item says, reduced to what the Android map draws. */
+data class MapDescriptor(
+  /** Top of the render stack first, as the web map stores them. */
+  val layers: List<MapLayerRef>,
+  val basemapItemId: String?,
+  val basemap: OnlineBasemap?,
+)
+
+/** A layer the device holds, as the map sees it (from `LayerEntity`). */
+data class LocalLayer(
+  val dataLayerId: String,
+  val layerKey: String,
+  val label: String,
+  val geometryType: String?,
+)
+
+/** One layer to draw, in render order. */
+data class MapLayerSpec(
+  val dataLayerId: String,
+  val layerKey: String,
+  val title: String,
+  val kind: GeometryKind,
+  val visible: Boolean,
+  val color: String,
+) {
+  /** Stable id of the layer on this collection. */
+  val id: String get() = "$dataLayerId/$layerKey"
+  val sourceId: String get() = "gg-src:$id"
+  val fillId: String get() = "gg-fill:$id"
+  val outlineId: String get() = "gg-outline:$id"
+  val lineId: String get() = "gg-line:$id"
+  val circleId: String get() = "gg-circle:$id"
+
+  /** Every MapLibre layer id this spec adds, for visibility and queries. */
+  val styleLayerIds: List<String>
+    get() = when (kind) {
+      GeometryKind.Point -> listOf(circleId)
+      GeometryKind.Line -> listOf(lineId)
+      GeometryKind.Polygon -> listOf(fillId, outlineId)
+    }
+
+  /** The id to query when asking "is anything of this layer under the finger". */
+  val hitLayerIds: List<String> get() = styleLayerIds
+}
+
+/** What a tap on a feature reports. M3 builds the details screen on it. */
+data class IdentifiedFeature(val dataLayerId: String, val layerKey: String, val globalId: String)
+
+/** Parsing of the portal's map and basemap items, and the layer order. */
+object MapDescriptors {
+
+  /**
+   * The data-layer entries of a map item, top of the stack first, and
+   * its basemap item id. Group layers, imagery and other sources are
+   * not drawn here (they are not downloaded).
+   */
+  fun parseMapItem(item: JsonObject): Pair<List<MapLayerRef>, String?> {
+    val data = item["data"] as? JsonObject ?: return emptyList<MapLayerRef>() to null
+    val refs = (data["layers"] as? JsonArray).orEmpty().mapNotNull { el ->
+      val layer = el as? JsonObject ?: return@mapNotNull null
+      val source = layer["source"] as? JsonObject ?: return@mapNotNull null
+      if (source.string("kind") != "data-layer") return@mapNotNull null
+      val itemId = source.string("itemId") ?: return@mapNotNull null
+      val key = source.string("layerKey") ?: return@mapNotNull null
+      MapLayerRef(
+        dataLayerId = itemId,
+        layerKey = key,
+        title = layer.string("title"),
+        visible = (layer["visible"] as? JsonPrimitive)?.booleanOrNull ?: true,
+      )
+    }
+    return refs to data.string("basemap")?.takeIf { it.isNotBlank() }
+  }
+
+  /**
+   * The basemap item's `data` as a raster template or a style URL.
+   * A keyed basemap draws only from the copy the server filled the key
+   * into. WMS is not drawn on Android yet: that returns null, and the
+   * map falls back to "no basemap here" rather than guessing.
+   */
+  fun parseBasemapItem(item: JsonObject): OnlineBasemap? {
+    val data = item["data"] as? JsonObject ?: return null
+    val keyed = data["keyed"] != null && data["keyed"] !is JsonNull
+    val attribution = data.string("attribution")?.let(::stripTags)
+    return when (data.string("kind")) {
+      "tile-url" -> {
+        val url = (if (keyed) data.string("resolvedTileUrl") else data.string("tileUrl")) ?: return null
+        // Vector or raster archive URLs the portal itself would read
+        // with its pmtiles protocol are not a tile template.
+        if (url.startsWith("pmtiles://") || url.startsWith("cog://")) return null
+        OnlineBasemap(tileUrl = url, attribution = attribution)
+      }
+      "style-url" -> {
+        val url = (if (keyed) data.string("resolvedStyleUrl") else data.string("styleUrl")) ?: return null
+        OnlineBasemap(styleUrl = url, attribution = attribution)
+      }
+      else -> null
+    }
+  }
+
+  /**
+   * The layers to draw, in render order (top first). Map entries come
+   * first in the web map's order, then any layer the device holds that
+   * the map no longer lists, so nothing downloaded goes missing. A
+   * layer without geometry (a table) is dropped. Each layer takes its
+   * colour from its place in the list.
+   */
+  fun orderLayers(refs: List<MapLayerRef>, local: List<LocalLayer>): List<MapLayerSpec> {
+    val byKey = local.associateBy { "${it.dataLayerId}/${it.layerKey}" }
+    val used = HashSet<String>()
+    val ordered = ArrayList<Triple<LocalLayer, String?, Boolean>>()
+    for (ref in refs) {
+      val key = "${ref.dataLayerId}/${ref.layerKey}"
+      val layer = byKey[key] ?: continue
+      if (!used.add(key)) continue
+      ordered += Triple(layer, ref.title, ref.visible)
+    }
+    for (layer in local.sortedBy { it.label }) {
+      val key = "${layer.dataLayerId}/${layer.layerKey}"
+      if (used.add(key)) ordered += Triple(layer, null, true)
+    }
+    var colorIndex = 0
+    return ordered.mapNotNull { (layer, title, visible) ->
+      val kind = GeometryKind.from(layer.geometryType) ?: return@mapNotNull null
+      MapLayerSpec(
+        dataLayerId = layer.dataLayerId,
+        layerKey = layer.layerKey,
+        title = title?.takeIf { it.isNotBlank() } ?: layer.label,
+        kind = kind,
+        visible = visible,
+        color = LayerStyle.colorFor(colorIndex++),
+      )
+    }
+  }
+
+  /** Cache form of a [MapDescriptor], written whenever it is fetched online. */
+  fun encode(d: MapDescriptor): String = buildJsonObject {
+    put(
+      "layers",
+      buildJsonArray {
+        d.layers.forEach { l ->
+          add(
+            buildJsonObject {
+              put("dataLayerId", l.dataLayerId)
+              put("layerKey", l.layerKey)
+              l.title?.let { put("title", it) }
+              put("visible", l.visible)
+            },
+          )
+        }
+      },
+    )
+    d.basemapItemId?.let { put("basemapItemId", it) }
+    d.basemap?.let { b ->
+      put(
+        "basemap",
+        buildJsonObject {
+          b.tileUrl?.let { put("tileUrl", it) }
+          b.styleUrl?.let { put("styleUrl", it) }
+          b.attribution?.let { put("attribution", it) }
+        },
+      )
+    }
+  }.toString()
+
+  fun decode(root: JsonObject): MapDescriptor = MapDescriptor(
+    layers = (root["layers"] as? JsonArray).orEmpty().mapNotNull { el ->
+      val o = el as? JsonObject ?: return@mapNotNull null
+      MapLayerRef(
+        dataLayerId = o.string("dataLayerId") ?: return@mapNotNull null,
+        layerKey = o.string("layerKey") ?: return@mapNotNull null,
+        title = o.string("title"),
+        visible = (o["visible"] as? JsonPrimitive)?.booleanOrNull ?: true,
+      )
+    },
+    basemapItemId = root.string("basemapItemId"),
+    basemap = (root["basemap"] as? JsonObject)?.let {
+      OnlineBasemap(tileUrl = it.string("tileUrl"), styleUrl = it.string("styleUrl"), attribution = it.string("attribution"))
+    },
+  )
+
+  private fun JsonObject.string(key: String): String? =
+    (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+
+  private fun stripTags(html: String): String = html.replace(Regex("<[^>]*>"), "").trim()
+}
+
+/** The box `[west, south, east, north]` around a set of GeoJSON features, or null. */
+object GeoBounds {
+  fun ofGeoJsonFeatures(features: List<JsonElement>): List<Double>? {
+    var w = Double.POSITIVE_INFINITY
+    var s = Double.POSITIVE_INFINITY
+    var e = Double.NEGATIVE_INFINITY
+    var n = Double.NEGATIVE_INFINITY
+    fun visit(el: JsonElement) {
+      val arr = el as? JsonArray ?: return
+      val first = arr.firstOrNull()
+      if (first is JsonPrimitive) {
+        val lon = first.contentOrNull?.toDoubleOrNull()
+        val lat = (arr.getOrNull(1) as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+        if (lon != null && lat != null) {
+          w = minOf(w, lon); e = maxOf(e, lon); s = minOf(s, lat); n = maxOf(n, lat)
+        }
+      } else {
+        arr.forEach(::visit)
+      }
+    }
+    for (f in features) {
+      val geometry = (f as? JsonObject)?.get("geometry") as? JsonObject ?: continue
+      visit(geometry["coordinates"] ?: continue)
+    }
+    return if (w.isFinite() && s.isFinite() && e.isFinite() && n.isFinite()) listOf(w, s, e, n) else null
+  }
+}

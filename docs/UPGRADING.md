@@ -215,7 +215,10 @@ restore the data. In order:
 2. Restore the backup you took before the upgrade. The admin Backup
    page can preview and restore an archive (this is destructive and
    asks for confirmation), or restore the host-level volume snapshots
-   if you took those.
+   if you took those. Exception: for v2.0, only the volume snapshot
+   is known to work, because 1.7 cannot start on a database whose
+   PostGIS is 3.7. Follow the order in
+   [upgrades/1.7-to-2.0.md](./upgrades/1.7-to-2.0.md).
 
 Anything written between the upgrade and the restore is lost with the
 restore. If users worked on the new release before you decided to roll
