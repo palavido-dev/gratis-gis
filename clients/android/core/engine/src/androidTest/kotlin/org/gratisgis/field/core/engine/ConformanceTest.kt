@@ -157,8 +157,9 @@ internal object Conformance {
 
   /**
    * Differences between the recorded answer and the bundle's, as one
-   * line each. Numbers compare as numbers, so `1` and `1.0` agree; a
-   * missing key and a null do not.
+   * line each. Numbers compare as doubles, so `1` and `1.0` agree (and
+   * integers above 2^53 would too; no case has one); a missing key and a
+   * null do not.
    */
   fun diff(path: String, want: JsonElement?, got: JsonElement?, out: MutableList<String>) {
     when {

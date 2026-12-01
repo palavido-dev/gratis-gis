@@ -187,6 +187,16 @@ if (WRITE) {
     it('are frozen: they change only with an ENGINE_VERSION bump', () => {
       const lock = readLock();
       expect(lock).not.toBeNull();
+      // Every bump rewrites the lock in the same commit. Without this, an
+      // old bump would leave the lock behind and a later case change could
+      // go through without a bump of its own.
+      if (lock && lock.engineVersion !== ENGINE_VERSION) {
+        throw new Error(
+          `ENGINE_VERSION is ${ENGINE_VERSION} but the conformance lock says ${lock.engineVersion}. ` +
+            'Run `pnpm -C packages/form-schema conformance:write` and commit ' +
+            'conformance/cases.lock.json with the bump.',
+        );
+      }
       const sha256 = casesHash();
       if (lock && lock.sha256 !== sha256) {
         if (lock.engineVersion === ENGINE_VERSION) {
