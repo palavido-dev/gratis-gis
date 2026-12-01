@@ -18,8 +18,9 @@ import androidx.sqlite.execSQL
     OfflinePackageEntity::class,
     QueueEntity::class,
     DraftEntity::class,
+    BlobEntity::class,
   ],
-  version = 5,
+  version = 6,
   exportSchema = true,
 )
 abstract class FieldDatabase : RoomDatabase() {
@@ -30,11 +31,12 @@ abstract class FieldDatabase : RoomDatabase() {
   abstract fun offlinePackages(): OfflinePackageDao
   abstract fun queue(): QueueDao
   abstract fun drafts(): DraftDao
+  abstract fun blobs(): BlobDao
 
   companion object {
     fun open(context: Context): FieldDatabase =
       Room.databaseBuilder(context.applicationContext, FieldDatabase::class.java, "gratisgis-field.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
         // Survive abrupt process death after a draft upsert / package write.
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .build()
@@ -100,6 +102,43 @@ abstract class FieldDatabase : RoomDatabase() {
         connection.execSQL("UPDATE queue SET mayHaveReachedServer = 1 WHERE lastAttemptAt IS NOT NULL")
         connection.execSQL("ALTER TABLE draft ADD COLUMN ownerUserId TEXT")
         connection.execSQL("ALTER TABLE draft ADD COLUMN portal TEXT")
+      }
+    }
+
+    /**
+     * v6: files captured in the field and waiting to be uploaded (A1).
+     * A new table, so nothing existing changes.
+     */
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+      override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+          "CREATE TABLE IF NOT EXISTS `blob` (" +
+            "`id` TEXT NOT NULL, " +
+            "`collectionId` TEXT NOT NULL, " +
+            "`dataLayerId` TEXT NOT NULL, " +
+            "`layerKey` TEXT NOT NULL, " +
+            "`globalId` TEXT NOT NULL, " +
+            "`fieldKey` TEXT, " +
+            "`fileName` TEXT NOT NULL, " +
+            "`mimeType` TEXT NOT NULL, " +
+            "`sizeBytes` INTEGER NOT NULL, " +
+            "`filePath` TEXT NOT NULL, " +
+            "`capturedAt` TEXT NOT NULL, " +
+            "`ownerUserId` TEXT, " +
+            "`portal` TEXT, " +
+            "`state` TEXT NOT NULL, " +
+            "`retryCount` INTEGER NOT NULL, " +
+            "`lastAttemptAt` TEXT, " +
+            "`storageKey` TEXT, " +
+            "`storageUrl` TEXT, " +
+            "`failureJson` TEXT, " +
+            "PRIMARY KEY(`id`))",
+        )
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_blob_collectionId` ON `blob` (`collectionId`)")
+        connection.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_blob_collectionId_dataLayerId_layerKey_globalId` " +
+            "ON `blob` (`collectionId`, `dataLayerId`, `layerKey`, `globalId`)",
+        )
       }
     }
   }

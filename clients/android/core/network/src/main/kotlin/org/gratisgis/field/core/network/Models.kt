@@ -131,3 +131,31 @@ data class LayerDeltaResponse(
   val nextSince: Long? = null,
   val nextAfter: String? = null,
 )
+
+/** `POST /api/storage/presign-upload`. */
+@Serializable
+data class PresignUploadRequest(
+  val kind: String,
+  val contentType: String,
+  val sizeBytes: Long,
+)
+
+/** The signed URL to PUT the bytes to, and where the object will be. */
+@Serializable
+data class PresignUploadResponse(
+  val uploadUrl: String,
+  val key: String,
+  val publicUrl: String,
+  /** The server's cap for this kind, echoed so a client can refuse early. */
+  val maxBytes: Long? = null,
+)
+
+/** `POST /api/items/{id}/layers/{key}/features/{globalId}/attachments`. */
+@Serializable
+data class RegisterAttachmentRequest(
+  val fileName: String,
+  val mime: String,
+  val sizeBytes: Long,
+  val storageKey: String,
+  val storageUrl: String,
+)

@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import io.ktor.client.engine.HttpClientEngine
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.engine.loadFromAssets
@@ -19,6 +20,8 @@ import org.gratisgis.field.core.network.PortalInfo
 import org.gratisgis.field.feature.auth.AuthSession
 import org.gratisgis.field.feature.auth.KeystoreTokenStore
 import org.gratisgis.field.feature.auth.TokenStore
+import org.gratisgis.field.feature.camera.InMemoryPhotoResultHolder
+import org.gratisgis.field.feature.camera.PhotoResultHolder
 
 /**
  * Process-wide singletons. The engine is loaded once at process start
@@ -44,6 +47,12 @@ class FieldApplication : Application() {
 
   lateinit var db: FieldDatabase
     private set
+
+  /** Captured photos: app-private files under `filesDir/blobs` and their rows. */
+  val blobStore: BlobStore by lazy { BlobStore(db, filesDir) }
+
+  /** The camera's results by form question; see [PhotoResultHolder]. */
+  val photoResults: PhotoResultHolder = InMemoryPhotoResultHolder()
 
   /** Where prepared basemap packages live: app-private, no permission. */
   val packageDir: File get() = File(filesDir, "offline-packages")

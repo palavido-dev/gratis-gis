@@ -608,6 +608,17 @@ Rules for modules that build on the shell:
   question takes `onTakePhoto(questionKey)` and the captured blob ids as plain
   parameters, and `:app` wires them to the camera and its holder. A1 defines the
   holder interface first, in its first push; F1 uses a stub until A1 merges.
+- Photos (A1): a photo is a row in the Room `blob` table (schema 6) plus a
+  JPEG under `filesDir/blobs/<account>/<id>.jpg`, never the gallery. The camera
+  scales it to 2048 px on the long edge at JPEG quality 85 (the web app sends the
+  camera's own file; the server's cap is 25 MB). `QueueDrain` uploads a
+  collection's files after the feature's insert has landed: presign, a `PUT` with
+  no `Authorization` header, then the attachment `POST`; the file is deleted only
+  after that answers 2xx. The storage key is kept on the row, so a failed
+  registration retries without sending the bytes again. A file waits while its
+  feature is still queued as an insert. `QueueDrain` takes the `BlobStore`;
+  whoever builds one (the outbox worker) passes `app.blobStore`. Discarding a
+  rejected insert in the Outbox must call `BlobStore.deleteForFeature`.
 - `ui/FieldApp.kt` is shared: each brief edits only its own `entry<...>` line, its
   own tab branch and its own shortcut line, and removes its entry from the
   destination list in `ShellNavigationTest` in the same PR. New emulator tests go

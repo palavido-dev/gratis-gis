@@ -194,3 +194,37 @@ interface QueueDao {
     return true
   }
 }
+
+@Dao
+interface BlobDao {
+  @Upsert suspend fun upsert(row: BlobEntity)
+  @Query("SELECT * FROM blob WHERE id = :id") suspend fun get(id: String): BlobEntity?
+  @Query("SELECT * FROM blob WHERE id IN (:ids)") suspend fun getAll(ids: List<String>): List<BlobEntity>
+  @Query("SELECT * FROM blob WHERE id IN (:ids)") fun observeAll(ids: List<String>): Flow<List<BlobEntity>>
+  @Query("SELECT * FROM blob ORDER BY capturedAt") suspend fun all(): List<BlobEntity>
+  @Query("SELECT * FROM blob WHERE collectionId = :collectionId ORDER BY capturedAt")
+  suspend fun forCollection(collectionId: String): List<BlobEntity>
+  @Query("SELECT * FROM blob WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId ORDER BY capturedAt")
+  suspend fun forFeature(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): List<BlobEntity>
+  @Query("SELECT * FROM blob WHERE ownerUserId IS :userId AND portal IS :portal ORDER BY capturedAt")
+  suspend fun forAccount(userId: String?, portal: String?): List<BlobEntity>
+  @Query("DELETE FROM blob WHERE id = :id") suspend fun delete(id: String)
+
+  /**
+   * Claim a file for an upload attempt, only if it is still as the
+   * caller saw it. 0 rows changed means another drain took it.
+   */
+  @Query(
+    "UPDATE blob SET state = 'uploading', lastAttemptAt = :attemptAt " +
+      "WHERE id = :id AND state = :expectedState AND lastAttemptAt IS :expectedAttemptAt",
+  )
+  suspend fun claim(id: String, expectedState: String, expectedAttemptAt: String?, attemptAt: String): Int
+
+  /** The bytes are in object storage; a retry goes straight to registering them. */
+  @Query("UPDATE blob SET storageKey = :key, storageUrl = :url WHERE id = :id")
+  suspend fun setStorage(id: String, key: String, url: String)
+
+  /** Write back the result of an attempt. */
+  @Query("UPDATE blob SET state = :state, retryCount = :retryCount, failureJson = :failureJson WHERE id = :id")
+  suspend fun settle(id: String, state: String, retryCount: Int, failureJson: String?)
+}

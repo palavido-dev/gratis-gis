@@ -2,6 +2,7 @@
 package org.gratisgis.field.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -27,11 +28,13 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import androidx.compose.ui.platform.LocalContext
 import org.gratisgis.field.BuildConfig
+import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import org.gratisgis.field.core.design.R as Design
 import org.gratisgis.field.core.design.Spacing
-import org.gratisgis.field.feature.camera.CameraPlaceholder
+import org.gratisgis.field.feature.camera.CameraScreen
 import org.gratisgis.field.feature.forms.FormPlaceholder
 import org.gratisgis.field.feature.map.FeatureDetailsPlaceholder
 import org.gratisgis.field.feature.map.MapPlaceholder
@@ -54,13 +57,30 @@ fun FieldApp(viewModel: HomeViewModel) {
   }
   val backStack = rememberNavBackStack(Main)
   val pop: () -> Unit = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
+  val app = LocalContext.current.applicationContext as FieldApplication
   NavDisplay(
     backStack = backStack,
     onBack = pop,
     entryProvider = entryProvider {
       entry<Main> { MainTabs(viewModel = viewModel, open = { backStack.add(it) }) }
       entry<FormDestination> { PushedScreen(pop) { FormPlaceholder() } }
-      entry<CameraDestination> { PushedScreen(pop) { CameraPlaceholder() } }
+      entry<CameraDestination> { key ->
+        PushedScreen(pop) {
+          val account = app.accountScope()
+          if (account != null) {
+            CameraScreen(
+              target = key.toTarget(),
+              account = account,
+              store = app.blobStore,
+              results = app.photoResults,
+              onDone = pop,
+            )
+          } else {
+            // Not reachable while signed in; keeps the destination's tag either way.
+            Box(Modifier.fillMaxSize().testTag("screen.camera"))
+          }
+        }
+      }
       entry<FeatureDetailsDestination> { PushedScreen(pop) { FeatureDetailsPlaceholder() } }
       entry<OfflineAreasDestination> { PushedScreen(pop) { OfflineAreasPlaceholder() } }
       entry<AccountDestination> { PushedScreen(pop) { AccountPlaceholder() } }
@@ -114,7 +134,10 @@ private fun DestinationShortcuts(open: (NavKey) -> Unit) {
   Column(verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
     Text(stringResource(R.string.shortcuts_title))
     Shortcut("shortcut.form", Design.string.screen_form) { open(FormDestination) }
-    Shortcut("shortcut.camera", Design.string.screen_camera) { open(CameraDestination) }
+    // A made-up target: it opens the real camera and stores real photos, for a feature that does not exist.
+    Shortcut("shortcut.camera", Design.string.screen_camera) {
+      open(CameraDestination("debug-collection", "debug-layer", "points", java.util.UUID.randomUUID().toString(), "debug-photo"))
+    }
     Shortcut("shortcut.feature_details", Design.string.screen_feature_details) { open(FeatureDetailsDestination) }
     Shortcut("shortcut.offline_areas", Design.string.screen_offline_areas) { open(OfflineAreasDestination) }
     Shortcut("shortcut.account", Design.string.screen_account) { open(AccountDestination) }

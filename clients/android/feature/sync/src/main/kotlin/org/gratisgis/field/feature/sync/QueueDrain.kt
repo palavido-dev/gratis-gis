@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.core.engine.FieldEngine
@@ -30,6 +31,10 @@ data class SyncResult(
   val rejected: Int = 0,
   val remaining: Int = 0,
   val errors: List<SyncError> = emptyList(),
+  /** Captured files (photos) uploaded after their features landed, and
+   *  how many are still on the device. See [BlobDrain]. */
+  val blobsUploaded: Int = 0,
+  val blobsRemaining: Int = 0,
 )
 
 data class SyncError(val recordId: String, val op: String, val layerKey: String, val reason: JsonObject, val terminal: Boolean)
@@ -58,6 +63,10 @@ data class SyncError(val recordId: String, val op: String, val layerKey: String,
  *  - After an update lands, the same account's later queued rows of
  *    that feature, and its cached copy, move to the head the PATCH
  *    wrote (`FeatureHeadRebase`, web `rebaseFeatureHead`).
+ *  - Once the rows are done, the files captured for this collection
+ *    (photos) are uploaded for features whose insert has landed
+ *    ([BlobDrain]); their failures are reported in `errors` and never
+ *    change a feature row's state.
  *  - Anything else thrown while replaying one row parks that row as
  *    failed with `sync.unexpected` and the drain moves on, so one bad
  *    row cannot stop the rest or sit in 'syncing'.
@@ -66,6 +75,7 @@ class QueueDrain(
   private val db: FieldDatabase,
   private val engine: FieldEngine,
   private val portal: PortalClient,
+  private val blobs: BlobStore,
 ) {
   private val json = Json { ignoreUnknownKeys = true }
 
@@ -150,10 +160,16 @@ class QueueDrain(
       }
     }
 
+    val blobResult = BlobDrain(db, engine, portal, blobs).drain(collectionId, scope, manual)
+    errors += blobResult.errors
+
     val pending = db.queue().byStatus(collectionId, "pending").count { mine(it) && ownedBy(it, currentUserId) }
     val stillFailed = db.queue().byStatus(collectionId, "failed").count { mine(it) && ownedBy(it, currentUserId) }
     val allRejected = db.queue().byStatus(collectionId, "rejected").count { mine(it) && ownedBy(it, currentUserId) }
-    return SyncResult(processed, synced, failed, allRejected, pending + stillFailed, errors)
+    return SyncResult(
+      processed, synced, failed, allRejected, pending + stillFailed, errors,
+      blobsUploaded = blobResult.uploaded, blobsRemaining = blobResult.remaining,
+    )
   }
 
   private sealed interface Replay {

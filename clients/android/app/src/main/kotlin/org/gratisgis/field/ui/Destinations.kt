@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 import org.gratisgis.field.core.design.R as Design
+import org.gratisgis.field.feature.camera.PhotoTarget
 
 /**
  * Every place the app can be, as Navigation 3 back stack keys. [Main]
@@ -22,9 +23,28 @@ data object Main : NavKey
 @Serializable
 data object FormDestination : NavKey
 
-/** 1j: the camera. Built by A1. */
+/**
+ * 1j: the camera, for one form question of one feature. Built by A1.
+ * The photos come back through the `PhotoResultHolder`, keyed by
+ * [questionKey], not through this key.
+ */
 @Serializable
-data object CameraDestination : NavKey
+data class CameraDestination(
+  val collectionId: String,
+  val dataLayerId: String,
+  val layerKey: String,
+  val globalId: String,
+  val questionKey: String,
+  val stamp: Boolean = false,
+) : NavKey {
+  fun toTarget() = PhotoTarget(collectionId, dataLayerId, layerKey, globalId, questionKey, stamp)
+
+  companion object {
+    fun from(target: PhotoTarget) = CameraDestination(
+      target.collectionId, target.dataLayerId, target.layerKey, target.globalId, target.questionKey, target.stamp,
+    )
+  }
+}
 
 /** 1h: feature details. Built by M3. */
 @Serializable

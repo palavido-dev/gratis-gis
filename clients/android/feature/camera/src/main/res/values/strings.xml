@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="camera_permission_body">Allow the camera to take photos for this form.</string>
+    <string name="camera_permission_allow">Allow camera</string>
+    <string name="camera_shutter">Take photo</string>
+    <string name="camera_retake">Retake</string>
+    <string name="camera_done">Done</string>
+    <string name="camera_delete">Delete</string>
+    <string name="camera_flash_off">Flash off</string>
+    <string name="camera_flash_on">Flash on</string>
+    <string name="camera_flash_auto">Flash auto</string>
+    <string name="camera_unavailable">The camera is not available on this device.</string>
+    <string name="camera_save_failed">The photo could not be saved. Try again.</string>
+    <string name="camera_photo_description">Photo %1$d</string>
+</resources>

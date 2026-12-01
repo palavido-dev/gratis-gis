@@ -195,3 +195,44 @@ data class DraftEntity(
   val ownerUserId: String? = null,
   val portal: String? = null,
 )
+
+/**
+ * A file captured in the field and not yet on the server (A1). Mirrors
+ * `PendingBlob` in offline-store.ts. The bytes live in app-private
+ * storage at [filePath] (see [BlobPaths]); a row exists only until the
+ * attachment is registered on the server, then both go.
+ *
+ * `state` is one of [BlobStates]. [storageKey] and [storageUrl] are set
+ * once the bytes are in object storage, so a retry after a failed
+ * registration does not upload the file again.
+ */
+@Entity(
+  tableName = "blob",
+  indices = [Index("collectionId"), Index("collectionId", "dataLayerId", "layerKey", "globalId")],
+)
+data class BlobEntity(
+  @PrimaryKey val id: String,
+  val collectionId: String,
+  val dataLayerId: String,
+  val layerKey: String,
+  /** The feature's client-made global id, which resolves before the insert replays. */
+  val globalId: String,
+  /** The attachment field or form question the file belongs to. */
+  val fieldKey: String?,
+  val fileName: String,
+  val mimeType: String,
+  val sizeBytes: Long,
+  /** Absolute path of the file inside app-private storage. */
+  val filePath: String,
+  /** Capture time, not upload time. */
+  val capturedAt: String,
+  val ownerUserId: String?,
+  val portal: String?,
+  val state: String,
+  val retryCount: Int,
+  val lastAttemptAt: String?,
+  val storageKey: String?,
+  val storageUrl: String?,
+  /** The last refusal, as an `OfflineMessageEnvelope` JSON text. */
+  val failureJson: String?,
+)
