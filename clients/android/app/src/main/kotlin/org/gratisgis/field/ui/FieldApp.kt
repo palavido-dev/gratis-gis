@@ -1,20 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +23,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -48,24 +44,20 @@ import kotlinx.coroutines.withContext
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
-import androidx.compose.ui.platform.LocalContext
-import org.gratisgis.field.BuildConfig
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
-import org.gratisgis.field.core.design.R as Design
-import org.gratisgis.field.core.design.Spacing
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.feature.camera.CameraScreen
 import org.gratisgis.field.feature.capture.CaptureOverlay
 import org.gratisgis.field.feature.capture.CaptureTemplate
 import org.gratisgis.field.feature.capture.CaptureViewModel
-import org.gratisgis.field.feature.capture.DiscardFeatureDialog
 import org.gratisgis.field.feature.capture.FieldEnginePlacement
 import org.gratisgis.field.feature.capture.LocateRequest
 import org.gratisgis.field.feature.map.GeometryKind
 import org.gratisgis.field.feature.map.MapController
-import org.gratisgis.field.feature.forms.FormPlaceholder
 import org.gratisgis.field.feature.map.FeatureDetailsPlaceholder
 import org.gratisgis.field.feature.map.MapScreen
 import org.gratisgis.field.feature.offline.AccountPlaceholder
@@ -75,29 +67,87 @@ import org.gratisgis.field.feature.outbox.observeBadge
 import org.gratisgis.field.ui.capture.PendingPlacement
 import org.gratisgis.field.ui.formcapture.FormCaptureScreen
 import org.gratisgis.field.ui.formcapture.FormCaptureViewModel
-import org.gratisgis.field.ui.home.HomeScreen
+import org.gratisgis.field.core.design.R as Design
+import org.gratisgis.field.core.database.DraftEntity
+import org.gratisgis.field.ui.collection.CollectionScreen
+import org.gratisgis.field.ui.collection.CollectionViewModel
+import org.gratisgis.field.ui.home.CollectionsScreen
 import org.gratisgis.field.ui.home.HomeViewModel
+import org.gratisgis.field.ui.home.SignInScreen
+import androidx.compose.runtime.produceState
+import androidx.activity.compose.BackHandler
 
 /**
- * The app shell. Signed out, the sign-in screen (1a) from [HomeScreen].
- * Signed in, a Navigation 3 stack whose root is the tab host.
+ * The app shell. Signed out, the sign-in screen (1a). Signed in, a
+ * Navigation 3 stack whose root is the tab host.
  */
 @Composable
 fun FieldApp(viewModel: HomeViewModel) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   if (state.signedInAs == null) {
-    HomeScreen(viewModel = viewModel)
+    SignInScreen(viewModel = viewModel)
     return
   }
   val backStack = rememberNavBackStack(Main)
   val pop: () -> Unit = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
   val app = LocalContext.current.applicationContext as FieldApplication
+  // The tab and the feature being filled in outlive the pushed screens
+  // (a collection page, the camera) that sit on top of them.
+  var tab by rememberSaveable { mutableStateOf(Tab.Collections) }
+  var pendingText by rememberSaveable { mutableStateOf<String?>(null) }
   NavDisplay(
     backStack = backStack,
     onBack = pop,
+    // A pushed screen's view models go when it is popped, so a page
+    // reopened later starts from what is on the device now.
+    entryDecorators = listOf(
+      rememberSaveableStateHolderNavEntryDecorator(),
+      rememberViewModelStoreNavEntryDecorator(),
+    ),
     entryProvider = entryProvider {
-      entry<Main> { MainTabs(viewModel = viewModel, open = { backStack.add(it) }) }
-      entry<FormDestination> { PushedScreen(pop) { FormPlaceholder() } }
+      entry<Main> {
+        MainTabs(
+          viewModel = viewModel,
+          tab = tab,
+          onTab = { tab = it },
+          pendingText = pendingText,
+          onPending = { pendingText = it },
+          open = { backStack.add(it) },
+        )
+      }
+      entry<CollectionDestination> { key ->
+        val item = state.collections.firstOrNull { it.id == key.collectionId }
+        if (item == null) {
+          // Nothing to show until the list is there (after a restart it loads a moment late);
+          // a list that loads without this collection means it is gone.
+          if (state.collections.isNotEmpty()) LaunchedEffect(Unit) { pop() }
+        } else {
+          PushedScreen(pop) {
+            val collectionVm: CollectionViewModel = viewModel(
+              key = item.id,
+              factory = viewModelFactory {
+                initializer { CollectionViewModel(app, item) }
+              },
+            )
+            CollectionScreen(
+              viewModel = collectionVm,
+              onOpenMap = {
+                viewModel.select(item)
+                tab = Tab.Map
+                pop()
+              },
+              onResumeDraft = { draft: DraftEntity ->
+                PendingPlacement.fromDraft(draft)?.let {
+                  viewModel.select(item)
+                  pendingText = it.toJson()
+                  tab = Tab.Map
+                  pop()
+                }
+              },
+            )
+          }
+        }
+      }
       entry<CameraDestination> { key ->
         PushedScreen(pop) {
           val account = app.accountScope()
@@ -124,18 +174,26 @@ fun FieldApp(viewModel: HomeViewModel) {
 
 /** The bottom navigation and the tab's content (design 1b, 1d, 3a). */
 @Composable
-private fun MainTabs(viewModel: HomeViewModel, open: (NavKey) -> Unit) {
-  var tab by rememberSaveable { mutableStateOf(Tab.Collections) }
+private fun MainTabs(
+  viewModel: HomeViewModel,
+  tab: Tab,
+  onTab: (Tab) -> Unit,
+  pendingText: String?,
+  onPending: (String?) -> Unit,
+  open: (NavKey) -> Unit,
+) {
   val app = LocalContext.current.applicationContext as FieldApplication
   // Rows not yet sent, for the Outbox tab's badge.
   val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
   Scaffold(
     bottomBar = {
-      NavigationBar {
+      // No tabs while a feature's form is open: switching away (or resuming
+      // another draft) would replace the form without closing it.
+      if (pendingText == null) NavigationBar {
         Tab.entries.forEach { t ->
           NavigationBarItem(
             selected = tab == t,
-            onClick = { tab = t },
+            onClick = { onTab(t) },
             icon = {
               if (t == Tab.Outbox && unsent > 0) {
                 BadgedBox(badge = { Badge(Modifier.testTag("badge.outbox")) { Text(unsent.toString()) } }) {
@@ -154,12 +212,15 @@ private fun MainTabs(viewModel: HomeViewModel, open: (NavKey) -> Unit) {
   ) { inner ->
     val modifier = Modifier.padding(inner)
     when (tab) {
-      Tab.Collections -> HomeScreen(
+      Tab.Collections -> CollectionsScreen(
         viewModel = viewModel,
+        onOpen = { item ->
+          viewModel.select(item)
+          open(CollectionDestination(item.id))
+        },
         modifier = modifier,
-        onTakePhoto = { target -> open(CameraDestination.from(target)) },
       )
-      Tab.Map -> MapTab(viewModel, modifier, open)
+      Tab.Map -> MapTab(viewModel, modifier, pendingText, onPending, open)
       Tab.Outbox -> OutboxScreen(app.outboxEnvironment, modifier)
     }
   }
@@ -169,12 +230,19 @@ private fun MainTabs(viewModel: HomeViewModel, open: (NavKey) -> Unit) {
  * The Map tab (design 1d, 1e): the map, and over it the capture flow.
  * Add, pick a layer, place the geometry at the crosshair or the GPS
  * fix, fill in the form (a layer with one) and submit; the new feature
- * is on the map at once from the queue. The developer shortcuts sit
- * under the map in debug builds.
+ * is on the map at once from the queue. Backing out of the form keeps
+ * the feature as a draft, place and answers, on its collection's page.
  */
 @Composable
-private fun MapTab(viewModel: HomeViewModel, modifier: Modifier, open: (NavKey) -> Unit) {
+private fun MapTab(
+  viewModel: HomeViewModel,
+  modifier: Modifier,
+  pendingText: String?,
+  onPending: (String?) -> Unit,
+  open: (NavKey) -> Unit,
+) {
   val app = LocalContext.current.applicationContext as FieldApplication
+  val scope = rememberCoroutineScope()
   val state by viewModel.state.collectAsStateWithLifecycle()
   val online by app.connectivity.online.collectAsStateWithLifecycle()
   val controller = remember { MapController() }
@@ -187,10 +255,9 @@ private fun MapTab(viewModel: HomeViewModel, modifier: Modifier, open: (NavKey) 
 
   // The layers of the collection on screen that can take a new feature.
   var shownCollection by remember { mutableStateOf<String?>(null) }
-  var layers by remember { mutableStateOf<List<LayerEntity>>(emptyList()) }
   LaunchedEffect(shownCollection) {
     val id = shownCollection
-    layers = if (id == null) emptyList() else withContext(Dispatchers.IO) { app.db.layers().forCollection(id) }
+    val layers = if (id == null) emptyList() else withContext(Dispatchers.IO) { app.db.layers().forCollection(id) }
     captureVm.setTemplates(
       layers.mapNotNull { l ->
         val kind = GeometryKind.from(l.geometryType)
@@ -199,123 +266,100 @@ private fun MapTab(viewModel: HomeViewModel, modifier: Modifier, open: (NavKey) 
     )
   }
 
-  // A placed feature waits here until its form is submitted or backed out of.
-  var pendingText by rememberSaveable { mutableStateOf<String?>(null) }
+  // A placed feature waits here until its form is submitted or left as a draft.
   val pending = remember(pendingText) { PendingPlacement.fromJson(pendingText) }
+  val pendingLayer by produceState<LayerEntity?>(null, pending?.id) {
+    value = pending?.let { p ->
+      withContext(Dispatchers.IO) { app.db.layers().get(p.collectionId, p.dataLayerId, p.layerKey) }
+    }
+  }
 
-  Column(modifier.fillMaxSize()) {
-    Box(Modifier.weight(1f)) {
-      MapScreen(
-        repository = app.mapRepository,
-        online = online,
-        preferredCollectionId = state.selected?.id,
-        controller = controller,
-        // M3 opens the details screen from the identify callback; until
-        // then the debug shortcut below is the way to reach it.
-        onIdentify = { },
-        onLocate = locate::trigger,
-        onCollectionChanged = { shownCollection = it },
-        modifier = Modifier.fillMaxSize(),
-      )
-      CaptureOverlay(
-        viewModel = captureVm,
-        location = app.locationSource,
-        controller = controller,
-        locateRequest = locate,
-        onPlaced = { placed -> pendingText = PendingPlacement.of(placed).toJson() },
-      )
+  Box(modifier.fillMaxSize()) {
+    MapScreen(
+      repository = app.mapRepository,
+      online = online,
+      preferredCollectionId = state.selected?.id,
+      controller = controller,
+      // M3 opens the feature details screen from this.
+      onIdentify = { },
+      onLocate = locate::trigger,
+      onCollectionChanged = { shownCollection = it },
+      modifier = Modifier.fillMaxSize(),
+    )
+    CaptureOverlay(
+      viewModel = captureVm,
+      location = app.locationSource,
+      controller = controller,
+      locateRequest = locate,
+      onPlaced = { placed ->
+        shownCollection?.let { onPending(PendingPlacement.of(placed, it).toJson()) }
+      },
+    )
 
-      val collectionId = shownCollection
-      val layer = pending?.let { p -> layers.firstOrNull { it.dataLayerId == p.dataLayerId && it.layerKey == p.layerKey } }
-      if (pending != null && collectionId != null && layer != null) {
-        val close = {
-          pendingText = null
-          controller.refreshLayer(layer.dataLayerId, layer.layerKey)
-        }
-        val formVm: FormCaptureViewModel = viewModel(
-          key = "map-form:${pending.id}",
-          factory = viewModelFactory {
-            initializer {
-              FormCaptureViewModel(
-                this[APPLICATION_KEY] as Application,
-                collectionId = collectionId,
-                formId = layer.boundFormItemId,
-                layer = layer,
-                existingDraftId = pending.id,
-                geometry = pending.geometry,
-                gpsFix = pending.fix,
-                keepDraft = false,
-              )
-            }
+    val layer = pendingLayer
+    if (pending != null && layer != null) {
+      val close = {
+        onPending(null)
+        controller.refreshLayer(layer.dataLayerId, layer.layerKey)
+      }
+      val formVm: FormCaptureViewModel = viewModel(
+        key = "map-form:${pending.id}:${pending.openId}",
+        factory = viewModelFactory {
+          initializer {
+            FormCaptureViewModel(
+              app,
+              collectionId = pending.collectionId,
+              formId = layer.boundFormItemId,
+              layer = layer,
+              existingDraftId = pending.id,
+              geometry = pending.geometry,
+              gpsFix = pending.fix,
+            )
+          }
+        },
+      )
+      // Backing out keeps the feature as a draft; nothing is asked. Throwing it away is asked.
+      BackHandler { formVm.leave { close() } }
+      var confirmDiscard by remember(pending.openId) { mutableStateOf(false) }
+      var photosToLose by remember(pending.openId) { mutableStateOf(0) }
+      if (confirmDiscard) {
+        DiscardDraftDialog(
+          photoCount = photosToLose,
+          onConfirm = {
+            confirmDiscard = false
+            formVm.discard { close() }
           },
+          onCancel = { confirmDiscard = false },
         )
-        // The answers are not kept as a draft, so ask before throwing a filled form away.
-        var confirmDiscard by remember { mutableStateOf(false) }
-        val back = { if (formVm.hasAnswers()) confirmDiscard = true else formVm.leave { close() } }
-        BackHandler { back() }
-        if (confirmDiscard) {
-          DiscardFeatureDialog(
-            onDiscard = {
-              confirmDiscard = false
-              formVm.leave { close() }
-            },
-            onKeep = { confirmDiscard = false },
-          )
-        }
-        Surface(
-          Modifier
-            .fillMaxSize()
-            // The map is still under the form: do not let a touch on empty form reach it.
-            .pointerInput(Unit) {
-              awaitPointerEventScope {
-                while (true) awaitPointerEvent().changes.forEach { it.consume() }
-              }
-            }
-            .testTag("capture.form"),
-          color = MaterialTheme.colorScheme.background,
-        ) {
-          FormCaptureScreen(
-            formVm,
-            onBack = { back() },
-            onSubmitted = { close() },
-            onTakePhoto = { target -> open(CameraDestination.from(target)) },
-          )
+      }
+      val askDiscard: () -> Unit = {
+        scope.launch {
+          photosToLose = formVm.photoCount()
+          confirmDiscard = true
         }
       }
+      Surface(
+        Modifier
+          .fillMaxSize()
+          // The map is still under the form: do not let a touch on empty form reach it.
+          .pointerInput(Unit) {
+            awaitPointerEventScope {
+              while (true) awaitPointerEvent().changes.forEach { it.consume() }
+            }
+          }
+          .testTag("capture.form"),
+        color = MaterialTheme.colorScheme.background,
+      ) {
+        FormCaptureScreen(
+          formVm,
+          onBack = { formVm.leave { close() } },
+          onSubmitted = { close() },
+          onTakePhoto = { target -> open(CameraDestination.from(target)) },
+          onDiscard = askDiscard,
+        )
+      }
     }
-    // Developer shortcuts: never in a release build (it would reach
-    // the crew). Debug builds, the emulator tests and the CI APK keep them.
-    if (BuildConfig.DEBUG) DestinationShortcuts(open)
   }
-}
-
-/**
- * Buttons that push each pushed destination, so every one can be
- * reached (and tested) before the screens that really lead there exist.
- * Each brief deletes the button its own flow replaces: M1's add button
- * for the form, M1's identify tap
- * for feature details, and O2's collection menu for offline areas and
- * account. Remove this composable when the list is empty. Shown in debug
- * builds only.
- */
-@Composable
-private fun DestinationShortcuts(open: (NavKey) -> Unit) {
-  // One row under the map, so the map keeps the screen. Debug builds only.
-  Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s4), modifier = Modifier.fillMaxWidth()) {
-    Shortcut("shortcut.form", Design.string.screen_form) { open(FormDestination) }
-    Shortcut("shortcut.feature_details", Design.string.screen_feature_details) { open(FeatureDetailsDestination) }
-    Shortcut("shortcut.offline_areas", Design.string.screen_offline_areas) { open(OfflineAreasDestination) }
-    Shortcut("shortcut.account", Design.string.screen_account) { open(AccountDestination) }
-  }
-}
-
-@Composable
-private fun RowScope.Shortcut(tag: String, label: Int, onClick: () -> Unit) {
-  Button(
-    onClick = onClick,
-    modifier = Modifier.weight(1f).testTag(tag),
-    contentPadding = PaddingValues(horizontal = Spacing.s4),
-  ) { Text(stringResource(label), maxLines = 1) }
 }
 
 /** A pushed screen with a Back button. Each real screen brings its own top bar later. */

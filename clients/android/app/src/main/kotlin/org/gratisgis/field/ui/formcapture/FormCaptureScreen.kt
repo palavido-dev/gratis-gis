@@ -23,6 +23,7 @@ fun FormCaptureScreen(
   onSubmitted: () -> Unit,
   modifier: Modifier = Modifier,
   onTakePhoto: (PhotoTarget) -> Unit = {},
+  onDiscard: (() -> Unit)? = null,
 ) {
   val s by viewModel.state.collectAsStateWithLifecycle()
   FormScreenContent(
@@ -41,5 +42,6 @@ fun FormCaptureScreen(
     onSaveDraft = viewModel::saveDraft,
     onSubmit = { viewModel.submit(onSubmitted) },
     modifier = modifier,
+    onDiscard = onDiscard,
   )
 }

@@ -48,15 +48,50 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$REF_TYPE" = tag ]; then
             version="${REF_NAME#android-v}"
           else
             version="$INPUT_VERSION"
           fi
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::'$version' is not MAJOR.MINOR.PATCH. Tag it android-v0.2.0, not android-v0.2.0-rc1."
+          # No leading zeros: 0.02.0 would read as 0.2.0 and collide with the real tag.
+          num='(0|[1-9][0-9]*)'
+          if ! [[ "$version" =~ ^$num\.$num\.$num$ ]]; then
+            echo "::error::'$version' is not MAJOR.MINOR.PATCH (no leading zeros). Tag it android-v0.2.0, not android-v0.2.0-rc1."
             exit 1
+          fi
+          major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"; patch="${BASH_REMATCH[3]}"
+          if [ "${#major}" -gt 4 ] || [ "${#minor}" -gt 4 ] || [ "${#patch}" -gt 4 ] \
+            || [ "$major" -ge 2000 ] || [ "$minor" -ge 1000 ] || [ "$patch" -ge 1000 ]; then
+            echo "::error::Version $version is out of range for versionCode."
+            exit 1
+          fi
+          code=$((major * 1000000 + minor * 1000 + patch))
+          if [ "$code" -le 0 ]; then
+            # Same words as clients/android/app/build.gradle.kts, so the cause is plain before any build time is spent.
+            echo "::error::Version $version gives versionCode 0; Android needs a positive one. Use 0.0.1 or higher."
+            exit 1
+          fi
+          # A phone refuses an update whose versionCode is lower than what it has,
+          # so a release can never go below the latest one already published.
+          latest=""
+          latest_code=0
+          # Listed first, so a failed listing stops the step instead of passing as "no releases".
+          tags="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName | select(startswith("android-v"))')"
+          while read -r tag; do
+            v="${tag#android-v}"
+            if [[ "$v" =~ ^$num\.$num\.$num$ ]]; then
+              c=$(( ${BASH_REMATCH[1]} * 1000000 + ${BASH_REMATCH[2]} * 1000 + ${BASH_REMATCH[3]} ))
+              if [ "$c" -gt "$latest_code" ]; then latest_code="$c"; latest="$v"; fi
+            fi
+          done <<< "$tags"
+          if [ -n "$latest" ] && [ "$code" -lt "$latest_code" ]; then
+            if [ "$REF_TYPE" = tag ]; then
+              echo "::error::Version $version is lower than the latest published release, android-v$latest. A phone would refuse the update. Use a higher version."
+              exit 1
+            fi
+            echo "::warning::Version $version is lower than the latest published release, android-v$latest. Fine for a dry run; a tag of it would be refused."
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

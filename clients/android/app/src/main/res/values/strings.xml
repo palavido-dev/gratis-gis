@@ -1,4 +1,40 @@
 <resources>
     <string name="app_name">GratisGIS Field</string>
-    <string name="shortcuts_title">Open a screen directly (preview)</string>
+    <string name="signin_portal_url">Portal URL</string>
+    <string name="signin_button">Sign in</string>
+    <string name="signin_engine_failed">The field engine did not start: %1$s</string>
+    <string name="collections_signed_in_as">Signed in as %1$s</string>
+    <string name="collections_refresh">Refresh</string>
+    <string name="collections_sign_out">Sign out</string>
+    <string name="collections_offline_catalogue">Showing the copies on this device. The portal could not be reached.</string>
+    <string name="collections_empty">No collections yet. Ask an admin to share one with you.</string>
+    <string name="collections_downloaded">Downloaded for offline use</string>
+    <string name="collection_not_downloaded">Not on this device yet. Download it to work without a signal.</string>
+    <string name="collection_downloaded">Downloaded %1$s: %2$d layers, %3$d features.</string>
+    <string name="collection_download">Download for offline use</string>
+    <string name="collection_update">Update the offline copy</string>
+    <string name="collection_downloading">Downloading: %1$d layers, %2$d features so far</string>
+    <string name="collection_open_map">Open on the map</string>
+    <string name="collection_open_map_needs_download">Download it first to add features here.</string>
+    <string name="collection_drafts_title">Drafts</string>
+    <string name="collection_draft_row">%1$s, updated %2$s</string>
+    <string name="collection_draft_discard">Discard</string>
+    <string name="collection_draft_unknown_layer">Feature</string>
+    <plurals name="collections_drafts">
+        <item quantity="one">%1$d draft</item>
+        <item quantity="other">%1$d drafts</item>
+    </plurals>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="discard_title">Discard this feature?</string>
+    <string name="discard_body_no_photos">Its answers will be deleted.</string>
+    <string name="signout_title">Sign out?</string>
+    <string name="signout_body">Signing in again needs a connection to the portal.</string>
+    <plurals name="discard_body_photos">
+        <item quantity="one">Its answers and %1$d photo will be deleted.</item>
+        <item quantity="other">Its answers and %1$d photos will be deleted.</item>
+    </plurals>
+    <plurals name="signout_body_unsent">
+        <item quantity="one">%1$d edit is not sent yet. It stays on this phone, but signing in again needs a connection to the portal.</item>
+        <item quantity="other">%1$d edits are not sent yet. They stay on this phone, but signing in again needs a connection to the portal.</item>
+    </plurals>
 </resources>

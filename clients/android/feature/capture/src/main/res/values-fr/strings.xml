@@ -39,8 +39,7 @@
     <string name="capture_notice_no_center">La carte n\'est pas encore prête.</string>
     <string name="capture_gps_approximate">La localisation précise est désactivée. Touchez pour ouvrir les réglages.</string>
     <string name="capture_averaging_skipped">%1$d ignorées : moins précises que %2$s m.</string>
-    <string name="capture_discard_title">Abandonner cet objet?</string>
-    <string name="capture_discard_body">Les réponses et les photos saisies seront perdues.</string>
-    <string name="capture_discard_confirm">Abandonner</string>
-    <string name="capture_discard_keep">Continuer la saisie</string>
+    <string name="capture_settings_title">Autoriser la localisation précise</string>
+    <string name="capture_settings_body">La localisation précise est nécessaire pour placer des entités avec le GPS. Ouvrez les réglages pour l’autoriser.</string>
+    <string name="capture_settings_open">Ouvrir les réglages</string>
 </resources>

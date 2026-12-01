@@ -1,4 +1,40 @@
 <resources>
     <string name="app_name">GratisGIS Field</string>
-    <string name="shortcuts_title">Abrir una pantalla directamente (vista previa)</string>
+    <string name="signin_portal_url">URL del portal</string>
+    <string name="signin_button">Iniciar sesión</string>
+    <string name="signin_engine_failed">El motor de campo no se inició: %1$s</string>
+    <string name="collections_signed_in_as">Sesión iniciada como %1$s</string>
+    <string name="collections_refresh">Actualizar</string>
+    <string name="collections_sign_out">Cerrar sesión</string>
+    <string name="collections_offline_catalogue">Se muestran las copias de este dispositivo. No se pudo acceder al portal.</string>
+    <string name="collections_empty">Aún no hay colecciones. Pida a un administrador que comparta una con usted.</string>
+    <string name="collections_downloaded">Descargada para uso sin conexión</string>
+    <string name="collection_not_downloaded">Aún no está en este dispositivo. Descárguela para trabajar sin señal.</string>
+    <string name="collection_downloaded">Descargada el %1$s: %2$d capas, %3$d elementos.</string>
+    <string name="collection_download">Descargar para uso sin conexión</string>
+    <string name="collection_update">Actualizar la copia sin conexión</string>
+    <string name="collection_downloading">Descargando: %1$d capas, %2$d elementos hasta ahora</string>
+    <string name="collection_open_map">Abrir en el mapa</string>
+    <string name="collection_open_map_needs_download">Descárguela primero para añadir elementos aquí.</string>
+    <string name="collection_drafts_title">Borradores</string>
+    <string name="collection_draft_row">%1$s, actualizado %2$s</string>
+    <string name="collection_draft_discard">Descartar</string>
+    <string name="collection_draft_unknown_layer">Elemento</string>
+    <plurals name="collections_drafts">
+        <item quantity="one">%1$d borrador</item>
+        <item quantity="other">%1$d borradores</item>
+    </plurals>
+    <string name="dialog_cancel">Cancelar</string>
+    <string name="discard_title">¿Descartar este elemento?</string>
+    <string name="discard_body_no_photos">Se eliminarán sus respuestas.</string>
+    <string name="signout_title">¿Cerrar sesión?</string>
+    <string name="signout_body">Para volver a iniciar sesión se necesita conexión con el portal.</string>
+    <plurals name="discard_body_photos">
+        <item quantity="one">Se eliminarán sus respuestas y %1$d foto.</item>
+        <item quantity="other">Se eliminarán sus respuestas y %1$d fotos.</item>
+    </plurals>
+    <plurals name="signout_body_unsent">
+        <item quantity="one">%1$d edición aún no se ha enviado. Se queda en este teléfono, pero para volver a iniciar sesión se necesita conexión con el portal.</item>
+        <item quantity="other">%1$d ediciones aún no se han enviado. Se quedan en este teléfono, pero para volver a iniciar sesión se necesita conexión con el portal.</item>
+    </plurals>
 </resources>

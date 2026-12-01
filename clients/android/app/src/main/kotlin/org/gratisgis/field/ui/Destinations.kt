@@ -19,9 +19,9 @@ import org.gratisgis.field.feature.camera.PhotoTarget
 @Serializable
 data object Main : NavKey
 
-/** 1f: the form over the map. Built by F1. */
+/** 1c-ish: one collection's page (download, open on the map, drafts). The form is not a destination: it opens over the map. */
 @Serializable
-data object FormDestination : NavKey
+data class CollectionDestination(val collectionId: String) : NavKey
 
 /**
  * 1j: the camera, for one form question of one feature. Built by A1.

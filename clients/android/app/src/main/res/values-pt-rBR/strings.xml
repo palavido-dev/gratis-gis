@@ -1,4 +1,40 @@
 <resources>
     <string name="app_name">GratisGIS Field</string>
-    <string name="shortcuts_title">Abrir uma tela diretamente (prévia)</string>
+    <string name="signin_portal_url">URL do portal</string>
+    <string name="signin_button">Entrar</string>
+    <string name="signin_engine_failed">O mecanismo de campo não iniciou: %1$s</string>
+    <string name="collections_signed_in_as">Conectado como %1$s</string>
+    <string name="collections_refresh">Atualizar</string>
+    <string name="collections_sign_out">Sair</string>
+    <string name="collections_offline_catalogue">Mostrando as cópias neste aparelho. Não foi possível acessar o portal.</string>
+    <string name="collections_empty">Ainda não há coleções. Peça a um administrador para compartilhar uma com você.</string>
+    <string name="collections_downloaded">Baixada para uso offline</string>
+    <string name="collection_not_downloaded">Ainda não está neste aparelho. Baixe para trabalhar sem sinal.</string>
+    <string name="collection_downloaded">Baixada em %1$s: %2$d camadas, %3$d feições.</string>
+    <string name="collection_download">Baixar para uso offline</string>
+    <string name="collection_update">Atualizar a cópia offline</string>
+    <string name="collection_downloading">Baixando: %1$d camadas, %2$d feições até agora</string>
+    <string name="collection_open_map">Abrir no mapa</string>
+    <string name="collection_open_map_needs_download">Baixe primeiro para adicionar feições aqui.</string>
+    <string name="collection_drafts_title">Rascunhos</string>
+    <string name="collection_draft_row">%1$s, atualizado %2$s</string>
+    <string name="collection_draft_discard">Descartar</string>
+    <string name="collection_draft_unknown_layer">Feição</string>
+    <plurals name="collections_drafts">
+        <item quantity="one">%1$d rascunho</item>
+        <item quantity="other">%1$d rascunhos</item>
+    </plurals>
+    <string name="dialog_cancel">Cancelar</string>
+    <string name="discard_title">Descartar esta feição?</string>
+    <string name="discard_body_no_photos">As respostas dela serão excluídas.</string>
+    <string name="signout_title">Sair?</string>
+    <string name="signout_body">Para entrar de novo é preciso ter conexão com o portal.</string>
+    <plurals name="discard_body_photos">
+        <item quantity="one">As respostas e %1$d foto serão excluídas.</item>
+        <item quantity="other">As respostas e %1$d fotos serão excluídas.</item>
+    </plurals>
+    <plurals name="signout_body_unsent">
+        <item quantity="one">%1$d edição ainda não foi enviada. Ela fica neste aparelho, mas para entrar de novo é preciso ter conexão com o portal.</item>
+        <item quantity="other">%1$d edições ainda não foram enviadas. Elas ficam neste aparelho, mas para entrar de novo é preciso ter conexão com o portal.</item>
+    </plurals>
 </resources>
