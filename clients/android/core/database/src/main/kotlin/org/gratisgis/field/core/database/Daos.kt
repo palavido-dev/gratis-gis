@@ -220,6 +220,14 @@ interface BlobDao {
   )
   suspend fun claim(id: String, expectedState: String, expectedAttemptAt: String?, attemptAt: String): Int
 
+  /** Let a feature's held photos be sent. Returns how many were released. */
+  @Query(
+    "UPDATE blob SET state = 'pending' WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId " +
+      "AND layerKey = :layerKey AND globalId = :globalId AND state = 'held' " +
+      "AND ownerUserId IS :userId AND portal IS :portal",
+  )
+  suspend fun release(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, userId: String?, portal: String?): Int
+
   /** The bytes are in object storage; a retry goes straight to registering them. */
   @Query("UPDATE blob SET storageKey = :key, storageUrl = :url WHERE id = :id")
   suspend fun setStorage(id: String, key: String, url: String)

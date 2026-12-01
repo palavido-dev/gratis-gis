@@ -4,6 +4,7 @@ package org.gratisgis.field.core.database
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,26 +13,13 @@ import java.nio.file.Files
 
 class BlobStatesTest {
   @Test
-  fun pendingIsAlwaysClaimableAndRejectedNever() {
-    assertTrue(BlobStates.isClaimable(BlobStates.PENDING, 0, null, 1_000, manual = false))
-    assertFalse(BlobStates.isClaimable(BlobStates.REJECTED, 5, 0, 1_000_000_000, manual = true))
-  }
-
-  @Test
-  fun failedWaitsOutItsBackoffUnlessManual() {
-    val last = 1_000_000L
-    assertFalse(BlobStates.isClaimable(BlobStates.FAILED, 1, last, last + 10_000, manual = false))
-    assertTrue(BlobStates.isClaimable(BlobStates.FAILED, 1, last, last + 30_000, manual = false))
-    assertTrue(BlobStates.isClaimable(BlobStates.FAILED, 3, last, last + 1, manual = true))
-    assertEquals(120_000, BlobStates.backoffMs(3))
-    assertEquals(30 * 60 * 1000L, BlobStates.backoffMs(40))
-  }
-
-  @Test
-  fun aStaleClaimIsHandedOnButAFreshOneIsNot() {
-    val last = 5_000_000L
-    assertFalse(BlobStates.isClaimable(BlobStates.UPLOADING, 0, last, last + 60_000, manual = true))
-    assertTrue(BlobStates.isClaimable(BlobStates.UPLOADING, 0, last, last + BlobStates.STALE_CLAIM_MS, manual = false))
+  fun everyStateButHeldHasAQueueStatusForTheEngine() {
+    assertEquals("pending", BlobStates.engineStatus(BlobStates.PENDING))
+    assertEquals("syncing", BlobStates.engineStatus(BlobStates.UPLOADING))
+    assertEquals("failed", BlobStates.engineStatus(BlobStates.FAILED))
+    assertEquals("rejected", BlobStates.engineStatus(BlobStates.REJECTED))
+    // A held file is never sent, so the engine is never asked about it.
+    assertNull(BlobStates.engineStatus(BlobStates.HELD))
   }
 
   @Test

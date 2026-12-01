@@ -100,7 +100,7 @@ class PhotoCaptureTest {
     assertTrue("photo file should exist", file.isFile && file.length() > 0)
     assertTrue("photo is in private storage", file.path.startsWith(java.io.File(app.filesDir, "blobs").path))
     assertEquals("image/jpeg", row.mimeType)
-    assertEquals(BlobStates.PENDING, row.state)
+    assertEquals("held until the form is submitted", BlobStates.HELD, row.state)
     assertEquals(file.length(), row.sizeBytes)
     assertEquals("debug-photo", row.fieldKey)
     assertEquals(FixtureTokens.SUBJECT, row.ownerUserId)
@@ -167,6 +167,11 @@ class PhotoCaptureTest {
     assertEquals(1, kept.retryCount)
     assertTrue("the bytes are already in storage", kept.storageKey != null)
 
+    // An automatic drain right after a failure waits out the engine's retry ladder.
+    val automatic = drain(manual = false)
+    assertEquals(0, automatic.blobsUploaded)
+    assertEquals("not tried again yet", 1, portal.requestsTo("/attachments").size)
+
     val second = drain()
     assertEquals(1, second.blobsUploaded)
     assertEquals(0, second.blobsRemaining)
@@ -192,10 +197,36 @@ class PhotoCaptureTest {
     assertTrue("nothing is uploaded for a feature the server does not have", portal.requestsTo("presign-upload").isEmpty())
   }
 
-  private fun drain(): SyncResult = runBlocking(Dispatchers.IO) {
+  @Test
+  fun aPhotoTakenWhileTheFormIsOpenIsLeftAloneUntilTheFormIsSubmitted() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    // Captured, form still open: no queued insert yet.
+    val file = seedBlob(globalId, "open-form", BlobStates.HELD)
+
+    val during = drain()
+    assertEquals(0, during.blobsUploaded)
+    assertEquals(0, during.blobsRemaining)
+    assertTrue(file.isFile)
+    assertTrue("a held photo is never sent", portal.requestsTo("presign-upload").isEmpty())
+    assertEquals(BlobStates.HELD, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+
+    // Submit: the insert is queued and the photos released in one step.
+    seedInsert(globalId)
+    val released = runBlocking(Dispatchers.IO) {
+      app.blobStore.release(scope, FixturePortal.Ids.COLLECTION, FixturePortal.Ids.DATA_LAYER, "points", globalId)
+    }
+    assertEquals(1, released)
+    val after = drain()
+    assertEquals(1, after.synced)
+    assertEquals(1, after.blobsUploaded)
+    assertFalse(file.exists())
+  }
+
+  private fun drain(manual: Boolean = true): SyncResult = runBlocking(Dispatchers.IO) {
     PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
       QueueDrain(app.db, app.engine.await(), client, app.blobStore)
-        .drain(FixturePortal.Ids.COLLECTION, scope, manual = true)
+        .drain(FixturePortal.Ids.COLLECTION, scope, manual = manual)
     }
   }
 
@@ -222,7 +253,7 @@ class PhotoCaptureTest {
     )
   }
 
-  private fun seedBlob(globalId: String, name: String): java.io.File = runBlocking(Dispatchers.IO) {
+  private fun seedBlob(globalId: String, name: String, state: String = BlobStates.PENDING): java.io.File = runBlocking(Dispatchers.IO) {
     val id = UUID.randomUUID().toString()
     val file = app.blobStore.newFile(scope, id)
     file.writeBytes(ByteArray(2048) { (it % 251).toByte() } + name.toByteArray())
@@ -241,7 +272,7 @@ class PhotoCaptureTest {
         capturedAt = Instant.now().toString(),
         ownerUserId = FixtureTokens.SUBJECT,
         portal = scope.portal,
-        state = BlobStates.PENDING,
+        state = state,
         retryCount = 0,
         lastAttemptAt = null,
         storageKey = null,

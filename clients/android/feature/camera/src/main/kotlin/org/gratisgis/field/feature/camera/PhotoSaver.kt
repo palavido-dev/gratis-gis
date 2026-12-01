@@ -66,7 +66,8 @@ class PhotoSaver(private val store: BlobStore) {
       capturedAt = now.toString(),
       ownerUserId = account.userId,
       portal = account.portal,
-      state = BlobStates.PENDING,
+      // Held until the form is submitted: the feature does not exist yet.
+      state = BlobStates.HELD,
       retryCount = 0,
       lastAttemptAt = null,
       storageKey = null,

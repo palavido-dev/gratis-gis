@@ -26,7 +26,7 @@ data class BlobDrainResult(
   val uploaded: Int = 0,
   val failed: Int = 0,
   val rejected: Int = 0,
-  /** Files still on the device for this account, for any reason. */
+  /** Files a later drain can still send: not held for an open form, not parked for a person. */
   val remaining: Int = 0,
   val errors: List<SyncError> = emptyList(),
 )
@@ -73,9 +73,7 @@ internal class BlobDrain(
     val errors = mutableListOf<SyncError>()
     for (row in mine) {
       if (Triple(row.dataLayerId, row.layerKey, row.globalId) in waitingForInsert) continue
-      val nowMs = System.currentTimeMillis()
-      val last = row.lastAttemptAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
-      if (!BlobStates.isClaimable(row.state, row.retryCount, last, nowMs, manual)) continue
+      if (!claimable(row, manual)) continue
       val claimed = db.blobs().claim(row.id, row.state, row.lastAttemptAt, Instant.now().toString()) == 1
       if (!claimed) continue
 
@@ -97,8 +95,39 @@ internal class BlobDrain(
         }
       }
     }
-    val remaining = db.blobs().forCollection(collectionId).count { scope.ownsBlob(it) && scope.samePortal(it.portal) }
+    // What a later drain can still do something about: not files held for an open form, not files parked for a person.
+    val remaining = db.blobs().forCollection(collectionId).count {
+      scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD && it.state != BlobStates.REJECTED
+    }
     return BlobDrainResult(uploaded, failed, rejected, remaining, errors)
+  }
+
+  /**
+   * Whether the engine lets this file be picked up now: the same retry
+   * ladder, stale-claim time and "Sync now skips the wait" rule as a
+   * queued row (`queue.isClaimable`). A held file is never sent.
+   */
+  private suspend fun claimable(row: BlobEntity, manual: Boolean): Boolean {
+    val status = BlobStates.engineStatus(row.state) ?: return false
+    return engine.callOrThrow(
+      "queue.isClaimable",
+      buildJsonObject {
+        put(
+          "row",
+          buildJsonObject {
+            put("dataLayerId", JsonPrimitive(row.dataLayerId))
+            put("layerKey", JsonPrimitive(row.layerKey))
+            put("globalId", JsonPrimitive(row.globalId))
+            put("queuedAt", JsonPrimitive(row.capturedAt))
+            put("syncStatus", JsonPrimitive(status))
+            row.lastAttemptAt?.let { put("lastAttemptAt", JsonPrimitive(it)) }
+            put("retryCount", JsonPrimitive(row.retryCount))
+          },
+        )
+        put("nowMs", JsonPrimitive(System.currentTimeMillis()))
+        put("options", buildJsonObject { put("ignoreBackoff", JsonPrimitive(manual)) })
+      },
+    ).jsonPrimitive.content.toBoolean()
   }
 
   private sealed interface Outcome {

@@ -72,7 +72,7 @@ class PortalClient(
         // Presigned PUTs to the storage host must not carry the
         // header (it invalidates the signature); only the api host
         // gets it.
-        sendWithoutRequest { request -> request.url.toString().startsWith(apiBaseUrl) }
+        sendWithoutRequest { request -> isApiUrl(apiBaseUrl, request.url.build()) }
       }
     }
     HttpResponseValidator {
@@ -319,6 +319,20 @@ class PortalClient(
   }
 
   companion object {
+    /**
+     * Whether [url] is under the portal's API: same scheme, host and
+     * port, and a path equal to the API path or below it. A string
+     * prefix would also match `https://host/api-other/...`, which is
+     * not the API, so the token must not go there.
+     */
+    internal fun isApiUrl(apiBaseUrl: String, url: io.ktor.http.Url): Boolean {
+      val base = runCatching { io.ktor.http.Url(apiBaseUrl.trimEnd('/')) }.getOrNull() ?: return false
+      if (url.protocol != base.protocol || url.host != base.host || url.port != base.port) return false
+      val basePath = base.encodedPath.trimEnd('/')
+      val path = url.encodedPath
+      return path == basePath || path.startsWith("$basePath/")
+    }
+
     val defaultJson: Json = Json {
       ignoreUnknownKeys = true
       explicitNulls = false

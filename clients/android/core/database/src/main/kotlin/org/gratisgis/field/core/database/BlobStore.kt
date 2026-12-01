@@ -28,6 +28,15 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
     removeFile(row)
   }
 
+  /**
+   * Let a feature's photos be uploaded. Call it in the same step that
+   * queues the feature's insert (the form's submit): until then they
+   * are `held`, because the feature is on no server yet. Returns the
+   * number released.
+   */
+  suspend fun release(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String): Int =
+    db.blobs().release(collectionId, dataLayerId, layerKey, globalId, scope.userId, scope.portal)
+
   /** Remove the photos of one feature, for a discarded insert. Only this account's own. */
   suspend fun deleteForFeature(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
     for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {

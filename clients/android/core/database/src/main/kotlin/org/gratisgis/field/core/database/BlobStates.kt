@@ -4,39 +4,37 @@ package org.gratisgis.field.core.database
 /**
  * The life of a captured file's upload. Pure, so the JVM tests cover it.
  *
- *     pending ──claim──▶ uploading ──registered──▶ (row and file deleted)
- *        ▲                   │
- *        │                   ├─ refused, may work later ──▶ failed ──claim──▶ uploading
- *        └─ no answer ───────┤
- *                            └─ refused for good ──▶ rejected (waits for a person)
+ *     held ──release (the form is submitted)──▶ pending ──claim──▶ uploading ──registered──▶ (row and file deleted)
+ *                                                  ▲                  │
+ *                                                  │                  ├─ refused, may work later ──▶ failed ──claim──▶ uploading
+ *                                                  └─ no answer ──────┤
+ *                                                                     └─ refused for good ──▶ rejected (waits for a person)
  *
- * A row left `uploading` by a drain that died is handed on after
- * [STALE_CLAIM_MS], like a stale `syncing` queue row.
+ * A photo taken while its form is open is `held`: the feature it
+ * belongs to does not exist anywhere yet, so nothing may send it.
+ * Submitting the form releases it to `pending` in the step that queues
+ * the insert; abandoning the draft deletes it.
+ *
+ * When a pending or failed file may be tried is not decided here: the
+ * drain asks the engine's `queue.isClaimable` with the status from
+ * [engineStatus], so files follow the same retry ladder and stale-claim
+ * time as queued rows, on every client.
  */
 object BlobStates {
+  const val HELD = "held"
   const val PENDING = "pending"
   const val UPLOADING = "uploading"
   const val FAILED = "failed"
   const val REJECTED = "rejected"
 
-  const val STALE_CLAIM_MS = 10 * 60 * 1000L
-  private const val BACKOFF_BASE_MS = 30_000L
-  private const val BACKOFF_CAP_MS = 30 * 60 * 1000L
-
-  /** Wait before a failed file is tried again; a manual sync skips it. */
-  fun backoffMs(retryCount: Int): Long {
-    if (retryCount <= 0) return 0
-    val shift = (retryCount - 1).coerceAtMost(20)
-    return (BACKOFF_BASE_MS shl shift).coerceAtMost(BACKOFF_CAP_MS)
+  /** The queue's status word for a file's state, or null for a file nothing may send yet. */
+  fun engineStatus(state: String): String? = when (state) {
+    PENDING -> "pending"
+    UPLOADING -> "syncing"
+    FAILED -> "failed"
+    REJECTED -> "rejected"
+    else -> null
   }
-
-  fun isClaimable(state: String, retryCount: Int, lastAttemptMs: Long?, nowMs: Long, manual: Boolean): Boolean =
-    when (state) {
-      PENDING -> true
-      FAILED -> manual || lastAttemptMs == null || nowMs - lastAttemptMs >= backoffMs(retryCount)
-      UPLOADING -> lastAttemptMs == null || nowMs - lastAttemptMs >= STALE_CLAIM_MS
-      else -> false
-    }
 
   /** The state after the server answered with a refusal. */
   fun afterRefusal(terminal: Boolean): String = if (terminal) REJECTED else FAILED
