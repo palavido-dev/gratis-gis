@@ -417,7 +417,7 @@ Changes to know about before you upgrade, each with what to do:
 
 ### Security
 
-- Updated cross-spawn and glob in the build tooling past published advisories, in the build tooling and dependencies (#1008).
+- Updated cross-spawn and glob past published advisories, in the build tooling and dependencies (#1008).
 - Every storage read, write, delete and signed upload URL now checks
   that the object belongs to the organization of the item that
   authorised it. A key, id or crafted path that names an object of
