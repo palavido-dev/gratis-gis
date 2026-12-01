@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 7,
-    "identityHash": "056ba58a33a911fb7e10ba67954bc9d9",
+    "identityHash": "5ce4229d5d248b667816bbdd5368f453",
     "entities": [
       {
         "tableName": "collection",
@@ -685,7 +685,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '056ba58a33a911fb7e10ba67954bc9d9')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5ce4229d5d248b667816bbdd5368f453')"
     ]
   }
 }
