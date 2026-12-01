@@ -58,8 +58,8 @@ data class OutboxRow(
   /** Retry puts a failed or refused row back in line. A conflict needs Re-apply, not a blind resend. */
   val canRetry: Boolean get() = status == OutboxStatus.Failed
   val canReapply: Boolean get() = status == OutboxStatus.Conflict
-  /** A row being sent cannot be thrown away from under the drain. */
-  val canDiscard: Boolean get() = status != OutboxStatus.Sending
+  /** As on the web: only a refused row (parked for a person) can be thrown away. Waiting and failed rows still retry on their own. */
+  val canDiscard: Boolean get() = entity.syncStatus == "rejected"
 }
 
 /** What the server holds for a conflicted feature. */
@@ -157,7 +157,7 @@ object OutboxModel {
 
   private fun describe(element: JsonElement?): List<Pair<String, String>> {
     var obj = element as? JsonObject ?: return emptyList()
-    (obj["properties"] as? JsonObject)?.let { if (obj["type"] != null) obj = it }
+    (obj["properties"] as? JsonObject)?.let { obj = it }
     return obj.entries
       .filter { (k, v) -> !k.startsWith("_") && v !is JsonNull }
       .take(MAX_VALUES)

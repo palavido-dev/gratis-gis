@@ -86,6 +86,7 @@ class OutboxModelTest {
         entity("w", "pending"),
         entity("s", "syncing"),
         entity("f", "failed"),
+        entity("x", "rejected"),
         entity("c", "rejected", conflict = "null"),
       ),
     ).associateBy { it.id }
@@ -93,7 +94,10 @@ class OutboxModelTest {
     assertFalse(r.getValue("c").canRetry)
     assertTrue(r.getValue("c").canReapply)
     assertFalse(r.getValue("s").canDiscard)
-    assertTrue(r.getValue("w").canDiscard)
+    assertFalse(r.getValue("w").canDiscard)
+    assertFalse(r.getValue("f").canDiscard)
+    assertTrue(r.getValue("x").canDiscard)
+    assertTrue(r.getValue("c").canDiscard)
     assertEquals("abcdef01", r.getValue("w").shortId)
   }
 

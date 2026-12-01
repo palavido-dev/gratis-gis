@@ -268,7 +268,7 @@ class OutboxTest {
     FixtureSession.install(signedIn = true)
     val discarded = mutableListOf<String>()
     app.discardHooks.add { discarded += it.id }
-    put(row("r-fail", "failed", failure = """{"code":"sync.networkUnavailable"}"""))
+    put(row("r-fail", "rejected", failure = """{"code":"sync.serverRefused","params":{"serverMessage":"Not allowed."}}"""))
     openOutbox()
 
     waitForTag("outbox.row.r-fail")

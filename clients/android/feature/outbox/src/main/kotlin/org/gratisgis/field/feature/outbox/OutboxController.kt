@@ -118,8 +118,9 @@ class OutboxController(private val env: OutboxEnvironment) {
     _state.update { it.copy(armedDiscard = null) }
     try {
       if (!owned(row)) return false
-      // Re-read: only a row that is still there and not being sent goes.
+      // Re-read: only a row that is still there and still refused goes.
       val current = env.db.queue().get(row.collectionId, row.id) ?: return false
+      if (current.syncStatus != "rejected") return false
       if (env.db.queue().deleteUnlessSending(current.collectionId, current.id) == 1) {
         env.onDiscarded(current)
         return true
