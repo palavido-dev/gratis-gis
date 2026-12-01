@@ -47,7 +47,6 @@ import org.gratisgis.field.feature.map.FeatureDetailsPlaceholder
 import org.gratisgis.field.feature.map.MapScreen
 import org.gratisgis.field.feature.offline.AccountPlaceholder
 import org.gratisgis.field.feature.offline.OfflineAreasPlaceholder
-import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.feature.outbox.OutboxScreen
 import org.gratisgis.field.feature.outbox.observeBadge
 import org.gratisgis.field.ui.home.HomeScreen
