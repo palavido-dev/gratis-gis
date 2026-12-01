@@ -25,6 +25,7 @@ Before any upgrade:
    [secret-rotation.md](./operations/secret-rotation.md).
 3. Optionally, for extra safety on big jumps: stop the stack and
    snapshot the PostgreSQL and MinIO Docker volumes at the host level.
+   `./infra/upgrade.sh` does this for you on every upgrade.
 
 See the Backups section of [deployment.md](./deployment.md) for
 details on both backup surfaces. If a restore fails and the portal
@@ -33,6 +34,23 @@ guide. `infra/restore-maintenance.sh` will not clear the flag while
 the portal tables are missing.
 
 ## 2. Upgrade
+
+The easiest way is one command. It stops the site, copies the database
+and stored files to a safety folder, installs the new version, checks it,
+and puts the safety copy back by itself if the check fails:
+
+```bash
+cd /opt/gratis-gis
+./infra/upgrade.sh              # newest release
+./infra/upgrade.sh 2.0.0        # a specific release
+./infra/upgrade.sh --check      # look first, change nothing
+```
+
+An install from before this script existed can fetch it:
+`curl -fsSL https://raw.githubusercontent.com/palavido-dev/gratis-gis/main/infra/upgrade.sh | sudo bash`. To undo
+an upgrade later: `bash /var/backups/gratisgis/pre-upgrade-<date>/upgrade.sh --rollback`.
+The rest of this section is what `deploy.sh` does, which `upgrade.sh`
+runs for you, and what to use if you want only the install step:
 
 ```bash
 cd /opt/gratis-gis
