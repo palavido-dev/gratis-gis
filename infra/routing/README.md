@@ -33,8 +33,10 @@ log and a test area. Until data is built and the engine answers, the Travel time
 hidden. On a locked portal, set `ROUTING_REGIONS` (Geofabrik ids such as `us/west-virginia`)
 instead of using the page.
 
-The NAS stack has no routing container yet: it is pasted from published images and has no
-copy of `supervisor.sh` to mount, so it needs a published routing image first.
+The NAS stack pulls `ghcr.io/palavido-dev/gratis-gis/routing` instead (`infra/routing/Dockerfile`:
+the same Valhalla digest with `supervisor.sh` baked in, because a pasted compose file has no
+checkout to mount from). Turn on its `routing` profile to start it. See docs/truenas.md.
+Keep the digest in that Dockerfile and in `docker-compose.prod.yml` the same.
 
 ## What was measured (West Virginia, one region, 2026-11-29)
 

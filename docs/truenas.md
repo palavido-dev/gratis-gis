@@ -232,6 +232,27 @@ line. In TrueNAS, add them to the app's environment. Then restart.
   less, set `1536m` and `1024`, and keep the heap about 512 MB below
   the limit. An import that stops partway and then fails with "The
   import worker stopped partway through" ran out of this memory.
+- Travel time (the travel time mode in What's Here) is off until you
+  turn it on, and needs GratisGIS 2.0 or newer (or the `edge`
+  channel). The routing container is already in this file behind a
+  `routing` profile. About 1.5 GiB of memory for one state, on top of
+  what the rest of the stack uses.
+  - **Dockge or the command line:** add `COMPOSE_PROFILES=routing` to
+    the stack's environment and redeploy.
+  - **TrueNAS ("Install via YAML"):** the app has no environment box
+    that Compose reads for this, so delete the line
+    `profiles: ["routing"]` under `routing:` in the file, then save.
+    Do it again each time you paste a new copy of the file.
+
+  Then open **Admin -> Travel time**, pick the regions you want, and
+  build. Nothing is downloaded or built until you do that, and the
+  mode stays hidden until the data is built. More than one state needs
+  more memory: set `ROUTING_MEM_LIMIT` (for example `4g` for about
+  860 MB of map extracts), and raise `ROUTING_MAX_EXTRACT_BYTES` (1 GiB
+  of downloads by default) if a build is refused. On a locked admin
+  page, set `ROUTING_REGIONS` to Geofabrik ids such as
+  `us/west-virginia`. To stop it, turn the profile off again; the built
+  data stays in the `routing-data` volume.
 - `METRICS_TOKEN` turns on Prometheus metrics at `portal-api:4000/metrics`
   for a Prometheus on the stack's network
   (docs/operations/metrics.md).
