@@ -676,6 +676,9 @@ jobs:
         env:
           JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
         run: |
+          # Room leaves a file that already exists alone, so delete the
+          # newest one and let the build write it from the entities.
+          rm -f core/database/schemas/*/6.json
           ./gradlew --no-daemon --console=plain --no-build-cache :core:database:kspDebugKotlin --rerun
           git diff --exit-code -- core/database/schemas
 
