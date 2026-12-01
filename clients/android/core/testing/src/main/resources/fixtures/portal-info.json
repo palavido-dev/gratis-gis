@@ -1,0 +1,11 @@
+{
+  "name": "Fixture Portal",
+  "version": "2.0.0",
+  "api": {
+    "baseUrl": "{{BASE}}/api"
+  },
+  "auth": {
+    "type": "oidc",
+    "issuer": "{{BASE}}/auth/realms/gratis-gis"
+  }
+}

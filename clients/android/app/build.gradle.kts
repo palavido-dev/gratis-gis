@@ -14,6 +14,12 @@ android {
     targetSdk = 36
     versionCode = 1
     versionName = "0.1.0"
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  testOptions {
+    // Animations make Compose tests flaky on a CI emulator.
+    animationsDisabled = true
   }
 
   buildTypes {
@@ -29,7 +35,7 @@ android {
   buildFeatures {
     compose = true
     aidl = false
-    buildConfig = false
+    buildConfig = true
     shaders = false
   }
 
@@ -50,6 +56,14 @@ dependencies {
   implementation(project(":feature:auth"))
   implementation(project(":feature:sync"))
   implementation(project(":core:database"))
+  implementation(project(":core:design"))
+  implementation(project(":core:location"))
+  implementation(project(":feature:map"))
+  implementation(project(":feature:capture"))
+  implementation(project(":feature:forms"))
+  implementation(project(":feature:camera"))
+  implementation(project(":feature:outbox"))
+  implementation(project(":feature:offline"))
 
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
@@ -73,6 +87,7 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
 
+  androidTestImplementation(project(":core:testing"))
   androidTestImplementation(libs.androidx.test.core)
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)

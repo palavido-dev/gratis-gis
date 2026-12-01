@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">GratisGIS Field</string>
+    <string name="shortcuts_title">Open a screen directly (preview)</string>
 </resources>

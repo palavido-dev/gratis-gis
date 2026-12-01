@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="screen_collections">Coleções</string>
+    <string name="screen_map">Mapa</string>
+    <string name="screen_outbox">Caixa de saída</string>
+    <string name="screen_capture">Captura</string>
+    <string name="screen_form">Formulário</string>
+    <string name="screen_camera">Câmera</string>
+    <string name="screen_feature_details">Detalhes da feição</string>
+    <string name="screen_offline_areas">Áreas offline</string>
+    <string name="screen_account">Conta</string>
+    <string name="placeholder_body">Esta tela está em construção.</string>
+    <string name="nav_back">Voltar</string>
+</resources>
