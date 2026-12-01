@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // :feature:map: Owned by M1 (map) and M3 (feature details). The map, layers, basemaps and the identify callback live here.
-// Placeholder screen from N1; the owning brief replaces it.
 plugins {
   alias(libs.plugins.android.library)
   alias(libs.plugins.compose.compiler)
@@ -27,8 +26,16 @@ kotlin {
 
 dependencies {
   implementation(project(":core:design"))
+  implementation(project(":core:database"))
+  implementation(project(":core:network"))
+  implementation(libs.maplibre.android)
+  implementation(libs.androidx.lifecycle.runtime.compose)
+  implementation(libs.kotlinx.coroutines.android)
+  api(libs.kotlinx.serialization.json)
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.material3)
+
+  testImplementation(libs.junit)
 }
