@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="form_yes">Sim</string>
+    <string name="form_no">Não</string>
+    <string name="form_clear">Limpar</string>
+    <string name="form_choose">Escolher</string>
+    <string name="form_pick_date">Escolher uma data</string>
+    <string name="form_pick_time">Escolher uma hora</string>
+    <string name="form_required">Obrigatório</string>
+    <string name="form_web_only">Preencha esta pergunta na web</string>
+    <string name="form_add_photo">Adicionar foto</string>
+    <string name="form_remove_photo">Remover foto</string>
+    <string name="form_no_photos">Ainda sem fotos. Elas ficam neste dispositivo e são enviadas com o registro.</string>
+    <string name="form_photo_count">Fotos: %1$d</string>
+    <string name="form_submit">Enviar</string>
+    <string name="form_save_draft">Salvar rascunho</string>
+    <string name="form_needs_update">Este formulário precisa de uma versão mais nova do app de campo (motor de formulários %1$d, este app tem %2$d). Atualize o app para preenchê-lo.</string>
+    <string name="form_back">Voltar</string>
+    <string name="form_draft_saved">Rascunho salvo</string>
+    <string name="form_unsupported_title">Preencha esta pergunta na web</string>
+    <string name="form_web_required">Esta pergunta é obrigatória, então este formulário ainda não pode ser enviado pelo celular. Preencha-o na web.</string>
+</resources>
