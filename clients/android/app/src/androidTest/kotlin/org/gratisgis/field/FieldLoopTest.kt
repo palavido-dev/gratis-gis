@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -173,7 +174,10 @@ class FieldLoopTest {
     assertTrue(rows.all { it.op == "insert" && it.syncStatus == "pending" })
     flow.tap("tab.outbox")
     flow.waitForTag("outbox.list")
-    flow.waitForTag("badge.outbox")
+    // The tab's badge counts them (it sits inside the merged tab node, so read the unmerged tree).
+    flow.waitFor(what = "the Outbox badge") {
+      compose.onAllNodesWithTag("badge.outbox", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
     Screenshots.captureScreen("loop-5-outbox-waiting")
 
     // Signal back: send now.
