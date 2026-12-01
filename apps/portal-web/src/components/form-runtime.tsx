@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import {
   applyCalculations,
+  evaluateFormState,
   isReadOnly,
   isRequired,
   isVisible,
@@ -164,6 +165,17 @@ export function FormRuntime({
 
   const pages = useMemo(() => splitIntoPages(form), [form]);
   const currentPage = pages[pageIndex] ?? pages[0]!;
+
+  // Visible and required per question path, computed once with the
+  // answers of hidden questions ignored (#1002), so what the form
+  // shows is what validate() and pruneHidden() act on.
+  const stateByPath = useMemo(
+    () =>
+      new Map(
+        evaluateFormState(form, response).questions.map((s) => [s.path, s] as const),
+      ),
+    [form, response],
+  );
 
   const errorByQuestion = useMemo(() => {
     const m = new Map<string, string>();
@@ -321,13 +333,15 @@ export function FormRuntime({
             author's side-by-side layout shows up everywhere, not
             just at the root. Mobile collapses to full-width. */}
         <LocalPreviewsContext.Provider value={previews}>
-          <PackedRows
-            questions={currentPage.questions}
-            response={response}
-            errorByQuestion={errorByQuestion}
-            readOnly={readOnly}
-            onSet={setValue}
-          />
+          <FormStateContext.Provider value={stateByPath}>
+            <PackedRows
+              questions={currentPage.questions}
+              response={response}
+              errorByQuestion={errorByQuestion}
+              readOnly={readOnly}
+              onSet={setValue}
+            />
+          </FormStateContext.Provider>
         </LocalPreviewsContext.Provider>
 
         {submitError ? (
@@ -407,6 +421,12 @@ export function FormRuntime({
  */
 const FieldPathContext = createContext('');
 
+/** Per-path visible and required, from evaluateFormState. */
+const FormStateContext = createContext<Map<
+  string,
+  { visible: boolean; required: boolean }
+> | null>(null);
+
 /** The runtime's local previews; a fallback instance outside one. */
 const LocalPreviewsContext = createContext<LocalPreviews>(new LocalPreviews());
 
@@ -446,7 +466,8 @@ function QuestionField({
 }) {
   const t = useT();
   const path = useContext(FieldPathContext);
-  if (!isVisible(q, response)) return null;
+  const state = useContext(FormStateContext)?.get(path + q.id);
+  if (!(state ? state.visible : isVisible(q, response))) return null;
 
   if (q.type === 'page') return null;
   if (q.type === 'hidden') return null;
@@ -478,7 +499,7 @@ function QuestionField({
   }
 
   const value = response[q.id];
-  const required = isRequired(q, response);
+  const required = state ? state.required : isRequired(q, response);
   const fieldId = path + q.id;
   const requiredMark = required ? (
     <span className="ml-0.5 text-danger" aria-hidden>

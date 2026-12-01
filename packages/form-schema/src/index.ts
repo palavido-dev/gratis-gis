@@ -1701,6 +1701,23 @@ function validateQuestionList(
   pathPrefix: string,
   errors: ValidationError[],
 ): void {
+  validateLevel(questions, response, effectiveResponse(questions, response), pathPrefix, errors);
+}
+
+/**
+ * `response` is the real level context (constraints, values, repeat
+ * instance arrays). `seen` is the same level with the answers of
+ * hidden questions removed (see effectiveResponse); visibleIf and
+ * required read it, so a stale answer to a hidden question cannot
+ * keep another question shown or required.
+ */
+function validateLevel(
+  questions: Question[],
+  response: Response,
+  seen: Response,
+  pathPrefix: string,
+  errors: ValidationError[],
+): void {
   for (const q of questions) {
     if (
       q.type === 'page' ||
@@ -1720,7 +1737,7 @@ function validateQuestionList(
         // recurse naturally: the instance object becomes the
         // context, so a repeat inside a repeat reads its own
         // instance array off the parent instance.
-        if (!isVisible(q, response)) continue;
+        if (!isVisible(q, seen)) continue;
         const instances = response[q.id];
         if (!Array.isArray(instances)) continue;
         for (let i = 0; i < instances.length; i += 1) {
@@ -1743,11 +1760,11 @@ function validateQuestionList(
       // hidden group hides its children (the renderer skips it), so
       // they are not checked: a required question inside it blocked
       // the submit with an error about a field nobody could see.
-      if (!isVisible(q, response)) continue;
-      validateQuestionList(q.children, response, pathPrefix, errors);
+      if (!isVisible(q, seen)) continue;
+      validateLevel(q.children, response, seen, pathPrefix, errors);
       continue;
     }
-    if (!isVisible(q, response)) continue;
+    if (!isVisible(q, seen)) continue;
 
     const value = response[q.id];
     // An unticked acknowledge box is no answer, the same as an
@@ -1763,7 +1780,7 @@ function validateQuestionList(
     // so the respondent is told to fill in a field that does not
     // exist. Everything else about the question still validates.
     if (
-      isRequired(q, response) &&
+      isRequired(q, seen) &&
       empty &&
       !isUncapturable(q.type)
     ) {
@@ -2512,11 +2529,53 @@ function calculateLevel(
 }
 
 /**
+ * The response as visibility and requiredness should read it: the
+ * answers of hidden questions are removed, repeatedly, until nothing
+ * more changes. A question that is hidden is not part of the answer,
+ * so another question's `visibleIf` or `required` must not see what
+ * it used to hold (#1002). One pass is not enough: hiding a parent
+ * can hide its child, which can hide a grandchild. Keys only ever
+ * leave, so the loop ends after at most one pass per question.
+ *
+ * `questions` is one level (the form, or a repeat group's children);
+ * repeat instances are separate levels and are not entered. The
+ * returned object is `response` itself when nothing was removed.
+ */
+export function effectiveResponse(questions: Question[], response: Response): Response {
+  let eff = response;
+  for (;;) {
+    const hidden: string[] = [];
+    collectHidden(questions, eff, true, hidden);
+    const drop = hidden.filter((id) => id in eff);
+    if (drop.length === 0) return eff;
+    const next: Response = { ...eff };
+    for (const id of drop) delete next[id];
+    eff = next;
+  }
+}
+
+function collectHidden(
+  questions: Question[],
+  eff: Response,
+  parentVisible: boolean,
+  out: string[],
+): void {
+  for (const q of questions) {
+    const visible = parentVisible && isVisible(q, eff);
+    if (!visible) out.push(q.id);
+    // Non-repeat group children answer at this level (#288); a repeat
+    // group's children live inside its instances.
+    if (q.type === 'group' && !q.repeat) collectHidden(q.children, eff, visible, out);
+  }
+}
+
+/**
  * Strip values for hidden fields so submissions don't leak data the
  * respondent never confirmed. Called by the runtime before submit.
  */
 export function pruneHidden(form: FormSchema, response: Response): Response {
   const out: Response = {};
+  const seen = effectiveResponse(form.questions, response);
   // Walk the tree manually instead of via walkQuestions so we can
   // tell repeat groups (which carry their full instance array at
   // response[group.id]) apart from non-repeat groups (whose children
@@ -2545,18 +2604,18 @@ export function pruneHidden(form: FormSchema, response: Response): Response {
           // objects. Keep it as-is. We deliberately do NOT recurse
           // into children -- their values live inside instances,
           // not at top-level keys.
-          if (!isVisible(q, response)) continue;
+          if (!isVisible(q, seen)) continue;
           if (q.id in response) out[q.id] = response[q.id];
           continue;
         }
         // Non-repeat group: children write to top-level (#288),
         // so recurse and let them be picked up individually. A hidden
         // group drops its children's answers, like validate skips them.
-        if (!isVisible(q, response)) continue;
+        if (!isVisible(q, seen)) continue;
         walk(q.children);
         continue;
       }
-      if (!isVisible(q, response)) continue;
+      if (!isVisible(q, seen)) continue;
       if (q.id in response) out[q.id] = response[q.id];
     }
   }
