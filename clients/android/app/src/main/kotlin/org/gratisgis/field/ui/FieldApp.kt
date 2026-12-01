@@ -2,6 +2,7 @@
 package org.gratisgis.field.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,7 +42,7 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import org.gratisgis.field.core.design.R as Design
 import org.gratisgis.field.core.design.Spacing
-import org.gratisgis.field.feature.camera.CameraPlaceholder
+import org.gratisgis.field.feature.camera.CameraScreen
 import org.gratisgis.field.feature.forms.FormPlaceholder
 import org.gratisgis.field.feature.map.FeatureDetailsPlaceholder
 import org.gratisgis.field.feature.map.MapScreen
@@ -65,13 +66,30 @@ fun FieldApp(viewModel: HomeViewModel) {
   }
   val backStack = rememberNavBackStack(Main)
   val pop: () -> Unit = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
+  val app = LocalContext.current.applicationContext as FieldApplication
   NavDisplay(
     backStack = backStack,
     onBack = pop,
     entryProvider = entryProvider {
       entry<Main> { MainTabs(viewModel = viewModel, open = { backStack.add(it) }) }
       entry<FormDestination> { PushedScreen(pop) { FormPlaceholder() } }
-      entry<CameraDestination> { PushedScreen(pop) { CameraPlaceholder() } }
+      entry<CameraDestination> { key ->
+        PushedScreen(pop) {
+          val account = app.accountScope()
+          if (account != null) {
+            CameraScreen(
+              target = key.toTarget(),
+              account = account,
+              store = app.blobStore,
+              results = app.photoResults,
+              onDone = pop,
+            )
+          } else {
+            // Not reachable while signed in; keeps the destination's tag either way.
+            Box(Modifier.fillMaxSize().testTag("screen.camera"))
+          }
+        }
+      }
       entry<FeatureDetailsDestination> { PushedScreen(pop) { FeatureDetailsPlaceholder() } }
       entry<OfflineAreasDestination> { PushedScreen(pop) { OfflineAreasPlaceholder() } }
       entry<AccountDestination> { PushedScreen(pop) { AccountPlaceholder() } }
@@ -111,7 +129,11 @@ private fun MainTabs(viewModel: HomeViewModel, open: (NavKey) -> Unit) {
   ) { inner ->
     val modifier = Modifier.padding(inner)
     when (tab) {
-      Tab.Collections -> HomeScreen(viewModel = viewModel, modifier = modifier)
+      Tab.Collections -> HomeScreen(
+        viewModel = viewModel,
+        modifier = modifier,
+        onTakePhoto = { target -> open(CameraDestination.from(target)) },
+      )
       Tab.Map -> MapTab(viewModel, modifier, open)
       Tab.Outbox -> OutboxScreen(app.outboxEnvironment, modifier)
     }
@@ -144,7 +166,7 @@ private fun MapTab(viewModel: HomeViewModel, modifier: Modifier, open: (NavKey) 
  * Buttons that push each pushed destination, so every one can be
  * reached (and tested) before the screens that really lead there exist.
  * Each brief deletes the button its own flow replaces: M1's add button
- * for the form, A1's photo question for the camera, M1's identify tap
+ * for the form, M1's identify tap
  * for feature details, and O2's collection menu for offline areas and
  * account. Remove this composable when the list is empty. Shown in debug
  * builds only.
@@ -154,7 +176,6 @@ private fun DestinationShortcuts(open: (NavKey) -> Unit) {
   // One row under the map, so the map keeps the screen. Debug builds only.
   Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s4), modifier = Modifier.fillMaxWidth()) {
     Shortcut("shortcut.form", Design.string.screen_form) { open(FormDestination) }
-    Shortcut("shortcut.camera", Design.string.screen_camera) { open(CameraDestination) }
     Shortcut("shortcut.feature_details", Design.string.screen_feature_details) { open(FeatureDetailsDestination) }
     Shortcut("shortcut.offline_areas", Design.string.screen_offline_areas) { open(OfflineAreasDestination) }
     Shortcut("shortcut.account", Design.string.screen_account) { open(AccountDestination) }

@@ -31,6 +31,10 @@ data class AccountScope(val userId: String, val portal: String) {
   fun ownsDraft(row: DraftEntity): Boolean =
     owns(row.ownerUserId, row.portal)
 
+  /** A captured file is its account's, by the same rule as a draft. */
+  fun ownsBlob(row: BlobEntity): Boolean =
+    owns(row.ownerUserId, row.portal)
+
   /** See [ownsDraft]; the drain applies the same rule. */
   fun ownsQueueRow(row: QueueEntity): Boolean =
     owns(row.ownerUserId, row.portal)

@@ -26,6 +26,7 @@ import org.gratisgis.field.core.database.DraftEntity
 import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.engine.CallResult
+import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.forms.FieldEngineFormEngine
 import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.FormSnapshot
@@ -37,20 +38,6 @@ import org.gratisgis.field.feature.sync.FeatureEdit
 import org.gratisgis.field.feature.sync.FeatureQueue
 import java.time.Instant
 import java.util.UUID
-
-/**
- * Hands the photos a submitted form carries to the camera lane, which
- * attaches them to the new feature. [None] until that lane is wired in
- * `:app`. [featureId] is the record's `globalId`; [photos] maps a
- * question id to the blob ids captured for it.
- */
-fun interface PhotoLinker {
-  suspend fun link(featureId: String, photos: Map<String, List<String>>)
-
-  companion object {
-    val None = PhotoLinker { _, _ -> }
-  }
-}
 
 data class FormCaptureState(
   val layerLabel: String,
@@ -80,7 +67,6 @@ class FormCaptureViewModel(
   /** Where the record goes. The map lane supplies a real one; until it
    *  merges the collection screen passes the centre of the offline area. */
   private val geometry: JsonElement?,
-  private val photoLinker: PhotoLinker = PhotoLinker.None,
 ) : AndroidViewModel(application) {
 
   private val app get() = getApplication<Application>() as FieldApplication
@@ -94,6 +80,7 @@ class FormCaptureViewModel(
 
   private var session: FormSession? = null
   private var submitted = false
+  private var photoWatch: kotlinx.coroutines.Job? = null
   private val persistLock = Mutex()
   /** Answers are applied one at a time, each on the result of the last. */
   private val answerLock = Mutex()
@@ -127,6 +114,15 @@ class FormCaptureViewModel(
       val initial = draft?.let { json.parseToJsonElement(it.responseJson).jsonObject } ?: JsonObject(emptyMap())
       val snap = s.open(initial)
       _state.update { it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap) }
+      // The camera's result holder is the one place a photo question's
+      // blob ids live while the form is open: seed it from the restored
+      // draft, then follow it (a photo taken or deleted in the camera
+      // changes the answer here).
+      for (q in s.photoIds) {
+        // Always set, even when empty: a previous form's photos must not carry over.
+        app.photoResults.set(q, AnswerCodec.toBlobIds(snap.response[q]))
+      }
+      photoWatch = viewModelScope.launch { app.photoResults.photos.collect { applyPhotos(s, it) } }
     } catch (t: Throwable) {
       _state.update { it.copy(message = t.message ?: t.toString()) }
     } finally {
@@ -171,15 +167,28 @@ class FormCaptureViewModel(
     }
   }
 
-  /** The camera lane captured [blobId] for the photo question [questionKey]. */
-  fun addPhoto(questionKey: String, blobId: String) {
-    val current = AnswerCodec.toBlobIds(_state.value.snapshot.response[questionKey])
-    setAnswer(questionKey, AnswerCodec.fromBlobIds(current + blobId), null)
+  /** What the camera needs to take a photo for [questionKey] of this record. */
+  fun photoTarget(questionKey: String) = PhotoTarget(
+    collectionId = collectionId,
+    dataLayerId = layer.dataLayerId,
+    layerKey = layer.layerKey,
+    globalId = _state.value.draftId,
+    questionKey = questionKey,
+  )
+
+  /** Make each photo question's answer the holder's list for it. */
+  private suspend fun applyPhotos(s: FormSession, held: Map<String, List<String>>) {
+    for (q in s.photoIds) {
+      val want = held[q].orEmpty()
+      val have = AnswerCodec.toBlobIds(_state.value.snapshot.response[q])
+      if (want != have) setAnswer(q, AnswerCodec.fromBlobIds(want), null)
+    }
   }
 
+  /** The form's own remove button: the photo goes from the answer and from the device. */
   fun removePhoto(questionKey: String, blobId: String) {
-    val current = AnswerCodec.toBlobIds(_state.value.snapshot.response[questionKey])
-    setAnswer(questionKey, AnswerCodec.fromBlobIds(current - blobId), null)
+    app.photoResults.remove(questionKey, blobId)
+    viewModelScope.launch { runCatching { app.blobStore.delete(blobId) } }
   }
 
   /** Write the draft now. A draft with no answers is not worth keeping. */
@@ -238,6 +247,11 @@ class FormCaptureViewModel(
             val engine = app.engine.await()
             val featureId = _state.value.draftId
             val stamped = stamp(layer, out.properties, owner.userId)
+            // The photos may be sent now. This comes before the insert is
+            // queued, never after: a drain between the two would send the
+            // record without them. Released photos with no queued insert
+            // are skipped by the drain, so a failure below loses nothing.
+            app.blobStore.release(owner, collectionId, layer.dataLayerId, layer.layerKey, featureId)
             FeatureQueue(app.db, engine).enqueue(
               FeatureEdit(
                 collectionId = collectionId,
@@ -252,8 +266,9 @@ class FormCaptureViewModel(
                 portal = owner.portal,
               ),
             )
-            photoLinker.link(featureId, out.photos)
             submitted = true
+            photoWatch?.cancel()
+            for (q in out.photos.keys) app.photoResults.clear(q)
             app.db.drafts().delete(featureId)
             _state.update { it.copy(snapshot = out.snapshot) }
             onDone()
@@ -288,6 +303,8 @@ class FormCaptureViewModel(
   }
 
   override fun onCleared() {
+    // The holder is shared: leave nothing of this form for the next.
+    session?.photoIds?.forEach { app.photoResults.clear(it) }
     // The answers are written after every change; this only covers a
     // change still in flight when the screen is torn down.
     // Off the main thread: a slow disk must never hold the UI.

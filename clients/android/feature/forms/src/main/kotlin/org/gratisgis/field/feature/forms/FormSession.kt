@@ -51,7 +51,8 @@ class FormSession(schema: JsonObject, private val engine: FormEngine) {
   val engineSchema: JsonObject = FormModelParser.withoutQuestion(schema, geometryQuestionId(schema))
   val model: FormModel = FormModelParser.parse(schema)
 
-  private val photoIds: List<String> = collect(model.questions) { it.kind == QuestionKind.PHOTO }
+  /** The ids of the form's photo questions: their answers are blob ids. */
+  val photoIds: List<String> = collect(model.questions) { it.kind == QuestionKind.PHOTO }
 
   /** Start from [initial] (a restored draft or empty). */
   suspend fun open(initial: JsonObject): FormSnapshot = refresh(FormSnapshot(response = initial))

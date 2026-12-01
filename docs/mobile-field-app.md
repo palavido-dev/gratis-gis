@@ -608,6 +608,28 @@ Rules for modules that build on the shell:
   question takes `onTakePhoto(questionKey)` and the captured blob ids as plain
   parameters, and `:app` wires them to the camera and its holder. A1 defines the
   holder interface first, in its first push; F1 uses a stub until A1 merges.
+- Photos (A1): a photo is a row in the Room `blob` table (schema 6) plus a
+  JPEG under `filesDir/blobs/<account>/<id>.jpg`, never the gallery. The camera
+  scales it to 2048 px on the long edge at JPEG quality 85 (the web app sends the
+  camera's own file; the server's cap is 25 MB; the web could adopt the same
+  numbers). A photo taken while a form is open is `held`: its feature is on no
+  server yet, so nothing sends it. The form's submit releases the feature's
+  photos (`BlobStore.release`) before it queues the insert. The camera hands blob
+  ids back through `PhotoResultHolder`, keyed by question; `:app` follows the
+  holder and keeps the question's answer equal to it.
+  Two kinds of file, told apart by `fieldKey`. A form photo has the question key.
+  `QueueDrain` uploads it just before the feature's insert (presign, a `PUT` with
+  no `Authorization` header) and puts `[{name, mimeType, sizeBytes, url, key}]` in
+  the properties under the question, the shape the web runtime stores; the file
+  is deleted once the insert lands. A layer attachment has no question key: it is
+  uploaded after its feature exists (presign, `PUT`, then the attachment `POST`),
+  and deleted after that answers 2xx. In both, the storage key is kept on the
+  row, so a retry does not send the bytes again, and when a file may be retried
+  comes from the engine's `queue.isClaimable`. `DrainContext` carries the
+  `BlobStore`. Discarding a rejected insert in the Outbox deletes its photos
+  (a `discardHooks` entry). Sign-out keeps the account's photos, because queued
+  inserts still need them; `BlobStore.deleteForAccount` is for an explicit
+  "remove this account's data".
 - `ui/FieldApp.kt` is shared: each brief edits only its own `entry<...>` line, its
   own tab branch and its own shortcut line, and removes its entry from the
   destination list in `ShellNavigationTest` in the same PR. New emulator tests go

@@ -224,3 +224,57 @@ interface QueueDao {
     return true
   }
 }
+
+@Dao
+interface BlobDao {
+  @Upsert suspend fun upsert(row: BlobEntity)
+  @Query("SELECT * FROM blob WHERE id = :id") suspend fun get(id: String): BlobEntity?
+  @Query("SELECT * FROM blob WHERE id IN (:ids)") suspend fun getAll(ids: List<String>): List<BlobEntity>
+  @Query("SELECT * FROM blob WHERE id IN (:ids)") fun observeAll(ids: List<String>): Flow<List<BlobEntity>>
+  @Query("SELECT * FROM blob ORDER BY capturedAt") suspend fun all(): List<BlobEntity>
+  @Query("SELECT * FROM blob WHERE collectionId = :collectionId ORDER BY capturedAt")
+  suspend fun forCollection(collectionId: String): List<BlobEntity>
+  @Query("SELECT * FROM blob WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId ORDER BY capturedAt")
+  suspend fun forFeature(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): List<BlobEntity>
+  @Query("SELECT * FROM blob WHERE ownerUserId IS :userId AND portal IS :portal ORDER BY capturedAt")
+  suspend fun forAccount(userId: String?, portal: String?): List<BlobEntity>
+  @Query("DELETE FROM blob WHERE id = :id") suspend fun delete(id: String)
+
+  /**
+   * Files a drain can still upload on their own: layer attachments
+   * (no form question) that are pending or failed. A form's photos go
+   * with the feature's insert instead, so they are counted by its queue
+   * row. Emits on every change, so the app reschedules the background drain.
+   */
+  @Query("SELECT COUNT(*) FROM blob WHERE fieldKey IS NULL AND state IN ('pending', 'failed')")
+  fun observeSendableCount(): Flow<Int>
+
+  @Query("SELECT DISTINCT collectionId FROM blob WHERE fieldKey IS NULL AND state IN ('pending', 'failed')")
+  suspend fun sendableCollectionIds(): List<String>
+
+  /**
+   * Claim a file for an upload attempt, only if it is still as the
+   * caller saw it. 0 rows changed means another drain took it.
+   */
+  @Query(
+    "UPDATE blob SET state = 'uploading', lastAttemptAt = :attemptAt " +
+      "WHERE id = :id AND state = :expectedState AND lastAttemptAt IS :expectedAttemptAt",
+  )
+  suspend fun claim(id: String, expectedState: String, expectedAttemptAt: String?, attemptAt: String): Int
+
+  /** Let a feature's held photos be sent. Returns how many were released. */
+  @Query(
+    "UPDATE blob SET state = 'pending' WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId " +
+      "AND layerKey = :layerKey AND globalId = :globalId AND state = 'held' " +
+      "AND ownerUserId IS :userId AND portal IS :portal",
+  )
+  suspend fun release(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, userId: String?, portal: String?): Int
+
+  /** The bytes are in object storage; a retry goes straight to registering them. */
+  @Query("UPDATE blob SET storageKey = :key, storageUrl = :url, storedAt = :storedAt WHERE id = :id")
+  suspend fun setStorage(id: String, key: String, url: String, storedAt: String)
+
+  /** Write back the result of an attempt. */
+  @Query("UPDATE blob SET state = :state, retryCount = :retryCount, failureJson = :failureJson WHERE id = :id")
+  suspend fun settle(id: String, state: String, retryCount: Int, failureJson: String?)
+}

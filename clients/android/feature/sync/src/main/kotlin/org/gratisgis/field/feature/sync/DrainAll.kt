@@ -16,7 +16,7 @@ data class DrainAllResult(
 )
 
 /**
- * Drain every collection that has queued rows, for the account in
+ * Drain every collection that has queued rows or photos waiting, for the account in
  * [DrainContext]. [QueueDrain] sends at most one row per feature per
  * call (the head of its chain), so a feature with several queued edits
  * needs several passes; this repeats while a pass sent something.
@@ -27,7 +27,7 @@ object DrainAll {
   private const val MAX_PASSES = 5
 
   suspend fun run(ctx: DrainContext, manual: Boolean): DrainAllResult {
-    val drain = QueueDrain(ctx.db, ctx.engine, ctx.portal)
+    val drain = QueueDrain(ctx.db, ctx.engine, ctx.portal, ctx.blobs)
     var synced = 0
     var last = DrainAllResult()
     repeat(MAX_PASSES) {
@@ -36,12 +36,15 @@ object DrainAll {
       var rejected = 0
       var remaining = 0
       val errors = mutableListOf<SyncError>()
-      for (collectionId in ctx.db.queue().queuedCollectionIds()) {
+      // Collections with queued rows, and ones with only photos left
+      // to upload (their feature already landed).
+      val collections = (ctx.db.queue().queuedCollectionIds() + ctx.db.blobs().sendableCollectionIds()).distinct()
+      for (collectionId in collections) {
         val r = drain.drain(collectionId, ctx.scope, manual)
-        passSynced += r.synced
+        passSynced += r.synced + r.blobsUploaded
         failed += r.failed
         rejected += r.rejected
-        remaining += r.remaining
+        remaining += r.remaining + r.blobsRemaining
         errors += r.errors
       }
       synced += passSynced

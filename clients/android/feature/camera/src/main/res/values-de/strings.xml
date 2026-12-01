@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="camera_permission_body">Erlaube den Kamerazugriff, um Fotos für dieses Formular aufzunehmen.</string>
+    <string name="camera_permission_allow">Kamera erlauben</string>
+    <string name="camera_shutter">Foto aufnehmen</string>
+    <string name="camera_retake">Wiederholen</string>
+    <string name="camera_done">Fertig</string>
+    <string name="camera_delete">Löschen</string>
+    <string name="camera_flash_off">Blitz aus</string>
+    <string name="camera_flash_on">Blitz an</string>
+    <string name="camera_flash_auto">Blitz automatisch</string>
+    <string name="camera_unavailable">Auf diesem Gerät ist keine Kamera verfügbar.</string>
+    <string name="camera_save_failed">Das Foto konnte nicht gespeichert werden. Versuche es erneut.</string>
+    <string name="camera_photo_description">Foto %1$d</string>
+</resources>
