@@ -321,7 +321,7 @@ gg_recover() {
   say "      stopping the site"
   "${COMPOSE[@]}" --profile '*' stop >> "$log" 2>&1 || true
   if [[ "$restore" == "1" ]]; then
-    say "      putting your data back from the safety copy"
+    say "      putting your data back from the safety copy, to be sure it is as it was"
     gg_restore_volumes "$HELPER_IMAGE" "$dir" >> "$log" 2>&1 \
       || { say "      the restore did not finish; see $log"; return 1; }
   else
@@ -352,6 +352,24 @@ gg_recover() {
   return 0
 }
 
+# The command that works as typed: the copy folder is root-only, and the
+# install may not be in /opt/gratis-gis or the current folder.
+gg_rollback_cmd() {
+  printf 'sudo GRATIS_DIR=%q bash %q --rollback %q' "$ROOT" "$1/upgrade.sh" "$1"
+}
+
+# Add what failed to the log before the way back replaces the containers.
+gg_save_failure_logs() {
+  [[ -n "$GG_DIR" && -d "$GG_DIR" ]] || return 0
+  {
+    echo ""
+    echo "=== container states at the failure ==="
+    "${COMPOSE[@]}" ps --all 2>&1 || true
+    echo "=== portal-migrate log ==="
+    "${COMPOSE[@]}" logs --no-color --tail=200 portal-migrate 2>&1 || true
+  } >> "$GG_DIR/upgrade.log" 2>/dev/null || true
+}
+
 manual_help() {
   local dir="$1"
   cat <<EOF
@@ -359,9 +377,11 @@ manual_help() {
 The automatic way back did not finish. Your safety copy is intact:
   $dir
 Nothing in it has been changed or deleted. To try again:
-  bash $dir/upgrade.sh --rollback $dir
-If that fails too, open an issue and attach $dir/rollback.log
-and the output of ./infra/doctor.sh.
+  $(gg_rollback_cmd "$dir")
+If that fails too, open an issue and attach $dir/rollback.log,
+$dir/upgrade.log and the output of ./infra/doctor.sh.
+Look through the logs first for anything private (host names, addresses)
+and remove it before you attach them.
 EOF
 }
 
@@ -371,6 +391,7 @@ gg_on_exit() {
   local rc=$?
   trap - EXIT INT TERM
   trap '' HUP
+  { exec 1>&3 2>&4; } 2>/dev/null || true
   gg_kill_child
   local phase="$GG_PHASE" keep_list=""
   GG_PHASE=""
@@ -378,6 +399,7 @@ gg_on_exit() {
     copy)
       say ""
       say "Stopped while copying your data. Putting the site back as it was."
+      GG_LOG=""
       keep_list="$(mktemp)"
       cp "$GG_DIR/running-services" "$keep_list" 2>/dev/null || : > "$keep_list"
       [[ -n "$GG_DIR" && "$GG_DIR" == "$GG_SNAPSHOT_ROOT"/pre-upgrade-* ]] && rm -rf "$GG_DIR"
@@ -388,9 +410,10 @@ gg_on_exit() {
     deploy)
       say ""
       say "The upgrade stopped before it was checked. Going back to the old version."
+      gg_save_failure_logs
       if gg_recover "$GG_DIR" 1; then
         [[ -n "$GG_MARKER" ]] && rm -f "$GG_MARKER"
-        say "You are back on the old version with your data as it was. The log is in $GG_DIR/upgrade.log"
+        say "You are back on the old version with your data as it was. The logs are in $GG_DIR (upgrade.log, deploy.log)"
         rc=2
       else
         manual_help "$GG_DIR"
@@ -427,6 +450,7 @@ main() {
     shift
   done
 
+  GG_SNAPSHOT_ROOT="$(readlink -m "$GG_SNAPSHOT_ROOT")"
   ROOT="$(gg_find_root)" || die "cannot find a GratisGIS install. Run this from the install folder, or set GRATIS_DIR=/path/to/gratis-gis."
   cd "$ROOT"
   COMPOSE=(docker compose -f infra/docker-compose.prod.yml --env-file infra/.env.prod)
@@ -443,6 +467,9 @@ main() {
   # safety copies go to, and git never touches it.
   GG_MARKER="$ROOT/.git/gratisgis-upgrade-in-progress"
   TARGET_COMMIT=""
+  # The exit handler must print to the terminal, not into whatever
+  # redirection (the copy's log file) was active when the signal came.
+  exec 3>&1 4>&2
   trap gg_on_exit EXIT
   trap 'exit 130' INT TERM
 
@@ -469,7 +496,7 @@ main() {
 An earlier upgrade was stopped before it finished, and the site may be
 stopped or half upgraded. Nothing has been changed by this run.
 Finish the job first:
-  bash ${prev_dir:-<safety copy folder>}/upgrade.sh --rollback
+  $(gg_rollback_cmd "${prev_dir:-<safety copy folder>}")
 That puts the site back on the version and data it had before that
 upgrade. Do not run ./infra/deploy.sh now: on an old checkout it would
 install the newest release without a safety copy.
@@ -509,7 +536,8 @@ EOF
       say "That copy was never finished, so your data is left as it is and the old site is started again."
     fi
     gg_confirm
-    step 1 "Going back"
+    say ""
+    say "Going back"
     GG_PHASE=manual
     gg_write_marker rollback
     if gg_recover "$GG_DIR" "$restore"; then
@@ -695,18 +723,18 @@ EOF
 
   # ---------------------------------------------------------------
   step 4 "Installing $to_ref (downloading, building, updating the database)"
-  say "      This is the long part. Details go to $GG_DIR/upgrade.log"
+  say "      This is the long part. Details go to $GG_DIR/deploy.log"
   GG_PHASE=deploy
   gg_write_marker deploy
   git reset --hard --quiet "$TARGET_COMMIT"
-  gg_run_deploy "$GG_LOG" "$to_ref"
+  gg_run_deploy "$GG_DIR/deploy.log" "$to_ref"
   local deploy_rc="$GG_RC" problem=""
 
   # ---------------------------------------------------------------
   step 5 "Checking that everything came up"
   if [[ "$deploy_rc" -ne 0 ]]; then
     problem="the install step failed (code $deploy_rc). Last lines of the log:
-$(tail -n 15 "$GG_LOG" | sed 's/^/        /')"
+$(tail -n 15 "$GG_DIR/deploy.log" | sed 's/^/        /')"
   else
     local probs
     probs="$(gg_stack_problems)"
@@ -741,6 +769,7 @@ $({ grep '^FAIL' "$GG_DIR/doctor-after.txt" || true; } | sed 's/^/        /')"
   if [[ -n "$problem" ]]; then
     say ""
     say "The upgrade did not work: $problem"
+    gg_save_failure_logs
     step 6 "Going back to $from_desc"
     if gg_recover "$GG_DIR" 1; then
       GG_PHASE=""
@@ -753,7 +782,8 @@ $({ grep '^FAIL' "$GG_DIR/doctor-after.txt" || true; } | sed 's/^/        /')"
       else
         say "You are back on $from_desc, but doctor.sh reports problems; see $GG_DIR/doctor-rollback.txt."
       fi
-      say "Please open an issue and attach $GG_DIR/upgrade.log so we can fix the upgrade."
+      say "Please open an issue and attach $GG_DIR/upgrade.log and $GG_DIR/deploy.log so we can fix the upgrade."
+      say "(Look through them for anything private, such as host names, before you attach them.)"
       exit 2
     fi
     GG_PHASE=manual
@@ -771,7 +801,7 @@ $({ grep '^FAIL' "$GG_DIR/doctor-after.txt" || true; } | sed 's/^/        /')"
   say "  The safety copy is kept in $GG_DIR"
   say "  ($(du -sh "$GG_DIR" 2>/dev/null | cut -f1)). Once you are happy with the new version,"
   say "  delete it to get the space back:  rm -rf $GG_DIR"
-  say "  To undo the upgrade later:        bash $GG_DIR/upgrade.sh --rollback $GG_DIR"
+  say "  To undo the upgrade later:        $(gg_rollback_cmd "$GG_DIR")"
   say "  (anything saved since the upgrade would be lost, except backup archives)"
 }
 
