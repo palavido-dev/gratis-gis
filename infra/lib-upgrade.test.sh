@@ -160,6 +160,10 @@ echo x > "$work/cp/pre-upgrade-1/MANIFEST"; echo x > "$work/cp/pre-upgrade-2/MAN
 gg_mark_complete "$work/cp/pre-upgrade-1"
 eq "$(gg_latest_complete "$work/cp" 'pre-upgrade-*')" "$work/cp/pre-upgrade-1" "newest complete copy"
 
+# printed paths are quoted so they survive a copy and paste
+ROOT="/opt/my site"
+eq "$(source <(sed -n '/^gg_rollback_cmd()/,/^}/p' "$root/infra/upgrade.sh"); gg_rollback_cmd "/var/b ackups/x")" "sudo GRATIS_DIR=/opt/my\\ site bash /var/b\\ ackups/x/upgrade.sh --rollback /var/b\\ ackups/x" "quoted rollback command"
+
 # --- disk check ------------------------------------------------------
 gg_disk_check "$work" "$work" 1024 1024 >/dev/null || fail "small copy should fit"
 if gg_disk_check "$work" "$work" 999999999999 1024 >/dev/null; then fail "huge copy should not fit"; fi

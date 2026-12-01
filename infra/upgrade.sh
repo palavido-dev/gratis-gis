@@ -355,7 +355,7 @@ gg_recover() {
 # The command that works as typed: the copy folder is root-only, and the
 # install may not be in /opt/gratis-gis or the current folder.
 gg_rollback_cmd() {
-  printf 'sudo GRATIS_DIR=%s bash %s/upgrade.sh --rollback %s' "$ROOT" "$1" "$1"
+  printf 'sudo GRATIS_DIR=%q bash %q --rollback %q' "$ROOT" "$1/upgrade.sh" "$1"
 }
 
 # Add what failed to the log before the way back replaces the containers.
@@ -380,6 +380,8 @@ Nothing in it has been changed or deleted. To try again:
   $(gg_rollback_cmd "$dir")
 If that fails too, open an issue and attach $dir/rollback.log,
 $dir/upgrade.log and the output of ./infra/doctor.sh.
+Look through the logs first for anything private (host names, addresses)
+and remove it before you attach them.
 EOF
 }
 
@@ -781,6 +783,7 @@ $({ grep '^FAIL' "$GG_DIR/doctor-after.txt" || true; } | sed 's/^/        /')"
         say "You are back on $from_desc, but doctor.sh reports problems; see $GG_DIR/doctor-rollback.txt."
       fi
       say "Please open an issue and attach $GG_DIR/upgrade.log and $GG_DIR/deploy.log so we can fix the upgrade."
+      say "(Look through them for anything private, such as host names, before you attach them.)"
       exit 2
     fi
     GG_PHASE=manual
