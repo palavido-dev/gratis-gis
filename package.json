@@ -70,7 +70,8 @@
   "pnpm": {
     "overrides": {
       "effect": "^3.22.1",
-      "glob": ">=14.0.2",
+      "glob": "^14.0.6",
+      "cross-spawn": "^7.1.0",
       "minimatch": ">=11.0.1",
       "path-scurry": "^2.0.0",
       "fast-uri": "^3.1.9",
