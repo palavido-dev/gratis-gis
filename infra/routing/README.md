@@ -35,7 +35,7 @@ instead of using the page.
 
 The NAS stack pulls `ghcr.io/palavido-dev/gratis-gis/routing` instead (`infra/routing/Dockerfile`:
 the same Valhalla digest with `supervisor.sh` baked in, because a pasted compose file has no
-checkout to mount from). Set `COMPOSE_PROFILES=routing` to start it. See docs/truenas.md.
+checkout to mount from). Turn on its `routing` profile to start it. See docs/truenas.md.
 Keep the digest in that Dockerfile and in `docker-compose.prod.yml` the same.
 
 ## What was measured (West Virginia, one region, 2026-11-29)

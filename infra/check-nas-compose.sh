@@ -479,6 +479,15 @@ if str(env.get("GRATIS_HTTP_PORT")) != "8085" or str(env.get("GRATIS_S3_PORT")) 
 print("compose port override ok")
 PY
 
+# The routing image and the VPS routing service must run the same
+# Valhalla build. Bump both together.
+dockerfile_digest="$(grep -E '^FROM ghcr.io/valhalla/valhalla@sha256:' "$REPO_ROOT/infra/routing/Dockerfile" | sed 's/.*@//')"
+prod_digest="$(grep -oE 'ghcr.io/valhalla/valhalla@sha256:[0-9a-f]+' "$REPO_ROOT/infra/docker-compose.prod.yml" | head -1 | sed 's/.*@//')"
+if [ -z "$dockerfile_digest" ] || [ "$dockerfile_digest" != "$prod_digest" ]; then
+  echo "Valhalla digest differs: infra/routing/Dockerfile ($dockerfile_digest) vs docker-compose.prod.yml ($prod_digest)" >&2
+  exit 1
+fi
+
 # Travel time is opt-in: no routing container without the profile, and
 # with it, a published image that shares routing-data with portal-worker.
 python3 - "$tmp/config-default.json" "$tmp/config-routing.json" <<'PY'

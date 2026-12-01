@@ -2481,7 +2481,7 @@ services:
       - gg-staging:/var/lib/gg-staging
       # Admin -> Geocoding: downloads, TIGER cache and the built index.
       - geocoder-data:/var/lib/gratis/geocoder
-      # Admin -> Routing: map extracts handed to the routing container.
+      # Admin -> Travel time: map extracts handed to the routing container.
       - routing-data:/var/lib/gratis/routing
     depends_on:
       portal-api:
@@ -2574,13 +2574,15 @@ services:
     networks:
       - gratis-net
 
-  # Travel time (#857). Off unless the routing profile is on. In Dockge
-  # or the TrueNAS custom app editor, add this environment variable and
-  # redeploy:
+  # Travel time (#857). Off unless the routing profile is on.
   #
-  #   COMPOSE_PROFILES=routing
+  #   Dockge or the command line: add COMPOSE_PROFILES=routing to the
+  #   stack's environment and redeploy.
+  #   TrueNAS "Install via YAML" has no environment box for this: delete
+  #   the `profiles: ["routing"]` line below instead (and again whenever
+  #   you paste a new copy of this file).
   #
-  # Then open Admin -> Routing, pick regions and build. Nothing is
+  # Then open Admin -> Travel time, pick regions and build. Nothing is
   # downloaded or built until an admin asks, and nothing is global by
   # default. The container never reaches the network; portal-api is its
   # only caller. One state needs about 1.5 GiB of memory while it builds
@@ -2814,7 +2816,7 @@ volumes:
   # Managed geocoder (portal-worker). Deleting it only costs a rebuild.
   geocoder-data:
   # Travel time (#857): map extracts, built routing tiles and build log.
-  # Deleting it only costs a rebuild from Admin -> Routing.
+  # Deleting it only costs a rebuild from Admin -> Travel time.
   routing-data:
 
 networks:
