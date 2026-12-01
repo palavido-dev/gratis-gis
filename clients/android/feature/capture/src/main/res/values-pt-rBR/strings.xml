@@ -39,8 +39,7 @@
     <string name="capture_notice_no_center">O mapa ainda não está pronto.</string>
     <string name="capture_gps_approximate">A localização precisa está desativada. Toque para abrir as configurações.</string>
     <string name="capture_averaging_skipped">%1$d ignoradas: piores que %2$s m.</string>
-    <string name="capture_discard_title">Descartar esta feição?</string>
-    <string name="capture_discard_body">As respostas e as fotos que você inseriu serão perdidas.</string>
-    <string name="capture_discard_confirm">Descartar</string>
-    <string name="capture_discard_keep">Continuar editando</string>
+    <string name="capture_settings_title">Permitir localização precisa</string>
+    <string name="capture_settings_body">A localização precisa é necessária para posicionar feições pelo GPS. Abra as configurações para permitir.</string>
+    <string name="capture_settings_open">Abrir configurações</string>
 </resources>

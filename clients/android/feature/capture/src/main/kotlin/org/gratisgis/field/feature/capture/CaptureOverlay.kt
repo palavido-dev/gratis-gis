@@ -134,6 +134,9 @@ fun CaptureOverlay(
   fun askPermission() {
     rationale = true
   }
+  // Settings are opened only after saying why: the jump out of the app
+  // should not be a surprise.
+  var settingsRationale by remember { mutableStateOf(false) }
   fun openSettings() {
     runCatching {
       context.startActivity(
@@ -153,7 +156,7 @@ fun CaptureOverlay(
     val st = location.state.value
     when {
       st.permissionGranted -> pendingLocate = true
-      st.approximateOnly -> openSettings()
+      st.approximateOnly -> settingsRationale = true
       else -> askPermission()
     }
   }
@@ -180,7 +183,7 @@ fun CaptureOverlay(
       onClick = {
         when (banner) {
           GpsBanner.NoPermission -> askPermission()
-          GpsBanner.ApproximateOnly -> openSettings()
+          GpsBanner.ApproximateOnly -> settingsRationale = true
           else -> Unit
         }
       },
@@ -215,6 +218,29 @@ fun CaptureOverlay(
           modifier = Modifier.align(Alignment.BottomCenter),
         )
       }
+    }
+
+    if (settingsRationale) {
+      AlertDialog(
+        onDismissRequest = { settingsRationale = false },
+        title = { Text(stringResource(R.string.capture_settings_title)) },
+        text = { Text(stringResource(R.string.capture_settings_body)) },
+        confirmButton = {
+          TextButton(
+            onClick = {
+              settingsRationale = false
+              openSettings()
+            },
+            modifier = Modifier.testTag("capture.settings.open"),
+          ) { Text(stringResource(R.string.capture_settings_open)) }
+        },
+        dismissButton = {
+          TextButton(onClick = { settingsRationale = false }, modifier = Modifier.testTag("capture.settings.not_now")) {
+            Text(stringResource(R.string.capture_permission_not_now))
+          }
+        },
+        modifier = Modifier.testTag("capture.settings"),
+      )
     }
 
     if (rationale) {
@@ -511,24 +537,3 @@ private fun Problems(ui: CaptureUiState) {
 /** One decimal under 10 m, whole metres above, with the locale's own separator. */
 internal fun formatMetres(m: Double): String =
   if (m < 10.0) String.format(Locale.getDefault(), "%.1f", m) else String.format(Locale.getDefault(), "%.0f", m)
-
-/** Asks before a filled-in form for a placed feature is thrown away (it is not kept as a draft). */
-@Composable
-fun DiscardFeatureDialog(onDiscard: () -> Unit, onKeep: () -> Unit) {
-  AlertDialog(
-    onDismissRequest = onKeep,
-    title = { Text(stringResource(R.string.capture_discard_title)) },
-    text = { Text(stringResource(R.string.capture_discard_body)) },
-    confirmButton = {
-      TextButton(onClick = onDiscard, modifier = Modifier.testTag("capture.discard.confirm")) {
-        Text(stringResource(R.string.capture_discard_confirm))
-      }
-    },
-    dismissButton = {
-      TextButton(onClick = onKeep, modifier = Modifier.testTag("capture.discard.keep")) {
-        Text(stringResource(R.string.capture_discard_keep))
-      }
-    },
-    modifier = Modifier.testTag("capture.discard"),
-  )
-}

@@ -1,4 +1,27 @@
 <resources>
     <string name="app_name">GratisGIS Field</string>
-    <string name="shortcuts_title">Einen Bildschirm direkt öffnen (Vorschau)</string>
+    <string name="signin_portal_url">Portal-URL</string>
+    <string name="signin_button">Anmelden</string>
+    <string name="signin_engine_failed">Die Feld-Engine wurde nicht gestartet: %1$s</string>
+    <string name="collections_signed_in_as">Angemeldet als %1$s</string>
+    <string name="collections_refresh">Aktualisieren</string>
+    <string name="collections_sign_out">Abmelden</string>
+    <string name="collections_offline_catalogue">Es werden die Kopien auf diesem Gerät angezeigt. Das Portal ist nicht erreichbar.</string>
+    <string name="collections_empty">Noch keine Sammlungen. Bitten Sie einen Administrator, eine mit Ihnen zu teilen.</string>
+    <string name="collections_downloaded">Für die Offline-Nutzung geladen</string>
+    <string name="collection_not_downloaded">Noch nicht auf diesem Gerät. Laden Sie sie, um ohne Empfang zu arbeiten.</string>
+    <string name="collection_downloaded">Geladen am %1$s: %2$d Ebenen, %3$d Objekte.</string>
+    <string name="collection_download">Für die Offline-Nutzung laden</string>
+    <string name="collection_update">Offline-Kopie aktualisieren</string>
+    <string name="collection_downloading">Wird geladen: bisher %1$d Ebenen, %2$d Objekte</string>
+    <string name="collection_open_map">Auf der Karte öffnen</string>
+    <string name="collection_open_map_needs_download">Laden Sie sie zuerst, um hier Objekte hinzuzufügen.</string>
+    <string name="collection_drafts_title">Entwürfe</string>
+    <string name="collection_draft_row">%1$s, aktualisiert %2$s</string>
+    <string name="collection_draft_discard">Verwerfen</string>
+    <string name="collection_draft_unknown_layer">Objekt</string>
+    <plurals name="collections_drafts">
+        <item quantity="one">%1$d Entwurf</item>
+        <item quantity="other">%1$d Entwürfe</item>
+    </plurals>
 </resources>

@@ -194,6 +194,12 @@ data class DraftEntity(
    *  [CollectionEntity.ownerUserId]. Null on drafts from before v5. */
   val ownerUserId: String? = null,
   val portal: String? = null,
+  /** Where the record was placed (a GeoJSON geometry), so a draft
+   *  reopens on the spot it was started at. Null on a draft with no
+   *  place; such a draft cannot be submitted. */
+  val geometryJson: String? = null,
+  /** The device fix the record was placed with (the engine's JSON shape), when it was placed by GPS. */
+  val gpsFixJson: String? = null,
 )
 
 /**

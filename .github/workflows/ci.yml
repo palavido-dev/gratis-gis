@@ -679,7 +679,7 @@ jobs:
         run: |
           # Room leaves a file that already exists alone, so delete the
           # newest one and let the build write it from the entities.
-          rm -f core/database/schemas/*/6.json
+          rm -f "$(ls core/database/schemas/*/*.json | sort -V | tail -n 1)"
           ./gradlew --no-daemon --console=plain --no-build-cache :core:database:kspDebugKotlin --rerun
           git diff --exit-code -- core/database/schemas
 

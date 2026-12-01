@@ -104,6 +104,17 @@ and `versionCode` = major x 1,000,000 + minor x 1,000 + patch, so
 2000. That only goes up while minor and patch stay under 1000 (the
 build refuses anything larger). Builds without a tag are 0.1.0.
 
+The workflow checks the version before it builds anything, and a tag
+that fails a check stops with a message that says why:
+
+- No leading zeros. `0.02.0` would read as 0.2.0 and collide with the
+  real `android-v0.2.0`.
+- Not `0.0.0`. It gives versionCode 0, which Android refuses. Use
+  0.0.1 or higher.
+- Not lower than the latest published `android-v*` release. A phone
+  refuses an update whose versionCode is lower than what it has, so a
+  release can never go down. A dry run with a lower version only warns.
+
 ## If the secrets are missing or wrong
 
 The workflow's first step names the missing secret and stops. A wrong

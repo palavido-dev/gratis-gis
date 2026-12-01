@@ -39,8 +39,7 @@
     <string name="capture_notice_no_center">The map is not ready yet.</string>
     <string name="capture_gps_approximate">Precise location is off. Tap to open settings.</string>
     <string name="capture_averaging_skipped">%1$d skipped: worse than %2$s m.</string>
-    <string name="capture_discard_title">Discard this feature?</string>
-    <string name="capture_discard_body">The answers and photos you entered for it will be lost.</string>
-    <string name="capture_discard_confirm">Discard</string>
-    <string name="capture_discard_keep">Keep editing</string>
+    <string name="capture_settings_title">Allow precise location</string>
+    <string name="capture_settings_body">Precise location is needed to place features by GPS. Open settings to allow it.</string>
+    <string name="capture_settings_open">Open settings</string>
 </resources>

@@ -8,6 +8,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import org.gratisgis.field.core.database.DraftEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.engine.CallResult
 import org.gratisgis.field.core.engine.FieldEngine
@@ -24,6 +25,7 @@ import java.util.UUID
 data class PendingPlacement(
   /** The new feature's global id, also the form's draft id. */
   val id: String,
+  val collectionId: String,
   val dataLayerId: String,
   val layerKey: String,
   val geometry: JsonObject,
@@ -31,6 +33,7 @@ data class PendingPlacement(
 ) {
   fun toJson(): String = buildJsonObject {
     put("id", id)
+    put("collectionId", collectionId)
     put("dataLayerId", dataLayerId)
     put("layerKey", layerKey)
     put("geometry", geometry)
@@ -38,18 +41,32 @@ data class PendingPlacement(
   }.toString()
 
   companion object {
-    fun of(placed: PlacedFeature) = PendingPlacement(
+    fun of(placed: PlacedFeature, collectionId: String) = PendingPlacement(
       id = UUID.randomUUID().toString(),
+      collectionId = collectionId,
       dataLayerId = placed.template.dataLayerId,
       layerKey = placed.template.layerKey,
       geometry = placed.geometry,
       fix = placed.fix,
     )
 
+    /** A saved draft, to carry on with; null when it has no place or layer to go back to. */
+    fun fromDraft(d: DraftEntity): PendingPlacement? = runCatching {
+      PendingPlacement(
+        id = d.id,
+        collectionId = d.collectionId,
+        dataLayerId = d.dataLayerId!!,
+        layerKey = d.layerKey!!,
+        geometry = Json.parseToJsonElement(d.geometryJson!!).jsonObject,
+        fix = d.gpsFixJson?.let { GpsFix.fromEngineJson(Json.parseToJsonElement(it).jsonObject) },
+      )
+    }.getOrNull()
+
     fun fromJson(text: String?): PendingPlacement? = runCatching {
       val o = Json.parseToJsonElement(text ?: return null).jsonObject
       PendingPlacement(
         id = o["id"]!!.jsonPrimitive.content,
+        collectionId = o["collectionId"]!!.jsonPrimitive.content,
         dataLayerId = o["dataLayerId"]!!.jsonPrimitive.content,
         layerKey = o["layerKey"]!!.jsonPrimitive.content,
         geometry = o["geometry"]!!.jsonObject,

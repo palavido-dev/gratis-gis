@@ -15,8 +15,8 @@ plugins {
 // Without the property (local and PR builds) the app is 0.1.0.
 val appVersionName = providers.gradleProperty("androidVersionName").orElse("0.1.0").get()
 val appVersionCode: Int = run {
-  val m = Regex("""(\d+)\.(\d+)\.(\d+)""").matchEntire(appVersionName)
-    ?: error("androidVersionName must be MAJOR.MINOR.PATCH, got '$appVersionName'")
+  val m = Regex("""(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)""").matchEntire(appVersionName)
+    ?: error("androidVersionName must be MAJOR.MINOR.PATCH with no leading zeros, got '$appVersionName'")
   val (major, minor, patch) = m.destructured.toList().map { it.toInt() }
   check(minor < 1000 && patch < 1000 && major < 2000) { "Version $appVersionName is out of range for versionCode" }
   val code = major * 1_000_000 + minor * 1_000 + patch

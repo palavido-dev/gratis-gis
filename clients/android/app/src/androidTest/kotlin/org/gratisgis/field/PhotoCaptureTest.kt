@@ -71,6 +71,8 @@ class PhotoCaptureTest {
   @After
   fun tearDown() {
     scenario?.close()
+    app.useLocationSource(null)
+    app.connectivity.setOverride(null)
   }
 
   private fun waitFor(timeoutMs: Long = 30_000, what: String = "condition", condition: () -> Boolean) {
@@ -91,27 +93,20 @@ class PhotoCaptureTest {
      ]}
   """.trimIndent()
 
-  /** Sign in, take the fixture collection offline, swap in a form with a photo question, open it. */
+  private val flow by lazy { FieldFlow(compose) }
+
+  /** Sign in, take the fixture collection offline, swap in a form with a photo question, place a point. */
   private fun openPhotoForm() {
     FixtureSession.install(signedIn = true)
+    flow.useManualLocation()
     scenario = ActivityScenario.launch(MainActivity::class.java)
-    waitFor(what = "collection list") {
-      compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
-    }
-    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
-    waitFor(what = "collection screen") { hasTag("collection.download") }
-    compose.onNodeWithTag("collection.download").performScrollTo().performClick()
-    waitFor(what = "download") {
-      runBlocking(Dispatchers.IO) { app.db.collections().get(FixturePortal.Ids.COLLECTION)?.downloadedAt } != null
-    }
-    runBlocking(Dispatchers.IO) {
-      app.db.forms().upsert(FormEntity(FixturePortal.Ids.FORM, formSchema, null, Instant.now().toString()))
-    }
-    waitFor(what = "bound layer") {
-      runBlocking(Dispatchers.IO) { app.db.layers().forCollection(FixturePortal.Ids.COLLECTION) }.any { it.boundFormItemId != null }
-    }
-    compose.waitForIdle()
-    compose.onNodeWithTag("collection.open_form").performScrollTo().performClick()
+    flow.openCollectionPage()
+    flow.download()
+    flow.bindForm(formSchema)
+    // Offline for the map only: the drain below needs the portal.
+    app.connectivity.setOverride(false)
+    flow.openOnMap()
+    flow.placePointAtCrosshair()
     waitFor(what = "form") { hasTag("form.submit") }
   }
 

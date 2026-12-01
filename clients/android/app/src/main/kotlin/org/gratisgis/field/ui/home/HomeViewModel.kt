@@ -123,6 +123,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  /** Re-read what is on the device (downloads and drafts) without asking the portal. */
+  fun refreshLocal() {
+    viewModelScope.launch {
+      if (app.accountScope() == null) return@launch
+      val meta = loadRoomMeta()
+      _state.update { it.copy(downloadedIds = meta.downloadedIds, draftCounts = meta.draftCounts) }
+    }
+  }
+
   fun select(item: ItemSummary?) {
     _state.update { it.copy(selected = item) }
   }
@@ -231,15 +240,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   private fun CollectionEntity.toSummary(): ItemSummary {
     val data = runCatching { json.parseToJsonElement(dataJson).jsonObject }.getOrNull()
-    val offlineBit = when {
-      downloadedAt != null -> "On device · downloaded $downloadedAt"
-      else -> "On device (partial)"
-    }
     return ItemSummary(
       id = id,
       title = title,
       type = "data_collection",
-      description = offlineBit,
+      description = null,
       data = data,
     )
   }

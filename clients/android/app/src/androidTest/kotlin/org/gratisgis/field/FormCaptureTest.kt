@@ -22,7 +22,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.engine.CallResult
 import org.gratisgis.field.core.testing.FixturePortal
 import org.gratisgis.field.core.testing.Screenshots
@@ -53,6 +52,8 @@ class FormCaptureTest {
   fun tearDown() {
     nightMode(false)
     scenario?.close()
+    app.useLocationSource(null)
+    flow.goOnline()
   }
 
   private fun nightMode(on: Boolean) {
@@ -93,34 +94,26 @@ class FormCaptureTest {
      ]}
   """.trimIndent()
 
-  /** Sign in, take the fixture collection offline, swap in [schemaJson], open the form. */
+  private val flow by lazy { FieldFlow(compose) }
+
+  /**
+   * Sign in, take the fixture collection offline, swap in [schemaJson],
+   * and place a point on the map: the form opens over it, as it does
+   * for a person.
+   */
   private fun openForm(schemaJson: String, engineVersion: Int? = null, reinstall: Boolean = true) {
     if (reinstall) FixtureSession.install(signedIn = true)
+    flow.useManualLocation()
     scenario = ActivityScenario.launch(MainActivity::class.java)
-    compose.waitUntil(20_000) {
-      compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
-    }
-    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
+    flow.openCollectionPage()
     if (reinstall) {
-      waitForTag("collection.download")
-      compose.onNodeWithTag("collection.download").performScrollTo().performClick()
-      compose.waitUntil(30_000) {
-        runBlocking(Dispatchers.IO) { app.db.collections().get(FixturePortal.Ids.COLLECTION)?.downloadedAt } != null
-      }
-      runBlocking(Dispatchers.IO) {
-        app.db.forms().upsert(
-          FormEntity(FixturePortal.Ids.FORM, schemaJson, engineVersion, java.time.Instant.now().toString()),
-        )
-      }
-      // The button enables once the download's layer rows exist.
-      compose.waitUntil(30_000) {
-        runBlocking(Dispatchers.IO) { app.db.layers().forCollection(FixturePortal.Ids.COLLECTION) }
-          .any { it.boundFormItemId != null }
-      }
-      compose.waitForIdle()
-      compose.onNodeWithTag("collection.open_form").performScrollTo().performClick()
+      flow.download()
+      flow.bindForm(schemaJson, engineVersion)
+      flow.goOffline()
+      flow.openOnMap()
+      flow.placePointAtCrosshair()
+      waitForTag(if (engineVersion != null && engineVersion > 1000) "form.drain_only" else "form.submit")
     }
-    if (reinstall) waitForTag(if (engineVersion != null && engineVersion > 1000) "form.drain_only" else "form.submit")
   }
 
   private fun type(id: String, text: String) {
@@ -253,6 +246,9 @@ class FormCaptureTest {
     scenario!!.close()
     // A new activity: the state in memory is gone, Room is not.
     openForm(schema(), reinstall = false)
+    // The draft is on the collection's page, with the place it was started at.
+    val draft = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }.single()
+    assertTrue("a draft keeps where it was placed", draft.geometryJson != null)
     waitForTag("collection.draft")
     compose.onNodeWithTag("collection.draft").performScrollTo().performClick()
     waitForTag("form.input.name")

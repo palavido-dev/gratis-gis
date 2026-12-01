@@ -68,19 +68,15 @@ class FormCaptureViewModel(
   private val formId: String?,
   private val layer: LayerEntity,
   existingDraftId: String?,
-  /** Where the record goes. The map lane supplies a real one; until it
-   *  merges the collection screen passes the centre of the offline area. */
-  private val geometry: JsonElement?,
+  /** Where the record goes: what the person placed on the map. A resumed
+   *  draft brings its own, which is kept in the draft after every change. */
+  geometry: JsonElement?,
   /** The device fix the record was placed with; the engine stamps it into the layer's GPS columns when it applies. */
-  private val gpsFix: GpsFix? = null,
-  /**
-   * Whether the answers are kept as a draft. A feature placed on the
-   * map is not: a draft holds the answers but not where it was
-   * placed, so reopening one later would put the record at the wrong
-   * spot. Backing out of such a form discards it.
-   */
-  private val keepDraft: Boolean = true,
+  gpsFix: GpsFix? = null,
 ) : AndroidViewModel(application) {
+
+  private var geometry: JsonElement? = geometry
+  private var gpsFix: GpsFix? = gpsFix
 
   private val app get() = getApplication<Application>() as FieldApplication
   private val json = Json { ignoreUnknownKeys = true }
@@ -131,6 +127,13 @@ class FormCaptureViewModel(
       val draft = found?.takeIf(account::ownsDraft)
       if (found != null && draft == null) {
         _state.update { it.copy(draftId = UUID.randomUUID().toString()) }
+      }
+      // A resumed draft is put back where it was placed.
+      if (draft != null) {
+        draft.geometryJson?.let { g -> geometry = runCatching { json.parseToJsonElement(g) }.getOrNull() }
+        draft.gpsFixJson?.let { f ->
+          gpsFix = runCatching { GpsFix.fromEngineJson(json.parseToJsonElement(f).jsonObject) }.getOrNull()
+        }
       }
       val initial = draft?.let { json.parseToJsonElement(it.responseJson).jsonObject } ?: JsonObject(emptyMap())
       val snap = s.open(initial)
@@ -201,9 +204,6 @@ class FormCaptureViewModel(
     }
   }
 
-  /** Whether anything has been answered, so backing out needs a confirmation. */
-  fun hasAnswers(): Boolean = _state.value.snapshot.response.isNotEmpty()
-
   fun setAnswer(id: String, value: JsonElement?, raw: String?) {
     val s = session ?: return
     viewModelScope.launch {
@@ -243,14 +243,17 @@ class FormCaptureViewModel(
     viewModelScope.launch { runCatching { app.blobStore.delete(blobId) } }
   }
 
-  /** Write the draft now. A draft with no answers is not worth keeping. */
+  /** Write the draft now. */
   private suspend fun persist() {
-    if (submitted || session == null || !keepDraft) return
+    if (submitted || session == null) return
     val owner = scope ?: return
     persistLock.withLock {
       val snap = _state.value.snapshot
       val id = _state.value.draftId
-      if (snap.response.isEmpty()) {
+      // A feature placed on the map is worth keeping even with no answers
+      // yet: it carries the place, which is the work. Only a draft with
+      // neither is not.
+      if (snap.response.isEmpty() && geometry == null) {
         app.db.drafts().delete(id)
         return
       }
@@ -265,6 +268,8 @@ class FormCaptureViewModel(
           updatedAt = Instant.now().toString(),
           ownerUserId = owner.userId,
           portal = owner.portal,
+          geometryJson = geometry?.toString(),
+          gpsFixJson = gpsFix?.toEngineJson()?.toString(),
         ),
       )
     }
@@ -282,14 +287,7 @@ class FormCaptureViewModel(
 
   fun leave(onDone: () -> Unit) {
     viewModelScope.launch {
-      if (!keepDraft && !submitted) {
-        // Nothing is kept, so photos taken for it go too.
-        runCatching {
-          scope?.let { app.blobStore.deleteForFeature(it, collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId) }
-        }
-      } else {
-        runCatching { persist() }
-      }
+      runCatching { persist() }
       onDone()
     }
   }

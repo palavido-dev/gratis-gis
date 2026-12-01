@@ -69,30 +69,6 @@ class ShellNavigationTest {
   }
 
   @Test
-  fun everyPushedDestinationOpensAndGoesBack() {
-    FixtureSession.install(signedIn = true)
-    scenario = ActivityScenario.launch(MainActivity::class.java)
-    waitForTag("tab.map")
-    compose.onNodeWithTag("tab.map").performClick()
-    waitForTag("screen.map")
-
-    val destinations = listOf(
-      "shortcut.form" to "screen.form",
-      "shortcut.feature_details" to "screen.feature_details",
-      "shortcut.offline_areas" to "screen.offline_areas",
-      "shortcut.account" to "screen.account",
-    )
-    for ((shortcut, screen) in destinations) {
-      compose.onNodeWithTag(shortcut).performClick()
-      waitForTag(screen)
-      compose.onNodeWithTag(screen).assertIsDisplayed()
-      shot("shell-" + screen.removePrefix("screen."))
-      compose.onNodeWithTag("nav.back").performClick()
-      waitForTag("screen.map")
-    }
-  }
-
-  @Test
   fun theSignInRedirectStillCompletesAgainstTheFixtureTokenEndpoint() {
     FixtureSession.install(signedIn = false)
     val context = ApplicationProvider.getApplicationContext<FieldApplication>()

@@ -2,6 +2,8 @@
 package org.gratisgis.field
 
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -403,31 +405,50 @@ class CaptureTest {
   }
 
   @Test
-  fun backingOutOfAFilledFormAsksFirstAndAnEmptyOneJustCloses() {
+  fun backingOutOfTheFormKeepsTheFeatureAsADraftWhereItWasPlaced() {
     openMap(pointFields = pointFields, boundForm = ids.FORM)
-    // Empty form: back closes it at once.
     choose("points")
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     tap("capture.crosshair")
     waitForTag("form.input.name")
-    tap("form.back")
-    waitFor(what = "the form to close") { compose.onAllNodesWithTag("capture.form").fetchSemanticsNodes().isEmpty() }
-
-    // Filled form: asks, "keep editing" keeps it, "discard" drops it and queues nothing.
-    choose("points")
-    tap("capture.crosshair")
-    waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performTextInput("Oak")
     compose.waitForIdle()
+    // Nothing is asked: the form closes and the feature waits as a draft.
     tap("form.back")
-    waitForTag("capture.discard")
-    Screenshots.captureScreen("1f-discard-confirm")
-    tap("capture.discard.keep")
-    assertTrue(compose.onAllNodesWithTag("capture.form").fetchSemanticsNodes().isNotEmpty())
-    tap("form.back")
-    tap("capture.discard.confirm")
     waitFor(what = "the form to close") { compose.onAllNodesWithTag("capture.form").fetchSemanticsNodes().isEmpty() }
     assertTrue(queued().isEmpty())
+    val draft = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(ids.COLLECTION) }.single()
+    assertTrue(draft.responseJson.contains("Oak"))
+    val place = Json.parseToJsonElement(checkNotNull(draft.geometryJson)).jsonObject
+    assertEquals("Point", place["type"]!!.jsonPrimitive.content)
+
+    // From the collection's page the draft carries on, on the map, at the same place.
+    tap("tab.collections")
+    waitFor(what = "the collection list") {
+      compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
+    tap("collection.draft")
+    waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").assertTextContains("Oak")
+    Screenshots.captureScreen("1f-draft-resumed")
+    submitForm()
+    val row = waitForQueued(1).single()
+    assertEquals(place, geometry(row))
+    assertTrue(runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(ids.COLLECTION) }.isEmpty())
+  }
+
+  @Test
+  fun approximateOnlyPermissionExplainsBeforeOpeningSettings() {
+    openMap(permission = false, approximateOnly = true)
+    waitForTag("capture.gps_banner")
+    tap("capture.gps_banner")
+    waitForTag("capture.settings")
+    assertTrue(compose.onAllNodesWithText("Precise location is needed", substring = true).fetchSemanticsNodes().isNotEmpty())
+    compose.waitForIdle()
+    Screenshots.captureScreen("1d-approximate-explained")
+    tap("capture.settings.not_now")
+    waitFor(what = "the explanation to close") { compose.onAllNodesWithTag("capture.settings").fetchSemanticsNodes().isEmpty() }
   }
 
   @Test

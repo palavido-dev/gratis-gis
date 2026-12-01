@@ -1,4 +1,27 @@
 <resources>
     <string name="app_name">GratisGIS Field</string>
-    <string name="shortcuts_title">Ouvrir directement un écran (aperçu)</string>
+    <string name="signin_portal_url">URL du portail</string>
+    <string name="signin_button">Se connecter</string>
+    <string name="signin_engine_failed">Le moteur de terrain n’a pas démarré : %1$s</string>
+    <string name="collections_signed_in_as">Connecté en tant que %1$s</string>
+    <string name="collections_refresh">Actualiser</string>
+    <string name="collections_sign_out">Se déconnecter</string>
+    <string name="collections_offline_catalogue">Affichage des copies de cet appareil. Le portail est inaccessible.</string>
+    <string name="collections_empty">Aucune collection pour l’instant. Demandez à un administrateur d’en partager une avec vous.</string>
+    <string name="collections_downloaded">Téléchargée pour un usage hors ligne</string>
+    <string name="collection_not_downloaded">Pas encore sur cet appareil. Téléchargez-la pour travailler sans signal.</string>
+    <string name="collection_downloaded">Téléchargée le %1$s : %2$d couches, %3$d entités.</string>
+    <string name="collection_download">Télécharger pour un usage hors ligne</string>
+    <string name="collection_update">Mettre à jour la copie hors ligne</string>
+    <string name="collection_downloading">Téléchargement : %1$d couches, %2$d entités jusqu’ici</string>
+    <string name="collection_open_map">Ouvrir sur la carte</string>
+    <string name="collection_open_map_needs_download">Téléchargez-la d’abord pour y ajouter des entités.</string>
+    <string name="collection_drafts_title">Brouillons</string>
+    <string name="collection_draft_row">%1$s, modifié %2$s</string>
+    <string name="collection_draft_discard">Supprimer</string>
+    <string name="collection_draft_unknown_layer">Entité</string>
+    <plurals name="collections_drafts">
+        <item quantity="one">%1$d brouillon</item>
+        <item quantity="other">%1$d brouillons</item>
+    </plurals>
 </resources>

@@ -20,7 +20,7 @@ import androidx.sqlite.execSQL
     DraftEntity::class,
     BlobEntity::class,
   ],
-  version = 6,
+  version = 7,
   exportSchema = true,
 )
 abstract class FieldDatabase : RoomDatabase() {
@@ -36,7 +36,7 @@ abstract class FieldDatabase : RoomDatabase() {
   companion object {
     fun open(context: Context): FieldDatabase =
       Room.databaseBuilder(context.applicationContext, FieldDatabase::class.java, "gratisgis-field.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
         // Survive abrupt process death after a draft upsert / package write.
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .build()
@@ -140,6 +140,22 @@ abstract class FieldDatabase : RoomDatabase() {
           "CREATE INDEX IF NOT EXISTS `index_blob_collectionId_dataLayerId_layerKey_globalId` " +
             "ON `blob` (`collectionId`, `dataLayerId`, `layerKey`, `globalId`)",
         )
+      }
+    }
+
+    /**
+     * v7: a draft keeps where its feature was placed (and the GPS fix it
+     * was placed with), so a form opened from the map can be left and
+     * resumed without moving the feature. Drafts from before this had
+     * no place and could not be completed; no released build ever held
+     * one (the app's first release is this version), so they are dropped
+     * rather than left to fail at submit.
+     */
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+      override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("DELETE FROM draft")
+        connection.execSQL("ALTER TABLE draft ADD COLUMN geometryJson TEXT")
+        connection.execSQL("ALTER TABLE draft ADD COLUMN gpsFixJson TEXT")
       }
     }
   }
