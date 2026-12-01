@@ -262,8 +262,8 @@ export function stampGpsMetadata<R extends FormResponse = FormResponse>(
   fields: ReadonlyArray<FeatureField>,
   response: R,
   position: GpsPosition | null,
-): R {
-  if (!position) return response;
+): R & FormResponse {
+  if (!position) return response as R & FormResponse;
   const out: FormResponse = { ...response };
   for (const f of fields) {
     const slot = classifyGpsField(f.name);
@@ -276,5 +276,5 @@ export function stampGpsMetadata<R extends FormResponse = FormResponse>(
     if (v === null || v === undefined) continue;
     out[f.name] = v;
   }
-  return out as R;
+  return out as R & FormResponse;
 }
