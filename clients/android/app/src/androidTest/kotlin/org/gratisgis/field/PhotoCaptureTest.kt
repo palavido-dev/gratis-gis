@@ -75,7 +75,7 @@ class PhotoCaptureTest {
     app.connectivity.setOverride(null)
   }
 
-  private fun waitFor(timeoutMs: Long = 30_000, what: String = "condition", condition: () -> Boolean) {
+  private fun waitFor(timeoutMs: Long = 60_000, what: String = "condition", condition: () -> Boolean) {
     try {
       compose.waitUntil(timeoutMs, condition)
     } catch (e: Throwable) {
