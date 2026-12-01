@@ -541,7 +541,13 @@ __NAS_INIT_BODY__
   #   stack's environment and redeploy.
   #   TrueNAS "Install via YAML" has no environment box for this: delete
   #   the `profiles: ["routing"]` line below instead (and again whenever
-  #   you paste a new copy of this file).
+  #   you paste a new copy of this file). That TrueNAS step is not yet
+  #   tested on TrueNAS.
+  #
+  # To turn it off again, take that setting out and then stop and start
+  # the stack (Dockge: Down, then Start; or `docker compose down` then
+  # `docker compose up -d`). A plain redeploy leaves the running routing
+  # container in place. The routing-data volume is kept.
   #
   # Then open Admin -> Travel time, pick regions and build. Nothing is
   # downloaded or built until an admin asks, and nothing is global by
