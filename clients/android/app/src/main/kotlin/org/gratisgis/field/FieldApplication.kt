@@ -12,6 +12,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import io.ktor.client.engine.HttpClientEngine
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.engine.loadFromAssets
@@ -21,6 +22,8 @@ import org.gratisgis.field.core.network.PortalInfo
 import org.gratisgis.field.feature.auth.AuthSession
 import org.gratisgis.field.feature.auth.KeystoreTokenStore
 import org.gratisgis.field.feature.auth.TokenStore
+import org.gratisgis.field.feature.camera.InMemoryPhotoResultHolder
+import org.gratisgis.field.feature.camera.PhotoResultHolder
 import org.gratisgis.field.feature.outbox.OutboxEnvironment
 import org.gratisgis.field.feature.sync.DrainContext
 import org.gratisgis.field.feature.sync.DrainEnvironment
@@ -58,6 +61,12 @@ class FieldApplication : Application() {
 
   lateinit var db: FieldDatabase
     private set
+
+  /** Captured photos: app-private files under `filesDir/blobs` and their rows. */
+  val blobStore: BlobStore by lazy { BlobStore(db, filesDir) }
+
+  /** The camera's results by form question; see [PhotoResultHolder]. */
+  val photoResults: PhotoResultHolder = InMemoryPhotoResultHolder()
 
   /** Whether the device has a network. Tests override it (the radio cannot be switched off from a test). */
   val connectivity: Connectivity by lazy { Connectivity(this) }
@@ -125,8 +134,16 @@ class FieldApplication : Application() {
    */
   private fun startBackgroundSync() {
     DrainHost.environment = DrainEnvironment { if (backgroundDrainEnabled) drainContext() else null }
+    // Photos are deleted with the insert that was thrown away from the Outbox.
+    discardHooks += { row ->
+      if (row.op == "insert") {
+        accountScope()?.let { blobStore.deleteForFeature(it, row.collectionId, row.dataLayerId, row.layerKey, row.globalId) }
+      }
+    }
     appScope.launch {
-      db.queue().observeSendableCount().collect { n ->
+      // Queued rows, and layer attachments waiting on their own (a
+      // form's photos go with its insert, so its queue row covers them).
+      kotlinx.coroutines.flow.combine(db.queue().observeSendableCount(), db.blobs().observeSendableCount()) { rows, files -> rows + files }.collect { n ->
         if (n > 0 && backgroundDrainEnabled) DrainScheduler.enqueue(this@FieldApplication)
       }
     }
@@ -150,7 +167,7 @@ class FieldApplication : Application() {
   suspend fun drainContext(): DrainContext? {
     val client = connectFromCache() ?: return null
     val scope = accountScope() ?: return null
-    return DrainContext(db, engine.await(), client, scope)
+    return DrainContext(db, engine.await(), client, scope, blobStore)
   }
 
   @Synchronized

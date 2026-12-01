@@ -20,6 +20,7 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.prepareGet
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
@@ -71,7 +72,7 @@ class PortalClient(
         // Presigned PUTs to the storage host must not carry the
         // header (it invalidates the signature); only the api host
         // gets it.
-        sendWithoutRequest { request -> request.url.toString().startsWith(apiBaseUrl) }
+        sendWithoutRequest { request -> isApiUrl(apiBaseUrl, request.url.build()) }
       }
     }
     HttpResponseValidator {
@@ -267,11 +268,71 @@ class PortalClient(
     }
   }
 
+  /**
+   * `POST /api/storage/presign-upload`: a short-lived URL to PUT one
+   * feature attachment to. The size is declared, so the server refuses
+   * an over-cap file here and signs the accepted size into the URL.
+   */
+  suspend fun presignAttachmentUpload(contentType: String, sizeBytes: Long): PresignUploadResponse =
+    http.post("storage/presign-upload") {
+      contentType(ContentType.Application.Json)
+      setBody(PresignUploadRequest(kind = "feature-attachment", contentType = contentType, sizeBytes = sizeBytes))
+    }.body()
+
+  /**
+   * `PUT` the bytes to a presigned URL.
+   *
+   * The URL is signed (SigV4), so an Authorization header would break
+   * it, and the portal's token must not go to the storage host anyway.
+   * The client only sends the bearer token to the API host
+   * (`sendWithoutRequest` above) and this URL is not under it; the
+   * Content-Type must be the one that was presigned.
+   */
+  suspend fun putPresigned(uploadUrl: String, bytes: ByteArray, contentType: String) {
+    http.put(uploadUrl) {
+      // A photo on a poor link can take longer than the 60 s the API
+      // calls get; the socket timeout still ends a stalled transfer.
+      timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
+      contentType(ContentType.parse(contentType))
+      setBody(bytes)
+    }
+  }
+
+  /**
+   * `POST .../features/{globalId}/attachments`: register an object that
+   * is already in storage. The feature has to exist on the server.
+   */
+  suspend fun registerAttachment(
+    dataLayerId: String,
+    layerKey: String,
+    globalId: String,
+    body: RegisterAttachmentRequest,
+  ) {
+    http.post("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/attachments") {
+      contentType(ContentType.Application.Json)
+      setBody(body)
+    }
+  }
+
   override fun close() {
     http.close()
   }
 
   companion object {
+    /**
+     * Whether [url] is under the portal's API: same scheme, host and
+     * port, and a path equal to the API path or below it. A string
+     * prefix would also match `https://host/api-other/...`, which is
+     * not the API, so the token must not go there.
+     */
+    internal fun isApiUrl(apiBaseUrl: String, url: io.ktor.http.Url): Boolean {
+      val base = runCatching { io.ktor.http.Url(apiBaseUrl.trimEnd('/')) }.getOrNull() ?: return false
+      if (url.protocol != base.protocol || url.host != base.host || url.port != base.port) return false
+      val basePath = base.encodedPath.trimEnd('/')
+      val path = url.encodedPath
+      return path == basePath || path.startsWith("$basePath/")
+    }
+
     val defaultJson: Json = Json {
       ignoreUnknownKeys = true
       explicitNulls = false

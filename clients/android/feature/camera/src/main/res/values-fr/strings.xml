@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="camera_permission_body">Autorisez l\'appareil photo pour prendre des photos pour ce formulaire.</string>
+    <string name="camera_permission_allow">Autoriser l\'appareil photo</string>
+    <string name="camera_shutter">Prendre une photo</string>
+    <string name="camera_retake">Reprendre</string>
+    <string name="camera_done">Terminé</string>
+    <string name="camera_delete">Supprimer</string>
+    <string name="camera_flash_off">Flash désactivé</string>
+    <string name="camera_flash_on">Flash activé</string>
+    <string name="camera_flash_auto">Flash automatique</string>
+    <string name="camera_unavailable">L\'appareil photo n\'est pas disponible sur cet appareil.</string>
+    <string name="camera_save_failed">La photo n\'a pas pu être enregistrée. Réessayez.</string>
+    <string name="camera_photo_description">Photo %1$d</string>
+</resources>

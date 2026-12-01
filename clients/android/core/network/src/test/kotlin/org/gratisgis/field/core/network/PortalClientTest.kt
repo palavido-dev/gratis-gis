@@ -240,4 +240,17 @@ class PortalClientTest {
       assertEquals(60_000L, socketTimeout)
     }
   }
+
+  @Test
+  fun theTokenGoesOnlyToTheApiHostAndPath() {
+    val api = "https://portal.example/api"
+    fun under(url: String) = PortalClient.isApiUrl(api, io.ktor.http.Url(url))
+    assertEquals(true, under("https://portal.example/api/items"))
+    assertEquals(true, under("https://portal.example/api"))
+    assertEquals(false, under("https://portal.example/api-other/items"))
+    assertEquals(false, under("https://portal.example/storage/upload/1"))
+    assertEquals(false, under("https://storage.example/api/items"))
+    assertEquals(false, under("http://portal.example/api/items"))
+    assertEquals(false, under("https://portal.example:8443/api/items"))
+  }
 }

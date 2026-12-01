@@ -5,15 +5,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.forms.ui.FormCallbacks
 import org.gratisgis.field.feature.forms.ui.FormScreenContent
 
 /**
- * Screen `1f`. [onTakePhoto] is the camera lane's entry point, wired
- * here so `:feature:forms` never depends on `:feature:camera`: it
- * receives the question key and, once the photo exists, the camera
- * lane calls `viewModel.addPhoto(questionKey, blobId)`. Until that lane
- * merges the default does nothing.
+ * Screen `1f`. [onTakePhoto] opens the camera for a photo question,
+ * wired here so `:feature:forms` never depends on `:feature:camera`:
+ * the form calls it with the question key, `:app` pushes the camera
+ * with the record's target, and the photos come back through the
+ * camera's result holder (see [FormCaptureViewModel]).
  */
 @Composable
 fun FormCaptureScreen(
@@ -21,7 +22,7 @@ fun FormCaptureScreen(
   onBack: () -> Unit,
   onSubmitted: () -> Unit,
   modifier: Modifier = Modifier,
-  onTakePhoto: (questionKey: String) -> Unit = {},
+  onTakePhoto: (PhotoTarget) -> Unit = {},
 ) {
   val s by viewModel.state.collectAsStateWithLifecycle()
   FormScreenContent(
@@ -30,7 +31,7 @@ fun FormCaptureScreen(
     snapshot = s.snapshot,
     callbacks = FormCallbacks(
       onAnswer = viewModel::setAnswer,
-      onTakePhoto = onTakePhoto,
+      onTakePhoto = { question -> onTakePhoto(viewModel.photoTarget(question)) },
       onRemovePhoto = viewModel::removePhoto,
     ),
     busy = s.busy,

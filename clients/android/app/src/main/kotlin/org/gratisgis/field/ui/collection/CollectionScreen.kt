@@ -30,11 +30,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.ui.formcapture.FormCaptureScreen
 import org.gratisgis.field.ui.formcapture.FormCaptureViewModel
 
 @Composable
-fun CollectionScreen(viewModel: CollectionViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun CollectionScreen(
+  viewModel: CollectionViewModel,
+  onBack: () -> Unit,
+  modifier: Modifier = Modifier,
+  onTakePhoto: (PhotoTarget) -> Unit = {},
+) {
   val s by viewModel.state.collectAsStateWithLifecycle()
   s.reapplyConfirm?.let { confirm ->
     AlertDialog(
@@ -72,6 +78,7 @@ fun CollectionScreen(viewModel: CollectionViewModel, onBack: () -> Unit, modifie
       onBack = { formVm.leave { viewModel.closeForm() } },
       onSubmitted = { viewModel.closeForm() },
       modifier = modifier,
+      onTakePhoto = onTakePhoto,
     )
     return
   }

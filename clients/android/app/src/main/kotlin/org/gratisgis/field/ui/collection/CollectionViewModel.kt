@@ -302,7 +302,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
       _state.update { it.copy(busy = true, error = null) }
       try {
         val scope = app.accountScope() ?: return@launch fail("Signed out")
-        val result = QueueDrain(app.db, app.engine.await(), portal).drain(_state.value.collection.id, scope, manual = true)
+        val result = QueueDrain(app.db, app.engine.await(), portal, app.blobStore).drain(_state.value.collection.id, scope, manual = true)
         _state.update { it.copy(lastSync = result) }
       } catch (t: Throwable) {
         fail(t.message ?: t.toString())
@@ -321,7 +321,16 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
       when {
         current == null -> Unit
         ownedNow(current) == null -> fail("This edit belongs to another account")
-        current.syncStatus == "rejected" -> app.db.queue().delete(row.collectionId, row.id)
+        current.syncStatus == "rejected" -> {
+          app.db.queue().delete(row.collectionId, row.id)
+          // The photos taken for a feature that will never be sent have
+          // nowhere to go: remove them with it.
+          if (current.op == "insert") {
+            ownedNow(current)?.let {
+              app.blobStore.deleteForFeature(it, current.collectionId, current.dataLayerId, current.layerKey, current.globalId)
+            }
+          }
+        }
       }
       refresh()
     }

@@ -2,6 +2,7 @@
 package org.gratisgis.field.feature.sync
 
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.PortalClient
@@ -12,6 +13,8 @@ data class DrainContext(
   val engine: FieldEngine,
   val portal: PortalClient,
   val scope: AccountScope,
+  /** The captured photos, uploaded with the feature they belong to. */
+  val blobs: BlobStore,
 )
 
 /**
