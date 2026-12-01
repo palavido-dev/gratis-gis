@@ -4,6 +4,7 @@ import {
   effectiveResponse,
   evaluateFormState,
   pruneHidden,
+  type Response,
   requiredEngineVersion,
   validate,
   type FormSchema,
@@ -131,7 +132,7 @@ describe('hidden answers do not count (#1002)', () => {
     };
     const clean = { damage: false, followup: 'foo' };
     const stale = { ...clean, kind: 'water' };
-    const errors = (r: object) => validate(f, r).errors.map((e) => e.questionId);
+    const errors = (r: Response) => validate(f, r).errors.map((e) => e.questionId);
     expect(errors(clean)).toEqual(['summary']);
     expect(errors(stale)).toEqual(['summary']);
   });
