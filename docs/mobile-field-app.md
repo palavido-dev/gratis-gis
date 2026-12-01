@@ -613,6 +613,22 @@ Rules for modules that build on the shell:
   destination list in `ShellNavigationTest` in the same PR. New emulator tests go
   in a new test class.
 
+The map (`:feature:map`, brief M1). MapLibre Native in an `AndroidView`
+(not `maplibre-compose`: the Compose wrapper adds a layer between us and the
+style API the capture lane needs, and the plain `MapView` is what MapLibre's own
+PMTiles example uses). The Map tab picks one basemap by `chooseBasemap`: a
+prepared package whose box holds the view centre wins, online or not; otherwise
+the web map's basemap while online; otherwise "no basemap here" with the layers
+still drawn over a plain background. Packages are read in place with
+`pmtiles://file://<path>` (MapLibre Native 11.7 and later). Layers come from
+Room as GeoJSON sources with the plain per-geometry style of decision D7, in the
+web map's order (index 0 of `map.data.layers` is the top). The web map's layer
+order and basemap are fetched while online and cached under
+`files/map-cache/`, so they survive going offline; a Room-only collection falls
+back to Room's layer order. `MapController` is the handle for other lanes:
+`cameraCenter`, `setSketch` (and the `MapSketch` builders), `setDeviceLocation`,
+`refreshLayer`, `centerOn`, and the `onIdentify` callback of `MapScreen`.
+
 Testing: JVM unit tests run in the CI `Android client` job. Emulator tests
 (`src/androidTest`) run in the `Android emulator` job against the fixture portal
 in `:core:testing`, with no network; see `clients/android/core/testing/README.md`.

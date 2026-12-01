@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.map
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.core.network.PortalClient
+import java.io.File
+
+/** Everything the map needs to draw one downloaded collection. */
+data class MapContent(
+  val collectionId: String,
+  val title: String,
+  /** Top of the render stack first. */
+  val layers: List<MapLayerSpec>,
+  /** GeoJSON `FeatureCollection` text per [MapLayerSpec.id]. */
+  val geoJson: Map<String, String>,
+  /** Prepared packages whose file is on disk. */
+  val packages: List<PackageExtent>,
+  val onlineBasemap: OnlineBasemap?,
+  /** `[west, south, east, north]` around the cached features, or around the packages. */
+  val bounds: List<Double>?,
+)
+
+/** A collection with a download on this device, for the map's picker. */
+data class MapCollection(val id: String, val title: String)
+
+/**
+ * Reads the collection the map shows out of Room (features, layers,
+ * packages) and the portal (the web map's layer order and basemap).
+ * The portal part is cached under [cacheDir], so a collection opened
+ * once online keeps its order and basemap when the signal drops. Never
+ * throws for a missing network: the map falls back to what Room holds.
+ */
+class MapRepository(
+  private val db: FieldDatabase,
+  private val cacheDir: File,
+  private val scope: () -> AccountScope?,
+  private val portal: () -> PortalClient?,
+) {
+  private val json = Json { ignoreUnknownKeys = true }
+
+  /** The collections this account has downloaded on this portal. */
+  suspend fun downloadedCollections(): List<MapCollection> {
+    val account = scope() ?: return emptyList()
+    return db.collections().all()
+      .filter { it.downloadedAt != null && account.ownsCollection(it) }
+      .map { MapCollection(it.id, it.title) }
+  }
+
+  suspend fun load(collectionId: String): MapContent? = withContext(Dispatchers.IO) {
+    val account = scope() ?: return@withContext null
+    val collection = db.collections().get(collectionId)?.takeIf { account.ownsCollection(it) }
+      ?: return@withContext null
+    val local = db.layers().forCollection(collectionId).map {
+      LocalLayer(it.dataLayerId, it.layerKey, it.label, it.geometryType)
+    }
+    val descriptor = descriptorFor(collection.mapId)
+    val layers = MapDescriptors.orderLayers(descriptor.layers, local)
+
+    val geoJson = LinkedHashMap<String, String>()
+    val sampled = ArrayList<kotlinx.serialization.json.JsonElement>()
+    for (spec in layers) {
+      val rows = db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey)
+      geoJson[spec.id] = featureCollection(rows.map { it.featureJson })
+      if (sampled.size < BOUNDS_SAMPLE) {
+        rows.take(BOUNDS_SAMPLE - sampled.size).forEach { row ->
+          runCatching { json.parseToJsonElement(row.featureJson) }.getOrNull()?.let(sampled::add)
+        }
+      }
+    }
+
+    val areas = offlineAreas(collection.dataJson)
+    val packages = db.offlinePackages().forCollection(collectionId).mapNotNull { pkg ->
+      if (!File(pkg.filePath).isFile) return@mapNotNull null
+      val area = areas[pkg.areaId]
+      PackageExtent(
+        areaId = pkg.areaId,
+        areaName = pkg.areaName,
+        filePath = pkg.filePath,
+        bbox = area?.bbox ?: emptyList(),
+        minZoom = area?.minZoom ?: 0,
+        maxZoom = area?.maxZoom ?: 22,
+      )
+    }
+    MapContent(
+      collectionId = collectionId,
+      title = collection.title,
+      layers = layers,
+      geoJson = geoJson,
+      packages = packages,
+      onlineBasemap = descriptor.basemap,
+      bounds = GeoBounds.ofGeoJsonFeatures(sampled)
+        ?: packages.firstOrNull { it.bbox.size == 4 }?.bbox,
+    )
+  }
+
+  /** One layer's current cached features, for a refresh after an edit. */
+  suspend fun layerGeoJson(collectionId: String, spec: MapLayerSpec): String = withContext(Dispatchers.IO) {
+    featureCollection(db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey).map { it.featureJson })
+  }
+
+  private suspend fun descriptorFor(mapId: String): MapDescriptor {
+    val file = File(cacheDir, "map-${mapId.filter { it.isLetterOrDigit() || it == '-' }}.json")
+    val client = portal()
+    if (client != null) {
+      val fresh = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+        runCatching {
+          val mapItem = client.getItem(mapId)
+          val (refs, basemapId) = MapDescriptors.parseMapItem(
+            JsonObject(mapOf("data" to (mapItem.data ?: JsonObject(emptyMap())))),
+          )
+          val basemap = basemapId?.let {
+            runCatching {
+              val item = client.getItem(it)
+              MapDescriptors.parseBasemapItem(JsonObject(mapOf("data" to (item.data ?: JsonObject(emptyMap())))))
+            }.getOrNull()
+          }
+          MapDescriptor(refs, basemapId, basemap)
+        }.getOrNull()
+      }
+      if (fresh != null) {
+        runCatching {
+          cacheDir.mkdirs()
+          file.writeText(MapDescriptors.encode(fresh))
+        }
+        return fresh
+      }
+    }
+    return runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject) }
+      .getOrDefault(MapDescriptor(emptyList(), null, null))
+  }
+
+  private data class Area(val bbox: List<Double>, val minZoom: Int, val maxZoom: Int)
+
+  private fun offlineAreas(dataJson: String): Map<String, Area> {
+    val data = runCatching { json.parseToJsonElement(dataJson).jsonObject }.getOrNull() ?: return emptyMap()
+    val out = HashMap<String, Area>()
+    (data["offlineAreas"] as? JsonArray).orEmpty().forEach { el ->
+      val o = el as? JsonObject ?: return@forEach
+      val id = (o["id"] as? JsonPrimitive)?.contentOrNull ?: return@forEach
+      val bbox = (o["bbox"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull } ?: return@forEach
+      out[id] = Area(
+        bbox = bbox,
+        minZoom = (o["minZoom"] as? JsonPrimitive)?.intOrNull ?: 0,
+        maxZoom = (o["maxZoom"] as? JsonPrimitive)?.intOrNull ?: 22,
+      )
+    }
+    return out
+  }
+
+  companion object {
+    private const val FETCH_TIMEOUT_MS = 5_000L
+    private const val BOUNDS_SAMPLE = 2_000
+
+    /** Joins stored Feature texts into one FeatureCollection without re-parsing them. */
+    fun featureCollection(featureJson: List<String>): String =
+      featureJson.joinToString(separator = ",", prefix = """{"type":"FeatureCollection","features":[""", postfix = "]}")
+  }
+}

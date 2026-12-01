@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="map_layers">Camadas</string>
+    <string name="map_zoom_in">Aproximar</string>
+    <string name="map_zoom_out">Afastar</string>
+    <string name="map_compass">Redefinir orientação</string>
+    <string name="map_locate">Minha localização</string>
+    <string name="map_online">Online</string>
+    <string name="map_offline">Offline</string>
+    <string name="map_loading">Carregando o mapa</string>
+    <string name="map_no_collection">Baixe uma coleção para ver o mapa dela.</string>
+    <string name="map_no_basemap_here">Sem mapa base aqui. As camadas continuam aparecendo; vá para uma área offline ou conecte-se.</string>
+</resources>
