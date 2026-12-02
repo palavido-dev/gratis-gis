@@ -85,7 +85,7 @@ describe('dropUnavailableTiger', () => {
     };
   }
 
-  it('drops the extension and its schemas when installed but not available', async () => {
+  it('drops it and asks for the filter when installed but not provided', async () => {
     const f = fake(true, false);
     await expect(dropUnavailableTiger(f.db)).resolves.toBe(true);
     expect(f.sql.slice(-2)).toEqual([
@@ -94,15 +94,15 @@ describe('dropUnavailableTiger', () => {
     ]);
   });
 
-  it('leaves it alone when the server still provides it', async () => {
+  it('leaves it alone and keeps the list whole while the server provides it', async () => {
     const f = fake(true, true);
     await expect(dropUnavailableTiger(f.db)).resolves.toBe(false);
     expect(f.sql.some((q) => q.startsWith('DROP'))).toBe(false);
   });
 
-  it('does nothing when it is not installed', async () => {
+  it('asks for the filter without dropping when it is not installed here', async () => {
     const f = fake(false, false);
-    await expect(dropUnavailableTiger(f.db)).resolves.toBe(false);
-    expect(f.sql).toHaveLength(1);
+    await expect(dropUnavailableTiger(f.db)).resolves.toBe(true);
+    expect(f.sql.some((q) => q.startsWith('DROP'))).toBe(false);
   });
 });

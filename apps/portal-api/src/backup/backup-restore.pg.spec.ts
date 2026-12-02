@@ -116,8 +116,9 @@ d('pg_restore round trip of the migrated schema', () => {
       await pool.query(`CREATE EXTENSION postgis_tiger_geocoder`);
       removeStandInTiger(standIn);
     } else {
-      await pool.query(`CREATE SCHEMA tiger`);
-      await pool.query(`CREATE TABLE tiger.geocode_settings (name text)`);
+      // Nothing to stand in for: the server may ship the real geocoder
+      // (the CI image does), which the restore then keeps.
+      await pool.query(`CREATE SCHEMA IF NOT EXISTS tiger`);
     }
     const first = await pool.query<{ oid: string }>(
       `SELECT oid FROM feature_oid WHERE scope = $1 AND entity = $2`,
@@ -129,7 +130,8 @@ d('pg_restore round trip of the migrated schema', () => {
     // The list the service restores from: no tiger geocoder items.
     tocPath = join(dir, 'filtered.toc');
     const list = spawnSync('pg_restore', ['--list', dumpPath], { encoding: 'utf8' });
-    writeFileSync(tocPath, withoutTigerItems(list.stdout));
+    // Only a server without the geocoder files needs the filter.
+    writeFileSync(tocPath, standIn ? withoutTigerItems(list.stdout) : list.stdout);
 
     const cfg = {
       get: (key: string, fallback?: string) => (key === 'DATABASE_URL' ? url : fallback),
@@ -178,14 +180,17 @@ d('pg_restore round trip of the migrated schema', () => {
     await pool.query(`INSERT INTO organization (id, slug, name) VALUES ($1, 'later', 'Later')`, [
       LATER,
     ]);
-    if (!standIn) await pool.query(`DROP SCHEMA tiger CASCADE`);
     await expect(restore(dumpPath)).resolves.toBeUndefined();
-    const tiger = await pool.query(`SELECT 1 FROM pg_namespace WHERE nspname = 'tiger'`);
-    expect(tiger.rowCount).toBe(0);
-    const ext = await pool.query(
-      `SELECT 1 FROM pg_extension WHERE extname = 'postgis_tiger_geocoder'`,
-    );
-    expect(ext.rowCount).toBe(0);
+    if (standIn) {
+      // The server lacks the geocoder: the live copy is dropped and the
+      // archive's is left out.
+      const tiger = await pool.query(`SELECT 1 FROM pg_namespace WHERE nspname = 'tiger'`);
+      expect(tiger.rowCount).toBe(0);
+      const ext = await pool.query(
+        `SELECT 1 FROM pg_extension WHERE extname = 'postgis_tiger_geocoder'`,
+      );
+      expect(ext.rowCount).toBe(0);
+    }
     const postgis = await pool.query(`SELECT 1 FROM pg_extension WHERE extname = 'postgis'`);
     expect(postgis.rowCount).toBe(1);
     const { rows } = await pool.query<{ id: string }>(
@@ -219,7 +224,7 @@ d('pg_restore round trip of the migrated schema', () => {
     const target = `${DB}_sections`;
     const admin = new Pool({ connectionString: TEST_URL, max: 1 });
     await admin.query(`DROP DATABASE IF EXISTS ${target} WITH (FORCE)`);
-    await admin.query(`CREATE DATABASE ${target}`);
+    await admin.query(`CREATE DATABASE ${target} TEMPLATE template0`);
     try {
       const targetUrl = databaseUrl(TEST_URL as string, target);
       for (const section of ['pre-data', 'post-data', 'data']) {
