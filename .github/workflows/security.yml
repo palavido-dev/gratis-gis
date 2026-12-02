@@ -81,8 +81,11 @@ jobs:
               console.error('Failing: pnpm audit did not return a report.');
               process.exit(1);
             }
+            // metadata still counts advisories muted by pnpm.auditConfig,
+            // so count the advisories pnpm kept instead.
+            const adv = Object.values(a.advisories || {});
             const v = a.metadata.vulnerabilities;
-            const high = (v.high || 0) + (v.critical || 0);
+            const high = adv.filter(x => x.severity === 'high' || x.severity === 'critical').length;
             console.log('Vulns by severity:', JSON.stringify(v));
             if (high > 0) {
               console.error('Failing: ' + high + ' high/critical advisories');
