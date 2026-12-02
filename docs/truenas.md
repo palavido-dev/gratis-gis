@@ -345,10 +345,33 @@ install.
 
 When the compose file itself is out of date, copy the new
 `docker-compose.nas.yml` for your channel, paste it over the app
-(TrueNAS Edit, or the Dockge stack), and Save. Keep
-`GRATIS_HTTP_PORT` if you changed it. When only the images are
+(TrueNAS Edit, or the Dockge stack), and Save. When only the images are
 newer, Stop then Start the app in TrueNAS, or click Update in
 Dockge.
+
+**Replace the whole file, then put your own values back.** Do not try
+to merge the new file into the old one line by line. Select everything
+in the editor, paste the new file over it, and then set again only the
+values you had changed in your old file. Copy them from your old file
+before you paste, because the editor will no longer show them. The ones
+people change are:
+
+- `GRATIS_BASE_URL`: the address you open the portal at, for example
+  `http://192.168.1.20:8080`.
+- `GRATIS_S3_URL`: only if you set it before (uploads and photos).
+- `GRATIS_HTTP_PORT` and `GRATIS_S3_PORT`: only if they are not 8080
+  and 8900.
+- `GG_IMAGE_TAG`: `edge`, `latest` or a pinned version such as
+  `v2.0.0`. Missing from the new file means `edge`.
+- Any other `GRATIS_...` line from the "Optional settings" section that
+  you had turned on.
+
+Your data is not in the compose file. It lives in the Docker volumes,
+which pasting a new file keeps. The version shown under About in the
+portal comes from the images, not the file: after a release, an
+`edge` install shows a version such as `v2.0.0-3-gabc1234` until the
+next update, and `GG_IMAGE_TAG=latest` or `v2.0.0` shows the release
+name exactly.
 
 `edge` is the default image channel and tracks `main`. A commit
 reaches `edge` only after CI and the security checks pass on it. For the
@@ -367,12 +390,22 @@ command, run in the TrueNAS shell (System, Shell, or SSH). For releases
 that change the database, such as 2.0, do this every time. The Admin
 Backup archive is not a way back from 2.0 (see the 2.0 upgrade guide).
 
-1. Download two small files from the same release as your compose file:
+1. `nas-snapshot.sh` is not installed on the NAS and is not inside the
+   GratisGIS containers, so typing `nas-snapshot.sh` gives "command not
+   found". Open the TrueNAS shell (System, Shell, or SSH), go to a
+   folder you can write to, such as a dataset under `/mnt`, and download
+   two small files from the same release as your compose file (use
+   your own version in place of `v2.0.0`):
 
    ```bash
-   B=https://raw.githubusercontent.com/palavido-dev/gratis-gis/vX.Y.Z/infra
+   cd /mnt/tank/gratis-backups
+   B=https://raw.githubusercontent.com/palavido-dev/gratis-gis/v2.0.0/infra
    curl -fsSLO $B/nas-snapshot.sh && curl -fsSLO $B/lib-upgrade.sh
    ```
+
+   Both files must sit in the same folder. You run the script with
+   `sudo bash nas-snapshot.sh ...` (the commands below), never by
+   typing its name alone.
 
 2. **Stop** the app (TrueNAS: Stop. Dockge: Stop). The copy has to be
    taken with it stopped.
