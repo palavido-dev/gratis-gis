@@ -21,6 +21,11 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.0.2] - 2026-12-02
+
+## 2026-12-02 - Backups restore completely
+Restoring a backup that includes feature edits now loads every row. Before, a restore could stop partway on an install that had edits, and the nightly reset of a demo server could end up with an empty edit history. Backups taken on a portal that began before 2.0 also restore now, even though the newer database no longer includes an old address-lookup add-on.
+
 ## [2.0.1] - 2026-12-02
 
 ## 2026-12-02 - Every block says what it is in the app builder
