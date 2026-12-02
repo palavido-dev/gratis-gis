@@ -6,6 +6,11 @@
 # "take a copy first, put it back if the update goes wrong" part of an
 # upgrade. See docs/truenas.md, "Upgrading".
 #
+#   0. This script is not on the NAS and not in the app's containers.
+#      In the NAS shell, in a folder you can write to, download it and
+#      its helper from the release you are installing (v2.0.0 here):
+#        B=https://raw.githubusercontent.com/palavido-dev/gratis-gis/v2.0.0/infra
+#        curl -fsSLO $B/nas-snapshot.sh && curl -fsSLO $B/lib-upgrade.sh
 #   1. Stop the app in the TrueNAS or Dockge screen.
 #   2. sudo bash nas-snapshot.sh backup  --dir /mnt/tank/gratis-backups
 #   3. Update (paste the new compose file, start the app).
@@ -52,7 +57,7 @@ main() {
     esac
     shift
   done
-  [[ "$cmd" == "backup" || "$cmd" == "restore" ]] || die "usage: nas-snapshot.sh backup|restore --dir FOLDER [--project NAME]"
+  [[ "$cmd" == "backup" || "$cmd" == "restore" ]] || die "usage: sudo bash nas-snapshot.sh backup|restore --dir FOLDER [--project NAME]"
   [[ -n "$dir" ]] || die "give a folder with --dir, for example --dir /mnt/tank/gratis-backups"
   command -v docker >/dev/null || die "docker was not found. Run this in the NAS shell, as root (sudo)."
   docker info >/dev/null 2>&1 || die "cannot talk to Docker. Use sudo."

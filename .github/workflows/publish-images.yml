@@ -154,6 +154,13 @@ jobs:
           tags="${owner_path}:sha-${short}"
           if [ "${REF_TYPE}" = "tag" ]; then
             tags="${tags},${owner_path}:${REF_NAME},${owner_path}:latest"
+            # edge was built from this commit before the tag existed, so
+            # it reports a version like v1.7.0-160-g53e82900. When the tag
+            # is the tip of main, move edge onto the tagged build too, so
+            # installs on edge show the release (the NAS default channel).
+            if [ "$(git rev-parse origin/main)" = "${SHA}" ]; then
+              tags="${tags},${owner_path}:edge"
+            fi
           else
             tags="${tags},${owner_path}:edge"
           fi
@@ -236,6 +243,13 @@ jobs:
           tags="${owner_path}:sha-${short}"
           if [ "${REF_TYPE}" = "tag" ]; then
             tags="${tags},${owner_path}:${REF_NAME},${owner_path}:latest"
+            # edge was built from this commit before the tag existed, so
+            # it reports a version like v1.7.0-160-g53e82900. When the tag
+            # is the tip of main, move edge onto the tagged build too, so
+            # installs on edge show the release (the NAS default channel).
+            if [ "$(git rev-parse origin/main)" = "${SHA}" ]; then
+              tags="${tags},${owner_path}:edge"
+            fi
           else
             tags="${tags},${owner_path}:edge"
           fi
