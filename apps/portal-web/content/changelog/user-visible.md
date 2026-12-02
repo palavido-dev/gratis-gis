@@ -21,6 +21,11 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.0.1] - 2026-12-02
+
+## 2026-12-02 - Every block says what it is in the app builder
+In the app builder, each block on the canvas now shows its type and title all the time, not only when you hover over it or select it. A block that still needs a data source says which kind it is, for example "Indicator: needs a source", so a layout of unfinished blocks is no longer a row of identical boxes.
+
 ## [2.0.0] - 2026-12-01
 
 ## 2026-11-25 - Place features with a centre pin, and snap

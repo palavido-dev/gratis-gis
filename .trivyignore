@@ -17,3 +17,29 @@
 # across every scan, so stale entries would hide the same CVE turning
 # up in another artifact. Re-add only what still fires, with a current
 # reason.
+
+# 2026-12-02: tar 7.5.24 (CVE-2026-140252 and the other node-tar advisories
+# published since 2.0.0, all fixed only in tar 8). The only copy is
+# gdal-async > node-gyp 12 > tar, reached when node-gyp builds gdal-async
+# from source; the image installs the prebuilt binary and never runs
+# node-gyp. tar 8 breaks node-gyp 12, so it cannot be bumped yet. The
+# advisories are ignored the same way in package.json pnpm.auditConfig.
+# Re-evaluate when node-gyp supports tar 8, or by 2027-01-15.
+CVE-2026-140252
+# Same tar 7.5.24 advisories as above (same justification).
+CVE-2026-140234
+CVE-2026-140235
+CVE-2026-140236
+CVE-2026-140237
+CVE-2026-140238
+CVE-2026-140239
+CVE-2026-140240
+CVE-2026-140241
+CVE-2026-140244
+CVE-2026-140245
+CVE-2026-140246
+CVE-2026-140247
+CVE-2026-140248
+CVE-2026-140249
+CVE-2026-140250
+CVE-2026-140251
