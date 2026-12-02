@@ -5909,6 +5909,7 @@ export const fr: Partial<CatalogShape> = {
       noBoundMap: "Aucune carte liée.",
       noEditableTargets: "Aucune couche cible modifiable dans la carte liée.",
       noLayerBound: "Source requise",
+      needsSourceNamed: "{kind} : source requise",
       noLayers: "Aucune couche.",
       noPrintTemplates: "Aucun modèle d'impression disponible.",
       noTarget: "Source requise",

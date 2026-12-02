@@ -5899,6 +5899,7 @@ export const ptBR: Partial<CatalogShape> = {
       noBoundMap: "Nenhum mapa vinculado.",
       noEditableTargets: "Nenhuma camada de destino editável no mapa vinculado.",
       noLayerBound: "Precisa de uma fonte",
+      needsSourceNamed: "{kind}: precisa de uma fonte",
       noLayers: "Nenhuma camada.",
       noPrintTemplates: "Nenhum modelo de impressão disponível.",
       noTarget: "Precisa de uma fonte",
