@@ -266,14 +266,25 @@ drop_and_restore() {
   # in the app uses them, so leave them out with a filtered table of
   # contents. The filter runs inside the container, so it needs no tool
   # on the host.
+  #
+  # Two passes, both parallel: pre-data plus data, then post-data.
+  # Triggers are post-data, so none exists while rows load. A parallel
+  # restore can otherwise schedule the trigger on the observation parent
+  # before the partitions have loaded, and then the trigger numbers
+  # ObjectIDs that the dump already carries. No --clean: the database
+  # was just created, and --clean cannot be split by section (the
+  # foreign keys are post-data, so the pre-data table drops fail).
   docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" "$pg_container" sh -c '
     set -e
     dump="$1"; db="$2"; owner="$3"; toc="$1.toc"
+    trap "rm -f \"$toc\"" EXIT
     pg_restore --list "$dump" \
       | grep -v -E "(postgis_tiger_geocoder| tiger | tiger_data )" > "$toc"
     pg_restore -U gratisgis -d "$db" --no-owner --role="$owner" \
-      --clean --if-exists --jobs=4 --use-list="$toc" "$dump"
-    rm -f "$toc"
+      --jobs=4 --use-list="$toc" \
+      --section=pre-data --section=data "$dump"
+    pg_restore -U gratisgis -d "$db" --no-owner --role="$owner" \
+      --jobs=4 --use-list="$toc" --section=post-data "$dump"
   ' sh "$in_container" "$db" "$owner" < /dev/null
   docker exec "$pg_container" rm -f "$in_container" < /dev/null || true
 }

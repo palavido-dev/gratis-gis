@@ -55,6 +55,7 @@ d('pg_restore round trip of the migrated schema', () => {
   let dumpPath = '';
   let pool: Pool;
   let restore: (dump: string) => Promise<void>;
+  let oidBefore = '';
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'gg-restore-'));
@@ -65,10 +66,9 @@ d('pg_restore round trip of the migrated schema', () => {
     await admin.end();
     applyTestMigrations(url, join(__dirname, '../../prisma/migrations'));
     pool = new Pool({ connectionString: url, max: 2 });
-    await pool.query(
-      `INSERT INTO organization (id, slug, name) VALUES ($1, 'kept', 'Kept')`,
-      [KEEP],
-    );
+    await pool.query(`INSERT INTO organization (id, slug, name) VALUES ($1, 'kept', 'Kept')`, [
+      KEEP,
+    ]);
     // A data layer observation: the dump carries its row in a partition
     // that has the cloned oid trigger, so the restore's COPY fires it.
     await pool.query(
@@ -76,6 +76,14 @@ d('pg_restore round trip of the migrated schema', () => {
        VALUES ($1, now(), now(), $2, $3, 'create', '{}'::jsonb, 'test', '{}'::jsonb)`,
       [OBS, `data_layer:${LAYER}`, ENTITY],
     );
+    // The geocoder schema older installs carry; the restore leaves it out.
+    await pool.query(`CREATE SCHEMA tiger`);
+    await pool.query(`CREATE TABLE tiger.geocode_settings (name text)`);
+    const first = await pool.query<{ oid: string }>(
+      `SELECT oid FROM feature_oid WHERE scope = $1 AND entity = $2`,
+      [`data_layer:${LAYER}`, ENTITY],
+    );
+    oidBefore = first.rows[0]!.oid;
     const dump = spawnSync('pg_dump', ['-Fc', '-f', dumpPath, url], { encoding: 'utf8' });
     if (dump.status !== 0) throw new Error(`pg_dump failed: ${dump.stderr}`);
 
@@ -114,20 +122,20 @@ d('pg_restore round trip of the migrated schema', () => {
   it('the service restores over the live schema and reports success', async () => {
     // Change the data after the dump; the restore must undo it.
     await pool.query(`DELETE FROM organization WHERE id = $1`, [KEEP]);
-    await pool.query(
-      `INSERT INTO organization (id, slug, name) VALUES ($1, 'later', 'Later')`,
-      [LATER],
-    );
+    await pool.query(`INSERT INTO organization (id, slug, name) VALUES ($1, 'later', 'Later')`, [
+      LATER,
+    ]);
+    await pool.query(`DROP SCHEMA tiger CASCADE`);
     await expect(restore(dumpPath)).resolves.toBeUndefined();
+    const tiger = await pool.query(`SELECT 1 FROM pg_namespace WHERE nspname = 'tiger'`);
+    expect(tiger.rowCount).toBe(0);
     const { rows } = await pool.query<{ id: string }>(
       `SELECT id FROM organization WHERE id IN ($1, $2)`,
       [KEEP, LATER],
     );
     expect(rows.map((r) => r.id)).toEqual([KEEP]);
     // The partitioned table and its key came back whole.
-    const pk = await pool.query(
-      `SELECT 1 FROM pg_constraint WHERE conname = 'observation_pkey'`,
-    );
+    const pk = await pool.query(`SELECT 1 FROM pg_constraint WHERE conname = 'observation_pkey'`);
     expect(pk.rowCount).toBe(1);
   });
 
@@ -136,18 +144,19 @@ d('pg_restore round trip of the migrated schema', () => {
     // partitions fires during COPY, so it must not rely on search_path.
     const obs = await pool.query(`SELECT id FROM observation WHERE id = $1`, [OBS]);
     expect(obs.rowCount).toBe(1);
-    const oid = await pool.query(
+    const oid = await pool.query<{ oid: string }>(
       `SELECT oid FROM feature_oid WHERE scope = $1 AND entity = $2`,
       [`data_layer:${LAYER}`, ENTITY],
     );
-    expect(oid.rowCount).toBe(1);
+    // The same number as before the dump: ArcGIS Pro sessions hold it.
+    expect(oid.rows.map((r) => r.oid)).toEqual([oidBefore]);
   });
 
   it('copies observation rows with the oid trigger already in place', async () => {
-    // A parallel restore can have the trigger on the partitions before
-    // their rows arrive. pg_restore runs with an empty search_path, so
-    // the trigger function must not depend on one. The sections are run
-    // post-data first to force that order.
+    // Defense in depth, not the parallel case: the restore itself keeps
+    // triggers out of the data phase. If one is ever in place while rows
+    // load, pg_restore's empty search_path must not break it, so this
+    // runs the sections post-data first to force that order.
     const target = `${DB}_sections`;
     const admin = new Pool({ connectionString: TEST_URL, max: 1 });
     await admin.query(`DROP DATABASE IF EXISTS ${target} WITH (FORCE)`);
@@ -164,8 +173,13 @@ d('pg_restore round trip of the migrated schema', () => {
       }
       const check = new Pool({ connectionString: targetUrl, max: 1 });
       const rows = await check.query(`SELECT 1 FROM observation WHERE id = $1`, [OBS]);
+      const oid = await check.query<{ oid: string }>(
+        `SELECT oid FROM feature_oid WHERE entity = $1`,
+        [ENTITY],
+      );
       await check.end();
       expect(rows.rowCount).toBe(1);
+      expect(oid.rows.map((r) => r.oid)).toEqual([oidBefore]);
     } finally {
       await admin.query(`DROP DATABASE IF EXISTS ${target} WITH (FORCE)`);
       await admin.end();

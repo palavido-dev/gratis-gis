@@ -188,6 +188,20 @@ export function pgRestoreFailure(code: number | null, stderr: string): string | 
 }
 
 /**
+ * A pg_restore table of contents without the PostGIS tiger geocoder
+ * (the extension and the `tiger` and `tiger_data` schemas with
+ * everything in them). Postgres images up to PostGIS 3.6 created it at
+ * first boot and 3.7 no longer ships its files, so a backup from such
+ * an install names an extension the server cannot create.
+ */
+export function withoutTigerItems(toc: string): string {
+  return toc
+    .split(/\r?\n/)
+    .filter((l) => !/(postgis_tiger_geocoder| tiger | tiger_data )/.test(l))
+    .join('\n');
+}
+
+/**
  * Bytes a restore needs free on the archive volume: the unpacked
  * bucket plus the dump (estimated by the archive's size), with 2%
  * and 64 MB of headroom for tar padding and the filesystem.
@@ -677,41 +691,91 @@ export class BackupRestoreService {
    * the schema is dropped and recreated. Host binary or docker exec,
    * same switch as pg_dump. See pgRestoreFailure() for the errors
    * this schema always produces and why they are let through.
+   *
+   * One sequential pass, so pg_restore walks the list in order and
+   * every TABLE DATA item runs before the post-data triggers: a restore
+   * never numbers ObjectIDs itself. Do not split this into --section
+   * passes while --clean is on: the foreign keys are post-data, so the
+   * pre-data DROP of a table fails while they still point at it. If
+   * --jobs is ever added here, a trigger can be scheduled before
+   * partition data loads (see restore-golden.sh, which restores into a
+   * fresh database and can use two passes). The list also leaves out
+   * the PostGIS tiger geocoder, which installs created before the
+   * postgres image dropped it still carry in their backups.
    */
   private async runPgRestore(dumpPath: string) {
     // Restore recreates every object, so it runs as the table owner.
     const raw = currentOwnerDatabaseUrl((n) => this.cfg.get<string>(n, ''));
     const url = this.sanitizeDbUrl(raw);
     const container = this.cfg.get<string>('BACKUP_PGDUMP_DOCKER_CONTAINER', '');
-    const args = ['--clean', '--if-exists', '--no-owner', '--no-privileges', '-d', url];
+    const common = ['--no-owner', '--no-privileges'];
+    const tocPath = `${dumpPath}.toc`;
 
-    if (container) {
-      // Docker mode: copy the dump into the container, then run
-      // pg_restore there. pg_restore reads from a file, not stdin,
-      // so we can't pipe like pg_dump's -> file. We use `docker cp`
-      // to ferry the dump into /tmp inside the container, restore,
-      // then rm it.
-      const inContainerPath = `/tmp/gg-restore-${Date.now()}.dump`;
-      await this.runCmd('docker', ['cp', dumpPath, `${container}:${inContainerPath}`]);
-      try {
-        await this.runPgRestoreCmd('docker', [
-          'exec',
-          '-e',
-          `PG_URL=${url}`,
-          container,
-          'sh',
-          '-c',
-          `pg_restore --clean --if-exists --no-owner --no-privileges -d "$PG_URL" ${inContainerPath}`,
+    try {
+      if (container) {
+        // Docker mode: copy the dump into the container, then run
+        // pg_restore there. pg_restore reads from a file, not stdin,
+        // so we can't pipe like pg_dump's -> file. We use `docker cp`
+        // to ferry the dump into /tmp inside the container, restore,
+        // then rm it.
+        const inContainerPath = `/tmp/gg-restore-${Date.now()}.dump`;
+        const inContainerToc = `${inContainerPath}.toc`;
+        await this.runCmd('docker', ['cp', dumpPath, `${container}:${inContainerPath}`]);
+        try {
+          const list = await this.listDump('docker', [
+            'exec',
+            container,
+            'pg_restore',
+            '--list',
+            inContainerPath,
+          ]);
+          await fs.writeFile(tocPath, withoutTigerItems(list));
+          await this.runCmd('docker', ['cp', tocPath, `${container}:${inContainerToc}`]);
+          await this.runPgRestoreCmd('docker', [
+            'exec',
+            '-e',
+            `PG_URL=${url}`,
+            container,
+            'sh',
+            '-c',
+            `pg_restore --clean --if-exists ${common.join(' ')} --use-list=${inContainerToc} -d "$PG_URL" ${inContainerPath}`,
+          ]);
+        } finally {
+          // Best-effort cleanup; if this fails we've left a dump file
+          // in the postgres container. Non-fatal.
+          await this.runCmd('docker', [
+            'exec',
+            container,
+            'rm',
+            '-f',
+            inContainerPath,
+            inContainerToc,
+          ]).catch(() => {});
+        }
+      } else {
+        const list = await this.listDump('pg_restore', ['--list', dumpPath]);
+        await fs.writeFile(tocPath, withoutTigerItems(list));
+        await this.runPgRestoreCmd('pg_restore', [
+          '--clean',
+          '--if-exists',
+          ...common,
+          `--use-list=${tocPath}`,
+          '-d',
+          url,
+          dumpPath,
         ]);
-      } finally {
-        // Best-effort cleanup; if this fails we've left a dump file
-        // in the postgres container. Non-fatal.
-        await this.runCmd('docker', ['exec', container, 'rm', '-f', inContainerPath]).catch(
-          () => {},
-        );
       }
-    } else {
-      await this.runPgRestoreCmd('pg_restore', [...args, dumpPath]);
+    } finally {
+      await fs.rm(tocPath, { force: true }).catch(() => {});
+    }
+  }
+
+  /** The dump's table of contents; a dump pg_restore cannot read fails the restore. */
+  private async listDump(bin: string, args: string[]): Promise<string> {
+    try {
+      return await this.captureCmd(bin, args);
+    } catch (e) {
+      throw new Error(`pg_restore failed: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 

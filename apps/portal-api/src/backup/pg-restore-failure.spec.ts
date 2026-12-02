@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { pgRestoreFailure, restoreSpaceNeeded } from './backup-restore.service.js';
+import {
+  pgRestoreFailure,
+  restoreSpaceNeeded,
+  withoutTigerItems,
+} from './backup-restore.service.js';
 
 const inherited = (n: string) =>
   `pg_restore: error: could not execute query: ERROR:  cannot drop inherited constraint "observation_p${n}_pkey" of relation "observation_p${n}"\n` +
@@ -11,13 +15,16 @@ describe('pgRestoreFailure', () => {
   });
 
   it('accepts exit 1 when every error is the known partition one', () => {
-    const err = inherited('202501') + inherited('202502') +
+    const err =
+      inherited('202501') +
+      inherited('202502') +
       'pg_restore: warning: errors ignored on restore: 2\n';
     expect(pgRestoreFailure(1, err)).toBeNull();
   });
 
   it('fails when any other error is among them', () => {
-    const err = inherited('202501') +
+    const err =
+      inherited('202501') +
       'pg_restore: error: could not execute query: ERROR:  relation "item" does not exist\n' +
       'pg_restore: warning: errors ignored on restore: 2\n';
     expect(pgRestoreFailure(1, err)).toMatch(/relation "item" does not exist/);
@@ -39,5 +46,25 @@ describe('restoreSpaceNeeded', () => {
     const gb = 1024 ** 3;
     expect(restoreSpaceNeeded(10 * gb, 2 * gb)).toBeGreaterThan(12 * gb);
     expect(restoreSpaceNeeded(0, 0)).toBe(64 * 1024 * 1024);
+  });
+});
+
+describe('withoutTigerItems', () => {
+  it('drops the tiger geocoder items and keeps the rest', () => {
+    const toc = [
+      '; Archive created at 2026-12-02',
+      '1; 3079 1 EXTENSION - postgis_tiger_geocoder',
+      '2; 0 0 COMMENT - EXTENSION postgis_tiger_geocoder',
+      '3; 2615 2 SCHEMA - tiger postgres',
+      '4; 1259 3 TABLE tiger addr postgres',
+      '5; 0 4 TABLE DATA tiger_data state postgres',
+      '6; 1259 5 TABLE public observation postgres',
+      '7; 3079 6 EXTENSION - postgis',
+    ].join('\n');
+    expect(withoutTigerItems(toc).split('\n')).toEqual([
+      '; Archive created at 2026-12-02',
+      '6; 1259 5 TABLE public observation postgres',
+      '7; 3079 6 EXTENSION - postgis',
+    ]);
   });
 });
