@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Help: a new Network requirements page under Admin, the same content as the network requirements doc, so it shows in the portal's Help and on gratisgis.org/help.
 - Docs: a new network requirements page lists the inbound ports for the standard and NAS installs, every outbound destination and what it is for, which ones can be switched off, and a firewall summary.
 - Privacy: the API image no longer lets the Prisma CLI send its anonymous usage ping (`CHECKPOINT_DISABLE=1`). Earlier versions sent it at startup; the new network page says how to turn it off on those.
 - Field app for Android: the form screen draws every phase 1 question type (text, numbers, choices, yes or no, date and time, notes, calculated values, photos and groups) from the shared form engine, shows the engine's messages under each question, keeps a draft after every change and queues the finished record. Repeat groups and other types show a "Fill this question on the web" row.
