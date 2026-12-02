@@ -45,6 +45,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides which slow jobs this change can affect. A job skipped by
+  # its `if:` reports success, so required checks never wait on one.
+  # Pushes to main, tags and any workflow or script change run all.
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      android: ${{ steps.paths.outputs.android }}
+      nas: ${{ steps.paths.outputs.nas }}
+      pointcloud: ${{ steps.paths.outputs.pointcloud }}
+      python: ${{ steps.paths.outputs.python }}
+      images: ${{ steps.paths.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: infra/ci
+          persist-credentials: false
+
+      - name: Classify the changed files
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: infra/ci/changed-paths.sh
+
   pnpm-audit:
     name: pnpm audit
     runs-on: ubuntu-latest
@@ -138,6 +169,11 @@ jobs:
   trivy-images:
     name: Trivy image scan (${{ matrix.image.name }})
     runs-on: ubuntu-latest
+    needs: changes
+    # Skipped only for a pull request that cannot change an image
+    # (docs, e2e, the Android and Python clients). Main, tags, the
+    # weekly schedule, dependency and Docker changes always scan.
+    if: needs.changes.outputs.images == 'true'
     # pointcloud-worker pulls a conda-forge stack; script-runner
     # rebuilds portal-api as its base. 25m was enough for the two
     # portal images alone (SEC-trivy-workers).
