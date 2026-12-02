@@ -29,6 +29,8 @@
 #
 # Usage:
 #   sudo ./infra/snapshot-golden.sh
+#   sudo GOLDEN_KEEP_USERNAMES=matt-operator ./infra/snapshot-golden.sh
+#     (also keep the items of an extra account, such as an operator login)
 #
 # Artifacts land in /var/lib/gratis-gis-golden/. The restore script
 # reads from the same path.
@@ -82,6 +84,29 @@ POSTGRES_USER="${POSTGRES_USER:-gratisgis}"
 POSTGRES_DB_APP="${POSTGRES_DB:-gratisgis}"
 KEYCLOAK_DB_NAME="${KEYCLOAK_DB_NAME:-keycloak}"
 ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
+
+# GOLDEN_KEEP_USERNAMES (comma separated, optional) names extra accounts
+# whose items belong in golden, such as an operator account in its own
+# organization: the purge below only sees the service account's
+# organization, so its built-in items would otherwise stop the snapshot.
+# Checked here, before anything is purged or stopped. Everything such an
+# account owns is baked in, and a public demo account (tester-*) is
+# refused, so a tester's items can't reach golden by a keep list.
+GG_KEEP_SQL="'${ADMIN_USERNAME}', 'service-account-portal-api-admin'"
+IFS=',' read -r -a GG_KEEP_EXTRA <<< "${GOLDEN_KEEP_USERNAMES:-}"
+for GG_KEEP_NAME in ${GG_KEEP_EXTRA[@]+"${GG_KEEP_EXTRA[@]}"}; do
+  GG_KEEP_NAME="${GG_KEEP_NAME//[[:space:]]/}"
+  [[ -z "$GG_KEEP_NAME" ]] && continue
+  if [[ ! "$GG_KEEP_NAME" =~ ^[A-Za-z0-9._@-]+$ ]]; then
+    echo "FATAL: GOLDEN_KEEP_USERNAMES has an unusable name: ${GG_KEEP_NAME}. Nothing was changed." >&2
+    exit 1
+  fi
+  if [[ "$GG_KEEP_NAME" == tester-* ]]; then
+    echo "FATAL: ${GG_KEEP_NAME} is a public demo account and can't be kept in golden. Nothing was changed." >&2
+    exit 1
+  fi
+  GG_KEEP_SQL="${GG_KEEP_SQL}, '${GG_KEEP_NAME}'"
+done
 
 mkdir -p "$GOLDEN_DIR"
 chmod 700 "$GOLDEN_DIR"
@@ -218,7 +243,7 @@ dc stop portal-api portal-worker pointcloud-worker portal-web keycloak
 # refuse to bake any non-admin item (live or trashed) into golden.
 GG_STRAY="$(docker exec -i "$GG_SNAP_PG" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB_APP" -At -c \
   "SELECT count(*) FROM item i JOIN \"user\" u ON u.id = i.owner_id
-   WHERE u.username NOT IN ('${ADMIN_USERNAME}', 'service-account-portal-api-admin')")" \
+   WHERE u.username NOT IN (${GG_KEEP_SQL})")" \
   || { echo "FATAL: could not check for non-admin items after the stop." >&2; exit 1; }
 if [[ "${GG_STRAY:-1}" -ne 0 ]]; then
   echo "FATAL: ${GG_STRAY} non-admin item(s) appeared after the purge; not snapshotting. Run it again." >&2

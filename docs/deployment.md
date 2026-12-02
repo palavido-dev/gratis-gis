@@ -86,6 +86,11 @@ Do not paste `infra/docker-compose.prod.yml` into those UIs.
 migrations, and reconciles the Keycloak realm. First build takes a
 while; later deploys reuse cache.
 
+## Ports and outbound access
+
+Which ports to open, and which hosts the install reaches, are in
+[network-requirements.md](./network-requirements.md).
+
 ## Health checks
 
 ```bash
