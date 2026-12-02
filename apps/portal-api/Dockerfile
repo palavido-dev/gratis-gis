@@ -17,6 +17,8 @@
 # deliberately, both Dockerfiles together.
 
 FROM node:24.22.3-bookworm-slim AS base
+# The Prisma CLI posts an anonymous usage ping unless this is set.
+ENV CHECKPOINT_DISABLE=1
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 # Three things in one RUN to keep the layer count tight:
