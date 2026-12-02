@@ -2,6 +2,7 @@
 import {
   pgRestoreFailure,
   restoreSpaceNeeded,
+  dropUnavailableTiger,
   withoutTigerItems,
 } from './backup-restore.service.js';
 
@@ -66,5 +67,42 @@ describe('withoutTigerItems', () => {
       '6; 1259 5 TABLE public observation postgres',
       '7; 3079 6 EXTENSION - postgis',
     ]);
+  });
+});
+
+describe('dropUnavailableTiger', () => {
+  function fake(installed: boolean, available: boolean) {
+    const sql: string[] = [];
+    return {
+      sql,
+      db: {
+        query: (q: string) => {
+          sql.push(q);
+          const yes = q.includes('pg_extension') ? installed : available;
+          return Promise.resolve({ rows: yes ? [{}] : [] });
+        },
+      },
+    };
+  }
+
+  it('drops the extension and its schemas when installed but not available', async () => {
+    const f = fake(true, false);
+    await expect(dropUnavailableTiger(f.db)).resolves.toBe(true);
+    expect(f.sql.slice(-2)).toEqual([
+      'DROP EXTENSION postgis_tiger_geocoder CASCADE',
+      'DROP SCHEMA IF EXISTS tiger, tiger_data CASCADE',
+    ]);
+  });
+
+  it('leaves it alone when the server still provides it', async () => {
+    const f = fake(true, true);
+    await expect(dropUnavailableTiger(f.db)).resolves.toBe(false);
+    expect(f.sql.some((q) => q.startsWith('DROP'))).toBe(false);
+  });
+
+  it('does nothing when it is not installed', async () => {
+    const f = fake(false, false);
+    await expect(dropUnavailableTiger(f.db)).resolves.toBe(false);
+    expect(f.sql).toHaveLength(1);
   });
 });

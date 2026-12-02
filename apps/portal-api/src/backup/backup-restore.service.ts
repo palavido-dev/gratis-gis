@@ -19,6 +19,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
+import { Client } from 'pg';
 
 import { TileCacheService } from '../engine/tile-cache.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -199,6 +200,31 @@ export function withoutTigerItems(toc: string): string {
     .split(/\r?\n/)
     .filter((l) => !/(postgis_tiger_geocoder| tiger | tiger_data )/.test(l))
     .join('\n');
+}
+
+/**
+ * Remove the PostGIS tiger geocoder from a live database when the
+ * server no longer ships it. The restore list leaves it out, so
+ * --clean would not drop it, and it needs postgis and fuzzystrmatch,
+ * so their DROP EXTENSION would then fail. Nothing can use it without
+ * its files. Does nothing while the server still provides it, so
+ * loaded TIGER data is never touched on an install that can use it.
+ * Returns whether it dropped anything.
+ */
+export async function dropUnavailableTiger(db: {
+  query: (sql: string) => Promise<{ rows: unknown[] }>;
+}): Promise<boolean> {
+  const installed = await db.query(
+    `SELECT 1 FROM pg_extension WHERE extname = 'postgis_tiger_geocoder'`,
+  );
+  if (installed.rows.length === 0) return false;
+  const available = await db.query(
+    `SELECT 1 FROM pg_available_extensions WHERE name = 'postgis_tiger_geocoder'`,
+  );
+  if (available.rows.length > 0) return false;
+  await db.query('DROP EXTENSION postgis_tiger_geocoder CASCADE');
+  await db.query('DROP SCHEMA IF EXISTS tiger, tiger_data CASCADE');
+  return true;
 }
 
 /**
@@ -710,6 +736,16 @@ export class BackupRestoreService {
     const container = this.cfg.get<string>('BACKUP_PGDUMP_DOCKER_CONTAINER', '');
     const common = ['--no-owner', '--no-privileges'];
     const tocPath = `${dumpPath}.toc`;
+
+    const owner = new Client({ connectionString: url });
+    try {
+      await owner.connect();
+      if (await dropUnavailableTiger(owner)) {
+        this.log.log('Dropped the unavailable PostGIS tiger geocoder before restoring.');
+      }
+    } finally {
+      await owner.end().catch(() => {});
+    }
 
     try {
       if (container) {

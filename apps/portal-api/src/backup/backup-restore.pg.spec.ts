@@ -10,7 +10,7 @@
 // pg_restore call. Needs pg_dump and pg_restore on PATH.
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -21,7 +21,7 @@ import type { TileCacheService } from '../engine/tile-cache.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import type { BackupService } from './backup.service.js';
-import { BackupRestoreService } from './backup-restore.service.js';
+import { BackupRestoreService, withoutTigerItems } from './backup-restore.service.js';
 import type { MaintenanceModeService } from './maintenance-mode.service.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
@@ -42,6 +42,32 @@ const LAYER = '40000000-0000-4000-8000-000000000004';
 const ENTITY = '40000000-0000-4000-8000-000000000005';
 const LATER = '40000000-0000-4000-8000-000000000002';
 
+/** Writes a stand-in postgis_tiger_geocoder; null when the folder is read-only. */
+function installStandInTiger(): string | null {
+  try {
+    const dir = spawnSync('pg_config', ['--sharedir'], { encoding: 'utf8' }).stdout.trim();
+    const ext = join(dir, 'extension');
+    // Never replace a real geocoder (a server that ships it).
+    if (readdirSync(ext).some((f) => f.startsWith('postgis_tiger_geocoder'))) return null;
+    writeFileSync(
+      join(ext, 'postgis_tiger_geocoder.control'),
+      "comment = 'test stand-in'\ndefault_version = '1.0'\nrequires = 'postgis, fuzzystrmatch'\nrelocatable = false\nschema = tiger\n",
+    );
+    writeFileSync(
+      join(ext, 'postgis_tiger_geocoder--1.0.sql'),
+      'CREATE TABLE tiger.geocode_settings (name text);\n',
+    );
+    return ext;
+  } catch {
+    return null;
+  }
+}
+
+function removeStandInTiger(ext: string): void {
+  rmSync(join(ext, 'postgis_tiger_geocoder.control'), { force: true });
+  rmSync(join(ext, 'postgis_tiger_geocoder--1.0.sql'), { force: true });
+}
+
 function databaseUrl(base: string, name: string): string {
   const url = new URL(base);
   url.pathname = `/${name}`;
@@ -56,6 +82,8 @@ d('pg_restore round trip of the migrated schema', () => {
   let pool: Pool;
   let restore: (dump: string) => Promise<void>;
   let oidBefore = '';
+  let standIn: string | null = null;
+  let tocPath = '';
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'gg-restore-'));
@@ -77,8 +105,20 @@ d('pg_restore round trip of the migrated schema', () => {
       [OBS, `data_layer:${LAYER}`, ENTITY],
     );
     // The geocoder schema older installs carry; the restore leaves it out.
-    await pool.query(`CREATE SCHEMA tiger`);
-    await pool.query(`CREATE TABLE tiger.geocode_settings (name text)`);
+    // Older installs carry the geocoder as an extension that needs
+    // postgis and fuzzystrmatch, with no files behind it on a 3.7
+    // image. Stand it in with real extension files when the server's
+    // extension folder is writable (a local server); CI's service
+    // container is not, so there it is a plain schema.
+    standIn = installStandInTiger();
+    if (standIn) {
+      await pool.query(`CREATE EXTENSION IF NOT EXISTS fuzzystrmatch`);
+      await pool.query(`CREATE EXTENSION postgis_tiger_geocoder`);
+      removeStandInTiger(standIn);
+    } else {
+      await pool.query(`CREATE SCHEMA tiger`);
+      await pool.query(`CREATE TABLE tiger.geocode_settings (name text)`);
+    }
     const first = await pool.query<{ oid: string }>(
       `SELECT oid FROM feature_oid WHERE scope = $1 AND entity = $2`,
       [`data_layer:${LAYER}`, ENTITY],
@@ -86,6 +126,10 @@ d('pg_restore round trip of the migrated schema', () => {
     oidBefore = first.rows[0]!.oid;
     const dump = spawnSync('pg_dump', ['-Fc', '-f', dumpPath, url], { encoding: 'utf8' });
     if (dump.status !== 0) throw new Error(`pg_dump failed: ${dump.stderr}`);
+    // The list the service restores from: no tiger geocoder items.
+    tocPath = join(dir, 'filtered.toc');
+    const list = spawnSync('pg_restore', ['--list', dumpPath], { encoding: 'utf8' });
+    writeFileSync(tocPath, withoutTigerItems(list.stdout));
 
     const cfg = {
       get: (key: string, fallback?: string) => (key === 'DATABASE_URL' ? url : fallback),
@@ -112,7 +156,16 @@ d('pg_restore round trip of the migrated schema', () => {
   it('pg_restore on its own exits 1 with only the inherited constraint errors', () => {
     const run = spawnSync(
       'pg_restore',
-      ['--clean', '--if-exists', '--no-owner', '--no-privileges', '-d', url, dumpPath],
+      [
+        '--clean',
+        '--if-exists',
+        '--no-owner',
+        '--no-privileges',
+        `--use-list=${tocPath}`,
+        '-d',
+        url,
+        dumpPath,
+      ],
       { encoding: 'utf8' },
     );
     expect(run.status).toBe(1);
@@ -125,10 +178,16 @@ d('pg_restore round trip of the migrated schema', () => {
     await pool.query(`INSERT INTO organization (id, slug, name) VALUES ($1, 'later', 'Later')`, [
       LATER,
     ]);
-    await pool.query(`DROP SCHEMA tiger CASCADE`);
+    if (!standIn) await pool.query(`DROP SCHEMA tiger CASCADE`);
     await expect(restore(dumpPath)).resolves.toBeUndefined();
     const tiger = await pool.query(`SELECT 1 FROM pg_namespace WHERE nspname = 'tiger'`);
     expect(tiger.rowCount).toBe(0);
+    const ext = await pool.query(
+      `SELECT 1 FROM pg_extension WHERE extname = 'postgis_tiger_geocoder'`,
+    );
+    expect(ext.rowCount).toBe(0);
+    const postgis = await pool.query(`SELECT 1 FROM pg_extension WHERE extname = 'postgis'`);
+    expect(postgis.rowCount).toBe(1);
     const { rows } = await pool.query<{ id: string }>(
       `SELECT id FROM organization WHERE id IN ($1, $2)`,
       [KEEP, LATER],
@@ -166,7 +225,15 @@ d('pg_restore round trip of the migrated schema', () => {
       for (const section of ['pre-data', 'post-data', 'data']) {
         const run = spawnSync(
           'pg_restore',
-          ['--no-owner', '--no-privileges', `--section=${section}`, '-d', targetUrl, dumpPath],
+          [
+            '--no-owner',
+            '--no-privileges',
+            `--use-list=${tocPath}`,
+            `--section=${section}`,
+            '-d',
+            targetUrl,
+            dumpPath,
+          ],
           { encoding: 'utf8' },
         );
         expect(run.stderr.replace(/^.*cannot drop inherited constraint.*$/gm, '').trim()).toBe('');
