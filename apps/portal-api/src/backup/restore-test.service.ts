@@ -3,12 +3,14 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { Readable } from 'node:stream';
 
 import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { BackupService } from './backup.service.js';
+import { withoutTigerItems } from './backup-restore.service.js';
 import { MaintenanceModeService } from './maintenance-mode.service.js';
 import { readTarEntry, streamTarEntry } from './tar-cli.js';
 import { currentOwnerDatabaseUrl } from '../prisma/owner-connection.js';
@@ -218,6 +220,7 @@ export class RestoreTestService {
     let dbUrl = '';
     const dbName = `${SCRATCH_PREFIX}${randomBytes(8).toString('hex')}`;
     let created = false;
+    let tocPath = '';
     let error: string | null = null;
     let summary: SanityCounts | null = null;
     try {
@@ -242,12 +245,41 @@ export class RestoreTestService {
       await this.pg('createdb', ['--maintenance-db', 'postgres', dbName], { env });
       created = true;
 
+      // A server without the PostGIS tiger geocoder (images from
+      // PostGIS 3.7) cannot create it, and backups from older installs
+      // still name it. Leave it out of the list, as the real restore does.
+      const geocoder = await this.pg(
+        'psql',
+        [
+          '-X',
+          '-A',
+          '-t',
+          '-d',
+          dbName,
+          '-c',
+          `SELECT count(*) FROM pg_available_extensions WHERE name = 'postgis_tiger_geocoder'`,
+        ],
+        { env },
+      );
+      const listArgs: string[] = [];
+      if (geocoder.trim() === '0') {
+        const listTar = streamTarEntry(archivePath, `postgres/${db}.dump`);
+        const toc = await this.pg('pg_restore', ['--list'], { stdin: listTar.stream, env });
+        await listTar.done;
+        tocPath = `/tmp/gg-restore-test-${dbName}.toc`;
+        await this.pg('sh', ['-c', `cat > ${tocPath}`], {
+          stdin: Readable.from([withoutTigerItems(toc)]),
+          env,
+        });
+        listArgs.push(`--use-list=${tocPath}`);
+      }
+
       // Stream the dump straight from the archive into pg_restore.
       const tar = streamTarEntry(archivePath, `postgres/${db}.dump`);
       try {
         await this.pg(
           'pg_restore',
-          ['--no-owner', '--no-privileges', '--exit-on-error', '-d', dbName],
+          ['--no-owner', '--no-privileges', '--exit-on-error', ...listArgs, '-d', dbName],
           { stdin: tar.stream, env },
         );
       } catch (e) {
@@ -287,6 +319,8 @@ export class RestoreTestService {
         '[database url]',
       );
     } finally {
+      if (tocPath)
+        await this.pg('rm', ['-f', tocPath], { env: pgEnvFromUrl(dbUrl) }).catch(() => {});
       if (created) {
         await this.pg(
           'dropdb',
