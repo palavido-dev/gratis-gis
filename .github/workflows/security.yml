@@ -128,6 +128,11 @@ jobs:
           # Limit SARIF to the severity filter so the exit-code lines up.
           limit-severities-for-sarif: "true"
 
+      - name: List Trivy findings in the log
+        if: always() && hashFiles('trivy-fs.sarif') != ''
+        run: |
+          jq -r '.runs[].results[]? | "\(.level)\t\(.ruleId)\t\(.locations[0].physicalLocation.artifactLocation.uri)\t\(.message.text | split("\n")[0:3] | join(" | "))"' trivy-fs.sarif | sort -u | head -80
+
       - name: Upload SARIF to code scanning
         if: always()
         uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
@@ -247,6 +252,11 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           limit-severities-for-sarif: "true"
+
+      - name: List Trivy findings in the log
+        if: always() && hashFiles(format('trivy-{0}.sarif', matrix.image.name)) != ''
+        run: |
+          jq -r '.runs[].results[]? | "\(.level)\t\(.ruleId)\t\(.locations[0].physicalLocation.artifactLocation.uri)\t\(.message.text | split("\n")[0:3] | join(" | "))"' trivy-${{ matrix.image.name }}.sarif | sort -u | head -80
 
       - name: Upload SARIF to code scanning
         if: always() && hashFiles(format('trivy-{0}.sarif', matrix.image.name)) != ''
