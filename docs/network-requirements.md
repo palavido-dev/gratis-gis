@@ -34,6 +34,10 @@ One server answers three hostnames, all pointing at the same IP:
 | `auth.gis.example.org` | Sign-in (Keycloak). The admin console, the admin REST API and the master realm are blocked at the edge. |
 | `storage.gis.example.org` | File storage. Browsers upload and download directly here, so this name must be public too. |
 
+The Caddyfile also answers `www.` plus the portal hostname with a
+redirect. Add a DNS record for it, or Caddy keeps retrying a
+certificate for it.
+
 Do not open Postgres (5432), MinIO (9000, 9001) or Keycloak (8080) to
 the network. The portal does not need them from outside, and the
 Compose file does not publish them.
@@ -68,32 +72,58 @@ server.
 
 ### During install and upgrade
 
+The standard install builds its images on the server (`install.sh` runs
+`deploy.sh`), so during install and every upgrade it needs general
+outbound HTTPS to these package sources. The NAS stack pulls prebuilt
+images and needs only the registries in the first block.
+
+Registries and services:
+
 | Destination | Port | Why |
 | --- | --- | --- |
-| `github.com` | 443 | Clones the code and checks out the release tag (standard install). |
+| `github.com` and its download hosts (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | 443 | Clones the code, checks out the release tag, and fetches release downloads used in the build. |
 | `registry-1.docker.io` (Docker Hub) | 443 | Base images. |
 | `quay.io` | 443 | The Keycloak image. |
 | `ghcr.io` | 443 | The prebuilt GratisGIS images (NAS stack), the browser-print image, and the routing engine image. |
 | `acme-v02.api.letsencrypt.org` | 443 | HTTPS certificates (standard install, or a NAS with a public domain). |
-| Package registries (npm) | 443 | Only when you build the images yourself with `deploy.sh`. |
+
+Package sources used only when building on the server (standard install):
+
+| Destination | Why |
+| --- | --- |
+| `registry.npmjs.org` | JavaScript packages. |
+| `deb.debian.org`, `security.debian.org` | Operating system packages in the images. |
+| `apt.postgresql.org`, `www.postgresql.org` | PostgreSQL client tools. |
+| `proxy.golang.org`, `sum.golang.org` | Go modules for the tile tool. |
+| `conda.anaconda.org` | Point cloud tools. |
+| `pypi.org`, `files.pythonhosted.org` | Python packages for the script runner. |
+| `extensions.duckdb.org` | A database extension for the web app. |
+| `get.docker.com`, `download.docker.com` | Only if the installer installs Docker for you. |
 
 `infra/install.sh` checks GitHub, Docker Hub, Quay and Let's Encrypt
-before it changes anything and says which one it could not reach.
+before it changes anything and says which one it could not reach. It
+does not check the package sources, so a firewall that blocks one of
+them fails later, during the build.
 
 ### While running
 
 | Destination | Port | Made by | Why | Switch off |
 | --- | --- | --- | --- | --- |
 | `api.github.com`, `raw.githubusercontent.com` | 443 | Server | Update check: asks for the latest release (or, on the `edge` channel, the latest commit and changelog). Sends no data about your install. Cached for 6 hours. | `UPDATE_CHECK=off` |
-| `basemaps.cartocdn.com` | 443 | Browser | Default Light, Streets and Dark basemaps. | Replace the basemaps with your own tile source. |
-| `basemap.nationalmap.gov` | 443 | Browser | Default Satellite basemap (USGS, United States only). | Same. |
-| `tile.openstreetmap.org` | 443 | Browser | Map previews and location pickers in the editors, and the OpenStreetMap basemap. | Same. |
+| `basemaps.cartocdn.com` | 443 | Browser, and the server when printing | Default Light, Streets and Dark basemaps. | Replace the basemaps with your own tile source. |
+| `basemap.nationalmap.gov` | 443 | Browser, and the server when printing | Default Satellite basemap (USGS, United States only). | Same. |
+| `tile.openstreetmap.org` | 443 | Browser, and the server when printing | Map previews and location pickers in the editors, and the OpenStreetMap basemap. | Same. |
 | `nominatim.openstreetmap.org` | 443 | Server | Address search, only when no local geocoder answers. | `NOMINATIM_PUBLIC_FALLBACK=0`, or set `OPEN_GEOCODE_URL` / `NOMINATIM_URL` to your own server |
-| `download.geofabrik.de` | 443 | Server | Admin-triggered downloads of OpenStreetMap extracts for the local geocoder and for travel time routing. Nothing downloads until an admin picks a region. | Do not pick a region. On a locked portal, set `ROUTING_REGIONS`. |
+| `download.geofabrik.de` | 443 | Server | Admin-triggered downloads of OpenStreetMap extracts for the local geocoder and for travel time routing. Nothing downloads until an admin picks a region. Once a region is picked, its extract is refreshed on a schedule, so this is recurring traffic. | Do not pick a region, and leave `ROUTING_REGIONS` unset (setting it starts the download). |
 | `batch.openaddresses.io` | 443 | Server | Optional address points for the local geocoder, only if an admin connects an OpenAddresses token. | Do not connect it. |
 | Your SMTP server | 25, 465 or 587 | Server | Email notifications, only when an admin turns them on. The host and port are yours. | Leave notifications off. |
-| `api.anthropic.com`, `api.openai.com`, or your own endpoint | 443 | Server | AI build and AI changes, only when an admin configures a provider and key. Without one, no AI traffic leaves the server. | Leave AI unconfigured. |
-| MapTiler or Esri imagery hosts | 443 | Browser | Only when an organization adds a worldwide imagery basemap with its own key. See [basemap-imagery.md](./basemap-imagery.md). | Do not add one. |
+| `api.anthropic.com`, `api.openai.com`, `api.x.ai`, or your own endpoint | 443 | Server | AI build and AI changes, only when an admin configures a provider and key. Without one, no AI traffic leaves the server. | Leave AI unconfigured. |
+| `demotiles.maplibre.org` | 443 | Browser, and the server when printing | Fonts for map labels in every basemap style. | None today. Without access, map labels do not draw. |
+| `build.protomaps.com` | 443 | Server | Building an offline map package for the field app. | `PORTAL_BASEMAP_PMTILES_URL` (point it at your own mirror) |
+| `overpass-api.de` | 443 | Server | Importing OpenStreetMap features. | `GRATIS_GIS_OSM_OVERPASS_ENDPOINT`, or set your organization's own Overpass endpoint in admin integrations |
+| Your offsite backup S3 endpoint | 443 | Server | Offsite backups, only when enabled (`BACKUP_OFFSITE_*`). | Leave offsite backup off |
+| `checkpoint.prisma.io` | 443 | Server | Versions up to 2.0.1 let the database migration tool (Prisma) send an anonymous usage ping (command, tool version, a project hash) each time the API starts or migrates. Fixed in the next release. | Set `CHECKPOINT_DISABLE=1` on the portal-api, portal-worker and portal-migrate containers, or block the host. Harmless to block. |
+| MapTiler or Esri imagery hosts | 443 | Browser, and the server when printing | Only when an organization adds a worldwide imagery basemap with its own key. See [basemap-imagery.md](./basemap-imagery.md). | Do not add one. |
 | Whatever your users point at | 443 | Server | ArcGIS Online / Enterprise import and export, feed refresh, and user scripts all call addresses people configure. User scripts run on a separate network and may reach the internet. | See below. |
 
 The portal's fonts, icons and scripts all come from its own hostname,
@@ -101,24 +131,32 @@ so no CDN is needed.
 
 ### What does not go out
 
-GratisGIS has no telemetry, no crash reporting and no third-party
-analytics. The optional `/_stats` page is a local dashboard built from
-Caddy's own access log. Nothing leaves the server for it.
+GratisGIS has no analytics, no crash reporting and no tracking code in
+the portal, the API or the field app. The one exception is the Prisma
+usage ping described in the table above, which affects versions up to
+2.0.1 and is switched off from the next release. The optional `/_stats`
+page is a local dashboard built from Caddy's own access log. Nothing
+leaves the server for it, except that the optional
+`infra/analytics/geoip-update.sh` downloads location databases from
+`download.maxmind.com` if you run it with a license key.
 
 ### Running with no internet
 
 You can run the portal on a network with no outbound access, with these
 limits:
 
-1. Pull or load the images ahead of time (the install and upgrade
-   hosts above are only needed at that step).
+1. Pull or load the images ahead of time. The standard install builds on
+   the server, so build it somewhere with access, or use the NAS stack's
+   prebuilt images.
 2. Set `UPDATE_CHECK=off`.
 3. Run your own geocoder (`OPEN_GEOCODE_URL` or `NOMINATIM_URL`) and
    set `NOMINATIM_PUBLIC_FALLBACK=0`.
 4. Replace the default basemaps with a tile source your users can
    reach. The default basemaps are fetched by each user's browser, so
    an offline LAN shows an empty map until you do.
-5. HTTPS certificates from Let's Encrypt need both outbound access to
+5. Map labels use fonts from `demotiles.maplibre.org`, so labels will not
+   draw without access to that host.
+6. HTTPS certificates from Let's Encrypt need both outbound access to
    the ACME service and inbound port 80 from the internet. On a closed
    network, use plain HTTP or put your own certificate in front.
 
