@@ -20,6 +20,7 @@ Patch release.
 - App builder: every block on the canvas now shows its type and title at all times, not only on hover or when selected, and a block that still needs a data source says which kind it is ("Indicator: needs a source") instead of the same red text on every block.
 - Dependencies: tar stays on 7.x with its new advisory acknowledged, and minimatch is refreshed.
 - Travel time: the build now shows download progress every 2% with megabytes done, and says that large regions take a while.
+- Admin: Check Services no longer reports identity as down when Keycloak is served under a base path such as `/auth` (the NAS stack). The check now keeps the configured path.
 - TrueNAS guide: how to download and run `nas-snapshot.sh` (it is not installed on the NAS), and which values to set again after pasting a new compose file. Installs on the `edge` image channel report the release version after a release tag.
 
 ## [2.0.0] - 2026-12-01

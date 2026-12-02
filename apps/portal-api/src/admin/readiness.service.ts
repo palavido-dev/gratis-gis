@@ -25,12 +25,17 @@ async function withTimeout<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-function originOnly(raw: string | undefined): string | null {
+/**
+ * Origin plus any base path, without credentials, query or trailing
+ * slash. The NAS stack serves Keycloak under /auth, so dropping the
+ * path made the identity check 404 while sign-in worked.
+ */
+export function baseUrlOnly(raw: string | undefined): string | null {
   if (!raw) return null;
   try {
     const url = new URL(raw);
     if (url.username || url.password) return null;
-    return url.origin;
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
   } catch {
     return null;
   }
@@ -65,9 +70,9 @@ export class ReadinessService {
     analysis: { configured: string; diskWarning: boolean };
   }> {
     const database = await this.pingDatabase();
-    const objectStore = await this.ping(originOnly(process.env.MINIO_ENDPOINT), '/minio/health/live');
+    const objectStore = await this.ping(baseUrlOnly(process.env.MINIO_ENDPOINT), '/minio/health/live');
     const identity = await this.ping(
-      originOnly(process.env.KEYCLOAK_URL),
+      baseUrlOnly(process.env.KEYCLOAK_URL),
       // Same default realm as the JWT strategy and Keycloak admin
       // client. 'gratis' named a realm that does not exist, so a bare
       // install reported identity down while sign-in worked.
