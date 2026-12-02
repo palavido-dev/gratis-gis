@@ -3,7 +3,7 @@ message: If you use GratisGIS in your work, please cite it as below.
 title: GratisGIS
 type: software
 version: 2.0.1
-date-released: '2026-12-01'
+date-released: 2026-12-02
 authors:
   - family-names: Palavido
     given-names: Matt
