@@ -7,14 +7,22 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 - Help: a new Network requirements page under Admin, the same content as the network requirements doc, so it shows in the portal's Help and on gratisgis.org/help.
-- Docs: a new network requirements page lists the inbound ports for the standard and NAS installs, every outbound destination and what it is for, which ones can be switched off, and a firewall summary.
-- Privacy: the API image no longer lets the Prisma CLI send its anonymous usage ping (`CHECKPOINT_DISABLE=1`). Earlier versions sent it at startup; the new network page says how to turn it off on those.
 - Field app for Android: the form screen draws every phase 1 question type (text, numbers, choices, yes or no, date and time, notes, calculated values, photos and groups) from the shared form engine, shows the engine's messages under each question, keeps a draft after every change and queues the finished record. Repeat groups and other types show a "Fill this question on the web" row.
 - Android field app: the Map tab now shows a downloaded collection's layers over the web map's basemap, or over its prepared offline basemap when the device is inside an offline area, with zoom, compass, layer toggles and tap to identify.
 - Android field app: add a point, line or polygon from the Map tab. Pick a layer, then place it at the crosshair or at your GPS position (a point can average several GPS readings first). A banner shows the GPS accuracy, and the engine refuses a polygon that crosses itself. Every layer opens a form next (one built from the layer's fields when none is bound); the new feature shows on the map at once and is sent when there is a connection.
 - Android field app: take photos with the camera and upload them as feature attachments after the feature has reached the server. Photos are kept in the app's private storage until then.
 - Android field app: the first complete loop. Open a collection from the Collections tab, download it for offline use, open it on the map, add a point, line or polygon with a form and photos, and send everything from the Outbox when the signal returns. Backing out of a form keeps the feature as a draft, with the place it was set, on the collection's page. Discarding a draft and signing out each ask first. The developer buttons and placeholder screens are gone. `clients/android/FIELD-TEST.md` is a 15 minute script for trying it on a phone.
 - Android field app: if only approximate location is allowed, the app now explains why precise location is needed before it opens the phone's settings.
+
+## [2.0.2] - 2026-12-02
+
+Patch release.
+
+- Backups: restoring a backup that holds feature edits (observation rows) no longer fails with `relation "feature_oid" does not exist`. The ObjectID trigger now names its table and sets its own search path, so a restore, the nightly demo reset and Admin, Backup, Restore all load every row. A new migration updates the trigger on upgrade.
+- Backups: a backup taken on an install that began on a release before 2.0 carries the `postgis_tiger_geocoder` extension, which the 2.0 database image no longer ships. The restore now leaves it out when the server does not have it, instead of stopping, and the restore test does the same.
+- Backups: `infra/restore-golden.sh` (the nightly demo reset) now loads data before it creates triggers, so a trigger can no longer fire while rows are loading.
+- Docs: a new network requirements page lists the inbound ports for the standard and NAS installs, every outbound destination and what it is for, which ones can be switched off, and a firewall summary.
+- Privacy: the API image no longer lets the Prisma CLI send its anonymous usage ping (`CHECKPOINT_DISABLE=1`). Earlier versions sent it at startup; the new network page says how to turn it off on those.
 
 ## [2.0.1] - 2026-12-02
 
