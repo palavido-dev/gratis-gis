@@ -83,6 +83,7 @@ d('pg_restore round trip of the migrated schema', () => {
   let restore: (dump: string) => Promise<void>;
   let oidBefore = '';
   let standIn: string | null = null;
+  let geocoderGone = false;
   let tocPath = '';
 
   beforeAll(async () => {
@@ -115,6 +116,12 @@ d('pg_restore round trip of the migrated schema', () => {
       await pool.query(`CREATE EXTENSION IF NOT EXISTS fuzzystrmatch`);
       await pool.query(`CREATE EXTENSION postgis_tiger_geocoder`);
       removeStandInTiger(standIn);
+      // The files may be on a different machine than the server (CI's
+      // service container), which then still ships the real geocoder.
+      const left = await pool.query(
+        `SELECT 1 FROM pg_available_extensions WHERE name = 'postgis_tiger_geocoder'`,
+      );
+      geocoderGone = left.rowCount === 0;
     } else {
       // Nothing to stand in for: the server may ship the real geocoder
       // (the CI image does), which the restore then keeps.
@@ -131,7 +138,7 @@ d('pg_restore round trip of the migrated schema', () => {
     tocPath = join(dir, 'filtered.toc');
     const list = spawnSync('pg_restore', ['--list', dumpPath], { encoding: 'utf8' });
     // Only a server without the geocoder files needs the filter.
-    writeFileSync(tocPath, standIn ? withoutTigerItems(list.stdout) : list.stdout);
+    writeFileSync(tocPath, geocoderGone ? withoutTigerItems(list.stdout) : list.stdout);
 
     const cfg = {
       get: (key: string, fallback?: string) => (key === 'DATABASE_URL' ? url : fallback),
@@ -181,7 +188,7 @@ d('pg_restore round trip of the migrated schema', () => {
       LATER,
     ]);
     await expect(restore(dumpPath)).resolves.toBeUndefined();
-    if (standIn) {
+    if (geocoderGone) {
       // The server lacks the geocoder: the live copy is dropped and the
       // archive's is left out.
       const tiger = await pool.query(`SELECT 1 FROM pg_namespace WHERE nspname = 'tiger'`);
