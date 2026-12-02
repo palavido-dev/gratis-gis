@@ -126,8 +126,9 @@ them fails later, during the build.
 | MapTiler or Esri imagery hosts | 443 | Browser, and the server when printing | Only when an organization adds a worldwide imagery basemap with its own key. See [basemap-imagery.md](./basemap-imagery.md). | Do not add one. |
 | Whatever your users point at | 443 | Server | ArcGIS Online / Enterprise import and export, feed refresh, and user scripts all call addresses people configure. User scripts run on a separate network and may reach the internet. | See below. |
 
-The portal's fonts, icons and scripts all come from its own hostname,
-so no CDN is needed.
+The portal's own scripts, icons and interface fonts come from its own
+hostname, so no CDN is needed for those. The exception is map label
+fonts (`demotiles.maplibre.org`, above).
 
 ### What does not go out
 
