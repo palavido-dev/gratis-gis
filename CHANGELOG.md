@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Docs: a new network requirements page lists the inbound ports for the standard and NAS installs, every outbound destination and what it is for, which ones can be switched off, and a firewall summary.
 - Field app for Android: the form screen draws every phase 1 question type (text, numbers, choices, yes or no, date and time, notes, calculated values, photos and groups) from the shared form engine, shows the engine's messages under each question, keeps a draft after every change and queues the finished record. Repeat groups and other types show a "Fill this question on the web" row.
 - Android field app: the Map tab now shows a downloaded collection's layers over the web map's basemap, or over its prepared offline basemap when the device is inside an offline area, with zoom, compass, layer toggles and tap to identify.
 - Android field app: add a point, line or polygon from the Map tab. Pick a layer, then place it at the crosshair or at your GPS position (a point can average several GPS readings first). A banner shows the GPS accuracy, and the engine refuses a polygon that crosses itself. Every layer opens a form next (one built from the layer's fields when none is bound); the new feature shows on the map at once and is sent when there is a connection.

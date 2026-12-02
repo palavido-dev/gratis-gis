@@ -120,6 +120,7 @@ Start here:
 - [docs/walkthrough.md](./docs/walkthrough.md) — features today
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — how to contribute
 - [docs/deployment.md](./docs/deployment.md) — install and operate
+- [docs/network-requirements.md](./docs/network-requirements.md): ports to open and hosts the install reaches
 - [docs/AI-ASSISTED-DEVELOPMENT.md](./docs/AI-ASSISTED-DEVELOPMENT.md): how AI is used to build GratisGIS
 
 Deeper references live under [`docs/`](./docs/) (architecture, data
