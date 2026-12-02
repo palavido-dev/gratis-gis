@@ -6143,6 +6143,7 @@ export const en = {
       noBoundMap: "No bound map.",
       noEditableTargets: "No editable target layers in the bound map.",
       noLayerBound: "Needs a source",
+      needsSourceNamed: "{kind}: needs a source",
       noLayers: "No layers.",
       noPrintTemplates: "No print templates available.",
       noTarget: "Needs a source",

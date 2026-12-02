@@ -5979,6 +5979,7 @@ export const es: Partial<CatalogShape> = {
       noBoundMap: "Ningún mapa vinculado.",
       noEditableTargets: "No hay capas de destino editables en el mapa vinculado.",
       noLayerBound: "Necesita una fuente",
+      needsSourceNamed: "{kind}: necesita una fuente",
       noLayers: "No hay capas.",
       noPrintTemplates: "No hay plantillas de impresión disponibles.",
       noTarget: "Necesita una fuente",

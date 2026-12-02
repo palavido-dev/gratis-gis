@@ -2989,6 +2989,10 @@ function WidgetCard({
   const Icon = tile?.Icon ?? Square;
   const label = tile?.label ?? widget.kind;
   const summary = summarizeWidget(widget);
+  // The author's own name for the widget, when it has one, so a canvas
+  // with several charts or indicators tells them apart without a click.
+  const rawTitle = (widget.config as { title?: unknown }).title;
+  const titleText = typeof rawTitle === 'string' ? rawTitle.trim() : '';
   // #22 WYSIWYG: containers render the actual runtime themed-
   // container component inside the card so the designer matches
   // what the live app will look like.  We branch out before the
@@ -3173,13 +3177,22 @@ function WidgetCard({
               the whole card surface grabbable for the move
               gesture. */}
           <div
-            className={`pointer-events-none absolute left-1 top-1 z-20 flex max-w-[calc(100%-0.5rem)] items-center gap-1.5 rounded border border-border bg-surface-1/95 px-2 py-0.5 text-2xs shadow-xs transition-opacity ${
-              selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+            className={`pointer-events-none absolute left-1 top-1 z-20 flex max-w-[calc(100%-0.5rem)] items-center gap-1.5 rounded border px-2 py-0.5 text-2xs shadow-xs transition-colors ${
+              selected
+                ? 'border-ink-0 bg-surface-1 text-ink-0'
+                : 'border-border bg-surface-1/90 text-muted'
             }`}
           >
             <Icon className="h-3 w-3 shrink-0 text-muted" strokeWidth={1.75} />
-            <span className="font-medium text-ink-0">{label}</span>
-            {summary && (
+            <span className={`shrink-0 ${selected ? 'font-semibold text-ink-0' : 'font-medium'}`}>
+              {label}
+            </span>
+            {titleText && (
+              <span className="truncate" title={titleText}>
+                {titleText}
+              </span>
+            )}
+            {selected && summary && (
               <span className="truncate text-muted" title={summary}>
                 {summary}
               </span>
@@ -3278,6 +3291,7 @@ function WidgetCard({
             sources={sources}
             mapDataByWidget={previewStatesByMapWidget}
             basemaps={previewBasemaps}
+            kindLabel={label}
           />
         </div>
       ) : (
