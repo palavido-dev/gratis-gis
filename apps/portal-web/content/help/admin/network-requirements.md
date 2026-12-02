@@ -66,7 +66,7 @@ Compose file does not publish them.
 
 These are the only two published ports. Do not forward either one on
 your router. For access away from home, use a private overlay such as
-Tailscale (see the home NAS guide).
+Tailscale (see the [home NAS guide](https://github.com/palavido-dev/gratis-gis/blob/main/docs/truenas.md)).
 
 If you give the NAS a public domain (`GRATIS_MODE=public`), the NAS
 stack behaves like the standard install: publish 80 and 443 instead of
@@ -138,7 +138,7 @@ them fails later, during the build.
 | `overpass-api.de` | 443 | Server | Importing OpenStreetMap features. | `GRATIS_GIS_OSM_OVERPASS_ENDPOINT`, or set your organization's own Overpass endpoint in admin integrations |
 | Your offsite backup S3 endpoint | 443 | Server | Offsite backups, only when enabled (`BACKUP_OFFSITE_*`). | Leave offsite backup off |
 | `checkpoint.prisma.io` | 443 | Server | Versions up to 2.0.1 let the database migration tool (Prisma) send an anonymous usage ping (command, tool version, a project hash) each time the API starts or migrates. Fixed in 2.0.2. | Set `CHECKPOINT_DISABLE=1` on the portal-api, portal-worker and portal-migrate containers, or block the host. Harmless to block. |
-| MapTiler or Esri imagery hosts | 443 | Browser, and the server when printing | Only when an organization adds a worldwide imagery basemap with its own key. See the worldwide imagery basemap guide. | Do not add one. |
+| MapTiler or Esri imagery hosts | 443 | Browser, and the server when printing | Only when an organization adds a worldwide imagery basemap with its own key. See the [worldwide imagery basemap guide](https://github.com/palavido-dev/gratis-gis/blob/main/docs/basemap-imagery.md). | Do not add one. |
 | Whatever your users point at | 443 | Server | ArcGIS Online / Enterprise import and export, feed refresh, and user scripts all call addresses people configure. User scripts run on a separate network and may reach the internet. | See below. |
 
 The portal's own scripts, icons and interface fonts come from its own
