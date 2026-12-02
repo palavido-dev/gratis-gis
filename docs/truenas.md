@@ -398,12 +398,16 @@ Backup archive is not a way back from 2.0 (see the 2.0 upgrade guide).
    your own version in place of `v2.0.0`):
 
    ```bash
+   sudo -i
+   mkdir -p /mnt/tank/gratis-backups
    cd /mnt/tank/gratis-backups
    B=https://raw.githubusercontent.com/palavido-dev/gratis-gis/v2.0.0/infra
    curl -fsSLO $B/nas-snapshot.sh && curl -fsSLO $B/lib-upgrade.sh
    ```
 
-   Both files must sit in the same folder. You run the script with
+   `tank` is the example pool name; use the name of your own pool
+   (Storage in the TrueNAS screen shows it). Both files must sit in the
+   same folder. You run the script with
    `sudo bash nas-snapshot.sh ...` (the commands below), never by
    typing its name alone.
 
