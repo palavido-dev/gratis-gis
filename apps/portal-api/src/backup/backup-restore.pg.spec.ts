@@ -37,6 +37,9 @@ jest.setTimeout(180_000);
 
 const DB = 'gg_backup_restore_roundtrip';
 const KEEP = '40000000-0000-4000-8000-000000000001';
+const OBS = '40000000-0000-7000-9000-000000000003';
+const LAYER = '40000000-0000-4000-8000-000000000004';
+const ENTITY = '40000000-0000-4000-8000-000000000005';
 const LATER = '40000000-0000-4000-8000-000000000002';
 
 function databaseUrl(base: string, name: string): string {
@@ -65,6 +68,13 @@ d('pg_restore round trip of the migrated schema', () => {
     await pool.query(
       `INSERT INTO organization (id, slug, name) VALUES ($1, 'kept', 'Kept')`,
       [KEEP],
+    );
+    // A data layer observation: the dump carries its row in a partition
+    // that has the cloned oid trigger, so the restore's COPY fires it.
+    await pool.query(
+      `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, author_sub, source)
+       VALUES ($1, now(), now(), $2, $3, 'create', '{}'::jsonb, 'test', '{}'::jsonb)`,
+      [OBS, `data_layer:${LAYER}`, ENTITY],
     );
     const dump = spawnSync('pg_dump', ['-Fc', '-f', dumpPath, url], { encoding: 'utf8' });
     if (dump.status !== 0) throw new Error(`pg_dump failed: ${dump.stderr}`);
@@ -119,6 +129,47 @@ d('pg_restore round trip of the migrated schema', () => {
       `SELECT 1 FROM pg_constraint WHERE conname = 'observation_pkey'`,
     );
     expect(pk.rowCount).toBe(1);
+  });
+
+  it('restores observation rows and their ObjectIDs', async () => {
+    // pg_restore runs with an empty search_path. The oid trigger on the
+    // partitions fires during COPY, so it must not rely on search_path.
+    const obs = await pool.query(`SELECT id FROM observation WHERE id = $1`, [OBS]);
+    expect(obs.rowCount).toBe(1);
+    const oid = await pool.query(
+      `SELECT oid FROM feature_oid WHERE scope = $1 AND entity = $2`,
+      [`data_layer:${LAYER}`, ENTITY],
+    );
+    expect(oid.rowCount).toBe(1);
+  });
+
+  it('copies observation rows with the oid trigger already in place', async () => {
+    // A parallel restore can have the trigger on the partitions before
+    // their rows arrive. pg_restore runs with an empty search_path, so
+    // the trigger function must not depend on one. The sections are run
+    // post-data first to force that order.
+    const target = `${DB}_sections`;
+    const admin = new Pool({ connectionString: TEST_URL, max: 1 });
+    await admin.query(`DROP DATABASE IF EXISTS ${target} WITH (FORCE)`);
+    await admin.query(`CREATE DATABASE ${target}`);
+    try {
+      const targetUrl = databaseUrl(TEST_URL as string, target);
+      for (const section of ['pre-data', 'post-data', 'data']) {
+        const run = spawnSync(
+          'pg_restore',
+          ['--no-owner', '--no-privileges', `--section=${section}`, '-d', targetUrl, dumpPath],
+          { encoding: 'utf8' },
+        );
+        expect(run.stderr.replace(/^.*cannot drop inherited constraint.*$/gm, '').trim()).toBe('');
+      }
+      const check = new Pool({ connectionString: targetUrl, max: 1 });
+      const rows = await check.query(`SELECT 1 FROM observation WHERE id = $1`, [OBS]);
+      await check.end();
+      expect(rows.rowCount).toBe(1);
+    } finally {
+      await admin.query(`DROP DATABASE IF EXISTS ${target} WITH (FORCE)`);
+      await admin.end();
+    }
   });
 
   it('still fails on any other error', async () => {

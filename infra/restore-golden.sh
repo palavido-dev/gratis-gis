@@ -258,9 +258,23 @@ drop_and_restore() {
   # all exit, but docker exec stays alive waiting on a stdin pipe
   # that the script never wrote to.  Explicitly null'ing stdin
   # gives the wrapper a clean EOF to return on.
-  docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" "$pg_container" \
+  #
+  # A golden dump taken from a database that once had the PostGIS
+  # tiger geocoder carries the postgis_tiger_geocoder extension and the
+  # tiger schema. The 2.0 postgres image does not ship that extension,
+  # so those items fail (six errors) and the run exits non-zero. Nothing
+  # in the app uses them, so leave them out with a filtered table of
+  # contents. The filter runs inside the container, so it needs no tool
+  # on the host.
+  docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" "$pg_container" sh -c '
+    set -e
+    dump="$1"; db="$2"; owner="$3"; toc="$1.toc"
+    pg_restore --list "$dump" \
+      | grep -v -E "(postgis_tiger_geocoder| tiger | tiger_data )" > "$toc"
     pg_restore -U gratisgis -d "$db" --no-owner --role="$owner" \
-    --clean --if-exists --jobs=4 "$in_container" < /dev/null
+      --clean --if-exists --jobs=4 --use-list="$toc" "$dump"
+    rm -f "$toc"
+  ' sh "$in_container" "$db" "$owner" < /dev/null
   docker exec "$pg_container" rm -f "$in_container" < /dev/null || true
 }
 
