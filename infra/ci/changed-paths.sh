@@ -35,15 +35,18 @@ classify() {
   }
   # The field engine bundle is built from the workspace packages the
   # Android jobs consume, so a lockfile or shared-package change counts.
-  match android '^(clients/android/|packages/(field-engine|form-schema|shared-types)/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|patches/)'
+  match android '^(clients/android/|packages/(field-engine|form-schema|shared-types)/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|tsconfig\.base\.json$|turbo\.json$|patches/)'
   # The NAS boot job pulls published edge images and boots the pasted
   # compose file, so only the compose and install files matter.
   match nas '^(infra/|deploy/|docker-compose)'
-  match pointcloud '^tools/pointcloud-worker/'
+  # test_runner_units.py also reads the shared parser cases below.
+  match pointcloud '^(tools/pointcloud-worker/|apps/portal-api/src/storage/object-key-cases\.json$)'
   match python '^clients/python/'
   # Images: everything except areas that never reach an image. Docs,
-  # Markdown, e2e tests and the two client packages stay out.
-  if [ "$all" = true ] || grep -qvE '^(docs/|e2e/|clients/(android|python)/|.*\.md$)' <<<"$files"; then
+  # Markdown, e2e tests, the Android client and the Python client's
+  # tests stay out. The rest of clients/python is copied into the
+  # script-runner image, so it counts.
+  if [ "$all" = true ] || grep -qvE '^(docs/|e2e/|clients/android/|clients/python/tests/|.*\.md$)' <<<"$files"; then
     echo "images=true"
   else
     echo "images=false"
@@ -62,6 +65,12 @@ self_test() {
     <<<"docs/foo.md"
   check "api code" "android=false nas=false pointcloud=false python=false images=true" \
     <<<"apps/portal-api/src/x.ts"
+  check "python client code reaches an image" "android=false nas=false pointcloud=false python=true images=true" \
+    <<<"clients/python/pyproject.toml"
+  check "python client tests only" "android=false nas=false pointcloud=false python=true images=false" \
+    <<<"clients/python/tests/test_x.py"
+  check "shared parser cases" "android=false nas=false pointcloud=true python=false images=true" \
+    <<<"apps/portal-api/src/storage/object-key-cases.json"
   check "lockfile" "android=true nas=false pointcloud=false python=false images=true" \
     <<<"pnpm-lock.yaml"
   check "workflow edit runs all" "android=true nas=true pointcloud=true python=true images=true" \
@@ -82,9 +91,13 @@ emit() { # emit <lines>: to GITHUB_OUTPUT when set, else stdout
 
 files=""
 if [ "${EVENT_NAME:-}" = "pull_request" ] && [ -n "${PR_NUMBER:-}" ]; then
-  # On failure the list stays empty and classify() turns everything on.
-  files="$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" \
-    --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null || true)"
+  # Any failure, or a list at the API's 3000-file cap, clears the list
+  # so classify() runs everything.
+  if ! files="$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" \
+    --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null)"; then
+    files=""
+  fi
+  if [ "$(printf '%s\n' "$files" | sed '/^$/d' | wc -l)" -ge 3000 ]; then files=""; fi
 fi
 
 printf '%s\n' "$files" | sed '/^$/d' | classify | tee /dev/stderr | emit

@@ -219,6 +219,9 @@ jobs:
       - name: Check documented versions
         run: node scripts/check-doc-versions.mjs --self-test
 
+      - name: Change-detection self-test
+        run: bash infra/ci/changed-paths.sh --self-test
+
   dependabot-automerge-gate:
     name: Dependabot auto-merge gate
     runs-on: ubuntu-latest

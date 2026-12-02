@@ -173,6 +173,8 @@ jobs:
     # Skipped only for a pull request that cannot change an image
     # (docs, e2e, the Android and Python clients). Main, tags, the
     # weekly schedule, dependency and Docker changes always scan.
+    # A skipped matrix job shows as one check with a literal name, so
+    # do not make per-image checks required.
     if: needs.changes.outputs.images == 'true'
     # pointcloud-worker pulls a conda-forge stack; script-runner
     # rebuilds portal-api as its base. 25m was enough for the two
