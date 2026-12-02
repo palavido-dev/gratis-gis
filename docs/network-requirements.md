@@ -122,7 +122,7 @@ them fails later, during the build.
 | `build.protomaps.com` | 443 | Server | Building an offline map package for the field app. | `PORTAL_BASEMAP_PMTILES_URL` (point it at your own mirror) |
 | `overpass-api.de` | 443 | Server | Importing OpenStreetMap features. | `GRATIS_GIS_OSM_OVERPASS_ENDPOINT`, or set your organization's own Overpass endpoint in admin integrations |
 | Your offsite backup S3 endpoint | 443 | Server | Offsite backups, only when enabled (`BACKUP_OFFSITE_*`). | Leave offsite backup off |
-| `checkpoint.prisma.io` | 443 | Server | Versions up to 2.0.1 let the database migration tool (Prisma) send an anonymous usage ping (command, tool version, a project hash) each time the API starts or migrates. Fixed in the next release. | Set `CHECKPOINT_DISABLE=1` on the portal-api, portal-worker and portal-migrate containers, or block the host. Harmless to block. |
+| `checkpoint.prisma.io` | 443 | Server | Versions up to 2.0.1 let the database migration tool (Prisma) send an anonymous usage ping (command, tool version, a project hash) each time the API starts or migrates. Fixed in 2.0.2. | Set `CHECKPOINT_DISABLE=1` on the portal-api, portal-worker and portal-migrate containers, or block the host. Harmless to block. |
 | MapTiler or Esri imagery hosts | 443 | Browser, and the server when printing | Only when an organization adds a worldwide imagery basemap with its own key. See [basemap-imagery.md](./basemap-imagery.md). | Do not add one. |
 | Whatever your users point at | 443 | Server | ArcGIS Online / Enterprise import and export, feed refresh, and user scripts all call addresses people configure. User scripts run on a separate network and may reach the internet. | See below. |
 
@@ -135,7 +135,7 @@ fonts (`demotiles.maplibre.org`, above).
 GratisGIS has no analytics, no crash reporting and no tracking code in
 the portal, the API or the field app. The one exception is the Prisma
 usage ping described in the table above, which affects versions up to
-2.0.1 and is switched off from the next release. The optional `/_stats`
+2.0.1 and is switched off from 2.0.2. The optional `/_stats`
 page is a local dashboard built from Caddy's own access log. Nothing
 leaves the server for it, except that the optional
 `infra/analytics/geoip-update.sh` downloads location databases from
