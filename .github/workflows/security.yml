@@ -83,7 +83,11 @@ jobs:
             }
             // metadata still counts advisories muted by pnpm.auditConfig,
             // so count the advisories pnpm kept instead.
-            const adv = Object.values(a.advisories || {});
+            if (!a.advisories || typeof a.advisories !== 'object') {
+              console.error('Failing: pnpm audit report has no advisories map.');
+              process.exit(1);
+            }
+            const adv = Object.values(a.advisories);
             const v = a.metadata.vulnerabilities;
             const high = adv.filter(x => x.severity === 'high' || x.severity === 'critical').length;
             console.log('Vulns by severity:', JSON.stringify(v));
