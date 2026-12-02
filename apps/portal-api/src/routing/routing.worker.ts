@@ -161,11 +161,13 @@ export class RoutingWorker implements OnModuleInit, OnModuleDestroy {
       for (const region of settings.regions) {
         await this.downloader.download(region, (bytes, total) => {
           const pct = total ? Math.floor((bytes / total) * 100) : -1;
-          if (pct !== lastPct && pct % 10 === 0) {
+          // Every 2%, so a 900 MB region visibly moves every 18 MB or so
+          // instead of jumping in 10% steps.
+          if (pct !== lastPct && pct % 2 === 0) {
             lastPct = pct;
             void writeRoutingSetting(this.prisma, {
               statusMessage: total
-                ? `Downloading ${region.name}: ${pct}% of ${mb(total)}`
+                ? `Downloading ${region.name}: ${pct}% (${mb(bytes)} of ${mb(total)}). Large regions can take 15 minutes or more.`
                 : `Downloading ${region.name}: ${mb(bytes)}`,
             }).catch(() => undefined);
           }
@@ -178,7 +180,7 @@ export class RoutingWorker implements OnModuleInit, OnModuleDestroy {
         requestedAt: new Date().toISOString(),
       };
       await writeBuildRequest(this.paths, request);
-      await writeRoutingSetting(this.prisma, { status: 'building', statusMessage: 'Building travel time data' });
+      await writeRoutingSetting(this.prisma, { status: 'building', statusMessage: 'Building travel time data. This is the longest step for large regions and shows no percentage; leave it running.' });
 
       const deadline = Date.now() + BUILD_TIMEOUT_MS;
       for (;;) {

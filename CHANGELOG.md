@@ -6,13 +6,22 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
-- App builder: every block on the canvas now shows its type and title at all times, not only on hover or when selected, and a block that still needs a data source says which kind it is ("Indicator: needs a source") instead of the same red text on every block.
 - Field app for Android: the form screen draws every phase 1 question type (text, numbers, choices, yes or no, date and time, notes, calculated values, photos and groups) from the shared form engine, shows the engine's messages under each question, keeps a draft after every change and queues the finished record. Repeat groups and other types show a "Fill this question on the web" row.
 - Android field app: the Map tab now shows a downloaded collection's layers over the web map's basemap, or over its prepared offline basemap when the device is inside an offline area, with zoom, compass, layer toggles and tap to identify.
 - Android field app: add a point, line or polygon from the Map tab. Pick a layer, then place it at the crosshair or at your GPS position (a point can average several GPS readings first). A banner shows the GPS accuracy, and the engine refuses a polygon that crosses itself. Every layer opens a form next (one built from the layer's fields when none is bound); the new feature shows on the map at once and is sent when there is a connection.
 - Android field app: take photos with the camera and upload them as feature attachments after the feature has reached the server. Photos are kept in the app's private storage until then.
 - Android field app: the first complete loop. Open a collection from the Collections tab, download it for offline use, open it on the map, add a point, line or polygon with a form and photos, and send everything from the Outbox when the signal returns. Backing out of a form keeps the feature as a draft, with the place it was set, on the collection's page. Discarding a draft and signing out each ask first. The developer buttons and placeholder screens are gone. `clients/android/FIELD-TEST.md` is a 15 minute script for trying it on a phone.
 - Android field app: if only approximate location is allowed, the app now explains why precise location is needed before it opens the phone's settings.
+
+## [2.0.1] - 2026-12-02
+
+Patch release.
+
+- App builder: every block on the canvas now shows its type and title at all times, not only on hover or when selected, and a block that still needs a data source says which kind it is ("Indicator: needs a source") instead of the same red text on every block.
+- Dependencies: tar stays on 7.x with its new advisory acknowledged, and minimatch is refreshed.
+- Travel time: the build now shows download progress every 2% with megabytes done, and says that large regions take a while.
+- Admin: Check Services no longer reports identity as down when Keycloak is served under a base path such as `/auth` (the NAS stack). The check now keeps the configured path.
+- TrueNAS guide: how to download and run `nas-snapshot.sh` (it is not installed on the NAS), and which values to set again after pasting a new compose file. Installs on the `edge` image channel report the release version after a release tag.
 
 ## [2.0.0] - 2026-12-01
 
