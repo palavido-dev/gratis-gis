@@ -20,6 +20,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides which slow jobs this change can affect. A job skipped by
+  # its `if:` reports success, so required checks never wait on one.
+  # Pushes to main, tags and any workflow or script change run all.
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      android: ${{ steps.paths.outputs.android }}
+      nas: ${{ steps.paths.outputs.nas }}
+      pointcloud: ${{ steps.paths.outputs.pointcloud }}
+      python: ${{ steps.paths.outputs.python }}
+      images: ${{ steps.paths.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: infra/ci
+          persist-credentials: false
+
+      - name: Classify the changed files
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: infra/ci/changed-paths.sh
+
   verify:
     name: Lint, typecheck, test, build
     runs-on: ubuntu-latest
@@ -188,6 +219,9 @@ jobs:
       - name: Check documented versions
         run: node scripts/check-doc-versions.mjs --self-test
 
+      - name: Change-detection self-test
+        run: bash infra/ci/changed-paths.sh --self-test
+
   dependabot-automerge-gate:
     name: Dependabot auto-merge gate
     runs-on: ubuntu-latest
@@ -206,6 +240,8 @@ jobs:
     name: Point-cloud worker unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    needs: changes
+    if: needs.changes.outputs.pointcloud == 'true'
     # boto3 and psycopg2 are stubbed by the test file. numpy is not:
     # compute_zonal_stats_arrays imports it, and that test runs before
     # the lease assertions. PDAL and GDAL are not required here.
@@ -626,7 +662,9 @@ jobs:
   android-client:
     name: Android client
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     # clients/android is a Gradle project outside the pnpm workspace,
     # so `pnpm test` never sees it. Its unit tests run the real field
     # engine bundle inside QuickJS on the JVM, which is the host half of
@@ -703,7 +741,9 @@ jobs:
   android-emulator:
     name: Android emulator
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     # Runs the instrumented tests (clients/android/*/src/androidTest) on an
     # API 34 x86_64 emulator against the fixture portal from :core:testing,
     # with no network. Runs in parallel with the other jobs, not after
@@ -792,7 +832,9 @@ jobs:
   android-release-smoke:
     name: Android release smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     # Builds the shrunk (R8) release APK and starts it on an emulator.
     # The proguard rules in clients/android/app/proguard-rules.pro are
     # the part of a release nobody sees until a phone crashes; this job
@@ -882,6 +924,8 @@ jobs:
     # newer interpreter.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -940,8 +984,9 @@ jobs:
   nas-boot:
     name: NAS compose boot
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    needs: nas-compose
+    timeout-minutes: 15
+    needs: [nas-compose, changes]
+    if: needs.changes.outputs.nas == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
