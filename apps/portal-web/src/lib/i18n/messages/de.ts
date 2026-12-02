@@ -5917,6 +5917,7 @@ export const de: Partial<CatalogShape> = {
       noBoundMap: "Keine verknüpfte Karte.",
       noEditableTargets: "Keine bearbeitbaren Zielebenen in der verknüpften Karte.",
       noLayerBound: "Quelle erforderlich",
+      needsSourceNamed: "{kind}: Quelle erforderlich",
       noLayers: "Keine Ebenen.",
       noPrintTemplates: "Keine Druckvorlagen verfügbar.",
       noTarget: "Quelle erforderlich",
