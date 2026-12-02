@@ -264,8 +264,15 @@ export class RestoreTestService {
       const listArgs: string[] = [];
       if (geocoder.trim() === '0') {
         const listTar = streamTarEntry(archivePath, `postgres/${db}.dump`);
-        const toc = await this.pg('pg_restore', ['--list'], { stdin: listTar.stream, env });
-        await listTar.done;
+        let toc: string;
+        try {
+          toc = await this.pg('pg_restore', ['--list'], { stdin: listTar.stream, env });
+        } finally {
+          // pg_restore --list stops reading after the contents, so tar is
+          // left blocked on a full pipe: stop it rather than wait for it.
+          listTar.kill();
+          await listTar.done.catch(() => undefined);
+        }
         tocPath = `/tmp/gg-restore-test-${dbName}.toc`;
         await this.pg('sh', ['-c', `cat > ${tocPath}`], {
           stdin: Readable.from([withoutTigerItems(toc)]),

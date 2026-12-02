@@ -230,7 +230,13 @@ describe('RestoreTestService', () => {
       const joined = args.join(' ');
       if (bin === 'psql' && joined.includes('pg_available_extensions')) return '0\n';
       if (bin === 'pg_restore' && args.includes('--list')) {
-        if (opts?.stdin) for await (const _ of opts.stdin as AsyncIterable<Buffer>) void _;
+        // Like the real thing, read only the start of the dump.
+        if (opts?.stdin) {
+          for await (const _ of opts.stdin as AsyncIterable<Buffer>) {
+            void _;
+            break;
+          }
+        }
         calls.push({ bin, args, stdinBytes: 0, env: opts?.env });
         return '1; 3079 1 EXTENSION - postgis_tiger_geocoder\n2; 1259 3 TABLE public item postgres\n';
       }
