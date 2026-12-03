@@ -15,6 +15,7 @@ import {
   defaultThumbnailDesign,
   findUnsafeMapColors,
   safeNavigationUrl,
+  isValidOwnEditWindow,
   isShareClipGeometry,
   sanitizeAttributionHtml,
   stripBasemapServerFields,
@@ -725,6 +726,17 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
           'A tool URL must be an http(s) URL or a path that starts with a single /.',
         );
       }
+    }
+  }
+  if (itemType === 'data_collection') {
+    // null means "no own-edit"; absent means the default. Anything
+    // else must be a real duration, so a typo cannot silently turn
+    // into a different window.
+    const win = (data as { ownEditWindow?: unknown }).ownEditWindow;
+    if (win !== undefined && win !== null && !isValidOwnEditWindow(win)) {
+      throw new BadRequestException(
+        'ownEditWindow must be an ISO 8601 duration such as P30D, between one second and ten years, or null.',
+      );
     }
   }
   if (itemType === 'map') {

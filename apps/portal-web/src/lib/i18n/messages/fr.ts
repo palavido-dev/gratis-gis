@@ -2988,6 +2988,22 @@ export const fr: Partial<CatalogShape> = {
     copy: 'Copier',
     copied: 'Copié',
   },
+  ownEditWindow: {
+    title: 'Modifier ses propres enregistrements',
+    intro:
+      'Les collecteurs qui ne peuvent modifier que les enregistrements qu\'ils ont soumis peuvent les changer ou les supprimer pendant cette durée après leur réception par le portail. C\'est l\'horloge du portail qui compte, pas celle du téléphone. Les propriétaires, les administrateurs et les personnes autorisées à modifier tous les enregistrements ne sont pas limités.',
+    label: 'Fenêtre de modification',
+    never: 'Jamais (pas de modification après l\'envoi)',
+    d1: '1 jour',
+    d7: '7 jours',
+    d30: '30 jours (par défaut)',
+    d90: '90 jours',
+    y1: '1 an',
+    custom: 'Personnalisée ({value})',
+    saveFailed:
+      'Impossible d\'enregistrer la fenêtre de modification (statut {status}).',
+    saved: 'Fenêtre de modification enregistrée.',
+  },
   offlineAreas: {
     title: 'Zones hors ligne',
     intro:

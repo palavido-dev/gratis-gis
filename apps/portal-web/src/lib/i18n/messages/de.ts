@@ -2986,6 +2986,22 @@ export const de: Partial<CatalogShape> = {
     copy: 'Kopieren',
     copied: 'Kopiert',
   },
+  ownEditWindow: {
+    title: 'Eigene Datensätze bearbeiten',
+    intro:
+      'Erfasser, die nur selbst eingereichte Datensätze bearbeiten dürfen, können diese so lange ändern oder löschen, nachdem das Portal sie erhalten hat. Maßgeblich ist die Uhr des Portals, nicht die des Telefons. Eigentümer, Administratoren und Personen mit Bearbeitungsrecht für alle Datensätze sind nicht eingeschränkt.',
+    label: 'Bearbeitungsfenster',
+    never: 'Nie (keine Bearbeitung nach dem Einreichen)',
+    d1: '1 Tag',
+    d7: '7 Tage',
+    d30: '30 Tage (Standard)',
+    d90: '90 Tage',
+    y1: '1 Jahr',
+    custom: 'Benutzerdefiniert ({value})',
+    saveFailed:
+      'Das Bearbeitungsfenster konnte nicht gespeichert werden (Status {status}).',
+    saved: 'Bearbeitungsfenster gespeichert.',
+  },
   offlineAreas: {
     title: 'Offline-Gebiete',
     intro:

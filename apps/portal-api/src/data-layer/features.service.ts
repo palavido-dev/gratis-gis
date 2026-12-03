@@ -26,6 +26,10 @@ import {
   type ResolvedPickLists,
 } from '@gratis-gis/shared-types';
 
+import {
+  assertInsideOwnEditWindow,
+  type OwnEditWindow,
+} from './own-edit-window.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { expressionTimeZone } from '../expressions/time-zone.js';
 import { ExpressionsService } from '../expressions/expressions.service.js';
@@ -1460,6 +1464,9 @@ export class DataLayerFeaturesService {
       isTable?: boolean;
       baseObservationId?: string;
       checkOnly?: boolean;
+      /** The data collection's own-edit window (#973). Applies only
+       *  when `shareScope` limits the caller to their own rows. */
+      ownEditWindow?: OwnEditWindow;
     } = {},
   ): Promise<
     | DataLayerFeatureOut
@@ -1485,6 +1492,9 @@ export class DataLayerFeaturesService {
         throw new NotFoundException('Feature not found');
       }
       const existing = current.features[0]!;
+      if (opts.shareScope?.ownRowsOnly !== undefined) {
+        assertInsideOwnEditWindow(existing.properties, opts.ownEditWindow);
+      }
 
       // MERGE the patch over the current values. This is what the
       // docblock above has always promised and what every caller
@@ -1917,6 +1927,8 @@ export class DataLayerFeaturesService {
       isTable?: boolean;
       baseObservationId?: string;
       checkOnly?: boolean;
+      /** Same contract as updateFeature's `ownEditWindow`. */
+      ownEditWindow?: OwnEditWindow;
     } = {},
   ): Promise<void | { ok: true; headObservationId: string | null; syncVersion: number }> {
     const current = await this.dataLayer.listFeatures({
@@ -1930,6 +1942,9 @@ export class DataLayerFeaturesService {
       throw new NotFoundException('Feature not found');
     }
     const existing = current.features[0]!;
+    if (opts.shareScope?.ownRowsOnly !== undefined) {
+      assertInsideOwnEditWindow(existing.properties, opts.ownEditWindow);
+    }
     if (
       opts.baseObservationId !== undefined &&
       existing.properties._observation_id !== opts.baseObservationId
