@@ -165,7 +165,7 @@ describe('discoverOidc', () => {
     safeFetchMock.mockResolvedValue(new Response(body, { status: 200 }));
     await expect(discoverOidc('https://login.example.com')).rejects.toThrow(BadRequestException);
     expect(sent).toBeLessThan(10);
-    expect(safeFetchMock.mock.calls[0]![2]).toEqual({ maxBytes: 256 * 1024 });
+    expect(safeFetchMock.mock.calls[0]![2]).toMatchObject({ maxBytes: 256 * 1024 });
   });
 
   it('turns a failed fetch into a clear refusal', async () => {
@@ -176,19 +176,17 @@ describe('discoverOidc', () => {
 
 describe('discoverOidc on a listed host', () => {
   const saved = process.env.OIDC_ALLOWED_HOSTS;
-  const realFetch = globalThis.fetch;
   beforeEach(() => {
     process.env.OIDC_ALLOWED_HOSTS = 'internal.example';
     safeFetchMock.mockReset();
   });
   afterEach(() => {
-    globalThis.fetch = realFetch;
     if (saved === undefined) delete process.env.OIDC_ALLOWED_HOSTS;
     else process.env.OIDC_ALLOWED_HOSTS = saved;
   });
 
-  it('uses plain fetch with redirects refused and returns the endpoints', async () => {
-    const fetchMock = jest.fn(async () =>
+  it('goes through safeFetch with the listed host trusted and redirects refused', async () => {
+    safeFetchMock.mockResolvedValue(
       new Response(
         JSON.stringify({
           authorization_endpoint: 'https://internal.example/authorize',
@@ -197,13 +195,17 @@ describe('discoverOidc on a listed host', () => {
         { status: 200 },
       ),
     );
-    globalThis.fetch = fetchMock as unknown as typeof fetch;
     await expect(discoverOidc('https://internal.example')).resolves.toEqual({
       authorizationUrl: 'https://internal.example/authorize',
       tokenUrl: 'https://internal.example/token',
     });
-    expect(safeFetchMock).not.toHaveBeenCalled();
-    expect((fetchMock.mock.calls[0] as unknown[])[1]).toMatchObject({ redirect: 'error' });
+    const [, init, options] = safeFetchMock.mock.calls[0] as [
+      string,
+      RequestInit,
+      { allowPrivateHosts: Set<string>; maxBytes: number },
+    ];
+    expect(init.redirect).toBe('error');
+    expect([...options.allowPrivateHosts]).toEqual(['internal.example']);
   });
 
   it('refuses an oversize body without buffering it all', async () => {
@@ -216,7 +218,7 @@ describe('discoverOidc on a listed host', () => {
         if (sent > 1000) controller.close();
       },
     });
-    globalThis.fetch = jest.fn(async () => new Response(body, { status: 200 })) as unknown as typeof fetch;
+    safeFetchMock.mockResolvedValue(new Response(body, { status: 200 }));
     await expect(discoverOidc('https://internal.example')).rejects.toThrow(BadRequestException);
     expect(sent).toBeLessThan(10);
   });

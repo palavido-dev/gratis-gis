@@ -399,3 +399,46 @@ describe('safeFetch redirect handling', () => {
     expect(secondHeaders.get('authorization')).toBe('Bearer secret');
   });
 });
+
+describe('safeFetch allowPrivateHosts', () => {
+  afterEach(() => {
+    _setSafeFetchTransportForTests(null);
+    lookupMock.mockReset();
+    lookupMock.mockImplementation(async () => ({ address: '151.101.1.1', family: 4 }));
+  });
+
+  const allow = new Set(['auth.corp.example']);
+
+  it('reaches a listed host that resolves to a private address, pinned to it', async () => {
+    lookupMock.mockResolvedValue({ address: '10.0.0.5', family: 4 });
+    const transport = jest.fn().mockResolvedValue(new Response('ok', { status: 200 }));
+    _setSafeFetchTransportForTests(async (url, init, addresses) =>
+      transport(url, init, addresses),
+    );
+    const res = await safeFetch('https://auth.corp.example/x', undefined, {
+      allowPrivateHosts: allow,
+    });
+    expect(res.status).toBe(200);
+    expect(transport.mock.calls[0][2]).toEqual([{ address: '10.0.0.5', family: 4 }]);
+  });
+
+  it('still refuses a private host that is not listed', async () => {
+    lookupMock.mockResolvedValue({ address: '10.0.0.5', family: 4 });
+    await expect(
+      safeFetch('https://other.corp.example/x', undefined, { allowPrivateHosts: allow }),
+    ).rejects.toBeInstanceOf(UnsafeOutboundUrlError);
+    await expect(
+      safeFetch('https://10.0.0.5/x', undefined, { allowPrivateHosts: allow }),
+    ).rejects.toBeInstanceOf(UnsafeOutboundUrlError);
+  });
+
+  it('refuses a redirect from a listed host to a private host that is not listed', async () => {
+    lookupMock.mockResolvedValue({ address: '10.0.0.5', family: 4 });
+    _setSafeFetchTransportForTests(async () =>
+      new Response(null, { status: 302, headers: { location: 'https://169.254.169.254/' } }),
+    );
+    await expect(
+      safeFetch('https://auth.corp.example/x', undefined, { allowPrivateHosts: allow }),
+    ).rejects.toBeInstanceOf(UnsafeOutboundUrlError);
+  });
+});

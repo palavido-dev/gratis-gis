@@ -147,18 +147,28 @@ export interface OidcDiscovery {
  * addresses before saving.
  */
 export async function discoverOidc(raw: string): Promise<OidcDiscovery> {
-  const trimmed = raw.trim();
-  const base = trimmed.replace(/[?#].*$/, '').replace(/\/+$/, '');
-  const address = base.endsWith(WELL_KNOWN) ? base : `${base}${WELL_KNOWN}`;
-  const checked = await assertPublicHttps(address);
+  const url = parseHttps(raw);
+  url.search = '';
+  url.hash = '';
+  let path = url.pathname;
+  while (path.endsWith('/')) path = path.slice(0, -1);
+  url.pathname = path.endsWith(WELL_KNOWN) ? path : `${path}${WELL_KNOWN}`;
+  const checked = await assertPublicHttps(url.toString());
   const signal = AbortSignal.timeout(DISCOVERY_TIMEOUT_MS);
   const listed = isAllowedHost(new URL(checked));
-  const headers = { accept: 'application/json' };
   let res: Response;
   try {
-    res = listed
-      ? await fetch(checked, { signal, redirect: 'error', headers })
-      : await safeFetch(checked, { signal, headers }, { maxBytes: DISCOVERY_MAX_BYTES });
+    // One fetch for both kinds of host. A listed host may be private,
+    // is still resolved and pinned, and may not redirect anywhere.
+    res = await safeFetch(
+      checked,
+      {
+        signal,
+        headers: { accept: 'application/json' },
+        ...(listed ? { redirect: 'error' as const } : {}),
+      },
+      { maxBytes: DISCOVERY_MAX_BYTES, allowPrivateHosts: allowedOidcHosts() },
+    );
   } catch {
     throw new BadRequestException('Could not reach that address.');
   }
