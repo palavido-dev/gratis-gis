@@ -280,7 +280,13 @@ private fun MapTab(
   var shownCollection by remember { mutableStateOf<String?>(null) }
   LaunchedEffect(shownCollection) {
     val id = shownCollection
-    val layers = if (id == null) emptyList() else withContext(Dispatchers.IO) { app.db.layers().forCollection(id) }
+    // Only this account's downloaded copy offers Add. A collection drawn online-only,
+    // or another account's cached copy on the same device, offers none.
+    val layers = if (id == null) emptyList() else withContext(Dispatchers.IO) {
+      val scope = app.accountScope()
+      val row = app.db.collections().get(id)
+      if (scope != null && row != null && scope.ownsCollection(row) && row.downloadedAt != null) app.db.layers().forCollection(id) else emptyList()
+    }
     captureVm.setTemplates(
       layers.mapNotNull { l ->
         val kind = GeometryKind.from(l.geometryType)

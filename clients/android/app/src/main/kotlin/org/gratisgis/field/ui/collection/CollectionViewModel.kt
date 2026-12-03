@@ -13,7 +13,7 @@ import org.gratisgis.field.core.database.DraftEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.network.ItemSummary
 import org.gratisgis.field.feature.sync.DownloadProgress
-import org.gratisgis.field.feature.sync.OfflineDownloader
+import org.gratisgis.field.feature.offline.OfflineJob
 
 data class CollectionState(
   val collection: ItemSummary,
@@ -44,6 +44,25 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
 
   init {
     refresh()
+    // A download is a job of the application, shared with the Offline areas screen, so the two
+    // can never fetch the same collection at once. This page shows it and reloads when it ends.
+    val id = collection.id
+    viewModelScope.launch {
+      var wasRunning = false
+      app.offlineJobs.jobs.collect { all ->
+        val job = all[id]
+        val running = job?.running == true
+        _state.update {
+          it.copy(
+            busy = running,
+            progress = if (running) job?.progress else null,
+            error = if (!running && job?.error != null) job.error else it.error,
+          )
+        }
+        if (wasRunning && !running) refresh()
+        wasRunning = running
+      }
+    }
   }
 
   fun refresh() {
@@ -69,19 +88,13 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
   }
 
   fun download() {
-    val portal = app.portal ?: return fail("Not connected")
+    if (app.portal == null) return fail("Not connected")
     val scope = app.accountScope() ?: return fail("Signed out")
-    viewModelScope.launch {
-      _state.update { it.copy(busy = true, error = null, progress = null) }
-      try {
-        val downloader = OfflineDownloader(portal, app.db, app.engine.await(), app.packageDir)
-        downloader.download(_state.value.collection, scope) { p -> _state.update { it.copy(progress = p) } }
-      } catch (t: Throwable) {
-        fail(t.message ?: t.toString())
-      } finally {
-        _state.update { it.copy(busy = false) }
-        refresh()
-      }
+    val item = _state.value.collection
+    _state.update { it.copy(error = null) }
+    app.offlineJobs.start(item.id, OfflineJob.Kind.Collection) { onProgress ->
+      val downloader = app.offlineEnvironment.downloader() ?: error("Not connected")
+      downloader.download(item, scope, onProgress)
     }
   }
 

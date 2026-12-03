@@ -2,8 +2,13 @@
 package org.gratisgis.field
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.gratisgis.field.core.testing.Screenshots
 import org.gratisgis.field.feature.map.MapTestHooks
 import org.junit.After
@@ -72,6 +77,39 @@ class OnlineOnlyMapTest {
     flow.tap("map.online_only.open")
     flow.waitForTag("collection.status")
     flow.waitForTag("collection.download")
+  }
+
+  @Test
+  fun aCollectionDrawnOnlineOnlyOffersNoAddEvenWithCachedLayers() {
+    FixtureSession.install(signedIn = true)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.download()
+    // The copy on the device is no longer a downloaded one (as another account's would not be ours),
+    // but its layer rows are still in Room.
+    runBlocking(Dispatchers.IO) {
+      val row = checkNotNull(flow.app.db.collections().get(ids.COLLECTION))
+      flow.app.db.collections().upsert(row.copy(downloadedAt = null))
+    }
+    flow.tap("nav.back")
+    flow.tap("tab.map")
+    flow.waitForTag("map.online_only")
+    flow.waitFor(what = "the layers") { MapTestHooks.controller?.layerIds()?.size == 3 }
+    assertFalse(flow.hasTag("capture.add"))
+  }
+
+  @Test
+  fun aDownloadFromTheCollectionPageRunsAsTheSharedJobTheOfflineAreasScreenShows() {
+    FixtureSession.install(signedIn = true)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.download()
+    val job = flow.app.offlineJobs.jobs.value[ids.COLLECTION]
+    assertEquals(org.gratisgis.field.feature.offline.OfflineJob.Kind.Collection, job?.kind)
+    assertFalse(job?.running == true)
+    flow.waitForTag("collection.offline_areas")
+    compose.onNodeWithTag("collection.offline_areas").performScrollTo().performClick()
+    flow.waitForTag("offlineareas.job")
   }
 
   @Test
