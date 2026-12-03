@@ -42,7 +42,7 @@ dependencies {
   implementation(libs.androidx.camera.lifecycle)
   implementation(libs.androidx.camera.view)
   implementation(libs.androidx.exifinterface)
-  implementation(libs.zxing.core)
+  api(libs.zxing.core)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
