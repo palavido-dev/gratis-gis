@@ -18,6 +18,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Android field app: take photos with the camera and upload them as feature attachments after the feature has reached the server. Photos are kept in the app's private storage until then.
 - Android field app: the first complete loop. Open a collection from the Collections tab, download it for offline use, open it on the map, add a point, line or polygon with a form and photos, and send everything from the Outbox when the signal returns. Backing out of a form keeps the feature as a draft, with the place it was set, on the collection's page. Discarding a draft and signing out each ask first. The developer buttons and placeholder screens are gone. `clients/android/FIELD-TEST.md` is a 15 minute script for trying it on a phone.
 - Android field app: if only approximate location is allowed, the app now explains why precise location is needed before it opens the phone's settings.
+- Android field app: forms now draw repeating groups (add and remove entries), signatures (drawn on the screen and saved as a PNG attachment), location questions (typed, or taken from the GPS), barcode and QR questions (scanned with the camera, or typed), pick lists (downloaded with the collection and kept for offline use), audio recordings and picked files. A form with page breaks is filled one page at a time with Back and Next, and a record started before the layer's fields changed shows a warning to review the answers before it is sent.
 
 ## [2.0.2] - 2026-12-02
 

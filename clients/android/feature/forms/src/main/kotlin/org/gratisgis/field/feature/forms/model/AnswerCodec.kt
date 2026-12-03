@@ -46,6 +46,25 @@ object AnswerCodec {
   fun fromBlobIds(ids: List<String>): JsonElement? =
     if (ids.isEmpty()) null else JsonArray(ids.map { JsonPrimitive(it) })
 
+  /**
+   * A location answer, `{ lat, lng }`. Text that is not a number is kept
+   * as typed so the engine's `form.validate` says "Expected a location."
+   * Both boxes empty means no answer (null).
+   */
+  fun geopoint(latText: String, lngText: String): JsonElement? {
+    val lat = latText.trim()
+    val lng = lngText.trim()
+    if (lat.isEmpty() && lng.isEmpty()) return null
+    fun part(t: String): JsonElement = t.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { JsonPrimitive(it) } ?: JsonPrimitive(t)
+    return kotlinx.serialization.json.JsonObject(mapOf("lat" to part(lat), "lng" to part(lng)))
+  }
+
+  /** A location answer as the text of its two boxes. */
+  fun geopointText(el: JsonElement?): Pair<String, String> {
+    val o = el as? kotlinx.serialization.json.JsonObject ?: return "" to ""
+    return toText(o["lat"]) to toText(o["lng"])
+  }
+
   /** `YYYY-MM-DD`. */
   fun date(year: Int, month: Int, day: Int): JsonElement =
     JsonPrimitive(String.format(Locale.ROOT, "%04d-%02d-%02d", year, month, day))

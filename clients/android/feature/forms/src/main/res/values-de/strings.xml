@@ -21,4 +21,25 @@
     <string name="form_unsupported_title">Diese Frage im Web beantworten</string>
     <string name="form_web_required">Diese Frage ist erforderlich, daher kann dieses Formular noch nicht vom Telefon gesendet werden. Füllen Sie es im Web aus.</string>
     <string name="form_discard">Verwerfen</string>
+    <string name="form_add_entry">Eintrag hinzufügen</string>
+    <string name="form_remove_entry">Eintrag entfernen</string>
+    <string name="form_no_signature">Nicht unterschrieben.</string>
+    <string name="form_sign_save">Unterschrift speichern</string>
+    <string name="form_latitude">Breitengrad</string>
+    <string name="form_longitude">Längengrad</string>
+    <string name="form_use_location">Meinen Standort verwenden</string>
+    <string name="form_no_fix">Noch keine GPS-Position. Warten Sie auf ein Signal oder geben Sie die Koordinaten ein.</string>
+    <string name="form_scan">Scannen</string>
+    <string name="form_no_audio">Noch keine Audioaufnahme. Aufnahmen bleiben auf diesem Gerät und werden mit dem Datensatz hochgeladen.</string>
+    <string name="form_audio_count">Audioaufnahmen: %1$d</string>
+    <string name="form_record_audio">Audio aufnehmen</string>
+    <string name="form_no_files">Noch keine Dateien. Sie bleiben auf diesem Gerät und werden mit dem Datensatz hochgeladen.</string>
+    <string name="form_file_count">Dateien: %1$d</string>
+    <string name="form_add_file">Datei hinzufügen</string>
+    <string name="form_page_of">Seite %1$d von %2$d</string>
+    <string name="form_next">Weiter</string>
+    <string name="form_drift_title">Dieses Formular hat sich geändert, nachdem Sie diesen Datensatz begonnen haben</string>
+    <string name="form_drift_body">Die Ebene wurde aktualisiert, während dieser Datensatz wartete. Prüfen Sie die Antworten, bevor Sie ihn senden.</string>
+    <string name="form_drift_review">Antworten prüfen</string>
+    <string name="form_file_too_large">Diese Datei ist größer als %1$s, dem Limit für diese Frage.</string>
 </resources>
