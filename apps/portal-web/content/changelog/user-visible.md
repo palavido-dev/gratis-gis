@@ -21,6 +21,20 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.1.0] - 2026-12-03
+
+## 2026-12-03 - Sign in with your own identity provider
+Admins can add an existing sign-in service, such as Microsoft Entra ID, Okta, Google Workspace or Authentik, from Admin, Security. Paste the provider's address and the form fills in the sign-in addresses, and you choose whether new people start as Viewers or Contributors. A new guide walks through each provider.
+
+## 2026-12-03 - Limit how long collectors can edit their own records
+Data collections have a new Editing your own records setting. When a collector can only change their own records, they can now change or delete them for 30 days after the portal receives them (you can pick 1, 7, 90 days, a year, or no limit). Existing data collections start at 30 days, so raise it if your collectors revise older records.
+
+## 2026-12-03 - Android field app: still in testing
+The Android field app is not released yet, but it is in testing and has come a long way. It now looks and moves like the field web app: Collections is the home screen, the map has a proper header with sync and offline chips, and everything is larger and easier to read in sun. It also supports repeating groups, signatures, barcodes, audio and files in forms, editing and moving features on the map, offline areas, external GPS receivers and a GPX track log.
+
+## 2026-12-03 - Sample data layers open again
+Opening a sample data layer could fail with an error about reading "slice". They open normally now.
+
 ## [2.0.2] - 2026-12-02
 
 ## 2026-12-02 - Backups restore completely

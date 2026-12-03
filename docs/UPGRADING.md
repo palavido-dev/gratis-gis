@@ -46,6 +46,8 @@ cd /opt/gratis-gis
 ./infra/upgrade.sh --check      # look first, change nothing
 ```
 
+The script wants about 20 GB of free disk for building, on top of its safety copy. If there is less it offers to clear Docker's build cache, and otherwise stops before changing anything.
+
 An install from before this script existed (every 1.7 install) can fetch it:
 `curl -fsSL https://raw.githubusercontent.com/palavido-dev/gratis-gis/vX.Y.Z/infra/upgrade.sh | sudo bash -s -- X.Y.Z`, with the release you are moving to in place of X.Y.Z (always a release tag, never `main`, so the script is the one that was tested with that release). To undo
 an upgrade later: `sudo GRATIS_DIR=/opt/gratis-gis bash /var/backups/gratisgis/pre-upgrade-<date>/upgrade.sh --rollback <that folder>` (the script prints this line, filled in, when it finishes).
