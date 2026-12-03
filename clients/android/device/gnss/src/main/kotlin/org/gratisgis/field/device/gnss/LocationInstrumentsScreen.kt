@@ -105,7 +105,7 @@ fun LocationInstrumentsScreen(env: InstrumentsEnvironment, modifier: Modifier = 
 
     // The receiver card: whose fix is in use and how good it is.
     val info = loc.receiver
-    Card(tint = colors.success.takeIf { info != null }, tag = "instruments.receiver", merge = true) {
+    Card(tint = colors.success.takeIf { info != null }, tag = "instruments.receiver") {
       if (info != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Column(Modifier.weight(1f)) {
