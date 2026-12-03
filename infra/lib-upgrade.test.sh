@@ -40,7 +40,12 @@ case "$1" in
   compose)
     case " $* " in
       *" version"*) echo v2 ;;
-      *" stop"*) rm -f "$FAKE/running" ;;
+      *" stop"*)
+        rm -f "$FAKE/running"
+        # something else uses disk between the check and the build
+        if [[ -f "$FAKE/eat_mb" ]]; then
+          dd if=/dev/zero of="$FAKE/dockerroot/eaten" bs=1M count="$(cat "$FAKE/eat_mb")" 2>/dev/null || true
+        fi ;;
       *" start"*)
         # a profile-wide start fails on a service that was never created
         if [[ -f "$FAKE/never_created" && "$*" == *" start" ]]; then
@@ -168,6 +173,23 @@ eq "$(source <(sed -n '/^gg_rollback_cmd()/,/^}/p' "$root/infra/upgrade.sh"); gg
 gg_disk_check "$work" "$work" 1024 1024 >/dev/null || fail "small copy should fit"
 if gg_disk_check "$work" "$work" 999999999999 1024 >/dev/null; then fail "huge copy should not fit"; fi
 
+# the reserve, the build-cache prune and the log sink
+mkdir -p "$work/res"
+gg_make_reserve "$work/res" 2
+[[ -s "$work/res/.reserve" ]] || fail "reserve not made"
+gg_release_reserve "$work/res"
+[[ ! -e "$work/res/.reserve" ]] || fail "reserve not released"
+gg_release_reserve ""
+: > "$FAKE/calls"
+gg_prune_build_cache
+grep -q '^builder prune' "$FAKE/calls" || fail "build cache not pruned"
+grep -q '^image prune' "$FAKE/calls" || fail "images not pruned"
+# a log that cannot be written must not stop a command, or change its result
+gg_logged /dev/full echo hello || fail "unwritable log failed the command"
+if gg_logged /dev/full false; then fail "gg_logged hid a failure"; fi
+gg_logged "$work/logged.txt" echo hello
+eq "$(cat "$work/logged.txt")" hello "gg_logged writes the log"
+
 # --- upgrade.sh end to end -------------------------------------------
 # A tiny repo with two releases. deploy.sh and doctor.sh are stubs that
 # read their behaviour from queues in $FAKE.
@@ -177,15 +199,25 @@ git init -q "$origin"
 mkdir -p "$origin/infra"
 cat > "$origin/infra/deploy.sh" <<'STUB'
 #!/usr/bin/env bash
+set -e
 mode="$(head -n 1 "$FAKE/deploy_queue" 2>/dev/null || true)"; sed -i 1d "$FAKE/deploy_queue" 2>/dev/null || true
 # stub knows GG_DEPLOY_REEXEC like real deploy.sh since v1.6.0
 echo "=== Syncing repo to ${GG_REF} ==="
 [[ "$mode" == "slow" ]] && sleep 30
 [[ "$mode" == "fail_before_up" ]] && { echo "build exploded"; exit 1; }
+if [[ "$mode" == "fill_before_up" ]]; then
+  # a build that runs out of space before any container is replaced
+  dd if=/dev/zero of="$GG_SNAPSHOT_DIR/fill" bs=1M 2>/dev/null || true
+  echo "no space left on device"; exit 1
+fi
 echo "=== Bringing up stack ==="
 touch "$FAKE/running"
 echo "new$RANDOM" > "$FAKE/ids"
 case "$mode" in
+  fill_after_up)
+    # the disk fills up completely after the containers were replaced
+    dd if=/dev/zero of="$GG_SNAPSHOT_DIR/fill" bs=1M 2>/dev/null || true
+    echo "no space left on device"; exit 1 ;;
   fail_after_up) echo "UPGRADED" > "$FAKE/vols/gg_pgdata/marker"; echo "migrate exploded"; exit 1 ;;
   unhealthy) echo "UPGRADED" > "$FAKE/vols/gg_pgdata/marker"; echo "portal-api restarting 0" > "$FAKE/unhealthy" ;;
 esac
@@ -221,7 +253,7 @@ reset_site() {
 }
 run_upgrade() {
   GRATIS_DIR="$work/site" GRATISGIS_LOCK_FILE="$work/lock" GG_SNAPSHOT_DIR="$work/snaps" \
-    GG_HEALTH_TRIES=1 GG_HEALTH_SLEEP=0 GG_POLL=0.2 GG_DOCTOR_RETRY_SLEEP=0 \
+    GG_MIN_BUILD_GB="${TEST_BUILD_GB:-0}" GG_HEALTH_TRIES=1 GG_HEALTH_SLEEP=0 GG_POLL=0.2 GG_DOCTOR_RETRY_SLEEP=0 \
     bash ${DEBUGX:+-x} "$work/site/infra/upgrade.sh" "$@" > "$work/out.txt" 2>&1
 }
 head_tag() { git -C "$work/site" describe --tags --exact-match; }
@@ -391,6 +423,84 @@ for d in "$work"/snaps/pre-upgrade-*; do [[ ! -e "$d" ]] || fail "failed copy le
 eq "$(head_tag)" v1.0.0 "version after failed copy"
 rm -f "$FAKE/fail_copy"
 
+# the build needs more disk than there is: the cache is cleared, then the
+# upgrade stops before anything is changed
+reset_site
+: > "$FAKE/calls"
+if TEST_BUILD_GB=99999999 run_upgrade 2.0.0 --yes; then fail "no room accepted"; fi
+grep -q '^builder prune' "$FAKE/calls" || fail "cache not cleared when short"
+grep -q "free some disk space" "$work/out.txt" || fail "no-room message"
+eq "$(head_tag)" v1.0.0 "version after no-room"
+[[ -f "$FAKE/running" ]] || fail "site down after no-room"
+# --check reports but clears nothing
+: > "$FAKE/calls"
+if TEST_BUILD_GB=99999999 run_upgrade 2.0.0 --check; then fail "no room accepted by --check"; fi
+if grep -q '^builder prune' "$FAKE/calls"; then fail "--check cleared the cache"; fi
+
+# Real full disks: small tmpfs mounts (needs root; skipped without).
+tmpfs_ok=0
+mkdir -p "$work/probe"
+if mount -t tmpfs -o size=8m tmpfs "$work/probe" 2>/dev/null; then umount "$work/probe"; tmpfs_ok=1; fi
+if [[ "$tmpfs_ok" == 1 ]]; then
+  mounted=()
+  cleanup_mounts() { local m; for m in "${mounted[@]:-}"; do [[ -n "$m" ]] && umount "$m" 2>/dev/null || true; done; }
+  trap 'cleanup_mounts; rm -rf "$work"' EXIT
+  mount_small() { mkdir -p "$2"; mount -t tmpfs -o "size=$1" tmpfs "$2"; mounted+=("$2"); }
+
+  # the disk fills while building and the safety copy folder is full
+  # too. The way back must still work, on both paths: the containers
+  # were not replaced (the old ones start again), or they were (the old
+  # version is reinstalled by deploy.sh, which stops on its first failed
+  # write). No reserve, so nothing else frees space for the logs.
+  for mode in fill_before_up fill_after_up; do
+    reset_site
+    mount_small 40m "$work/snaps"
+    echo "$mode" > "$FAKE/deploy_queue"; : > "$FAKE/doctor_queue"
+    if GG_RESERVE_MB=0 run_upgrade 2.0.0 --yes; then fail "$mode: full disk run accepted"; fi
+    eq "$(head_tag)" v1.0.0 "$mode: version"
+    eq "$(cat "$FAKE/vols/gg_pgdata/data")" orig "$mode: data"
+    grep -q "You are back on" "$work/out.txt" || fail "$mode: not back on the old version"
+    grep -q "Going back to" "$work/out.txt" || fail "$mode: way back not run"
+    umount "$work/snaps"
+  done
+
+  # the reserve gives the logs room on a full disk
+  reset_site
+  mount_small 40m "$work/snaps"
+  echo fill_after_up > "$FAKE/deploy_queue"; : > "$FAKE/doctor_queue"
+  GG_RESERVE_MB=4 run_upgrade 2.0.0 --yes && fail "reserve run accepted"
+  d="$(ls -d "$work"/snaps/pre-upgrade-*)"
+  [[ ! -e "$d/.reserve" ]] || fail "reserve kept during the way back"
+  [[ -s "$d/rollback.log" ]] || fail "rollback.log empty with a reserve"
+  umount "$work/snaps"
+
+  # the build cache is cleared in recovery only when Docker's disk is low
+  reset_site
+  : > "$FAKE/calls"; echo fail_before_up > "$FAKE/deploy_queue"
+  run_upgrade 2.0.0 --yes && fail "fail_before_up accepted"
+  if grep -q '^builder prune' "$FAKE/calls"; then fail "cache cleared in recovery with room to spare"; fi
+  reset_site
+  : > "$FAKE/calls"; echo fail_before_up > "$FAKE/deploy_queue"
+  GG_RECOVER_MIN_FREE_MB=999999999 run_upgrade 2.0.0 --yes && fail "low-disk run accepted"
+  grep -q '^builder prune' "$FAKE/calls" || fail "cache not cleared in recovery on a low disk"
+
+  # something uses the Docker disk after the check and before the build:
+  # the second look stops the upgrade with nothing changed
+  reset_site
+  mount_small 100m "$FAKE/dockerroot"
+  echo 80 > "$FAKE/eat_mb"
+  if GG_MIN_BUILD_KB=51200 run_upgrade 2.0.0 --yes; then fail "post-copy shortage accepted"; fi
+  rm -f "$FAKE/eat_mb"
+  grep -q "not enough disk left to build" "$work/out.txt" || fail "post-copy message"
+  eq "$(head_tag)" v1.0.0 "version after post-copy stop"
+  [[ -f "$FAKE/running" ]] || fail "site down after post-copy stop"
+  for d in "$work"/snaps/pre-upgrade-*; do [[ ! -e "$d" ]] || fail "copy left after post-copy stop"; done
+  umount "$FAKE/dockerroot"
+else
+  [[ -z "${GG_REQUIRE_TMPFS:-}" ]] || fail "tmpfs mounts are required here but not allowed"
+  echo "note: tmpfs mounts not allowed here; full disk cases skipped"
+fi
+
 # an install older than v1.6.0 (deploy.sh without the lock guard) is refused
 reset_site
 sed -i '/GG_DEPLOY_REEXEC/d' "$work/site/infra/deploy.sh"
@@ -440,4 +550,5 @@ touch "$FAKE/running"
 if bash "$nas/nas-snapshot.sh" backup --project proj --dir "$work/nasbk2" >/dev/null 2>&1; then fail "nas backup must refuse while running"; fi
 rm -f "$FAKE/running"
 
+[[ "$tmpfs_ok" == 1 ]] && echo "full disk cases ran (tmpfs)"
 echo "lib-upgrade tests passed"

@@ -55,8 +55,57 @@ gg_device_of() {
   df -P "$1" | awk 'NR==2 {print $1}'
 }
 
+# Keep a little disk back so the way back can always write its logs and
+# start. The file is deleted first thing when something goes wrong.
+# Best effort: on a disk that is already nearly full it is simply
+# smaller or missing. Usage: gg_make_reserve <dir> <MB>
+gg_make_reserve() {
+  local dir="$1" mb="${2:-256}"
+  [[ -d "$dir" ]] || return 0
+  fallocate -l "${mb}M" "$dir/.reserve" 2>/dev/null \
+    || dd if=/dev/urandom of="$dir/.reserve" bs=1M count="$mb" 2>/dev/null \
+    || true
+  return 0
+}
+
+gg_release_reserve() {
+  [[ -n "${1:-}" ]] && rm -f "$1/.reserve" 2>/dev/null
+  return 0
+}
+
+# Clear Docker's build cache and untagged images. Safe: it never touches
+# containers, volumes, or images that are tagged or in use; the next
+# build is only slower. Failures are ignored (Podman has no builder).
+gg_prune_build_cache() {
+  docker builder prune -af >/dev/null 2>&1 || true
+  docker image prune -f >/dev/null 2>&1 || true
+  return 0
+}
+
+# Run a command and append everything it prints to a log file, without
+# ever failing because the log cannot be written (a full disk). The
+# command's own exit code is the result.
+# Usage: gg_logged <log> <command...>
+gg_logged() {
+  local log="$1"
+  shift
+  "$@" 2>&1 | gg_sink "$log"
+}
+
+gg_sink() {
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    printf '%s\n' "$line" >> "$1" 2>/dev/null || true
+  done
+  return 0
+}
+
 # Check there is room for the safety copy and for the image builds.
 # Prints what it found in plain words and returns 1 when short.
+# The build figure has to cover more than the finished images: a layer
+# is downloaded, unpacked, written to the build cache and exported, so
+# the peak is a few times the final size (the point-cloud image alone
+# peaks above 10 GB).
 # Usage: gg_disk_check <backup dir> <docker root dir> <copy KiB> <build KiB>
 gg_disk_check() {
   local backup_dir="$1" docker_root="$2" copy_kb="$3" build_kb="$4"
