@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="offline_areas_title">Áreas offline</string>
+    <string name="offline_data_title">Dados neste dispositivo</string>
+    <string name="offline_data_none">Ainda não foi baixada.</string>
+    <string name="offline_data_summary">%1$d camadas, %2$d feições, baixada %3$s</string>
+    <string name="offline_data_hint">Só o que mudou desde a última atualização é baixado.</string>
+    <string name="offline_data_update">Atualizar dados</string>
+    <string name="offline_data_download">Baixar coleção</string>
+    <string name="offline_no_connection">Sem conexão. Mostrando o que está neste dispositivo.</string>
+    <string name="offline_loading">Carregando as áreas</string>
+    <string name="offline_empty">Ainda não há áreas offline. Um administrador as desenha no portal.</string>
+    <string name="offline_state_ready">Pronta</string>
+    <string name="offline_state_update">Atualização disponível</string>
+    <string name="offline_state_not_downloaded">Não está neste dispositivo</string>
+    <string name="offline_state_preparing_short">Preparando</string>
+    <string name="offline_state_failed_short">Falhou</string>
+    <string name="offline_state_device_only">Só neste dispositivo</string>
+    <string name="offline_state_preparing">O portal ainda está preparando esta área.</string>
+    <string name="offline_state_failed">O portal não conseguiu preparar esta área.</string>
+    <string name="offline_meta_zoom">zoom %1$d a %2$d</string>
+    <string name="offline_meta_downloaded">baixada %1$s</string>
+    <string name="offline_download">Baixar</string>
+    <string name="offline_update">Atualizar</string>
+    <string name="offline_delete">Excluir</string>
+    <string name="offline_cancel">Cancelar</string>
+    <string name="offline_dismiss">OK</string>
+    <string name="offline_delete_title">Excluir este mapa offline?</string>
+    <string name="offline_delete_body">%1$s será removida deste dispositivo. Você pode baixá-la de novo quando estiver online.</string>
+    <string name="offline_working">Trabalhando…</string>
+    <string name="offline_downloading">Baixando %1$s</string>
+    <string name="offline_downloading_percent">Baixando %1$s, %2$d%%</string>
+    <string name="offline_downloading_features">Atualizando dados: %1$d camadas, %2$d feições até agora</string>
+    <string name="offline_continues">Você pode sair desta tela. O download continua enquanto o app estiver aberto.</string>
+    <string name="offline_job_error">O download parou: %1$s</string>
+    <string name="offline_shortfalls_title">Parte não foi baixada:</string>
+    <string name="offline_footer">As áreas são desenhadas no portal por um administrador. As novas aparecem aqui depois de atualizar.</string>
+    <string name="account_title">Conta</string>
+    <string name="account_signed_out">Sem sessão</string>
+    <string name="account_session_ok">Conectado</string>
+    <string name="account_storage_title">Armazenamento neste dispositivo</string>
+    <string name="account_storage_loading">Calculando…</string>
+    <string name="account_storage_total">%1$s em uso</string>
+    <string name="account_storage_empty">Ainda não há nada guardado neste dispositivo.</string>
+    <string name="account_legend_maps">Mapas offline</string>
+    <string name="account_legend_data">Dados e formulários</string>
+    <string name="account_legend_unsent">Aguardando envio</string>
+    <string name="account_legend_other">Outras contas</string>
+    <string name="account_storage_note">As edições e fotos aguardando envio ficam neste dispositivo até chegarem ao portal.</string>
+    <string name="account_collections_title">Por coleção</string>
+    <string name="account_collection_parts">mapas %1$s, dados %2$s, aguardando %3$s</string>
+    <string name="account_diagnostics_title">Diagnóstico</string>
+    <string name="account_diagnostics">Compartilhar diagnóstico</string>
+    <string name="account_diagnostics_hint">Cria um arquivo de texto sobre o app e este dispositivo, sem nada do que você coletou, para enviar a quem ajuda você.</string>
+    <string name="account_diagnostics_made">O arquivo de diagnóstico está pronto.</string>
+    <string name="account_diagnostics_failed">Não foi possível criar o arquivo: %1$s</string>
+    <string name="account_sign_out">Sair</string>
+    <plurals name="account_unsent_hint">
+        <item quantity="one">%d edição ainda aguarda envio. Saia só depois que ela chegar ao portal.</item>
+        <item quantity="other">%d edições ainda aguardam envio. Saia só depois que chegarem ao portal.</item>
+    </plurals>
+</resources>

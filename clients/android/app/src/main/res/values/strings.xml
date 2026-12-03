@@ -37,4 +37,6 @@
         <item quantity="one">%1$d edit is not sent yet. It stays on this phone, but signing in again needs a connection to the portal.</item>
         <item quantity="other">%1$d edits are not sent yet. They stay on this phone, but signing in again needs a connection to the portal.</item>
     </plurals>
+    <string name="collection_offline_areas">Offline areas</string>
+    <string name="collections_account">Account</string>
 </resources>

@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.offline
+
+import org.gratisgis.field.core.database.CollectionBytes
+import org.gratisgis.field.core.database.CollectionEntity
+import java.util.Locale
+
+/** What one collection holds on the device (design 1l). */
+data class CollectionStorage(
+  val collectionId: String,
+  val title: String,
+  /** Prepared basemap packages. */
+  val mapsBytes: Long,
+  /** Cached features. */
+  val dataBytes: Long,
+  /** The collection item, layer schemas and bound forms. */
+  val schemaBytes: Long,
+  /** Edits and photos not yet sent. */
+  val unsentBytes: Long,
+) {
+  val totalBytes: Long get() = mapsBytes + dataBytes + schemaBytes + unsentBytes
+}
+
+/** Everything the device holds for this app, split the way the storage bar shows it. */
+data class StorageReport(
+  /** This account's collections, largest first. */
+  val collections: List<CollectionStorage>,
+  /** What other accounts' copies on this device hold; sizes only, never names. */
+  val otherBytes: Long,
+) {
+  val mapsBytes: Long get() = collections.sumOf { it.mapsBytes }
+  val dataBytes: Long get() = collections.sumOf { it.dataBytes }
+  val schemaBytes: Long get() = collections.sumOf { it.schemaBytes }
+  val unsentBytes: Long get() = collections.sumOf { it.unsentBytes }
+  val totalBytes: Long get() = mapsBytes + dataBytes + schemaBytes + unsentBytes + otherBytes
+
+  /** The bar: offline maps, then data (features, schema), then unsent work. Shares of the total, each 0 to 1. */
+  val barShares: List<Float>
+    get() {
+      val total = totalBytes
+      if (total <= 0) return listOf(0f, 0f, 0f, 0f)
+      fun share(b: Long) = b.toFloat() / total
+      return listOf(share(mapsBytes), share(dataBytes + schemaBytes), share(unsentBytes), share(otherBytes))
+    }
+}
+
+object StorageModel {
+
+  /**
+   * Put the database's per-collection sums together. [owned] is the
+   * signed-in account's cached collections; a row for any other
+   * collection id counts toward [StorageReport.otherBytes], so the
+   * total is the device's without naming what another account has.
+   */
+  fun build(
+    owned: List<CollectionEntity>,
+    packages: List<CollectionBytes>,
+    features: List<CollectionBytes>,
+    schema: List<CollectionBytes>,
+    queued: List<CollectionBytes>,
+    blobs: List<CollectionBytes>,
+  ): StorageReport {
+    fun Map<String, Long>.of(id: String) = this[id] ?: 0L
+    fun List<CollectionBytes>.byId(): Map<String, Long> = groupBy { it.collectionId }.mapValues { (_, v) -> v.sumOf { it.bytes } }
+    val maps = packages.byId()
+    val data = features.byId()
+    val sch = schema.byId()
+    val unsent = (queued + blobs).byId()
+    val ids = owned.map { it.id }.toSet()
+    val rows = owned.map { c ->
+      CollectionStorage(c.id, c.title, maps.of(c.id), data.of(c.id), sch.of(c.id), unsent.of(c.id))
+    }.sortedWith(compareByDescending<CollectionStorage> { it.totalBytes }.thenBy { it.title.lowercase() })
+    val other = listOf(maps, data, sch, unsent).sumOf { m -> m.filterKeys { it !in ids }.values.sum() }
+    return StorageReport(rows, other)
+  }
+
+  /** 1.5 MB, 312 KB, 12 B. Binary units, the way Android's own storage screen counts. */
+  fun formatBytes(bytes: Long, locale: Locale = Locale.getDefault()): String {
+    val b = bytes.coerceAtLeast(0)
+    return when {
+      b < 1024 -> "$b B"
+      b < 1024L * 1024 -> String.format(locale, "%.0f KB", b / 1024.0)
+      b < 1024L * 1024 * 1024 -> String.format(locale, "%.1f MB", b / (1024.0 * 1024))
+      else -> String.format(locale, "%.2f GB", b / (1024.0 * 1024 * 1024))
+    }
+  }
+}
