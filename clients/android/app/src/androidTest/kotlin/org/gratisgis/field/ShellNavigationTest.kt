@@ -22,7 +22,7 @@ import org.junit.runner.RunWith
 
 /**
  * The app shell against the fixture portal: sign-in handling, the three
- * tabs and every pushed destination. Each screen is saved as a PNG for
+ * Collections home, the map it opens and every pushed destination. Each screen is saved as a PNG for
  * the CI job to upload.
  */
 @RunWith(AndroidJUnit4::class)
@@ -36,6 +36,7 @@ class ShellNavigationTest {
   @After
   fun tearDown() {
     scenario?.close()
+    ApplicationProvider.getApplicationContext<FieldApplication>().connectivity.setOverride(null)
   }
 
   private fun waitForTag(tag: String, timeoutMs: Long = 20_000) {
@@ -50,6 +51,8 @@ class ShellNavigationTest {
   @Test
   fun signedInShowsTheCollectionsHomeAndReachesTheMapAndOutbox() {
     FixtureSession.install(signedIn = true)
+    // The map is opened online only from the collection's page, which needs a connection.
+    ApplicationProvider.getApplicationContext<FieldApplication>().connectivity.setOverride(true)
     scenario = ActivityScenario.launch(MainActivity::class.java)
 
     waitForTag("collections.list")

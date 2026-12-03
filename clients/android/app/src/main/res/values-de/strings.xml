@@ -3,8 +3,6 @@
     <string name="signin_portal_url">Portal-URL</string>
     <string name="signin_button">Anmelden</string>
     <string name="signin_engine_failed">Die Feld-Engine wurde nicht gestartet: %1$s</string>
-    <string name="collections_signed_in_as">Angemeldet als %1$s</string>
-    <string name="collections_refresh">Aktualisieren</string>
     <string name="collections_sign_out">Abmelden</string>
     <string name="collections_offline_catalogue">Es werden die Kopien auf diesem Gerät angezeigt. Das Portal ist nicht erreichbar.</string>
     <string name="collections_empty">Noch keine Sammlungen. Bitten Sie einen Administrator, eine mit Ihnen zu teilen.</string>
@@ -73,4 +71,5 @@
     <string name="collections_not_downloaded">Nicht auf diesem Gerät</string>
     <string name="collections_manage">Diese Sammlung verwalten</string>
     <string name="collection_open_online">Nur online öffnen</string>
+    <string name="collection_open_online_needs_connection">Braucht eine Verbindung</string>
 </resources>

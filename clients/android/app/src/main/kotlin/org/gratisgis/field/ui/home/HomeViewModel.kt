@@ -140,14 +140,23 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
    * otherwise its page, where it is downloaded.
    */
   fun openTarget(item: ItemSummary, onMap: () -> Unit, onPage: () -> Unit) {
+    // A second tap while the first is being worked out would push the page twice.
+    if (opening) return
+    opening = true
     viewModelScope.launch {
-      val scope = app.accountScope()
-      val downloaded = scope != null && withContext(Dispatchers.IO) {
-        app.db.collections().get(item.id)?.let { scope.ownsCollection(it) && it.downloadedAt != null } == true
+      try {
+        val scope = app.accountScope()
+        val downloaded = scope != null && withContext(Dispatchers.IO) {
+          app.db.collections().get(item.id)?.let { scope.ownsCollection(it) && it.downloadedAt != null } == true
+        }
+        if (downloaded) onMap() else onPage()
+      } finally {
+        opening = false
       }
-      if (downloaded) onMap() else onPage()
     }
   }
+
+  private var opening = false
 
   fun select(item: ItemSummary?) {
     _state.update { it.copy(selected = item) }

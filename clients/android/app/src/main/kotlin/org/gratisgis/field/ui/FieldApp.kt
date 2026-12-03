@@ -135,8 +135,10 @@ fun FieldApp(viewModel: HomeViewModel) {
                 initializer { CollectionViewModel(app, item) }
               },
             )
+            val online by app.connectivity.online.collectAsStateWithLifecycle()
             CollectionScreen(
               viewModel = collectionVm,
+              online = online,
               onOpenMap = {
                 viewModel.select(item)
                 home = HomeSurface.Map
@@ -233,6 +235,8 @@ private fun MainTabs(
       modifier = modifier,
     )
     HomeSurface.Map -> MapTab(viewModel, modifier, pendingText, onPending, featureText, onFeature, open) {
+      // Nothing from this map (an open sheet) goes with the person to the next one.
+      onFeature(null)
       onHome(HomeSurface.Collections)
     }
   }
@@ -299,7 +303,9 @@ private fun MapTab(
 
   // Back from the bare map goes to the list; with a form, a feature or a placement open, Back belongs to those.
   val captureState by captureVm.state.collectAsStateWithLifecycle()
-  BackHandler(enabled = pending == null && featureRef == null && captureState.phase == CapturePhase.Idle) { onLeave() }
+  // The same condition shows the map's back arrow: during a Move, a placement or with a sheet open it is hidden.
+  val bareMap = pending == null && featureRef == null && captureState.phase == CapturePhase.Idle
+  BackHandler(enabled = bareMap) { onLeave() }
 
   Box(modifier.fillMaxSize()) {
     MapScreen(
@@ -317,7 +323,7 @@ private fun MapTab(
       onLocate = locate::trigger,
       onCollectionChanged = { shownCollection = it },
       onOpenCollection = { id -> open(CollectionDestination(id)) },
-      onBack = onLeave,
+      onBack = if (bareMap) onLeave else null,
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(

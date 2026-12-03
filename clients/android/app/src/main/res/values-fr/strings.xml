@@ -3,8 +3,6 @@
     <string name="signin_portal_url">URL du portail</string>
     <string name="signin_button">Se connecter</string>
     <string name="signin_engine_failed">Le moteur de terrain n’a pas démarré : %1$s</string>
-    <string name="collections_signed_in_as">Connecté en tant que %1$s</string>
-    <string name="collections_refresh">Actualiser</string>
     <string name="collections_sign_out">Se déconnecter</string>
     <string name="collections_offline_catalogue">Affichage des copies de cet appareil. Le portail est inaccessible.</string>
     <string name="collections_empty">Aucune collection pour l’instant. Demandez à un administrateur d’en partager une avec vous.</string>
@@ -73,4 +71,5 @@
     <string name="collections_not_downloaded">Pas sur cet appareil</string>
     <string name="collections_manage">Gérer cette collection</string>
     <string name="collection_open_online">Ouvrir en ligne seulement</string>
+    <string name="collection_open_online_needs_connection">Nécessite une connexion</string>
 </resources>

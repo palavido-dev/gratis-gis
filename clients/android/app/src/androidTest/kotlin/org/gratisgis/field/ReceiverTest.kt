@@ -42,6 +42,7 @@ class ReceiverTest {
   @After
   fun tearDown() {
     scenario?.close()
+    app.connectivity.setOverride(null)
     app.gnssReceiver.select(null)
     app.useGnssTransport(null)
   }
@@ -98,6 +99,7 @@ class ReceiverTest {
   @Test
   fun aReceiverShowsOnTheBannerAndTheLocationScreen() {
     FixtureSession.install(signedIn = true)
+    app.connectivity.setOverride(true)
     app.useGnssTransport { link }
     app.gnssReceiver.select(ReceiverChoice(LinkKind.BLUETOOTH, "00:11:22:33:44:55", "Arrow Gold"))
     scenario = ActivityScenario.launch(MainActivity::class.java)

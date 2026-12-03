@@ -37,6 +37,7 @@ import java.time.Instant
 @Composable
 fun CollectionScreen(
   viewModel: CollectionViewModel,
+  online: Boolean,
   onOpenMap: () -> Unit,
   onOpenOfflineAreas: () -> Unit,
   onResumeDraft: (DraftEntity) -> Unit,
@@ -96,8 +97,16 @@ fun CollectionScreen(
       Button(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
         Text(stringResource(R.string.collection_download))
       }
-      OutlinedButton(onClick = onOpenMap, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.open_online")) {
+      // Offline the map could only show a different collection, so say why it is grey instead.
+      OutlinedButton(onClick = onOpenMap, enabled = !s.busy && online, modifier = Modifier.fillMaxWidth().testTag("collection.open_online")) {
         Text(stringResource(R.string.collection_open_online))
+      }
+      if (!online) {
+        Text(
+          stringResource(R.string.collection_open_online_needs_connection),
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.testTag("collection.open_online.reason"),
+        )
       }
       Text(stringResource(R.string.collection_open_map_needs_download), style = MaterialTheme.typography.bodySmall)
     }

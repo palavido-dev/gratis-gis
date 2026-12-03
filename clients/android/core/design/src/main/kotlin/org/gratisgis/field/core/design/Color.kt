@@ -119,8 +119,9 @@ internal fun ContourColors.toLightScheme(): ColorScheme = lightColorScheme(
   surfaceContainerLowest = surface1,
   surfaceContainerLow = surface1,
   surfaceContainer = surface1,
-  surfaceContainerHigh = surface2,
-  surfaceContainerHighest = surface2,
+  // White cards and dialogs on the grey page, as in the PWA (stock cards and dialogs read these two).
+  surfaceContainerHigh = surface1,
+  surfaceContainerHighest = surface1,
 )
 
 internal fun ContourColors.toDarkScheme(): ColorScheme = darkColorScheme(

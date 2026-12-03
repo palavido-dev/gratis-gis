@@ -117,6 +117,12 @@ fun MapScreen(
 
   Box(modifier.fillMaxSize().testTag("screen.map")) {
     val loaded = content
+    // The strip (and its arrow) is part of the loaded map; the other states get just the arrow.
+    if (onBack != null && (list == null || loaded == null)) {
+      IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).size(Spacing.touchTarget).testTag("map.back")) {
+        FieldIcon(FieldIcons.arrowLeft, stringResource(Design.string.nav_back), tint = MaterialTheme.colorScheme.primary)
+      }
+    }
     when {
       list == null -> Text(stringResource(R.string.map_loading), Modifier.align(Alignment.Center))
       loaded == null && onlineLoadFailed -> Text(
