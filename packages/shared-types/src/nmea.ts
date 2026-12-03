@@ -55,6 +55,17 @@ export interface GnssFix {
   fixAt: number;
 }
 
+/** Whether a line carries a checksum that does not match its body. */
+function hasBadChecksum(line: string): boolean {
+  const s = line.trim();
+  const star = s.lastIndexOf('*');
+  if ((!s.startsWith('$') && !s.startsWith('!')) || star === -1) return false;
+  const given = Number.parseInt(s.slice(star + 1, star + 3), 16);
+  let sum = 0;
+  for (let i = 1; i < star; i += 1) sum ^= s.charCodeAt(i);
+  return !Number.isFinite(given) || given !== sum;
+}
+
 /** Check a line's checksum and split it into fields. */
 export function parseSentence(line: string): { type: string; fields: string[] } | null {
   const s = line.trim();
@@ -102,6 +113,23 @@ function timeOn(day: number, hhmmss: string | undefined): number | null {
 /** Typical one-sigma error per HDOP unit, by fix type, in meters. */
 const UERE: Record<number, number> = { 1: 4, 2: 1, 3: 1, 4: 0.02, 5: 0.3, 6: 10 };
 
+/**
+ * What a builder carries between sentences, as plain JSON. A client that
+ * calls the parser through the engine bundle (one stateless call per
+ * batch of lines) keeps this between calls.
+ */
+export interface NmeaBuilderState {
+  pdop: number | null;
+  vdop: number | null;
+  gsaHdop: number | null;
+  hRms: number | null;
+  vRms: number | null;
+  speedMps: number | null;
+  courseDeg: number | null;
+  /** UTC midnight of the last RMC date, epoch ms. */
+  day: number | null;
+}
+
 /** Builds fixes from a stream of sentences. */
 export class NmeaFixBuilder {
   private pdop: number | null = null;
@@ -115,6 +143,34 @@ export class NmeaFixBuilder {
   private day: number | null = null;
 
   constructor(private readonly now: () => number = Date.now) {}
+
+  /** The state to carry to a later builder; see {@link NmeaBuilderState}. */
+  snapshot(): NmeaBuilderState {
+    return {
+      pdop: this.pdop,
+      vdop: this.vdop,
+      gsaHdop: this.gsaHdop,
+      hRms: this.hRms,
+      vRms: this.vRms,
+      speedMps: this.speedMps,
+      courseDeg: this.courseDeg,
+      day: this.day,
+    };
+  }
+
+  /** Pick up where a {@link snapshot} left off. */
+  restore(state: Partial<NmeaBuilderState> | null | undefined): this {
+    const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    this.pdop = n(state?.pdop);
+    this.vdop = n(state?.vdop);
+    this.gsaHdop = n(state?.gsaHdop);
+    this.hRms = n(state?.hRms);
+    this.vRms = n(state?.vRms);
+    this.speedMps = n(state?.speedMps);
+    this.courseDeg = n(state?.courseDeg);
+    this.day = n(state?.day);
+    return this;
+  }
 
   /** Feed one line. Returns a fix when the line completes one. */
   push(line: string): GnssFix | null {
@@ -197,4 +253,42 @@ export class NmeaFixBuilder {
       fixAt,
     };
   }
+}
+
+export interface NmeaBatchResult {
+  /** One fix per GGA line that completed one, in order. */
+  fixes: GnssFix[];
+  /** GGA lines that were valid but held no fix (quality 0). */
+  noFix: number;
+  /** Lines dropped for a bad checksum or no NMEA shape. */
+  rejected: number;
+  /** Carry this into the next batch. */
+  state: NmeaBuilderState;
+}
+
+/**
+ * Parse a batch of lines on top of the state a previous batch returned.
+ * Time is an argument (`nowMs`), so the host controls the clock.
+ */
+export function parseNmeaLines(
+  lines: readonly string[],
+  state: Partial<NmeaBuilderState> | null | undefined,
+  nowMs: number,
+): NmeaBatchResult {
+  const builder = new NmeaFixBuilder(() => nowMs).restore(state);
+  const fixes: GnssFix[] = [];
+  let noFix = 0;
+  let rejected = 0;
+  for (const line of lines) {
+    const p = parseSentence(line);
+    if (!p) {
+      // Proprietary and cut-off lines are ignored; only a failed checksum is a rejection.
+      if (hasBadChecksum(line)) rejected += 1;
+      continue;
+    }
+    const fix = builder.push(line);
+    if (fix) fixes.push(fix);
+    else if (p.type === 'GGA' && p.fields.length > 6 && (Number(p.fields[5]) || 0) === 0) noFix += 1;
+  }
+  return { fixes, noFix, rejected, state: builder.snapshot() };
 }
