@@ -93,6 +93,8 @@ fun CaptureOverlay(
   locateRequest: LocateRequest,
   onPlaced: (PlacedFeature) -> Unit,
   modifier: Modifier = Modifier,
+  /** Tapping the GPS banner while it has a fix (or is waiting for one) opens the Location screen. */
+  onOpenLocation: (() -> Unit)? = null,
   /** False while something else (moving a vertex) owns the map: the add button hides. */
   showAdd: Boolean = true,
 ) {
@@ -186,7 +188,7 @@ fun CaptureOverlay(
         when (banner) {
           GpsBanner.NoPermission -> askPermission()
           GpsBanner.ApproximateOnly -> settingsRationale = true
-          else -> Unit
+          else -> onOpenLocation?.invoke()
         }
       },
       modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp),
@@ -289,6 +291,8 @@ private fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier) 
       }
       val metres = banner.metres?.let { formatMetres(it) }
       val label = when {
+        metres != null && banner.receiver != null ->
+          stringResource(R.string.capture_gps_receiver, banner.receiver!!.name, metres)
         metres == null -> stringResource(R.string.capture_gps_accuracy_unknown)
         banner.satellitesUsed != null ->
           stringResource(R.string.capture_gps_accuracy_sats, metres, banner.satellitesUsed!!)
@@ -541,4 +545,5 @@ internal fun ProblemLines(problems: List<GeometryProblem>, notice: CaptureNotice
 
 /** One decimal under 10 m, whole metres above, with the locale's own separator. */
 internal fun formatMetres(m: Double): String =
-  if (m < 10.0) String.format(Locale.getDefault(), "%.1f", m) else String.format(Locale.getDefault(), "%.0f", m)
+  if (m < 1.0) String.format(Locale.getDefault(), "%.2f", m)
+  else if (m < 10.0) String.format(Locale.getDefault(), "%.1f", m) else String.format(Locale.getDefault(), "%.0f", m)

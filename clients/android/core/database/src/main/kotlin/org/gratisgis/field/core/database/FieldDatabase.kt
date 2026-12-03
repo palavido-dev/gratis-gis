@@ -19,8 +19,10 @@ import androidx.sqlite.execSQL
     QueueEntity::class,
     DraftEntity::class,
     BlobEntity::class,
+    TrackEntity::class,
+    TrackPointEntity::class,
   ],
-  version = 7,
+  version = 8,
   exportSchema = true,
 )
 abstract class FieldDatabase : RoomDatabase() {
@@ -32,12 +34,13 @@ abstract class FieldDatabase : RoomDatabase() {
   abstract fun queue(): QueueDao
   abstract fun drafts(): DraftDao
   abstract fun blobs(): BlobDao
+  abstract fun tracks(): TrackDao
   abstract fun storage(): StorageDao
 
   companion object {
     fun open(context: Context): FieldDatabase =
       Room.databaseBuilder(context.applicationContext, FieldDatabase::class.java, "gratisgis-field.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
         // Survive abrupt process death after a draft upsert / package write.
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .build()
@@ -160,6 +163,44 @@ abstract class FieldDatabase : RoomDatabase() {
         connection.execSQL("DELETE FROM blob WHERE state = 'held'")
         connection.execSQL("ALTER TABLE draft ADD COLUMN geometryJson TEXT")
         connection.execSQL("ALTER TABLE draft ADD COLUMN gpsFixJson TEXT")
+      }
+    }
+
+    /**
+     * v8: recorded tracks (G1). Two new tables, so nothing existing
+     * changes. Deleting a track deletes its points.
+     */
+    val MIGRATION_7_8 = object : Migration(7, 8) {
+      override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+          "CREATE TABLE IF NOT EXISTS `track` (" +
+            "`id` TEXT NOT NULL, " +
+            "`name` TEXT NOT NULL, " +
+            "`startedAt` TEXT NOT NULL, " +
+            "`endedAt` TEXT, " +
+            "`pointCount` INTEGER NOT NULL, " +
+            "`distanceM` REAL NOT NULL, " +
+            "`ownerUserId` TEXT, " +
+            "`portal` TEXT, " +
+            "PRIMARY KEY(`id`))",
+        )
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_track_startedAt` ON `track` (`startedAt`)")
+        connection.execSQL(
+          "CREATE TABLE IF NOT EXISTS `track_point` (" +
+            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`trackId` TEXT NOT NULL, " +
+            "`lat` REAL NOT NULL, " +
+            "`lon` REAL NOT NULL, " +
+            "`altitudeM` REAL, " +
+            "`accuracyM` REAL, " +
+            "`speedMps` REAL, " +
+            "`fixAtMs` INTEGER NOT NULL, " +
+            "`source` TEXT NOT NULL, " +
+            "FOREIGN KEY(`trackId`) REFERENCES `track`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+        connection.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_track_point_trackId_fixAtMs` ON `track_point` (`trackId`, `fixAtMs`)",
+        )
       }
     }
   }

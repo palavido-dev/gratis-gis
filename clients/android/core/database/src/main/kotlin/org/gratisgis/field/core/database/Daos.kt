@@ -279,6 +279,22 @@ interface BlobDao {
   suspend fun settle(id: String, state: String, retryCount: Int, failureJson: String?)
 }
 
+@Dao
+interface TrackDao {
+  @Insert suspend fun insertTrack(row: TrackEntity)
+  @Insert suspend fun insertPoint(row: TrackPointEntity)
+  @Query("UPDATE track SET pointCount = :pointCount, distanceM = :distanceM WHERE id = :id")
+  suspend fun updateProgress(id: String, pointCount: Int, distanceM: Double)
+  @Query("UPDATE track SET endedAt = :endedAt, pointCount = :pointCount, distanceM = :distanceM WHERE id = :id")
+  suspend fun finish(id: String, endedAt: String, pointCount: Int, distanceM: Double)
+  @Query("SELECT * FROM track WHERE id = :id") suspend fun get(id: String): TrackEntity?
+  @Query("SELECT * FROM track ORDER BY startedAt DESC") fun observeAll(): Flow<List<TrackEntity>>
+  @Query("SELECT * FROM track WHERE endedAt IS NULL ORDER BY startedAt DESC LIMIT 1") suspend fun unfinished(): TrackEntity?
+  @Query("SELECT * FROM track_point WHERE trackId = :trackId ORDER BY fixAtMs, id")
+  suspend fun points(trackId: String): List<TrackPointEntity>
+  @Query("DELETE FROM track WHERE id = :id") suspend fun delete(id: String)
+}
+
 /** Bytes for one collection, as a storage query reports them. */
 data class CollectionBytes(val collectionId: String, val bytes: Long)
 

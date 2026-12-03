@@ -19,6 +19,24 @@ data class LocationState(
   val fix: GpsFix? = null,
   val satellitesUsed: Int? = null,
   val satellitesInView: Int? = null,
+  /** The external receiver the fix came from, null when it is the device's own GPS (G1). */
+  val receiver: ReceiverInfo? = null,
+)
+
+/**
+ * What the status strip and the Location screen say about an external
+ * receiver (design 1k): its name, how it is connected, the fix quality
+ * label from the GGA code ("RTK fixed"), and the dilution figures.
+ */
+data class ReceiverInfo(
+  val name: String,
+  /** `bluetooth` or `usb`. */
+  val connection: String,
+  /** GGA fix quality code; 0 means connected but no fix yet. */
+  val fixType: Int = 0,
+  val hdop: Double? = null,
+  val pdop: Double? = null,
+  val correctionAgeS: Double? = null,
 )
 
 /** The permissions to ask for. Both, always: Android 12 and later ignore a request for precise location alone. */
@@ -42,6 +60,16 @@ interface LocationSource {
   fun start()
 
   fun stop()
+
+  /**
+   * Keep watching until the returned handle is closed, whatever [start] and
+   * [stop] do in the meantime. For the Location screen and the track log,
+   * which outlive the map's own lifecycle.
+   */
+  fun hold(): AutoCloseable {
+    start()
+    return AutoCloseable { stop() }
+  }
 
   /** Read the permission again, after the system prompt answered. */
   fun refreshPermission()

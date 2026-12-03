@@ -582,7 +582,7 @@ is at best partial. Plan on hand-writing. The surface is small enough.
 :feature:camera       CameraX plus the metadata stamp overlay
 :feature:outbox       The Outbox screen (3a), its row actions and the tab badge
 :feature:offline      Offline areas (1c) and the account and storage screen (1l)
-:device:gnss          BLE NMEA, USB serial OTG, mock location provider (later)
+:device:gnss          Bluetooth SPP and USB (CDC ACM) NMEA through the engine's gnss.parse, the track log service, the Location screen (1k). Mock location provider (later)
 :device:rangefinder   Bluetooth laser offset capture (later)
 ```
 

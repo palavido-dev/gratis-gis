@@ -228,6 +228,14 @@ const cases: Array<[string, unknown]> = [
       },
     },
   ],
+  [
+    'gnss.parse',
+    {
+      lines: ['$GPGGA,175959,3355.0,N,11701.0,W,1,7,1.5,100.0,M,,M,,*7C'],
+      state: null,
+      nowMs: Date.UTC(2026, 10, 23, 18, 0, 0),
+    },
+  ],
   ['feature.schemaCanonical', { fields }],
   [
     'filter.matches',

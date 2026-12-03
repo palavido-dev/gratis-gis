@@ -50,6 +50,7 @@ import androidx.navigation3.ui.NavDisplay
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import org.gratisgis.field.core.database.LayerEntity
+import org.gratisgis.field.device.gnss.LocationInstrumentsScreen
 import org.gratisgis.field.feature.camera.CameraScreen
 import org.gratisgis.field.feature.capture.CaptureOverlay
 import org.gratisgis.field.feature.capture.CapturePhase
@@ -198,6 +199,7 @@ fun FieldApp(viewModel: HomeViewModel) {
         }
         PushedScreen(pop) { AccountScreen(app.offlineEnvironment, onSignOut = { confirmSignOut = true }) }
       }
+      entry<LocationInstrumentsDestination> { PushedScreen(pop) { LocationInstrumentsScreen(app.instruments) } }
     },
   )
 }
@@ -345,6 +347,7 @@ private fun MapTab(
       onPlaced = { placed ->
         shownCollection?.let { onPending(PendingPlacement.of(placed, it).toJson()) }
       },
+      onOpenLocation = { open(LocationInstrumentsDestination) },
       showAdd = featureRef == null,
     )
 

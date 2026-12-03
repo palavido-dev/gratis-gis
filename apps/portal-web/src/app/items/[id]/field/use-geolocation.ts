@@ -11,7 +11,7 @@ import {
   ExternalGnssConnection,
   externalGnssSupported,
 } from '@/lib/external-gnss';
-import { FIX_TYPES, type GnssFix } from '@/lib/nmea';
+import { FIX_TYPES, type GnssFix } from '@gratis-gis/shared-types';
 
 /**
  * Field-runtime geolocation hook. Wraps navigator.geolocation.watchPosition

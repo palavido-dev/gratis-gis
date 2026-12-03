@@ -3,6 +3,7 @@ package org.gratisgis.field
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -20,7 +21,22 @@ import java.io.File
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalInfo
 import org.gratisgis.field.core.location.LocationSource
+import org.gratisgis.field.core.location.CompositeLocationSource
 import org.gratisgis.field.core.location.PlatformLocationSource
+import org.gratisgis.field.device.gnss.BluetoothSppTransport
+import org.gratisgis.field.device.gnss.EngineNmeaDecoder
+import org.gratisgis.field.device.gnss.ExternalGnssSource
+import org.gratisgis.field.device.gnss.GnssTransport
+import org.gratisgis.field.device.gnss.InstrumentsEnvironment
+import org.gratisgis.field.device.gnss.LinkKind
+import org.gratisgis.field.device.gnss.PrefsReceiverStore
+import org.gratisgis.field.device.gnss.ReceiverChoice
+import org.gratisgis.field.device.gnss.RoomTrackStore
+import org.gratisgis.field.device.gnss.TrackLogEnvironment
+import org.gratisgis.field.device.gnss.TrackLogHost
+import org.gratisgis.field.device.gnss.TrackStore
+import org.gratisgis.field.device.gnss.Tracks
+import org.gratisgis.field.device.gnss.UsbSerialTransport
 import org.gratisgis.field.feature.auth.AuthSession
 import org.gratisgis.field.feature.auth.KeystoreTokenStore
 import org.gratisgis.field.feature.auth.TokenStore
@@ -37,6 +53,7 @@ import org.gratisgis.field.feature.sync.DrainScheduler
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.Json
 import org.gratisgis.field.core.database.QueueEntity
+import org.gratisgis.field.core.database.TrackDao
 import org.gratisgis.field.feature.map.Connectivity
 import org.gratisgis.field.feature.map.MapRepository
 
@@ -93,9 +110,44 @@ class FieldApplication : Application() {
    * The device position, foreground only. The platform LocationManager
    * unless a test installs its own ([useLocationSource]).
    */
-  val locationSource: LocationSource get() = locationOverride ?: platformLocation
+  val locationSource: LocationSource get() = locationOverride ?: mergedLocation
 
   private val platformLocation: LocationSource by lazy { PlatformLocationSource(this) }
+
+  /**
+   * The external GNSS receiver (G1): a Bluetooth or USB receiver the
+   * person chose on the Location screen, read through the engine's
+   * shared NMEA parser. It publishes nothing until one is chosen.
+   */
+  val gnssReceiver: ExternalGnssSource by lazy {
+    ExternalGnssSource(
+      store = PrefsReceiverStore(this),
+      transport = { choice -> gnssTransportOverride?.invoke(choice) ?: if (choice.kind == LinkKind.USB) UsbSerialTransport(this) else BluetoothSppTransport(this) },
+      decoder = { EngineNmeaDecoder(engine.await()) },
+      elapsedMs = SystemClock::elapsedRealtime,
+      wallMs = System::currentTimeMillis,
+    )
+  }
+
+  /** The phone's GPS with the receiver on top: the receiver's fix while it flows, the phone's otherwise. */
+  private val mergedLocation: LocationSource by lazy { CompositeLocationSource(platformLocation, gnssReceiver) }
+
+  @Volatile
+  private var gnssTransportOverride: ((ReceiverChoice) -> GnssTransport)? = null
+
+  /** Test seam: a recorded NMEA log in place of a Bluetooth or USB link. Null restores the real ones. */
+  internal fun useGnssTransport(factory: ((ReceiverChoice) -> GnssTransport)?) {
+    gnssTransportOverride = factory
+  }
+
+  /** What the Location screen (design 1k) reads and changes. */
+  val instruments: InstrumentsEnvironment by lazy {
+    object : InstrumentsEnvironment {
+      override val location: LocationSource get() = this@FieldApplication.locationSource
+      override val receiver: ExternalGnssSource get() = gnssReceiver
+      override val tracks: TrackDao get() = db.tracks()
+    }
+  }
 
   @Volatile
   private var locationOverride: LocationSource? = null
@@ -137,7 +189,24 @@ class FieldApplication : Application() {
     settings = PortalSettings(this)
     auth = AuthSession(KeystoreTokenStore(this))
     db = FieldDatabase.open(this)
+    startTrackLog()
     startBackgroundSync()
+  }
+
+  /**
+   * The track log service finds the position source and the database
+   * through [TrackLogHost], the same seam the sync worker uses. A track
+   * left open by a killed process is closed at its last point.
+   */
+  private fun startTrackLog() {
+    TrackLogHost.environment = object : TrackLogEnvironment {
+      override val location: LocationSource get() = this@FieldApplication.locationSource
+      override fun storeFor(): TrackStore {
+        val scope = accountScope()
+        return RoomTrackStore(db.tracks(), scope?.userId, scope?.portal)
+      }
+    }
+    appScope.launch { Tracks.closeInterrupted(db.tracks()) }
   }
 
   /**

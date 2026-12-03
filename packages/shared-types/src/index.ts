@@ -78,5 +78,6 @@ export * from './qr';
 export * from './tile-prefetch-policy';
 export * from './embed-origins';
 export * from './gps-metadata-stamp';
+export * from './nmea';
 export * from './gps-placement';
 export * from './geometry-validate';

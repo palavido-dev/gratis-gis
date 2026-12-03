@@ -54,6 +54,10 @@ data object FeatureDetailsDestination : NavKey
 @Serializable
 data class OfflineAreasDestination(val collectionId: String) : NavKey
 
+/** 1k: location and instruments: the external receiver, the track log, recent tracks. Built by G1. */
+@Serializable
+data object LocationInstrumentsDestination : NavKey
+
 /** 1l: account and storage. Built by O2. */
 @Serializable
 data object AccountDestination : NavKey

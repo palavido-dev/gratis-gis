@@ -24,6 +24,7 @@
     <string name="capture_gps_no_permission">A localização está desativada. Toque para permitir.</string>
     <string name="capture_gps_accuracy">GPS ±%1$s m</string>
     <string name="capture_gps_accuracy_sats">GPS ±%1$s m · %2$d satélites</string>
+    <string name="capture_gps_receiver">%1$s ±%2$s m</string>
     <string name="capture_gps_accuracy_unknown">GPS, precisão desconhecida</string>
     <string name="capture_permission_title">Usar sua localização?</string>
     <string name="capture_permission_body">O GratisGIS usa sua localização para colocar novas feições onde você está. Ela só é lida enquanto o app está aberto e só é salva junto com as feições que você envia.</string>

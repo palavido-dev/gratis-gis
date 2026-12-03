@@ -18,7 +18,14 @@ sealed interface GpsBanner {
   data object WaitingForFix : GpsBanner
 
   /** A fresh fix, banded by its accuracy. */
-  data class Accuracy(val metres: Double?, val band: GpsBand, val satellitesUsed: Int?, val satellitesInView: Int?) : GpsBanner
+  data class Accuracy(
+    val metres: Double?,
+    val band: GpsBand,
+    val satellitesUsed: Int?,
+    val satellitesInView: Int?,
+    /** Set when an external receiver supplies the fix. */
+    val receiver: ReceiverInfo? = null,
+  ) : GpsBanner
 }
 
 object GpsBanners {
@@ -46,6 +53,6 @@ object GpsBanners {
     if (!state.providerEnabled) return GpsBanner.Off
     val fix = state.fix
     if (fix == null || isStale(fix, nowElapsedMs)) return GpsBanner.WaitingForFix
-    return GpsBanner.Accuracy(fix.accuracyM, band(fix.accuracyM), state.satellitesUsed, state.satellitesInView)
+    return GpsBanner.Accuracy(fix.accuracyM, band(fix.accuracyM), state.satellitesUsed, state.satellitesInView, state.receiver)
   }
 }

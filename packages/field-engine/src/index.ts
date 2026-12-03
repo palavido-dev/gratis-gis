@@ -90,6 +90,7 @@ import {
 } from '../../shared-types/src/delta-sync';
 import { sanitizeOfflineMessage } from '../../shared-types/src/offline-message';
 import { validateGeometry } from '../../shared-types/src/geometry-validate';
+import { parseNmeaLines, type NmeaBuilderState } from '../../shared-types/src/nmea';
 import { stampGpsMetadata, type GpsPosition } from '../../shared-types/src/gps-metadata-stamp';
 import { placedAtGpsFix } from '../../shared-types/src/gps-placement';
 
@@ -175,6 +176,12 @@ export const SURFACE = {
       ? stampGpsMetadata(a.fields ?? [], properties, fix)
       : properties;
   },
+
+  /** External GNSS receivers: NMEA lines in, fixes out. Pass the `state`
+   *  a previous call returned (or none) so GSA, GST and RMC lines carry
+   *  into the GGA that closes a fix. Same parser the web client runs. */
+  'gnss.parse': (a: { lines: string[]; state?: Partial<NmeaBuilderState> | null; nowMs: number }) =>
+    parseNmeaLines(a.lines ?? [], a.state ?? null, a.nowMs),
 
   /** Whether a column is one the server fills, so no form should ask. */
   'feature.isServerStampedField': (a: { name: string }) => isServerStampedField(a.name),
