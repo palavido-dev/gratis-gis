@@ -137,7 +137,7 @@ fun StatusChip(
   description: String? = null,
 ) {
   val t = tone.colors()
-  val tapArea = if (onClick != null) Modifier.minimumInteractiveComponentSize().clickable(role = Role.Button, onClick = onClick) else Modifier
+  val tapArea = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick).minimumInteractiveComponentSize() else Modifier
   Box(
     modifier = modifier.then(tapArea).semantics(mergeDescendants = true) {
       if (description != null) contentDescription = description
