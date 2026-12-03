@@ -123,7 +123,7 @@ class PortalClient(
     dataCollectionId: String? = null,
   ): String =
     http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/geojson") {
-      if (dataCollectionId != null) io.ktor.client.request.header("x-data-collection-id", dataCollectionId)
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       // A large page on a slow link can take longer than the client's
       // 60 s whole-request limit; the socket timeout still catches a
       // stalled transfer.
@@ -205,14 +205,14 @@ class PortalClient(
    */
   suspend fun getFeaturesByEntity(dataLayerId: String, layerKey: String, entity: String, dataCollectionId: String? = null): String =
     http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features") {
-      if (dataCollectionId != null) io.ktor.client.request.header("x-data-collection-id", dataCollectionId)
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       parameter("entity", entity)
     }.bodyAsText()
 
   /** `POST /api/items/{id}/layers/{key}/features`. Throws PortalError on refusal. */
   suspend fun insertFeatures(dataLayerId: String, layerKey: String, body: InsertFeaturesRequest, dataCollectionId: String? = null): InsertFeaturesResponse =
     http.post("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features") {
-      if (dataCollectionId != null) io.ktor.client.request.header("x-data-collection-id", dataCollectionId)
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       contentType(ContentType.Application.Json)
       setBody(body)
     }.body()
@@ -245,7 +245,7 @@ class PortalClient(
       if (checkOnly) put("checkOnly", true)
     }
     val text = http.patch("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId") {
-      if (dataCollectionId != null) io.ktor.client.request.header("x-data-collection-id", dataCollectionId)
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       contentType(ContentType.Application.Json)
       setBody(body)
     }.bodyAsText()
@@ -263,7 +263,7 @@ class PortalClient(
     dataCollectionId: String? = null,
   ) {
     http.delete("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId") {
-      if (dataCollectionId != null) io.ktor.client.request.header("x-data-collection-id", dataCollectionId)
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       if (baseObservationId != null || checkOnly) {
         contentType(ContentType.Application.Json)
         setBody(
