@@ -43,4 +43,11 @@
     <string name="capture_settings_title">Autoriser la localisation précise</string>
     <string name="capture_settings_body">La localisation précise est nécessaire pour placer des entités avec le GPS. Ouvrez les réglages pour l’autoriser.</string>
     <string name="capture_settings_open">Ouvrir les réglages</string>
+    <string name="move_pick">Choisir un sommet</string>
+    <string name="move_here">Déplacer ici</string>
+    <string name="move_start_over">Recommencer</string>
+    <string name="move_done">Terminé</string>
+    <string name="move_hint_point">Déplacez la carte pour placer le réticule où le point doit être, puis touchez Déplacer ici.</string>
+    <string name="move_hint_pick">Déplacez la carte pour placer le réticule sur un sommet, puis touchez Choisir un sommet.</string>
+    <string name="move_hint_picked">Le sommet %1$d sur %2$d est entouré. Déplacez la carte vers son nouvel emplacement, puis touchez Déplacer ici.</string>
 </resources>

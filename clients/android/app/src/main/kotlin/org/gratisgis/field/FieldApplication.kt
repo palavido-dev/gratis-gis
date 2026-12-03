@@ -228,6 +228,16 @@ class FieldApplication : Application() {
         accountScope()?.let { blobStore.deleteForFeature(it, row.collectionId, row.dataLayerId, row.layerKey, row.globalId) }
       }
     }
+    // The photos of an update that was thrown away go too, unless another
+    // queued edit of the same feature still has its own. Layer attachments stay.
+    discardHooks += { row ->
+      if (row.op == "update") {
+        val others = db.queue().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId)
+        if (others.none { it.id != row.id }) {
+          accountScope()?.let { blobStore.deleteFormPhotosForFeature(it, row.collectionId, row.dataLayerId, row.layerKey, row.globalId) }
+        }
+      }
+    }
     appScope.launch {
       // Queued rows, and layer attachments waiting on their own (a
       // form's photos go with its insert, so its queue row covers them).

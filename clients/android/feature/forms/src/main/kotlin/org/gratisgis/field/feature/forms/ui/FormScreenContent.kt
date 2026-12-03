@@ -64,6 +64,10 @@ fun FormScreenContent(
   blobs: Map<String, BlobInfo> = emptyMap(),
   /** Throws the record away (the caller confirms). Null hides the button. */
   onDiscard: (() -> Unit)? = null,
+  /** False for a record that already exists: there is no draft of an edit. */
+  showSaveDraft: Boolean = true,
+  /** The submit button's text; null for "Submit". */
+  submitLabel: String? = null,
   driftWarning: Boolean = false,
   onDismissDrift: () -> Unit = {},
 ) {
@@ -140,12 +144,14 @@ fun FormScreenContent(
             Text(stringResource(R.string.form_back))
           }
         }
-        OutlinedButton(onClick = onSaveDraft, enabled = !busy && model != null, modifier = Modifier.testTag("form.save_draft")) {
-          Text(stringResource(R.string.form_save_draft))
+        if (showSaveDraft) {
+          OutlinedButton(onClick = onSaveDraft, enabled = !busy && model != null, modifier = Modifier.testTag("form.save_draft")) {
+            Text(stringResource(R.string.form_save_draft))
+          }
         }
         if (last) {
           Button(onClick = onSubmit, enabled = !busy && model != null, modifier = Modifier.testTag("form.submit")) {
-            Text(stringResource(R.string.form_submit))
+            Text(submitLabel ?: stringResource(R.string.form_submit))
           }
         } else {
           Button(onClick = { pageKey = pages[index + 1].position }, enabled = model != null, modifier = Modifier.testTag("form.page.next")) {

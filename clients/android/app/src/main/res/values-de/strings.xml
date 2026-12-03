@@ -37,4 +37,35 @@
         <item quantity="one">%1$d Änderung ist noch nicht gesendet. Sie bleibt auf diesem Telefon, aber für die erneute Anmeldung ist eine Verbindung zum Portal nötig.</item>
         <item quantity="other">%1$d Änderungen sind noch nicht gesendet. Sie bleiben auf diesem Telefon, aber für die erneute Anmeldung ist eine Verbindung zum Portal nötig.</item>
     </plurals>
+    <string name="details_not_set">Nicht angegeben</string>
+    <string name="details_queued">In Warteschlange</string>
+    <string name="details_close">Schließen</string>
+    <string name="details_loading">Wird geladen</string>
+    <string name="details_missing">Dieses Objekt ist nicht mehr auf diesem Gerät.</string>
+    <string name="details_coordinates">Koordinaten</string>
+    <string name="details_queued_note">Noch nicht gesendet. Es wird hochgeladen, sobald Empfang besteht.</string>
+    <string name="details_edit">Bearbeiten</string>
+    <string name="details_move">Verschieben</string>
+    <string name="details_delete">Löschen</string>
+    <string name="details_delete_title">Dieses Objekt löschen?</string>
+    <string name="details_delete_body">Es verschwindet jetzt von der Karte und wird im Portal gelöscht, sobald es hochgeladen ist.</string>
+    <string name="edit_title">%1$s bearbeiten</string>
+    <string name="edit_no_changes">Es wurde nichts geändert.</string>
+    <plurals name="details_photos">
+        <item quantity="one">%1$d Foto</item>
+        <item quantity="other">%1$d Fotos</item>
+    </plurals>
+    <string name="details_window_closed">Dieser Datensatz kann nicht mehr geändert werden. Die Bearbeitungszeit ist abgelaufen.</string>
+    <plurals name="details_window_days">
+        <item quantity="one">Noch %1$d Tag zum Bearbeiten</item>
+        <item quantity="other">Noch %1$d Tage zum Bearbeiten</item>
+    </plurals>
+    <plurals name="details_window_hours">
+        <item quantity="one">Noch %1$d Stunde zum Bearbeiten</item>
+        <item quantity="other">Noch %1$d Stunden zum Bearbeiten</item>
+    </plurals>
+    <plurals name="details_window_minutes">
+        <item quantity="one">Noch %1$d Minute zum Bearbeiten</item>
+        <item quantity="other">Noch %1$d Minuten zum Bearbeiten</item>
+    </plurals>
 </resources>

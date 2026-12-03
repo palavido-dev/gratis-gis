@@ -41,47 +41,97 @@ internal object MapStyleInstaller {
       source.setGeoJson(content.geoJson[spec.id] ?: MapController.EMPTY)
       builder.withSource(source)
       val visibility = PropertyFactory.visibility(if (spec.id in visible) Property.VISIBLE else Property.NONE)
-      val color = Color.parseColor(spec.color)
+      val paint = spec.paint
+      val op = paint.opacity.toFloat()
+      val renderer = paint.renderer
+      fun styled(layer: org.maplibre.android.style.layers.Layer) {
+        paint.minZoom?.let { layer.setMinZoom(it.toFloat()) }
+        paint.maxZoom?.let { layer.setMaxZoom(it.toFloat()) }
+      }
       when (spec.kind) {
         GeometryKind.Polygon -> {
-          builder.withLayer(
-            FillLayer(spec.fillId, spec.sourceId).withProperties(
-              PropertyFactory.fillColor(color),
-              PropertyFactory.fillOpacity(LayerStyle.POLYGON_FILL_OPACITY),
-              visibility,
-            ),
+          val fill = FillLayer(spec.fillId, spec.sourceId).withProperties(
+            PropertyFactory.fillColor(colorOf(renderer, paint.polygon.fillColor)),
+            PropertyFactory.fillOpacity((paint.polygon.fillOpacity * paint.opacity).toFloat()),
+            visibility,
           )
-          builder.withLayer(
-            LineLayer(spec.outlineId, spec.sourceId).withProperties(
-              PropertyFactory.lineColor(color),
-              PropertyFactory.lineWidth(LayerStyle.POLYGON_OUTLINE_WIDTH),
-              visibility,
-            ),
+          styled(fill)
+          builder.withLayer(fill)
+          val outline = LineLayer(spec.outlineId, spec.sourceId).withProperties(
+            PropertyFactory.lineColor(colorOf(renderer, paint.polygon.strokeColor)),
+            PropertyFactory.lineWidth(paint.polygon.strokeWidth.toFloat()),
+            PropertyFactory.lineOpacity(op),
+            PropertyFactory.lineCap(capOf(paint.polygon.strokeCap)),
+            PropertyFactory.lineJoin(joinOf(paint.polygon.strokeJoin)),
+            visibility,
           )
+          if (paint.polygon.strokeDash.isNotEmpty()) {
+            outline.setProperties(PropertyFactory.lineDasharray(paint.polygon.strokeDash.map { it.toFloat() }.toTypedArray()))
+          }
+          styled(outline)
+          builder.withLayer(outline)
         }
-        GeometryKind.Line -> builder.withLayer(
-          LineLayer(spec.lineId, spec.sourceId).withProperties(
-            PropertyFactory.lineColor(color),
-            PropertyFactory.lineWidth(LayerStyle.LINE_WIDTH),
-            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        GeometryKind.Line -> {
+          val line = LineLayer(spec.lineId, spec.sourceId).withProperties(
+            PropertyFactory.lineColor(colorOf(renderer, paint.line.color)),
+            PropertyFactory.lineWidth(paint.line.width.toFloat()),
+            PropertyFactory.lineOpacity(op),
+            PropertyFactory.lineCap(capOf(paint.line.cap)),
+            PropertyFactory.lineJoin(joinOf(paint.line.join)),
             visibility,
-          ),
-        )
-        GeometryKind.Point -> builder.withLayer(
-          CircleLayer(spec.circleId, spec.sourceId).withProperties(
-            PropertyFactory.circleColor(color),
-            PropertyFactory.circleRadius(LayerStyle.POINT_RADIUS),
-            PropertyFactory.circleStrokeColor(Color.parseColor(LayerStyle.STROKE_COLOR)),
-            PropertyFactory.circleStrokeWidth(LayerStyle.POINT_STROKE),
+          )
+          if (paint.line.dash.isNotEmpty()) {
+            line.setProperties(PropertyFactory.lineDasharray(paint.line.dash.map { it.toFloat() }.toTypedArray()))
+          }
+          styled(line)
+          builder.withLayer(line)
+        }
+        GeometryKind.Point -> {
+          val circle = CircleLayer(spec.circleId, spec.sourceId).withProperties(
+            PropertyFactory.circleColor(colorOf(renderer, paint.point.color)),
+            radiusOf(paint),
+            PropertyFactory.circleStrokeColor(paint.point.strokeColor),
+            PropertyFactory.circleStrokeWidth(paint.point.strokeWidth.toFloat()),
+            PropertyFactory.circleOpacity(op),
+            PropertyFactory.circleStrokeOpacity(op),
             visibility,
-          ),
-        )
+          )
+          styled(circle)
+          builder.withLayer(circle)
+        }
       }
     }
     addSketch(builder, sketchJson)
     addDevice(builder, deviceJson)
     return builder
+  }
+
+  /** A colour (or colour expression) for a paint property: a plain string when nothing is data-driven. */
+  private fun colorOf(renderer: LayerRenderer, fallback: String): Expression {
+    val e = WebMapStyles.colorExpression(renderer, fallback)
+    // Expression.raw takes an array, so a lone colour goes through to-color.
+    return Expression.raw(if (e is kotlinx.serialization.json.JsonPrimitive) "[\"to-color\",$e]" else e.toString())
+  }
+
+  private fun radiusOf(paint: LayerPaint): org.maplibre.android.style.layers.PropertyValue<*> {
+    val e = WebMapStyles.radiusExpression(paint.point.radius, paint.scaleWithZoom)
+    return if (e is kotlinx.serialization.json.JsonPrimitive) {
+      PropertyFactory.circleRadius(paint.point.radius.toFloat())
+    } else {
+      PropertyFactory.circleRadius(Expression.raw(e.toString()))
+    }
+  }
+
+  private fun capOf(cap: String): String = when (cap) {
+    "butt" -> Property.LINE_CAP_BUTT
+    "square" -> Property.LINE_CAP_SQUARE
+    else -> Property.LINE_CAP_ROUND
+  }
+
+  private fun joinOf(join: String): String = when (join) {
+    "bevel" -> Property.LINE_JOIN_BEVEL
+    "miter" -> Property.LINE_JOIN_MITER
+    else -> Property.LINE_JOIN_ROUND
   }
 
   private fun addSketch(builder: Style.Builder, json: String) {
@@ -110,6 +160,17 @@ internal object MapStyleInstaller {
           PropertyFactory.circleRadius(6f),
           PropertyFactory.circleStrokeColor(Color.WHITE),
           PropertyFactory.circleStrokeWidth(2f),
+        ),
+    )
+    // The vertex being moved: a ring round its dot.
+    builder.withLayer(
+      CircleLayer("gg-sketch-selected", MapController.SKETCH_SOURCE)
+        .withFilter(Expression.eq(Expression.get("selected"), Expression.literal(true)))
+        .withProperties(
+          PropertyFactory.circleColor(Color.TRANSPARENT),
+          PropertyFactory.circleRadius(12f),
+          PropertyFactory.circleStrokeColor(Color.parseColor("#2563eb")),
+          PropertyFactory.circleStrokeWidth(3f),
         ),
     )
   }

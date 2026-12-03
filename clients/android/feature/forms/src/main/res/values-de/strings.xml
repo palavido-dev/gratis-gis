@@ -21,6 +21,7 @@
     <string name="form_unsupported_title">Diese Frage im Web beantworten</string>
     <string name="form_web_required">Diese Frage ist erforderlich, daher kann dieses Formular noch nicht vom Telefon gesendet werden. Füllen Sie es im Web aus.</string>
     <string name="form_discard">Verwerfen</string>
+    <string name="form_save_changes">Änderungen speichern</string>
     <string name="form_add_entry">Eintrag hinzufügen</string>
     <string name="form_remove_entry">Eintrag entfernen</string>
     <string name="form_no_signature">Nicht unterschrieben.</string>
@@ -42,4 +43,5 @@
     <string name="form_drift_body">Die Ebene wurde aktualisiert, während dieser Datensatz wartete. Prüfen Sie die Antworten, bevor Sie ihn senden.</string>
     <string name="form_drift_review">Antworten prüfen</string>
     <string name="form_file_too_large">Diese Datei ist größer als %1$s, dem Limit für diese Frage.</string>
+    <string name="form_change_on_web">Im Web ändern</string>
 </resources>

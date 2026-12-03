@@ -47,6 +47,8 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
     val query: String,
     val authorization: String?,
     val body: String?,
+    /** The `x-data-collection-id` header, which the server's own-edit window reads. */
+    val dataCollectionId: String? = null,
   )
 
   private class Failure(val method: String?, val pathContains: String, val status: Int, var remaining: Int)
@@ -136,6 +138,7 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
       path = path,
       query = request.url.encodedQuery,
       authorization = request.headers[HttpHeaders.Authorization],
+      dataCollectionId = request.headers["x-data-collection-id"],
       body = when (val b = request.body) {
         is TextContent -> b.text
         is FormDataContent -> b.formData.formUrlEncode()
