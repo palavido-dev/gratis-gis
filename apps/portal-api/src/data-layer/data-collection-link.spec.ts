@@ -45,7 +45,12 @@ describe('x-data-collection-id is honoured only when linked', () => {
     const { items, prisma } = deps({});
     await expect(
       linkedDataCollection(prisma as never, items as never, user, DC, LAYER),
-    ).resolves.toEqual({ id: DC, title: 'Survey', ownerId: 'owner' });
+    ).resolves.toEqual({
+      id: DC,
+      title: 'Survey',
+      ownerId: 'owner',
+      ownEditWindow: 'P30D',
+    });
   });
 
   it('ignores a data_collection the caller cannot read', async () => {

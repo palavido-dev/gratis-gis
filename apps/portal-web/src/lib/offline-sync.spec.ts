@@ -1079,4 +1079,21 @@ describe('syncQueue: deployment owner notification', () => {
     const [, init] = fetchMock.mock.calls[0]!;
     expect((init?.headers as Record<string, string>)['x-data-collection-id']).toBe(DC);
   });
+
+  it('names the deployment on every update and delete, dry runs included, for its own-edit window', async () => {
+    for (const op of ['update', 'delete'] as const) {
+      fetchMock.mockReset();
+      await enqueueEdit(
+        edit({ op, globalId: `feature-${op}`, geometry: null, properties: op === 'update' ? { a: 1 } : null }),
+      );
+      fetchMock
+        .mockResolvedValueOnce(json(200, { ok: true, headObservationId: 'obs-1', syncVersion: 4 }))
+        .mockResolvedValueOnce(json(200, { properties: {} }));
+      await syncQueue(DC, { currentUserId: USER });
+      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+      for (const [, init] of fetchMock.mock.calls.slice(0, 2)) {
+        expect((init?.headers as Record<string, string>)['x-data-collection-id']).toBe(DC);
+      }
+    }
+  });
 });
