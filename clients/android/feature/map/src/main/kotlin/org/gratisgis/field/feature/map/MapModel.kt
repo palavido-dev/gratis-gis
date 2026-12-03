@@ -19,6 +19,12 @@ data class MapLayerRef(
   val layerKey: String,
   val title: String?,
   val visible: Boolean,
+  /**
+   * The web map's own look for the layer: its `style`, `renderer`,
+   * `opacity` and `scale`, verbatim, so it survives the cache and is
+   * translated by [WebMapStyles.parse]. Null when the map gave none.
+   */
+  val look: JsonObject? = null,
 )
 
 /** What the map item says, reduced to what the Android map draws. */
@@ -45,6 +51,8 @@ data class MapLayerSpec(
   val kind: GeometryKind,
   val visible: Boolean,
   val color: String,
+  /** How the web map draws the layer; the plain look of [color] when it does not say. */
+  val paint: LayerPaint = LayerPaint.plain(color),
 ) {
   /** Stable id of the layer on this collection. */
   val id: String get() = "$dataLayerId/$layerKey"
@@ -67,7 +75,13 @@ data class MapLayerSpec(
 }
 
 /** What a tap on a feature reports. M3 builds the details screen on it. */
-data class IdentifiedFeature(val dataLayerId: String, val layerKey: String, val globalId: String)
+data class IdentifiedFeature(
+  val dataLayerId: String,
+  val layerKey: String,
+  val globalId: String,
+  /** The colour the layer is drawn in, for the details header. */
+  val swatch: String? = null,
+)
 
 /** Parsing of the portal's map and basemap items, and the layer order. */
 object MapDescriptors {
@@ -90,6 +104,7 @@ object MapDescriptors {
         layerKey = key,
         title = layer.string("title"),
         visible = (layer["visible"] as? JsonPrimitive)?.booleanOrNull ?: true,
+        look = lookOf(layer),
       )
     }
     return refs to data.string("basemap")?.takeIf { it.isNotBlank() }
@@ -131,27 +146,30 @@ object MapDescriptors {
   fun orderLayers(refs: List<MapLayerRef>, local: List<LocalLayer>): List<MapLayerSpec> {
     val byKey = local.associateBy { "${it.dataLayerId}/${it.layerKey}" }
     val used = HashSet<String>()
-    val ordered = ArrayList<Triple<LocalLayer, String?, Boolean>>()
+    val ordered = ArrayList<Pair<Triple<LocalLayer, String?, Boolean>, JsonObject?>>()
     for (ref in refs) {
       val key = "${ref.dataLayerId}/${ref.layerKey}"
       val layer = byKey[key] ?: continue
       if (!used.add(key)) continue
-      ordered += Triple(layer, ref.title, ref.visible)
+      ordered += Triple(layer, ref.title, ref.visible) to ref.look
     }
     for (layer in local.sortedBy { it.label }) {
       val key = "${layer.dataLayerId}/${layer.layerKey}"
-      if (used.add(key)) ordered += Triple(layer, null, true)
+      if (used.add(key)) ordered += Triple<LocalLayer, String?, Boolean>(layer, null, true) to null
     }
     var colorIndex = 0
-    return ordered.mapNotNull { (layer, title, visible) ->
+    return ordered.mapNotNull { (entry, look) ->
+      val (layer, title, visible) = entry
       val kind = GeometryKind.from(layer.geometryType) ?: return@mapNotNull null
+      val color = LayerStyle.colorFor(colorIndex++)
       MapLayerSpec(
         dataLayerId = layer.dataLayerId,
         layerKey = layer.layerKey,
         title = title?.takeIf { it.isNotBlank() } ?: layer.label,
         kind = kind,
         visible = visible,
-        color = LayerStyle.colorFor(colorIndex++),
+        color = color,
+        paint = look?.let(WebMapStyles::parse) ?: LayerPaint.plain(color),
       )
     }
   }
@@ -168,6 +186,7 @@ object MapDescriptors {
               put("layerKey", l.layerKey)
               l.title?.let { put("title", it) }
               put("visible", l.visible)
+              l.look?.let { put("look", it) }
             },
           )
         }
@@ -194,6 +213,7 @@ object MapDescriptors {
         layerKey = o.string("layerKey") ?: return@mapNotNull null,
         title = o.string("title"),
         visible = (o["visible"] as? JsonPrimitive)?.booleanOrNull ?: true,
+        look = o["look"] as? JsonObject,
       )
     },
     basemapItemId = root.string("basemapItemId"),
@@ -201,6 +221,12 @@ object MapDescriptors {
       OnlineBasemap(tileUrl = it.string("tileUrl"), styleUrl = it.string("styleUrl"), attribution = it.string("attribution"))
     },
   )
+
+  /** The parts of a map layer that say how it looks. Null when none are there. */
+  private fun lookOf(layer: JsonObject): JsonObject? {
+    val keep = listOf("style", "renderer", "opacity", "scale").mapNotNull { k -> layer[k]?.takeIf { it !is JsonNull }?.let { k to it } }
+    return if (keep.isEmpty()) null else JsonObject(keep.toMap())
+  }
 
   private fun JsonObject.string(key: String): String? =
     (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull

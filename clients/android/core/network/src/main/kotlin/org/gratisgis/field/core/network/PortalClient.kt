@@ -120,8 +120,10 @@ class PortalClient(
     limit: Int? = null,
     cursor: String? = null,
     at: String? = null,
+    dataCollectionId: String? = null,
   ): String =
     http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/geojson") {
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       // A large page on a slow link can take longer than the client's
       // 60 s whole-request limit; the socket timeout still catches a
       // stalled transfer.
@@ -201,14 +203,16 @@ class PortalClient(
    * Single-feature lookup used before conflict re-apply so the write
    * carries the live `_observation_id` (mirrors portal-web probe).
    */
-  suspend fun getFeaturesByEntity(dataLayerId: String, layerKey: String, entity: String): String =
+  suspend fun getFeaturesByEntity(dataLayerId: String, layerKey: String, entity: String, dataCollectionId: String? = null): String =
     http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features") {
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       parameter("entity", entity)
     }.bodyAsText()
 
   /** `POST /api/items/{id}/layers/{key}/features`. Throws PortalError on refusal. */
-  suspend fun insertFeatures(dataLayerId: String, layerKey: String, body: InsertFeaturesRequest): InsertFeaturesResponse =
+  suspend fun insertFeatures(dataLayerId: String, layerKey: String, body: InsertFeaturesRequest, dataCollectionId: String? = null): InsertFeaturesResponse =
     http.post("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features") {
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       contentType(ContentType.Application.Json)
       setBody(body)
     }.body()
@@ -232,6 +236,7 @@ class PortalClient(
     geometry: kotlinx.serialization.json.JsonElement?,
     baseObservationId: String? = null,
     checkOnly: Boolean = false,
+    dataCollectionId: String? = null,
   ): JsonObject? {
     val body = buildJsonObject {
       put("properties", properties)
@@ -240,6 +245,7 @@ class PortalClient(
       if (checkOnly) put("checkOnly", true)
     }
     val text = http.patch("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId") {
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       contentType(ContentType.Application.Json)
       setBody(body)
     }.bodyAsText()
@@ -254,8 +260,10 @@ class PortalClient(
     globalId: String,
     baseObservationId: String? = null,
     checkOnly: Boolean = false,
+    dataCollectionId: String? = null,
   ) {
     http.delete("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId") {
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       if (baseObservationId != null || checkOnly) {
         contentType(ContentType.Application.Json)
         setBody(

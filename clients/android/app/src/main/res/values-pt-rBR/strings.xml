@@ -37,4 +37,35 @@
         <item quantity="one">%1$d edição ainda não foi enviada. Ela fica neste aparelho, mas para entrar de novo é preciso ter conexão com o portal.</item>
         <item quantity="other">%1$d edições ainda não foram enviadas. Elas ficam neste aparelho, mas para entrar de novo é preciso ter conexão com o portal.</item>
     </plurals>
+    <string name="details_not_set">Não informado</string>
+    <string name="details_queued">Na fila</string>
+    <string name="details_close">Fechar</string>
+    <string name="details_loading">Carregando</string>
+    <string name="details_missing">Esta feição não está mais neste aparelho.</string>
+    <string name="details_coordinates">Coordenadas</string>
+    <string name="details_queued_note">Ainda não enviada. Será enviada quando houver sinal.</string>
+    <string name="details_edit">Editar</string>
+    <string name="details_move">Mover</string>
+    <string name="details_delete">Excluir</string>
+    <string name="details_delete_title">Excluir esta feição?</string>
+    <string name="details_delete_body">Ela sai do mapa agora e é excluída no portal quando for enviada.</string>
+    <string name="edit_title">Editar %1$s</string>
+    <string name="edit_no_changes">Nada foi alterado.</string>
+    <plurals name="details_photos">
+        <item quantity="one">%1$d foto</item>
+        <item quantity="other">%1$d fotos</item>
+    </plurals>
+    <string name="details_window_closed">Este registro não pode mais ser alterado. O prazo para editá-lo acabou.</string>
+    <plurals name="details_window_days">
+        <item quantity="one">Resta %1$d dia para editar</item>
+        <item quantity="other">Restam %1$d dias para editar</item>
+    </plurals>
+    <plurals name="details_window_hours">
+        <item quantity="one">Resta %1$d hora para editar</item>
+        <item quantity="other">Restam %1$d horas para editar</item>
+    </plurals>
+    <plurals name="details_window_minutes">
+        <item quantity="one">Resta %1$d minuto para editar</item>
+        <item quantity="other">Restam %1$d minutos para editar</item>
+    </plurals>
 </resources>

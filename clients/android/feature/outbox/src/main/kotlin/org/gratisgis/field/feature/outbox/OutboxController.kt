@@ -170,7 +170,7 @@ class OutboxController(private val env: OutboxEnvironment) {
         _state.update { it.copy(notice = OutboxNotice.SignedOut) }
         return
       }
-      val outcome = ConflictReapplier(ctx.db, ctx.portal).apply(prompt.row.entity, prompt.plan)
+      val outcome = ConflictReapplier(ctx.db, ctx.portal, ctx.engine, ctx.blobs, ctx.scope).apply(prompt.row.entity, prompt.plan)
       _state.update {
         it.copy(notice = if (outcome == ReapplyOutcome.Cleared) OutboxNotice.Reapplied else OutboxNotice.StillInConflict)
       }

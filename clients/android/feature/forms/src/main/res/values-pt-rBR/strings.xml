@@ -21,6 +21,7 @@
     <string name="form_unsupported_title">Preencha esta pergunta na web</string>
     <string name="form_web_required">Esta pergunta é obrigatória, então este formulário ainda não pode ser enviado pelo celular. Preencha-o na web.</string>
     <string name="form_discard">Descartar</string>
+    <string name="form_save_changes">Salvar alterações</string>
     <string name="form_add_entry">Adicionar uma entrada</string>
     <string name="form_remove_entry">Remover entrada</string>
     <string name="form_no_signature">Sem assinatura.</string>
@@ -42,4 +43,5 @@
     <string name="form_drift_body">A camada foi atualizada enquanto este registro esperava. Revise as respostas antes de enviá-lo.</string>
     <string name="form_drift_review">Revisar respostas</string>
     <string name="form_file_too_large">Esse arquivo é maior que %1$s, o limite desta pergunta.</string>
+    <string name="form_change_on_web">Altere isto na web</string>
 </resources>

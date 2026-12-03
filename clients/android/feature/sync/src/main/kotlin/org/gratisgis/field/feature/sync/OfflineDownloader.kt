@@ -453,6 +453,7 @@ class OfflineDownloader(
         limit = FULL_PAGE_LIMIT,
         cursor = cursor,
         at = at,
+        dataCollectionId = collectionId,
       )
       val body = json.parseToJsonElement(text).jsonObject
       val features = body["features"]?.jsonArray ?: JsonArray(emptyList())

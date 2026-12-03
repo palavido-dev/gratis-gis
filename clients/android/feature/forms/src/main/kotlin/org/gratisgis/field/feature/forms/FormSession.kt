@@ -66,6 +66,9 @@ class FormSession(schema: JsonObject, private val engine: FormEngine) {
    */
   val blobIds: List<String> = collect(model.questions) { it.kind in BLOB_KINDS }
 
+  /** The photo questions among [blobIds], for a screen that only handles photos (editing an existing feature). */
+  val photoIds: List<String> = collect(model.questions) { it.kind == QuestionKind.PHOTO }
+
   /** Blob questions whose engine check needs an attachment object, not an id. */
   private val standInIds: Set<String> =
     collect(model.questions) { it.kind == QuestionKind.SIGNATURE || it.kind == QuestionKind.AUDIO || it.kind == QuestionKind.FILE }.toSet()

@@ -52,6 +52,7 @@ import org.gratisgis.field.R
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.feature.camera.CameraScreen
 import org.gratisgis.field.feature.capture.CaptureOverlay
+import org.gratisgis.field.feature.capture.CapturePhase
 import org.gratisgis.field.feature.capture.CaptureTemplate
 import org.gratisgis.field.feature.capture.CaptureViewModel
 import org.gratisgis.field.feature.capture.FieldEnginePlacement
@@ -65,6 +66,9 @@ import org.gratisgis.field.feature.offline.OfflineAreasPlaceholder
 import org.gratisgis.field.feature.outbox.OutboxScreen
 import org.gratisgis.field.feature.outbox.observeBadge
 import org.gratisgis.field.ui.capture.PendingPlacement
+import org.gratisgis.field.ui.details.FeatureHost
+import org.gratisgis.field.ui.details.FeatureMode
+import org.gratisgis.field.ui.details.FeatureRef
 import org.gratisgis.field.ui.formcapture.FormCaptureScreen
 import org.gratisgis.field.ui.formcapture.FormCaptureViewModel
 import org.gratisgis.field.core.design.R as Design
@@ -95,6 +99,8 @@ fun FieldApp(viewModel: HomeViewModel) {
   // (a collection page, the camera) that sit on top of them.
   var tab by rememberSaveable { mutableStateOf(Tab.Collections) }
   var pendingText by rememberSaveable { mutableStateOf<String?>(null) }
+  // The feature tapped on the map, and what is being done with it.
+  var featureText by rememberSaveable { mutableStateOf<String?>(null) }
   NavDisplay(
     backStack = backStack,
     onBack = pop,
@@ -112,6 +118,8 @@ fun FieldApp(viewModel: HomeViewModel) {
           onTab = { tab = it },
           pendingText = pendingText,
           onPending = { pendingText = it },
+          featureText = featureText,
+          onFeature = { featureText = it },
           open = { backStack.add(it) },
         )
       }
@@ -180,6 +188,8 @@ private fun MainTabs(
   onTab: (Tab) -> Unit,
   pendingText: String?,
   onPending: (String?) -> Unit,
+  featureText: String?,
+  onFeature: (String?) -> Unit,
   open: (NavKey) -> Unit,
 ) {
   val app = LocalContext.current.applicationContext as FieldApplication
@@ -188,8 +198,10 @@ private fun MainTabs(
   Scaffold(
     bottomBar = {
       // No tabs while a feature's form is open: switching away (or resuming
-      // another draft) would replace the form without closing it.
-      if (pendingText == null) NavigationBar {
+      // another draft) would replace the form without closing it. The same
+      // goes for editing a feature that was tapped; its details sheet leaves them.
+      val editing = FeatureRef.fromJson(featureText)?.mode.let { it == FeatureMode.Edit || it == FeatureMode.Move }
+      if (pendingText == null && !editing) NavigationBar {
         Tab.entries.forEach { t ->
           NavigationBarItem(
             selected = tab == t,
@@ -220,7 +232,7 @@ private fun MainTabs(
         },
         modifier = modifier,
       )
-      Tab.Map -> MapTab(viewModel, modifier, pendingText, onPending, open)
+      Tab.Map -> MapTab(viewModel, modifier, pendingText, onPending, featureText, onFeature, open)
       Tab.Outbox -> OutboxScreen(app.outboxEnvironment, modifier)
     }
   }
@@ -239,6 +251,8 @@ private fun MapTab(
   modifier: Modifier,
   pendingText: String?,
   onPending: (String?) -> Unit,
+  featureText: String?,
+  onFeature: (String?) -> Unit,
   open: (NavKey) -> Unit,
 ) {
   val app = LocalContext.current.applicationContext as FieldApplication
@@ -274,14 +288,21 @@ private fun MapTab(
     }
   }
 
+  val featureRef = remember(featureText) { FeatureRef.fromJson(featureText) }
+
   Box(modifier.fillMaxSize()) {
     MapScreen(
       repository = app.mapRepository,
       online = online,
       preferredCollectionId = state.selected?.id,
       controller = controller,
-      // M3 opens the feature details screen from this.
-      onIdentify = { },
+      // A tap on a feature opens its details, unless a form or another feature is already open.
+      onIdentify = { hit ->
+        val collection = shownCollection
+        if (collection != null && pending == null && (featureRef == null || featureRef.mode == FeatureMode.Details) && captureVm.state.value.phase == CapturePhase.Idle) {
+          onFeature(FeatureRef(collection, hit.dataLayerId, hit.layerKey, hit.globalId, swatch = hit.swatch).toJson())
+        }
+      },
       onLocate = locate::trigger,
       onCollectionChanged = { shownCollection = it },
       modifier = Modifier.fillMaxSize(),
@@ -294,7 +315,17 @@ private fun MapTab(
       onPlaced = { placed ->
         shownCollection?.let { onPending(PendingPlacement.of(placed, it).toJson()) }
       },
+      showAdd = featureRef == null,
     )
+
+    if (featureRef != null && pending == null) {
+      FeatureHost(
+        ref = featureRef,
+        controller = controller,
+        onChange = { next -> onFeature(next?.toJson()) },
+        onTakePhoto = { target -> open(CameraDestination.from(target)) },
+      )
+    }
 
     val layer = pendingLayer
     if (pending != null && layer != null) {

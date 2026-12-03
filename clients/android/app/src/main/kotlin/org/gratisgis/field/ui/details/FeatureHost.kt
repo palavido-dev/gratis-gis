@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.details
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import org.gratisgis.field.FieldApplication
+import org.gratisgis.field.R
+import org.gratisgis.field.feature.camera.PhotoTarget
+import org.gratisgis.field.feature.capture.FieldEnginePlacement
+import org.gratisgis.field.feature.capture.GeometryEditOverlay
+import org.gratisgis.field.feature.capture.GeometryEditViewModel
+import org.gratisgis.field.feature.capture.VertexEdit
+import org.gratisgis.field.feature.forms.R as FormsR
+import org.gratisgis.field.feature.forms.ui.FormCallbacks
+import org.gratisgis.field.feature.forms.ui.FormScreenContent
+import org.gratisgis.field.feature.map.LatLon
+import org.gratisgis.field.feature.map.MapController
+
+/**
+ * What the Map tab shows for the feature the person tapped, in the mode
+ * [ref] says: its details sheet (design `1h`), the form to edit it, or
+ * the overlay that moves one of its vertices. [onChange] switches mode
+ * (or closes, with null). The map stays underneath.
+ */
+@Composable
+fun FeatureHost(
+  ref: FeatureRef,
+  controller: MapController,
+  onChange: (FeatureRef?) -> Unit,
+  onTakePhoto: (PhotoTarget) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val app = LocalContext.current.applicationContext as FieldApplication
+  val refreshMap = { controller.refreshLayer(ref.dataLayerId, ref.layerKey) }
+  Box(modifier.fillMaxSize()) {
+    when (ref.mode) {
+      FeatureMode.Details -> {
+        val vm: FeatureDetailsViewModel = viewModel(
+          key = "feature-details:${ref.openId}",
+          factory = viewModelFactory { initializer { FeatureDetailsViewModel(app, ref) } },
+        )
+        val st by vm.state.collectAsStateWithLifecycle()
+        BackHandler { onChange(null) }
+        // The tapped feature is picked out on the map while its sheet is open.
+        LaunchedEffect(st.loading) {
+          val shape = VertexEdit.of(vm.geometry)
+          if (shape != null) controller.setSketch(org.gratisgis.field.feature.map.MapSketch.editing(shape.kind, shape.vertices, null))
+        }
+        DisposableEffect(ref.openId) { onDispose { controller.clearSketch() } }
+        FeatureDetailsSheet(
+          viewModel = vm,
+          swatch = ref.swatch,
+          onEdit = { onChange(ref.inMode(FeatureMode.Edit)) },
+          onMove = { onChange(ref.inMode(FeatureMode.Move)) },
+          onClose = { onChange(null) },
+          onDeleted = {
+            refreshMap()
+            onChange(null)
+          },
+          modifier = Modifier.align(Alignment.BottomCenter),
+        )
+      }
+
+      FeatureMode.Edit -> {
+        val vm: FeatureEditViewModel = viewModel(
+          key = "feature-edit:${ref.openId}",
+          factory = viewModelFactory { initializer { FeatureEditViewModel(app, ref) } },
+        )
+        val st by vm.state.collectAsStateWithLifecycle()
+        val back = { vm.leave { onChange(ref.inMode(FeatureMode.Details)) } }
+        BackHandler { back() }
+        Surface(
+          Modifier
+            .fillMaxSize()
+            // The map is still under the form: do not let a touch on empty form reach it.
+            .pointerInput(Unit) {
+              awaitPointerEventScope {
+                while (true) awaitPointerEvent().changes.forEach { it.consume() }
+              }
+            }
+            .testTag("feature.edit.form"),
+          color = MaterialTheme.colorScheme.background,
+        ) {
+          FormScreenContent(
+            title = stringResource(R.string.edit_title, st.layerLabel),
+            model = st.model,
+            snapshot = st.snapshot,
+            callbacks = FormCallbacks(
+              onAnswer = vm::setAnswer,
+              onTakePhoto = { question -> onTakePhoto(vm.photoTarget(question)) },
+              onRemovePhoto = vm::removePhoto,
+              // Editing cannot capture these yet: the answer stays as it is.
+              filesWebOnly = true,
+            ),
+            busy = st.busy,
+            message = st.message,
+            drainOnly = st.drainOnly,
+            onBack = { back() },
+            onSaveDraft = {},
+            onSubmit = {
+              vm.submit {
+                refreshMap()
+                onChange(ref.inMode(FeatureMode.Details))
+              }
+            },
+            showSaveDraft = false,
+            submitLabel = stringResource(FormsR.string.form_save_changes),
+          )
+        }
+      }
+
+      FeatureMode.Move -> {
+        val scope = rememberCoroutineScope()
+        val loader = remember { FeatureLoader(app) }
+        val vm: GeometryEditViewModel = viewModel(
+          key = "feature-move:${ref.openId}",
+          factory = viewModelFactory {
+            initializer { GeometryEditViewModel(app.locationSource, FieldEnginePlacement { app.engine.await() }) }
+          },
+        )
+        var moveError by remember { mutableStateOf<String?>(null) }
+        val feature by produceState<LoadedFeature?>(null, ref.openId) { value = loader.load(ref) }
+        val loaded = feature
+        LaunchedEffect(loaded) {
+          if (loaded != null) {
+            val edit = VertexEdit.of(loaded.geometry)
+            // A rotation loads the feature again; a move already in progress is kept.
+            if (vm.state.value.edit == null) vm.start(edit)
+            edit?.vertices?.firstOrNull()?.let { controller.centerOn(LatLon(it.lat, it.lon), zoom = maxOf(controller.zoom.value, 17.0)) }
+          }
+        }
+        val back = {
+          vm.cancel()
+          onChange(ref.inMode(FeatureMode.Details))
+        }
+        BackHandler { back() }
+        GeometryEditOverlay(
+          viewModel = vm,
+          location = app.locationSource,
+          controller = controller,
+          title = loaded?.layer?.label.orEmpty(),
+          onDone = { moved ->
+            val current = loaded ?: return@GeometryEditOverlay
+            scope.launch {
+              val failure = runCatching { loader.queueUpdate(ref, current, JsonObject(emptyMap()), moved.geometry) }.exceptionOrNull()
+              if (failure == null) {
+                refreshMap()
+                onChange(ref.inMode(FeatureMode.Details))
+              } else {
+                // Stay in Move: the person must not believe the move was saved.
+                moveError = failure.message ?: failure.toString()
+              }
+            }
+          },
+          onCancel = { back() },
+        )
+        moveError?.let {
+          Text(
+            it,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp).testTag("feature.move.error"),
+          )
+        }
+      }
+    }
+  }
+}
