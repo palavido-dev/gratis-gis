@@ -382,3 +382,56 @@ describe('KeycloakAdminService user paths', () => {
     expect(urls[0]).toMatch(/\/users\/\.\.%2Fclients$/);
   });
 });
+
+describe('KeycloakAdminService.createOidcProvider default role', () => {
+  const realFetch = globalThis.fetch;
+  const env = { ...process.env };
+  let svc: KeycloakAdminService;
+  let calls: Array<{ url: string; body: Record<string, unknown> | null }>;
+
+  beforeEach(() => {
+    process.env.KEYCLOAK_ADMIN_CLIENT_ID = 'portal-api-admin';
+    process.env.KEYCLOAK_ADMIN_CLIENT_SECRET = 'secret';
+    svc = new KeycloakAdminService({} as SystemSettingsService, {} as LeaderElectionService);
+    (svc as unknown as { tokenCache: unknown }).tokenCache = {
+      accessToken: 'token',
+      expiresAt: Date.now() + 60_000,
+    };
+    calls = [];
+    globalThis.fetch = jest.fn(async (url: string, init?: { body?: string }) => {
+      calls.push({ url: String(url), body: init?.body ? JSON.parse(init.body) : null });
+      return new Response('{}', { status: 201 });
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    process.env = { ...env };
+  });
+
+  const base = {
+    alias: 'authentik',
+    displayName: 'Authentik',
+    clientId: 'id',
+    clientSecret: 'secret',
+    authorizationUrl: 'https://a.example.com/authorize',
+    tokenUrl: 'https://a.example.com/token',
+    orgSlug: 'acme',
+    domain: null,
+  };
+
+  function roleMapperValue(): unknown {
+    const mapper = calls.find((c) => c.body?.name === 'org_role');
+    return (mapper?.body?.config as Record<string, unknown>)['attribute.value'];
+  }
+
+  it('gives first-time sign-ins the viewer role by default', async () => {
+    await svc.createOidcProvider(base);
+    expect(roleMapperValue()).toBe('viewer');
+  });
+
+  it('gives first-time sign-ins the chosen role', async () => {
+    await svc.createOidcProvider({ ...base, defaultRole: 'contributor' });
+    expect(roleMapperValue()).toBe('contributor');
+  });
+});

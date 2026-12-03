@@ -226,6 +226,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'DELETE /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
   'GET /api/admin/security': op(),
   'POST /api/admin/security/oidc': op(),
+  'POST /api/admin/security/oidc/discover': op(),
   'PUT /api/admin/security/mfa': op(),
   'GET /api/admin/housekeeping/largest-data-layers': op(),
   'GET /api/admin/housekeeping/largest-tables': op(),

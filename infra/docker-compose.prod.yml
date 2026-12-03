@@ -520,6 +520,7 @@ services:
       # call portal-api. Default in code: portal-web,field-app,
       # qgis-plugin (SEC-jwt-aud).
       JWT_ALLOWED_AZP: ${JWT_ALLOWED_AZP:-}
+      OIDC_ALLOWED_HOSTS: ${OIDC_ALLOWED_HOSTS:-}
       # Service-account credentials for the api's admin operations
       # (user reconcile, password reset, role mutation). Matches the
       # portal-api-admin client in the realm import.
