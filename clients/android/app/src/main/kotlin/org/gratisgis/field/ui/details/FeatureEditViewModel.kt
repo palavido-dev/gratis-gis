@@ -172,7 +172,7 @@ class FeatureEditViewModel(application: Application, private val ref: FeatureRef
           is SubmitOutcome.Invalid -> _state.update { it.copy(snapshot = out.snapshot) }
           is SubmitOutcome.Valid -> {
             val changed = JsonObject(out.properties.filter { (k, v) -> !k.startsWith("_") && original[k] != v })
-            if (changed.isEmpty() && out.photos.isEmpty()) {
+            if (changed.isEmpty() && out.blobs.isEmpty()) {
               _state.update { it.copy(message = app.getString(R.string.edit_no_changes)) }
               return@launch
             }
