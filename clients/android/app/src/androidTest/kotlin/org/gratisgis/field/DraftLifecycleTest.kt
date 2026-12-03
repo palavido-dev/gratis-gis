@@ -2,6 +2,8 @@
 package org.gratisgis.field
 
 import android.Manifest
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.core.app.ActivityScenario
@@ -185,12 +187,16 @@ class DraftLifecycleTest {
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.waitForCollectionList()
     flow.tap("collections.account")
+    flow.waitForTag("account.sign_out")
+    compose.onNodeWithTag("account.sign_out").performScrollTo()
     flow.tap("account.sign_out")
     flow.waitForTag("signout.dialog")
     Screenshots.captureScreen("sign-out-confirm")
     flow.tap("signout.cancel")
     flow.waitFor(what = "the dialog to close") { !flow.hasTag("signout.dialog") }
     assertTrue(flow.hasTag("screen.account"))
+    flow.waitForTag("account.sign_out")
+    compose.onNodeWithTag("account.sign_out").performScrollTo()
     flow.tap("account.sign_out")
     flow.tap("signout.confirm")
     flow.waitForTag("screen.signin")

@@ -374,8 +374,8 @@ private fun MapContentView(
     if (content.onlineOnly) {
       OnlineOnlyNotice(
         onOpen = { onOpenCollection(content.collectionId) },
-        // Above the Add button, which sits at the bottom right and would take the tap.
-        modifier = Modifier.align(Alignment.BottomCenter).padding(start = Spacing.s12, end = Spacing.s12, bottom = 96.dp),
+        // Above the thumb stack (Add, Locate, Layers), which would otherwise cover its button.
+        modifier = Modifier.align(Alignment.BottomCenter).padding(start = Spacing.s12, end = Spacing.s12, bottom = ThumbStackBottom + Spacing.fab + Spacing.s12 + Spacing.mapControl * 2 + Spacing.s16),
       )
     }
 
