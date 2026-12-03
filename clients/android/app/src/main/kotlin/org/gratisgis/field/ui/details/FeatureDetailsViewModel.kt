@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.details
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import org.gratisgis.field.FieldApplication
+import org.gratisgis.field.R
+import org.gratisgis.field.feature.forms.FieldEngineFormEngine
+import org.gratisgis.field.feature.forms.FormReadout
+import org.gratisgis.field.feature.forms.FormSession
+import org.gratisgis.field.feature.forms.ReadoutRow
+import org.gratisgis.field.feature.forms.ReadoutWords
+import org.gratisgis.field.feature.forms.R as FormsR
+import org.gratisgis.field.feature.map.GeometryKind
+import java.util.Locale
+
+data class FeatureDetailsState(
+  val loading: Boolean = true,
+  /** The feature is not on this device (any more). */
+  val missing: Boolean = false,
+  val layerLabel: String = "",
+  val rows: List<ReadoutRow> = emptyList(),
+  /** "lat, lon" for a point; a count of vertices for a line or polygon. */
+  val place: String? = null,
+  val kind: GeometryKind? = null,
+  /** An edit or the feature itself is waiting to be sent. */
+  val queued: Boolean = false,
+  /** The layer allows adding, so editing and deleting are offered (the same test the web field app uses). */
+  val canEdit: Boolean = false,
+  /** Whether the shape can be moved vertex by vertex here. */
+  val canMove: Boolean = false,
+  /** The own-edit window: Closed hides edit, move and delete, Open says how long is left. */
+  val window: EditWindow = EditWindow.Unlimited,
+  val confirmDelete: Boolean = false,
+  val busy: Boolean = false,
+  val message: String? = null,
+)
+
+/**
+ * The details sheet's model (design `1h`): the feature the person
+ * tapped, read in read mode through the form's questions, and the
+ * delete that goes through the same queue as every other edit.
+ */
+class FeatureDetailsViewModel(application: Application, private val ref: FeatureRef) : AndroidViewModel(application) {
+
+  private val app get() = getApplication<Application>() as FieldApplication
+  private val loader = FeatureLoader(app)
+  private var loaded: LoadedFeature? = null
+
+  private val _state = MutableStateFlow(FeatureDetailsState())
+  val state: StateFlow<FeatureDetailsState> = _state
+
+  /** The feature's geometry, for the map to highlight it. Null until read. */
+  val geometry: JsonObject? get() = loaded?.geometry
+
+  init {
+    viewModelScope.launch { load() }
+  }
+
+  private suspend fun load() {
+    try {
+      val feature = loader.load(ref)
+      if (feature == null) {
+        _state.update { it.copy(loading = false, missing = true) }
+        return
+      }
+      loaded = feature
+      val form = FormSchemas.forLayer(app, feature.layer)
+      val words = ReadoutWords(
+        yes = app.getString(FormsR.string.form_yes),
+        no = app.getString(FormsR.string.form_no),
+        notSet = app.getString(R.string.details_not_set),
+        photos = { n -> app.resources.getQuantityString(R.plurals.details_photos, n, n) },
+      )
+      val rows = if (form.tooNewMessage != null) {
+        emptyList()
+      } else {
+        val session = FormSession(form.schema, FieldEngineFormEngine(app.engine.await()))
+        val snap = session.open(feature.properties)
+        FormReadout.rows(session.model.questions, snap.response, snap.states, words)
+      }
+      val vertexEdit = org.gratisgis.field.feature.capture.VertexEdit.of(feature.geometry)
+      val collectionData = app.db.collections().get(ref.collectionId)?.dataJson
+        ?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+      val window = OwnEditWindow.of(
+        feature.properties,
+        OwnEditWindow.windowOf(collectionData),
+        layerLimitsToOwnRows = feature.layer.editingPolicy == "own-rows-only",
+        now = java.time.Instant.now(),
+        userId = feature.account.userId,
+      )
+      val open = feature.layer.addable && window != EditWindow.Closed
+      _state.update {
+        it.copy(
+          loading = false,
+          layerLabel = feature.layer.label,
+          rows = rows,
+          place = placeText(feature.geometry),
+          kind = GeometryKind.from(feature.layer.geometryType),
+          queued = feature.queued,
+          canEdit = open,
+          canMove = open && vertexEdit != null,
+          window = window,
+          message = form.tooNewMessage,
+        )
+      }
+    } catch (t: Throwable) {
+      _state.update { it.copy(loading = false, message = t.message ?: t.toString()) }
+    }
+  }
+
+  private fun placeText(geometry: JsonObject?): String? {
+    geometry ?: return null
+    val type = (geometry["type"] as? JsonPrimitive)?.content
+    val coords = geometry["coordinates"] as? JsonArray ?: return null
+    return when (type) {
+      "Point" -> {
+        val lon = (coords.getOrNull(0) as? JsonPrimitive)?.doubleOrNull
+        val lat = (coords.getOrNull(1) as? JsonPrimitive)?.doubleOrNull
+        if (lon == null || lat == null) null else String.format(Locale.ROOT, "%.6f, %.6f", lat, lon)
+      }
+      else -> null
+    }
+  }
+
+  fun askDelete() = _state.update { it.copy(confirmDelete = true) }
+
+  fun cancelDelete() = _state.update { it.copy(confirmDelete = false) }
+
+  /** Queue the delete; [onDone] runs when it is queued. */
+  fun delete(onDone: () -> Unit) {
+    val feature = loaded ?: return
+    _state.update { it.copy(confirmDelete = false, busy = true, message = null) }
+    viewModelScope.launch {
+      try {
+        loader.queueDelete(ref, feature)
+        onDone()
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      } finally {
+        _state.update { it.copy(busy = false) }
+      }
+    }
+  }
+}

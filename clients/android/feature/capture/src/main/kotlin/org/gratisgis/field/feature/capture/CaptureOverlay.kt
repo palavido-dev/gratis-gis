@@ -93,6 +93,8 @@ fun CaptureOverlay(
   locateRequest: LocateRequest,
   onPlaced: (PlacedFeature) -> Unit,
   modifier: Modifier = Modifier,
+  /** False while something else (moving a vertex) owns the map: the add button hides. */
+  showAdd: Boolean = true,
 ) {
   val ui by viewModel.state.collectAsStateWithLifecycle()
   val loc by location.state.collectAsStateWithLifecycle()
@@ -192,7 +194,7 @@ fun CaptureOverlay(
 
     when (ui.phase) {
       CapturePhase.Idle ->
-        if (ui.templates.isNotEmpty()) {
+        if (ui.templates.isNotEmpty() && showAdd) {
           FloatingActionButton(
             onClick = viewModel::start,
             modifier = Modifier
@@ -313,7 +315,7 @@ private fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier) 
 
 /** The design's reticle: white outer ring, accent inner ring and dot, four ticks. Never takes touches. */
 @Composable
-private fun Reticle(modifier: Modifier) {
+internal fun Reticle(modifier: Modifier) {
   val accent = MaterialTheme.colorScheme.primary
   val description = stringResource(R.string.capture_reticle)
   Canvas(modifier.size(72.dp).testTag("capture.reticle").semantics { contentDescription = description }) {
@@ -504,9 +506,12 @@ private fun VertexCommits(ui: CaptureUiState, gpsReady: Boolean, onReticle: () -
 }
 
 @Composable
-private fun Problems(ui: CaptureUiState) {
+private fun Problems(ui: CaptureUiState) = ProblemLines(ui.problems, ui.notice)
+
+@Composable
+internal fun ProblemLines(problems: List<GeometryProblem>, notice: CaptureNotice?) {
   val lines = buildList {
-    ui.problems.forEach { p ->
+    problems.forEach { p ->
       add(
         when (p.code) {
           "too-few-vertices" -> stringResource(R.string.capture_problem_too_few, p.need ?: 0, p.have ?: 0)
@@ -518,7 +523,7 @@ private fun Problems(ui: CaptureUiState) {
         },
       )
     }
-    when (ui.notice) {
+    when (notice) {
       CaptureNotice.NoFix -> add(stringResource(R.string.capture_notice_no_fix))
       CaptureNotice.NoCenter -> add(stringResource(R.string.capture_notice_no_center))
       null -> Unit

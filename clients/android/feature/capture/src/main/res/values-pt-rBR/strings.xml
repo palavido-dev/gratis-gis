@@ -42,4 +42,11 @@
     <string name="capture_settings_title">Permitir localização precisa</string>
     <string name="capture_settings_body">A localização precisa é necessária para posicionar feições pelo GPS. Abra as configurações para permitir.</string>
     <string name="capture_settings_open">Abrir configurações</string>
+    <string name="move_pick">Escolher vértice</string>
+    <string name="move_here">Mover para cá</string>
+    <string name="move_start_over">Recomeçar</string>
+    <string name="move_done">Concluir</string>
+    <string name="move_hint_point">Mova o mapa para pôr a mira onde o ponto deve ficar e toque em Mover para cá.</string>
+    <string name="move_hint_pick">Mova o mapa para pôr a mira sobre um vértice e toque em Escolher vértice.</string>
+    <string name="move_hint_picked">O vértice %1$d de %2$d está circulado. Mova o mapa para onde ele deve ir e toque em Mover para cá.</string>
 </resources>

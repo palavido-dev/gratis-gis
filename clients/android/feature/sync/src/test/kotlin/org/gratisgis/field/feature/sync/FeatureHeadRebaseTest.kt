@@ -110,3 +110,32 @@ class FeatureHeadRebaseTest {
     assertNull(FeatureHeadRebase.headFromResponse(buildJsonObject { put("properties", buildJsonObject { put("_observation_id", "") }) }))
   }
 }
+
+class FeatureHeadRebaseLandedUpdateTest {
+  private val feature = """{"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"_observation_id":"obs-1","name":"old","kept":"yes"}}"""
+
+  private fun props(json: String) = Json.parseToJsonElement(json).jsonObject["properties"]!!.jsonObject
+
+  @Test
+  fun landedValuesAndTheNewHeadAreWrittenIntoTheCachedFeature() {
+    val sent = buildJsonObject { put("name", "new") }
+    val out = FeatureHeadRebase.withLandedUpdate(feature, "obs-1", sent, null, "obs-2")!!
+    val p = props(out)
+    assertEquals("new", p["name"]!!.jsonPrimitive.content)
+    assertEquals("yes", p["kept"]!!.jsonPrimitive.content)
+    assertEquals("obs-2", p["_observation_id"]!!.jsonPrimitive.content)
+  }
+
+  @Test
+  fun aCacheAlreadyNewerThanTheEditIsLeftAlone() {
+    val sent = buildJsonObject { put("name", "new") }
+    assertNull(FeatureHeadRebase.withLandedUpdate(feature, "obs-0", sent, null, "obs-2"))
+  }
+
+  @Test
+  fun aMovedGeometryReplacesTheCachedOne() {
+    val geom = Json.parseToJsonElement("""{"type":"Point","coordinates":[5,6]}""")
+    val out = FeatureHeadRebase.withLandedUpdate(feature, "obs-1", null, geom, null)!!
+    assertEquals("5", Json.parseToJsonElement(out).jsonObject["geometry"]!!.jsonObject["coordinates"].toString().removePrefix("[").substringBefore(","))
+  }
+}

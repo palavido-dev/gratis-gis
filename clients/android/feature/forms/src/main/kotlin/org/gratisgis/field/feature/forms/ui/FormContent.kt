@@ -55,6 +55,12 @@ class FormCallbacks(
   val onRecordAudio: (questionKey: String) -> Unit = {},
   /** The file question's Add: the host opens the picker for [accept] (the author's filter, if any). */
   val onPickFile: (questionKey: String, accept: String?) -> Unit = { _, _ -> },
+  /**
+   * True where the host cannot capture signatures, audio or files (editing an
+   * existing record): those questions show what is already there, read-only,
+   * with a line saying to change it on the web.
+   */
+  val filesWebOnly: Boolean = false,
   /** The receiver's latest position as latitude and longitude, or null with no fix. */
   val currentLocation: () -> Pair<Double, Double>? = { null },
 )
@@ -233,6 +239,9 @@ private fun QuestionBody(
         showImages = true,
       )
     }
+    QuestionKind.SIGNATURE, QuestionKind.AUDIO, QuestionKind.FILE -> if (cb.filesWebOnly) {
+      ExistingFilesQuestion(path, label, (value as? kotlinx.serialization.json.JsonArray)?.size ?: 0)
+    } else when (q.kind) {
     QuestionKind.SIGNATURE -> SignatureQuestion(
       path, label, AnswerCodec.toBlobIds(value), blobs, enabled,
       onSave = { png -> cb.onSaveSignature(path, png) },
@@ -262,6 +271,8 @@ private fun QuestionBody(
         showImages = false,
       )
     }
+    else -> Unit
+    }
     QuestionKind.GEOPOINT -> GeopointQuestion(path, label, value, enabled, cb.currentLocation) { cb.onAnswer(path, it, null) }
     QuestionKind.BARCODE -> BarcodeQuestion(
       path, label, AnswerCodec.toText(value), snap.raw[path], enabled,
@@ -269,6 +280,20 @@ private fun QuestionBody(
       onText = { text -> cb.onAnswer(path, AnswerCodec.fromText(QuestionKind.TEXT, text), text) },
     )
     else -> UnsupportedQuestion(path, label, required)
+  }
+}
+
+/** A signature, audio or file answer the device cannot change: what is there, and where to change it. */
+@Composable
+internal fun ExistingFilesQuestion(id: String, label: String, count: Int) {
+  Column(modifier = Modifier.testTag("form.web.$id")) {
+    Text(label, style = MaterialTheme.typography.labelLarge)
+    Text(stringResource(R.string.form_file_count, count), style = MaterialTheme.typography.bodyMedium)
+    Text(
+      stringResource(R.string.form_change_on_web),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
   }
 }
 

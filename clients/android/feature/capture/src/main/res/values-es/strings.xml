@@ -42,4 +42,11 @@
     <string name="capture_settings_title">Permitir ubicación precisa</string>
     <string name="capture_settings_body">Se necesita la ubicación precisa para colocar elementos con el GPS. Abra los ajustes para permitirla.</string>
     <string name="capture_settings_open">Abrir ajustes</string>
+    <string name="move_pick">Elegir vértice</string>
+    <string name="move_here">Mover aquí</string>
+    <string name="move_start_over">Empezar de nuevo</string>
+    <string name="move_done">Listo</string>
+    <string name="move_hint_point">Desplace el mapa para poner la cruz donde debe estar el punto y toque Mover aquí.</string>
+    <string name="move_hint_pick">Desplace el mapa para poner la cruz sobre un vértice y toque Elegir vértice.</string>
+    <string name="move_hint_picked">El vértice %1$d de %2$d está marcado con un anillo. Desplace el mapa a su nuevo sitio y toque Mover aquí.</string>
 </resources>

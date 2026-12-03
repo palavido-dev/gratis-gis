@@ -37,6 +37,40 @@
         <item quantity="one">%1$d modification n’est pas encore envoyée. Elle reste sur ce téléphone, mais pour vous reconnecter il faut une connexion au portail.</item>
         <item quantity="other">%1$d modifications ne sont pas encore envoyées. Elles restent sur ce téléphone, mais pour vous reconnecter il faut une connexion au portail.</item>
     </plurals>
+<<<<<<< HEAD
     <string name="collection_offline_areas">Zones hors ligne</string>
     <string name="collections_account">Compte</string>
+=======
+    <string name="details_not_set">Non renseigné</string>
+    <string name="details_queued">En attente</string>
+    <string name="details_close">Fermer</string>
+    <string name="details_loading">Chargement</string>
+    <string name="details_missing">Cet élément n\'est plus sur cet appareil.</string>
+    <string name="details_coordinates">Coordonnées</string>
+    <string name="details_queued_note">Pas encore envoyé. Il sera transmis dès qu\'il y aura du réseau.</string>
+    <string name="details_edit">Modifier</string>
+    <string name="details_move">Déplacer</string>
+    <string name="details_delete">Supprimer</string>
+    <string name="details_delete_title">Supprimer cet élément ?</string>
+    <string name="details_delete_body">Il quitte la carte maintenant et sera supprimé du portail lors de l\'envoi.</string>
+    <string name="edit_title">Modifier %1$s</string>
+    <string name="edit_no_changes">Rien n\'a été modifié.</string>
+    <plurals name="details_photos">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+    <string name="details_window_closed">Cet enregistrement ne peut plus être modifié. Le délai de modification est écoulé.</string>
+    <plurals name="details_window_days">
+        <item quantity="one">%1$d jour restant pour modifier</item>
+        <item quantity="other">%1$d jours restants pour modifier</item>
+    </plurals>
+    <plurals name="details_window_hours">
+        <item quantity="one">%1$d heure restante pour modifier</item>
+        <item quantity="other">%1$d heures restantes pour modifier</item>
+    </plurals>
+    <plurals name="details_window_minutes">
+        <item quantity="one">%1$d minute restante pour modifier</item>
+        <item quantity="other">%1$d minutes restantes pour modifier</item>
+    </plurals>
+>>>>>>> origin/main
 </resources>

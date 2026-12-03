@@ -37,6 +37,40 @@
         <item quantity="one">%1$d edición aún no se ha enviado. Se queda en este teléfono, pero para volver a iniciar sesión se necesita conexión con el portal.</item>
         <item quantity="other">%1$d ediciones aún no se han enviado. Se quedan en este teléfono, pero para volver a iniciar sesión se necesita conexión con el portal.</item>
     </plurals>
+<<<<<<< HEAD
     <string name="collection_offline_areas">Zonas sin conexión</string>
     <string name="collections_account">Cuenta</string>
+=======
+    <string name="details_not_set">Sin definir</string>
+    <string name="details_queued">En cola</string>
+    <string name="details_close">Cerrar</string>
+    <string name="details_loading">Cargando</string>
+    <string name="details_missing">Este elemento ya no está en este dispositivo.</string>
+    <string name="details_coordinates">Coordenadas</string>
+    <string name="details_queued_note">Aún no se ha enviado. Se subirá cuando haya señal.</string>
+    <string name="details_edit">Editar</string>
+    <string name="details_move">Mover</string>
+    <string name="details_delete">Eliminar</string>
+    <string name="details_delete_title">¿Eliminar este elemento?</string>
+    <string name="details_delete_body">Sale del mapa ahora y se elimina en el portal cuando se suba.</string>
+    <string name="edit_title">Editar %1$s</string>
+    <string name="edit_no_changes">No se cambió nada.</string>
+    <plurals name="details_photos">
+        <item quantity="one">%1$d foto</item>
+        <item quantity="other">%1$d fotos</item>
+    </plurals>
+    <string name="details_window_closed">Este registro ya no se puede cambiar. El plazo para editarlo ha terminado.</string>
+    <plurals name="details_window_days">
+        <item quantity="one">Queda %1$d día para editar</item>
+        <item quantity="other">Quedan %1$d días para editar</item>
+    </plurals>
+    <plurals name="details_window_hours">
+        <item quantity="one">Queda %1$d hora para editar</item>
+        <item quantity="other">Quedan %1$d horas para editar</item>
+    </plurals>
+    <plurals name="details_window_minutes">
+        <item quantity="one">Queda %1$d minuto para editar</item>
+        <item quantity="other">Quedan %1$d minutos para editar</item>
+    </plurals>
+>>>>>>> origin/main
 </resources>

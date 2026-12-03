@@ -13,6 +13,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.FeatureEntity
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.network.PortalClient
 import java.io.File
@@ -142,7 +143,7 @@ class MapRepository(
     val sampled = ArrayList<kotlinx.serialization.json.JsonElement>()
     for (spec in layers) {
       val rows = db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey)
-      geoJson[spec.id] = featureCollection(rows.map { it.featureJson } + queuedInserts(account, collectionId, spec, rows.map { it.globalId }.toSet()))
+      geoJson[spec.id] = featureCollection(withQueued(account, collectionId, spec, rows))
       if (sampled.size < BOUNDS_SAMPLE) {
         rows.take(BOUNDS_SAMPLE - sampled.size).forEach { row ->
           runCatching { json.parseToJsonElement(row.featureJson) }.getOrNull()?.let(sampled::add)
@@ -178,7 +179,29 @@ class MapRepository(
   /** One layer's current cached features, for a refresh after an edit. */
   suspend fun layerGeoJson(collectionId: String, spec: MapLayerSpec): String = withContext(Dispatchers.IO) {
     val rows = db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey)
-    featureCollection(rows.map { it.featureJson } + queuedInserts(scope(), collectionId, spec, rows.map { it.globalId }.toSet()))
+    featureCollection(withQueued(scope(), collectionId, spec, rows))
+  }
+
+  /**
+   * The layer's cached features with this account's unsent edits laid
+   * over them (updates and deletes, see [QueuedEdits]) and its unsent
+   * inserts added.
+   */
+  private suspend fun withQueued(
+    account: AccountScope?,
+    collectionId: String,
+    spec: MapLayerSpec,
+    rows: List<FeatureEntity>,
+  ): List<String> {
+    val mine = if (account == null) {
+      emptyList()
+    } else {
+      db.queue().forCollection(collectionId).filter {
+        it.dataLayerId == spec.dataLayerId && it.layerKey == spec.layerKey && account.ownsQueueRow(it)
+      }
+    }
+    val cached = QueuedEdits.overlay(rows.map { it.globalId to it.featureJson }, mine)
+    return cached + queuedInserts(account, collectionId, spec, rows.map { it.globalId }.toSet())
   }
 
   /**
@@ -201,24 +224,7 @@ class MapRepository(
           account.ownsQueueRow(it) && it.syncStatus != "rejected" && it.syncStatus != "synced" &&
           it.globalId !in cachedIds && it.geometryJson != null
       }
-      .mapNotNull { row ->
-        runCatching {
-          val props = row.propertiesJson?.let { json.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap())
-          kotlinx.serialization.json.buildJsonObject {
-            put("type", JsonPrimitive("Feature"))
-            put("id", JsonPrimitive(row.globalId))
-            put("geometry", json.parseToJsonElement(row.geometryJson!!))
-            put(
-              "properties",
-              kotlinx.serialization.json.buildJsonObject {
-                props.forEach { (k, v) -> put(k, v) }
-                put("_global_id", JsonPrimitive(row.globalId))
-                put("_queued", JsonPrimitive(true))
-              },
-            )
-          }.toString()
-        }.getOrNull()
-      }
+      .mapNotNull { QueuedEdits.featureFromInsert(it) }
   }
 
   private suspend fun descriptorFor(mapId: String): MapDescriptor {

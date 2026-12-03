@@ -37,6 +37,40 @@
         <item quantity="one">%1$d edit is not sent yet. It stays on this phone, but signing in again needs a connection to the portal.</item>
         <item quantity="other">%1$d edits are not sent yet. They stay on this phone, but signing in again needs a connection to the portal.</item>
     </plurals>
+<<<<<<< HEAD
     <string name="collection_offline_areas">Offline areas</string>
     <string name="collections_account">Account</string>
+=======
+    <string name="details_not_set">Not set</string>
+    <string name="details_queued">Queued</string>
+    <string name="details_close">Close</string>
+    <string name="details_loading">Loading</string>
+    <string name="details_missing">This feature is no longer on this device.</string>
+    <string name="details_coordinates">Coordinates</string>
+    <string name="details_queued_note">Not sent yet. It uploads when there is signal.</string>
+    <string name="details_edit">Edit</string>
+    <string name="details_move">Move</string>
+    <string name="details_delete">Delete</string>
+    <string name="details_delete_title">Delete this feature?</string>
+    <string name="details_delete_body">It leaves the map now and is deleted on the portal when it uploads.</string>
+    <string name="edit_title">Edit %1$s</string>
+    <string name="edit_no_changes">Nothing was changed.</string>
+    <plurals name="details_photos">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+    <string name="details_window_closed">This record can no longer be changed. The time for editing it has passed.</string>
+    <plurals name="details_window_days">
+        <item quantity="one">%1$d day left to edit</item>
+        <item quantity="other">%1$d days left to edit</item>
+    </plurals>
+    <plurals name="details_window_hours">
+        <item quantity="one">%1$d hour left to edit</item>
+        <item quantity="other">%1$d hours left to edit</item>
+    </plurals>
+    <plurals name="details_window_minutes">
+        <item quantity="one">%1$d minute left to edit</item>
+        <item quantity="other">%1$d minutes left to edit</item>
+    </plurals>
+>>>>>>> origin/main
 </resources>
