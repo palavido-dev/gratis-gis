@@ -789,14 +789,23 @@ if rows:
   # to the field app or QGIS: "Offline tokens not allowed for the user
   # or client". Adding offline_access to the default role covers every
   # user who holds it, including future ones. Idempotent.
-  GG_DEFAULT_ROLE="$(KC get realms/gratis-gis --fields defaultRole 2>/dev/null \
+  # kcadm's --fields drops nested objects unless their fields are
+  # named, so plain `--fields defaultRole` returned {} and this step
+  # warned on every reset. add-roles also fails when the role is
+  # already a composite, so check before adding (same as deploy.sh).
+  GG_DEFAULT_ROLE="$(KC get realms/gratis-gis --fields 'defaultRole(name)' 2>/dev/null \
     | python3 -c 'import sys,json; print((json.load(sys.stdin).get("defaultRole") or {}).get("name",""))' \
       2>/dev/null || true)"
-  if [[ -n "$GG_DEFAULT_ROLE" ]] \
-      && KC add-roles -r gratis-gis --rname "$GG_DEFAULT_ROLE" --rolename offline_access >/dev/null 2>&1; then
+  if [[ -z "$GG_DEFAULT_ROLE" ]]; then
+    echo "WARN: could not read the realm's default role." >&2
+  elif KC get-roles -r gratis-gis --rname "$GG_DEFAULT_ROLE" --fields name 2>/dev/null \
+      | python3 -c 'import sys,json; sys.exit(0 if any(r.get("name")=="offline_access" for r in json.load(sys.stdin)) else 1)' \
+        2>/dev/null; then
     echo "Default role $GG_DEFAULT_ROLE includes offline_access."
+  elif KC add-roles -r gratis-gis --rname "$GG_DEFAULT_ROLE" --rolename offline_access >/dev/null; then
+    echo "Added offline_access to the default role $GG_DEFAULT_ROLE."
   else
-    echo "WARN: could not add offline_access to the default role${GG_DEFAULT_ROLE:+ $GG_DEFAULT_ROLE}." >&2
+    echo "WARN: could not add offline_access to the default role $GG_DEFAULT_ROLE." >&2
   fi
 
   # --- offline_access for every restored realm user ---
