@@ -71,7 +71,7 @@ class TrackLogService : Service() {
 
   private var scope: CoroutineScope? = null
   private var session: TrackSession? = null
-  private var held: LocationSource? = null
+  private var held: AutoCloseable? = null
   private var collector: Job? = null
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -100,8 +100,7 @@ class TrackLogService : Service() {
     val track = TrackSession(UUID.randomUUID().toString(), env.storeFor())
     session = track
     val location = env.location
-    held = location
-    location.start()
+    held = location.hold()
     TrackLogHost.publish(TrackProgress())
     collector = s.launch {
       track.start(System.currentTimeMillis())
@@ -123,7 +122,7 @@ class TrackLogService : Service() {
     val track = session
     collector?.cancel()
     collector = null
-    held?.stop()
+    held?.close()
     held = null
     if (track != null) {
       // The service is going away; finish the row before it does.

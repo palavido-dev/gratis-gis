@@ -69,8 +69,8 @@ fun LocationInstrumentsScreen(env: InstrumentsEnvironment, modifier: Modifier = 
 
   // The map underneath has stopped watching; this screen watches while it is open.
   DisposableEffect(env.location) {
-    env.location.start()
-    onDispose { env.location.stop() }
+    val hold = env.location.hold()
+    onDispose { hold.close() }
   }
 
   var refresh by remember { mutableIntStateOf(0) }

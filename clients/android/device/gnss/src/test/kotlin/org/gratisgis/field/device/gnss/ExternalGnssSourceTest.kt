@@ -175,3 +175,20 @@ class ExternalGnssSourceTest {
     }
   }
 }
+
+class CompositeHoldTest {
+  @Test
+  fun `a hold survives a screen that stops twice`() {
+    val phone = ManualLocationSource(clock = { 0L })
+    val other = ManualLocationSource(clock = { 0L })
+    val merged = CompositeLocationSource(phone, other)
+    merged.start()
+    val hold = merged.hold()
+    merged.stop()
+    merged.stop()
+    assertTrue(phone.started)
+    hold.close()
+    assertTrue(!phone.started)
+    assertTrue(!other.started)
+  }
+}

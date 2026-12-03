@@ -52,42 +52,65 @@ class CompositeLocationSource(
   override val state: StateFlow<LocationState> get() = _state
 
   private var scope: CoroutineScope? = null
-  private var watchers = 0
 
-  /** Calls nest: the screen and the track service may both hold it open. */
+  /** What the screens say through [start] and [stop]: one flag, however often they repeat themselves. */
+  private var screenWatching = false
+
+  /** Callers that need the position whatever the screens do: the Location screen, the track log. */
+  private var holds = 0
+
   @Synchronized
   override fun start() {
-    watchers += 1
-    if (watchers > 1) {
-      device.refreshPermission()
-      return
-    }
-    device.start()
-    external.start()
-    val s = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    scope = s
-    val publish = { _state.value = LocationMerge.merge(device.state.value, external.state.value, device.nowElapsedMs()) }
-    publish()
-    s.launch { device.state.collect { publish() } }
-    s.launch { external.state.collect { publish() } }
-    // A receiver that goes quiet sends nothing to re-judge it by: look again every second.
-    s.launch {
-      while (true) {
-        delay(1_000)
-        publish()
-      }
-    }
+    screenWatching = true
+    update()
   }
 
   @Synchronized
   override fun stop() {
-    if (watchers == 0) return
-    watchers -= 1
-    if (watchers > 0) return
-    device.stop()
-    external.stop()
-    scope?.cancel()
-    scope = null
+    screenWatching = false
+    update()
+  }
+
+  @Synchronized
+  override fun hold(): AutoCloseable {
+    holds += 1
+    update()
+    var released = false
+    return AutoCloseable {
+      synchronized(this) {
+        if (!released) {
+          released = true
+          holds -= 1
+          update()
+        }
+      }
+    }
+  }
+
+  private fun update() {
+    val want = screenWatching || holds > 0
+    if (want && scope == null) {
+      device.start()
+      external.start()
+      val s = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+      scope = s
+      val publish = { _state.value = LocationMerge.merge(device.state.value, external.state.value, device.nowElapsedMs()) }
+      publish()
+      s.launch { device.state.collect { publish() } }
+      s.launch { external.state.collect { publish() } }
+      // A receiver that goes quiet sends nothing to re-judge it by: look again every second.
+      s.launch {
+        while (true) {
+          delay(1_000)
+          publish()
+        }
+      }
+    } else if (!want && scope != null) {
+      device.stop()
+      external.stop()
+      scope?.cancel()
+      scope = null
+    }
   }
 
   override fun refreshPermission() = device.refreshPermission()

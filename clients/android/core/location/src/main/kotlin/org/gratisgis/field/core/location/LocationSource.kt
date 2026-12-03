@@ -61,6 +61,16 @@ interface LocationSource {
 
   fun stop()
 
+  /**
+   * Keep watching until the returned handle is closed, whatever [start] and
+   * [stop] do in the meantime. For the Location screen and the track log,
+   * which outlive the map's own lifecycle.
+   */
+  fun hold(): AutoCloseable {
+    start()
+    return AutoCloseable { stop() }
+  }
+
   /** Read the permission again, after the system prompt answered. */
   fun refreshPermission()
 
