@@ -90,6 +90,7 @@ fun FieldHeader(
   onBack: (() -> Unit)? = null,
   backDescription: String = "",
   backTestTag: String? = null,
+  titleSlot: (@Composable () -> Unit)? = null,
   actions: @Composable RowScope.() -> Unit = {},
 ) {
   Surface(modifier = modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
@@ -112,13 +113,17 @@ fun FieldHeader(
         } else {
           Spacer(Modifier.width(Spacing.s12))
         }
-        Text(
-          text = title,
-          style = MaterialTheme.typography.titleMedium,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f),
-        )
+        if (titleSlot != null) {
+          Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { titleSlot() }
+        } else {
+          Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+        }
         actions()
         Spacer(Modifier.width(Spacing.s4))
       }

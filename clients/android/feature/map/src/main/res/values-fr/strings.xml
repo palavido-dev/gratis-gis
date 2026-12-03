@@ -15,4 +15,5 @@
     <string name="map_online_only_banner">Non téléchargée. Dessinée depuis le portail, elle nécessite donc une connexion.</string>
     <string name="map_online_only_open">Ouvrir la collection</string>
     <string name="map_online_only_failed">Impossible de charger cette collection depuis le portail. Vérifiez la connexion et sélectionnez-la à nouveau.</string>
+    <string name="map_more">Plus</string>
 </resources>

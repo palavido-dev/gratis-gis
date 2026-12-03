@@ -15,4 +15,5 @@
     <string name="map_online_only_banner">Nicht heruntergeladen. Wird vom Portal gezeichnet und braucht deshalb eine Verbindung.</string>
     <string name="map_online_only_open">Sammlung öffnen</string>
     <string name="map_online_only_failed">Diese Sammlung konnte nicht vom Portal geladen werden. Prüfe die Verbindung und wähle sie erneut.</string>
+    <string name="map_more">Mehr</string>
 </resources>

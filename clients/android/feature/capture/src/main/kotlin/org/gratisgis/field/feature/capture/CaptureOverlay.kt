@@ -3,9 +3,7 @@ package org.gratisgis.field.feature.capture
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -52,7 +49,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import org.gratisgis.field.core.design.Contour
+import org.gratisgis.field.core.design.AddFab
+import org.gratisgis.field.core.design.FieldIcons
+import org.gratisgis.field.core.design.FieldTone
 import org.gratisgis.field.core.design.Spacing
+import org.gratisgis.field.core.design.StatusChip
+import org.gratisgis.field.core.design.headerBottom
 import org.gratisgis.field.core.location.GpsBand
 import org.gratisgis.field.core.location.GpsBanner
 import org.gratisgis.field.core.location.GpsBanners
@@ -191,25 +193,21 @@ fun CaptureOverlay(
           else -> onOpenLocation?.invoke()
         }
       },
-      modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp),
+      modifier = Modifier.align(Alignment.TopCenter).padding(top = headerBottom() + Spacing.s8),
     )
 
     when (ui.phase) {
       CapturePhase.Idle ->
         if (ui.templates.isNotEmpty() && showAdd) {
-          FloatingActionButton(
+          AddFab(
+            icon = FieldIcons.plus,
+            description = stringResource(R.string.capture_add),
             onClick = viewModel::start,
             modifier = Modifier
               .align(Alignment.BottomEnd)
               .padding(end = Spacing.s16, bottom = Spacing.s24)
-              .size(Spacing.fab)
               .testTag("capture.add"),
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-          ) {
-            val label = stringResource(R.string.capture_add)
-            Text("+", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { contentDescription = label })
-          }
+          )
         }
       CapturePhase.PickTemplate -> TemplatePicker(ui.templates, viewModel::choose, viewModel::cancel)
       CapturePhase.Placing -> {
@@ -277,17 +275,16 @@ private const val LOCATE_ZOOM = 17.0
 
 @Composable
 private fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier) {
-  val colors = Contour.colors
-  val (tint, text) = when (banner) {
-    GpsBanner.NoPermission -> colors.warn to stringResource(R.string.capture_gps_no_permission)
-    GpsBanner.ApproximateOnly -> colors.warn to stringResource(R.string.capture_gps_approximate)
-    GpsBanner.Off -> colors.danger to stringResource(R.string.capture_gps_off)
-    GpsBanner.WaitingForFix -> colors.warn to stringResource(R.string.capture_gps_waiting)
+  val (tone, text) = when (banner) {
+    GpsBanner.NoPermission -> FieldTone.Warn to stringResource(R.string.capture_gps_no_permission)
+    GpsBanner.ApproximateOnly -> FieldTone.Warn to stringResource(R.string.capture_gps_approximate)
+    GpsBanner.Off -> FieldTone.Danger to stringResource(R.string.capture_gps_off)
+    GpsBanner.WaitingForFix -> FieldTone.Warn to stringResource(R.string.capture_gps_waiting)
     is GpsBanner.Accuracy -> {
       val tone = when (banner.band) {
-        GpsBand.Excellent, GpsBand.Good -> colors.success
-        GpsBand.Fair, GpsBand.Unknown -> colors.warn
-        GpsBand.Poor -> colors.danger
+        GpsBand.Excellent, GpsBand.Good -> FieldTone.Success
+        GpsBand.Fair, GpsBand.Unknown -> FieldTone.Warn
+        GpsBand.Poor -> FieldTone.Danger
       }
       val metres = banner.metres?.let { formatMetres(it) }
       val label = when {
@@ -301,20 +298,13 @@ private fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier) 
       tone to label
     }
   }
-  Surface(
-    modifier = modifier.clickable(onClick = onClick).testTag("capture.gps_banner"),
-    shape = MaterialTheme.shapes.large,
-    color = MaterialTheme.colorScheme.surface,
-    tonalElevation = 2.dp,
-    border = BorderStroke(1.5.dp, tint),
-  ) {
-    Text(
-      text,
-      style = MaterialTheme.typography.labelLarge,
-      color = tint,
-      modifier = Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
-    )
-  }
+  StatusChip(
+    label = text,
+    tone = tone,
+    icon = FieldIcons.locateFixed,
+    modifier = modifier.testTag("capture.gps_banner"),
+    onClick = onClick,
+  )
 }
 
 /** The design's reticle: white outer ring, accent inner ring and dot, four ticks. Never takes touches. */

@@ -15,4 +15,5 @@
     <string name="map_online_only_banner">No descargada. Se dibuja desde el portal, así que necesita conexión.</string>
     <string name="map_online_only_open">Abrir colección</string>
     <string name="map_online_only_failed">No se pudo cargar esta colección desde el portal. Revisa la conexión y elígela de nuevo.</string>
+    <string name="map_more">Más</string>
 </resources>

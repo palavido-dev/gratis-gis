@@ -32,3 +32,14 @@ fun statusBarHeight(): Dp = WindowInsets.statusBars.asPaddingValues().calculateT
 /** The navigation bar's height, for a control placed above it. */
 @Composable
 fun navigationBarHeight(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+/** The height of [FieldHeader]'s bar (56dp and its hairline), below the status bar. */
+private val HEADER_BAR_HEIGHT = 57.dp
+
+/**
+ * Where a header's bottom edge sits on a screen that draws edge to edge: the
+ * status bar plus the bar. Controls placed under the header start here, so
+ * nothing needs a hard-coded offset.
+ */
+@Composable
+fun headerBottom(): Dp = statusBarHeight() + HEADER_BAR_HEIGHT

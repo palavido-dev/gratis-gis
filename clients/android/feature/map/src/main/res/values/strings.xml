@@ -15,4 +15,5 @@
     <string name="map_online_only_banner">Not downloaded. Drawn from the portal, so it needs a connection.</string>
     <string name="map_online_only_open">Open collection</string>
     <string name="map_online_only_failed">Could not load this collection from the portal. Check the connection and pick it again.</string>
+    <string name="map_more">More</string>
 </resources>
