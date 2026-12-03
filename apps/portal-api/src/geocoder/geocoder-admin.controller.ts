@@ -187,9 +187,16 @@ export class GeocoderAdminController {
   @Post('build')
   async build(@CurrentUser() user: AuthUser): Promise<GeocoderAdminView> {
     this.refuseWhenLocked();
-    const { settings } = await runAsSystem('geocoder-read', () => readGeocoderSetting(this.prisma));
+    const { settings, oaToken } = await runAsSystem('geocoder-read', () =>
+      readGeocoderSetting(this.prisma),
+    );
     if (settings.regions.length === 0) {
       throw new BadRequestException('Pick at least one region first.');
+    }
+    if (settings.openAddresses && oaToken === null) {
+      throw new BadRequestException(
+        'OpenAddresses is turned on but not connected. Connect an OpenAddresses account, or turn the source off, before building.',
+      );
     }
     if (['queued', 'downloading', 'building'].includes(settings.status)) {
       throw new ConflictException('A build is already running.');
@@ -197,6 +204,7 @@ export class GeocoderAdminController {
     await runAsSystem('geocoder-build', () =>
       writeGeocoderSetting(this.prisma, {
         status: 'queued',
+        startedAt: null,
         statusMessage: 'Waiting for the worker',
         log: [],
       }),
