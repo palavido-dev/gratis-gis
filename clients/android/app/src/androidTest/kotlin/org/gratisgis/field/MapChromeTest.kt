@@ -2,6 +2,8 @@
 package org.gratisgis.field
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.gratisgis.field.core.testing.Screenshots
@@ -26,6 +28,7 @@ class MapChromeTest {
   fun tearDown() {
     scenario?.close()
     flow.app.connectivity.setOverride(null)
+    flow.app.settings.leftHanded = false
   }
 
   private fun openMap() {
@@ -73,5 +76,35 @@ class MapChromeTest {
     flow.goOffline()
     flow.waitForTag("map.status.offline")
     Screenshots.captureScreen("map-header-offline")
+  }
+
+  private fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
+  @Test
+  fun theThumbStackIsLayersLocateAddAboveEachOtherOnTheRight() {
+    openMap()
+    flow.waitForTag("capture.add")
+    val screen = bounds("map.view")
+    val add = bounds("capture.add")
+    val locate = bounds("map.locate")
+    val layers = bounds("map.layers")
+    assertTrue("Add sits on the right half", add.center.x > screen.center.x)
+    assertTrue("Locate is above Add", locate.bottom <= add.top)
+    assertTrue("Layers is above Locate", layers.bottom <= locate.top)
+    assertTrue("the stack shares one column", kotlin.math.abs(locate.center.x - add.center.x) < 2f && kotlin.math.abs(layers.center.x - add.center.x) < 2f)
+    assertTrue("zoom stays at the top right", bounds("map.zoom_in").top < screen.center.y)
+    Screenshots.captureScreen("map-thumb-stack-right")
+  }
+
+  @Test
+  fun theLeftHandedSettingMirrorsTheThumbStack() {
+    flow.app.settings.leftHanded = true
+    openMap()
+    flow.waitForTag("capture.add")
+    val screen = bounds("map.view")
+    assertTrue("Add moves to the left half", bounds("capture.add").center.x < screen.center.x)
+    assertTrue("Layers follows it", bounds("map.layers").center.x < screen.center.x)
+    assertTrue("Locate follows it", bounds("map.locate").center.x < screen.center.x)
+    Screenshots.captureScreen("map-thumb-stack-left")
   }
 }

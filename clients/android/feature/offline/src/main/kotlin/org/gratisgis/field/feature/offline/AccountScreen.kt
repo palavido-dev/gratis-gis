@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -79,7 +83,13 @@ object StorageReader {
  * its next sign-in either way.
  */
 @Composable
-fun AccountScreen(environment: OfflineEnvironment, onSignOut: () -> Unit, modifier: Modifier = Modifier) {
+fun AccountScreen(
+  environment: OfflineEnvironment,
+  onSignOut: () -> Unit,
+  modifier: Modifier = Modifier,
+  leftHanded: Boolean = false,
+  onLeftHandedChange: ((Boolean) -> Unit)? = null,
+) {
   val scope = rememberCoroutineScope()
   val name = environment.signedInName()
   val host = environment.portalHost()
@@ -117,6 +127,31 @@ fun AccountScreen(environment: OfflineEnvironment, onSignOut: () -> Unit, modifi
             style = MaterialTheme.typography.labelMedium,
             color = Contour.colors.success,
           )
+        }
+      }
+    }
+
+    if (onLeftHandedChange != null) {
+      Card(Modifier.fillMaxWidth()) {
+        Row(
+          Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .toggleable(value = leftHanded, role = Role.Switch, onValueChange = onLeftHandedChange)
+            .padding(Spacing.s12)
+            .testTag("account.left_handed"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
+        ) {
+          Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.account_left_handed), style = MaterialTheme.typography.titleSmall)
+            Text(
+              stringResource(R.string.account_left_handed_hint),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Switch(checked = leftHanded, onCheckedChange = null)
         }
       }
     }

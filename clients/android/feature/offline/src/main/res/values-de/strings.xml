@@ -55,6 +55,8 @@
     <string name="account_diagnostics_hint">Erstellt eine Textdatei über die App und dieses Gerät, ohne etwas von dem, was du erfasst hast, damit du sie an die helfende Person schicken kannst.</string>
     <string name="account_diagnostics_made">Die Diagnosedatei ist bereit.</string>
     <string name="account_diagnostics_failed">Die Datei konnte nicht erstellt werden: %1$s</string>
+    <string name="account_left_handed">Linkshändige Bedienung</string>
+    <string name="account_left_handed_hint">Setzt Ebenen, Standort und Hinzufügen unten nach links, für den linken Daumen.</string>
     <string name="account_sign_out">Abmelden</string>
     <plurals name="account_unsent_hint">
         <item quantity="one">%d Änderung wartet noch auf den Versand. Melde dich erst ab, wenn sie das Portal erreicht hat.</item>

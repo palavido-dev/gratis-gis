@@ -52,6 +52,8 @@ import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.AddFab
 import org.gratisgis.field.core.design.FieldIcons
 import org.gratisgis.field.core.design.FieldTone
+import org.gratisgis.field.core.design.LocalHandedness
+import org.gratisgis.field.core.design.ThumbStackBottom
 import org.gratisgis.field.core.design.Spacing
 import org.gratisgis.field.core.design.StatusChip
 import org.gratisgis.field.core.design.headerBottom
@@ -204,8 +206,8 @@ fun CaptureOverlay(
             description = stringResource(R.string.capture_add),
             onClick = viewModel::start,
             modifier = Modifier
-              .align(Alignment.BottomEnd)
-              .padding(end = Spacing.s16, bottom = Spacing.s24)
+              .align(LocalHandedness.current.stackCorner)
+              .padding(horizontal = Spacing.s16, vertical = ThumbStackBottom)
               .testTag("capture.add"),
           )
         }

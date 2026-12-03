@@ -358,6 +358,18 @@ class PortalSettings(context: Context) {
     get() = prefs.getString("portalInfo", null)
     set(value) = prefs.edit().putString("portalInfo", value).apply()
 
+  private val _leftHanded = kotlinx.coroutines.flow.MutableStateFlow(prefs.getBoolean("leftHanded", false))
+
+  /** Whether the thumb stack sits at the bottom left. Per device, as the web field app keeps it. */
+  val leftHandedFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _leftHanded
+
+  var leftHanded: Boolean
+    get() = _leftHanded.value
+    set(value) {
+      prefs.edit().putBoolean("leftHanded", value).apply()
+      _leftHanded.value = value
+    }
+
   companion object {
     const val DEFAULT_PORTAL_URL = "https://demo.gratisgis.org"
   }

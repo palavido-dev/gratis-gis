@@ -55,6 +55,8 @@
     <string name="account_diagnostics_hint">Makes a text file about the app and this device, without anything you collected, so you can send it to the person who helps you.</string>
     <string name="account_diagnostics_made">The diagnostics file is ready.</string>
     <string name="account_diagnostics_failed">Could not make the file: %1$s</string>
+    <string name="account_left_handed">Left-handed controls</string>
+    <string name="account_left_handed_hint">Puts Layers, Locate and Add at the bottom left, for the thumb of your left hand.</string>
     <string name="account_sign_out">Sign out</string>
     <plurals name="account_unsent_hint">
         <item quantity="one">%d edit is still waiting to send. Sign out only after it reaches the portal.</item>

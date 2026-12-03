@@ -56,6 +56,9 @@ import org.gratisgis.field.core.design.FieldHeader
 import org.gratisgis.field.core.design.FieldTone
 import org.gratisgis.field.core.design.MapControl
 import org.gratisgis.field.core.design.StatusChip
+import org.gratisgis.field.core.design.Handedness
+import org.gratisgis.field.core.design.LocalHandedness
+import org.gratisgis.field.core.design.ThumbStackBottom
 import org.gratisgis.field.core.design.headerBottom
 import org.gratisgis.field.core.design.FieldIcon
 import org.gratisgis.field.core.design.FieldIcons
@@ -206,6 +209,20 @@ private fun MapContentView(
   var bearing by remember { mutableStateOf(0.0) }
   val onIdentifyNow by rememberUpdatedState(onIdentify)
   val density = LocalDensity.current
+  // Scale, logo and attribution sit in the corner opposite the thumb stack, so the thumb never covers them.
+  val ornamentHand = LocalHandedness.current
+  LaunchedEffect(map, ornamentHand) {
+    val m = map ?: return@LaunchedEffect
+    val gravity = android.view.Gravity.BOTTOM or (if (ornamentHand == Handedness.Right) android.view.Gravity.START else android.view.Gravity.END)
+    val margin = with(density) { Spacing.s12.roundToPx() }
+    m.uiSettings.logoGravity = gravity
+    m.uiSettings.setLogoMargins(margin, margin, margin, margin)
+    m.uiSettings.attributionGravity = gravity
+    // The attribution sits beside the logo, which is about 80dp wide.
+    val besideLogo = with(density) { 92.dp.roundToPx() }
+    if (ornamentHand == Handedness.Right) m.uiSettings.setAttributionMargins(besideLogo, margin, margin, margin)
+    else m.uiSettings.setAttributionMargins(margin, margin, besideLogo, margin)
+  }
 
   DisposableEffect(lifecycle, mapView) {
     val observer = LifecycleEventObserver { _, event ->
@@ -364,16 +381,28 @@ private fun MapContentView(
 
     var layersOpen by remember { mutableStateOf(false) }
     val controlsTop = headerBottom() + Spacing.s8
-    MapControl(
-      FieldIcons.layers,
-      stringResource(R.string.map_layers),
-      onClick = { layersOpen = true },
-      modifier = Modifier.align(Alignment.TopStart).padding(top = controlsTop, start = Spacing.s12).testTag("map.layers"),
-    )
+    val hand = LocalHandedness.current
+    // The thumb stack: Layers and Locate sit just above the Add button, on the hand's side.
+    Column(
+      Modifier
+        .align(hand.stackCorner)
+        .padding(horizontal = Spacing.s16 + (Spacing.fab - Spacing.mapControl) / 2)
+        .padding(bottom = ThumbStackBottom + Spacing.fab + Spacing.s12),
+      verticalArrangement = Arrangement.spacedBy(Spacing.s8),
+    ) {
+      MapControl(
+        FieldIcons.layers,
+        stringResource(R.string.map_layers),
+        onClick = { layersOpen = true },
+        modifier = Modifier.testTag("map.layers"),
+      )
+      MapControl(FieldIcons.locateFixed, stringResource(R.string.map_locate), { onLocate() }, Modifier.testTag("map.locate"))
+    }
     if (layersOpen) {
       LayersSheet(content.layers, visibility, onDismiss = { layersOpen = false })
     }
 
+    // Zoom and compass are used rarely, so they stay at the top right, out of the thumb's way.
     Column(
       Modifier.align(Alignment.TopEnd).padding(top = controlsTop, end = Spacing.s12),
       verticalArrangement = Arrangement.spacedBy(Spacing.s8),
@@ -386,12 +415,11 @@ private fun MapContentView(
         { controller.resetNorth() },
         Modifier.rotate((-bearing).toFloat()).testTag("map.compass"),
       )
-      MapControl(FieldIcons.locateFixed, stringResource(R.string.map_locate), { onLocate() }, Modifier.testTag("map.locate"))
     }
 
     if (choice is BasemapChoice.NoBasemapHere) {
       Surface(
-        Modifier.align(Alignment.BottomStart).padding(Spacing.s12).testTag("map.no_basemap"),
+        Modifier.align(hand.ornamentCorner).padding(start = Spacing.s12, end = Spacing.s12, bottom = Spacing.s48 + Spacing.s12).testTag("map.no_basemap"),
         shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,

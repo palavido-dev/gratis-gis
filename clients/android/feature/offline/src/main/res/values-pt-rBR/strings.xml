@@ -55,6 +55,8 @@
     <string name="account_diagnostics_hint">Cria um arquivo de texto sobre o app e este dispositivo, sem nada do que você coletou, para enviar a quem ajuda você.</string>
     <string name="account_diagnostics_made">O arquivo de diagnóstico está pronto.</string>
     <string name="account_diagnostics_failed">Não foi possível criar o arquivo: %1$s</string>
+    <string name="account_left_handed">Controles para canhotos</string>
+    <string name="account_left_handed_hint">Põe Camadas, Localização e Adicionar embaixo à esquerda, para o polegar esquerdo.</string>
     <string name="account_sign_out">Sair</string>
     <plurals name="account_unsent_hint">
         <item quantity="one">%d edição ainda aguarda envio. Saia só depois que ela chegar ao portal.</item>

@@ -70,7 +70,8 @@ internal fun HeaderChips(waiting: Int, refused: Int, online: Boolean, compact: B
     val text = if (online) stringResource(R.string.map_chip_sync, waiting) else pluralStringResource(R.plurals.map_chip_queued, waiting, waiting)
     StatusChip(
       label = if (compact) waiting.toString() else text,
-      tone = if (online) FieldTone.Warn else FieldTone.Neutral,
+      // A queue folded together with Offline keeps the amber warning, so a person sees at a glance there is no connection.
+      tone = if (online || merged) FieldTone.Warn else FieldTone.Neutral,
       icon = if (merged) FieldIcons.wifiOff else FieldIcons.cloudUpload,
       modifier = Modifier.testTag("map.queue"),
       description = if (merged) stringResource(MapR.string.map_offline) + ", " + text else text,

@@ -55,6 +55,8 @@
     <string name="account_diagnostics_hint">Crée un fichier texte sur l\'app et cet appareil, sans rien de ce que vous avez collecté, à envoyer à la personne qui vous aide.</string>
     <string name="account_diagnostics_made">Le fichier de diagnostic est prêt.</string>
     <string name="account_diagnostics_failed">Impossible de créer le fichier : %1$s</string>
+    <string name="account_left_handed">Commandes pour gaucher</string>
+    <string name="account_left_handed_hint">Place Couches, Position et Ajouter en bas à gauche, pour le pouce gauche.</string>
     <string name="account_sign_out">Se déconnecter</string>
     <plurals name="account_unsent_hint">
         <item quantity="one">%d modification attend encore d\'être envoyée. Ne vous déconnectez qu\'après son arrivée sur le portail.</item>
