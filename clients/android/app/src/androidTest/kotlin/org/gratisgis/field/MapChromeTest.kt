@@ -128,6 +128,6 @@ class MapChromeTest {
     openMap()
     flow.goOffline()
     flow.waitForTag("map.status.offline")
-    compose.onNodeWithTag("map.status.offline").assertTextContains("Offline", substring = true, includeEmptyTextContent = false)
+    compose.onNodeWithTag("map.status.offline").assertTextContains("Offline", substring = true)
   }
 }
