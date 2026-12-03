@@ -151,8 +151,73 @@ describe('discoverOidc', () => {
     await expect(discoverOidc('https://login.example.com')).rejects.toThrow(BadRequestException);
   });
 
+  it('refuses a chunked body over the cap, and asks safeFetch to enforce it', async () => {
+    const chunk = new Uint8Array(64 * 1024);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        // Never ends on its own: the reader must stop it.
+        sent += 1;
+        controller.enqueue(chunk);
+        if (sent > 1000) controller.close();
+      },
+    });
+    safeFetchMock.mockResolvedValue(new Response(body, { status: 200 }));
+    await expect(discoverOidc('https://login.example.com')).rejects.toThrow(BadRequestException);
+    expect(sent).toBeLessThan(10);
+    expect(safeFetchMock.mock.calls[0]![2]).toEqual({ maxBytes: 256 * 1024 });
+  });
+
   it('turns a failed fetch into a clear refusal', async () => {
     safeFetchMock.mockRejectedValue(new Error('boom'));
     await expect(discoverOidc('https://login.example.com')).rejects.toThrow(BadRequestException);
+  });
+});
+
+describe('discoverOidc on a listed host', () => {
+  const saved = process.env.OIDC_ALLOWED_HOSTS;
+  const realFetch = globalThis.fetch;
+  beforeEach(() => {
+    process.env.OIDC_ALLOWED_HOSTS = 'internal.example';
+    safeFetchMock.mockReset();
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    if (saved === undefined) delete process.env.OIDC_ALLOWED_HOSTS;
+    else process.env.OIDC_ALLOWED_HOSTS = saved;
+  });
+
+  it('uses plain fetch with redirects refused and returns the endpoints', async () => {
+    const fetchMock = jest.fn(async () =>
+      new Response(
+        JSON.stringify({
+          authorization_endpoint: 'https://internal.example/authorize',
+          token_endpoint: 'https://internal.example/token',
+        }),
+        { status: 200 },
+      ),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    await expect(discoverOidc('https://internal.example')).resolves.toEqual({
+      authorizationUrl: 'https://internal.example/authorize',
+      tokenUrl: 'https://internal.example/token',
+    });
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    expect((fetchMock.mock.calls[0] as unknown[])[1]).toMatchObject({ redirect: 'error' });
+  });
+
+  it('refuses an oversize body without buffering it all', async () => {
+    const chunk = new Uint8Array(64 * 1024);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        controller.enqueue(chunk);
+        if (sent > 1000) controller.close();
+      },
+    });
+    globalThis.fetch = jest.fn(async () => new Response(body, { status: 200 })) as unknown as typeof fetch;
+    await expect(discoverOidc('https://internal.example')).rejects.toThrow(BadRequestException);
+    expect(sent).toBeLessThan(10);
   });
 });

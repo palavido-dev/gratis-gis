@@ -71,6 +71,10 @@ people**: **Viewer** (the default) or **Contributor**. GratisGIS trusts the emai
 address your provider reports, so only connect a provider whose email
 addresses you control.
 
+Choose Contributor with care: anyone your provider lets sign in gets that
+role, so restrict who can reach the application in your provider first
+(for example by assigning it to a group, not to every account).
+
 The role applies only to a person's first sign-in. To change it later,
 or to make someone an admin, open **Admin -> Users** and change their
 role. See
@@ -196,6 +200,11 @@ Separate several names with commas. Only the names listed skip the
 check, and the address must still use https. People's browsers and the
 server's Keycloak service both need to be able to reach that host, so
 make sure DNS and your firewall allow it from both.
+
+If the provider uses a certificate from a private certificate authority,
+both sides must trust it, or reading the discovery address and the
+sign-in itself will fail. Add the authority's certificate for the API
+(`NODE_EXTRA_CA_CERTS`) and to the Keycloak truststore.
 
 ## If something goes wrong
 
