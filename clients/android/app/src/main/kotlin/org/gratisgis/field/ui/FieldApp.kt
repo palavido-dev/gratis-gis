@@ -307,6 +307,7 @@ private fun MapTab(
       onIdentify = { },
       onLocate = locate::trigger,
       onCollectionChanged = { shownCollection = it },
+      onOpenCollection = { id -> open(CollectionDestination(id)) },
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(

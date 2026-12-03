@@ -9,6 +9,8 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.TileSet
+import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.android.maps.Style
 
 /**
@@ -37,22 +39,28 @@ internal object MapStyleInstaller {
     }
     // Index 0 is the top of the web map's stack, so add from the bottom up.
     for (spec in content.layers.asReversed()) {
-      val source = GeoJsonSource(spec.sourceId)
-      source.setGeoJson(content.geoJson[spec.id] ?: MapController.EMPTY)
-      builder.withSource(source)
+      // A collection that is not on the device draws from the portal's tiles.
+      val tiles = content.vectorTiles[spec.id]
+      if (tiles != null) {
+        builder.withSource(VectorSource(spec.sourceId, TileSet("2.2.0", tiles)))
+      } else {
+        val source = GeoJsonSource(spec.sourceId)
+        source.setGeoJson(content.geoJson[spec.id] ?: MapController.EMPTY)
+        builder.withSource(source)
+      }
       val visibility = PropertyFactory.visibility(if (spec.id in visible) Property.VISIBLE else Property.NONE)
       val color = Color.parseColor(spec.color)
       when (spec.kind) {
         GeometryKind.Polygon -> {
           builder.withLayer(
-            FillLayer(spec.fillId, spec.sourceId).withProperties(
+            FillLayer(spec.fillId, spec.sourceId).fromTiles(tiles != null).withProperties(
               PropertyFactory.fillColor(color),
               PropertyFactory.fillOpacity(LayerStyle.POLYGON_FILL_OPACITY),
               visibility,
             ),
           )
           builder.withLayer(
-            LineLayer(spec.outlineId, spec.sourceId).withProperties(
+            LineLayer(spec.outlineId, spec.sourceId).fromTiles(tiles != null).withProperties(
               PropertyFactory.lineColor(color),
               PropertyFactory.lineWidth(LayerStyle.POLYGON_OUTLINE_WIDTH),
               visibility,
@@ -60,7 +68,7 @@ internal object MapStyleInstaller {
           )
         }
         GeometryKind.Line -> builder.withLayer(
-          LineLayer(spec.lineId, spec.sourceId).withProperties(
+          LineLayer(spec.lineId, spec.sourceId).fromTiles(tiles != null).withProperties(
             PropertyFactory.lineColor(color),
             PropertyFactory.lineWidth(LayerStyle.LINE_WIDTH),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
@@ -69,7 +77,7 @@ internal object MapStyleInstaller {
           ),
         )
         GeometryKind.Point -> builder.withLayer(
-          CircleLayer(spec.circleId, spec.sourceId).withProperties(
+          CircleLayer(spec.circleId, spec.sourceId).fromTiles(tiles != null).withProperties(
             PropertyFactory.circleColor(color),
             PropertyFactory.circleRadius(LayerStyle.POINT_RADIUS),
             PropertyFactory.circleStrokeColor(Color.parseColor(LayerStyle.STROKE_COLOR)),
@@ -83,6 +91,11 @@ internal object MapStyleInstaller {
     addDevice(builder, deviceJson)
     return builder
   }
+
+  /** A layer over a vector tile source names the layer inside the tiles; over GeoJSON it must not. */
+  private fun FillLayer.fromTiles(vector: Boolean): FillLayer = if (vector) withSourceLayer(OnlineLayers.SOURCE_LAYER) else this
+  private fun LineLayer.fromTiles(vector: Boolean): LineLayer = if (vector) withSourceLayer(OnlineLayers.SOURCE_LAYER) else this
+  private fun CircleLayer.fromTiles(vector: Boolean): CircleLayer = if (vector) withSourceLayer(OnlineLayers.SOURCE_LAYER) else this
 
   private fun addSketch(builder: Style.Builder, json: String) {
     val source = GeoJsonSource(MapController.SKETCH_SOURCE)

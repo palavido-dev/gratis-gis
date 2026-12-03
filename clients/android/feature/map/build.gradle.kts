@@ -29,6 +29,7 @@ dependencies {
   implementation(project(":core:database"))
   implementation(project(":core:network"))
   implementation(libs.maplibre.android)
+  implementation(libs.okhttp)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.kotlinx.coroutines.android)
   api(libs.kotlinx.serialization.json)

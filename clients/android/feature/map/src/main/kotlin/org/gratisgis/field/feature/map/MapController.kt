@@ -33,6 +33,15 @@ class MapController {
   internal var layers: List<MapLayerSpec> = emptyList()
   internal val visible = HashSet<String>()
 
+  /** Tile URL template per layer id, for a collection drawn from the portal; empty for a downloaded one. */
+  internal var vectorTiles: Map<String, String> = emptyMap()
+
+  /** The portal tile URL a layer draws from, or null when it draws from the device (for tests). */
+  fun vectorTileUrl(specId: String): String? = vectorTiles[specId]
+
+  /** The ids of the layers on screen, top first (for tests). */
+  fun layerIds(): List<String> = layers.map { it.id }
+
   private var sketchJson: String = EMPTY
   private var deviceJson: String = EMPTY
 
