@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -268,7 +269,7 @@ private fun StorageCard(report: StorageReport?) {
 
 @Composable
 private fun Legend(color: Color, label: String, size: String, tag: String) {
-  Row(Modifier.fillMaxWidth().testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+  Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(tag), verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.size(10.dp).clip(CircleShape).background(color))
     Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = Spacing.s8).weight(1f))
     Text(size, style = ContourMono)
