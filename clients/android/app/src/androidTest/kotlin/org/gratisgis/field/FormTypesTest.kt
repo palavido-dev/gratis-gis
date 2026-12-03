@@ -111,19 +111,23 @@ class FormTypesTest {
     flow.goOffline()
     flow.openOnMap()
     flow.placePointAtCrosshair()
-    flow.waitForTag("form.submit")
+    flow.waitForTag("screen.form")
+    flow.waitFor(what = "the form to load") { flow.hasTag("form.submit") || flow.hasTag("form.page.next") }
   }
 
+  /** Scroll to the node when the form scrolls; a short form has nothing to scroll and the node is already there. */
+  private fun node(tag: String) = compose.onNodeWithTag(tag).also { runCatching { it.performScrollTo() } }
+
   private fun type(tag: String, text: String) {
-    compose.onNodeWithTag(tag).performScrollTo().performTextInput(text)
+    node(tag).performTextInput(text)
   }
 
   private fun click(tag: String) {
-    compose.onNodeWithTag(tag).performScrollTo().performClick()
+    node(tag).performClick()
   }
 
   private fun submit() {
-    compose.onNodeWithTag("form.submit").performScrollTo().performClick()
+    click("form.submit")
     compose.waitForIdle()
   }
 
@@ -221,7 +225,7 @@ class FormTypesTest {
   }
 
   private fun drawOnPad() {
-    compose.onNodeWithTag("form.sign.pad.sig").performScrollTo().performTouchInput {
+    node("form.sign.pad.sig").performTouchInput {
       swipe(Offset(20f, 40f), Offset(width - 20f, height - 40f), 400)
     }
     compose.waitForIdle()
@@ -295,13 +299,16 @@ class FormTypesTest {
   @Test
   fun anAudioClipAndAFileAreListedRemovedAndReleasedWithTheRecord() {
     openForm(schema(name, clip, doc))
+    // The draft exists once there is an answer to keep.
+    type("form.input.name", "Mill Creek")
+    flow.waitFor(what = "the draft to be saved") { draftHas("Mill Creek") }
     val clipId = addBlob("clip", "m4a", "audio/mp4", "clip.m4a")
     val docId = addBlob("doc", "pdf", "application/pdf", "notes.pdf")
     flow.waitForTag("form.blob.clip.$clipId")
     flow.waitForTag("form.blob.doc.$docId")
     Screenshots.captureScreen("form-audio-and-file")
 
-    compose.onNodeWithTag("form.blob.clip.$clipId").performScrollTo().assertIsDisplayed()
+    node("form.blob.clip.$clipId").assertIsDisplayed()
     flow.waitFor(what = "the answer to name both") { draftHas(clipId) && draftHas(docId) }
 
     submit()
@@ -414,7 +421,7 @@ class FormTypesTest {
     Screenshots.captureScreen("form-types-light")
     nightMode(true)
     compose.waitForIdle()
-    flow.waitForTag("form.submit")
+    flow.waitForTag("screen.form")
     Screenshots.captureScreen("form-types-dark")
   }
 
