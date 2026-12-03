@@ -23,7 +23,11 @@
     <string name="capture_gps_off">GPS is off</string>
     <string name="capture_gps_no_permission">Location is off. Tap to allow.</string>
     <string name="capture_gps_accuracy">GPS ±%1$s m</string>
-    <string name="capture_gps_accuracy_sats">GPS ±%1$s m · %2$d satellites</string>
+    <string name="capture_band_excellent">Excellent</string>
+    <string name="capture_band_good">Good</string>
+    <string name="capture_band_fair">Fair</string>
+    <string name="capture_band_poor">Poor</string>
+    <string name="capture_gps_with_band">%1$s · %2$s</string>
     <string name="capture_gps_receiver">%1$s ±%2$s m</string>
     <string name="capture_gps_accuracy_unknown">GPS, accuracy unknown</string>
     <string name="capture_permission_title">Use your location?</string>

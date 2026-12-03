@@ -71,6 +71,14 @@ interface LocationSource {
     return AutoCloseable { stop() }
   }
 
+  /**
+   * Ask for the fastest position updates (about once a second) until the returned handle is
+   * closed. Without one, the phone's GPS is read every few seconds, enough for the accuracy
+   * readout but kinder to the battery. Placing a feature, moving a vertex and the Location
+   * screen ask for it; the map sitting idle does not.
+   */
+  fun requestFastUpdates(): AutoCloseable = AutoCloseable {}
+
   /** Read the permission again, after the system prompt answered. */
   fun refreshPermission()
 

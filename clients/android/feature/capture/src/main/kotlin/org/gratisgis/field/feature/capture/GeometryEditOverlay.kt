@@ -17,6 +17,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -59,6 +60,11 @@ fun GeometryEditOverlay(
   val onDoneNow by rememberUpdatedState(onDone)
   LaunchedEffect(viewModel) { viewModel.done.collect { onDoneNow(it) } }
   LaunchedEffect(ui.edit) { ui.edit?.let { controller.setSketch(it.sketch()) } ?: controller.clearSketch() }
+  // Moving a vertex follows the person: every fix, until the overlay goes.
+  DisposableEffect(location) {
+    val fast = location.requestFastUpdates()
+    onDispose { fast.close() }
+  }
   val edit = ui.edit ?: return
   val gpsReady = loc.permissionGranted && loc.fix?.let { !GpsBanners.isStale(it, location.nowElapsedMs()) } == true
 

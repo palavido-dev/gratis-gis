@@ -127,6 +127,13 @@ fun CaptureOverlay(
     }
   }
 
+  // The fast rate only while a feature is being placed (averaging needs every fix); idle, the phone's GPS is read slowly.
+  val placing = ui.phase != CapturePhase.Idle
+  DisposableEffect(location, placing) {
+    val fast = if (placing) location.requestFastUpdates() else null
+    onDispose { fast?.close() }
+  }
+
   LaunchedEffect(viewModel) { viewModel.placed.collect { onPlacedNow(it) } }
   LaunchedEffect(ui.sketch) { ui.sketch?.let(controller::setSketch) ?: controller.clearSketch() }
   LaunchedEffect(loc.fix, loc.permissionGranted) {
@@ -199,7 +206,8 @@ fun CaptureOverlay(
           else -> onOpenLocation?.invoke()
         }
       },
-      modifier = Modifier.align(Alignment.TopCenter).padding(top = headerBottom() + Spacing.s8),
+      // Kept clear of the zoom column at the right, whatever the text says.
+      modifier = Modifier.align(Alignment.TopCenter).padding(top = headerBottom() + Spacing.s8, start = PILL_SIDE_CLEARANCE, end = PILL_SIDE_CLEARANCE),
     )
 
     when (ui.phase) {
@@ -279,6 +287,9 @@ fun CaptureOverlay(
 
 private const val LOCATE_ZOOM = 17.0
 
+/** Each side of the GPS pill: the zoom column's width plus its margin and a gap, so the pill never covers it. */
+private val PILL_SIDE_CLEARANCE = 72.dp
+
 @Composable
 private fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier) {
   val (tone, text) = when (banner) {
@@ -293,15 +304,22 @@ private fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier) 
         GpsBand.Poor -> FieldTone.Danger
       }
       val metres = banner.metres?.let { formatMetres(it) }
+      val word = when (banner.band) {
+        GpsBand.Excellent -> stringResource(R.string.capture_band_excellent)
+        GpsBand.Good -> stringResource(R.string.capture_band_good)
+        GpsBand.Fair -> stringResource(R.string.capture_band_fair)
+        GpsBand.Poor -> stringResource(R.string.capture_band_poor)
+        GpsBand.Unknown -> null
+      }
+      // The source (the phone's GPS or the receiver's name), the accuracy and a word for how good that is.
       val label = when {
         metres != null && banner.receiver != null ->
           stringResource(R.string.capture_gps_receiver, banner.receiver!!.name, metres)
         metres == null -> stringResource(R.string.capture_gps_accuracy_unknown)
-        banner.satellitesUsed != null ->
-          stringResource(R.string.capture_gps_accuracy_sats, metres, banner.satellitesUsed!!)
         else -> stringResource(R.string.capture_gps_accuracy, metres)
       }
-      tone to label
+      val withWord = if (word != null) stringResource(R.string.capture_gps_with_band, label, word) else label
+      tone to withWord
     }
   }
   StatusChip(

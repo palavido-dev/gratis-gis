@@ -23,7 +23,11 @@
     <string name="capture_gps_off">Le GPS est désactivé</string>
     <string name="capture_gps_no_permission">La localisation est désactivée. Touchez pour l\'autoriser.</string>
     <string name="capture_gps_accuracy">GPS ±%1$s m</string>
-    <string name="capture_gps_accuracy_sats">GPS ±%1$s m · %2$d satellites</string>
+    <string name="capture_band_excellent">Excellente</string>
+    <string name="capture_band_good">Bonne</string>
+    <string name="capture_band_fair">Moyenne</string>
+    <string name="capture_band_poor">Faible</string>
+    <string name="capture_gps_with_band">%1$s · %2$s</string>
     <string name="capture_gps_receiver">%1$s ±%2$s m</string>
     <string name="capture_gps_accuracy_unknown">GPS, précision inconnue</string>
     <string name="capture_permission_title">Utiliser votre position?</string>

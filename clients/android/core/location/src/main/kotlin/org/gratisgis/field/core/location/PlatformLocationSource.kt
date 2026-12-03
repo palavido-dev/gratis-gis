@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.update
 /**
  * The platform `LocationManager` (decision D3: no Play Services, so it
  * works on phones without Google and gives raw GNSS). The GPS provider
- * delivers fixes once a second and `GnssStatus` the satellites used and
+ * delivers fixes once a second while placing (every 4 seconds when idle) and `GnssStatus` the satellites used and
  * in view. Foreground only (D9): [start] registers, [stop] unregisters,
  * and nothing runs in between that the screen did not ask for.
  */
@@ -34,6 +34,10 @@ class PlatformLocationSource(context: Context) : LocationSource {
   override val state: StateFlow<LocationState> get() = _state
 
   private var watching = false
+
+  /** How many callers want the fast rate (placing, moving, the Location screen). */
+  private var fastHolders = 0
+  private var registeredInterval = 0L
 
   private val listener = object : LocationListener {
     override fun onLocationChanged(location: Location) {
@@ -72,13 +76,42 @@ class PlatformLocationSource(context: Context) : LocationSource {
     if (watching || !granted()) return
     // A device with no GPS provider (some tablets) just never gets a fix.
     if (!manager.allProviders.contains(LocationManager.GPS_PROVIDER)) return
-    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, UPDATE_INTERVAL_MS, 0f, listener, main)
+    registeredInterval = currentInterval()
+    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, registeredInterval, 0f, listener, main)
     manager.registerGnssStatusCallback(gnss, android.os.Handler(main))
     watching = true
     // Show the last fix the system already holds, flagged by its own age.
     manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { last ->
       _state.update { it.copy(fix = it.fix ?: last.toFix(null)) }
     }
+  }
+
+  private fun currentInterval() = if (fastHolders > 0) FAST_INTERVAL_MS else IDLE_INTERVAL_MS
+
+  @SuppressLint("MissingPermission")
+  @Synchronized
+  override fun requestFastUpdates(): AutoCloseable {
+    fastHolders += 1
+    retune()
+    var released = false
+    return AutoCloseable {
+      synchronized(this) {
+        if (!released) {
+          released = true
+          fastHolders -= 1
+          retune()
+        }
+      }
+    }
+  }
+
+  /** Register again at the rate now wanted, when the GPS is being watched at another one. */
+  @SuppressLint("MissingPermission")
+  private fun retune() {
+    if (!watching || registeredInterval == currentInterval()) return
+    manager.removeUpdates(listener)
+    registeredInterval = currentInterval()
+    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, registeredInterval, 0f, listener, main)
   }
 
   @Synchronized
@@ -114,6 +147,10 @@ class PlatformLocationSource(context: Context) : LocationSource {
   )
 
   private companion object {
-    const val UPDATE_INTERVAL_MS = 1000L
+    /** While placing, moving a vertex or on the Location screen. */
+    const val FAST_INTERVAL_MS = 1000L
+
+    /** The map sitting idle: the accuracy readout does not need more. */
+    const val IDLE_INTERVAL_MS = 4000L
   }
 }

@@ -172,6 +172,7 @@ fun StatusChip(
           style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
           color = t.text,
           maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
       }
     }

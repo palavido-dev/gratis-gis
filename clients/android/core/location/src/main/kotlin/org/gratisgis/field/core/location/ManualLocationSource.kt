@@ -33,6 +33,24 @@ class ManualLocationSource(
     started = false
   }
 
+  /** How many callers want the fast rate now, so tests can check the idle map does not. */
+  @Volatile
+  var fastHolders = 0
+    private set
+
+  override fun requestFastUpdates(): AutoCloseable {
+    synchronized(this) { fastHolders += 1 }
+    var released = false
+    return AutoCloseable {
+      synchronized(this) {
+        if (!released) {
+          released = true
+          fastHolders -= 1
+        }
+      }
+    }
+  }
+
   override fun refreshPermission() = Unit
 
   override fun nowElapsedMs(): Long = clock()

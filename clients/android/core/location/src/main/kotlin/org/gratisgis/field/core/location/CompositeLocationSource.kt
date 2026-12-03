@@ -73,10 +73,14 @@ class CompositeLocationSource(
     update()
   }
 
+  override fun requestFastUpdates(): AutoCloseable = device.requestFastUpdates()
+
   @Synchronized
   override fun hold(): AutoCloseable {
     holds += 1
     update()
+    // The Location screen and the track log want every fix.
+    val fast = device.requestFastUpdates()
     var released = false
     return AutoCloseable {
       synchronized(this) {
@@ -84,6 +88,7 @@ class CompositeLocationSource(
           released = true
           holds -= 1
           update()
+          fast.close()
         }
       }
     }
