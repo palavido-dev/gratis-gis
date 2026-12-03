@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field
 
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -128,8 +129,13 @@ class OnlineOnlyMapTest {
 
   @Test
   fun withNoConnectionACollectionNotOnTheDeviceIsNotOffered() {
-    start(online = false)
-    flow.waitForTag("map.empty")
-    assertFalse(flow.hasTag("map.online_only"))
+    FixtureSession.install(signedIn = true)
+    flow.app.connectivity.setOverride(false)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    // Offline, opening it online only would show a different collection, so the button is grey and says why.
+    flow.waitForTag("collection.open_online.reason")
+    compose.onNodeWithTag("collection.open_online").assertIsNotEnabled()
+    assertFalse(flow.hasTag("map.view"))
   }
 }
