@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,9 @@ class ComponentGalleryTest {
     }
     compose.onNodeWithText("Component gallery").assertIsDisplayed()
     Screenshots.captureScreen(name)
+    // The page is taller than the screen at large font sizes, so capture the bottom too.
+    compose.onNodeWithText("A feature layer with a very long name that has to wrap onto a second line").performScrollTo()
+    Screenshots.captureScreen("$name-bottom")
     val clickable = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
     for (i in clickable.indices) {
       compose.onAllNodes(hasClickAction())[i].assertHeightIsAtLeast(48.dp)

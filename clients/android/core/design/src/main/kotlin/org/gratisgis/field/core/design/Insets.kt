@@ -4,8 +4,9 @@ package org.gratisgis.field.core.design
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -18,13 +19,11 @@ import androidx.compose.ui.unit.Dp
  * Never write a literal like `top = 52.dp` to clear the status bar.
  */
 
-/** Call it while composing. Pads this element by the status bar's height, so its content clears the clock. */
-@Composable
-fun Modifier.statusBarInset(): Modifier = windowInsetsPadding(WindowInsets.statusBars)
+/** Pads this element by the status bar's height, so its content clears the clock. */
+fun Modifier.statusBarInset(): Modifier = statusBarsPadding()
 
 /** Pads this element by the navigation bar or gesture area's height. */
-@Composable
-fun Modifier.navigationBarInset(): Modifier = windowInsetsPadding(WindowInsets.navigationBars)
+fun Modifier.navigationBarInset(): Modifier = navigationBarsPadding()
 
 /** The status bar's height, for a control placed below it. */
 @Composable

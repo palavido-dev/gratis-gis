@@ -2,6 +2,7 @@
 package org.gratisgis.field.core.design
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 
 /**
@@ -76,5 +82,41 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
     )
     ListRow(title = "A feature layer with a very long name that has to wrap onto a second line", meta = "128 features", onClick = {}, trailing = { RowChevron() })
     Box(Modifier.fillMaxWidth())
+  }
+}
+
+/**
+ * A placeholder map with a [FieldSheet] on it, holding a header, a location
+ * bar and a full-width Submit like the collect form. The "map" counts taps so a
+ * test can prove touches outside the sheet reach what is behind it.
+ */
+@Composable
+fun SheetGallery(modifier: Modifier = Modifier) {
+  var snap by remember { mutableStateOf(SheetSnap.Half) }
+  var mapTaps by remember { mutableIntStateOf(0) }
+  val c = Contour.colors
+  Box(modifier.fillMaxSize().background(c.surface2)) {
+    Box(
+      Modifier
+        .fillMaxSize()
+        .clickable { mapTaps++ },
+    ) {
+      Text("map taps: $mapTaps", modifier = Modifier.padding(Spacing.s16), style = MaterialTheme.typography.bodyMedium)
+    }
+    FieldSheet(
+      snap = snap,
+      onSnapChange = { snap = it },
+      handleDescription = "Sheet handle",
+      stateDescription = if (snap == SheetSnap.Half) "Half height" else "Full height",
+    ) {
+      Text("Hydrant", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = Spacing.gutter))
+      Box(Modifier.fillMaxWidth().background(c.surface0).padding(Spacing.s12)) {
+        Text("LOCATION  GPS 3 m, good", style = MaterialTheme.typography.labelMedium)
+      }
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Spacing.gutter)) {
+        repeat(12) { Text("Field ${it + 1}", Modifier.padding(vertical = Spacing.s12)) }
+      }
+      PrimaryButton("Submit", onClick = {}, modifier = Modifier.fillMaxWidth().padding(Spacing.gutter))
+    }
   }
 }
