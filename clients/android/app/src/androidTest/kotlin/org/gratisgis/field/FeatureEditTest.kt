@@ -105,7 +105,7 @@ class FeatureEditTest {
     flow.waitForTag("feature.edit.form")
     flow.waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement(text)
-    compose.onNodeWithTag("form.submit").performScrollTo().performClick()
+    compose.onNodeWithTag("form.submit").performClick()
     compose.waitForIdle()
   }
 
@@ -125,7 +125,9 @@ class FeatureEditTest {
     app.connectivity.setOverride(null)
     val result = drain()
     assertEquals(1, result.synced)
-    val patch = portal.requests.single { it.method == "PATCH" }
+    // The drain checks first (checkOnly), then writes.
+    val patch = portal.requests.last { it.method == "PATCH" }
+    assertEquals(2, portal.requests.count { it.method == "PATCH" })
     assertTrue(patch.path.endsWith("/features/feat-point-1"))
     assertEquals("the server enforces the own-edit window from this header", ids.COLLECTION, patch.dataCollectionId)
     assertTrue(patch.body!!.contains("obs-feat-point-1"))
@@ -151,7 +153,8 @@ class FeatureEditTest {
 
     app.connectivity.setOverride(null)
     assertEquals(1, drain().synced)
-    assertEquals(1, portal.requests.count { it.method == "DELETE" })
+    assertEquals(2, portal.requests.count { it.method == "DELETE" })
+    assertTrue(portal.requests.last { it.method == "DELETE" }.body!!.contains("obs-feat-point-1"))
   }
 
   @Test
@@ -170,7 +173,7 @@ class FeatureEditTest {
     assertTrue("the point moved off its old place", coords[0].jsonPrimitive.content.toDouble() != -81.635 || coords[1].jsonPrimitive.content.toDouble() != 38.358)
     app.connectivity.setOverride(null)
     assertEquals(1, drain().synced)
-    assertTrue(portal.requests.single { it.method == "PATCH" }.body!!.contains("geometry"))
+    assertTrue(portal.requests.last { it.method == "PATCH" }.body!!.contains("geometry"))
   }
 
   @Test
@@ -198,7 +201,7 @@ class FeatureEditTest {
     flow.tap("feature.edit")
     flow.waitForTag("feature.edit.form")
     flow.takePhoto()
-    compose.onNodeWithTag("form.submit").performScrollTo().performClick()
+    compose.onNodeWithTag("form.submit").performClick()
     flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
     val held = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
     assertEquals("released with the update", BlobStates.PENDING, held.state)
@@ -209,9 +212,9 @@ class FeatureEditTest {
     val steps = portal.requests
       .filter { "presign-upload" in it.path || "/storage/upload/" in it.path || it.method == "PATCH" }
       .map { it.method to if (it.path.endsWith("presign-upload")) "presign" else if (it.method == "PATCH") "patch" else "put" }
-    assertEquals(listOf("POST" to "presign", "PUT" to "put", "PATCH" to "patch"), steps)
+    assertEquals(listOf("POST" to "presign", "PUT" to "put", "PATCH" to "patch", "PATCH" to "patch"), steps)
     for (put in portal.requests.filter { it.method == "PUT" }) assertNull(put.authorization)
-    assertTrue(portal.requests.single { it.method == "PATCH" }.body!!.contains("fixture/1"))
+    assertTrue(portal.requests.last { it.method == "PATCH" }.body!!.contains("fixture/1"))
     assertTrue("the photo file is gone once the update landed", runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
   }
 }

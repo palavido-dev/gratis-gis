@@ -66,15 +66,24 @@ class MapController {
    */
   fun setSketch(geoJson: String) {
     sketchJson = geoJson
-    ifMain { (style?.getSource(SKETCH_SOURCE) as? GeoJsonSource)?.setGeoJson(geoJson) }
+    ifMain { (liveSource(SKETCH_SOURCE))?.setGeoJson(geoJson) }
   }
 
   fun clearSketch() = setSketch(EMPTY)
 
+  /**
+   * A source of the style now showing, or null when there is none. A
+   * style that is being replaced (or an activity being torn down)
+   * refuses `getSource` with an exception, and a late call from a
+   * screen leaving must not crash the app over a sketch nobody sees.
+   */
+  private fun liveSource(id: String): GeoJsonSource? =
+    runCatching { style?.getSource(id) as? GeoJsonSource }.getOrNull()
+
   /** The device's own position, drawn as a blue dot. Null removes it. M2 feeds this. */
   fun setDeviceLocation(position: LatLon?) {
     deviceJson = if (position == null) EMPTY else MapSketch.points(listOf(position))
-    ifMain { (style?.getSource(DEVICE_SOURCE) as? GeoJsonSource)?.setGeoJson(deviceJson) }
+    ifMain { (liveSource(DEVICE_SOURCE))?.setGeoJson(deviceJson) }
   }
 
   /** Re-read one layer's features from Room and redraw it (after an edit lands). */
