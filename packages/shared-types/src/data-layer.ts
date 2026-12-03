@@ -144,10 +144,10 @@ export interface DataLayerSource {
     | 'api';
   /** Size of the original upload in bytes; optional for non-file sources. */
   sizeBytes?: number;
-  /** When the current data landed on the item. */
-  importedAt: ISODateString;
-  /** UserId who ran the import. */
-  importedBy: string;
+  /** When the current data landed on the item. Absent on sample and legacy layers. */
+  importedAt?: ISODateString;
+  /** UserId who ran the import. Absent on sample and legacy layers. */
+  importedBy?: string;
   /** Per-format note (e.g. 'first sheet', 'driver: ESRI File Geodatabase'). */
   note?: string;
   /**
