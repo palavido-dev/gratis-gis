@@ -308,7 +308,8 @@ private fun MapContentView(
     if (content.onlineOnly) {
       OnlineOnlyNotice(
         onOpen = { onOpenCollection(content.collectionId) },
-        modifier = Modifier.align(Alignment.BottomCenter).padding(Spacing.s12),
+        // Above the Add button, which sits at the bottom right and would take the tap.
+        modifier = Modifier.align(Alignment.BottomCenter).padding(start = Spacing.s12, end = Spacing.s12, bottom = 96.dp),
       )
     }
 

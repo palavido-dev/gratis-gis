@@ -119,10 +119,10 @@ class AccountScreenTest {
 
   @Test
   fun editsWaitingToSendCountAsUnsentAndAreNamedBesideSignOut() {
-    queueRow("""{"name":"${"x".repeat(1000)}"}""")
+    queueRow("""{"name":"${"x".repeat(3000)}"}""")
     flow.waitForTag("account.unsent")
     flow.waitFor(what = "the unsent slice") {
-      runBlocking { StorageReader.read(app.offlineEnvironment) }.unsentBytes >= 1000 &&
+      runBlocking { StorageReader.read(app.offlineEnvironment) }.unsentBytes >= 3000 &&
         runCatching { compose.onNodeWithTag("account.legend.unsent").assertTextContains("KB", substring = true) }.isSuccess
     }
     compose.onNodeWithTag("account.unsent").assertTextContains("1 edit is still waiting", substring = true)
