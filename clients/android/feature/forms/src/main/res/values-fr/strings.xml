@@ -43,4 +43,5 @@
     <string name="form_drift_body">La couche a été mise à jour pendant que cet enregistrement attendait. Relisez les réponses avant de l’envoyer.</string>
     <string name="form_drift_review">Relire les réponses</string>
     <string name="form_file_too_large">Ce fichier dépasse %1$s, la limite de cette question.</string>
+    <string name="form_change_on_web">À modifier sur le web</string>
 </resources>

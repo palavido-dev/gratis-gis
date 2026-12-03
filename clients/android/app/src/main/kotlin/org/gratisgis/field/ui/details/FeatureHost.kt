@@ -116,6 +116,8 @@ fun FeatureHost(
               onAnswer = vm::setAnswer,
               onTakePhoto = { question -> onTakePhoto(vm.photoTarget(question)) },
               onRemovePhoto = vm::removePhoto,
+              // Editing cannot capture these yet: the answer stays as it is.
+              filesWebOnly = true,
             ),
             busy = st.busy,
             message = st.message,

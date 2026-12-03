@@ -43,4 +43,5 @@
     <string name="form_drift_body">Die Ebene wurde aktualisiert, während dieser Datensatz wartete. Prüfen Sie die Antworten, bevor Sie ihn senden.</string>
     <string name="form_drift_review">Antworten prüfen</string>
     <string name="form_file_too_large">Diese Datei ist größer als %1$s, dem Limit für diese Frage.</string>
+    <string name="form_change_on_web">Im Web ändern</string>
 </resources>

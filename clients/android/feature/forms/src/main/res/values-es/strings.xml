@@ -43,4 +43,5 @@
     <string name="form_drift_body">La capa se actualizó mientras este registro esperaba. Revise las respuestas antes de enviarlo.</string>
     <string name="form_drift_review">Revisar respuestas</string>
     <string name="form_file_too_large">Ese archivo supera los %1$s, el límite de esta pregunta.</string>
+    <string name="form_change_on_web">Cámbialo en la web</string>
 </resources>

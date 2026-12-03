@@ -43,4 +43,5 @@
     <string name="form_drift_body">A camada foi atualizada enquanto este registro esperava. Revise as respostas antes de enviá-lo.</string>
     <string name="form_drift_review">Revisar respostas</string>
     <string name="form_file_too_large">Esse arquivo é maior que %1$s, o limite desta pergunta.</string>
+    <string name="form_change_on_web">Altere isto na web</string>
 </resources>

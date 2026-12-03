@@ -43,4 +43,5 @@
     <string name="form_drift_body">The layer was updated while this record was waiting. Review the answers before you send it.</string>
     <string name="form_drift_review">Review answers</string>
     <string name="form_file_too_large">That file is larger than %1$s, the limit for this question.</string>
+    <string name="form_change_on_web">Change this on the web</string>
 </resources>
