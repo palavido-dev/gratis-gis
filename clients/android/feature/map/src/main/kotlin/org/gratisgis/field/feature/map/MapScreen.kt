@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -56,6 +57,10 @@ import org.gratisgis.field.core.design.FieldHeader
 import org.gratisgis.field.core.design.FieldTone
 import org.gratisgis.field.core.design.MapControl
 import org.gratisgis.field.core.design.StatusChip
+import org.gratisgis.field.core.design.Handedness
+import org.gratisgis.field.core.design.LocalHandedness
+import org.gratisgis.field.core.design.ThumbStackBottom
+import org.gratisgis.field.core.design.ThumbStackTop
 import org.gratisgis.field.core.design.headerBottom
 import org.gratisgis.field.core.design.FieldIcon
 import org.gratisgis.field.core.design.FieldIcons
@@ -98,6 +103,8 @@ fun MapScreen(
   /** The header's chips after the Offline one (the queue and refused counts), supplied by the app. */
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit = {},
   offlineInActions: Boolean = false,
+  /** Height of a panel across the bottom (placing, moving): the thumb stack lifts above it. */
+  bottomObstruction: Dp = 0.dp,
   /** Opens the app's More menu. The header shows its button only when this is set. */
   onMore: (() -> Unit)? = null,
 ) {
@@ -165,6 +172,7 @@ fun MapScreen(
         onBack = onBack,
         headerActions = headerActions,
         offlineInActions = offlineInActions,
+        bottomObstruction = bottomObstruction,
         onMore = onMore,
         repository = repository,
       )
@@ -185,6 +193,7 @@ private fun MapContentView(
   onBack: (() -> Unit)?,
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit,
   offlineInActions: Boolean,
+  bottomObstruction: Dp,
   onMore: (() -> Unit)?,
   repository: MapRepository,
 ) {
@@ -206,6 +215,20 @@ private fun MapContentView(
   var bearing by remember { mutableStateOf(0.0) }
   val onIdentifyNow by rememberUpdatedState(onIdentify)
   val density = LocalDensity.current
+  // Scale, logo and attribution sit in the corner opposite the thumb stack, so the thumb never covers them.
+  val ornamentHand = LocalHandedness.current
+  LaunchedEffect(map, ornamentHand) {
+    val m = map ?: return@LaunchedEffect
+    val gravity = android.view.Gravity.BOTTOM or (if (ornamentHand == Handedness.Right) android.view.Gravity.START else android.view.Gravity.END)
+    val margin = with(density) { Spacing.s12.roundToPx() }
+    m.uiSettings.logoGravity = gravity
+    m.uiSettings.setLogoMargins(margin, margin, margin, margin)
+    m.uiSettings.attributionGravity = gravity
+    // The attribution sits beside the logo: MapLibre's own 92dp, plus the extra logo margin set above (its default is 4dp).
+    val besideLogo = with(density) { (92.dp + (Spacing.s12 - 4.dp)).roundToPx() }
+    if (ornamentHand == Handedness.Right) m.uiSettings.setAttributionMargins(besideLogo, margin, margin, margin)
+    else m.uiSettings.setAttributionMargins(margin, margin, besideLogo, margin)
+  }
 
   DisposableEffect(lifecycle, mapView) {
     val observer = LifecycleEventObserver { _, event ->
@@ -357,23 +380,36 @@ private fun MapContentView(
     if (content.onlineOnly) {
       OnlineOnlyNotice(
         onOpen = { onOpenCollection(content.collectionId) },
-        // Above the Add button, which sits at the bottom right and would take the tap.
-        modifier = Modifier.align(Alignment.BottomCenter).padding(start = Spacing.s12, end = Spacing.s12, bottom = 96.dp),
+        // Above the thumb stack (Add, Locate, Layers), which would otherwise cover its button.
+        modifier = Modifier.align(Alignment.BottomCenter).padding(start = Spacing.s12, end = Spacing.s12, bottom = ThumbStackTop + Spacing.s8),
       )
     }
 
     var layersOpen by remember { mutableStateOf(false) }
     val controlsTop = headerBottom() + Spacing.s8
-    MapControl(
-      FieldIcons.layers,
-      stringResource(R.string.map_layers),
-      onClick = { layersOpen = true },
-      modifier = Modifier.align(Alignment.TopStart).padding(top = controlsTop, start = Spacing.s12).testTag("map.layers"),
-    )
+    val hand = LocalHandedness.current
+    // The thumb stack: Layers and Locate sit just above the Add button, on the hand's side.
+    Column(
+      Modifier
+        .align(hand.stackCorner)
+        .padding(horizontal = Spacing.s16 + (Spacing.fab - Spacing.mapControl) / 2)
+        // Above the Add button; above a placement or Move panel when one is up, as the web app keeps Locate above its sheet.
+        .padding(bottom = maxOf(ThumbStackBottom + Spacing.fab + Spacing.s12, bottomObstruction + Spacing.s8)),
+      verticalArrangement = Arrangement.spacedBy(Spacing.s8),
+    ) {
+      MapControl(
+        FieldIcons.layers,
+        stringResource(R.string.map_layers),
+        onClick = { layersOpen = true },
+        modifier = Modifier.testTag("map.layers"),
+      )
+      MapControl(FieldIcons.locateFixed, stringResource(R.string.map_locate), { onLocate() }, Modifier.testTag("map.locate"))
+    }
     if (layersOpen) {
       LayersSheet(content.layers, visibility, onDismiss = { layersOpen = false })
     }
 
+    // Zoom and compass are used rarely, so they stay at the top right, out of the thumb's way.
     Column(
       Modifier.align(Alignment.TopEnd).padding(top = controlsTop, end = Spacing.s12),
       verticalArrangement = Arrangement.spacedBy(Spacing.s8),
@@ -386,12 +422,11 @@ private fun MapContentView(
         { controller.resetNorth() },
         Modifier.rotate((-bearing).toFloat()).testTag("map.compass"),
       )
-      MapControl(FieldIcons.locateFixed, stringResource(R.string.map_locate), { onLocate() }, Modifier.testTag("map.locate"))
     }
 
     if (choice is BasemapChoice.NoBasemapHere) {
       Surface(
-        Modifier.align(Alignment.BottomStart).padding(Spacing.s12).testTag("map.no_basemap"),
+        Modifier.align(hand.ornamentCorner).padding(start = Spacing.s12, end = Spacing.s12, bottom = Spacing.s48 + Spacing.s12).testTag("map.no_basemap"),
         shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,

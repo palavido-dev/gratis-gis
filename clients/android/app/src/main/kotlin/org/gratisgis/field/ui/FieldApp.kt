@@ -3,6 +3,8 @@ package org.gratisgis.field.ui
 
 import androidx.compose.foundation.layout.Box
 import org.gratisgis.field.core.design.FieldHeader
+import org.gratisgis.field.core.design.Handedness
+import org.gratisgis.field.core.design.LocalHandedness
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
@@ -18,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import android.app.Application
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -197,7 +200,15 @@ fun FieldApp(viewModel: HomeViewModel) {
             onCancel = { confirmSignOut = false },
           )
         }
-        PushedScreen("", pop) { AccountScreen(app.offlineEnvironment, onSignOut = { confirmSignOut = true }) }
+        val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
+        PushedScreen("", pop) {
+          AccountScreen(
+            app.offlineEnvironment,
+            onSignOut = { confirmSignOut = true },
+            leftHanded = leftHanded,
+            onLeftHandedChange = { app.settings.leftHanded = it },
+          )
+        }
       }
       entry<OutboxDestination> { PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment) } }
       entry<LocationInstrumentsDestination> { PushedScreen("", pop) { LocationInstrumentsScreen(app.instruments) } }
@@ -319,6 +330,10 @@ private fun MapTab(
   val bareMap = pending == null && featureRef == null && captureState.phase == CapturePhase.Idle
   BackHandler(enabled = bareMap) { onLeave() }
 
+  val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
+  // The height of the placement or Move panel at the bottom, so Locate and Layers stay above it.
+  var panelHeight by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
+  CompositionLocalProvider(LocalHandedness provides Handedness.of(leftHanded)) {
   Box(modifier.fillMaxSize()) {
     MapScreen(
       repository = app.mapRepository,
@@ -339,6 +354,7 @@ private fun MapTab(
       offlineInActions = true,
       headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
       onMore = { moreOpen = true },
+      bottomObstruction = panelHeight,
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(
@@ -351,6 +367,7 @@ private fun MapTab(
       },
       onOpenLocation = { open(LocationInstrumentsDestination) },
       showAdd = featureRef == null,
+      onPanelHeightChange = { panelHeight = it },
     )
 
     if (featureRef != null && pending == null) {
@@ -359,6 +376,7 @@ private fun MapTab(
         controller = controller,
         onChange = { next -> onFeature(next?.toJson()) },
         onTakePhoto = { target -> open(CameraDestination.from(target)) },
+        onPanelHeightChange = { panelHeight = it },
       )
     }
 
@@ -428,6 +446,7 @@ private fun MapTab(
         }
       }
     }
+  }
   }
 }
 

@@ -23,6 +23,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
+import org.gratisgis.field.core.design.reportHeight
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +51,8 @@ fun GeometryEditOverlay(
   onDone: (MovedGeometry) -> Unit,
   onCancel: () -> Unit,
   modifier: Modifier = Modifier,
+  /** The Move panel's height while it is up (zero otherwise), so the map can lift Locate above it. */
+  onPanelHeightChange: (Dp) -> Unit = {},
 ) {
   val ui by viewModel.state.collectAsStateWithLifecycle()
   val loc by location.state.collectAsStateWithLifecycle()
@@ -61,7 +65,7 @@ fun GeometryEditOverlay(
   Box(modifier.fillMaxSize()) {
     Reticle(Modifier.align(Alignment.Center))
     Surface(
-      modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(Spacing.s12).testTag("move.panel"),
+      modifier = Modifier.align(Alignment.BottomCenter).reportHeight(onPanelHeightChange).fillMaxWidth().padding(Spacing.s12).testTag("move.panel"),
       shape = MaterialTheme.shapes.large,
       color = MaterialTheme.colorScheme.surface,
       tonalElevation = 3.dp,

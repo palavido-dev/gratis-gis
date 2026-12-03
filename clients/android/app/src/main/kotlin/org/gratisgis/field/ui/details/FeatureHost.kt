@@ -58,6 +58,7 @@ fun FeatureHost(
   onChange: (FeatureRef?) -> Unit,
   onTakePhoto: (PhotoTarget) -> Unit,
   modifier: Modifier = Modifier,
+  onPanelHeightChange: (androidx.compose.ui.unit.Dp) -> Unit = {},
 ) {
   val app = LocalContext.current.applicationContext as FieldApplication
   val refreshMap = { controller.refreshLayer(ref.dataLayerId, ref.layerKey) }
@@ -170,6 +171,7 @@ fun FeatureHost(
           location = app.locationSource,
           controller = controller,
           title = loaded?.layer?.label.orEmpty(),
+          onPanelHeightChange = onPanelHeightChange,
           onDone = { moved ->
             val current = loaded ?: return@GeometryEditOverlay
             scope.launch {

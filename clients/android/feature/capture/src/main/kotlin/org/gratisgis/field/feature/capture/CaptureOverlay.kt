@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -52,9 +53,12 @@ import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.AddFab
 import org.gratisgis.field.core.design.FieldIcons
 import org.gratisgis.field.core.design.FieldTone
+import org.gratisgis.field.core.design.LocalHandedness
+import org.gratisgis.field.core.design.ThumbStackBottom
 import org.gratisgis.field.core.design.Spacing
 import org.gratisgis.field.core.design.StatusChip
 import org.gratisgis.field.core.design.headerBottom
+import org.gratisgis.field.core.design.reportHeight
 import org.gratisgis.field.core.location.GpsBand
 import org.gratisgis.field.core.location.GpsBanner
 import org.gratisgis.field.core.location.GpsBanners
@@ -99,6 +103,8 @@ fun CaptureOverlay(
   onOpenLocation: (() -> Unit)? = null,
   /** False while something else (moving a vertex) owns the map: the add button hides. */
   showAdd: Boolean = true,
+  /** The placement panel's height while it is up (zero otherwise), so the map can lift Locate above it. */
+  onPanelHeightChange: (Dp) -> Unit = {},
 ) {
   val ui by viewModel.state.collectAsStateWithLifecycle()
   val loc by location.state.collectAsStateWithLifecycle()
@@ -204,8 +210,8 @@ fun CaptureOverlay(
             description = stringResource(R.string.capture_add),
             onClick = viewModel::start,
             modifier = Modifier
-              .align(Alignment.BottomEnd)
-              .padding(end = Spacing.s16, bottom = Spacing.s24)
+              .align(LocalHandedness.current.stackCorner)
+              .padding(horizontal = Spacing.s16, vertical = ThumbStackBottom)
               .testTag("capture.add"),
           )
         }
@@ -217,7 +223,7 @@ fun CaptureOverlay(
           banner = banner,
           onReticle = { viewModel.placeAtReticle(controller.cameraCenter.value) },
           viewModel = viewModel,
-          modifier = Modifier.align(Alignment.BottomCenter),
+          modifier = Modifier.align(Alignment.BottomCenter).reportHeight(onPanelHeightChange),
         )
       }
     }

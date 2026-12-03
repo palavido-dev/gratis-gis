@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -44,3 +45,16 @@ private val HEADER_BAR_HEIGHT = 57.dp
  */
 @Composable
 fun headerBottom(): Dp = statusBarHeight() + HEADER_BAR_HEIGHT
+
+/**
+ * Reports this element's height (in dp) as it changes, and zero when it leaves the screen,
+ * so a control that must stay clear of a bottom panel (the map's thumb stack) can lift above it.
+ * Put it before any outer padding so the padding counts.
+ */
+@Composable
+fun Modifier.reportHeight(report: (Dp) -> Unit): Modifier {
+  val density = androidx.compose.ui.platform.LocalDensity.current
+  val current = androidx.compose.runtime.rememberUpdatedState(report)
+  androidx.compose.runtime.DisposableEffect(Unit) { onDispose { current.value(0.dp) } }
+  return this.onSizeChanged { current.value(with(density) { it.height.toDp() }) }
+}

@@ -57,6 +57,7 @@ class AccountScreenTest {
   fun tearDown() {
     scenario?.close()
     app.diagnosticsShare = null
+    app.settings.leftHanded = false
   }
 
   private fun tapInPage(tag: String) {
@@ -161,5 +162,14 @@ class AccountScreenTest {
     tapInPage("account.sign_out")
     flow.tap("signout.confirm")
     flow.waitForTag("screen.signin")
+  }
+
+  @Test
+  fun theLeftHandedSwitchIsSavedOnTheDevice() {
+    assertFalse(app.settings.leftHanded)
+    compose.onNodeWithTag("account.left_handed").performScrollTo().performClick()
+    flow.waitFor(what = "the left-handed setting to be saved") { app.settings.leftHanded }
+    compose.onNodeWithTag("account.left_handed").performClick()
+    flow.waitFor(what = "the left-handed setting to be cleared") { !app.settings.leftHanded }
   }
 }
