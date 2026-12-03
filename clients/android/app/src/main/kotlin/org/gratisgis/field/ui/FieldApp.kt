@@ -458,6 +458,17 @@ private fun MapTab(
       val placedKind = (placedGeometry as? kotlinx.serialization.json.JsonObject)?.get("type")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
       val isPoint = placedKind == "Point"
       LaunchedEffect(placedGeometry) { Geometries.sketchOf(placedGeometry)?.let(controller::setSketch) ?: controller.clearSketch() }
+      // Bring the map to the record once when the form opens (a resumed draft, or a point placed from
+      // the fix), so the pin and "Update point" refer to the place the record is.
+      var framed by remember(pending.openId) { mutableStateOf(false) }
+      LaunchedEffect(placedGeometry) {
+        val v = Geometries.verticesOf(placedGeometry)
+        if (!framed && v.isNotEmpty()) {
+          framed = true
+          val mid = LatLon((v.minOf { it.lat } + v.maxOf { it.lat }) / 2, (v.minOf { it.lon } + v.maxOf { it.lon }) / 2)
+          controller.centerOn(mid, maxOf(controller.zoom.value, 17.0))
+        }
+      }
       val density = androidx.compose.ui.platform.LocalDensity.current
       LaunchedEffect(sheetCovered) { controller.setBottomPadding(with(density) { sheetCovered.roundToPx() }) }
       DisposableEffect(Unit) {
