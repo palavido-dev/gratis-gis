@@ -583,6 +583,7 @@ async function replayRecord(
       'PATCH',
       patchBody,
       r.op,
+      r.dataCollectionId,
       echo,
     );
     if (checked.kind === 'echo') {
@@ -594,7 +595,10 @@ async function replayRecord(
     }
     const res = await replayFetch(`${layerPath}/${r.globalId}`, {
       method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        'x-data-collection-id': r.dataCollectionId,
+      },
       body: JSON.stringify(patchBody),
     });
     const echoed = await echoConflict(res, echo);
@@ -620,15 +624,16 @@ async function replayRecord(
       'DELETE',
       deleteBody,
       r.op,
+      r.dataCollectionId,
     );
     const res = await replayFetch(`${layerPath}/${r.globalId}`, {
       method: 'DELETE',
-      ...(r.baseObservationId
-        ? {
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(deleteBody),
-          }
-        : {}),
+      headers: {
+        // The deployment's own-edit window applies to a delete too.
+        'x-data-collection-id': r.dataCollectionId,
+        ...(r.baseObservationId ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(r.baseObservationId ? { body: JSON.stringify(deleteBody) } : {}),
     });
     // A 404 here is classified as done by replayOutcomeForStatus: the
     // feature is already gone server-side (perhaps because a prior
@@ -664,11 +669,17 @@ async function checkOnlyFeatureWrite(
   method: 'PATCH' | 'DELETE',
   body: Record<string, unknown>,
   op: 'update' | 'delete',
+  dataCollectionId: string,
   echo?: { op: 'update'; geometry: unknown; properties: Record<string, unknown> },
 ): Promise<{ kind: 'ok' } | { kind: 'echo'; head: string | null }> {
   const res = await replayFetch(url, {
     method,
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      // The dry run is refused outside the own-edit window, the same
+      // as the real write, so a parked row never transfers.
+      'x-data-collection-id': dataCollectionId,
+    },
     body: JSON.stringify({ ...body, checkOnly: true }),
   });
   const echoed = echo ? await echoConflict(res, echo) : null;

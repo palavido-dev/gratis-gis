@@ -84,6 +84,19 @@ export interface DataCollectionData {
    * OfflineArea in offline-package.ts for why they are split.
    */
   offlineAreas?: OfflineArea[];
+  /**
+   * How long after the server received a record its author may still
+   * change it, as an ISO 8601 duration (`P30D`, `P7D`, `PT12H`).
+   *
+   * Applies to collectors whose edit scope is "own rows"; owners,
+   * admins and people with an all-rows edit share are not limited.
+   * Measured from the create observation's server time, never the
+   * device clock. Absent means `P30D`; `null` means a collector cannot
+   * edit a record after submitting it. The server refuses an edit
+   * outside the window and returns the time left with each feature.
+   * See own-edit-window.ts.
+   */
+  ownEditWindow?: string | null;
 }
 
 /**

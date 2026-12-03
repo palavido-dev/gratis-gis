@@ -12,6 +12,7 @@ import {
 import type { DataCollectionData, Item } from '@gratis-gis/shared-types';
 import { FieldHandoff } from '@/components/field-handoff';
 import { OfflineAreasPanel } from './offline-areas-panel';
+import { OwnEditWindowPanel } from './own-edit-window-panel';
 
 /**
  * Detail body for a `data_collection` item (#141).
@@ -155,6 +156,8 @@ export function DataCollectionDetail({
           <FieldHandoff path={`/items/${itemId}/field`} />
         </div>
       </section>
+
+      <OwnEditWindowPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
       <OfflineAreasPanel itemId={itemId} data={initial} canEdit={canEdit} />
     </div>
