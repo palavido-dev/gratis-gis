@@ -134,6 +134,24 @@ The bundled points do not.
   (admin or contributor). Both return the created and skipped item
   markers.
 
+## Turning sample data off
+
+On a shared demo or test portal, every tester login that can publish
+items can also load the sample data, and loading it again adds rows
+to content you curated. Set `PORTAL_DISABLE_SAMPLE_DATA=1` in the
+environment (`.env.prod` for the standard install, then restart the
+stack; the setting is passed to both portal-api and portal-web) to
+turn the seeders off:
+
+- `POST /api/items/sample-data` and `POST /api/items/showcase-data`
+  answer 403 with a message that says the setting is on.
+- The "Load sample data" and showcase buttons disappear from the items
+  page and the welcome panel.
+
+It is off by default, so nothing changes unless you set it. Items that
+are already loaded stay where they are. Unset the variable and restart
+to turn the seeders back on.
+
 ## Removing sample content
 
 Move the "Sample: Randolph County" folder and its contents to the

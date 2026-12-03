@@ -4248,6 +4248,7 @@ export const ptBR: Partial<CatalogShape> = {
     mapTitle: 'Faça seu primeiro mapa',
     mapDesc:
       'Crie um mapa ou envie dados, ou carregue o conjunto de exemplo para um cenário pronto para explorar e editar.',
+    mapDescNoSample: 'Crie um mapa ou envie dados para começar.',
     mapAction: 'Ir ao conteúdo',
     docsTitle: 'Leia o guia do administrador',
     docsDesc:
