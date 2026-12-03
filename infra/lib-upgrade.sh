@@ -63,7 +63,7 @@ gg_make_reserve() {
   local dir="$1" mb="${2:-256}"
   [[ -d "$dir" ]] || return 0
   fallocate -l "${mb}M" "$dir/.reserve" 2>/dev/null \
-    || dd if=/dev/zero of="$dir/.reserve" bs=1M count="$mb" 2>/dev/null \
+    || dd if=/dev/urandom of="$dir/.reserve" bs=1M count="$mb" 2>/dev/null \
     || true
   return 0
 }

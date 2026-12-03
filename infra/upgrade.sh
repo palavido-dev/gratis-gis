@@ -175,7 +175,10 @@ gg_run_deploy() {
   local log="$1" ref="$2"
   GG_SEEN="$(grep -c '^=== ' "$log" 2>/dev/null || true)"
   [[ -n "$GG_SEEN" ]] || GG_SEEN=0
-  setsid env GG_REF="$ref" bash infra/deploy.sh >> "$log" 2>&1 &
+  # The output goes through a sink that never fails: on a full disk a
+  # failed log write would otherwise end deploy.sh (it runs under set -e)
+  # and with it the reinstall of the old version.
+  setsid env GG_REF="$ref" bash infra/deploy.sh > >(gg_sink "$log") 2>&1 &
   GG_PID=$!
   while kill -0 "$GG_PID" 2>/dev/null; do
     gg_show_headers "$log"
@@ -184,6 +187,7 @@ gg_run_deploy() {
   GG_RC=0
   wait "$GG_PID" || GG_RC=$?
   GG_PID=""
+  sleep 0.3  # let the sink write the last lines
   gg_show_headers "$log"
 }
 
@@ -318,11 +322,19 @@ gg_write_marker() {
 }
 
 # Free disk before the way back starts: drop the held-back reserve file
-# and Docker's build cache (what a failed build leaves behind). Cheap,
-# safe, and needs no free space to run.
+# and, only when Docker's disk is nearly full, its build cache (what a
+# failed build leaves behind). The cache clear is host wide and makes a
+# reinstall rebuild everything, so it is not done when there is room.
 gg_emergency_space() {
   gg_release_reserve "${1:-}"
-  gg_prune_build_cache
+  local root free
+  root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || true)"
+  [[ -d "$root" ]] || root=/var/lib/docker
+  free="$(gg_free_kb "$root" 2>/dev/null || echo 0)"
+  [[ "$free" =~ ^[0-9]+$ ]] || free=0
+  if (( free < ${GG_RECOVER_MIN_FREE_MB:-2048} * 1024 )); then
+    gg_prune_build_cache
+  fi
 }
 
 # Put the old version back. Used after a failed or interrupted upgrade
@@ -671,7 +683,7 @@ EOF
   local docker_root build_kb build_ok=0
   docker_root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)"
   [[ -d "$docker_root" ]] || docker_root="$GG_SNAPSHOT_ROOT"
-  build_kb=$(( ${GG_MIN_BUILD_GB:-20} * 1024 * 1024 ))
+  build_kb="${GG_MIN_BUILD_KB:-$(( ${GG_MIN_BUILD_GB:-20} * 1024 * 1024 ))}"  # _KB is for tests
   if ! gg_disk_check "$GG_SNAPSHOT_ROOT" "$docker_root" "$total_kb" "$build_kb"; then
     # Old build cache is the usual reason a server that looks roomy is
     # not. Offer to clear it (safe) and look again.
@@ -694,7 +706,7 @@ EOF
       say "  Older safety copies take space too. Delete the ones you no longer need:"
       du -sh "$GG_SNAPSHOT_ROOT"/pre-upgrade-* 2>/dev/null | sed 's/^/    /' || true
     fi
-    die "free some disk space and run this again. Nothing was changed."
+    die "free some disk space and run this again. Nothing was changed. (If you know the build fits in less than $((build_kb / 1024 / 1024)) GB, run again with GG_MIN_BUILD_GB set lower.)"
   fi
   if [[ "$(gg_device_of "$GG_SNAPSHOT_ROOT")" == "$(gg_device_of "$docker_root")" ]]; then
     say "  note: the safety copy goes on the same disk as the site. It protects you from a bad upgrade, not from losing the disk. Keep your off-site backup as well."
@@ -772,7 +784,7 @@ EOF
     gg_prune_build_cache
     if [[ "$(gg_free_kb "$docker_root")" -lt "$build_kb" ]]; then
       say "  free disk: $(( $(gg_free_kb "$docker_root") / 1024 )) MB, wanted about $((build_kb / 1024)) MB."
-      die "not enough disk left to build the new version. Your site is started again as it was. Free some space and run this again."
+      die "not enough disk left to build the new version. Free some space and run this again (or set GG_MIN_BUILD_GB lower if you know the build fits). Nothing was changed."
     fi
   fi
 
@@ -851,6 +863,7 @@ $({ grep '^FAIL' "$GG_DIR/doctor-after.txt" || true; } | sed 's/^/        /')"
 
   GG_PHASE=""
   rm -f "$GG_MARKER"
+  gg_release_reserve "$GG_DIR"
   step 7 "Done"
   say "  You are now on $(git describe --tags --always 2>/dev/null || echo "$to_ref")."
   say "  The safety copy is kept in $GG_DIR"
