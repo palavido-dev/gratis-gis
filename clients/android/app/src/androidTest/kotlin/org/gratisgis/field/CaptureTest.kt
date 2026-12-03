@@ -318,6 +318,7 @@ class CaptureTest {
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     val centre = checkNotNull(MapTestHooks.controller!!.cameraCenter.value)
     tap("capture.crosshair")
+    expandForm()
     submitForm()
     val g = geometry(waitForQueued(1).single())
     val (lon, lat) = lonLat(g["coordinates"]!!)
@@ -338,6 +339,7 @@ class CaptureTest {
       c != null && Math.abs(c.lat - target.lat) < 1e-4 && Math.abs(c.lon - target.lon) < 1e-4
     }
     tap("capture.crosshair")
+    expandForm()
     submitForm()
     val (lon, lat) = lonLat(geometry(waitForQueued(1).single())["coordinates"]!!)
     assertEquals(target.lat, lat, 1e-3)
@@ -383,6 +385,7 @@ class CaptureTest {
     gps.emit(38.45, -81.50, accuracyM = 3.5, satellitesUsed = 9)
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     tap("capture.crosshair")
+    expandForm()
     waitForTag("form.input.name")
     submitForm()
     val p = props(waitForQueued(1).single())
@@ -397,6 +400,7 @@ class CaptureTest {
     waitForTag("capture.panel")
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     tap("capture.crosshair")
+    expandForm()
     waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performTextInput("Pine")
     submitForm()
@@ -409,6 +413,7 @@ class CaptureTest {
     choose("points")
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     tap("capture.crosshair")
+    expandForm()
     waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performTextInput("Oak")
     compose.waitForIdle()

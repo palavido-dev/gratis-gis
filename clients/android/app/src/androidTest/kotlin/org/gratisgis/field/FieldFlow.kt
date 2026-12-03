@@ -106,6 +106,13 @@ class FieldFlow(private val compose: ComposeTestRule) {
     tap("capture.template.$layerKey")
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     tap("capture.crosshair")
+    expandForm()
+  }
+
+  /** The form opens at half height over the map; tests that fill fields open it fully, as a person would drag it. */
+  fun expandForm() {
+    waitForTag("form.sheet.handle")
+    tap("form.sheet.handle")
   }
 
   /** Put a richer form on the bound layer than the fixture serves, as a download would. */

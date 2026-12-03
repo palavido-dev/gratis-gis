@@ -70,6 +70,13 @@ fun FormScreenContent(
   submitLabel: String? = null,
   driftWarning: Boolean = false,
   onDismissDrift: () -> Unit = {},
+  /**
+   * True when the form sits in a sheet over the map: the sheet already clears the system bars and
+   * the keyboard, so the form adds no insets of its own and fills only the room it is given.
+   */
+  embedded: Boolean = false,
+  /** Shown under the title, above the questions: where the record is (the Location bar). */
+  locationBar: (@Composable () -> Unit)? = null,
 ) {
   val pages = rememberShownPages(model, snapshot)
   val paged = pages.size > 1
@@ -85,7 +92,8 @@ fun FormScreenContent(
     if (withError >= 0 && pages[index].page.questions.none { q -> q.idsWithin().any { it in bad } }) pageKey = pages[withError].position
   }
 
-  Column(modifier = modifier.fillMaxSize().safeDrawingPadding().imePadding().testTag("screen.form")) {
+  val frame = if (embedded) modifier else modifier.fillMaxSize().safeDrawingPadding().imePadding()
+  Column(modifier = frame.testTag("screen.form")) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
       TextButton(onClick = onBack, modifier = Modifier.testTag("form.back")) { Text(stringResource(R.string.form_back)) }
       Column(Modifier.padding(start = 8.dp).weight(1f)) {
@@ -102,6 +110,7 @@ fun FormScreenContent(
         TextButton(onClick = onDiscard, modifier = Modifier.testTag("form.discard")) { Text(stringResource(R.string.form_discard)) }
       }
     }
+    locationBar?.invoke()
     if (paged && !drainOnly) PagePills(pages.size, index)
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (driftWarning && !drainOnly) DriftNote(onDismissDrift)

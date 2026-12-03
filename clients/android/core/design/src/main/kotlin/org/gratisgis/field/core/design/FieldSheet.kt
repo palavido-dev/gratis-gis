@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -83,6 +84,8 @@ fun FieldSheet(
   fullFraction: Float = 0.95f,
   stateDescription: String? = null,
   onCoveredHeightChange: (Dp) -> Unit = {},
+  /** A test tag for the handle, so a test can tap it to change the height. */
+  handleTag: String? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   BoxWithConstraints(modifier.fillMaxSize()) {
@@ -104,7 +107,7 @@ fun FieldSheet(
       shadowElevation = 8.dp,
     ) {
       Column(Modifier.navigationBarInset()) {
-        SheetHandle(snap, onSnapChange, handleDescription, stateDescription)
+        SheetHandle(snap, onSnapChange, handleDescription, stateDescription, handleTag)
         content()
       }
     }
@@ -117,6 +120,7 @@ private fun SheetHandle(
   onSnapChange: (SheetSnap) -> Unit,
   description: String,
   state: String?,
+  tag: String? = null,
 ) {
   val c = Contour.colors
   val thresholdPx = with(LocalDensity.current) { DRAG_THRESHOLD.toPx() }
@@ -126,6 +130,7 @@ private fun SheetHandle(
     modifier = Modifier
       .fillMaxWidth()
       .heightIn(min = Spacing.touchTarget)
+      .then(if (tag != null) Modifier.testTag(tag) else Modifier)
       .semantics {
         contentDescription = description
         if (state != null) stateDescription = state

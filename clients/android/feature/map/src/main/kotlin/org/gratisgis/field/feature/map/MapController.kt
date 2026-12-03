@@ -100,6 +100,14 @@ class MapController {
     refreshes.tryEmit(dataLayerId to layerKey)
   }
 
+  /**
+   * Keep the map's logical centre (where the pin sits) in the part of the screen a sheet leaves
+   * free: [bottomPx] of the bottom is not part of the viewport. Zero removes it.
+   */
+  fun setBottomPadding(bottomPx: Int) {
+    ifMain { map?.setPadding(0, 0, 0, bottomPx) }
+  }
+
   fun zoomIn() {
     ifMain { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn()) }
   }

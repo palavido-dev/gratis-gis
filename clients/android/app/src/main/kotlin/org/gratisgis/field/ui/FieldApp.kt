@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -36,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,6 +54,15 @@ import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDe
 import androidx.navigation3.ui.NavDisplay
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.DisposableEffect
+import org.gratisgis.field.feature.map.LatLon
+import org.gratisgis.field.ui.formcapture.FormLocationBar
+import org.gratisgis.field.core.location.GpsBanners
+import org.gratisgis.field.feature.capture.Reticle
+import org.gratisgis.field.feature.capture.Geometries
+import org.gratisgis.field.core.design.SheetSnap
+import org.gratisgis.field.core.design.FieldSheet
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.device.gnss.LocationInstrumentsScreen
 import org.gratisgis.field.feature.camera.CameraScreen
@@ -339,6 +346,8 @@ private fun MapTab(
   val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
   // The height of the placement or Move panel at the bottom, so Locate and Layers stay above it.
   var panelHeight by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
+  // The form sheet's own height, kept apart so one closing never wipes the other's report.
+  var sheetCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
   CompositionLocalProvider(LocalHandedness provides Handedness.of(leftHanded)) {
   Box(modifier.fillMaxSize()) {
     MapScreen(
@@ -360,7 +369,7 @@ private fun MapTab(
       offlineInActions = true,
       headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
       onMore = { moreOpen = true },
-      bottomObstruction = panelHeight,
+      bottomObstruction = maxOf(panelHeight, sheetCovered),
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(
@@ -442,28 +451,60 @@ private fun MapTab(
           confirmDiscard = true
         }
       }
-      Surface(
-        Modifier
-          .fillMaxSize()
-          // The map is still under the form: do not let a touch on empty form reach it.
-          .pointerInput(Unit) {
-            awaitPointerEventScope {
-              while (true) awaitPointerEvent().changes.forEach { it.consume() }
-            }
-          }
-          .testTag("capture.form"),
-        color = MaterialTheme.colorScheme.background,
-      ) {
-        // The form is a full-screen surface over the map: keep it clear of the status bar.
-        Box(Modifier.statusBarsPadding()) {
-          FormCaptureScreen(
-            formVm,
-            onBack = { formVm.leave { close() } },
-            onSubmitted = { close() },
-            onTakePhoto = { target -> open(CameraDestination.from(target)) },
-            onDiscard = askDiscard,
-          )
+      // The form sits in a half-height sheet over the live map, as in the web field app: the pin stays
+      // visible above it, the map can still be panned, and the placed feature is drawn where it is.
+      var sheetSnap by rememberSaveable(pending.openId) { mutableStateOf(SheetSnap.Half) }
+      val placedGeometry by formVm.placed.collectAsStateWithLifecycle()
+      val placedKind = (placedGeometry as? kotlinx.serialization.json.JsonObject)?.get("type")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+      val isPoint = placedKind == "Point"
+      LaunchedEffect(placedGeometry) { Geometries.sketchOf(placedGeometry)?.let(controller::setSketch) ?: controller.clearSketch() }
+      val density = androidx.compose.ui.platform.LocalDensity.current
+      LaunchedEffect(sheetCovered) { controller.setBottomPadding(with(density) { sheetCovered.roundToPx() }) }
+      DisposableEffect(Unit) {
+        onDispose {
+          controller.clearSketch()
+          controller.setBottomPadding(0)
         }
+      }
+      if (isPoint) {
+        // The pin sits in the middle of the part of the map the sheet leaves free.
+        Reticle(Modifier.align(Alignment.Center).offset(y = -(sheetCovered / 2)))
+      }
+      val gps by app.locationSource.state.collectAsStateWithLifecycle()
+      val freshFix = gps.fix?.takeIf { gps.permissionGranted && !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }
+      FieldSheet(
+        snap = sheetSnap,
+        onSnapChange = { sheetSnap = it },
+        handleDescription = stringResource(R.string.form_sheet_handle),
+        stateDescription = stringResource(if (sheetSnap == SheetSnap.Half) R.string.form_sheet_half else R.string.form_sheet_full),
+        onCoveredHeightChange = { sheetCovered = it },
+        handleTag = "form.sheet.handle",
+      ) {
+        FormCaptureScreen(
+          formVm,
+          onBack = { formVm.leave { close() } },
+          onSubmitted = { close() },
+          onTakePhoto = { target -> open(CameraDestination.from(target)) },
+          onDiscard = askDiscard,
+          embedded = true,
+          locationBar = {
+            FormLocationBar(
+              vertices = Geometries.verticesOf(placedGeometry),
+              isPoint = isPoint,
+              fixAccuracyM = freshFix?.accuracyM,
+              canUseLocation = freshFix != null,
+              onUpdatePoint = {
+                controller.cameraCenter.value?.let { c ->
+                  Geometries.toGeoJson(GeometryKind.Point, listOf(c))?.let { formVm.placeAt(it, null) }
+                }
+              },
+              onUseMyLocation = {
+                freshFix?.let { f -> Geometries.toGeoJson(GeometryKind.Point, listOf(LatLon(f.lat, f.lon)))?.let { formVm.placeAt(it, f) } }
+              },
+            )
+          },
+          modifier = Modifier.weight(1f).testTag("capture.form"),
+        )
       }
     }
   }

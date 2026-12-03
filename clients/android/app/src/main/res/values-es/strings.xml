@@ -72,6 +72,18 @@
     <string name="collections_manage">Administrar esta colección</string>
     <string name="collection_open_online">Abrir solo en línea</string>
     <string name="collection_open_online_needs_connection">Necesita conexión</string>
+    <string name="location_bar_not_set">Sin definir</string>
+    <string name="location_bar_update_point">Actualizar punto</string>
+    <string name="location_bar_use_location">Usar mi ubicación</string>
+    <string name="location_bar_use_location_accuracy">Mi ubicación ±%1$s m</string>
+    <plurals name="location_bar_vertices">
+        <item quantity="one">%1$d vértice</item>
+        <item quantity="many">%1$d vértices</item>
+        <item quantity="other">%1$d vértices</item>
+    </plurals>
+    <string name="form_sheet_handle">Cambiar el tamaño del formulario</string>
+    <string name="form_sheet_half">Media altura</string>
+    <string name="form_sheet_full">Altura completa</string>
     <string name="battery_notice">Batería %1$d%%. Poca carga.</string>
     <string name="battery_notice_send">Batería %1$d%%. Envía lo que tengas.</string>
     <string name="map_chip_sync">Sinc. %1$d</string>

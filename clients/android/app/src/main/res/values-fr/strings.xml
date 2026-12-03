@@ -72,6 +72,18 @@
     <string name="collections_manage">Gérer cette collection</string>
     <string name="collection_open_online">Ouvrir en ligne seulement</string>
     <string name="collection_open_online_needs_connection">Nécessite une connexion</string>
+    <string name="location_bar_not_set">Non défini</string>
+    <string name="location_bar_update_point">Mettre à jour le point</string>
+    <string name="location_bar_use_location">Utiliser ma position</string>
+    <string name="location_bar_use_location_accuracy">Ma position ±%1$s m</string>
+    <plurals name="location_bar_vertices">
+        <item quantity="one">%1$d sommet</item>
+        <item quantity="many">%1$d sommets</item>
+        <item quantity="other">%1$d sommets</item>
+    </plurals>
+    <string name="form_sheet_handle">Redimensionner le formulaire</string>
+    <string name="form_sheet_half">Mi-hauteur</string>
+    <string name="form_sheet_full">Pleine hauteur</string>
     <string name="battery_notice">Batterie %1$d%%. Charge faible.</string>
     <string name="battery_notice_send">Batterie %1$d%%. Envoyez ce que vous avez.</string>
     <string name="map_chip_sync">Synchro %1$d</string>

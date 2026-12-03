@@ -67,6 +67,40 @@ object Geometries {
     GeometryKind.Polygon -> MapSketch.polygon(vertices)
   }
 
+  /** The vertices of a GeoJSON geometry, in order (a polygon's closing vertex dropped); empty for anything else. */
+  fun verticesOf(geometry: kotlinx.serialization.json.JsonElement?): List<LatLon> {
+    val obj = geometry as? JsonObject ?: return emptyList()
+    fun pos(e: kotlinx.serialization.json.JsonElement): LatLon? {
+      val a = e as? JsonArray ?: return null
+      val lon = (a.getOrNull(0) as? JsonPrimitive)?.content?.toDoubleOrNull() ?: return null
+      val lat = (a.getOrNull(1) as? JsonPrimitive)?.content?.toDoubleOrNull() ?: return null
+      return LatLon(lat, lon)
+    }
+    val coordinates = obj["coordinates"]
+    return when ((obj["type"] as? JsonPrimitive)?.content) {
+      "Point" -> listOfNotNull(coordinates?.let(::pos))
+      "LineString" -> (coordinates as? JsonArray)?.mapNotNull(::pos).orEmpty()
+      "Polygon" -> {
+        val ring = ((coordinates as? JsonArray)?.firstOrNull() as? JsonArray)?.mapNotNull(::pos).orEmpty()
+        if (ring.size > 1 && ring.first() == ring.last()) ring.dropLast(1) else ring
+      }
+      else -> emptyList()
+    }
+  }
+
+  /** What the map draws for a placed GeoJSON [geometry], or null when it is not one the capture flow makes. */
+  fun sketchOf(geometry: kotlinx.serialization.json.JsonElement?): String? {
+    val obj = geometry as? JsonObject ?: return null
+    val kind = when ((obj["type"] as? JsonPrimitive)?.content) {
+      "Point" -> GeometryKind.Point
+      "LineString" -> GeometryKind.Line
+      "Polygon" -> GeometryKind.Polygon
+      else -> return null
+    }
+    val vertices = verticesOf(obj)
+    return if (vertices.isEmpty()) null else sketch(kind, vertices)
+  }
+
   /** The engine's name for [kind], for `geometry.validate`'s `expected`. */
   fun engineName(kind: GeometryKind): String = when (kind) {
     GeometryKind.Point -> "Point"
