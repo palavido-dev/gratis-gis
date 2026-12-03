@@ -125,7 +125,9 @@ export function WelcomePanel({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div
+        className={`grid gap-3 ${noSampleData ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}
+      >
         <Link
           href="/items/new?type=map"
           className="group flex flex-col gap-1.5 rounded-md border border-border bg-surface-0 p-4 transition-colors hover:border-accent hover:bg-accent/5"

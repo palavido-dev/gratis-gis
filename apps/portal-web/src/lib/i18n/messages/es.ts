@@ -4249,6 +4249,7 @@ export const es: Partial<CatalogShape> = {
     mapTitle: 'Crea tu primer mapa',
     mapDesc:
       'Crea un mapa o sube datos, o carga el conjunto de ejemplo para un escenario listo para explorar y editar.',
+    mapDescNoSample: 'Crea un mapa o sube datos para empezar.',
     mapAction: 'Ir al contenido',
     docsTitle: 'Revisa la guía de administración',
     docsDesc:
