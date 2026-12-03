@@ -45,8 +45,8 @@ class OnlineOnlyMapTest {
     FixtureSession.install(signedIn = true)
     flow.app.connectivity.setOverride(online)
     scenario = ActivityScenario.launch(MainActivity::class.java)
-    flow.waitForCollectionList()
-    flow.tap("tab.map")
+    flow.openCollectionPage()
+    flow.tap("collection.open_online")
   }
 
   @Test
@@ -92,7 +92,8 @@ class OnlineOnlyMapTest {
       flow.app.db.collections().upsert(row.copy(downloadedAt = null))
     }
     flow.tap("nav.back")
-    flow.tap("tab.map")
+    flow.openCollectionPage()
+    flow.tap("collection.open_online")
     flow.waitForTag("map.online_only")
     flow.waitFor(what = "the layers") { MapTestHooks.controller?.layerIds()?.size == 3 }
     assertFalse(flow.hasTag("capture.add"))

@@ -130,8 +130,8 @@ class OutboxTest {
 
   private fun openOutbox() {
     scenario = ActivityScenario.launch(MainActivity::class.java)
-    waitForTag("tab.outbox")
-    compose.onNodeWithTag("tab.outbox").performClick()
+    waitForTag("collections.outbox")
+    compose.onNodeWithTag("collections.outbox").performClick()
     waitForTag("screen.outbox")
   }
 

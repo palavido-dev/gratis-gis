@@ -50,7 +50,6 @@ class AccountScreenTest {
     flow.download()
     // The collection's page is pushed over the tabs: go back to them.
     flow.tap("nav.back")
-    flow.tap("tab.collections")
     openAccount()
   }
 

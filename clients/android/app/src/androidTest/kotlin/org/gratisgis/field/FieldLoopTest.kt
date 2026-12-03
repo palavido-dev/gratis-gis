@@ -157,7 +157,8 @@ class FieldLoopTest {
     val rows = queued()
     assertEquals(listOf("points", "lines", "polygons"), rows.sortedBy { it.queuedAt }.map { it.layerKey })
     assertTrue(rows.all { it.op == "insert" && it.syncStatus == "pending" })
-    flow.tap("tab.outbox")
+    flow.tap("map.back")
+    flow.tap("collections.outbox")
     flow.waitForTag("outbox.list")
     // The tab's badge counts them (it sits inside the merged tab node, so read the unmerged tree).
     flow.waitFor(what = "the Outbox badge") {

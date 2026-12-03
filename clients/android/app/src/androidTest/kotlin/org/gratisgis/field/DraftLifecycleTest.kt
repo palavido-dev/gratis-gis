@@ -130,7 +130,7 @@ class DraftLifecycleTest {
 
     // Another feature with a photo, left as a draft: the first stays gone.
     flow.tap("nav.back")
-    flow.tap("tab.map")
+    flow.openMapFromList()
     flow.waitForTag("capture.add")
     flow.placePointAtCrosshair()
     flow.takePhoto()
@@ -168,15 +168,15 @@ class DraftLifecycleTest {
   }
 
   @Test
-  fun theTabsAreHiddenWhileAFormIsOpenSoItCannotBeReplaced() {
+  fun theCollectionsListIsNotReachableWhileAFormIsOpenSoItCannotBeReplaced() {
     openMapWithPhotoForm()
     flow.placePointAtCrosshair()
     flow.waitForTag("form.submit")
-    assertFalse(flow.hasTag("tab.collections"))
-    assertFalse(flow.hasTag("tab.map"))
-    assertFalse(flow.hasTag("tab.outbox"))
+    assertFalse(flow.hasTag("collections.list"))
+    assertFalse(flow.hasTag("collections.account"))
     leaveForm()
-    flow.waitForTag("tab.collections")
+    flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
+    assertFalse(flow.hasTag("collections.list"))
   }
 
   @Test
@@ -184,13 +184,14 @@ class DraftLifecycleTest {
     FixtureSession.install(signedIn = true)
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.waitForCollectionList()
-    flow.tap("collections.sign_out")
+    flow.tap("collections.account")
+    flow.tap("account.sign_out")
     flow.waitForTag("signout.dialog")
     Screenshots.captureScreen("sign-out-confirm")
     flow.tap("signout.cancel")
     flow.waitFor(what = "the dialog to close") { !flow.hasTag("signout.dialog") }
-    assertTrue(flow.hasTag("collections.list"))
-    flow.tap("collections.sign_out")
+    assertTrue(flow.hasTag("screen.account"))
+    flow.tap("account.sign_out")
     flow.tap("signout.confirm")
     flow.waitForTag("screen.signin")
     assertTrue(compose.onAllNodesWithTag("collections.list").fetchSemanticsNodes().isEmpty())

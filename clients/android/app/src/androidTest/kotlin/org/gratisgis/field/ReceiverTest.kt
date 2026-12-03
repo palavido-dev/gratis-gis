@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -103,7 +104,7 @@ class ReceiverTest {
     waitFor(what = "the fixture collection") {
       compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
     }
-    compose.onNodeWithTag("tab.map").performClick()
+    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
     waitForTag("capture.gps_banner")
     waitFor(what = "the receiver's name on the banner") {
       try {

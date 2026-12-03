@@ -70,4 +70,7 @@
         <item quantity="one">Queda %1$d minuto para editar</item>
         <item quantity="other">Quedan %1$d minutos para editar</item>
     </plurals>
+    <string name="collections_not_downloaded">No está en este dispositivo</string>
+    <string name="collections_manage">Administrar esta colección</string>
+    <string name="collection_open_online">Abrir solo en línea</string>
 </resources>

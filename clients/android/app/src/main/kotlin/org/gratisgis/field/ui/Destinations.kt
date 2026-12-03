@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui
 
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
-import org.gratisgis.field.core.design.R as Design
 import org.gratisgis.field.feature.camera.PhotoTarget
 
 /**
@@ -62,13 +59,13 @@ data object LocationInstrumentsDestination : NavKey
 @Serializable
 data object AccountDestination : NavKey
 
-/** The three bottom tabs (design 1b, 1d, 3a). */
-enum class Tab(
-  @StringRes val label: Int,
-  @DrawableRes val icon: Int,
-  val testTag: String,
-) {
-  Collections(Design.string.screen_collections, Design.drawable.ic_tab_collections, "tab.collections"),
-  Map(Design.string.screen_map, Design.drawable.ic_tab_map, "tab.map"),
-  Outbox(Design.string.screen_outbox, Design.drawable.ic_tab_outbox, "tab.outbox"),
-}
+/** The outbox: what is queued on this device. Opened from the Collections header. */
+@Serializable
+data object OutboxDestination : NavKey
+
+/**
+ * What the home of the app shows: the Collections list, or the map of the
+ * collection that was opened from it. There is no tab bar; the map's back
+ * arrow (and the system Back) return to the list.
+ */
+enum class HomeSurface { Collections, Map }

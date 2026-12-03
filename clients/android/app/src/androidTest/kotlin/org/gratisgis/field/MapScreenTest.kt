@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.click
@@ -133,7 +134,6 @@ class MapScreenTest {
     FixtureSession.install(signedIn = true)
     val app = ApplicationProvider.getApplicationContext<FieldApplication>()
     scenario = ActivityScenario.launch(MainActivity::class.java)
-    waitForTag("tab.map")
     // The collection list shows the fixture collection once the session is live.
     waitFor(what = "the fixture collection") {
       compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
@@ -142,7 +142,7 @@ class MapScreenTest {
     // The radio cannot be switched off from a test: say so to the app, and make the portal refuse too.
     app.connectivity.setOverride(false)
     FixtureSession.portal.networkDown = true
-    compose.onNodeWithTag("tab.map").performClick()
+    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
     waitForTag("map.view")
   }
 
