@@ -127,7 +127,7 @@ class MapController {
     } else {
       org.maplibre.android.camera.CameraUpdateFactory.newLatLng(LatLng(position.lat, position.lon))
     }
-    map?.animateCamera(update)
+    ifMain { map?.animateCamera(update) }
   }
 
   internal fun sketchJsonNow(): String = sketchJson
