@@ -109,8 +109,13 @@ fun LocationInstrumentsScreen(env: InstrumentsEnvironment, modifier: Modifier = 
       if (info != null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Column(Modifier.weight(1f)) {
-            Text(info.name, style = MaterialTheme.typography.titleMedium)
-            Text(receiverSummary(info, loc.fix?.accuracyM, loc.satellitesUsed), color = colors.muted, style = MaterialTheme.typography.bodyMedium)
+            Text(info.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("instruments.receiver_name"))
+            Text(
+              receiverSummary(info, loc.fix?.accuracyM, loc.satellitesUsed),
+              color = colors.muted,
+              style = MaterialTheme.typography.bodyMedium,
+              modifier = Modifier.testTag("instruments.receiver_summary"),
+            )
           }
           Text(stringResource(R.string.loc_in_use), color = colors.success, style = MaterialTheme.typography.labelLarge)
         }

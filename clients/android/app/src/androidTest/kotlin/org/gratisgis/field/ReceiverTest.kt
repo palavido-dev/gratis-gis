@@ -115,17 +115,20 @@ class ReceiverTest {
 
     compose.onNodeWithTag("capture.gps_banner").performClick()
     waitForTag("instruments.screen")
-    waitFor(what = "the receiver card") {
-      try {
-        compose.onNodeWithTag("instruments.receiver").assertTextContains("RTK fixed", substring = true)
-        true
-      } catch (_: AssertionError) {
-        false
+    try {
+      waitFor(what = "the receiver card") {
+        try {
+          compose.onNodeWithTag("instruments.receiver_summary").assertTextContains("RTK fixed", substring = true)
+          true
+        } catch (_: AssertionError) {
+          false
+        }
       }
+      compose.onNodeWithTag("instruments.receiver_name").assertTextContains("Arrow Gold")
+      compose.onNodeWithTag("instruments.receiver_summary").assertTextContains("18 satellites", substring = true)
+    } finally {
+      compose.waitForIdle()
+      Screenshots.captureScreen("1k-location-instruments")
     }
-    compose.onNodeWithTag("instruments.receiver").assertTextContains("Arrow Gold", substring = true)
-    compose.onNodeWithTag("instruments.receiver").assertTextContains("18 satellites", substring = true)
-    compose.waitForIdle()
-    Screenshots.captureScreen("1k-location-instruments")
   }
 }
