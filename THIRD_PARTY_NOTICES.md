@@ -51,6 +51,14 @@ outside of npm, with their licenses and provenance.
   `apps/portal-web/src/app/items/[id]/map/map-icons.ts` by
   `scripts/gen-map-icons.cjs`, used as map point symbols.
 
+## Lucide icons in the Android field app
+
+- Source: [lucide](https://lucide.dev/) (`lucide-static`), ISC-licensed.
+- What we ship: about 45 glyphs converted from the SVGs to Android
+  vector drawables in `clients/android/core/design/src/main/res/drawable/`
+  (`ic_lucide_*.xml`, and the three tab icons). They give the app the
+  same icon set as the portal and the field PWA.
+
 ## MapLibre Native for Android
 
 - Source: [maplibre/maplibre-native](https://github.com/maplibre/maplibre-native)

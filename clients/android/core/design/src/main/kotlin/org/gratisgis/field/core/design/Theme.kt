@@ -34,3 +34,25 @@ fun GratisGISFieldTheme(
     )
   }
 }
+
+/**
+ * The person's choice of light or dark. System follows the phone; the
+ * other two override it, because an automatic switch to dark at noon in
+ * a shadow is a real failure in the field. Stored per device by the
+ * settings screen (a later phase); [isDark] turns it into the flag
+ * [GratisGISFieldTheme] takes.
+ */
+enum class ThemeMode {
+  System,
+  Light,
+  Dark,
+  ;
+
+  @Composable
+  @ReadOnlyComposable
+  fun isDark(): Boolean = when (this) {
+    System -> isSystemInDarkTheme()
+    Light -> false
+    Dark -> true
+  }
+}

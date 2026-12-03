@@ -31,4 +31,5 @@ dependencies {
   api(composeBom)
   api(libs.androidx.compose.ui)
   api(libs.androidx.compose.material3)
+  testImplementation(libs.junit)
 }
