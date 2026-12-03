@@ -42,4 +42,11 @@
     <string name="capture_settings_title">Genauen Standort erlauben</string>
     <string name="capture_settings_body">Der genaue Standort wird benötigt, um Objekte per GPS zu setzen. Öffnen Sie die Einstellungen, um ihn zu erlauben.</string>
     <string name="capture_settings_open">Einstellungen öffnen</string>
+    <string name="move_pick">Stützpunkt wählen</string>
+    <string name="move_here">Hierher verschieben</string>
+    <string name="move_start_over">Neu beginnen</string>
+    <string name="move_done">Fertig</string>
+    <string name="move_hint_point">Verschieben Sie die Karte, bis das Fadenkreuz dort steht, wo der Punkt sein soll, und tippen Sie auf Hierher verschieben.</string>
+    <string name="move_hint_pick">Verschieben Sie die Karte, bis das Fadenkreuz auf einem Stützpunkt steht, und tippen Sie auf Stützpunkt wählen.</string>
+    <string name="move_hint_picked">Stützpunkt %1$d von %2$d ist umrandet. Verschieben Sie die Karte an die neue Stelle und tippen Sie auf Hierher verschieben.</string>
 </resources>

@@ -154,24 +154,7 @@ class MapRepository(
           account.ownsQueueRow(it) && it.syncStatus != "rejected" && it.syncStatus != "synced" &&
           it.globalId !in cachedIds && it.geometryJson != null
       }
-      .mapNotNull { row ->
-        runCatching {
-          val props = row.propertiesJson?.let { json.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap())
-          kotlinx.serialization.json.buildJsonObject {
-            put("type", JsonPrimitive("Feature"))
-            put("id", JsonPrimitive(row.globalId))
-            put("geometry", json.parseToJsonElement(row.geometryJson!!))
-            put(
-              "properties",
-              kotlinx.serialization.json.buildJsonObject {
-                props.forEach { (k, v) -> put(k, v) }
-                put("_global_id", JsonPrimitive(row.globalId))
-                put("_queued", JsonPrimitive(true))
-              },
-            )
-          }.toString()
-        }.getOrNull()
-      }
+      .mapNotNull { QueuedEdits.featureFromInsert(it) }
   }
 
   private suspend fun descriptorFor(mapId: String): MapDescriptor {

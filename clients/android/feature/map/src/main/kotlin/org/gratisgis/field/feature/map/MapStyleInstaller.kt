@@ -162,6 +162,17 @@ internal object MapStyleInstaller {
           PropertyFactory.circleStrokeWidth(2f),
         ),
     )
+    // The vertex being moved: a ring round its dot.
+    builder.withLayer(
+      CircleLayer("gg-sketch-selected", MapController.SKETCH_SOURCE)
+        .withFilter(Expression.eq(Expression.get("selected"), Expression.literal(true)))
+        .withProperties(
+          PropertyFactory.circleColor(Color.TRANSPARENT),
+          PropertyFactory.circleRadius(12f),
+          PropertyFactory.circleStrokeColor(Color.parseColor("#2563eb")),
+          PropertyFactory.circleStrokeWidth(3f),
+        ),
+    )
   }
 
   /** Design 1d: a 12 px info-blue dot inside a 30 px halo at 18 percent. */

@@ -64,6 +64,26 @@ object QueuedEdits {
   }
 
   /**
+   * A feature this device created and has not sent: its queued insert
+   * as a GeoJSON Feature, marked `_queued`. Null when the row has no
+   * geometry or does not parse.
+   */
+  fun featureFromInsert(row: QueueEntity): String? {
+    val geometry = row.geometryJson ?: return null
+    return runCatching {
+      val props = row.propertiesJson?.let { json.parseToJsonElement(it) as? JsonObject } ?: JsonObject(emptyMap())
+      JsonObject(
+        linkedMapOf(
+          "type" to JsonPrimitive("Feature"),
+          "id" to JsonPrimitive(row.globalId),
+          "geometry" to json.parseToJsonElement(geometry),
+          "properties" to JsonObject(props + mapOf("_global_id" to JsonPrimitive(row.globalId), "_queued" to JsonPrimitive(true))),
+        ),
+      ).toString()
+    }.getOrNull()
+  }
+
+  /**
    * [cached] feature texts for one layer with the queued edits of the
    * collection laid over them. Only features that have a counting row are
    * parsed; the rest pass through as text.

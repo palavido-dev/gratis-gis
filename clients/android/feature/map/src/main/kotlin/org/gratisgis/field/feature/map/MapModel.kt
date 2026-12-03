@@ -75,7 +75,13 @@ data class MapLayerSpec(
 }
 
 /** What a tap on a feature reports. M3 builds the details screen on it. */
-data class IdentifiedFeature(val dataLayerId: String, val layerKey: String, val globalId: String)
+data class IdentifiedFeature(
+  val dataLayerId: String,
+  val layerKey: String,
+  val globalId: String,
+  /** The colour the layer is drawn in, for the details header. */
+  val swatch: String? = null,
+)
 
 /** Parsing of the portal's map and basemap items, and the layer order. */
 object MapDescriptors {
