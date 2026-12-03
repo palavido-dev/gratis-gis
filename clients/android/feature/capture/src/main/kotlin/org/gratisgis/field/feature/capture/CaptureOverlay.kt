@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -57,6 +58,7 @@ import org.gratisgis.field.core.design.ThumbStackBottom
 import org.gratisgis.field.core.design.Spacing
 import org.gratisgis.field.core.design.StatusChip
 import org.gratisgis.field.core.design.headerBottom
+import org.gratisgis.field.core.design.reportHeight
 import org.gratisgis.field.core.location.GpsBand
 import org.gratisgis.field.core.location.GpsBanner
 import org.gratisgis.field.core.location.GpsBanners
@@ -101,6 +103,8 @@ fun CaptureOverlay(
   onOpenLocation: (() -> Unit)? = null,
   /** False while something else (moving a vertex) owns the map: the add button hides. */
   showAdd: Boolean = true,
+  /** The placement panel's height while it is up (zero otherwise), so the map can lift Locate above it. */
+  onPanelHeightChange: (Dp) -> Unit = {},
 ) {
   val ui by viewModel.state.collectAsStateWithLifecycle()
   val loc by location.state.collectAsStateWithLifecycle()
@@ -219,7 +223,7 @@ fun CaptureOverlay(
           banner = banner,
           onReticle = { viewModel.placeAtReticle(controller.cameraCenter.value) },
           viewModel = viewModel,
-          modifier = Modifier.align(Alignment.BottomCenter),
+          modifier = Modifier.align(Alignment.BottomCenter).reportHeight(onPanelHeightChange),
         )
       }
     }

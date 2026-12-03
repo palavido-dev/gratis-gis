@@ -26,8 +26,17 @@ enum class Handedness {
   }
 }
 
-/** The hand in use, read by the map's controls and the Add button so they land on the same side. */
+/**
+ * The hand in use, read by the map's controls and the Add button so they land on the same side.
+ * It is provided around the map only; a screen outside the map that reads it gets Right.
+ */
 val LocalHandedness = compositionLocalOf { Handedness.Right }
 
 /** Distance of the Add button from the bottom of the map area (above the navigation bar). */
 val ThumbStackBottom: Dp = s24
+
+/** The height of the stack above the Add button: a gap, Locate, a gap and Layers. */
+val ThumbStackAboveAdd: Dp = Spacing.s12 + Spacing.mapControl * 2 + Spacing.s8
+
+/** Where the top of the whole stack (Add, Locate, Layers) ends, measured from the bottom of the map area. */
+val ThumbStackTop: Dp = ThumbStackBottom + Spacing.fab + ThumbStackAboveAdd

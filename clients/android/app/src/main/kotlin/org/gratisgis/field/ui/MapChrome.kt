@@ -59,7 +59,8 @@ internal fun HeaderChips(waiting: Int, refused: Int, online: Boolean, compact: B
   if (!online && !merged) {
     val offline = stringResource(MapR.string.map_offline)
     StatusChip(
-      label = if (compact) "" else offline,
+      // Alone, Offline is spelled out: it is the one status to read at a glance in sun.
+      label = if (compact && (waiting > 0 || refused > 0)) "" else offline,
       tone = FieldTone.Warn,
       icon = FieldIcons.wifiOff,
       modifier = Modifier.testTag("map.status.offline"),

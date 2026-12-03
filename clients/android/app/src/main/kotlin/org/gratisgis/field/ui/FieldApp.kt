@@ -331,6 +331,8 @@ private fun MapTab(
   BackHandler(enabled = bareMap) { onLeave() }
 
   val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
+  // The height of the placement or Move panel at the bottom, so Locate and Layers stay above it.
+  var panelHeight by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
   CompositionLocalProvider(LocalHandedness provides Handedness.of(leftHanded)) {
   Box(modifier.fillMaxSize()) {
     MapScreen(
@@ -352,6 +354,7 @@ private fun MapTab(
       offlineInActions = true,
       headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
       onMore = { moreOpen = true },
+      bottomObstruction = panelHeight,
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(
@@ -364,6 +367,7 @@ private fun MapTab(
       },
       onOpenLocation = { open(LocationInstrumentsDestination) },
       showAdd = featureRef == null,
+      onPanelHeightChange = { panelHeight = it },
     )
 
     if (featureRef != null && pending == null) {
@@ -372,6 +376,7 @@ private fun MapTab(
         controller = controller,
         onChange = { next -> onFeature(next?.toJson()) },
         onTakePhoto = { target -> open(CameraDestination.from(target)) },
+        onPanelHeightChange = { panelHeight = it },
       )
     }
 

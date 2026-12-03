@@ -2,6 +2,8 @@
 package org.gratisgis.field
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.test.core.app.ActivityScenario
@@ -106,5 +108,26 @@ class MapChromeTest {
     assertTrue("Layers follows it", bounds("map.layers").center.x < screen.center.x)
     assertTrue("Locate follows it", bounds("map.locate").center.x < screen.center.x)
     Screenshots.captureScreen("map-thumb-stack-left")
+  }
+
+  @Test
+  fun locateAndLayersStayAboveThePlacementPanel() {
+    openMap()
+    flow.tap("capture.add")
+    flow.tap("capture.template.points")
+    flow.waitForTag("capture.panel")
+    // The panel lays out, reports its height, and the stack lifts: wait for it to be clear.
+    flow.waitFor(what = "Locate to clear the placement panel") { bounds("map.locate").bottom <= bounds("capture.panel").top }
+    assertTrue(bounds("map.layers").bottom <= bounds("map.locate").top)
+    compose.onNodeWithTag("map.locate").assertIsDisplayed()
+    Screenshots.captureScreen("map-placing-locate-above-panel")
+  }
+
+  @Test
+  fun offlineIsSpelledOutWhenItIsTheOnlyChip() {
+    openMap()
+    flow.goOffline()
+    flow.waitForTag("map.status.offline")
+    compose.onNodeWithTag("map.status.offline").assertTextContains("Offline", substring = true, includeEmptyTextContent = false)
   }
 }

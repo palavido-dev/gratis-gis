@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -59,6 +60,7 @@ import org.gratisgis.field.core.design.StatusChip
 import org.gratisgis.field.core.design.Handedness
 import org.gratisgis.field.core.design.LocalHandedness
 import org.gratisgis.field.core.design.ThumbStackBottom
+import org.gratisgis.field.core.design.ThumbStackTop
 import org.gratisgis.field.core.design.headerBottom
 import org.gratisgis.field.core.design.FieldIcon
 import org.gratisgis.field.core.design.FieldIcons
@@ -101,6 +103,8 @@ fun MapScreen(
   /** The header's chips after the Offline one (the queue and refused counts), supplied by the app. */
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit = {},
   offlineInActions: Boolean = false,
+  /** Height of a panel across the bottom (placing, moving): the thumb stack lifts above it. */
+  bottomObstruction: Dp = 0.dp,
   /** Opens the app's More menu. The header shows its button only when this is set. */
   onMore: (() -> Unit)? = null,
 ) {
@@ -168,6 +172,7 @@ fun MapScreen(
         onBack = onBack,
         headerActions = headerActions,
         offlineInActions = offlineInActions,
+        bottomObstruction = bottomObstruction,
         onMore = onMore,
         repository = repository,
       )
@@ -188,6 +193,7 @@ private fun MapContentView(
   onBack: (() -> Unit)?,
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit,
   offlineInActions: Boolean,
+  bottomObstruction: Dp,
   onMore: (() -> Unit)?,
   repository: MapRepository,
 ) {
@@ -218,8 +224,8 @@ private fun MapContentView(
     m.uiSettings.logoGravity = gravity
     m.uiSettings.setLogoMargins(margin, margin, margin, margin)
     m.uiSettings.attributionGravity = gravity
-    // The attribution sits beside the logo, which is about 80dp wide.
-    val besideLogo = with(density) { 92.dp.roundToPx() }
+    // The attribution sits beside the logo: MapLibre's own 92dp, plus the extra logo margin set above (its default is 4dp).
+    val besideLogo = with(density) { (92.dp + (Spacing.s12 - 4.dp)).roundToPx() }
     if (ornamentHand == Handedness.Right) m.uiSettings.setAttributionMargins(besideLogo, margin, margin, margin)
     else m.uiSettings.setAttributionMargins(margin, margin, besideLogo, margin)
   }
@@ -375,7 +381,7 @@ private fun MapContentView(
       OnlineOnlyNotice(
         onOpen = { onOpenCollection(content.collectionId) },
         // Above the thumb stack (Add, Locate, Layers), which would otherwise cover its button.
-        modifier = Modifier.align(Alignment.BottomCenter).padding(start = Spacing.s12, end = Spacing.s12, bottom = ThumbStackBottom + Spacing.fab + Spacing.s12 + Spacing.mapControl * 2 + Spacing.s16),
+        modifier = Modifier.align(Alignment.BottomCenter).padding(start = Spacing.s12, end = Spacing.s12, bottom = ThumbStackTop + Spacing.s8),
       )
     }
 
@@ -387,7 +393,8 @@ private fun MapContentView(
       Modifier
         .align(hand.stackCorner)
         .padding(horizontal = Spacing.s16 + (Spacing.fab - Spacing.mapControl) / 2)
-        .padding(bottom = ThumbStackBottom + Spacing.fab + Spacing.s12),
+        // Above the Add button; above a placement or Move panel when one is up, as the web app keeps Locate above its sheet.
+        .padding(bottom = maxOf(ThumbStackBottom + Spacing.fab + Spacing.s12, bottomObstruction + Spacing.s8)),
       verticalArrangement = Arrangement.spacedBy(Spacing.s8),
     ) {
       MapControl(
