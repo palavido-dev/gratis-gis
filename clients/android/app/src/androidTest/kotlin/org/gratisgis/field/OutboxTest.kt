@@ -203,11 +203,12 @@ class OutboxTest {
     list.performScrollToNode(hasTestTag("outbox.status.Failed"))
     compose.onNodeWithText("Species is not one of the allowed values for this layer.").assertIsDisplayed()
     list.performScrollToNode(hasTestTag("outbox.status.Conflict"))
-    // The tab badge counts everything not yet sent.
-    compose.onNodeWithTag("badge.outbox", useUnmergedTree = true).assertExists()
-    assertTrue(compose.onAllNodesWithText("4", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
     compose.waitForIdle()
     Screenshots.captureScreen("outbox-four-states-top")
+    // On the Collections list, the Outbox button's badge counts everything not yet sent.
+    compose.onNodeWithTag("nav.back").performClick()
+    compose.waitUntil(20_000) { compose.onAllNodesWithTag("badge.outbox", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+    assertTrue(compose.onAllNodesWithText("4", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
   }
 
   @Test

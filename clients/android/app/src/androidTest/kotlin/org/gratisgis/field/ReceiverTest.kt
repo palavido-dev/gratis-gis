@@ -104,7 +104,10 @@ class ReceiverTest {
     waitFor(what = "the fixture collection") {
       compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
     }
+    // Nothing is downloaded, so the row opens the page; the map is drawn online from there.
     compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
+    waitForTag("collection.open_online")
+    compose.onNodeWithTag("collection.open_online").performClick()
     waitForTag("capture.gps_banner")
     waitFor(what = "the receiver's name on the banner") {
       try {
