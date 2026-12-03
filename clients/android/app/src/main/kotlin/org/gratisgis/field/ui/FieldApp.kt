@@ -3,6 +3,10 @@ package org.gratisgis.field.ui
 
 import androidx.compose.foundation.layout.Box
 import org.gratisgis.field.core.design.FieldHeader
+import org.gratisgis.field.core.design.Spacing
+import org.gratisgis.field.core.design.headerBottom
+import org.gratisgis.field.feature.outbox.observeRows
+import org.gratisgis.field.feature.outbox.OutboxModel
 import org.gratisgis.field.core.design.Handedness
 import org.gratisgis.field.core.design.LocalHandedness
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -30,6 +34,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -369,6 +375,20 @@ private fun MapTab(
       showAdd = featureRef == null,
       onPanelHeightChange = { panelHeight = it },
     )
+
+    // A low battery says so, with a way to send what is waiting while there is still charge.
+    val battery by rememberBattery()
+    val queueRows by remember(app) { app.outboxEnvironment.observeRows() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val unsent = OutboxModel.summary(queueRows).let { it.waiting + it.sending }
+    battery?.takeIf { it.level != BatteryLevel.Fine }?.let { reading ->
+      BatteryNotice(
+        reading = reading,
+        waiting = if (online) unsent else 0,
+        onOutbox = { open(OutboxDestination) },
+        // Under the GPS pill, and clear of the zoom column on the right.
+        modifier = Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = 72.dp),
+      )
+    }
 
     if (featureRef != null && pending == null) {
       FeatureHost(

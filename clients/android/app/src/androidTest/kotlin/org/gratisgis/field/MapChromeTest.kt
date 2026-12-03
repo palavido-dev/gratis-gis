@@ -5,11 +5,13 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.gratisgis.field.core.testing.Screenshots
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -31,6 +33,7 @@ class MapChromeTest {
     scenario?.close()
     flow.app.connectivity.setOverride(null)
     flow.app.settings.leftHanded = false
+    flow.app.useLocationSource(null)
   }
 
   private fun openMap() {
@@ -129,5 +132,61 @@ class MapChromeTest {
     flow.goOffline()
     flow.waitForTag("map.status.offline")
     compose.onNodeWithTag("map.status.offline").assertTextContains("Offline", substring = true)
+  }
+
+  @Test
+  fun theGpsPillSaysTheSourceTheAccuracyAndABandWord() {
+    FixtureSession.install(signedIn = true)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.download()
+    val gps = flow.useManualLocation()
+    flow.openOnMap()
+    gps.emit(38.3581, -81.6349, accuracyM = 3.0)
+    flow.waitForTag("capture.gps_banner")
+    flow.waitFor(what = "the accuracy in the pill") {
+      runCatching { compose.onNodeWithTag("capture.gps_banner").assertTextContains("Excellent", substring = true) }.isSuccess
+    }
+    compose.onNodeWithTag("capture.gps_banner").assertTextContains("GPS", substring = true)
+    Screenshots.captureScreen("map-gps-pill-band")
+  }
+
+  @Test
+  fun theIdleMapDoesNotAskForTheFastGpsRateButPlacingDoes() {
+    FixtureSession.install(signedIn = true)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.download()
+    val gps = flow.useManualLocation()
+    flow.openOnMap()
+    assertEquals(0, gps.fastHolders)
+    flow.tap("capture.add")
+    flow.tap("capture.template.points")
+    flow.waitForTag("capture.panel")
+    flow.waitFor(what = "the fast rate while placing") { gps.fastHolders > 0 }
+    flow.tap("capture.cancel")
+    flow.waitFor(what = "the rate to drop when placing ends") { gps.fastHolders == 0 }
+  }
+
+  @Test
+  fun aLowBatterySaysSoWithAWayToSend() {
+    openMap()
+    val shell = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+    // Read the output to the end: the command is only finished when its stream is.
+    fun adb(cmd: String) {
+      android.os.ParcelFileDescriptor.AutoCloseInputStream(shell.executeShellCommand(cmd)).use { it.readBytes() }
+    }
+    try {
+      adb("dumpsys battery unplug")
+      adb("dumpsys battery set status 3")
+      adb("dumpsys battery set level 15")
+      flow.waitForTag("map.battery")
+      compose.onNodeWithText("15%", substring = true).assertIsDisplayed()
+      Screenshots.captureScreen("map-battery-low")
+      adb("dumpsys battery set level 80")
+      flow.waitFor(what = "the notice to go") { !flow.hasTag("map.battery") }
+    } finally {
+      adb("dumpsys battery reset")
+    }
   }
 }

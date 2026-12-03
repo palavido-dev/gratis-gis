@@ -23,8 +23,13 @@
     <string name="capture_gps_off">GPS ist aus</string>
     <string name="capture_gps_no_permission">Standort ist aus. Zum Erlauben tippen.</string>
     <string name="capture_gps_accuracy">GPS ±%1$s m</string>
-    <string name="capture_gps_accuracy_sats">GPS ±%1$s m · %2$d Satelliten</string>
-    <string name="capture_gps_receiver">%1$s ±%2$s m</string>
+    <string name="capture_band_excellent">Ausgezeichnet</string>
+    <string name="capture_band_good">Gut</string>
+    <string name="capture_band_fair">Mittel</string>
+    <string name="capture_band_poor">Schlecht</string>
+    <string name="capture_gps_with_band">%1$s · %2$s</string>
+    <string name="capture_gps_receiver">±%2$s m · %1$s</string>
+    <string name="capture_gps_receiver_band">±%2$s m · %3$s · %1$s</string>
     <string name="capture_gps_accuracy_unknown">GPS, Genauigkeit unbekannt</string>
     <string name="capture_permission_title">Ihren Standort verwenden?</string>
     <string name="capture_permission_body">GratisGIS verwendet Ihren Standort, um neue Objekte dort zu platzieren, wo Sie stehen. Er wird nur gelesen, solange die App geöffnet ist, und nur mit den Objekten gespeichert, die Sie senden.</string>

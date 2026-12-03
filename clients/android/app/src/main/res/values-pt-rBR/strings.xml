@@ -72,6 +72,8 @@
     <string name="collections_manage">Gerenciar esta coleção</string>
     <string name="collection_open_online">Abrir somente online</string>
     <string name="collection_open_online_needs_connection">Precisa de conexão</string>
+    <string name="battery_notice">Bateria %1$d%%. Carga baixa.</string>
+    <string name="battery_notice_send">Bateria %1$d%%. Envie o que você tem.</string>
     <string name="map_chip_sync">Sinc. %1$d</string>
     <plurals name="map_chip_queued">
         <item quantity="one">%1$d na fila</item>
