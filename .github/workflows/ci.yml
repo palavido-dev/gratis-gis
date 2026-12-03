@@ -722,10 +722,6 @@ jobs:
           ./gradlew --no-daemon --console=plain --no-build-cache :core:database:kspDebugKotlin --rerun
           git diff --exit-code -- core/database/schemas
 
-      - name: TEMP print schema 8
-        working-directory: clients/android
-        run: cat core/database/schemas/*/8.json
-
       - name: Upload unit test reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
