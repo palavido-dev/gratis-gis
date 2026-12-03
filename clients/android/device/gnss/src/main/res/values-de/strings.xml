@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="track_channel_name">Streckenaufzeichnung</string>
+    <string name="track_notification_title">Strecke wird aufgezeichnet</string>
+    <string name="track_notification_text">%1$d Punkte · %2$s</string>
+    <string name="track_notification_stop">Stopp</string>
+    <string name="loc_title">Standort und Instrumente</string>
+    <string name="loc_phone_gps">GPS des Telefons</string>
+    <string name="loc_in_use">In Benutzung</string>
+    <string name="loc_waiting">Warten auf eine Position</string>
+    <string name="loc_connection_bluetooth">Bluetooth</string>
+    <string name="loc_connection_usb">USB</string>
+    <string name="loc_satellites">%1$d Satelliten</string>
+    <string name="loc_accuracy">±%1$s m</string>
+    <string name="loc_hdop">HDOP</string>
+    <string name="loc_pdop">PDOP</string>
+    <string name="loc_corrections">Korrekturen</string>
+    <string name="loc_corrections_age">%1$s s alt</string>
+    <string name="loc_link_connecting">Verbindung mit %1$s</string>
+    <string name="loc_link_no_fix">%1$s ist verbunden, hat aber noch keine Position</string>
+    <string name="loc_link_failed">%1$s nicht erreichbar: %2$s. Neuer Versuch in %3$d s.</string>
+    <string name="loc_phone_fallback">Bis der Empfänger eine Position sendet, wird das GPS des Telefons verwendet.</string>
+    <string name="loc_track_title">Streckenaufzeichnung</string>
+    <string name="loc_track_subtitle">Zeichnet Ihre Route bei ausgeschaltetem Bildschirm auf</string>
+    <string name="loc_track_recording">Aufzeichnung: %1$d Punkte, %2$s</string>
+    <string name="loc_track_need_location">Erlauben Sie den Standort, um eine Strecke aufzuzeichnen.</string>
+    <string name="loc_tracks_recent">Letzte Strecken</string>
+    <string name="loc_tracks_none">Noch keine Strecken.</string>
+    <string name="loc_track_summary">%1$d Punkte · %2$s</string>
+    <string name="loc_track_share">GPX teilen</string>
+    <string name="loc_receivers_title">Empfänger</string>
+    <string name="loc_receivers_help">Koppeln Sie zuerst einen Bluetooth-Empfänger in den Systemeinstellungen. USB-Empfänger erscheinen, sobald sie angeschlossen sind.</string>
+    <string name="loc_bluetooth_allow">Bluetooth-Zugriff erlauben</string>
+    <string name="loc_none_found">Keine gekoppelten Bluetooth-Empfänger oder seriellen USB-Geräte gefunden.</string>
+    <string name="loc_use">Verwenden</string>
+    <string name="loc_stop_using">%1$s nicht mehr verwenden</string>
+    <string name="loc_refresh">Aktualisieren</string>
+    <string name="loc_usb_denied">Der USB-Zugriff wurde nicht erlaubt.</string>
+    <string name="loc_untested">Die Unterstützung externer Empfänger wurde noch nicht mit echter Hardware getestet.</string>
+</resources>

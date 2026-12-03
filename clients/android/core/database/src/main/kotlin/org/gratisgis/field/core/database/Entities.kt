@@ -3,6 +3,7 @@ package org.gratisgis.field.core.database
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -247,4 +248,49 @@ data class BlobEntity(
    * reused only while this is under [BlobStates.STORAGE_REUSE_MS] old.
    */
   val storedAt: String? = null,
+)
+
+/**
+ * A recorded track (G1): one walk with the track log switched on. Kept on
+ * the device; there is no server table for it yet, so it leaves as a GPX
+ * file. [endedAt] is null while it is still recording.
+ */
+@Entity(tableName = "track", indices = [Index(value = ["startedAt"])])
+data class TrackEntity(
+  @PrimaryKey val id: String,
+  val name: String,
+  /** ISO 8601, UTC. */
+  val startedAt: String,
+  val endedAt: String? = null,
+  val pointCount: Int = 0,
+  val distanceM: Double = 0.0,
+  /** Who recorded it and on which portal; see [CollectionEntity.ownerUserId]. */
+  val ownerUserId: String? = null,
+  val portal: String? = null,
+)
+
+/** One position of a [TrackEntity]. [source] is `device` or `external` (a Bluetooth or USB receiver). */
+@Entity(
+  tableName = "track_point",
+  foreignKeys = [
+    ForeignKey(
+      entity = TrackEntity::class,
+      parentColumns = ["id"],
+      childColumns = ["trackId"],
+      onDelete = ForeignKey.CASCADE,
+    ),
+  ],
+  indices = [Index(value = ["trackId", "fixAtMs"])],
+)
+data class TrackPointEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val trackId: String,
+  val lat: Double,
+  val lon: Double,
+  val altitudeM: Double? = null,
+  val accuracyM: Double? = null,
+  val speedMps: Double? = null,
+  /** Wall clock time of the fix, epoch milliseconds. */
+  val fixAtMs: Long,
+  val source: String,
 )

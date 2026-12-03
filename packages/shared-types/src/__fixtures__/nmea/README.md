@@ -4,7 +4,7 @@ Recorded-style NMEA 0183 logs used by the TypeScript spec and by the
 Android tests (`clients/android/device/gnss`), so web and Android are
 checked against the same bytes. They are synthetic (no receiver was
 attached to produce them) but shaped like u-blox and Trimble output:
-CRLF line endings, mixed GP and GN talkers, GSV and PUBX lines the
+mixed GP and GN talkers, GSV and PUBX lines the
 parser ignores, and a few damaged lines.
 
 | File | What it holds |

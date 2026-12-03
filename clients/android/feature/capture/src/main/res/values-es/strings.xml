@@ -24,6 +24,7 @@
     <string name="capture_gps_no_permission">La ubicación está desactivada. Toque para permitirla.</string>
     <string name="capture_gps_accuracy">GPS ±%1$s m</string>
     <string name="capture_gps_accuracy_sats">GPS ±%1$s m · %2$d satélites</string>
+    <string name="capture_gps_receiver">%1$s ±%2$s m</string>
     <string name="capture_gps_accuracy_unknown">GPS, precisión desconocida</string>
     <string name="capture_permission_title">¿Usar su ubicación?</string>
     <string name="capture_permission_body">GratisGIS usa su ubicación para colocar los nuevos elementos donde usted está. Solo la lee mientras la aplicación está abierta y solo se guarda con los elementos que envía.</string>

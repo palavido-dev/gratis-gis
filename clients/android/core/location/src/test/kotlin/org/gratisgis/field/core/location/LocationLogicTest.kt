@@ -147,3 +147,38 @@ class LocationLogicTest {
     )
   }
 }
+
+class LocationMergeTest {
+  private fun fix(at: Long, lat: Double = 38.0, acc: Double = 0.02) =
+    GpsFix(lat = lat, lon = -78.0, accuracyM = acc, fixAtMs = 1_000, elapsedMs = at, satellitesUsed = 18)
+
+  private val receiver = ReceiverInfo("Arrow Gold", "bluetooth", fixType = 4, hdop = 0.7)
+
+  private val device = LocationState(permissionGranted = false, providerEnabled = false, fix = null)
+
+  @Test
+  fun `a fresh receiver fix wins and needs no location permission`() {
+    val external = LocationState(fix = fix(at = 10_000), receiver = receiver)
+    val merged = LocationMerge.merge(device, external, nowElapsedMs = 12_000)
+    assertEquals(0.02, merged.fix?.accuracyM)
+    assertEquals(receiver, merged.receiver)
+    assertTrue(merged.permissionGranted)
+    assertTrue(merged.providerEnabled)
+    assertTrue(GpsBanners.of(merged, 12_000) is GpsBanner.Accuracy)
+  }
+
+  @Test
+  fun `a silent receiver hands back to the device gps`() {
+    val own = LocationState(permissionGranted = true, fix = fix(at = 20_000, acc = 6.0, lat = 39.0))
+    val external = LocationState(fix = fix(at = 10_000), receiver = receiver)
+    val merged = LocationMerge.merge(own, external, nowElapsedMs = 20_500)
+    assertEquals(39.0, merged.fix?.lat)
+    assertNull(merged.receiver)
+  }
+
+  @Test
+  fun `a connected receiver with no fix yet changes nothing`() {
+    val external = LocationState(fix = null, receiver = receiver)
+    assertEquals(device, LocationMerge.merge(device, external, nowElapsedMs = 1_000))
+  }
+}

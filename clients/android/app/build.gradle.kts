@@ -123,6 +123,7 @@ dependencies {
   implementation(project(":core:database"))
   implementation(project(":core:design"))
   implementation(project(":core:location"))
+  implementation(project(":device:gnss"))
   implementation(project(":feature:map"))
   implementation(project(":feature:capture"))
   implementation(project(":feature:forms"))

@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: use an external GNSS receiver. Pair a Bluetooth receiver in the phone's settings, or plug a USB one in, then pick it on the Location screen (tap the GPS banner on the Map tab). Its position, with the receiver's own accuracy estimate and fix type (such as RTK fixed), is used for capture while it flows, and the phone's GPS takes over if it stops. The NMEA reader is the same code as the web app's, now shared. Not yet tested on real receivers.
+- Android field app: a track log. Switch it on from the Location screen and the app records your route with the screen off (a notification with a Stop button shows while it runs), keeps tracks on the phone, and shares one as a GPX file.
 - Demo reset: `infra/restore-golden.sh` no longer logs "could not add offline_access to the default role" on every run. It now reads the default role the same way `deploy.sh` does, and says so when the role already includes offline_access.
 - Upgrade script: the free disk check now wants 20 GB for building (it was 6 GB), which matches what the point-cloud image needs at its peak, and offers to clear Docker's build cache when space is short. It looks again after the safety copy, before it builds anything, and stops with the old site running if there is still not enough room.
 - Upgrade script: when an upgrade fails because the disk filled up, the automatic way back now frees space first (a reserve file set aside at the start and Docker's build cache) and keeps going even if its own log cannot be written. Before, it could stop halfway and leave you to run `--rollback` by hand.

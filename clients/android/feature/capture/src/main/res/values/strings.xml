@@ -24,6 +24,7 @@
     <string name="capture_gps_no_permission">Location is off. Tap to allow.</string>
     <string name="capture_gps_accuracy">GPS ±%1$s m</string>
     <string name="capture_gps_accuracy_sats">GPS ±%1$s m · %2$d satellites</string>
+    <string name="capture_gps_receiver">%1$s ±%2$s m</string>
     <string name="capture_gps_accuracy_unknown">GPS, accuracy unknown</string>
     <string name="capture_permission_title">Use your location?</string>
     <string name="capture_permission_body">GratisGIS uses your location to place new features where you are standing. It reads it only while the app is open, and it is saved only with the features you submit.</string>
