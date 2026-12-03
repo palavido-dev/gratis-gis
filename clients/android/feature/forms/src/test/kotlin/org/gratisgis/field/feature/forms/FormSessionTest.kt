@@ -27,13 +27,17 @@ class FormSessionTest {
     var issues: List<ValidationIssue> = emptyList()
     var prune: ((JsonObject) -> JsonObject) = { it }
     var calc: ((JsonObject) -> JsonObject) = { it }
+    val validated = mutableListOf<JsonObject>()
 
     override suspend fun state(form: JsonObject, response: JsonObject): List<QuestionState> {
       seenSchemas += form
       return listOf(QuestionState("a", "a", visible, required = true, readOnly = false))
     }
     override suspend fun applyCalculations(form: JsonObject, response: JsonObject) = calc(response)
-    override suspend fun validate(form: JsonObject, response: JsonObject) = issues
+    override suspend fun validate(form: JsonObject, response: JsonObject): List<ValidationIssue> {
+      validated += response
+      return issues
+    }
     override suspend fun pruneHidden(form: JsonObject, response: JsonObject) = prune(response)
   }
 
@@ -174,5 +178,22 @@ class FormSessionTest {
     var snap = s.open(JsonObject(emptyMap()))
     snap = s.set(snap, "sig", AnswerCodec.fromBlobIds(listOf("s1")))
     assertEquals(AnswerCodec.fromBlobIds(listOf("s1")), snap.response["sig"])
+  }
+
+  @Test
+  fun theEngineIsShownTheRealSizeAndTypeOfEachAttachedFile() = runTest {
+    val fileSchema = Json.parseToJsonElement(
+      """{"title":"T","questions":[{"id":"doc","type":"file","label":"Doc","maxBytes":1000}]}""",
+    ).jsonObject
+    val e = FakeEngine()
+    val s = FormSession(fileSchema, e)
+    s.blobFacts = mapOf("blob-1" to BlobFacts("notes.pdf", "application/pdf", 5000))
+    val snap = s.open(JsonObject(emptyMap()))
+    val withFile = s.set(snap, "doc", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("blob-1"))), null)
+    s.submit(withFile)
+    val seen = (e.validated.last()["doc"] as kotlinx.serialization.json.JsonArray).single() as JsonObject
+    assertEquals(JsonPrimitive(5000L), seen["sizeBytes"])
+    assertEquals(JsonPrimitive("application/pdf"), seen["mimeType"])
+    assertEquals(JsonPrimitive("notes.pdf"), seen["name"])
   }
 }

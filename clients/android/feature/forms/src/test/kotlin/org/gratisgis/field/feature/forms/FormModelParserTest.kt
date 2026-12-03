@@ -167,4 +167,17 @@ class FormModelParserTest {
     assertFalse("loc" in stripped.toString().replace("geometryQuestionId\":\"loc", ""))
     assertNull(FormModelParser.withoutQuestion(schema, null)["nothing"])
   }
+
+  @Test
+  fun aBarcodeQuestionKeepsItsAcceptedFormats() {
+    val schema = Json.parseToJsonElement(
+      """{"title":"T","questions":[
+        {"id":"a","type":"barcode","label":"A","formats":["code128","qr"]},
+        {"id":"b","type":"barcode","label":"B"}
+      ]}""",
+    ).jsonObject
+    val model = FormModelParser.parse(schema)
+    assertEquals(listOf("code128", "qr"), model.find("a")!!.formats)
+    assertEquals(emptyList<String>(), model.find("b")!!.formats)
+  }
 }

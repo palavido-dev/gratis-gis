@@ -42,6 +42,9 @@ sealed interface SubmitOutcome {
   ) : SubmitOutcome
 }
 
+/** A kept file's name, type and size as the device holds it. */
+data class BlobFacts(val fileName: String, val mimeType: String, val sizeBytes: Long)
+
 /**
  * One open form: the cached schema, the engine, and the operations the
  * screen needs. Immutable snapshots in, snapshots out, so the view
@@ -66,6 +69,14 @@ class FormSession(schema: JsonObject, private val engine: FormEngine) {
   /** Blob questions whose engine check needs an attachment object, not an id. */
   private val standInIds: Set<String> =
     collect(model.questions) { it.kind == QuestionKind.SIGNATURE || it.kind == QuestionKind.AUDIO || it.kind == QuestionKind.FILE }.toSet()
+
+  /**
+   * What the device knows about each attached file, by blob id: its real
+   * type and size. The engine checks a question's `maxBytes` and file
+   * types against these, so they must be current before a validate.
+   */
+  @Volatile
+  var blobFacts: Map<String, BlobFacts> = emptyMap()
 
   /** Start from [initial] (a restored draft or empty). */
   suspend fun open(initial: JsonObject): FormSnapshot = refresh(FormSnapshot(response = initial))
@@ -138,10 +149,11 @@ class FormSession(schema: JsonObject, private val engine: FormEngine) {
         if (k !in standInIds) v else JsonArray(
           (v as? JsonArray).orEmpty().map { id ->
             val text = (id as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val facts = blobFacts[text]
             buildJsonObject {
-              put("name", text)
-              put("mimeType", "application/octet-stream")
-              put("sizeBytes", 0)
+              put("name", facts?.fileName ?: text)
+              put("mimeType", facts?.mimeType ?: "application/octet-stream")
+              put("sizeBytes", facts?.sizeBytes ?: 0L)
               put("url", "/api/portal/storage/pending/$text")
             }
           },

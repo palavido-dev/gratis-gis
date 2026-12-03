@@ -41,5 +41,5 @@
     <string name="form_drift_title">Ce formulaire a changé après le début de cet enregistrement</string>
     <string name="form_drift_body">La couche a été mise à jour pendant que cet enregistrement attendait. Relisez les réponses avant de l’envoyer.</string>
     <string name="form_drift_review">Relire les réponses</string>
-    <string name="form_file_too_large">Ce fichier dépasse %1$d Mo, le maximum accepté par ce portail.</string>
+    <string name="form_file_too_large">Ce fichier dépasse %1$s, la limite de cette question.</string>
 </resources>

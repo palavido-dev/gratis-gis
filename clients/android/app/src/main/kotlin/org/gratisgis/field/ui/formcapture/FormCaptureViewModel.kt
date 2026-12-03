@@ -32,7 +32,9 @@ import org.gratisgis.field.core.database.DraftEntity
 import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.engine.CallResult
+import org.gratisgis.field.core.location.GpsBanners
 import org.gratisgis.field.core.location.GpsFix
+import org.gratisgis.field.feature.forms.BlobFacts
 import org.gratisgis.field.feature.camera.FileTooLargeException
 import org.gratisgis.field.feature.camera.MediaSaver
 import org.gratisgis.field.feature.camera.PhotoTarget
@@ -211,6 +213,7 @@ class FormCaptureViewModel(
         .distinctUntilChanged()
         .flatMapLatest { ids -> app.blobStore.observe(ids) }
         .collect { rows ->
+          s.blobFacts = rows.associate { it.id to BlobFacts(it.fileName, it.mimeType, it.sizeBytes) }
           _state.update { st ->
             st.copy(blobs = rows.associate { it.id to BlobInfo(it.fileName, it.mimeType, it.sizeBytes, it.filePath) })
           }
@@ -366,21 +369,29 @@ class FormCaptureViewModel(
           if (c.moveToFirst()) name = c.getString(0)
         }
         val mime = resolver.getType(uri) ?: "application/octet-stream"
+        // The question's own cap, never above the portal's, as the web does.
+        val cap = question(questionKey)?.maxBytes?.takeIf { it > 0 }?.let { minOf(it, MediaSaver.MAX_ATTACHMENT_BYTES) }
+          ?: MediaSaver.MAX_ATTACHMENT_BYTES
         val ext = MediaSaver.safeExtension(name, "bin")
         val input = resolver.openInputStream(uri) ?: error("The file could not be opened.")
         val row = input.use {
           MediaSaver(app.blobStore).copyFrom(
-            photoTarget(questionKey), owner, it, ext, mime, name ?: "file.$ext", MediaSaver.MAX_ATTACHMENT_BYTES,
+            photoTarget(questionKey), owner, it, ext, mime, name ?: "file.$ext", cap,
           )
         }
         app.photoResults.add(questionKey, row.id)
       } catch (e: FileTooLargeException) {
-        val mb = (e.limitBytes / (1024 * 1024)).toInt()
-        _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_file_too_large, mb)) }
+        val text = sizeText(e.limitBytes)
+        _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_file_too_large, text)) }
       } catch (t: Throwable) {
         _state.update { it.copy(message = t.message ?: t.toString()) }
       }
     }
+  }
+
+  private fun sizeText(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> "${(bytes / (1024.0 * 1024.0)).let { if (it == Math.floor(it)) it.toLong().toString() else String.format(java.util.Locale.ROOT, "%.1f", it) }} MB"
+    else -> "${(bytes + 1023) / 1024} KB"
   }
 
   /** A barcode was read: it becomes the question's answer, as if typed. */
@@ -389,10 +400,18 @@ class FormCaptureViewModel(
   }
 
   /** The receiver's latest position for a location question, or null with no fix. */
-  fun currentLocation(): Pair<Double, Double>? = app.locationSource.state.value.fix?.let { it.lat to it.lon }
+  fun currentLocation(): Pair<Double, Double>? {
+    val fix = app.locationSource.state.value.fix ?: return null
+    // An old fix is no fix: the form says there is none rather than using where the person was.
+    if (GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) return null
+    return fix.lat to fix.lon
+  }
 
   /** The question as the form declares it, for the caps a recorder or picker honours. */
   fun question(id: String) = _state.value.model?.find(id)
+
+  /** A scope that outlives the capture overlays, for saving a clip the overlay is closing on. */
+  val saveScope get() = viewModelScope
 
   val blobStore get() = app.blobStore
   val photoResults get() = app.photoResults

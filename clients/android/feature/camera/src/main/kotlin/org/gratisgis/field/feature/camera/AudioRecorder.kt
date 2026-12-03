@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.gratisgis.field.core.database.AccountScope
@@ -62,9 +62,14 @@ fun AudioRecorderScreen(
   onDone: () -> Unit,
   modifier: Modifier = Modifier,
   maxSeconds: Int? = null,
+  /**
+   * Where a stopped clip is saved. It must outlive this screen: Done and
+   * Back close the screen the instant they stop the recorder, and a clip
+   * saved on this screen's own scope would be dropped with it.
+   */
+  saveScope: CoroutineScope,
 ) {
   val context = LocalContext.current
-  val scope = rememberCoroutineScope()
   val saver = remember(store) { MediaSaver(store) }
   var granted by remember {
     mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
@@ -98,7 +103,7 @@ fun AudioRecorderScreen(
       problem = R.string.audio_save_failed
       return
     }
-    scope.launch {
+    saveScope.launch {
       try {
         val row = saver.register(rec.id, rec.file, target, account, "audio/mp4", rec.fileName, rec.startedAt)
         results.add(target.questionKey, row.id)
@@ -152,7 +157,7 @@ fun AudioRecorderScreen(
   }
 
   fun delete(id: String) {
-    scope.launch {
+    saveScope.launch {
       store.delete(id)
       results.remove(target.questionKey, id)
     }

@@ -329,6 +329,26 @@ class FormTypesTest {
     row.id
   }
 
+  @Test
+  fun aClipIsKeptWhenDoneIsTappedWhileStillRecording() {
+    val ui = InstrumentationRegistry.getInstrumentation()
+    ui.uiAutomation.grantRuntimePermission(ui.targetContext.packageName, android.Manifest.permission.RECORD_AUDIO)
+    openForm(schema(name, clip))
+    type("form.input.name", "Mill Creek")
+    flow.waitFor(what = "the draft to be saved") { draftHas("Mill Creek") }
+    click("form.blob.add.clip")
+    flow.waitForTag("audio.toggle")
+    flow.tap("audio.toggle")
+    flow.waitForTag("audio.status")
+    Thread.sleep(1500)
+    // Done while the recorder is still running: the clip must not be lost with the screen.
+    flow.tap("audio.done")
+    flow.waitFor(what = "the clip to be kept") { blobs().any { it.fieldKey == "clip" } }
+    val row = blobs().single { it.fieldKey == "clip" }
+    assertTrue("the recording is on disk", java.io.File(row.filePath).length() > 0)
+    flow.waitFor(what = "the answer to name the clip") { draftHas(row.id) }
+  }
+
   // --- form mode (pages) ---
 
   private val pagedForm = schema(
@@ -372,6 +392,27 @@ class FormTypesTest {
     val props = properties()
     assertEquals("Mill Creek", props["a"]!!.jsonPrimitive.content)
     assertEquals("gravel", props["b"]!!.jsonPrimitive.content)
+  }
+
+  @Test
+  fun aRequiredAnswerInAPlainGroupOnAnEarlierPageSendsThePersonThere() {
+    openForm(
+      schema(
+        """{"id":"a","type":"text","label":"Stream name"}""",
+        """{"id":"p2","type":"page","label":"Habitat"}""",
+        """{"id":"g","type":"group","label":"Cover","children":[{"id":"gb","type":"text","label":"Canopy cover","required":true}]}""",
+        """{"id":"p3","type":"page","label":"Finish"}""",
+        """{"id":"c","type":"text","label":"Closing note"}""",
+      ),
+    )
+    flow.waitForTag("form.page.status")
+    flow.tap("form.page.next")
+    flow.tap("form.page.next")
+    flow.waitForTag("form.input.c")
+    submit()
+    // The error is on page 2, inside the group, and that is where the form goes.
+    flow.waitForTag("form.error.gb")
+    assertTrue(queued().isEmpty())
   }
 
   // --- the form change warning ---

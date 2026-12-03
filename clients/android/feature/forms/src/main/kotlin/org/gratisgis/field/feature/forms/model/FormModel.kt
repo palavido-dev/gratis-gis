@@ -80,6 +80,8 @@ data class FormQuestion(
   val maxBytes: Long? = null,
   /** The author's chosen pick list, resolved at runtime. Null when the choices are inline. */
   val pickListId: String? = null,
+  /** The barcode formats a barcode question accepts, by the schema's names; empty accepts any. */
+  val formats: List<String> = emptyList(),
 )
 
 /** One screen of a form in form mode: a title and the questions up to the next page break. */
@@ -182,6 +184,7 @@ object FormModelParser {
       maxDurationSec = (q["maxDurationSec"] as? JsonPrimitive)?.intOrNull,
       maxBytes = (q["maxBytes"] as? JsonPrimitive)?.longOrNull,
       pickListId = q.str("pickListId"),
+      formats = (q["formats"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
     )
   }
 

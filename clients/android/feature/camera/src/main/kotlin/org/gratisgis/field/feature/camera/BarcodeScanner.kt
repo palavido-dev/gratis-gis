@@ -91,7 +91,7 @@ fun BarcodeScannerScreen(
             buffer.position(row * rowStride)
             buffer.get(luma, row * width, width)
           }
-          val text = BarcodeDecoder.decode(luma, width, height, formats)
+          val text = BarcodeDecoder.decode(luma, width, height, formats, image.imageInfo.rotationDegrees)
           if (text != null && delivered.compareAndSet(false, true)) {
             ContextCompat.getMainExecutor(context).execute { onResult(text) }
           }

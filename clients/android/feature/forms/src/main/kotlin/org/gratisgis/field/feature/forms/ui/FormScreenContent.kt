@@ -37,6 +37,7 @@ import org.gratisgis.field.feature.forms.FormSnapshot
 import org.gratisgis.field.feature.forms.R
 import org.gratisgis.field.feature.forms.model.FormModel
 import org.gratisgis.field.feature.forms.model.FormPage
+import org.gratisgis.field.feature.forms.model.FormQuestion
 import org.gratisgis.field.feature.forms.model.QuestionKind
 
 /**
@@ -68,13 +69,16 @@ fun FormScreenContent(
 ) {
   val pages = rememberShownPages(model, snapshot)
   val paged = pages.size > 1
-  var pageIndex by rememberSaveable { mutableIntStateOf(0) }
-  val index = pageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+  // The current page is kept by its place in the whole form, so a page that
+  // hides or shows ahead of it does not move the person to another page.
+  var pageKey by rememberSaveable { mutableIntStateOf(0) }
+  val index = currentPosition(pages, pageKey)
   // A submit the engine refused: show the first page that has a message.
   LaunchedEffect(snapshot.errors, snapshot.submitAttempted) {
     if (!paged || snapshot.errors.isEmpty()) return@LaunchedEffect
-    val withError = pages.indexOfFirst { page -> page.questions.any { it.id in snapshot.errorQuestionIds() } }
-    if (withError >= 0 && pages[index].questions.none { it.id in snapshot.errorQuestionIds() }) pageIndex = withError
+    val bad = snapshot.errorQuestionIds()
+    val withError = pages.indexOfFirst { shown -> shown.page.questions.any { q -> q.idsWithin().any { it in bad } } }
+    if (withError >= 0 && pages[index].page.questions.none { q -> q.idsWithin().any { it in bad } }) pageKey = pages[withError].position
   }
 
   Column(modifier = modifier.fillMaxSize().safeDrawingPadding().imePadding().testTag("screen.form")) {
@@ -106,11 +110,11 @@ fun FormScreenContent(
       } else if (model != null) {
         if (paged) {
           Text(
-            pages[index].title,
+            pages[index].page.title,
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.testTag("form.page.title"),
           )
-          FormContent(pages[index].questions, snapshot, callbacks, blobs = blobs)
+          FormContent(pages[index].page.questions, snapshot, callbacks, blobs = blobs)
         } else {
           FormContent(model.questions, snapshot, callbacks, blobs = blobs)
         }
@@ -132,7 +136,7 @@ fun FormScreenContent(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         if (paged && index > 0) {
-          OutlinedButton(onClick = { pageIndex = index - 1 }, modifier = Modifier.testTag("form.page.back")) {
+          OutlinedButton(onClick = { pageKey = pages[index - 1].position }, modifier = Modifier.testTag("form.page.back")) {
             Text(stringResource(R.string.form_back))
           }
         }
@@ -144,7 +148,7 @@ fun FormScreenContent(
             Text(stringResource(R.string.form_submit))
           }
         } else {
-          Button(onClick = { pageIndex = index + 1 }, enabled = model != null, modifier = Modifier.testTag("form.page.next")) {
+          Button(onClick = { pageKey = pages[index + 1].position }, enabled = model != null, modifier = Modifier.testTag("form.page.next")) {
             Text(stringResource(R.string.form_next))
           }
         }
@@ -155,14 +159,27 @@ fun FormScreenContent(
 
 /** The pages worth showing now: one whose questions the engine hid all of is skipped. */
 @Composable
-private fun rememberShownPages(model: FormModel?, snapshot: FormSnapshot): List<FormPage> {
-  val pages = model?.pages.orEmpty()
+private fun rememberShownPages(model: FormModel?, snapshot: FormSnapshot): List<ShownPage> {
+  val pages = model?.pages.orEmpty().mapIndexed { i, p -> ShownPage(i, p) }
   if (pages.size <= 1) return pages
-  val shown = pages.filter { page ->
-    page.questions.any { q -> q.kind != QuestionKind.SKIPPED && snapshot.states[q.id]?.visible != false }
+  val shown = pages.filter { s ->
+    s.page.questions.any { q -> q.kind != QuestionKind.SKIPPED && snapshot.states[q.id]?.visible != false }
   }
   return shown.ifEmpty { pages }
 }
+
+/** A page with its place among all the form's pages, hidden ones included. */
+private data class ShownPage(val position: Int, val page: FormPage)
+
+/** Where the page at [key] is in [pages]; if it is hidden now, the next shown one, else the last. */
+private fun currentPosition(pages: List<ShownPage>, key: Int): Int {
+  if (pages.isEmpty()) return 0
+  val at = pages.indexOfFirst { it.position >= key }
+  return if (at >= 0) at else pages.size - 1
+}
+
+/** A question's id and those of everything inside it (plain and repeating groups), as the web's page walk does. */
+private fun FormQuestion.idsWithin(): List<String> = listOf(id) + children.flatMap { it.idsWithin() }
 
 /** The question ids (top level, before any entry index) the engine has a message for. */
 private fun FormSnapshot.errorQuestionIds(): Set<String> =

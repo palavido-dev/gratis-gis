@@ -27,8 +27,42 @@ object BarcodeDecoder {
    * a YUV frame, rows packed with no padding). [formats] limits what is
    * accepted; null accepts every format ZXing reads.
    */
-  fun decode(luma: ByteArray, width: Int, height: Int, formats: Set<BarcodeFormat>? = null): String? {
+  fun decode(luma: ByteArray, width: Int, height: Int, formats: Set<BarcodeFormat>? = null, rotationDegrees: Int = 0): String? {
     if (width <= 0 || height <= 0 || luma.size < width * height) return null
+    // ZXing reads a line code only along the rows it is given, and its
+    // YUV source cannot rotate, so turn the frame upright first (the
+    // camera delivers it sideways in portrait). A code held the other
+    // way round is tried too.
+    val turns = ((rotationDegrees % 360) + 360) % 360 / 90
+    val upright = rotate(luma, width, height, turns)
+    readOnce(upright.first, upright.second, upright.third, formats)?.let { return it }
+    val sideways = rotate(luma, width, height, (turns + 1) % 4)
+    return readOnce(sideways.first, sideways.second, sideways.third, formats)
+  }
+
+  /** [luma] turned clockwise by [quarterTurns] quarter turns: the plane and its new width and height. */
+  internal fun rotate(luma: ByteArray, width: Int, height: Int, quarterTurns: Int): Triple<ByteArray, Int, Int> {
+    return when (quarterTurns and 3) {
+      0 -> Triple(luma, width, height)
+      1 -> {
+        val out = ByteArray(width * height)
+        for (y in 0 until height) for (x in 0 until width) out[x * height + (height - 1 - y)] = luma[y * width + x]
+        Triple(out, height, width)
+      }
+      2 -> {
+        val out = ByteArray(width * height)
+        for (i in 0 until width * height) out[width * height - 1 - i] = luma[i]
+        Triple(out, width, height)
+      }
+      else -> {
+        val out = ByteArray(width * height)
+        for (y in 0 until height) for (x in 0 until width) out[(width - 1 - x) * height + y] = luma[y * width + x]
+        Triple(out, height, width)
+      }
+    }
+  }
+
+  private fun readOnce(luma: ByteArray, width: Int, height: Int, formats: Set<BarcodeFormat>?): String? {
     val reader = MultiFormatReader()
     val hints = mutableMapOf<DecodeHintType, Any>(DecodeHintType.TRY_HARDER to true)
     if (formats != null) hints[DecodeHintType.POSSIBLE_FORMATS] = formats.toList()

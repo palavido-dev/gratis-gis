@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui.formcapture
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -9,13 +10,16 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.gratisgis.field.feature.camera.AudioRecorderScreen
+import org.gratisgis.field.feature.camera.BarcodeDecoder
 import org.gratisgis.field.feature.camera.BarcodeScannerScreen
 import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.forms.model.AcceptFilter
@@ -27,6 +31,24 @@ private sealed interface FormOverlay {
   data class Scan(val questionKey: String) : FormOverlay
   data class Audio(val questionKey: String, val maxSeconds: Int?) : FormOverlay
 }
+
+/** Survives a rotation: the system file picker and a recording can both outlive the activity. */
+private val OverlaySaver = Saver<FormOverlay?, List<Any>>(
+  save = { o ->
+    when (o) {
+      is FormOverlay.Scan -> listOf("scan", o.questionKey)
+      is FormOverlay.Audio -> listOf("audio", o.questionKey, o.maxSeconds ?: -1)
+      null -> emptyList()
+    }
+  },
+  restore = { l ->
+    when (l.firstOrNull()) {
+      "scan" -> FormOverlay.Scan(l[1] as String)
+      "audio" -> FormOverlay.Audio(l[1] as String, (l[2] as Int).takeIf { it >= 0 })
+      else -> null
+    }
+  },
+)
 
 /**
  * Screen `1f` (and `1g` for a form with page breaks). [onTakePhoto]
@@ -47,8 +69,10 @@ fun FormCaptureScreen(
   onDiscard: (() -> Unit)? = null,
 ) {
   val s by viewModel.state.collectAsStateWithLifecycle()
-  var overlay by remember { mutableStateOf<FormOverlay?>(null) }
-  var pickingFor by remember { mutableStateOf<String?>(null) }
+  var overlay by rememberSaveable(stateSaver = OverlaySaver) { mutableStateOf<FormOverlay?>(null) }
+  var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
+  // Back closes a capture screen, not the form under it (a recording stops and is kept).
+  BackHandler(enabled = overlay != null) { overlay = null }
   val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     val key = pickingFor
     pickingFor = null
@@ -97,11 +121,12 @@ fun FormCaptureScreen(
               viewModel.scanned(open.questionKey, text)
             },
             onCancel = { overlay = null },
+            formats = BarcodeDecoder.formatsOf(viewModel.question(open.questionKey)?.formats),
           )
           is FormOverlay.Audio -> {
             val account = viewModel.account()
             if (account == null) {
-              overlay = null
+              LaunchedEffect(Unit) { overlay = null }
             } else {
               AudioRecorderScreen(
                 target = viewModel.photoTarget(open.questionKey),
@@ -110,6 +135,7 @@ fun FormCaptureScreen(
                 results = viewModel.photoResults,
                 onDone = { overlay = null },
                 maxSeconds = open.maxSeconds,
+                saveScope = viewModel.saveScope,
               )
             }
           }
