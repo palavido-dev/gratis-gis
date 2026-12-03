@@ -43,10 +43,12 @@ describe('own-edit window helpers', () => {
 
   it('puts the time left on each feature without mutating the input', () => {
     const f: { properties: Record<string, unknown> } = {
-      properties: { _created_at: '2026-12-09T00:00:00Z' },
+      properties: { _created_at: '2026-12-09T00:00:00Z', _created_by: 'me' },
     };
-    const [out] = withEditWindow([f], { window: 'P2D' }, NOW);
+    const [out] = withEditWindow([f], { window: 'P2D' }, 'me', NOW);
     expect(out!.properties[EDIT_WINDOW_REMAINING_KEY]).toBe(24 * 3_600_000);
+    const [other] = withEditWindow([f], { window: 'P2D' }, 'someone-else', NOW);
+    expect(other!.properties[EDIT_WINDOW_REMAINING_KEY]).toBe(0);
     expect(f.properties).not.toHaveProperty(EDIT_WINDOW_REMAINING_KEY);
   });
 });
@@ -89,7 +91,7 @@ function harness(opts: { rowScope: 'all' | 'own'; window?: string | null }) {
     listFeatures: jest.fn(async () => ({
       type: 'FeatureCollection' as const,
       features: [
-        { type: 'Feature', id: FID, geometry: null, properties: { _created_at: '2026-12-09T00:00:00Z' } },
+        { type: 'Feature', id: FID, geometry: null, properties: { _created_at: '2026-12-09T00:00:00Z', _created_by: 'collector' } },
       ],
     })),
   };

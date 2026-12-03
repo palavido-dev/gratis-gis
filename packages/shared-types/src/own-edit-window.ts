@@ -41,7 +41,7 @@ const DURATION_RE =
  */
 export function parseIsoDuration(value: unknown): ParsedDuration | null {
   if (typeof value !== 'string') return null;
-  const m = DURATION_RE.exec(value.trim());
+  const m = DURATION_RE.exec(value);
   if (!m) return null;
   const n = (i: number): number => (m[i] === undefined ? 0 : Number(m[i]));
   return {
@@ -62,8 +62,16 @@ export function addIsoDuration(start: Date, duration: string): Date | null {
   // Calendar parts first (UTC, so a server in any zone agrees), then
   // the exact parts as milliseconds.
   const d = new Date(start.getTime());
+  // Clamp the day so Jan 31 plus a month is the end of February,
+  // not early March.
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
   d.setUTCFullYear(d.getUTCFullYear() + p.years);
   d.setUTCMonth(d.getUTCMonth() + p.months);
+  const last = new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
   d.setUTCDate(d.getUTCDate() + p.weeks * 7 + p.days);
   const end = new Date(
     d.getTime() +

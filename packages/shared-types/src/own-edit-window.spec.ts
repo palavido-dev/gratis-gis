@@ -19,7 +19,7 @@ describe('own-edit window', () => {
     expect(parseIsoDuration('PT5M')?.minutes).toBe(5);
   });
 
-  it.each(['', 'P', 'PT', '30D', 'P-1D', 'P1.5D', 'P1DT', 'banana', ' ', 7])(
+  it.each(['', 'P', 'PT', '30D', 'P-1D', 'P1.5D', 'P1DT', 'banana', ' ', ' P30D', 'P30D ', 7])(
     'rejects %p',
     (v) => {
       expect(parseIsoDuration(v)).toBeNull();
@@ -43,6 +43,12 @@ describe('own-edit window', () => {
     expect(addIsoDuration(start, 'P1DT12H')?.toISOString()).toBe(
       '2026-12-02T12:00:00.000Z',
     );
+  });
+
+  it('clamps the day of month when adding months', () => {
+    expect(
+      addIsoDuration(new Date('2027-01-31T00:00:00Z'), 'P1M')?.toISOString(),
+    ).toBe('2027-02-28T00:00:00.000Z');
   });
 
   it('resolves absent to the default, null to none, junk to the default', () => {

@@ -61,13 +61,27 @@ export function assertInsideOwnEditWindow(
 }
 
 /**
- * Add the time left to every feature of a read. Returns new objects;
+ * Add the time left to every feature of a read: the time left for the
+ * caller's own records, 0 for anyone else's. Returns new objects;
  * the engine's records are not mutated.
  */
 export function withEditWindow<
   F extends { properties?: Record<string, unknown> | null },
->(features: F[], win: OwnEditWindow, now: Date = new Date()): F[] {
+>(
+  features: F[],
+  win: OwnEditWindow,
+  userId: string,
+  now: Date = new Date(),
+): F[] {
   return features.map((f) => {
+    // The read scope can be wider than the edit scope, so a record
+    // the caller did not create is shown as closed, never as time left.
+    if (f.properties?.['_created_by'] !== userId) {
+      return {
+        ...f,
+        properties: { ...f.properties, [EDIT_WINDOW_REMAINING_KEY]: 0 },
+      };
+    }
     const left = featureEditWindowRemainingMs(f.properties, win, now);
     if (left === null) return f;
     return { ...f, properties: { ...f.properties, [EDIT_WINDOW_REMAINING_KEY]: left } };

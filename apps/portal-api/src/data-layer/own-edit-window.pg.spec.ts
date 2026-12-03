@@ -291,12 +291,20 @@ d('share limits on v3 writes', () => {
   it('a read reports the time left, measured on the server clock', async () => {
     await receivedDaysAgo(FRESH, 1);
     const r = await engine.listFeatures({ itemId: ITEM, layerId: LAYER, entity: FRESH });
-    const [f] = withEditWindow(r.features, { window: 'P30D' });
+    const [f] = withEditWindow(r.features, { window: 'P30D' }, EDITOR);
     const left = f!.properties[EDIT_WINDOW_REMAINING_KEY] as number;
     const day = 24 * 3_600_000;
     expect(left).toBeGreaterThan(28.9 * day);
     expect(left).toBeLessThanOrEqual(29 * day);
-    const [g] = withEditWindow(r.features, { window: 'PT1H' });
+    const [g] = withEditWindow(r.features, { window: 'PT1H' }, EDITOR);
     expect(g!.properties[EDIT_WINDOW_REMAINING_KEY]).toBe(0);
+  });
+
+  it('reports no time left on a record another author created', async () => {
+    // OTHERS was created by the owner on an org-access layer, so the
+    // editor can read it even though they can only edit their own.
+    const r = await engine.listFeatures({ itemId: ITEM, layerId: LAYER, entity: OTHERS });
+    const [f] = withEditWindow(r.features, { window: 'P30D' }, EDITOR);
+    expect(f!.properties[EDIT_WINDOW_REMAINING_KEY]).toBe(0);
   });
 });

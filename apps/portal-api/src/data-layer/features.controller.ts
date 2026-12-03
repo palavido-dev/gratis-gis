@@ -391,7 +391,7 @@ export class DataLayerFeaturesController {
       const page = await this.pagedFeatures(fullOpts, itemId, layerId, paging);
       res.json(
         editWindow
-          ? { ...page, features: withEditWindow(page.features, editWindow) }
+          ? { ...page, features: withEditWindow(page.features, editWindow, user.id) }
           : page,
       );
       return;
@@ -402,7 +402,7 @@ export class DataLayerFeaturesController {
       const one = await this.v3.listFeatures(itemId, layerId, fullOpts);
       res.json(
         editWindow
-          ? { ...one, features: withEditWindow(one.features, editWindow) }
+          ? { ...one, features: withEditWindow(one.features, editWindow, user.id) }
           : one,
       );
       return;
@@ -427,7 +427,7 @@ export class DataLayerFeaturesController {
     const batches = this.v3.iterateFeatures(itemId, layerId, iterOpts);
     await streamFeatureCollection(
       res,
-      editWindow ? mapBatches(batches, editWindow) : batches,
+      editWindow ? mapBatches(batches, editWindow, user.id) : batches,
       featureStreamBudget('signed-in'),
     );
   }
@@ -2491,11 +2491,13 @@ export class DataLayerFeaturesController {
 async function* mapBatches(
   batches: AsyncIterable<unknown[]>,
   win: OwnEditWindow,
+  userId: string,
 ): AsyncGenerator<unknown[]> {
   for await (const batch of batches) {
     yield withEditWindow(
       batch as Array<{ properties?: Record<string, unknown> | null }>,
       win,
+      userId,
     );
   }
 }
