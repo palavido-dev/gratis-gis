@@ -2,7 +2,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, Play, Plus, Save, Search, X } from 'lucide-react';
+import { AlertTriangle, Loader2, Play, Plus, Save, Search, X } from 'lucide-react';
 
 import { formatBytes } from '@/lib/format-bytes';
 import { useT } from '@/lib/i18n/locale-context';
@@ -76,6 +76,7 @@ export function GeocodingView({ initial }: { initial: GeocoderAdminView }) {
   const [pickMode, setPickMode] = useState<'list' | 'map'>('list');
   const [sizes, setSizes] = useState<{ total: number | null; us: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [oaPending, setOaPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [testQ, setTestQ] = useState('');
   const [testResults, setTestResults] = useState<
@@ -86,6 +87,13 @@ export function GeocodingView({ initial }: { initial: GeocoderAdminView }) {
   const s = view.settings;
   const busy = BUSY.includes(s.status);
   const readOnly = view.locked || !view.available;
+  // OpenAddresses is on but no token is saved (or about to be saved by a paste).
+  const oaNoToken = openAddresses && !view.oaTokenSaved && oaToken.trim().length === 0;
+  const oaBlock: string | null = oaPending
+    ? t('adminGeocoding.oaBlockPending')
+    : oaNoToken
+      ? t('adminGeocoding.oaBlockNoToken')
+      : null;
 
   // Region list for the picker.
   useEffect(() => {
@@ -454,6 +462,7 @@ export function GeocodingView({ initial }: { initial: GeocoderAdminView }) {
               setOaToken={setOaToken}
               onClear={() => void clearToken()}
               busy={saving}
+              onPending={setOaPending}
             />
           ) : null}
           <label className="flex items-center gap-2">
@@ -481,10 +490,10 @@ export function GeocodingView({ initial }: { initial: GeocoderAdminView }) {
           <button
             type="button"
             className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground disabled:opacity-50"
-            disabled={saving || busy || picked.length === 0}
+            disabled={saving || busy || picked.length === 0 || oaBlock !== null}
             onClick={() => void saveAndBuild()}
           >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+            {saving || busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
             {s.status === 'ready' || s.builtAt ? t('adminGeocoding.rebuild') : t('adminGeocoding.build')}
           </button>
           <button
@@ -496,6 +505,47 @@ export function GeocodingView({ initial }: { initial: GeocoderAdminView }) {
             <Save className="h-4 w-4" />
             {t('adminGeocoding.saveOnly')}
           </button>
+        </div>
+      ) : null}
+
+      {!readOnly && oaBlock ? (
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-ink-0"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          {oaBlock}
+        </p>
+      ) : null}
+
+      {busy || s.status === 'failed' || (saving && !busy) ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-lg border border-border bg-surface-2 px-4 py-3 text-sm"
+        >
+          <div className="flex items-center gap-2">
+            {busy || saving ? <Loader2 className="h-4 w-4 animate-spin text-accent" /> : null}
+            <span className="font-medium">
+              {busy ? statusLabel[s.status] : saving ? t('adminGeocoding.saving') : statusLabel[s.status]}
+            </span>
+            {busy && s.statusMessage ? <span className="text-muted">· {s.statusMessage}</span> : null}
+            {s.status === 'failed' && s.statusMessage ? (
+              <span className="text-danger">· {s.statusMessage}</span>
+            ) : null}
+          </div>
+          {busy ? (
+            <>
+              {s.startedAt ? (
+                <p className="mt-1 text-xs text-muted">
+                  {t('adminGeocoding.buildStarted', { time: new Date(s.startedAt).toLocaleTimeString() })}
+                </p>
+              ) : null}
+              {s.log.length > 0 ? (
+                <p className="mt-1 truncate font-mono text-xs text-muted">{s.log[s.log.length - 1]}</p>
+              ) : null}
+            </>
+          ) : null}
         </div>
       ) : null}
 

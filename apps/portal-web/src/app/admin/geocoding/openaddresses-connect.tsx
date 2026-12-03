@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState } from 'react';
-import { CheckCircle2, Loader2, MailCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Loader2, MailCheck } from 'lucide-react';
 
 import { useT } from '@/lib/i18n/locale-context';
 import type { GeocoderAdminView } from './geocoding-view';
@@ -46,6 +46,7 @@ export function OpenAddressesConnect({
   setOaToken,
   onClear,
   busy,
+  onPending,
 }: {
   view: GeocoderAdminView;
   onView: (next: GeocoderAdminView) => void;
@@ -53,6 +54,8 @@ export function OpenAddressesConnect({
   setOaToken: (v: string) => void;
   onClear: () => void;
   busy: boolean;
+  /** True while the account fields hold text that has not been connected yet. */
+  onPending?: (pending: boolean) => void;
 }) {
   const t = useT();
   const [mode, setMode] = useState<Mode>('connect');
@@ -62,6 +65,14 @@ export function OpenAddressesConnect({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+
+  const pending =
+    !view.oaTokenSaved &&
+    ((mode === 'connect' && (username.trim().length > 0 || password.length > 0)) ||
+      (mode === 'signup' && (email.trim().length > 0 || password.length > 0)));
+  useEffect(() => {
+    onPending?.(pending);
+  }, [pending, onPending]);
 
   if (view.oaTokenSaved) {
     return (
@@ -178,7 +189,7 @@ export function OpenAddressesConnect({
           />
           <button
             type="submit"
-            className="inline-flex h-8 items-center gap-2 rounded-md border border-border px-3 text-xs disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-2 rounded-md bg-accent px-4 text-sm font-medium text-accent-foreground disabled:opacity-50"
             disabled={working || !username.trim() || !password}
           >
             {working ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
@@ -248,6 +259,15 @@ export function OpenAddressesConnect({
         </div>
       ) : null}
 
+      {pending && mode === 'connect' ? (
+        <p
+          role="status"
+          className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-ink-0"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          {t('adminGeocoding.oaNotConnected')}
+        </p>
+      ) : null}
       {error ? <p className="text-xs text-danger">{error}</p> : null}
       <p className="text-xs text-muted">{t('adminGeocoding.oaTokenHelp')}</p>
     </div>
