@@ -54,13 +54,22 @@ object OwnEditWindow {
     window: String?,
     layerLimitsToOwnRows: Boolean,
     now: Instant,
+    userId: String? = null,
   ): EditWindow {
     val marked = (properties[REMAINING_KEY] as? JsonPrimitive)?.doubleOrNull
     if (marked == 0.0) return EditWindow.Closed
     val limited = marked != null || layerLimitsToOwnRows
     if (!limited) return EditWindow.Unlimited
+    // As the server does for a limited caller: a record somebody else created has no time left.
+    if (marked == null) {
+      val creator = (properties["_created_by"] as? JsonPrimitive)?.contentOrNull
+      if (userId != null && creator != null && creator != userId) return EditWindow.Closed
+    }
     if (window == null) return EditWindow.Closed
-    val created = (properties["_created_at"] as? JsonPrimitive)?.contentOrNull?.let(::parse) ?: return EditWindow.Unlimited
+    val created = (properties["_created_at"] as? JsonPrimitive)?.contentOrNull?.let(::parse)
+      // The server fails closed on a record with no creation time. A marked one has already
+      // been judged open by the server, so only an unmarked one is closed here.
+      ?: return if (marked == null) EditWindow.Closed else EditWindow.Unlimited
     val end = end(created, window) ?: return EditWindow.Unlimited
     val left = end.toEpochMilli() - now.toEpochMilli()
     return if (left <= 0) EditWindow.Closed else EditWindow.Open(left)

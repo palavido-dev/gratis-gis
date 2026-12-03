@@ -52,6 +52,15 @@ class OwnEditWindowTest {
   }
 
   @Test
+  fun anOwnRowsLayerClosesSomebodyElsesRecordsAndRecordsWithNoCreationTime() {
+    val theirs = obj("""{"_created_by":"u2","_created_at":"2026-12-09T12:00:00Z"}""")
+    assertEquals(EditWindow.Closed, OwnEditWindow.of(theirs, "P7D", true, now, userId = "u1"))
+    val mine = obj("""{"_created_by":"u1","_created_at":"2026-12-09T12:00:00Z"}""")
+    assertEquals(EditWindow.Open(6 * 86_400_000L + 12 * 3_600_000L), OwnEditWindow.of(mine, "P7D", true, now, userId = "u1"))
+    assertEquals(EditWindow.Closed, OwnEditWindow.of(obj("{}"), "P7D", true, now, userId = "u1"))
+  }
+
+  @Test
   fun aLimitedFeatureWithNoCreationTimeIsLeftToTheServer() {
     assertEquals(EditWindow.Unlimited, OwnEditWindow.of(obj("""{"_edit_window_remaining_ms":5}"""), "P7D", false, now))
   }

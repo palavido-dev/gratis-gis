@@ -226,9 +226,12 @@ internal class BlobDrain(
    * only sends what is missing; it surfaces as the insert's own
    * failure, through the same `sync.outcome` mapping.
    */
-  suspend fun uploadFormPhotos(row: QueueEntity, scope: AccountScope): JsonObject {
+  suspend fun uploadFormPhotos(row: QueueEntity, scope: AccountScope): JsonObject = uploadFormPhotosTracked(row, scope).answers
+
+  /** [uploadFormPhotos], also naming the files that went up, so only those are deleted once the write lands. */
+  suspend fun uploadFormPhotosTracked(row: QueueEntity, scope: AccountScope): UploadedPhotos {
     val photos = formPhotos(row, scope)
-    if (photos.isEmpty()) return JsonObject(emptyMap())
+    if (photos.isEmpty()) return UploadedPhotos(JsonObject(emptyMap()), emptyList())
     val byQuestion = linkedMapOf<String, MutableList<JsonObject>>()
     for (photo in photos) {
       val (key, url) = storeBytes(photo)
@@ -240,7 +243,15 @@ internal class BlobDrain(
         put("key", JsonPrimitive(key))
       }
     }
-    return JsonObject(byQuestion.mapValues { (_, list) -> kotlinx.serialization.json.JsonArray(list) })
+    return UploadedPhotos(
+      JsonObject(byQuestion.mapValues { (_, list) -> kotlinx.serialization.json.JsonArray(list) }),
+      photos.map { it.id },
+    )
+  }
+
+  /** Remove exactly these files. A photo released for a later edit while this write was in flight is not among them. */
+  suspend fun deleteBlobs(ids: List<String>) {
+    for (id in ids) blobs.delete(id)
   }
 
   /** Remove a feature's form photos once its insert has landed (held ones are not part of it, so they stay). */
@@ -258,6 +269,9 @@ internal class BlobDrain(
     if (params.isNotEmpty()) put("params", buildJsonObject { for ((k, v) in params) put(k, v) })
   }
 }
+
+/** The answers a form's photos became, and the files behind them. */
+internal class UploadedPhotos(val answers: JsonObject, val blobIds: List<String>)
 
 /** Joins the photo descriptors a record has with ones just uploaded. */
 internal object PhotoDescriptors {

@@ -96,6 +96,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         OwnEditWindow.windowOf(collectionData),
         layerLimitsToOwnRows = feature.layer.editingPolicy == "own-rows-only",
         now = java.time.Instant.now(),
+        userId = feature.account.userId,
       )
       val open = feature.layer.addable && window != EditWindow.Closed
       _state.update {

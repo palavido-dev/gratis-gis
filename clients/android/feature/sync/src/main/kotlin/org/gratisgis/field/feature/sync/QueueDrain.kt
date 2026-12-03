@@ -117,7 +117,10 @@ class QueueDrain(
         is Replay.Done -> {
           db.queue().delete(collectionId, record.id)
           // The photos a form captured went up with the insert or the update.
-          if (record.op == "insert" || record.op == "update") runCatching { blobDrain.deleteFormPhotos(record, scope) }
+          if (record.op == "insert") runCatching { blobDrain.deleteFormPhotos(record, scope) }
+          // An update deletes only the files it sent: a photo released for a second edit that
+          // was saved while this one was in flight belongs to that edit's own row.
+          if (record.op == "update") runCatching { blobDrain.deleteBlobs(outcome.photoIds) }
           synced += 1
           if (record.op == "update") rebaseAfterUpdate(record, outcome.head, outcome.sent)
           if (record.op == "delete") runCatching {
@@ -182,7 +185,7 @@ class QueueDrain(
   private sealed interface Replay {
     /** `head` is the `_observation_id` an update just wrote, when the
      *  server named it. */
-    data class Done(val head: String? = null, val sent: JsonObject? = null) : Replay
+    data class Done(val head: String? = null, val sent: JsonObject? = null, val photoIds: List<String> = emptyList()) : Replay
     data class Unreachable(val reason: JsonObject) : Replay
     data class Refused(val reason: JsonObject, val terminal: Boolean) : Replay
     /** A 409 from the concurrency guard: parked with the server's
@@ -218,9 +221,10 @@ class QueueDrain(
   private suspend fun replayOnce(r: QueueEntity, scope: AccountScope): Replay {
     val geometry = r.geometryJson?.let(json::parseToJsonElement)
     val properties = r.propertiesJson?.let { json.parseToJsonElement(it) as? JsonObject } ?: JsonObject(emptyMap())
+    var head: String? = null
+    var sent: JsonObject? = null
+    var photoIds: List<String> = emptyList()
     return try {
-      var head: String? = null
-      var sent: JsonObject? = null
       when (r.op) {
         "insert" -> {
           // An earlier attempt may have created it with only the answer
@@ -240,7 +244,9 @@ class QueueDrain(
           // Photos taken in the edit form go up first; each question's
           // answer becomes the descriptors already on the record plus
           // the new ones, as the web runtime sends it.
-          val withPhotos = blobDrain.uploadFormPhotos(r, scope)
+          val uploaded = blobDrain.uploadFormPhotosTracked(r, scope)
+          photoIds = uploaded.blobIds
+          val withPhotos = uploaded.answers
           val patch = if (withPhotos.isEmpty()) properties else JsonObject(properties + addPhotos(r, properties, withPhotos))
           sent = patch
           // Dry-run first so a conflict / schema refusal parks the
@@ -273,14 +279,14 @@ class QueueDrain(
         }
         else -> return Replay.Refused(message("sync.unknownOp", "op" to JsonPrimitive(r.op)), terminal = true)
       }
-      Replay.Done(head, sent)
+      Replay.Done(head, sent, photoIds)
     } catch (e: PortalError.Conflict) {
-      if (e.code == "feature-conflict" && r.op == "update" && isOwnEcho(geometry, properties, e.current)) {
+      if (e.code == "feature-conflict" && r.op == "update" && isOwnEcho(geometry, sent ?: properties, e.current)) {
         // The PATCH committed earlier and its response was lost (a
         // timeout in poor coverage), so the head is our own write. Pass
         // it on, so this account's later edits of the feature move onto
         // it instead of parking as conflicts against our own write.
-        return Replay.Done(FeatureHeadRebase.headFromResponse(e.current as? JsonObject), properties)
+        return Replay.Done(FeatureHeadRebase.headFromResponse(e.current as? JsonObject), sent ?: properties, photoIds)
       }
       if (e.code == "feature-conflict") {
         // Somebody else's edit landed between our read and this replay.

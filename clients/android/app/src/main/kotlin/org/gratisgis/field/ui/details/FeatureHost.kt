@@ -4,12 +4,16 @@ package org.gratisgis.field.ui.details
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
@@ -19,6 +23,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -138,12 +143,14 @@ fun FeatureHost(
             initializer { GeometryEditViewModel(app.locationSource, FieldEnginePlacement { app.engine.await() }) }
           },
         )
+        var moveError by remember { mutableStateOf<String?>(null) }
         val feature by produceState<LoadedFeature?>(null, ref.openId) { value = loader.load(ref) }
         val loaded = feature
         LaunchedEffect(loaded) {
           if (loaded != null) {
             val edit = VertexEdit.of(loaded.geometry)
-            vm.start(edit)
+            // A rotation loads the feature again; a move already in progress is kept.
+            if (vm.state.value.edit == null) vm.start(edit)
             edit?.vertices?.firstOrNull()?.let { controller.centerOn(LatLon(it.lat, it.lon), zoom = maxOf(controller.zoom.value, 17.0)) }
           }
         }
@@ -160,13 +167,26 @@ fun FeatureHost(
           onDone = { moved ->
             val current = loaded ?: return@GeometryEditOverlay
             scope.launch {
-              runCatching { loader.queueUpdate(ref, current, JsonObject(emptyMap()), moved.geometry) }
-              refreshMap()
-              onChange(ref.inMode(FeatureMode.Details))
+              val failure = runCatching { loader.queueUpdate(ref, current, JsonObject(emptyMap()), moved.geometry) }.exceptionOrNull()
+              if (failure == null) {
+                refreshMap()
+                onChange(ref.inMode(FeatureMode.Details))
+              } else {
+                // Stay in Move: the person must not believe the move was saved.
+                moveError = failure.message ?: failure.toString()
+              }
             }
           },
           onCancel = { back() },
         )
+        moveError?.let {
+          Text(
+            it,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp).testTag("feature.move.error"),
+          )
+        }
       }
     }
   }

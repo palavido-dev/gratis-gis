@@ -3,11 +3,15 @@ package org.gratisgis.field.feature.sync
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.core.network.FeatureInsert
 import org.gratisgis.field.core.network.InsertFeaturesRequest
@@ -29,23 +33,51 @@ sealed interface ReapplyOutcome {
  * write with [ConflictReapply], and (once a person confirmed) send it.
  * The same steps the collection screen runs, for the Outbox.
  */
-class ConflictReapplier(private val db: FieldDatabase, private val portal: PortalClient) {
+class ConflictReapplier(
+  private val db: FieldDatabase,
+  private val portal: PortalClient,
+  /** With these, an update's form photos go up with its re-apply. Without them (a test of the plan alone) none are sent. */
+  private val engine: FieldEngine? = null,
+  private val blobs: BlobStore? = null,
+  private val scope: AccountScope? = null,
+) {
   private val json = Json { ignoreUnknownKeys = true }
+  private val blobDrain: BlobDrain? =
+    if (engine != null && blobs != null && scope != null) BlobDrain(db, engine, portal, blobs) else null
 
   suspend fun plan(row: QueueEntity): ConflictReapplyPlan =
     ConflictReapply.plan(row, probeLiveHead(row))
 
   suspend fun apply(row: QueueEntity, plan: ConflictReapplyPlan): ReapplyOutcome {
+    var photoIds: List<String> = emptyList()
     try {
       when (plan) {
         is ConflictReapplyPlan.Noop -> Unit
         is ConflictReapplyPlan.Unavailable -> error("Cannot re-apply: ${plan.reason}")
-        is ConflictReapplyPlan.Patch ->
+        is ConflictReapplyPlan.Patch -> {
+          // The photos the person added went up before the first try, or
+          // go up now; either way their answers join the ones the live
+          // feature already has, and the files go once the write lands.
+          var properties = plan.properties
+          val drain = blobDrain
+          if (row.op == "update" && drain != null && scope != null) {
+            val uploaded = drain.uploadFormPhotosTracked(row, scope)
+            photoIds = uploaded.blobIds
+            if (uploaded.answers.isNotEmpty()) {
+              val live = liveProperties(row)
+              properties = JsonObject(
+                properties + uploaded.answers.mapValues { (question, added) ->
+                  PhotoDescriptors.merge(properties[question] ?: live?.get(question), added)
+                },
+              )
+            }
+          }
           portal.patchFeature(
-            row.dataLayerId, row.layerKey, plan.featureId, plan.properties, plan.geometry,
+            row.dataLayerId, row.layerKey, plan.featureId, properties, plan.geometry,
             baseObservationId = plan.baseObservationId,
             dataCollectionId = row.collectionId,
           )
+        }
         is ConflictReapplyPlan.Delete ->
           portal.deleteFeature(row.dataLayerId, row.layerKey, plan.featureId, baseObservationId = plan.baseObservationId, dataCollectionId = row.collectionId)
         is ConflictReapplyPlan.Post ->
@@ -74,12 +106,27 @@ class ConflictReapplier(private val db: FieldDatabase, private val portal: Porta
       return ReapplyOutcome.StillInConflict
     }
     db.queue().delete(row.collectionId, row.id)
+    if (photoIds.isNotEmpty()) runCatching { blobDrain?.deleteBlobs(photoIds) }
     return ReapplyOutcome.Cleared
+  }
+
+  /** The live feature's properties, else the version parked at conflict time; null when neither is readable. */
+  private suspend fun liveProperties(row: QueueEntity): JsonObject? {
+    val fromServer = try {
+      val text = portal.getFeaturesByEntity(row.dataLayerId, row.layerKey, row.globalId, row.collectionId)
+      json.parseToJsonElement(text).jsonObject["features"]?.jsonArray?.firstOrNull()
+    } catch (_: PortalError) {
+      null
+    } catch (_: java.io.IOException) {
+      null
+    }
+    val feature = fromServer ?: row.conflictCurrentJson?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() }
+    return (feature as? JsonObject)?.get("properties") as? JsonObject
   }
 
   private suspend fun probeLiveHead(row: QueueEntity): ConflictLiveHead =
     try {
-      val text = portal.getFeaturesByEntity(row.dataLayerId, row.layerKey, row.globalId)
+      val text = portal.getFeaturesByEntity(row.dataLayerId, row.layerKey, row.globalId, row.collectionId)
       val first = json.parseToJsonElement(text).jsonObject["features"]?.jsonArray?.firstOrNull()
       if (first == null) ConflictLiveHead(exists = false) else ConflictReapply.liveHeadFromCurrentJson(first.toString())
     } catch (_: PortalError.NotFound) {

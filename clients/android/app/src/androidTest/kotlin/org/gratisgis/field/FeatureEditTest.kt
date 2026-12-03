@@ -217,4 +217,34 @@ class FeatureEditTest {
     assertTrue(portal.requests.last { it.method == "PATCH" }.body!!.contains("fixture/1"))
     assertTrue("the photo file is gone once the update landed", runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
   }
+
+  @Test
+  fun reApplyingAConflictedUpdateSendsItsPhotoToo() {
+    openMap(FieldFlow.PHOTO_FORM)
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.takePhoto()
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    val live = """{"type":"Feature","geometry":{"type":"Point","coordinates":[-81.635,38.358]},"properties":{"_global_id":"feat-point-1","_observation_id":"obs-theirs","name":"Theirs"}}"""
+    portal.conflictNext("feat-point-1", live)
+    portal.setLiveFeature("feat-point-1", live)
+    app.connectivity.setOverride(null)
+    drain()
+    val parked = queue().single { it.op == "update" }
+    assertEquals("rejected", parked.syncStatus)
+
+    val outcome = runBlocking(Dispatchers.IO) {
+      PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
+        val reapplier = org.gratisgis.field.feature.sync.ConflictReapplier(app.db, client, app.engine.await(), app.blobStore, scope)
+        reapplier.apply(parked, reapplier.plan(parked))
+      }
+    }
+    assertEquals(org.gratisgis.field.feature.sync.ReapplyOutcome.Cleared, outcome)
+    val patch = portal.requests.last { it.method == "PATCH" }
+    assertTrue("the re-apply carries the photo's descriptor", patch.body!!.contains("fixture/"))
+    assertTrue(queue().isEmpty())
+    assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+  }
 }
