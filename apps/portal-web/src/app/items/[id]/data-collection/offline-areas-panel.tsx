@@ -28,6 +28,7 @@ import { toast } from '@/lib/toast';
 import { useConfirm } from '@/components/dialog-provider';
 import { useT } from '@/lib/i18n/locale-context';
 import { useFormat } from '@/lib/i18n/format';
+import { patchCollectionData } from './patch-collection-data';
 
 /**
  * Offline areas on a field deployment (#70).
@@ -190,11 +191,7 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
   }, [areas, load]);
 
   async function saveAreas(next: OfflineArea[]): Promise<boolean> {
-    const res = await fetch(`/api/portal/items/${itemId}`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ data: { ...data, offlineAreas: next } }),
-    });
+    const res = await patchCollectionData(itemId, { offlineAreas: next });
     if (!res.ok) {
       toast.error(t('offlineAreas.saveFailed', { status: res.status }));
       return false;
