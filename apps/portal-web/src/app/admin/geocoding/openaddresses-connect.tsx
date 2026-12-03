@@ -68,10 +68,11 @@ export function OpenAddressesConnect({
 
   const pending =
     !view.oaTokenSaved &&
-    ((mode === 'connect' && (username.trim().length > 0 || password.length > 0)) ||
-      (mode === 'signup' && (email.trim().length > 0 || password.length > 0)));
+    mode === 'connect' &&
+    (username.trim().length > 0 || password.length > 0);
   useEffect(() => {
     onPending?.(pending);
+    return () => onPending?.(false);
   }, [pending, onPending]);
 
   if (view.oaTokenSaved) {
@@ -259,7 +260,7 @@ export function OpenAddressesConnect({
         </div>
       ) : null}
 
-      {pending && mode === 'connect' ? (
+      {pending ? (
         <p
           role="status"
           className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-ink-0"

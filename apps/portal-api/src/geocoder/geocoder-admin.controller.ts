@@ -204,6 +204,7 @@ export class GeocoderAdminController {
     await runAsSystem('geocoder-build', () =>
       writeGeocoderSetting(this.prisma, {
         status: 'queued',
+        startedAt: null,
         statusMessage: 'Waiting for the worker',
         log: [],
       }),

@@ -89,7 +89,7 @@ export function GeocodingView({ initial }: { initial: GeocoderAdminView }) {
   const readOnly = view.locked || !view.available;
   // OpenAddresses is on but no token is saved (or about to be saved by a paste).
   const oaNoToken = openAddresses && !view.oaTokenSaved && oaToken.trim().length === 0;
-  const oaBlock: string | null = oaPending
+  const oaBlock: string | null = openAddresses && oaPending
     ? t('adminGeocoding.oaBlockPending')
     : oaNoToken
       ? t('adminGeocoding.oaBlockNoToken')
