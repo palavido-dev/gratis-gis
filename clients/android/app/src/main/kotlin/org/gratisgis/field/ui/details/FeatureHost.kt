@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import org.gratisgis.field.core.design.headerBottom
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -108,6 +110,7 @@ fun FeatureHost(
             .testTag("feature.edit.form"),
           color = MaterialTheme.colorScheme.background,
         ) {
+          Box(Modifier.statusBarsPadding()) {
           FormScreenContent(
             title = stringResource(R.string.edit_title, st.layerLabel),
             model = st.model,
@@ -133,6 +136,7 @@ fun FeatureHost(
             showSaveDraft = false,
             submitLabel = stringResource(FormsR.string.form_save_changes),
           )
+          }
         }
       }
 
@@ -186,7 +190,7 @@ fun FeatureHost(
             it,
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp).testTag("feature.move.error"),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = headerBottom() + 48.dp).testTag("feature.move.error"),
           )
         }
       }

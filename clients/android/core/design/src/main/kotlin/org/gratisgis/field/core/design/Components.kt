@@ -90,6 +90,7 @@ fun FieldHeader(
   onBack: (() -> Unit)? = null,
   backDescription: String = "",
   backTestTag: String? = null,
+  titleSlot: (@Composable () -> Unit)? = null,
   actions: @Composable RowScope.() -> Unit = {},
 ) {
   Surface(modifier = modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
@@ -112,13 +113,17 @@ fun FieldHeader(
         } else {
           Spacer(Modifier.width(Spacing.s12))
         }
-        Text(
-          text = title,
-          style = MaterialTheme.typography.titleMedium,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f),
-        )
+        if (titleSlot != null) {
+          Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { titleSlot() }
+        } else {
+          Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+        }
         actions()
         Spacer(Modifier.width(Spacing.s4))
       }
@@ -130,7 +135,8 @@ fun FieldHeader(
 /**
  * A small status pill: icon, a word or number, a tone. 36dp tall; with an
  * [onClick] its tap area grows to 48dp. Used for "Sync 3", "Offline",
- * "2 drafts", "1 refused" and the GPS reading.
+ * "2 drafts", "1 refused" and the GPS reading. An empty [label] shows the
+ * icon alone; give a [description] then so a screen reader still says it.
  */
 @Composable
 fun StatusChip(
@@ -160,12 +166,14 @@ fun StatusChip(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       FieldIcon(icon, null, tint = t.text, size = 18.dp)
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-        color = t.text,
-        maxLines = 1,
-      )
+      if (label.isNotEmpty()) {
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+          color = t.text,
+          maxLines = 1,
+        )
+      }
     }
   }
 }

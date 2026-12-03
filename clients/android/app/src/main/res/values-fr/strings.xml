@@ -72,4 +72,17 @@
     <string name="collections_manage">Gérer cette collection</string>
     <string name="collection_open_online">Ouvrir en ligne seulement</string>
     <string name="collection_open_online_needs_connection">Nécessite une connexion</string>
+    <string name="map_chip_sync">Synchro %1$d</string>
+    <plurals name="map_chip_queued">
+        <item quantity="one">%1$d en attente</item>
+        <item quantity="many">%1$d en attente</item>
+        <item quantity="other">%1$d en attente</item>
+    </plurals>
+    <plurals name="map_chip_refused">
+        <item quantity="one">%1$d refusé</item>
+        <item quantity="many">%1$d refusés</item>
+        <item quantity="other">%1$d refusés</item>
+    </plurals>
+    <string name="more_collection_page">Page de la collection, mises à jour et brouillons</string>
+    <string name="more_location">Position et instruments</string>
 </resources>

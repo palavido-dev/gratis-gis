@@ -6,7 +6,6 @@
     <string name="map_zoom_out">Afastar</string>
     <string name="map_compass">Redefinir orientação</string>
     <string name="map_locate">Minha localização</string>
-    <string name="map_online">Online</string>
     <string name="map_offline">Offline</string>
     <string name="map_loading">Carregando o mapa</string>
     <string name="map_no_collection">Baixe uma coleção para ver o mapa dela.</string>
@@ -15,4 +14,5 @@
     <string name="map_online_only_banner">Não baixada. Desenhada a partir do portal, então precisa de conexão.</string>
     <string name="map_online_only_open">Abrir coleção</string>
     <string name="map_online_only_failed">Não foi possível carregar esta coleção do portal. Verifique a conexão e escolha-a de novo.</string>
+    <string name="map_more">Mais</string>
 </resources>

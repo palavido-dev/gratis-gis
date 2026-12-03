@@ -6,7 +6,6 @@
     <string name="map_zoom_out">Zoom arrière</string>
     <string name="map_compass">Réinitialiser l\'orientation</string>
     <string name="map_locate">Ma position</string>
-    <string name="map_online">En ligne</string>
     <string name="map_offline">Hors ligne</string>
     <string name="map_loading">Chargement de la carte</string>
     <string name="map_no_collection">Téléchargez une collection pour voir sa carte.</string>
@@ -15,4 +14,5 @@
     <string name="map_online_only_banner">Non téléchargée. Dessinée depuis le portail, elle nécessite donc une connexion.</string>
     <string name="map_online_only_open">Ouvrir la collection</string>
     <string name="map_online_only_failed">Impossible de charger cette collection depuis le portail. Vérifiez la connexion et sélectionnez-la à nouveau.</string>
+    <string name="map_more">Plus</string>
 </resources>

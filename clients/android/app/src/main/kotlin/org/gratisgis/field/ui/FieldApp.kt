@@ -4,6 +4,7 @@ package org.gratisgis.field.ui
 import androidx.compose.foundation.layout.Box
 import org.gratisgis.field.core.design.FieldHeader
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -234,7 +235,8 @@ private fun MainTabs(
       onOpenOutbox = { open(OutboxDestination) },
       modifier = modifier,
     )
-    HomeSurface.Map -> MapTab(viewModel, modifier, pendingText, onPending, featureText, onFeature, open) {
+    // The map's header draws under the status bar itself; only the navigation bar is kept clear.
+    HomeSurface.Map -> MapTab(viewModel, Modifier.fillMaxSize().navigationBarsPadding(), pendingText, onPending, featureText, onFeature, open) {
       // Nothing from this map (an open sheet) goes with the person to the next one.
       onFeature(null)
       onHome(HomeSurface.Collections)
@@ -300,6 +302,16 @@ private fun MapTab(
   }
 
   val featureRef = remember(featureText) { FeatureRef.fromJson(featureText) }
+  var moreOpen by remember { mutableStateOf(false) }
+  if (moreOpen) {
+    MapMoreSheet(
+      onDismiss = { moreOpen = false },
+      // The collection shown on the map, which the title menu can change; the list's pick is only the first guess.
+      onCollectionPage = { (shownCollection ?: state.selected?.id)?.let { open(CollectionDestination(it)) } },
+      onOutbox = { open(OutboxDestination) },
+      onLocation = { open(LocationInstrumentsDestination) },
+    )
+  }
 
   // Back from the bare map goes to the list; with a form, a feature or a placement open, Back belongs to those.
   val captureState by captureVm.state.collectAsStateWithLifecycle()
@@ -324,6 +336,9 @@ private fun MapTab(
       onCollectionChanged = { shownCollection = it },
       onOpenCollection = { id -> open(CollectionDestination(id)) },
       onBack = if (bareMap) onLeave else null,
+      offlineInActions = true,
+      headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
+      onMore = { moreOpen = true },
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(
@@ -401,13 +416,16 @@ private fun MapTab(
           .testTag("capture.form"),
         color = MaterialTheme.colorScheme.background,
       ) {
-        FormCaptureScreen(
-          formVm,
-          onBack = { formVm.leave { close() } },
-          onSubmitted = { close() },
-          onTakePhoto = { target -> open(CameraDestination.from(target)) },
-          onDiscard = askDiscard,
-        )
+        // The form is a full-screen surface over the map: keep it clear of the status bar.
+        Box(Modifier.statusBarsPadding()) {
+          FormCaptureScreen(
+            formVm,
+            onBack = { formVm.leave { close() } },
+            onSubmitted = { close() },
+            onTakePhoto = { target -> open(CameraDestination.from(target)) },
+            onDiscard = askDiscard,
+          )
+        }
       }
     }
   }
