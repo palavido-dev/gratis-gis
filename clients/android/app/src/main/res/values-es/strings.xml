@@ -3,8 +3,6 @@
     <string name="signin_portal_url">URL del portal</string>
     <string name="signin_button">Iniciar sesión</string>
     <string name="signin_engine_failed">El motor de campo no se inició: %1$s</string>
-    <string name="collections_signed_in_as">Sesión iniciada como %1$s</string>
-    <string name="collections_refresh">Actualizar</string>
     <string name="collections_sign_out">Cerrar sesión</string>
     <string name="collections_offline_catalogue">Se muestran las copias de este dispositivo. No se pudo acceder al portal.</string>
     <string name="collections_empty">Aún no hay colecciones. Pida a un administrador que comparta una con usted.</string>
@@ -70,4 +68,8 @@
         <item quantity="one">Queda %1$d minuto para editar</item>
         <item quantity="other">Quedan %1$d minutos para editar</item>
     </plurals>
+    <string name="collections_not_downloaded">No está en este dispositivo</string>
+    <string name="collections_manage">Administrar esta colección</string>
+    <string name="collection_open_online">Abrir solo en línea</string>
+    <string name="collection_open_online_needs_connection">Necesita conexión</string>
 </resources>

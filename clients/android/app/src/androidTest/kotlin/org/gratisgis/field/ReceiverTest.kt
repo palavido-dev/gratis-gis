@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -41,6 +42,7 @@ class ReceiverTest {
   @After
   fun tearDown() {
     scenario?.close()
+    app.connectivity.setOverride(null)
     app.gnssReceiver.select(null)
     app.useGnssTransport(null)
   }
@@ -97,13 +99,17 @@ class ReceiverTest {
   @Test
   fun aReceiverShowsOnTheBannerAndTheLocationScreen() {
     FixtureSession.install(signedIn = true)
+    app.connectivity.setOverride(true)
     app.useGnssTransport { link }
     app.gnssReceiver.select(ReceiverChoice(LinkKind.BLUETOOTH, "00:11:22:33:44:55", "Arrow Gold"))
     scenario = ActivityScenario.launch(MainActivity::class.java)
     waitFor(what = "the fixture collection") {
       compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
     }
-    compose.onNodeWithTag("tab.map").performClick()
+    // Nothing is downloaded, so the row opens the page; the map is drawn online from there.
+    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
+    waitForTag("collection.open_online")
+    compose.onNodeWithTag("collection.open_online").performClick()
     waitForTag("capture.gps_banner")
     waitFor(what = "the receiver's name on the banner") {
       try {

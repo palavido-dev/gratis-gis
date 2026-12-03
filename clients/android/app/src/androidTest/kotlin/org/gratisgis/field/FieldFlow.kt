@@ -53,11 +53,18 @@ class FieldFlow(private val compose: ComposeTestRule) {
     compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
   }
 
-  /** From the Collections tab into the fixture collection's page. */
+  /** From the Collections list into the fixture collection's page (its overflow button). */
   fun openCollectionPage() {
     waitForCollectionList()
-    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
+    tap("collections.manage")
     waitForTag("collection.status")
+  }
+
+  /** From the Collections list onto the fixture collection's map: a copy on the device opens straight on it. */
+  fun openMapFromList() {
+    waitForCollectionList()
+    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
+    waitForTag("map.view")
   }
 
   fun isDownloaded(): Boolean =
@@ -126,9 +133,9 @@ class FieldFlow(private val compose: ComposeTestRule) {
     waitForTag("form.submit")
   }
 
-  /** Back on the Collections tab, into the fixture collection's page. */
+  /** Back on the Collections list (from the map), into the fixture collection's page. */
   fun reopenCollectionPage() {
-    tap("tab.collections")
+    if (hasTag("map.back")) tap("map.back")
     openCollectionPage()
   }
 

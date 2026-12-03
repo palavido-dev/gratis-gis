@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -88,6 +89,7 @@ fun FieldHeader(
   modifier: Modifier = Modifier,
   onBack: (() -> Unit)? = null,
   backDescription: String = "",
+  backTestTag: String? = null,
   actions: @Composable RowScope.() -> Unit = {},
 ) {
   Surface(modifier = modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface) {
@@ -101,7 +103,10 @@ fun FieldHeader(
         horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
       ) {
         if (onBack != null) {
-          IconButton(onClick = onBack, modifier = Modifier.size(Spacing.touchTarget)) {
+          IconButton(
+            onClick = onBack,
+            modifier = Modifier.size(Spacing.touchTarget).then(if (backTestTag != null) Modifier.testTag(backTestTag) else Modifier),
+          ) {
             FieldIcon(FieldIcons.arrowLeft, backDescription, tint = MaterialTheme.colorScheme.primary)
           }
         } else {

@@ -1,116 +1,152 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import org.gratisgis.field.FieldApplication
-import org.gratisgis.field.feature.outbox.observeBadge
-import org.gratisgis.field.ui.SignOutDialog
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
+import org.gratisgis.field.core.design.Banner
+import org.gratisgis.field.core.design.FieldIcon
+import org.gratisgis.field.core.design.FieldIcons
+import org.gratisgis.field.core.design.FieldTone
+import org.gratisgis.field.core.design.ListRow
+import org.gratisgis.field.core.design.R as Design
+import org.gratisgis.field.core.design.RowChevron
+import org.gratisgis.field.core.design.Spacing
+import org.gratisgis.field.core.design.StatusChip
 import org.gratisgis.field.core.network.ItemSummary
+import org.gratisgis.field.feature.outbox.observeBadge
 
-/** Screen `1b`: the collections this account can use, and what is already on the device. */
+/**
+ * The home screen (the PWA's catalog): a large title, the account button at
+ * the top left and the Outbox at the top right with a count while anything
+ * waits, then one row per collection. A collection on the device opens on
+ * its map; the overflow button opens its page (updates, offline areas,
+ * drafts). Pull down to refresh the list. Signing out lives in Account.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CollectionsScreen(
   viewModel: HomeViewModel,
   onOpen: (ItemSummary) -> Unit,
+  onManage: (ItemSummary) -> Unit,
   onOpenAccount: () -> Unit,
+  onOpenOutbox: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val app = LocalContext.current.applicationContext as FieldApplication
   val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
-  var confirmSignOut by remember { mutableStateOf(false) }
-  if (confirmSignOut) {
-    SignOutDialog(
-      unsentEdits = unsent,
-      onConfirm = {
-        confirmSignOut = false
-        viewModel.signOut()
-      },
-      onCancel = { confirmSignOut = false },
-    )
-  }
   // Drafts and downloads change while other screens are open.
   LaunchedEffect(Unit) { viewModel.refreshLocal() }
-  Column(
-    modifier = modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    Text(stringResource(R.string.collections_signed_in_as, state.signedInAs.orEmpty()), style = MaterialTheme.typography.bodyMedium)
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      OutlinedButton(onClick = viewModel::loadCollections, enabled = !state.busy, modifier = Modifier.testTag("collections.refresh")) {
-        Text(stringResource(R.string.collections_refresh))
+
+  Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Row(
+      Modifier.fillMaxWidth().padding(horizontal = Spacing.s4),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      IconButton(onClick = onOpenAccount, modifier = Modifier.size(Spacing.touchTarget).testTag("collections.account")) {
+        FieldIcon(FieldIcons.account, stringResource(R.string.collections_account), tint = MaterialTheme.colorScheme.primary, size = 28.dp)
       }
-      OutlinedButton(onClick = onOpenAccount, modifier = Modifier.testTag("collections.account")) {
-        Text(stringResource(R.string.collections_account))
-      }
-      TextButton(onClick = { confirmSignOut = true }, modifier = Modifier.testTag("collections.sign_out")) {
-        Text(stringResource(R.string.collections_sign_out))
+      Spacer(Modifier.weight(1f))
+      IconButton(onClick = onOpenOutbox, modifier = Modifier.size(Spacing.touchTarget).testTag("collections.outbox")) {
+        BadgedBox(
+          badge = {
+            if (unsent > 0) Badge(Modifier.testTag("badge.outbox")) { Text(unsent.toString()) }
+          },
+        ) {
+          FieldIcon(FieldIcons.cloudUpload, stringResource(Design.string.screen_outbox), tint = MaterialTheme.colorScheme.primary, size = 28.dp)
+        }
       }
     }
-    if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    Text(
+      stringResource(Design.string.screen_collections),
+      style = MaterialTheme.typography.headlineLarge,
+      modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s4),
+    )
     if (state.offlineCatalogue) {
-      Text(
+      Banner(
         stringResource(R.string.collections_offline_catalogue),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.primary,
+        FieldTone.Warn,
+        FieldIcons.cloudOff,
+        Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
       )
     }
-    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-    if (state.collections.isEmpty() && !state.busy) {
-      Text(stringResource(R.string.collections_empty), style = MaterialTheme.typography.bodyMedium)
+    state.error?.let {
+      Banner(it, FieldTone.Danger, FieldIcons.alertTriangle, Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8))
     }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("collections.list")) {
-      items(state.collections, key = { it.id }) { item ->
-        Card(onClick = { onOpen(item) }, modifier = Modifier.fillMaxWidth().testTag("collections.item")) {
-          Column(Modifier.padding(12.dp)) {
-            Text(item.title, style = MaterialTheme.typography.titleSmall)
-            val downloaded = item.id in state.downloadedIds
-            val drafts = state.draftCounts[item.id] ?: 0
-            if (downloaded) {
-              Text(
-                stringResource(R.string.collections_downloaded),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-              )
-            }
-            if (drafts > 0) {
-              Text(
-                pluralStringResource(R.plurals.collections_drafts, drafts, drafts),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-              )
-            }
-            item.description?.takeIf { it.isNotBlank() }?.let {
-              Text(it, style = MaterialTheme.typography.bodySmall)
-            }
-          }
+    PullToRefreshBox(
+      isRefreshing = state.busy,
+      onRefresh = viewModel::loadCollections,
+      modifier = Modifier.weight(1f).fillMaxWidth(),
+    ) {
+      if (state.collections.isEmpty() && !state.busy) {
+        Box(Modifier.fillMaxSize().padding(Spacing.gutter)) {
+          Text(
+            stringResource(R.string.collections_empty),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      LazyColumn(Modifier.fillMaxSize().testTag("collections.list")) {
+        items(state.collections, key = { it.id }) { item ->
+          val downloaded = item.id in state.downloadedIds
+          val drafts = state.draftCounts[item.id] ?: 0
+          ListRow(
+            title = item.title,
+            meta = stringResource(if (downloaded) R.string.collections_downloaded else R.string.collections_not_downloaded),
+            onClick = { onOpen(item) },
+            modifier = Modifier.testTag("collections.item"),
+            chips = if (drafts > 0) {
+              {
+                StatusChip(
+                  pluralStringResource(R.plurals.collections_drafts, drafts, drafts),
+                  FieldTone.Neutral,
+                  FieldIcons.pencil,
+                )
+              }
+            } else null,
+            trailing = {
+              IconButton(
+                onClick = { onManage(item) },
+                modifier = Modifier.size(Spacing.touchTarget).testTag("collections.manage"),
+              ) {
+                FieldIcon(FieldIcons.moreVertical, stringResource(R.string.collections_manage), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+              }
+            },
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         }
       }
     }

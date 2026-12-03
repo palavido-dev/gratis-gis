@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -21,7 +22,7 @@ import org.junit.runner.RunWith
 
 /**
  * The app shell against the fixture portal: sign-in handling, the three
- * tabs and every pushed destination. Each screen is saved as a PNG for
+ * Collections home, the map it opens and every pushed destination. Each screen is saved as a PNG for
  * the CI job to upload.
  */
 @RunWith(AndroidJUnit4::class)
@@ -35,6 +36,7 @@ class ShellNavigationTest {
   @After
   fun tearDown() {
     scenario?.close()
+    ApplicationProvider.getApplicationContext<FieldApplication>().connectivity.setOverride(null)
   }
 
   private fun waitForTag(tag: String, timeoutMs: Long = 20_000) {
@@ -47,23 +49,31 @@ class ShellNavigationTest {
   }
 
   @Test
-  fun signedInShowsTheThreeTabsAndTheFixtureCollection() {
+  fun signedInShowsTheCollectionsHomeAndReachesTheMapAndOutbox() {
     FixtureSession.install(signedIn = true)
+    // The map is opened online only from the collection's page, which needs a connection.
+    ApplicationProvider.getApplicationContext<FieldApplication>().connectivity.setOverride(true)
     scenario = ActivityScenario.launch(MainActivity::class.java)
 
-    waitForTag("tab.collections")
-    compose.onNodeWithTag("tab.map").assertIsDisplayed()
-    compose.onNodeWithTag("tab.outbox").assertIsDisplayed()
+    waitForTag("collections.list")
+    compose.onNodeWithTag("collections.account").assertIsDisplayed()
+    compose.onNodeWithTag("collections.outbox").assertIsDisplayed()
     compose.waitUntil(20_000) {
       compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
     }
     shot("shell-collections")
 
-    compose.onNodeWithTag("tab.map").performClick()
+    // Nothing is on the device yet, so the row opens the collection's page; from there the map, online only.
+    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
+    waitForTag("collection.open_online")
+    shot("shell-collection-page")
+    compose.onNodeWithTag("collection.open_online").performClick()
     waitForTag("screen.map")
     shot("shell-map")
 
-    compose.onNodeWithTag("tab.outbox").performClick()
+    compose.onNodeWithTag("map.back").performClick()
+    waitForTag("collections.outbox")
+    compose.onNodeWithTag("collections.outbox").performClick()
     waitForTag("screen.outbox")
     shot("shell-outbox")
   }
@@ -88,7 +98,7 @@ class ShellNavigationTest {
 
     // The redirect is exchanged at the fixture token endpoint, the
     // session becomes signed in and the shell appears.
-    waitForTag("tab.collections")
+    waitForTag("collections.list")
     compose.waitUntil(20_000) {
       compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
     }

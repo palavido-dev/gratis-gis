@@ -2,21 +2,19 @@
 package org.gratisgis.field.ui
 
 import androidx.compose.foundation.layout.Box
+import org.gratisgis.field.core.design.FieldHeader
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -98,7 +95,7 @@ fun FieldApp(viewModel: HomeViewModel) {
   val app = LocalContext.current.applicationContext as FieldApplication
   // The tab and the feature being filled in outlive the pushed screens
   // (a collection page, the camera) that sit on top of them.
-  var tab by rememberSaveable { mutableStateOf(Tab.Collections) }
+  var home by rememberSaveable { mutableStateOf(HomeSurface.Collections) }
   var pendingText by rememberSaveable { mutableStateOf<String?>(null) }
   // The feature tapped on the map, and what is being done with it.
   var featureText by rememberSaveable { mutableStateOf<String?>(null) }
@@ -115,8 +112,8 @@ fun FieldApp(viewModel: HomeViewModel) {
       entry<Main> {
         MainTabs(
           viewModel = viewModel,
-          tab = tab,
-          onTab = { tab = it },
+          home = home,
+          onHome = { home = it },
           pendingText = pendingText,
           onPending = { pendingText = it },
           featureText = featureText,
@@ -131,18 +128,20 @@ fun FieldApp(viewModel: HomeViewModel) {
           // a list that loads without this collection means it is gone.
           if (state.collections.isNotEmpty()) LaunchedEffect(Unit) { pop() }
         } else {
-          PushedScreen(pop) {
+          PushedScreen(item.title, pop) {
             val collectionVm: CollectionViewModel = viewModel(
               key = item.id,
               factory = viewModelFactory {
                 initializer { CollectionViewModel(app, item) }
               },
             )
+            val online by app.connectivity.online.collectAsStateWithLifecycle()
             CollectionScreen(
               viewModel = collectionVm,
+              online = online,
               onOpenMap = {
                 viewModel.select(item)
-                tab = Tab.Map
+                home = HomeSurface.Map
                 pop()
               },
               onOpenOfflineAreas = { backStack.add(OfflineAreasDestination(item.id)) },
@@ -150,7 +149,7 @@ fun FieldApp(viewModel: HomeViewModel) {
                 PendingPlacement.fromDraft(draft)?.let {
                   viewModel.select(item)
                   pendingText = it.toJson()
-                  tab = Tab.Map
+                  home = HomeSurface.Map
                   pop()
                 }
               },
@@ -159,7 +158,7 @@ fun FieldApp(viewModel: HomeViewModel) {
         }
       }
       entry<CameraDestination> { key ->
-        PushedScreen(pop) {
+        PushedScreen(null, pop) {
           val account = app.accountScope()
           if (account != null) {
             CameraScreen(
@@ -175,13 +174,13 @@ fun FieldApp(viewModel: HomeViewModel) {
           }
         }
       }
-      entry<FeatureDetailsDestination> { PushedScreen(pop) { FeatureDetailsPlaceholder() } }
+      entry<FeatureDetailsDestination> { PushedScreen("", pop) { FeatureDetailsPlaceholder() } }
       entry<OfflineAreasDestination> { key ->
         val item = state.collections.firstOrNull { it.id == key.collectionId }
         if (item == null) {
           if (state.collections.isNotEmpty()) LaunchedEffect(Unit) { pop() }
         } else {
-          PushedScreen(pop) { OfflineAreasScreen(app.offlineEnvironment, item) }
+          PushedScreen("", pop) { OfflineAreasScreen(app.offlineEnvironment, item) }
         }
       }
       entry<AccountDestination> {
@@ -197,68 +196,48 @@ fun FieldApp(viewModel: HomeViewModel) {
             onCancel = { confirmSignOut = false },
           )
         }
-        PushedScreen(pop) { AccountScreen(app.offlineEnvironment, onSignOut = { confirmSignOut = true }) }
+        PushedScreen("", pop) { AccountScreen(app.offlineEnvironment, onSignOut = { confirmSignOut = true }) }
       }
-      entry<LocationInstrumentsDestination> { PushedScreen(pop) { LocationInstrumentsScreen(app.instruments) } }
+      entry<OutboxDestination> { PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment) } }
+      entry<LocationInstrumentsDestination> { PushedScreen("", pop) { LocationInstrumentsScreen(app.instruments) } }
     },
   )
 }
 
-/** The bottom navigation and the tab's content (design 1b, 1d, 3a). */
+/** The home of the app: the Collections list, or the map of the collection opened from it. */
 @Composable
 private fun MainTabs(
   viewModel: HomeViewModel,
-  tab: Tab,
-  onTab: (Tab) -> Unit,
+  home: HomeSurface,
+  onHome: (HomeSurface) -> Unit,
   pendingText: String?,
   onPending: (String?) -> Unit,
   featureText: String?,
   onFeature: (String?) -> Unit,
   open: (NavKey) -> Unit,
 ) {
-  val app = LocalContext.current.applicationContext as FieldApplication
-  // Rows not yet sent, for the Outbox tab's badge.
-  val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
-  Scaffold(
-    bottomBar = {
-      // No tabs while a feature's form is open: switching away (or resuming
-      // another draft) would replace the form without closing it. The same
-      // goes for editing a feature that was tapped; its details sheet leaves them.
-      val editing = FeatureRef.fromJson(featureText)?.mode.let { it == FeatureMode.Edit || it == FeatureMode.Move }
-      if (pendingText == null && !editing) NavigationBar {
-        Tab.entries.forEach { t ->
-          NavigationBarItem(
-            selected = tab == t,
-            onClick = { onTab(t) },
-            icon = {
-              if (t == Tab.Outbox && unsent > 0) {
-                BadgedBox(badge = { Badge(Modifier.testTag("badge.outbox")) { Text(unsent.toString()) } }) {
-                  Icon(painterResource(t.icon), contentDescription = null)
-                }
-              } else {
-                Icon(painterResource(t.icon), contentDescription = null)
-              }
-            },
-            label = { Text(stringResource(t.label)) },
-            modifier = Modifier.testTag(t.testTag),
-          )
-        }
-      }
-    },
-  ) { inner ->
-    val modifier = Modifier.padding(inner)
-    when (tab) {
-      Tab.Collections -> CollectionsScreen(
-        viewModel = viewModel,
-        onOpen = { item ->
-          viewModel.select(item)
-          open(CollectionDestination(item.id))
-        },
-        onOpenAccount = { open(AccountDestination) },
-        modifier = modifier,
-      )
-      Tab.Map -> MapTab(viewModel, modifier, pendingText, onPending, featureText, onFeature, open)
-      Tab.Outbox -> OutboxScreen(app.outboxEnvironment, modifier)
+  // The map keeps the system bars clear, as the old scaffold did; the map's own header takes over in phase 2.
+  val modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)
+  when (home) {
+    HomeSurface.Collections -> CollectionsScreen(
+      viewModel = viewModel,
+      onOpen = { item ->
+        viewModel.select(item)
+        // A copy on the device opens straight on its map; anything else goes to its page to be downloaded.
+        viewModel.openTarget(item, onMap = { onHome(HomeSurface.Map) }, onPage = { open(CollectionDestination(item.id)) })
+      },
+      onManage = { item ->
+        viewModel.select(item)
+        open(CollectionDestination(item.id))
+      },
+      onOpenAccount = { open(AccountDestination) },
+      onOpenOutbox = { open(OutboxDestination) },
+      modifier = modifier,
+    )
+    HomeSurface.Map -> MapTab(viewModel, modifier, pendingText, onPending, featureText, onFeature, open) {
+      // Nothing from this map (an open sheet) goes with the person to the next one.
+      onFeature(null)
+      onHome(HomeSurface.Collections)
     }
   }
 }
@@ -279,6 +258,7 @@ private fun MapTab(
   featureText: String?,
   onFeature: (String?) -> Unit,
   open: (NavKey) -> Unit,
+  onLeave: () -> Unit,
 ) {
   val app = LocalContext.current.applicationContext as FieldApplication
   val scope = rememberCoroutineScope()
@@ -321,6 +301,12 @@ private fun MapTab(
 
   val featureRef = remember(featureText) { FeatureRef.fromJson(featureText) }
 
+  // Back from the bare map goes to the list; with a form, a feature or a placement open, Back belongs to those.
+  val captureState by captureVm.state.collectAsStateWithLifecycle()
+  // The same condition shows the map's back arrow: during a Move, a placement or with a sheet open it is hidden.
+  val bareMap = pending == null && featureRef == null && captureState.phase == CapturePhase.Idle
+  BackHandler(enabled = bareMap) { onLeave() }
+
   Box(modifier.fillMaxSize()) {
     MapScreen(
       repository = app.mapRepository,
@@ -337,6 +323,7 @@ private fun MapTab(
       onLocate = locate::trigger,
       onCollectionChanged = { shownCollection = it },
       onOpenCollection = { id -> open(CollectionDestination(id)) },
+      onBack = if (bareMap) onLeave else null,
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(
@@ -426,13 +413,24 @@ private fun MapTab(
   }
 }
 
-/** A pushed screen with a Back button. Each real screen brings its own top bar later. */
+/**
+ * A pushed screen under a header with a back arrow. A null [title] is for
+ * the camera, which is a dark full-screen surface with its own controls;
+ * an empty one is for screens that still draw their own title.
+ */
 @Composable
-private fun PushedScreen(onBack: () -> Unit, content: @Composable () -> Unit) {
-  Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-    TextButton(onClick = onBack, modifier = Modifier.testTag("nav.back")) {
-      Text(stringResource(Design.string.nav_back))
-    }
-    content()
+private fun PushedScreen(title: String?, onBack: () -> Unit, content: @Composable () -> Unit) {
+  if (title == null) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) { content() }
+    return
+  }
+  Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    FieldHeader(
+      title = title,
+      onBack = onBack,
+      backDescription = stringResource(Design.string.nav_back),
+      backTestTag = "nav.back",
+    )
+    Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) { content() }
   }
 }

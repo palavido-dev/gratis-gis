@@ -37,6 +37,7 @@ import java.time.Instant
 @Composable
 fun CollectionScreen(
   viewModel: CollectionViewModel,
+  online: Boolean,
   onOpenMap: () -> Unit,
   onOpenOfflineAreas: () -> Unit,
   onResumeDraft: (DraftEntity) -> Unit,
@@ -68,7 +69,6 @@ fun CollectionScreen(
     modifier = modifier.fillMaxSize().padding(horizontal = 24.dp).verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Text(s.collection.title, style = MaterialTheme.typography.headlineSmall)
     s.collection.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
@@ -96,6 +96,17 @@ fun CollectionScreen(
     } else {
       Button(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
         Text(stringResource(R.string.collection_download))
+      }
+      // Offline the map could only show a different collection, so say why it is grey instead.
+      OutlinedButton(onClick = onOpenMap, enabled = !s.busy && online, modifier = Modifier.fillMaxWidth().testTag("collection.open_online")) {
+        Text(stringResource(R.string.collection_open_online))
+      }
+      if (!online) {
+        Text(
+          stringResource(R.string.collection_open_online_needs_connection),
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.testTag("collection.open_online.reason"),
+        )
       }
       Text(stringResource(R.string.collection_open_map_needs_download), style = MaterialTheme.typography.bodySmall)
     }

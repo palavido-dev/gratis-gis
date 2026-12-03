@@ -8,7 +8,9 @@ import io.ktor.http.Url
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.gratisgis.field.FieldApplication
@@ -131,6 +133,30 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       _state.update { it.copy(downloadedIds = meta.downloadedIds, draftCounts = meta.draftCounts) }
     }
   }
+
+  /**
+   * Where tapping a collection in the list goes: its map when a copy is on
+   * the device (read now, not from the list, which may be a moment old),
+   * otherwise its page, where it is downloaded.
+   */
+  fun openTarget(item: ItemSummary, onMap: () -> Unit, onPage: () -> Unit) {
+    // A second tap while the first is being worked out would push the page twice.
+    if (opening) return
+    opening = true
+    viewModelScope.launch {
+      try {
+        val scope = app.accountScope()
+        val downloaded = scope != null && withContext(Dispatchers.IO) {
+          app.db.collections().get(item.id)?.let { scope.ownsCollection(it) && it.downloadedAt != null } == true
+        }
+        if (downloaded) onMap() else onPage()
+      } finally {
+        opening = false
+      }
+    }
+  }
+
+  private var opening = false
 
   fun select(item: ItemSummary?) {
     _state.update { it.copy(selected = item) }

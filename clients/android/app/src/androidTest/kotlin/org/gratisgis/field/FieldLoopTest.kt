@@ -157,12 +157,13 @@ class FieldLoopTest {
     val rows = queued()
     assertEquals(listOf("points", "lines", "polygons"), rows.sortedBy { it.queuedAt }.map { it.layerKey })
     assertTrue(rows.all { it.op == "insert" && it.syncStatus == "pending" })
-    flow.tap("tab.outbox")
-    flow.waitForTag("outbox.list")
-    // The tab's badge counts them (it sits inside the merged tab node, so read the unmerged tree).
+    flow.tap("map.back")
+    // The Outbox button's badge counts them (it sits inside the merged button node, so read the unmerged tree).
     flow.waitFor(what = "the Outbox badge") {
       compose.onAllNodesWithTag("badge.outbox", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     }
+    flow.tap("collections.outbox")
+    flow.waitForTag("outbox.list")
     Screenshots.captureScreen("loop-5-outbox-waiting")
 
     // Signal back: send now.

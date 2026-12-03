@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,6 +45,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.gratisgis.field.core.design.FieldIcon
+import org.gratisgis.field.core.design.FieldIcons
+import org.gratisgis.field.core.design.R as Design
 import org.gratisgis.field.core.design.Spacing
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -78,6 +82,7 @@ fun MapScreen(
   onLocate: () -> Unit = {},
   onCollectionChanged: (String?) -> Unit = {},
   onOpenCollection: (String) -> Unit = {},
+  onBack: (() -> Unit)? = null,
 ) {
   var collections by remember { mutableStateOf<List<MapCollection>?>(null) }
   var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -112,6 +117,12 @@ fun MapScreen(
 
   Box(modifier.fillMaxSize().testTag("screen.map")) {
     val loaded = content
+    // The strip (and its arrow) is part of the loaded map; the other states get just the arrow.
+    if (onBack != null && (list == null || loaded == null)) {
+      IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopStart).size(Spacing.touchTarget).testTag("map.back")) {
+        FieldIcon(FieldIcons.arrowLeft, stringResource(Design.string.nav_back), tint = MaterialTheme.colorScheme.primary)
+      }
+    }
     when {
       list == null -> Text(stringResource(R.string.map_loading), Modifier.align(Alignment.Center))
       loaded == null && onlineLoadFailed -> Text(
@@ -131,6 +142,7 @@ fun MapScreen(
         onIdentify = onIdentify,
         onLocate = onLocate,
         onOpenCollection = onOpenCollection,
+        onBack = onBack,
         repository = repository,
       )
     }
@@ -147,6 +159,7 @@ private fun MapContentView(
   onIdentify: (IdentifiedFeature) -> Unit,
   onLocate: () -> Unit,
   onOpenCollection: (String) -> Unit,
+  onBack: (() -> Unit)?,
   repository: MapRepository,
 ) {
   val context = LocalContext.current
@@ -303,7 +316,7 @@ private fun MapContentView(
       modifier = Modifier.fillMaxSize().testTag("map.view"),
     )
 
-    StatusStrip(content.title, online, Modifier.align(Alignment.TopCenter), collections, onSelectCollection)
+    StatusStrip(content.title, online, Modifier.align(Alignment.TopCenter), collections, onSelectCollection, onBack)
 
     if (content.onlineOnly) {
       OnlineOnlyNotice(
@@ -380,6 +393,7 @@ private fun StatusStrip(
   modifier: Modifier,
   collections: List<MapCollection>,
   onSelect: (String) -> Unit,
+  onBack: (() -> Unit)? = null,
 ) {
   var menu by remember { mutableStateOf(false) }
   Surface(modifier, tonalElevation = 2.dp, color = MaterialTheme.colorScheme.surface) {
@@ -388,6 +402,11 @@ private fun StatusStrip(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
+      if (onBack != null) {
+        IconButton(onClick = onBack, modifier = Modifier.size(Spacing.touchTarget).testTag("map.back")) {
+          FieldIcon(FieldIcons.arrowLeft, stringResource(Design.string.nav_back), tint = MaterialTheme.colorScheme.primary)
+        }
+      }
       Box(Modifier.weight(1f, fill = false)) {
         TextButton(onClick = { if (collections.size > 1) menu = true }, modifier = Modifier.testTag("map.title")) {
           Text(title, style = MaterialTheme.typography.titleSmall)

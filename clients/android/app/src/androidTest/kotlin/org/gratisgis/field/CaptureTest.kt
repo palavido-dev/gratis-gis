@@ -144,14 +144,13 @@ class CaptureTest {
     val source = ManualLocationSource(permissionGranted = permission, approximateOnly = approximateOnly)
     app.useLocationSource(source)
     scenario = ActivityScenario.launch(MainActivity::class.java)
-    waitForTag("tab.map")
     waitFor(what = "the fixture collection") {
       compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
     }
     seed(pointFields, boundForm)
     app.connectivity.setOverride(false)
     FixtureSession.portal.networkDown = true
-    compose.onNodeWithTag("tab.map").performClick()
+    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
     waitForTag("map.view")
     waitForTag("capture.add")
     return source
@@ -423,11 +422,11 @@ class CaptureTest {
     assertEquals("Point", place["type"]!!.jsonPrimitive.content)
 
     // From the collection's page the draft carries on, on the map, at the same place.
-    tap("tab.collections")
+    tap("map.back")
     waitFor(what = "the collection list") {
       compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
     }
-    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
+    tap("collections.manage")
     tap("collection.draft")
     waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").assertTextContains("Oak")
