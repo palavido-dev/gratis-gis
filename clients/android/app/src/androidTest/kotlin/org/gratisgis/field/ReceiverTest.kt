@@ -6,7 +6,9 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -126,6 +128,13 @@ class ReceiverTest {
       }
       compose.onNodeWithTag("instruments.receiver_name").assertTextContains("Arrow Gold")
       compose.onNodeWithTag("instruments.receiver_summary").assertTextContains("18 satellites", substring = true)
+    } catch (e: AssertionError) {
+      // The CI log is all there is to go on: say what the app thought.
+      val tree = compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 40)
+      throw AssertionError(
+        "${e.message}\nlink=${app.gnssReceiver.link.value}\nstate=${app.locationSource.state.value}\n$tree",
+        e,
+      )
     } finally {
       compose.waitForIdle()
       Screenshots.captureScreen("1k-location-instruments")
