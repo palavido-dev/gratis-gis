@@ -177,6 +177,7 @@ class MapChromeTest {
     }
     try {
       adb("dumpsys battery unplug")
+      adb("dumpsys battery set status 3")
       adb("dumpsys battery set level 15")
       flow.waitForTag("map.battery")
       compose.onNodeWithTag("map.battery").assertTextContains("15%", substring = true)

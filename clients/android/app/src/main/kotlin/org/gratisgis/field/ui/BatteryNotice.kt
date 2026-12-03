@@ -55,10 +55,9 @@ data class BatteryReading(val percent: Int, val charging: Boolean) {
       val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
       val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
       if (level < 0 || scale <= 0) return null
-      val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+      // On a charger or a cable is what matters; the status word lags a moment behind the plug.
       val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-      val charging = plugged != 0 || status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-      return BatteryReading(level * 100 / scale, charging)
+      return BatteryReading(level * 100 / scale, charging = plugged != 0)
     }
   }
 }
