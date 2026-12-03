@@ -32,6 +32,7 @@ import org.gratisgis.field.core.design.R as Design
 import org.gratisgis.field.core.design.RowChevron
 import org.gratisgis.field.core.design.Spacing
 import org.gratisgis.field.core.design.StatusChip
+import org.gratisgis.field.feature.map.R as MapR
 import org.gratisgis.field.feature.outbox.OutboxModel
 import org.gratisgis.field.feature.outbox.observeRows
 
@@ -56,7 +57,7 @@ fun MapHeaderChips(app: FieldApplication, online: Boolean, compact: Boolean, ope
 internal fun HeaderChips(waiting: Int, refused: Int, online: Boolean, compact: Boolean, open: () -> Unit) {
   val merged = !online && compact && waiting > 0
   if (!online && !merged) {
-    val offline = stringResource(R.string.map_offline)
+    val offline = stringResource(MapR.string.map_offline)
     StatusChip(
       label = if (compact) "" else offline,
       tone = FieldTone.Warn,
@@ -72,7 +73,7 @@ internal fun HeaderChips(waiting: Int, refused: Int, online: Boolean, compact: B
       tone = if (online) FieldTone.Warn else FieldTone.Neutral,
       icon = if (merged) FieldIcons.wifiOff else FieldIcons.cloudUpload,
       modifier = Modifier.testTag("map.queue"),
-      description = if (merged) stringResource(R.string.map_offline) + ", " + text else text,
+      description = if (merged) stringResource(MapR.string.map_offline) + ", " + text else text,
       onClick = open,
     )
   }
