@@ -27,10 +27,14 @@ const DISMISS_KEY = 'gg.items.welcomeDismissed';
 export function WelcomePanel({
   canPublish,
   onlyDefaults = false,
+  noSampleData = false,
 }: {
   /** "My items" holds only the catalog a new org starts with, so the
    *  panel sits above that list instead of replacing an empty one. */
   onlyDefaults?: boolean;
+  /** PORTAL_DISABLE_SAMPLE_DATA: hide the sample data and showcase
+   *  cards. The API refuses those calls too. */
+  noSampleData?: boolean;
   /** Viewers cannot create items or run the seeder; they keep the
    *  regular empty state instead of dead-end cards. The server
    *  component gates on this too; the prop is belt and braces. */
@@ -148,6 +152,7 @@ export function WelcomePanel({
           </span>
         </Link>
 
+        {noSampleData ? null : (
         <button
           type="button"
           onClick={loadSample}
@@ -169,7 +174,9 @@ export function WelcomePanel({
             {t('welcome.loadSampleDesc')}
           </span>
         </button>
+        )}
       </div>
+      {noSampleData ? null : (
       <button
         type="button"
         onClick={loadShowcase}
@@ -183,6 +190,7 @@ export function WelcomePanel({
           {t('welcome.loadShowcaseDesc')}
         </span>
       </button>
+      )}
     </section>
   );
 }
