@@ -4748,7 +4748,13 @@ function FormModal({
               )}/features/${modal.featureId}`,
               {
                 method: 'PATCH',
-                headers: { 'content-type': 'application/json' },
+                headers: {
+                  'content-type': 'application/json',
+                  // Names the deployment, so the API applies its
+                  // own-edit window to an author editing their own
+                  // record (#973).
+                  'x-data-collection-id': dataCollectionId,
+                },
                 body: JSON.stringify({
                   properties,
                   ...(baseObservationId ? { baseObservationId } : {}),

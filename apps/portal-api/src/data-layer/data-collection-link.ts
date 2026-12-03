@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { resolveOwnEditWindow } from '@gratis-gis/shared-types';
 import { extractDependencies } from '../items/dependency-extractor.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -13,6 +14,9 @@ import type { PrismaService } from '../prisma/prisma.service.js';
  * data_collection, with text taken from the posted properties. It is
  * honoured only when the caller can read the data_collection and the
  * data_collection's map shows the layer being written.
+ *
+ * The same header carries the deployment's own-edit window on edits and
+ * deletes, which is why the result includes it.
  */
 export async function linkedDataCollection(
   prisma: Pick<PrismaService, 'item'>,
@@ -20,7 +24,14 @@ export async function linkedDataCollection(
   user: AuthUser,
   dataCollectionId: string,
   dataLayerId: string,
-): Promise<{ id: string; title: string; ownerId: string } | null> {
+): Promise<{
+  id: string;
+  title: string;
+  ownerId: string;
+  /** The deployment's own-edit window: an ISO 8601 duration, or
+   *  null when a collector may not edit a record once submitted. */
+  ownEditWindow: string | null;
+} | null> {
   let dc: Awaited<ReturnType<ItemsService['get']>>;
   try {
     // Applies canRead and hides items the caller cannot see.
@@ -38,5 +49,12 @@ export async function linkedDataCollection(
   if (!map || map.deletedAt !== null || map.type !== 'map') return null;
   const deps = extractDependencies({ type: 'map', data: map.data });
   if (!deps.itemIds.includes(dataLayerId)) return null;
-  return { id: dc.id, title: dc.title, ownerId: dc.ownerId };
+  return {
+    id: dc.id,
+    title: dc.title,
+    ownerId: dc.ownerId,
+    ownEditWindow: resolveOwnEditWindow(
+      dc.data as { ownEditWindow?: unknown } | null,
+    ),
+  };
 }

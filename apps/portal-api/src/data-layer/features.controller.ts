@@ -111,6 +111,7 @@ import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { linkedDataCollection } from './data-collection-link.js';
+import { withEditWindow, type OwnEditWindow } from './own-edit-window.js';
 import { assertGeometryFamilies } from './geometry-family.js';
 import {
   buildTileJson,
@@ -295,8 +296,12 @@ export class DataLayerFeaturesController {
     // renderer and every existing client depend on.
     @Query('limit') limit?: string,
     @Query('cursor') cursor?: string,
+    // The deployment the field runtime reads through. It adds the time
+    // left in the caller's own-edit window to each feature (#973).
+    @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     await this.readFeatures(user, itemId, layerId, res, {
+      dataCollectionId,
       bbox,
       at,
       clip,
@@ -341,9 +346,16 @@ export class DataLayerFeaturesController {
       timeTo?: string | undefined;
       limit: string | undefined;
       cursor: string | undefined;
+      dataCollectionId?: string | undefined;
     },
   ) {
     const { at, entity, limit, cursor } = q;
+    const editWindow = await this.ownEditWindowForRead(
+      user,
+      itemId,
+      layerId,
+      q.dataCollectionId,
+    );
     const { opts } = await this.buildScopedReadOpts(user, itemId, layerId, {
       bbox: q.bbox,
       clip: q.clip,
@@ -376,13 +388,23 @@ export class DataLayerFeaturesController {
           'Use either a single feature lookup or paging, not both.',
         );
       }
-      res.json(await this.pagedFeatures(fullOpts, itemId, layerId, paging));
+      const page = await this.pagedFeatures(fullOpts, itemId, layerId, paging);
+      res.json(
+        editWindow
+          ? { ...page, features: withEditWindow(page.features, editWindow, user.id) }
+          : page,
+      );
       return;
     }
     if (entity) {
       // Single-feature lookup: bounded to 0 or 1 features, so buffering
       // it is fine and keeps the exact single-object response shape.
-      res.json(await this.v3.listFeatures(itemId, layerId, fullOpts));
+      const one = await this.v3.listFeatures(itemId, layerId, fullOpts);
+      res.json(
+        editWindow
+          ? { ...one, features: withEditWindow(one.features, editWindow, user.id) }
+          : one,
+      );
       return;
     }
     if (!unpagedFeatureReadAllowed()) {
@@ -402,9 +424,10 @@ export class DataLayerFeaturesController {
       ...opts,
     };
     if (at) iterOpts.at = at;
+    const batches = this.v3.iterateFeatures(itemId, layerId, iterOpts);
     await streamFeatureCollection(
       res,
-      this.v3.iterateFeatures(itemId, layerId, iterOpts),
+      editWindow ? mapBatches(batches, editWindow, user.id) : batches,
       featureStreamBudget('signed-in'),
     );
   }
@@ -2083,6 +2106,7 @@ export class DataLayerFeaturesController {
     @Param('fid') featureId: string,
     @Body() body: UpdateFeatureBodyDto,
     @Headers('x-editor-id') editorId?: string,
+    @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     assertFeatureIdShape(featureId);
     const { scope: shareScope, isTable, geoLimit, layer } = await this.assertV3Layer(
@@ -2124,9 +2148,16 @@ export class DataLayerFeaturesController {
     const patch: { geometry?: unknown; properties?: Record<string, unknown> } = {};
     if (body.geometry !== undefined) patch.geometry = body.geometry;
     if (body.properties !== undefined) patch.properties = body.properties;
+    const ownEditWindow = await this.ownEditWindowFor(
+      user,
+      itemId,
+      scope,
+      dataCollectionId,
+    );
     return this.v3.updateFeature(itemId, layerId, featureId, patch, user, {
       shareScope: featureScopeFilter(scope),
       isTable,
+      ...(ownEditWindow ? { ownEditWindow } : {}),
       ...(body.baseObservationId !== undefined
         ? { baseObservationId: body.baseObservationId }
         : {}),
@@ -2147,6 +2178,7 @@ export class DataLayerFeaturesController {
     // stray UUID header is harder to see in a log than a JSON field.
     @Body() body?: DeleteFeatureBodyDto,
     @Headers('x-editor-id') editorId?: string,
+    @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     assertFeatureIdShape(featureId);
     const { scope: shareScope, isTable } = await this.assertV3Layer(
@@ -2166,11 +2198,18 @@ export class DataLayerFeaturesController {
       });
       if (policy.ownRowsOnly) scope = { ...scope, rowScope: 'own' };
     }
+    const ownEditWindow = await this.ownEditWindowFor(
+      user,
+      itemId,
+      scope,
+      dataCollectionId,
+    );
     if (body?.checkOnly === true) {
       // Dry run returns a JSON body (200); a real delete stays 204.
       return this.v3.deleteFeature(itemId, layerId, featureId, user, {
         shareScope: featureScopeFilter(scope),
         isTable,
+        ...(ownEditWindow ? { ownEditWindow } : {}),
         checkOnly: true,
         ...(body.baseObservationId !== undefined
           ? { baseObservationId: body.baseObservationId }
@@ -2180,6 +2219,7 @@ export class DataLayerFeaturesController {
     await this.v3.deleteFeature(itemId, layerId, featureId, user, {
       shareScope: featureScopeFilter(scope),
       isTable,
+      ...(ownEditWindow ? { ownEditWindow } : {}),
       ...(body?.baseObservationId !== undefined
         ? { baseObservationId: body.baseObservationId }
         : {}),
@@ -2264,6 +2304,55 @@ export class DataLayerFeaturesController {
         ? { parentGeoLimit: parent.geoLimit as GeoJsonGeometry }
         : {}),
     };
+  }
+
+  /**
+   * The data collection's own-edit window for a write (#973), or
+   * undefined when none applies.
+   *
+   * Applies only when the caller's write scope is "own rows" and the
+   * request names a data collection (`x-data-collection-id`) that the
+   * caller can read and whose map shows this layer. A header that does
+   * not resolve is ignored, the same as for the create notification:
+   * it never widens access, and without it the layer's own share and
+   * editing policy govern as before.
+   */
+  private async ownEditWindowFor(
+    user: AuthUser,
+    itemId: string,
+    scope: { rowScope: 'all' | 'own' },
+    dataCollectionId: string | undefined,
+  ): Promise<OwnEditWindow | undefined> {
+    if (!dataCollectionId || scope.rowScope !== 'own') return undefined;
+    const dc = await linkedDataCollection(
+      this.prisma,
+      this.items,
+      user,
+      dataCollectionId,
+      itemId,
+    );
+    return dc ? { window: dc.ownEditWindow } : undefined;
+  }
+
+  /**
+   * The window to report on a read: set when the caller could only
+   * edit their own rows through this data collection. A caller who
+   * cannot edit the layer at all gets nothing.
+   */
+  private async ownEditWindowForRead(
+    user: AuthUser,
+    itemId: string,
+    layerId: string,
+    dataCollectionId: string | undefined,
+  ): Promise<OwnEditWindow | undefined> {
+    if (!dataCollectionId) return undefined;
+    let writeScope: { rowScope: 'all' | 'own' };
+    try {
+      writeScope = await this.assertV3Layer(user, itemId, layerId, 'write');
+    } catch {
+      return undefined;
+    }
+    return this.ownEditWindowFor(user, itemId, writeScope, dataCollectionId);
   }
 
   /** Verify the item exists, is a v3 data_layer, the caller can
@@ -2395,6 +2484,21 @@ export class DataLayerFeaturesController {
     // otherwise.
     const isTable = layer.geometryType === null;
     return { geoLimit, rowScope, scope, isTable, layer, item };
+  }
+}
+
+/** Carry the own-edit window onto each streamed batch (#973). */
+async function* mapBatches(
+  batches: AsyncIterable<unknown[]>,
+  win: OwnEditWindow,
+  userId: string,
+): AsyncGenerator<unknown[]> {
+  for await (const batch of batches) {
+    yield withEditWindow(
+      batch as Array<{ properties?: Record<string, unknown> | null }>,
+      win,
+      userId,
+    );
   }
 }
 

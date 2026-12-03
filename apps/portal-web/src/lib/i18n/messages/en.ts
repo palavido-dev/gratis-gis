@@ -3132,6 +3132,21 @@ export const en = {
     copy: 'Copy',
     copied: 'Copied',
   },
+  ownEditWindow: {
+    title: 'Editing your own records',
+    intro:
+      'Collectors who can only edit records they submitted may change or delete them for this long after the portal received them. The clock is the portal\'s, not the phone\'s. Owners, admins and people with edit access to all records are not limited.',
+    label: 'Edit window',
+    never: 'Never (no editing after submitting)',
+    d1: '1 day',
+    d7: '7 days',
+    d30: '30 days (default)',
+    d90: '90 days',
+    y1: '1 year',
+    custom: 'Custom ({value})',
+    saveFailed: 'Could not save the edit window (status {status}).',
+    saved: 'Edit window saved.',
+  },
   offlineAreas: {
     title: 'Offline areas',
     intro:
