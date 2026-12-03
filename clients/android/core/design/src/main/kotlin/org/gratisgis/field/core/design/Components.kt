@@ -422,6 +422,7 @@ fun ConfirmDialog(
   AlertDialog(
     onDismissRequest = onDismiss,
     shape = MaterialTheme.shapes.medium,
+    containerColor = MaterialTheme.colorScheme.surface,
     title = { Text(title) },
     text = { Text(message) },
     confirmButton = {

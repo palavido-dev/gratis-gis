@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -264,7 +264,7 @@ private fun Thumbnail(row: BlobEntity, index: Int, onDelete: () -> Unit) {
     Box(Modifier.size(72.dp).testTag("camera.thumb.$index")) {
       bitmap?.let { Image(it, contentDescription = stringResource(R.string.camera_photo_description, index + 1), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
-    TextButton(onClick = onDelete, modifier = Modifier.height(36.dp).testTag("camera.delete.$index")) {
+    TextButton(onClick = onDelete, modifier = Modifier.heightIn(min = 36.dp).testTag("camera.delete.$index")) {
       Text(stringResource(R.string.camera_delete))
     }
   }

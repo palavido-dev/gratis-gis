@@ -11,7 +11,9 @@ import org.junit.Test
  * The palette's contrast ratios, asserted, so a colour change cannot
  * silently make the app harder to read in sun (plan/android-ui-redesign-plan.md,
  * section 6.1). Thresholds are WCAG: 7:1 for body text, 4.5:1 for secondary
- * text and for status text on its own tint, 3:1 for borders and icons.
+ * text and for status text on its own tint, 3:1 for the accent as an icon or
+ * a fill. Borders are decorative hairlines (the PWA's own values, 1.2 to 1.7:1)
+ * and status is never carried by a border alone.
  */
 class ContrastTest {
   private fun ratio(a: Color, b: Color): Double {
@@ -34,6 +36,9 @@ class ContrastTest {
     }
     assertTrue("$name accent ink on accent", ratio(c.accentInk, c.accent) >= 4.5)
     assertTrue("$name accent on surface1", ratio(c.accent, c.surface1) >= 4.5)
+    // Teal text sits on surface-1 only; on the page and on grey it is an icon colour.
+    assertTrue("$name accent on surface0", ratio(c.accent, c.surface0) >= 3.0)
+    assertTrue("$name accent on surface2", ratio(c.accent, c.surface2) >= 3.0)
   }
 
   @Test
