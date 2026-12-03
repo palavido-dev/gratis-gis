@@ -4408,6 +4408,7 @@ export const en = {
     mapTitle: 'Make your first map',
     mapDesc:
       'Create a map or upload data, or load the sample dataset for a ready-made scenario to explore and edit.',
+    mapDescNoSample: 'Create a map or upload data to get started.',
     mapAction: 'Go to content',
     docsTitle: 'Skim the admin guide',
     docsDesc:

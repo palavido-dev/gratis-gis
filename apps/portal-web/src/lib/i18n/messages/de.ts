@@ -4266,6 +4266,7 @@ export const de: Partial<CatalogShape> = {
     mapTitle: 'Erstellen Sie Ihre erste Karte',
     mapDesc:
       'Erstellen Sie eine Karte oder laden Sie Daten hoch, oder laden Sie den Beispieldatensatz für ein fertiges Szenario zum Erkunden und Bearbeiten.',
+    mapDescNoSample: 'Erstellen Sie eine Karte oder laden Sie Daten hoch, um zu beginnen.',
     mapAction: 'Zum Inhalt',
     docsTitle: 'Admin-Leitfaden überfliegen',
     docsDesc:

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { Rocket } from 'lucide-react';
 
 import { apiFetch } from '@/lib/api';
+import { sampleDataDisabled } from '@/lib/sample-data-disabled';
 import {
   GettingStartedView,
   type OnboardingStatus,
@@ -55,7 +56,7 @@ export default async function AdminGettingStartedPage() {
         </div>
       ) : null}
 
-      {status ? <GettingStartedView initialStatus={status} /> : null}
+      {status ? <GettingStartedView initialStatus={status} noSampleData={sampleDataDisabled()} /> : null}
     </div>
   );
 }

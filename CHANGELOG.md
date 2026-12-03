@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Operations: a new `PORTAL_DISABLE_SAMPLE_DATA=1` setting turns off the "Load sample data" and showcase seeders on a shared demo or test portal. The two API endpoints answer 403 and the buttons are hidden. Off by default.
 - Help: a new Network requirements page under Admin, the same content as the network requirements doc, so it shows in the portal's Help and on gratisgis.org/help.
 - Field app for Android: the form screen draws every phase 1 question type (text, numbers, choices, yes or no, date and time, notes, calculated values, photos and groups) from the shared form engine, shows the engine's messages under each question, keeps a draft after every change and queues the finished record. Repeat groups and other types show a "Fill this question on the web" row.
 - Android field app: the Map tab now shows a downloaded collection's layers over the web map's basemap, or over its prepared offline basemap when the device is inside an offline area, with zoom, compass, layer toggles and tap to identify.

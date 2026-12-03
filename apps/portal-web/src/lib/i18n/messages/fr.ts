@@ -4258,6 +4258,7 @@ export const fr: Partial<CatalogShape> = {
     mapTitle: 'Créez votre première carte',
     mapDesc:
       'Créez une carte ou importez des données, ou chargez le jeu d\'exemple pour un scénario prêt à explorer et modifier.',
+    mapDescNoSample: 'Créez une carte ou importez des données pour commencer.',
     mapAction: 'Aller au contenu',
     docsTitle: 'Parcourez le guide d\'administration',
     docsDesc:
