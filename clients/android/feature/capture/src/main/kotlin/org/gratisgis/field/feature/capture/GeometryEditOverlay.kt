@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -88,18 +88,18 @@ fun GeometryEditOverlay(
             OutlinedButton(
               onClick = { viewModel.pick(controller.cameraCenter.value) },
               enabled = !ui.busy,
-              modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("move.pick"),
+              modifier = Modifier.weight(1f).heightIn(min = Spacing.commitButton).testTag("move.pick"),
             ) { Text(stringResource(R.string.move_pick)) }
           }
           Button(
             onClick = { viewModel.moveToCenter(controller.cameraCenter.value) },
             enabled = !ui.busy && edit.selected != null,
-            modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("move.here"),
+            modifier = Modifier.weight(1f).heightIn(min = Spacing.commitButton).testTag("move.here"),
           ) { Text(stringResource(R.string.move_here)) }
           FilledTonalButton(
             onClick = viewModel::moveToFix,
             enabled = !ui.busy && edit.selected != null && gpsReady,
-            modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("move.gps"),
+            modifier = Modifier.weight(1f).heightIn(min = Spacing.commitButton).testTag("move.gps"),
           ) { Text(stringResource(R.string.capture_my_location)) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.fillMaxWidth()) {

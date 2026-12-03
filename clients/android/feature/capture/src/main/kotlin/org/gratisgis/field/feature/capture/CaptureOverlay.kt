@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
@@ -459,13 +459,13 @@ private fun PointCommits(ui: CaptureUiState, gpsReady: Boolean, metres: String?,
       Button(
         onClick = vm::acceptAverage,
         enabled = ui.averaging.counted > 0,
-        modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("capture.accept_now"),
+        modifier = Modifier.weight(1f).heightIn(min = Spacing.commitButton).testTag("capture.accept_now"),
       ) { Text(stringResource(R.string.capture_accept_now)) }
     } else {
       Button(
         onClick = vm::placeAtFix,
         enabled = gpsReady && !ui.busy,
-        modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("capture.use_location"),
+        modifier = Modifier.weight(1f).heightIn(min = Spacing.commitButton).testTag("capture.use_location"),
       ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(stringResource(R.string.capture_my_location))
@@ -476,7 +476,7 @@ private fun PointCommits(ui: CaptureUiState, gpsReady: Boolean, metres: String?,
     FilledTonalButton(
       onClick = onReticle,
       enabled = !ui.busy && ui.averaging == null,
-      modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("capture.crosshair"),
+      modifier = Modifier.weight(1f).heightIn(min = Spacing.commitButton).testTag("capture.crosshair"),
     ) { Text(stringResource(R.string.capture_crosshair)) }
   }
 }
@@ -487,12 +487,12 @@ private fun VertexCommits(ui: CaptureUiState, gpsReady: Boolean, onReticle: () -
     Button(
       onClick = onReticle,
       enabled = !ui.busy,
-      modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("capture.vertex_here"),
+      modifier = Modifier.weight(1f).heightIn(min = Spacing.commitButton).testTag("capture.vertex_here"),
     ) { Text(stringResource(R.string.capture_vertex_here)) }
     FilledTonalButton(
       onClick = vm::placeAtFix,
       enabled = gpsReady && !ui.busy,
-      modifier = Modifier.weight(1f).height(Spacing.commitButton).testTag("capture.vertex_gps"),
+      modifier = Modifier.weight(1f).heightIn(min = Spacing.commitButton).testTag("capture.vertex_gps"),
     ) { Text(stringResource(R.string.capture_vertex_gps)) }
   }
   Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.fillMaxWidth()) {

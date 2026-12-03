@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -225,20 +225,23 @@ fun CameraScreen(
       }
     }
 
+    // Three equal-weight zones, so larger text wraps instead of pushing Done off the screen.
     Row(
       Modifier.fillMaxWidth().padding(16.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      TextButton(onClick = { flash = nextFlash(flash) }, modifier = Modifier.testTag("camera.flash")) {
-        Text(stringResource(flashLabel(flash)))
+      Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+        TextButton(onClick = { flash = nextFlash(flash) }, modifier = Modifier.testTag("camera.flash")) {
+          Text(stringResource(flashLabel(flash)))
+        }
       }
       Button(
         onClick = ::shoot,
         enabled = granted && imageCapture != null && !busy,
         modifier = Modifier.testTag("camera.shutter"),
       ) { Text(stringResource(R.string.camera_shutter)) }
-      Row {
+      Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
         if (photos.isNotEmpty()) {
           TextButton(onClick = { delete(photos.last().id) }, modifier = Modifier.testTag("camera.retake")) {
             Text(stringResource(R.string.camera_retake))
@@ -261,7 +264,7 @@ private fun Thumbnail(row: BlobEntity, index: Int, onDelete: () -> Unit) {
     Box(Modifier.size(72.dp).testTag("camera.thumb.$index")) {
       bitmap?.let { Image(it, contentDescription = stringResource(R.string.camera_photo_description, index + 1), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
-    TextButton(onClick = onDelete, modifier = Modifier.height(36.dp).testTag("camera.delete.$index")) {
+    TextButton(onClick = onDelete, modifier = Modifier.heightIn(min = 36.dp).testTag("camera.delete.$index")) {
       Text(stringResource(R.string.camera_delete))
     }
   }

@@ -15,12 +15,21 @@ object Spacing {
   val s48: Dp = 48.dp
   val s64: Dp = 64.dp
 
-  /** Minimum touch target everywhere. Map controls are exactly this. */
-  val touchTarget: Dp = 44.dp
+  /** Screen gutter. */
+  val gutter: Dp = 16.dp
 
-  /** Commit buttons. */
-  val commitButton: Dp = 52.dp
+  /** Space between neighbouring tap targets, so a gloved thumb does not hit the wrong one. */
+  val tapGap: Dp = 8.dp
 
-  /** The capture FAB. */
-  val fab: Dp = 64.dp
+  /** Minimum touch target everywhere (Android's own guidance). */
+  val touchTarget: Dp = 48.dp
+
+  /** The actions used on every record: Submit, Next, Add Point, steppers, buttons in a sheet. */
+  val commitButton: Dp = 56.dp
+
+  /** The Add button on the map, as in the PWA (a 56px circle with a white ring). */
+  val fab: Dp = 56.dp
+
+  /** Map controls (zoom, compass, search) and the thumb stack's round buttons. */
+  val mapControl: Dp = 48.dp
 }
