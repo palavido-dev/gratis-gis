@@ -135,7 +135,8 @@ fun FieldHeader(
 /**
  * A small status pill: icon, a word or number, a tone. 36dp tall; with an
  * [onClick] its tap area grows to 48dp. Used for "Sync 3", "Offline",
- * "2 drafts", "1 refused" and the GPS reading.
+ * "2 drafts", "1 refused" and the GPS reading. An empty [label] shows the
+ * icon alone; give a [description] then so a screen reader still says it.
  */
 @Composable
 fun StatusChip(
@@ -165,12 +166,14 @@ fun StatusChip(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       FieldIcon(icon, null, tint = t.text, size = 18.dp)
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-        color = t.text,
-        maxLines = 1,
-      )
+      if (label.isNotEmpty()) {
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+          color = t.text,
+          maxLines = 1,
+        )
+      }
     }
   }
 }

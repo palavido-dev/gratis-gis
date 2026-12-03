@@ -6,7 +6,6 @@
     <string name="map_zoom_out">Zoom arrière</string>
     <string name="map_compass">Réinitialiser l\'orientation</string>
     <string name="map_locate">Ma position</string>
-    <string name="map_online">En ligne</string>
     <string name="map_offline">Hors ligne</string>
     <string name="map_loading">Chargement de la carte</string>
     <string name="map_no_collection">Téléchargez une collection pour voir sa carte.</string>

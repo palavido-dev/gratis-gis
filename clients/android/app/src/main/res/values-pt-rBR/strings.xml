@@ -73,8 +73,16 @@
     <string name="collection_open_online">Abrir somente online</string>
     <string name="collection_open_online_needs_connection">Precisa de conexão</string>
     <string name="map_chip_sync">Sinc. %1$d</string>
-    <string name="map_chip_queued">%1$d na fila</string>
-    <string name="map_chip_refused">%1$d recusados</string>
+    <plurals name="map_chip_queued">
+        <item quantity="one">%1$d na fila</item>
+        <item quantity="many">%1$d na fila</item>
+        <item quantity="other">%1$d na fila</item>
+    </plurals>
+    <plurals name="map_chip_refused">
+        <item quantity="one">%1$d recusado</item>
+        <item quantity="many">%1$d recusados</item>
+        <item quantity="other">%1$d recusados</item>
+    </plurals>
     <string name="more_collection_page">Página da coleção, atualizações e rascunhos</string>
     <string name="more_location">Localização e instrumentos</string>
 </resources>

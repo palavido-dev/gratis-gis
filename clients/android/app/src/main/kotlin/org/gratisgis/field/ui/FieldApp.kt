@@ -306,7 +306,8 @@ private fun MapTab(
   if (moreOpen) {
     MapMoreSheet(
       onDismiss = { moreOpen = false },
-      onCollectionPage = { state.selected?.let { open(CollectionDestination(it.id)) } },
+      // The collection shown on the map, which the title menu can change; the list's pick is only the first guess.
+      onCollectionPage = { (shownCollection ?: state.selected?.id)?.let { open(CollectionDestination(it)) } },
       onOutbox = { open(OutboxDestination) },
       onLocation = { open(LocationInstrumentsDestination) },
     )
@@ -335,7 +336,7 @@ private fun MapTab(
       onCollectionChanged = { shownCollection = it },
       onOpenCollection = { id -> open(CollectionDestination(id)) },
       onBack = if (bareMap) onLeave else null,
-      headerActions = { MapHeaderChips(app, online, open = { open(OutboxDestination) }) },
+      headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
       onMore = { moreOpen = true },
       modifier = Modifier.fillMaxSize(),
     )

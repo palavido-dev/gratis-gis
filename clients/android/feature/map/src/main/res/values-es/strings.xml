@@ -6,7 +6,6 @@
     <string name="map_zoom_out">Alejar</string>
     <string name="map_compass">Restablecer orientación</string>
     <string name="map_locate">Mi ubicación</string>
-    <string name="map_online">En línea</string>
     <string name="map_offline">Sin conexión</string>
     <string name="map_loading">Cargando el mapa</string>
     <string name="map_no_collection">Descargue una colección para ver su mapa.</string>

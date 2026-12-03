@@ -5,6 +5,7 @@ import android.graphics.PointF
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -95,7 +96,7 @@ fun MapScreen(
   onOpenCollection: (String) -> Unit = {},
   onBack: (() -> Unit)? = null,
   /** The header's chips after the Offline one (the queue and refused counts), supplied by the app. */
-  headerActions: @Composable RowScope.() -> Unit = {},
+  headerActions: @Composable RowScope.(compact: Boolean) -> Unit = {},
   /** Opens the app's More menu. The header shows its button only when this is set. */
   onMore: (() -> Unit)? = null,
 ) {
@@ -180,7 +181,7 @@ private fun MapContentView(
   onLocate: () -> Unit,
   onOpenCollection: (String) -> Unit,
   onBack: (() -> Unit)?,
-  headerActions: @Composable RowScope.() -> Unit,
+  headerActions: @Composable RowScope.(compact: Boolean) -> Unit,
   onMore: (() -> Unit)?,
   repository: MapRepository,
 ) {
@@ -422,20 +423,22 @@ private fun OnlineOnlyNotice(onOpen: () -> Unit, modifier: Modifier) {
 
 /** The header: back, the collection's name (a menu when there are several), the Offline chip, the app's chips, More. */
 @Composable
-private fun MapHeader(
+fun MapHeader(
   title: String,
   online: Boolean,
   collections: List<MapCollection>,
   onSelect: (String) -> Unit,
   onBack: (() -> Unit)?,
-  actions: @Composable RowScope.() -> Unit,
+  actions: @Composable RowScope.(compact: Boolean) -> Unit,
   onMore: (() -> Unit)?,
   modifier: Modifier,
 ) {
   var menu by remember { mutableStateOf(false) }
+  // On a phone the chips shrink to an icon and a number, so back, a readable title and More always fit.
+  BoxWithConstraints(modifier.fillMaxWidth()) {
+  val compact = maxWidth < COMPACT_HEADER_WIDTH
   FieldHeader(
     title = title,
-    modifier = modifier,
     onBack = onBack,
     backDescription = stringResource(Design.string.nav_back),
     backTestTag = "map.back",
@@ -464,15 +467,19 @@ private fun MapHeader(
       }
     },
     actions = {
-      if (!online) {
-        StatusChip(
-          stringResource(R.string.map_offline),
-          FieldTone.Warn,
-          FieldIcons.wifiOff,
-          Modifier.testTag("map.status.offline"),
-        )
+      Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else Spacing.s8), verticalAlignment = Alignment.CenterVertically) {
+        if (!online) {
+          val offline = stringResource(R.string.map_offline)
+          StatusChip(
+            label = if (compact) "" else offline,
+            tone = FieldTone.Warn,
+            icon = FieldIcons.wifiOff,
+            modifier = Modifier.testTag("map.status.offline"),
+            description = offline,
+          )
+        }
+        actions(compact)
       }
-      actions()
       if (onMore != null) {
         IconButton(onClick = onMore, modifier = Modifier.size(Spacing.touchTarget).testTag("map.more")) {
           FieldIcon(FieldIcons.moreVertical, stringResource(R.string.map_more), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -480,7 +487,11 @@ private fun MapHeader(
       }
     },
   )
+  }
 }
+
+/** Below this width the header's chips drop their words (every phone; a tablet keeps them). */
+private val COMPACT_HEADER_WIDTH = 480.dp
 
 /** The layer list as a sheet of full-width 56dp switch rows: easy to hit with a glove. */
 @OptIn(ExperimentalMaterial3Api::class)

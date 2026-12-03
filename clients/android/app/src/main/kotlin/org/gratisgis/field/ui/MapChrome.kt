@@ -4,7 +4,6 @@ package org.gratisgis.field.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -19,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,14 +41,16 @@ import org.gratisgis.field.feature.outbox.observeRows
  * server turned down. Each opens the Outbox. Nothing shows when the queue is clear.
  */
 @Composable
-fun RowScope.MapHeaderChips(app: FieldApplication, online: Boolean, open: () -> Unit) {
+fun MapHeaderChips(app: FieldApplication, online: Boolean, compact: Boolean, open: () -> Unit) {
   val rows by remember(app) { app.outboxEnvironment.observeRows() }.collectAsStateWithLifecycle(initialValue = emptyList())
   val summary = OutboxModel.summary(rows)
   val waiting = summary.waiting + summary.sending
   val refused = summary.failed + summary.conflict
   if (waiting > 0) {
+    val text = if (online) stringResource(R.string.map_chip_sync, waiting) else pluralStringResource(R.plurals.map_chip_queued, waiting, waiting)
     StatusChip(
-      label = stringResource(if (online) R.string.map_chip_sync else R.string.map_chip_queued, waiting),
+      label = if (compact) waiting.toString() else text,
+      description = text,
       tone = if (online) FieldTone.Warn else FieldTone.Neutral,
       icon = FieldIcons.cloudUpload,
       modifier = Modifier.testTag("map.queue"),
@@ -56,8 +58,10 @@ fun RowScope.MapHeaderChips(app: FieldApplication, online: Boolean, open: () -> 
     )
   }
   if (refused > 0) {
+    val text = pluralStringResource(R.plurals.map_chip_refused, refused, refused)
     StatusChip(
-      label = stringResource(R.string.map_chip_refused, refused),
+      label = if (compact) refused.toString() else text,
+      description = text,
       tone = FieldTone.Danger,
       icon = FieldIcons.alertTriangle,
       modifier = Modifier.testTag("map.refused"),

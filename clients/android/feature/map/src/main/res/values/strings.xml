@@ -6,7 +6,6 @@
     <string name="map_zoom_out">Zoom out</string>
     <string name="map_compass">Reset bearing</string>
     <string name="map_locate">My location</string>
-    <string name="map_online">Online</string>
     <string name="map_offline">Offline</string>
     <string name="map_loading">Loading the map</string>
     <string name="map_no_collection">Download a collection to see its map.</string>

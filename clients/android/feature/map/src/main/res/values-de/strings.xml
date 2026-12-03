@@ -6,7 +6,6 @@
     <string name="map_zoom_out">Verkleinern</string>
     <string name="map_compass">Ausrichtung zurücksetzen</string>
     <string name="map_locate">Mein Standort</string>
-    <string name="map_online">Online</string>
     <string name="map_offline">Offline</string>
     <string name="map_loading">Karte wird geladen</string>
     <string name="map_no_collection">Laden Sie eine Sammlung herunter, um ihre Karte zu sehen.</string>
