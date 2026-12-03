@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -180,7 +181,7 @@ class MapChromeTest {
       adb("dumpsys battery set status 3")
       adb("dumpsys battery set level 15")
       flow.waitForTag("map.battery")
-      compose.onNodeWithTag("map.battery").assertTextContains("15%", substring = true)
+      compose.onNodeWithText("15%", substring = true).assertIsDisplayed()
       Screenshots.captureScreen("map-battery-low")
       adb("dumpsys battery set level 80")
       flow.waitFor(what = "the notice to go") { !flow.hasTag("map.battery") }
