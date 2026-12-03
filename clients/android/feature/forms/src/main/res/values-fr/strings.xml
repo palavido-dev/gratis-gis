@@ -21,4 +21,5 @@
     <string name="form_unsupported_title">Répondez à cette question sur le web</string>
     <string name="form_web_required">Cette question est obligatoire, donc ce formulaire ne peut pas encore être envoyé depuis le téléphone. Remplissez-le sur le web.</string>
     <string name="form_discard">Supprimer</string>
+    <string name="form_save_changes">Enregistrer les modifications</string>
 </resources>

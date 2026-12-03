@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.forms
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.forms.model.FormQuestion
+import org.gratisgis.field.feature.forms.model.QuestionKind
+
+/** One line of a record read back: the question's label and its answer as text. */
+data class ReadoutRow(
+  val id: String,
+  val label: String,
+  val value: String,
+  /** Files attached to a photo question; 0 for any other kind. */
+  val photoCount: Int = 0,
+)
+
+/** Words the readout needs, supplied by the screen so they are translated. */
+data class ReadoutWords(
+  val yes: String,
+  val no: String,
+  val notSet: String,
+  val photos: (Int) -> String,
+)
+
+/**
+ * The form read in read mode (design `1h`): each question the engine
+ * says is visible, with the record's answer as text. Which questions
+ * show is [states]' call (`form.state`); this only lays the answers out.
+ */
+object FormReadout {
+
+  fun rows(
+    questions: List<FormQuestion>,
+    response: JsonObject,
+    states: Map<String, QuestionState>,
+    words: ReadoutWords,
+  ): List<ReadoutRow> = questions.flatMap { q -> rowsFor(q, response, states, words) }
+
+  private fun rowsFor(
+    q: FormQuestion,
+    response: JsonObject,
+    states: Map<String, QuestionState>,
+    words: ReadoutWords,
+  ): List<ReadoutRow> {
+    if (states[q.id]?.visible == false) return emptyList()
+    return when (q.kind) {
+      QuestionKind.NOTE, QuestionKind.DIVIDER, QuestionKind.SKIPPED, QuestionKind.UNSUPPORTED -> emptyList()
+      QuestionKind.GROUP -> q.children.flatMap { rowsFor(it, response, states, words) }
+      QuestionKind.PHOTO -> {
+        val n = photoCount(response[q.id])
+        listOf(ReadoutRow(q.id, q.label, if (n == 0) words.notSet else words.photos(n), n))
+      }
+      else -> listOf(ReadoutRow(q.id, q.label, text(q, response[q.id], words)))
+    }
+  }
+
+  /** How many files an answer holds: descriptors, ids, or a JSON list as text. */
+  fun photoCount(answer: JsonElement?): Int = when (answer) {
+    is JsonArray -> answer.size
+    else -> 0
+  }
+
+  private fun text(q: FormQuestion, answer: JsonElement?, words: ReadoutWords): String {
+    if (answer == null || answer is JsonNull) return words.notSet
+    val shown = when (q.kind) {
+      QuestionKind.BOOLEAN -> AnswerCodec.toBoolean(answer)?.let { if (it) words.yes else words.no }
+        ?: AnswerCodec.toText(answer)
+      QuestionKind.SELECT_ONE -> label(q, AnswerCodec.toText(answer))
+      QuestionKind.SELECT_MANY -> AnswerCodec.toChoices(answer).joinToString(", ") { label(q, it) }
+        .ifEmpty { AnswerCodec.toText(answer) }
+      else -> if (answer is JsonPrimitive || answer is JsonArray) AnswerCodec.toText(answer) else answer.toString()
+    }
+    return shown.ifBlank { words.notSet }
+  }
+
+  private fun label(q: FormQuestion, value: String): String =
+    q.choices.firstOrNull { it.value == value }?.label ?: value
+}

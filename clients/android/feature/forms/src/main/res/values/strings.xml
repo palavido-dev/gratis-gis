@@ -21,4 +21,5 @@
     <string name="form_unsupported_title">Fill this question on the web</string>
     <string name="form_web_required">This question is required, so this form cannot be sent from the phone yet. Fill it in on the web.</string>
     <string name="form_discard">Discard</string>
+    <string name="form_save_changes">Save changes</string>
 </resources>

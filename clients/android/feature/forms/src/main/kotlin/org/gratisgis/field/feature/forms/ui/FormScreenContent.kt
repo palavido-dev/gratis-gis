@@ -48,6 +48,10 @@ fun FormScreenContent(
   photoThumbnail: PhotoThumbnail = { DefaultPhotoThumbnail(it) },
   /** Throws the record away (the caller confirms). Null hides the button. */
   onDiscard: (() -> Unit)? = null,
+  /** False for a record that already exists: there is no draft of an edit. */
+  showSaveDraft: Boolean = true,
+  /** The submit button's text; null for "Submit". */
+  submitLabel: String? = null,
 ) {
   Column(modifier = modifier.fillMaxSize().safeDrawingPadding().imePadding().testTag("screen.form")) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -81,11 +85,13 @@ fun FormScreenContent(
         modifier = Modifier.fillMaxWidth().padding(24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        OutlinedButton(onClick = onSaveDraft, enabled = !busy && model != null, modifier = Modifier.testTag("form.save_draft")) {
-          Text(stringResource(R.string.form_save_draft))
+        if (showSaveDraft) {
+          OutlinedButton(onClick = onSaveDraft, enabled = !busy && model != null, modifier = Modifier.testTag("form.save_draft")) {
+            Text(stringResource(R.string.form_save_draft))
+          }
         }
         Button(onClick = onSubmit, enabled = !busy && model != null, modifier = Modifier.testTag("form.submit")) {
-          Text(stringResource(R.string.form_submit))
+          Text(submitLabel ?: stringResource(R.string.form_submit))
         }
       }
     }

@@ -3,6 +3,7 @@ package org.gratisgis.field.feature.sync
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -255,5 +256,34 @@ internal class BlobDrain(
   private fun message(code: String, vararg params: Pair<String, JsonPrimitive>): JsonObject = buildJsonObject {
     put("code", JsonPrimitive(code))
     if (params.isNotEmpty()) put("params", buildJsonObject { for ((k, v) in params) put(k, v) })
+  }
+}
+
+/** Joins the photo descriptors a record has with ones just uploaded. */
+internal object PhotoDescriptors {
+  private val json = Json { ignoreUnknownKeys = true }
+
+  /**
+   * [existing] is what the record holds for a photo question (a list of
+   * descriptors, or that list as JSON text, or nothing); [added] the new
+   * descriptors. Existing ones come first and are kept as they are; a new
+   * one whose `key` is already among them is left out.
+   */
+  fun merge(existing: kotlinx.serialization.json.JsonElement?, added: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonArray {
+    val old: List<kotlinx.serialization.json.JsonElement> = when (existing) {
+      is kotlinx.serialization.json.JsonArray -> existing
+      is JsonPrimitive -> if (existing.isString) {
+        runCatching { json.parseToJsonElement(existing.content) as? kotlinx.serialization.json.JsonArray }.getOrNull() ?: emptyList()
+      } else {
+        emptyList()
+      }
+      else -> emptyList()
+    }
+    val have = old.mapNotNull { ((it as? JsonObject)?.get("key") as? JsonPrimitive)?.content }.toSet()
+    val fresh = (added as? kotlinx.serialization.json.JsonArray).orEmpty().filter { el ->
+      val key = ((el as? JsonObject)?.get("key") as? JsonPrimitive)?.content
+      key == null || key !in have
+    }
+    return kotlinx.serialization.json.JsonArray(old + fresh)
   }
 }

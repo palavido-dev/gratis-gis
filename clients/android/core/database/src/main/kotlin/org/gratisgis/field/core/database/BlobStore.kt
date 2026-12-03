@@ -44,6 +44,28 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
     }
   }
 
+  /**
+   * Remove the form photos of one feature that were never released: an
+   * edit form that was left without saving. Photos already released
+   * belong to a queued update and stay with it.
+   */
+  suspend fun deleteHeldFormPhotos(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
+    for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
+      if (row.fieldKey != null && row.state == BlobStates.HELD && scope.ownsBlob(row)) delete(row.id)
+    }
+  }
+
+  /**
+   * Remove the form photos of one feature, held or not, and leave its
+   * layer attachments alone: for a discarded update, whose photos went
+   * with it. Only this account's own.
+   */
+  suspend fun deleteFormPhotosForFeature(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
+    for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
+      if (row.fieldKey != null && scope.ownsBlob(row)) delete(row.id)
+    }
+  }
+
   /** Remove everything one account captured: for removing that account's data from the device. */
   suspend fun deleteForAccount(scope: AccountScope) {
     for (row in db.blobs().forAccount(scope.userId, scope.portal)) delete(row.id)
