@@ -497,6 +497,7 @@ if [[ "$tmpfs_ok" == 1 ]]; then
   for d in "$work"/snaps/pre-upgrade-*; do [[ ! -e "$d" ]] || fail "copy left after post-copy stop"; done
   umount "$FAKE/dockerroot"
 else
+  [[ -z "${GG_REQUIRE_TMPFS:-}" ]] || fail "tmpfs mounts are required here but not allowed"
   echo "note: tmpfs mounts not allowed here; full disk cases skipped"
 fi
 
@@ -549,4 +550,5 @@ touch "$FAKE/running"
 if bash "$nas/nas-snapshot.sh" backup --project proj --dir "$work/nasbk2" >/dev/null 2>&1; then fail "nas backup must refuse while running"; fi
 rm -f "$FAKE/running"
 
+[[ "$tmpfs_ok" == 1 ]] && echo "full disk cases ran (tmpfs)"
 echo "lib-upgrade tests passed"
