@@ -89,6 +89,9 @@ class CaptureTest {
     compose.waitForIdle()
   }
 
+  /** The form opens at half height over the map; open it fully, as a person would drag it. */
+  private fun expandForm() = tap("form.sheet.handle")
+
   private fun tapWhenEnabled(tag: String) {
     waitFor(what = "$tag enabled") { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() && enabled(tag) }
     compose.onNodeWithTag(tag).performClick()
