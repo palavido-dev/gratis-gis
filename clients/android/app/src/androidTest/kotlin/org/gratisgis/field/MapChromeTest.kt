@@ -171,7 +171,10 @@ class MapChromeTest {
   fun aLowBatterySaysSoWithAWayToSend() {
     openMap()
     val shell = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
-    fun adb(cmd: String) = shell.executeShellCommand(cmd).close()
+    // Read the output to the end: the command is only finished when its stream is.
+    fun adb(cmd: String) {
+      android.os.ParcelFileDescriptor.AutoCloseInputStream(shell.executeShellCommand(cmd)).use { it.readBytes() }
+    }
     try {
       adb("dumpsys battery unplug")
       adb("dumpsys battery set level 15")
