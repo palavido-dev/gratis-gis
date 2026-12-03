@@ -18,7 +18,7 @@
             android:foregroundServiceType="location" />
 
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name=".TrackFileProvider"
             android:authorities="${applicationId}.tracks"
             android:exported="false"
             android:grantUriPermissions="true">
