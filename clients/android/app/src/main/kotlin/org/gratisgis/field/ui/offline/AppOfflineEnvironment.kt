@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Process
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
@@ -51,10 +50,13 @@ class AppOfflineEnvironment(private val app: FieldApplication) : OfflineEnvironm
     online = online.value,
   )
 
-  /** This process's own log lines. Android lets an app read its own logcat with no permission. */
+  /**
+   * The app's own log lines. Android shows an app only its own logcat
+   * (no permission, and nothing from other apps), so no filter is needed.
+   */
   override suspend fun recentLog(maxLines: Int): List<String> = withContext(Dispatchers.IO) {
     runCatching {
-      val process = ProcessBuilder("logcat", "-d", "-t", maxLines.toString(), "--pid=${Process.myPid()}")
+      val process = ProcessBuilder("logcat", "-d", "-t", maxLines.toString())
         .redirectErrorStream(true)
         .start()
       process.inputStream.bufferedReader().use { it.readLines() }.takeLast(maxLines)
