@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertWidthIsAtMost
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
@@ -47,8 +49,10 @@ class GpsPillWidthTest {
       }
     }
     val pill = compose.onNodeWithTag("capture.gps_banner")
-    pill.assertIsDisplayed().assertWidthIsAtMost(216.dp)
-    val text = pill.fetchSemanticsNode().config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
+    pill.assertIsDisplayed()
+    val bounds = pill.getBoundsInRoot()
+    assertTrue("the pill stays within its clearance: ${bounds.right - bounds.left}", bounds.right - bounds.left <= 216.dp)
+    val text = pill.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
       ?.joinToString { it.text }.orEmpty()
     assertTrue("accuracy comes first: $text", text.startsWith("±0.02 m"))
     assertTrue("the band word follows: $text", text.contains("Excellent"))
