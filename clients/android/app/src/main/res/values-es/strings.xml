@@ -37,10 +37,8 @@
         <item quantity="one">%1$d edición aún no se ha enviado. Se queda en este teléfono, pero para volver a iniciar sesión se necesita conexión con el portal.</item>
         <item quantity="other">%1$d ediciones aún no se han enviado. Se quedan en este teléfono, pero para volver a iniciar sesión se necesita conexión con el portal.</item>
     </plurals>
-<<<<<<< HEAD
     <string name="collection_offline_areas">Zonas sin conexión</string>
     <string name="collections_account">Cuenta</string>
-=======
     <string name="details_not_set">Sin definir</string>
     <string name="details_queued">En cola</string>
     <string name="details_close">Cerrar</string>
@@ -72,5 +70,4 @@
         <item quantity="one">Queda %1$d minuto para editar</item>
         <item quantity="other">Quedan %1$d minutos para editar</item>
     </plurals>
->>>>>>> origin/main
 </resources>

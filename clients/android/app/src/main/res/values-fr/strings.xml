@@ -37,10 +37,8 @@
         <item quantity="one">%1$d modification n’est pas encore envoyée. Elle reste sur ce téléphone, mais pour vous reconnecter il faut une connexion au portail.</item>
         <item quantity="other">%1$d modifications ne sont pas encore envoyées. Elles restent sur ce téléphone, mais pour vous reconnecter il faut une connexion au portail.</item>
     </plurals>
-<<<<<<< HEAD
     <string name="collection_offline_areas">Zones hors ligne</string>
     <string name="collections_account">Compte</string>
-=======
     <string name="details_not_set">Non renseigné</string>
     <string name="details_queued">En attente</string>
     <string name="details_close">Fermer</string>
@@ -72,5 +70,4 @@
         <item quantity="one">%1$d minute restante pour modifier</item>
         <item quantity="other">%1$d minutes restantes pour modifier</item>
     </plurals>
->>>>>>> origin/main
 </resources>
