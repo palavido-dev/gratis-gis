@@ -29,6 +29,10 @@ class DrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         Result.success()
       } else {
         val result = DrainAll.run(ctx, manual = false)
+        // Tell the portal what is still waiting on this device (metadata
+        // only), so an admin sees a queue that stuck or one that just
+        // emptied. Best effort: it never changes the result.
+        QueueManifestBeacon.post(ctx, applicationContext)
         if (result.remaining > 0) Result.retry() else Result.success()
       }
     } catch (e: CancellationException) {
