@@ -74,7 +74,6 @@
     <string name="collection_open_online_needs_connection">Nécessite une connexion</string>
     <string name="battery_notice">Batterie %1$d%%. Charge faible.</string>
     <string name="battery_notice_send">Batterie %1$d%%. Envoyez ce que vous avez.</string>
-    <string name="battery_sync">Synchro</string>
     <string name="map_chip_sync">Synchro %1$d</string>
     <plurals name="map_chip_queued">
         <item quantity="one">%1$d en attente</item>

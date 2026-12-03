@@ -291,7 +291,7 @@ private const val LOCATE_ZOOM = 17.0
 private val PILL_SIDE_CLEARANCE = 72.dp
 
 @Composable
-private fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier) {
+fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier = Modifier) {
   val (tone, text) = when (banner) {
     GpsBanner.NoPermission -> FieldTone.Warn to stringResource(R.string.capture_gps_no_permission)
     GpsBanner.ApproximateOnly -> FieldTone.Warn to stringResource(R.string.capture_gps_approximate)
@@ -312,13 +312,17 @@ private fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier) 
         GpsBand.Unknown -> null
       }
       // The source (the phone's GPS or the receiver's name), the accuracy and a word for how good that is.
-      val label = when {
+      // With a receiver the accuracy comes first and its (often long) name last, so only the name is ever cut off.
+      val withWord = when {
+        metres != null && banner.receiver != null && word != null ->
+          stringResource(R.string.capture_gps_receiver_band, banner.receiver!!.name, metres, word)
         metres != null && banner.receiver != null ->
           stringResource(R.string.capture_gps_receiver, banner.receiver!!.name, metres)
-        metres == null -> stringResource(R.string.capture_gps_accuracy_unknown)
-        else -> stringResource(R.string.capture_gps_accuracy, metres)
+        else -> {
+          val label = if (metres == null) stringResource(R.string.capture_gps_accuracy_unknown) else stringResource(R.string.capture_gps_accuracy, metres)
+          if (word != null) stringResource(R.string.capture_gps_with_band, label, word) else label
+        }
       }
-      val withWord = if (word != null) stringResource(R.string.capture_gps_with_band, label, word) else label
       tone to withWord
     }
   }

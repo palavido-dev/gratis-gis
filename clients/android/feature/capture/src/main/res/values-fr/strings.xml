@@ -28,7 +28,8 @@
     <string name="capture_band_fair">Moyenne</string>
     <string name="capture_band_poor">Faible</string>
     <string name="capture_gps_with_band">%1$s · %2$s</string>
-    <string name="capture_gps_receiver">%1$s ±%2$s m</string>
+    <string name="capture_gps_receiver">±%2$s m · %1$s</string>
+    <string name="capture_gps_receiver_band">±%2$s m · %3$s · %1$s</string>
     <string name="capture_gps_accuracy_unknown">GPS, précision inconnue</string>
     <string name="capture_permission_title">Utiliser votre position?</string>
     <string name="capture_permission_body">GratisGIS utilise votre position pour placer les nouveaux objets là où vous vous trouvez. Elle n\'est lue que lorsque l\'application est ouverte, et n\'est enregistrée qu\'avec les objets que vous envoyez.</string>

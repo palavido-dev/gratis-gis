@@ -28,7 +28,8 @@
     <string name="capture_band_fair">Fair</string>
     <string name="capture_band_poor">Poor</string>
     <string name="capture_gps_with_band">%1$s · %2$s</string>
-    <string name="capture_gps_receiver">%1$s ±%2$s m</string>
+    <string name="capture_gps_receiver">±%2$s m · %1$s</string>
+    <string name="capture_gps_receiver_band">±%2$s m · %3$s · %1$s</string>
     <string name="capture_gps_accuracy_unknown">GPS, accuracy unknown</string>
     <string name="capture_permission_title">Use your location?</string>
     <string name="capture_permission_body">GratisGIS uses your location to place new features where you are standing. It reads it only while the app is open, and it is saved only with the features you submit.</string>

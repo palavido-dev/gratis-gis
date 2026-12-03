@@ -384,9 +384,9 @@ private fun MapTab(
       BatteryNotice(
         reading = reading,
         waiting = if (online) unsent else 0,
-        onSync = { open(OutboxDestination) },
+        onOutbox = { open(OutboxDestination) },
         // Under the GPS pill, and clear of the zoom column on the right.
-        modifier = Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + 36.dp + Spacing.s8, start = Spacing.s12, end = 72.dp),
+        modifier = Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = 72.dp),
       )
     }
 

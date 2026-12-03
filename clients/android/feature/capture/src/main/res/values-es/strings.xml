@@ -28,7 +28,8 @@
     <string name="capture_band_fair">Regular</string>
     <string name="capture_band_poor">Mala</string>
     <string name="capture_gps_with_band">%1$s · %2$s</string>
-    <string name="capture_gps_receiver">%1$s ±%2$s m</string>
+    <string name="capture_gps_receiver">±%2$s m · %1$s</string>
+    <string name="capture_gps_receiver_band">±%2$s m · %3$s · %1$s</string>
     <string name="capture_gps_accuracy_unknown">GPS, precisión desconocida</string>
     <string name="capture_permission_title">¿Usar su ubicación?</string>
     <string name="capture_permission_body">GratisGIS usa su ubicación para colocar los nuevos elementos donde usted está. Solo la lee mientras la aplicación está abierta y solo se guarda con los elementos que envía.</string>

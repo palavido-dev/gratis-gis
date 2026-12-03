@@ -74,7 +74,6 @@
     <string name="collection_open_online_needs_connection">Needs a connection</string>
     <string name="battery_notice">Battery %1$d%%. Low charge.</string>
     <string name="battery_notice_send">Battery %1$d%%. Send what you have.</string>
-    <string name="battery_sync">Sync</string>
     <string name="map_chip_sync">Sync %1$d</string>
     <plurals name="map_chip_queued">
         <item quantity="one">%1$d queued</item>

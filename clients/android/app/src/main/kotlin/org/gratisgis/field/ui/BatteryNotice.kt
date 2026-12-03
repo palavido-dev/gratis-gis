@@ -26,6 +26,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import org.gratisgis.field.R
+import org.gratisgis.field.core.design.R as Design
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.gratisgis.field.core.design.FieldTone
 import org.gratisgis.field.core.design.colors
@@ -89,10 +93,11 @@ fun rememberBattery(): State<BatteryReading?> {
  * in the field loses nothing that is saved, but it strands what was never sent.
  */
 @Composable
-fun BatteryNotice(reading: BatteryReading, waiting: Int, onSync: () -> Unit, modifier: Modifier = Modifier) {
+fun BatteryNotice(reading: BatteryReading, waiting: Int, onOutbox: () -> Unit, modifier: Modifier = Modifier) {
   val t = (if (reading.level == BatteryLevel.Critical) FieldTone.Danger else FieldTone.Warn).colors()
   Surface(
-    modifier = modifier.testTag("map.battery"),
+    // A screen reader says so when it appears, without being asked to look.
+    modifier = modifier.testTag("map.battery").semantics { liveRegion = LiveRegionMode.Polite },
     shape = MaterialTheme.shapes.medium,
     color = t.fill,
     contentColor = t.text,
@@ -110,8 +115,9 @@ fun BatteryNotice(reading: BatteryReading, waiting: Int, onSync: () -> Unit, mod
         modifier = Modifier.weight(1f, fill = false),
       )
       if (waiting > 0) {
-        TextButton(onClick = onSync, modifier = Modifier.testTag("map.battery.sync")) {
-          Text(stringResource(R.string.battery_sync), color = t.text)
+        // It opens the Outbox, where Sync now is; the label says so rather than promise a send.
+        TextButton(onClick = onOutbox, modifier = Modifier.testTag("map.battery.outbox")) {
+          Text(stringResource(Design.string.screen_outbox), color = t.text)
         }
       }
     }
