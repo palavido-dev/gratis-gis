@@ -48,6 +48,8 @@ class AccountScreenTest {
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.openCollectionPage()
     flow.download()
+    // The collection's page is pushed over the tabs: go back to them.
+    flow.tap("nav.back")
     flow.tap("tab.collections")
     openAccount()
   }

@@ -66,6 +66,12 @@ data class OfflineJob(
   val progress: DownloadProgress? = null,
   /** Why the job stopped, when it did not finish. */
   val error: String? = null,
+  /**
+   * Which start this is. A job that finishes between two frames is seen
+   * only as finished, so a screen keys its reload on this as well as on
+   * [running]; otherwise a quick download would never be re-read.
+   */
+  val serial: Long = 0,
 ) {
   enum class Kind { Collection, Area }
 }
@@ -79,6 +85,7 @@ data class OfflineJob(
  */
 class OfflineJobs(private val scope: CoroutineScope) {
   private val _jobs = MutableStateFlow<Map<String, OfflineJob>>(emptyMap())
+  private val serials = java.util.concurrent.atomic.AtomicLong()
 
   /** The latest job per collection id; a finished one stays until [dismiss]. */
   val jobs: StateFlow<Map<String, OfflineJob>> get() = _jobs
@@ -92,7 +99,7 @@ class OfflineJobs(private val scope: CoroutineScope) {
   ): Boolean {
     synchronized(this) {
       if (_jobs.value[collectionId]?.running == true) return false
-      _jobs.value = _jobs.value + (collectionId to OfflineJob(kind, areaId))
+      _jobs.value = _jobs.value + (collectionId to OfflineJob(kind, areaId, serial = serials.incrementAndGet()))
     }
     scope.launch {
       try {

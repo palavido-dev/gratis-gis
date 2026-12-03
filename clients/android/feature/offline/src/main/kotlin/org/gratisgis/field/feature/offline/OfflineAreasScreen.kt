@@ -71,7 +71,7 @@ fun OfflineAreasScreen(environment: OfflineEnvironment, collection: ItemSummary,
 
   // What is on the device now, and (online) what the portal lists. Again
   // when the network comes or goes, a download finishes, or a delete lands.
-  LaunchedEffect(id, online, running, reload) {
+  LaunchedEffect(id, online, running, job?.serial, reload) {
     val account = environment.accountScope()
     withContext(Dispatchers.IO) {
       stored = environment.db.offlinePackages().forCollection(id)
