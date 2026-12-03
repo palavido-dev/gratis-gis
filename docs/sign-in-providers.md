@@ -18,21 +18,26 @@ and most others. SAML is not offered in the admin page.
 
 ## What you need first
 
-- **An admin account** in GratisGIS. The page is **Admin -> Security**.
-  On an install that serves more than one organization, only admins of
-  the install's main organization see it, because the setting applies to
-  everyone who signs in.
+- **An admin account** in GratisGIS. The page is **Admin -> Sign-in**.
+  Only admins of the organization that runs the install see this page,
+  because the setting applies to everyone who signs in.
 - **Public, https addresses for your provider.** The form refuses
   `http` addresses, single-word host names such as `authentik`, `.local`
   names, and any address that resolves to a private network (10.x,
   172.16 to 31.x, 192.168.x, loopback). If your provider lives only on a
   private network, it cannot be added from this page yet.
-- **The sign-in address of your install**, for example
-  `https://auth.gis.example.org`. You will need it in the next step.
+- **The sign-in address of your install.** On a server install it is the
+  separate sign-in host, for example `https://auth.gis.example.org`
+  (`AUTH_DOMAIN`). On a NAS install it is the portal's own address
+  followed by `/auth`, for example `https://gis.example.org/auth`
+  (`GRATIS_BASE_URL` plus `/auth`). You will need it in the next step.
+- **An https install.** Most providers (Entra, Google, Okta) only accept
+  an `https` redirect address, so an install opened over plain `http` on
+  a LAN cannot use this.
 
 ## The five steps, for any provider
 
-1. **Pick an alias.** A short lowercase name such as `authentik` or
+1. **Pick an alias.** A short lowercase name that starts with a letter, such as `authentik` or
    `entra`. It becomes part of the redirect address below, so choose it
    before you register anything.
 2. **Register GratisGIS in your provider** as a new confidential web
@@ -44,14 +49,20 @@ and most others. SAML is not offered in the admin page.
    https://auth.gis.example.org/realms/gratis-gis/broker/<alias>/endpoint
    ```
 
+   On a NAS install the same address sits under `/auth`:
+
+   ```
+   https://gis.example.org/auth/realms/gratis-gis/broker/<alias>/endpoint
+   ```
+
    It is the sign-in address, then `/realms/gratis-gis/broker/`, then
    your alias, then `/endpoint`. If you changed the realm name, use that
    instead of `gratis-gis`. Ask for the scopes `openid`, `email` and
    `profile`.
-3. **Copy three things** from your provider: the client ID, the client
+3. **Copy four things** from your provider: the client ID, the client
    secret, and the two endpoint addresses (authorize and token). The
    recipes below list where each provider keeps them.
-4. **Open Admin -> Security** in GratisGIS and fill in **Add OpenID
+4. **Open Admin -> Sign-in** in GratisGIS and fill in **Add OpenID
    Connect**: the name people see on the sign-in page, your alias, the
    client ID and secret, and the two endpoint addresses. Choose **Add
    sign-in method**.
@@ -67,6 +78,12 @@ addresses you control.
 
 To give someone more, open **Admin -> Users** and change their role. See
 [Roles](../apps/portal-web/content/help/admin/roles.md). Roles do not come from your provider's groups.
+
+If a person already has a GratisGIS account with the same email address,
+they are shown "Account already exists" the first time they use the new
+button and must confirm the link, by signing in with their old portal
+password or by an email link (the email link works only when email
+sending is set up). Tell people to expect it.
 
 The optional **Email domain** field is a note shown beside the method in
 the list. It does not limit who can sign in. Limit that in your provider,
@@ -147,6 +164,9 @@ Authelia needs the client listed in its own configuration file, under
 - a client ID of your choice,
 - a client secret in the hashed form Authelia expects (the form field in
   GratisGIS takes the plain secret),
+- `token_endpoint_auth_method: 'client_secret_post'`, because GratisGIS
+  sends the secret in the request body and Authelia otherwise expects it
+  in a header,
 - `redirect_uris` set to the address from step 2,
 - the scopes `openid`, `email` and `profile`.
 
@@ -176,11 +196,12 @@ to **Clients -> Create client**, type **OpenID Connect**, and turn
 - **Your provider shows a redirect error.** The redirect address does not
   match exactly. Check the alias, the realm name, and that there is no
   trailing slash.
-- **A person lands on an error after signing in.** Check that your
-  provider sent an email address for them. Some providers only send it
-  when the `email` scope is granted and the person has one set.
+- **A person is asked for an email address, or lands on an error, after
+  signing in.** Check that your provider sent an email address for them.
+  Some providers only send it when the `email` scope is granted and the
+  person has one set.
 - **There is no button on the sign-in page.** Check the method in
-  **Admin -> Security** is listed, then reload the sign-in page.
+  **Admin -> Sign-in** is listed, then reload the sign-in page.
 - **You want to be sure you cannot lock yourself out.** Keep an account
   that already works signed in on another device until you have tested
   the new method.
