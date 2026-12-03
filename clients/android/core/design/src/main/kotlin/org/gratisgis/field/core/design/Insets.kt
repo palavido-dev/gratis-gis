@@ -18,10 +18,12 @@ import androidx.compose.ui.unit.Dp
  * Never write a literal like `top = 52.dp` to clear the status bar.
  */
 
-/** Pads this element by the status bar's height, so its content clears the clock. */
+/** Call it while composing. Pads this element by the status bar's height, so its content clears the clock. */
+@Composable
 fun Modifier.statusBarInset(): Modifier = windowInsetsPadding(WindowInsets.statusBars)
 
 /** Pads this element by the navigation bar or gesture area's height. */
+@Composable
 fun Modifier.navigationBarInset(): Modifier = windowInsetsPadding(WindowInsets.navigationBars)
 
 /** The status bar's height, for a control placed below it. */
