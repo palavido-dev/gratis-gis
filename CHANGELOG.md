@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Fixed the sample data layers failing to open with "Cannot read properties of undefined (reading 'slice')". The data layer's Provenance section now copes with layers that have no importer or import date recorded (#1050).
 - Android field app: a new look that follows the field PWA. Larger text (nothing under 13sp), the PWA's neutral greys with a pure black dark mode and teal accent, darker secondary text for reading in sun, Lucide icons, and 48dp touch targets. The first step of a redesign; the layout changes follow.
 - Android field app: the bottom tab bar is gone. Collections is the home screen, in the style of the field web app: a large title, your account at the top left, the Outbox at the top right with a count while anything waits, and pull down to refresh. Tapping a collection that is on the phone opens its map; its three dots open its page (update, offline areas, drafts). The map has a back arrow, and Sign out is in Account.
 - Android field app: use an external GNSS receiver. Pair a Bluetooth receiver in the phone's settings, or plug a USB one in, then pick it on the Location screen (tap the GPS banner on the Map tab). Its position, with the receiver's own accuracy estimate and fix type (such as RTK fixed), is used for capture while it flows, and the phone's GPS takes over if it stops. The NMEA reader is the same code as the web app's, now shared. Not yet tested on real receivers.
