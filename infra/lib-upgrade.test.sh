@@ -168,6 +168,23 @@ eq "$(source <(sed -n '/^gg_rollback_cmd()/,/^}/p' "$root/infra/upgrade.sh"); gg
 gg_disk_check "$work" "$work" 1024 1024 >/dev/null || fail "small copy should fit"
 if gg_disk_check "$work" "$work" 999999999999 1024 >/dev/null; then fail "huge copy should not fit"; fi
 
+# the reserve, the build-cache prune and the log sink
+mkdir -p "$work/res"
+gg_make_reserve "$work/res" 2
+[[ -s "$work/res/.reserve" ]] || fail "reserve not made"
+gg_release_reserve "$work/res"
+[[ ! -e "$work/res/.reserve" ]] || fail "reserve not released"
+gg_release_reserve ""
+: > "$FAKE/calls"
+gg_prune_build_cache
+grep -q '^builder prune' "$FAKE/calls" || fail "build cache not pruned"
+grep -q '^image prune' "$FAKE/calls" || fail "images not pruned"
+# a log that cannot be written must not stop a command, or change its result
+gg_logged /dev/full echo hello || fail "unwritable log failed the command"
+if gg_logged /dev/full false; then fail "gg_logged hid a failure"; fi
+gg_logged "$work/logged.txt" echo hello
+eq "$(cat "$work/logged.txt")" hello "gg_logged writes the log"
+
 # --- upgrade.sh end to end -------------------------------------------
 # A tiny repo with two releases. deploy.sh and doctor.sh are stubs that
 # read their behaviour from queues in $FAKE.
@@ -186,6 +203,13 @@ echo "=== Bringing up stack ==="
 touch "$FAKE/running"
 echo "new$RANDOM" > "$FAKE/ids"
 case "$mode" in
+  full_disk)
+    # the disk fills up: the upgrade log can not be written any more
+    for d in "$GG_SNAPSHOT_DIR"/pre-upgrade-*; do
+      [[ -e "$d/.reserve" ]] || echo "no reserve" > "$FAKE/no_reserve"
+      ln -sf /dev/full "$d/upgrade.log"
+    done
+    echo "UPGRADED" > "$FAKE/vols/gg_pgdata/marker"; echo "no space left on device"; exit 1 ;;
   fail_after_up) echo "UPGRADED" > "$FAKE/vols/gg_pgdata/marker"; echo "migrate exploded"; exit 1 ;;
   unhealthy) echo "UPGRADED" > "$FAKE/vols/gg_pgdata/marker"; echo "portal-api restarting 0" > "$FAKE/unhealthy" ;;
 esac
@@ -221,7 +245,7 @@ reset_site() {
 }
 run_upgrade() {
   GRATIS_DIR="$work/site" GRATISGIS_LOCK_FILE="$work/lock" GG_SNAPSHOT_DIR="$work/snaps" \
-    GG_HEALTH_TRIES=1 GG_HEALTH_SLEEP=0 GG_POLL=0.2 GG_DOCTOR_RETRY_SLEEP=0 \
+    GG_MIN_BUILD_GB="${TEST_BUILD_GB:-0}" GG_HEALTH_TRIES=1 GG_HEALTH_SLEEP=0 GG_POLL=0.2 GG_DOCTOR_RETRY_SLEEP=0 \
     bash ${DEBUGX:+-x} "$work/site/infra/upgrade.sh" "$@" > "$work/out.txt" 2>&1
 }
 head_tag() { git -C "$work/site" describe --tags --exact-match; }
@@ -390,6 +414,35 @@ for d in "$work"/snaps/pre-upgrade-*; do [[ ! -e "$d" ]] || fail "failed copy le
 [[ -f "$FAKE/running" ]] || fail "site down after failed copy"
 eq "$(head_tag)" v1.0.0 "version after failed copy"
 rm -f "$FAKE/fail_copy"
+
+# the build needs more disk than there is: the cache is cleared, then the
+# upgrade stops before anything is changed
+reset_site
+: > "$FAKE/calls"
+if TEST_BUILD_GB=99999999 run_upgrade 2.0.0 --yes; then fail "no room accepted"; fi
+grep -q '^builder prune' "$FAKE/calls" || fail "cache not cleared when short"
+grep -q "free some disk space" "$work/out.txt" || fail "no-room message"
+eq "$(head_tag)" v1.0.0 "version after no-room"
+[[ -f "$FAKE/running" ]] || fail "site down after no-room"
+# --check reports but clears nothing
+: > "$FAKE/calls"
+if TEST_BUILD_GB=99999999 run_upgrade 2.0.0 --check; then fail "no room accepted by --check"; fi
+if grep -q '^builder prune' "$FAKE/calls"; then fail "--check cleared the cache"; fi
+
+# the disk fills during the install and the log can not be written: the
+# way back still runs, and it clears space first
+reset_site
+rm -f "$FAKE/no_reserve" "$FAKE/calls"
+echo full_disk > "$FAKE/deploy_queue"; : > "$FAKE/doctor_queue"
+export GG_SNAPSHOT_DIR="$work/snaps"
+if run_upgrade 2.0.0 --yes; then fail "full disk run accepted"; fi
+unset GG_SNAPSHOT_DIR
+eq "$(head_tag)" v1.0.0 "version after full disk"
+eq "$(cat "$FAKE/vols/gg_pgdata/data")" orig "data after full disk"
+[[ ! -e "$FAKE/no_reserve" ]] || fail "reserve file was not made"
+grep -q "You are back on" "$work/out.txt" || fail "full disk: not back on the old version"
+grep -q '^builder prune' "$FAKE/calls" || fail "full disk: cache not cleared before the way back"
+for d in "$work"/snaps/pre-upgrade-*; do [[ ! -e "$d/.reserve" ]] || fail "reserve kept during the way back"; done
 
 # an install older than v1.6.0 (deploy.sh without the lock guard) is refused
 reset_site

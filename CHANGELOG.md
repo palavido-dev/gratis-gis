@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Upgrade script: the free disk check now wants 20 GB for building (it was 6 GB), which matches what the point-cloud image needs at its peak, and offers to clear Docker's build cache when space is short. It looks again after the safety copy, before it builds anything, and stops with the old site running if there is still not enough room.
+- Upgrade script: when an upgrade fails because the disk filled up, the automatic way back now frees space first (a reserve file set aside at the start and Docker's build cache) and keeps going even if its own log cannot be written. Before, it could stop halfway and leave you to run `--rollback` by hand.
 - Help: a new Network requirements page under Admin, the same content as the network requirements doc, so it shows in the portal's Help and on gratisgis.org/help.
 - Field app for Android: the form screen draws every phase 1 question type (text, numbers, choices, yes or no, date and time, notes, calculated values, photos and groups) from the shared form engine, shows the engine's messages under each question, keeps a draft after every change and queues the finished record. Repeat groups and other types show a "Fill this question on the web" row.
 - Android field app: the Map tab now shows a downloaded collection's layers over the web map's basemap, or over its prepared offline basemap when the device is inside an offline area, with zoom, compass, layer toggles and tap to identify.

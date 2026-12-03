@@ -31,7 +31,8 @@
 # Environment:
 #   GRATIS_DIR=/opt/gratis-gis    where the install is (when run via curl)
 #   GG_SNAPSHOT_DIR=/var/backups/gratisgis   where safety copies go
-#   GG_MIN_BUILD_GB=6             free disk wanted for building images
+#   GG_MIN_BUILD_GB=20            free disk wanted for building images
+#   GG_RESERVE_MB=256             disk held back so the way back always runs
 #   GG_COMPOSE_PROJECT=gratis-gis-prod
 #
 # Flags: --yes (do not ask), --check, --rollback [dir],
@@ -278,6 +279,18 @@ gg_load_lib() {
   die "this release does not contain the upgrade helper (infra/lib-upgrade.sh). Pick a newer release."
 }
 
+# A yes/no question that never ends the script: --yes answers yes, no
+# terminal answers no.
+gg_ask() {
+  [[ "$ASSUME_YES" == "1" ]] && return 0
+  local ans=""
+  if [[ -r /dev/tty ]]; then
+    printf '\n%s [y/N] ' "$1" > /dev/tty
+    read -r ans < /dev/tty || ans=""
+  fi
+  [[ "$ans" == "y" || "$ans" == "Y" || "$ans" == "yes" ]]
+}
+
 gg_confirm() {
   [[ "$ASSUME_YES" == "1" ]] && return 0
   local ans=""
@@ -304,6 +317,14 @@ gg_write_marker() {
   printf 'DIR=%s\nPHASE=%s\n' "$GG_DIR" "$1" > "$GG_MARKER"
 }
 
+# Free disk before the way back starts: drop the held-back reserve file
+# and Docker's build cache (what a failed build leaves behind). Cheap,
+# safe, and needs no free space to run.
+gg_emergency_space() {
+  gg_release_reserve "${1:-}"
+  gg_prune_build_cache
+}
+
 # Put the old version back. Used after a failed or interrupted upgrade
 # and by --rollback. The site is stopped by now.
 #   $1 safety copy folder
@@ -318,28 +339,31 @@ gg_recover() {
   prev_commit="$(sed -n 's/^FROM_COMMIT=//p' "$dir/STATE" 2>/dev/null)"
   [[ -n "$prev_ref" && -n "$prev_commit" ]] || { say "      the STATE file in $dir is incomplete."; return 1; }
 
+  # First make room: the disk may be full, and nothing below can work
+  # without a little space.
+  gg_emergency_space "$dir"
   say "      stopping the site"
-  "${COMPOSE[@]}" --profile '*' stop >> "$log" 2>&1 || true
+  gg_logged "$log" "${COMPOSE[@]}" --profile '*' stop || true
   if [[ "$restore" == "1" ]]; then
     say "      putting your data back from the safety copy, to be sure it is as it was"
-    gg_restore_volumes "$HELPER_IMAGE" "$dir" >> "$log" 2>&1 \
+    gg_logged "$log" gg_restore_volumes "$HELPER_IMAGE" "$dir" \
       || { say "      the restore did not finish; see $log"; return 1; }
   else
     say "      your data was not changed, so there is nothing to restore"
   fi
-  git reset --hard --quiet "$prev_commit" >> "$log" 2>&1 \
+  gg_logged "$log" git reset --hard --quiet "$prev_commit" \
     || { say "      could not put the old code back; see $log"; return 1; }
   cp "$dir/env.prod" infra/.env.prod || { say "      could not put .env.prod back"; return 1; }
   chmod 600 infra/.env.prod
 
   if [[ -s "$dir/containers-before" ]] && [[ "$(gg_container_ids)" == "$(sort -u "$dir/containers-before")" ]]; then
     say "      starting the old site again"
-    if gg_start_previous "$dir/running-services" >> "$log" 2>&1 && [[ -z "$(gg_stack_problems)" ]]; then
+    if gg_logged "$log" gg_start_previous "$dir/running-services" && [[ -z "$(gg_stack_problems)" ]]; then
       gg_restart_services "$dir/running-services"
       return 0
     fi
     say "      that did not work; reinstalling $prev_ref instead"
-    "${COMPOSE[@]}" --profile '*' stop >> "$log" 2>&1 || true
+    gg_logged "$log" "${COMPOSE[@]}" --profile '*' stop || true
   else
     say "      reinstalling $prev_ref (this rebuilds the old version)"
   fi
@@ -361,13 +385,16 @@ gg_rollback_cmd() {
 # Add what failed to the log before the way back replaces the containers.
 gg_save_failure_logs() {
   [[ -n "$GG_DIR" && -d "$GG_DIR" ]] || return 0
+  # Room first, and a cap on the size: a full disk must not stop the
+  # way back from running, and nothing here is worth more than that.
+  gg_emergency_space "$GG_DIR"
   {
     echo ""
     echo "=== container states at the failure ==="
-    "${COMPOSE[@]}" ps --all 2>&1 || true
+    "${COMPOSE[@]}" ps --all 2>&1 | head -c 16384 || true
     echo "=== portal-migrate log ==="
-    "${COMPOSE[@]}" logs --no-color --tail=200 portal-migrate 2>&1 || true
-  } >> "$GG_DIR/upgrade.log" 2>/dev/null || true
+    "${COMPOSE[@]}" logs --no-color --tail=100 portal-migrate 2>&1 | head -c 65536 || true
+  } 2>/dev/null | gg_sink "$GG_DIR/upgrade.log"
 }
 
 manual_help() {
@@ -641,11 +668,28 @@ EOF
   done
   mkdir -p "$GG_SNAPSHOT_ROOT" 2>/dev/null || die "cannot create $GG_SNAPSHOT_ROOT. Run as root or set GG_SNAPSHOT_DIR to a folder you can write."
   chmod 700 "$GG_SNAPSHOT_ROOT" 2>/dev/null || true
-  local docker_root build_kb
+  local docker_root build_kb build_ok=0
   docker_root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)"
   [[ -d "$docker_root" ]] || docker_root="$GG_SNAPSHOT_ROOT"
-  build_kb=$(( ${GG_MIN_BUILD_GB:-6} * 1024 * 1024 ))
+  build_kb=$(( ${GG_MIN_BUILD_GB:-20} * 1024 * 1024 ))
   if ! gg_disk_check "$GG_SNAPSHOT_ROOT" "$docker_root" "$total_kb" "$build_kb"; then
+    # Old build cache is the usual reason a server that looks roomy is
+    # not. Offer to clear it (safe) and look again.
+    if [[ "$CHECK_ONLY" == "1" ]]; then
+      say "  Docker's build cache and unused images may take a lot of this. Without --check,"
+      say "  the upgrade offers to clear them (containers, volumes and your data are never touched)."
+    elif gg_ask "Clear Docker's build cache and unused images to make room? Your site and data are not touched."; then
+      say "  clearing the build cache..."
+      gg_prune_build_cache
+      say "  looking again:"
+      if gg_disk_check "$GG_SNAPSHOT_ROOT" "$docker_root" "$total_kb" "$build_kb"; then
+        build_ok=1
+      fi
+    fi
+  else
+    build_ok=1
+  fi
+  if [[ "$build_ok" != "1" ]]; then
     if compgen -G "$GG_SNAPSHOT_ROOT/pre-upgrade-*" >/dev/null; then
       say "  Older safety copies take space too. Delete the ones you no longer need:"
       du -sh "$GG_SNAPSHOT_ROOT"/pre-upgrade-* 2>/dev/null | sed 's/^/    /' || true
@@ -720,6 +764,17 @@ EOF
   fi
   gg_mark_complete "$GG_DIR"
   say "  safety copy saved and checked: $GG_DIR"
+  gg_make_reserve "$GG_DIR" "${GG_RESERVE_MB:-256}"
+  # The copy used disk too. Look again before building, while the way
+  # back is still the cheap one: nothing has changed yet.
+  if [[ "$(gg_free_kb "$docker_root")" -lt "$build_kb" ]]; then
+    say "  less room is left for the build than the check found; clearing the build cache"
+    gg_prune_build_cache
+    if [[ "$(gg_free_kb "$docker_root")" -lt "$build_kb" ]]; then
+      say "  free disk: $(( $(gg_free_kb "$docker_root") / 1024 )) MB, wanted about $((build_kb / 1024)) MB."
+      die "not enough disk left to build the new version. Your site is started again as it was. Free some space and run this again."
+    fi
+  fi
 
   # ---------------------------------------------------------------
   step 4 "Installing $to_ref (downloading, building, updating the database)"
@@ -734,7 +789,7 @@ EOF
   step 5 "Checking that everything came up"
   if [[ "$deploy_rc" -ne 0 ]]; then
     problem="the install step failed (code $deploy_rc). Last lines of the log:
-$(tail -n 15 "$GG_DIR/deploy.log" | sed 's/^/        /')"
+$(tail -n 15 "$GG_DIR/deploy.log" 2>/dev/null | cut -c1-400 | sed 's/^/        /')"
   else
     local probs
     probs="$(gg_stack_problems)"
