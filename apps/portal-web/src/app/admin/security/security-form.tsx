@@ -22,6 +22,7 @@ const EMPTY_FORM = {
   authorizationUrl: '',
   tokenUrl: '',
   domain: '',
+  defaultRole: 'viewer',
 };
 
 /**
@@ -35,9 +36,45 @@ export function SecurityForm({ initial }: { initial: SecurityState }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [discoveryUrl, setDiscoveryUrl] = useState('');
+  const [discovering, setDiscovering] = useState(false);
+  const [discovered, setDiscovered] = useState(false);
 
   function set<K extends keyof typeof EMPTY_FORM>(key: K, value: string) {
     setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  /**
+   * Ask the server to read the provider's discovery document and fill
+   * in the two addresses. The admin can still edit them afterwards.
+   */
+  async function discover() {
+    setDiscovering(true);
+    setDiscovered(false);
+    setError(null);
+    try {
+      const res = await fetch('/api/portal/admin/security/oidc/discover', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: discoveryUrl.trim() }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        authorizationUrl?: string;
+        tokenUrl?: string;
+      };
+      if (!res.ok || !body.authorizationUrl || !body.tokenUrl) {
+        setError(body.message || t('adminSecurity.errDiscover'));
+        return;
+      }
+      const { authorizationUrl, tokenUrl } = body;
+      setForm((prev) => ({ ...prev, authorizationUrl, tokenUrl }));
+      setDiscovered(true);
+    } catch {
+      setError(t('adminSecurity.errDiscover'));
+    } finally {
+      setDiscovering(false);
+    }
   }
 
   async function addProvider() {
@@ -176,6 +213,35 @@ export function SecurityForm({ initial }: { initial: SecurityState }) {
           {t('adminSecurity.addOidcTitle')}
         </h2>
         <p className="text-sm text-ink-1">{t('adminSecurity.addOidcIntro')}</p>
+        <div className="rounded-md border border-border bg-surface-0 p-3">
+          <label className="block text-sm text-ink-0">
+            {t('adminSecurity.fieldDiscoveryUrl')}
+            <input
+              className={field}
+              value={discoveryUrl}
+              placeholder="https://login.example.org/realm"
+              onChange={(event) => setDiscoveryUrl(event.target.value)}
+            />
+          </label>
+          <p className="mt-1 text-xs text-ink-1">
+            {t('adminSecurity.discoveryHelp')}
+          </p>
+          <button
+            type="button"
+            disabled={discovering || !discoveryUrl.trim()}
+            onClick={() => void discover()}
+            className="mt-2 rounded-md border border-border px-3 py-1.5 text-sm text-ink-0 disabled:opacity-50"
+          >
+            {discovering
+              ? t('adminSecurity.discovering')
+              : t('adminSecurity.discover')}
+          </button>
+          {discovered ? (
+            <p role="status" className="mt-2 text-xs text-ink-1">
+              {t('adminSecurity.discovered')}
+            </p>
+          ) : null}
+        </div>
         {oidcFields.map(([key, labelKey, placeholder]) => (
           <label key={key} className="block text-sm text-ink-0">
             {t(labelKey)}
@@ -187,6 +253,17 @@ export function SecurityForm({ initial }: { initial: SecurityState }) {
             />
           </label>
         ))}
+        <label className="block text-sm text-ink-0">
+          {t('adminSecurity.fieldDefaultRole')}
+          <select
+            className={field}
+            value={form.defaultRole}
+            onChange={(event) => set('defaultRole', event.target.value)}
+          >
+            <option value="viewer">{t('adminSecurity.roleViewer')}</option>
+            <option value="contributor">{t('adminSecurity.roleContributor')}</option>
+          </select>
+        </label>
         <label className="block text-sm text-ink-0">
           {t('adminSecurity.fieldClientSecret')}
           <input

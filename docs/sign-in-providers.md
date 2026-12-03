@@ -22,11 +22,13 @@ and most others. SAML is not offered in the admin page.
   On an install that serves more than one organization, only admins of
   the install's main organization see it, because the setting applies to
   everyone who signs in.
-- **Public, https addresses for your provider.** The form refuses
-  `http` addresses, single-word host names such as `authentik`, `.local`
-  names, and any address that resolves to a private network (10.x,
-  172.16 to 31.x, 192.168.x, loopback). If your provider lives only on a
-  private network, it cannot be added from this page yet.
+- **https addresses for your provider.** The form refuses `http`
+  addresses, single-word host names such as `authentik`, `.local` names,
+  and any address that resolves to a private network (10.x, 172.16 to
+  31.x, 192.168.x, loopback). This protects the server from being pointed
+  at things inside your network. If your provider lives on a private
+  network, whoever runs the server can allow it by name, see "A provider
+  on a private network" below.
 - **The sign-in address of your install**, for example
   `https://auth.gis.example.org`. You will need it in the next step.
 
@@ -48,24 +50,30 @@ and most others. SAML is not offered in the admin page.
    your alias, then `/endpoint`. If you changed the realm name, use that
    instead of `gratis-gis`. Ask for the scopes `openid`, `email` and
    `profile`.
-3. **Copy three things** from your provider: the client ID, the client
-   secret, and the two endpoint addresses (authorize and token). The
-   recipes below list where each provider keeps them.
+3. **Copy what you need** from your provider: the client ID, the client
+   secret, and either its issuer address (the discovery address) or the
+   two endpoint addresses (authorize and token). The recipes below list
+   where each provider keeps them.
 4. **Open Admin -> Security** in GratisGIS and fill in **Add OpenID
-   Connect**: the name people see on the sign-in page, your alias, the
-   client ID and secret, and the two endpoint addresses. Choose **Add
-   sign-in method**.
+   Connect**. Paste the issuer address into **Discovery address** and
+   choose **Fill in addresses** to fill in the authorize and token
+   addresses for you, or type them in. Then add the name people see on
+   the sign-in page, your alias, the client ID and secret, and choose
+   **Add sign-in method**.
 5. **Test it in a private window.** Open your portal, choose the new
    button, sign in with a work account, and check you land in the portal.
 
 ### What new people get
 
 Someone who signs in this way for the first time gets a GratisGIS
-account in your organization as a **Viewer**. GratisGIS trusts the email
+account in your organization with the role you pick in **Role for new
+people**: **Viewer** (the default) or **Contributor**. GratisGIS trusts the email
 address your provider reports, so only connect a provider whose email
 addresses you control.
 
-To give someone more, open **Admin -> Users** and change their role. See
+The role applies only to a person's first sign-in. To change it later,
+or to make someone an admin, open **Admin -> Users** and change their
+role. See
 [Roles](../apps/portal-web/content/help/admin/roles.md). Roles do not come from your provider's groups.
 
 The optional **Email domain** field is a note shown beside the method in
@@ -84,11 +92,10 @@ In Authentik, create an **OAuth2/OpenID Provider**, then an
 - Client type: **Confidential**.
 - Redirect URI: the address from step 2, as a strict match.
 - Scopes: `openid`, `email`, `profile`.
+- Discovery address:
+  `https://authentik.example.org/application/o/<application-slug>/`
 - Authorize URL: `https://authentik.example.org/application/o/authorize/`
 - Token URL: `https://authentik.example.org/application/o/token/`
-- To check the addresses, open
-  `https://authentik.example.org/application/o/<application-slug>/.well-known/openid-configuration`.
-  It lists both.
 
 Authentik applies the same address to every application on the
 instance, so the authorize and token URLs are the same for each one. Only
@@ -105,6 +112,8 @@ registration**.
 - Under **Certificates & secrets**, create a client secret and copy its
   **value** straight away. It is shown once.
 - The client ID is the **Application (client) ID**.
+- Discovery address:
+  `https://login.microsoftonline.com/<tenant-id>/v2.0`
 - Authorize URL:
   `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/authorize`
 - Token URL:
@@ -121,6 +130,7 @@ In Okta, go to **Applications -> Create App Integration**, choose
 
 - Sign-in redirect URI: the address from step 2.
 - Assign the application to the people or groups who may sign in.
+- Discovery address: `https://<your-org>.okta.com`
 - Authorize URL: `https://<your-org>.okta.com/oauth2/v1/authorize`
 - Token URL: `https://<your-org>.okta.com/oauth2/v1/token`
 
@@ -136,6 +146,7 @@ then **Create credentials -> OAuth client ID**, type **Web application**.
 - Authorized redirect URI: the address from step 2.
 - Set the OAuth consent screen to **Internal** so only your Workspace
   users can sign in.
+- Discovery address: `https://accounts.google.com`
 - Authorize URL: `https://accounts.google.com/o/oauth2/v2/auth`
 - Token URL: `https://oauth2.googleapis.com/token`
 
@@ -152,6 +163,7 @@ Authelia needs the client listed in its own configuration file, under
 
 Then restart Authelia.
 
+- Discovery address: `https://auth.example.org`
 - Authorize URL: `https://auth.example.org/api/oidc/authorization`
 - Token URL: `https://auth.example.org/api/oidc/token`
 
@@ -163,16 +175,37 @@ to **Clients -> Create client**, type **OpenID Connect**, and turn
 
 - Valid redirect URI: the address from step 2.
 - The secret is on the client's **Credentials** tab.
+- Discovery address: `https://keycloak.example.org/realms/<realm>`
 - Authorize URL:
   `https://keycloak.example.org/realms/<realm>/protocol/openid-connect/auth`
 - Token URL:
   `https://keycloak.example.org/realms/<realm>/protocol/openid-connect/token`
 
+## A provider on a private network
+
+If your provider is only reachable inside your network, the form refuses
+it by default. Whoever runs the server can allow it by name. Add the
+host name (just the name, no `https://`) to `OIDC_ALLOWED_HOSTS` in the
+server's environment file, then restart the API:
+
+```
+OIDC_ALLOWED_HOSTS=auth.corp.example
+```
+
+Separate several names with commas. Only the names listed skip the
+check, and the address must still use https. People's browsers and the
+server's Keycloak service both need to be able to reach that host, so
+make sure DNS and your firewall allow it from both.
+
 ## If something goes wrong
 
 - **The form says the host is not a public sign-in service.** The
   address is `http`, a single-word host, a `.local` name, or resolves to a
-  private network. See "What you need first".
+  private network. See "A provider on a private network".
+- **Fill in addresses says it could not read the address.** Use the
+  provider's issuer address without anything after it, for example the
+  address that has `/.well-known/openid-configuration` below it. You can
+  also paste the full discovery address.
 - **Your provider shows a redirect error.** The redirect address does not
   match exactly. Check the alias, the realm name, and that there is no
   trailing slash.

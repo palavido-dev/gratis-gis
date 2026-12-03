@@ -1,7 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { BadRequestException } from '@nestjs/common';
 
-import { assertSafeOutboundUrl } from '../common/net-guards.js';
+import { assertSafeOutboundUrl, safeFetch } from '../common/net-guards.js';
+
+/**
+ * Host names the operator has said are their own sign-in provider,
+ * from OIDC_ALLOWED_HOSTS (comma-separated, exact names). A listed host
+ * may sit on a private network. Nothing else about the check relaxes:
+ * the address must still be https.
+ */
+export function allowedOidcHosts(
+  env: NodeJS.ProcessEnv = process.env,
+): Set<string> {
+  return new Set(
+    (env.OIDC_ALLOWED_HOSTS ?? '')
+      .split(',')
+      .map((h) => h.trim().toLowerCase().replace(/\.+$/, ''))
+      .filter(Boolean),
+  );
+}
+
+function isAllowedHost(url: URL): boolean {
+  const host = url.hostname.toLowerCase().replace(/\.+$/, '').replace(/^\[|\]$/g, '');
+  return allowedOidcHosts().has(host);
+}
 
 /**
  * Sign-in endpoints Keycloak will call. Public https only: an
@@ -15,6 +37,8 @@ import { assertSafeOutboundUrl } from '../common/net-guards.js';
  * same resolve-and-check that every other outbound URL uses.
  */
 export async function assertPublicHttps(raw: string): Promise<string> {
+  const listed = parseHttps(raw);
+  if (isAllowedHost(listed)) return listed.toString();
   const url = assertHttpsShape(raw);
   try {
     await assertSafeOutboundUrl(url);
@@ -24,7 +48,7 @@ export async function assertPublicHttps(raw: string): Promise<string> {
   return url;
 }
 
-function assertHttpsShape(raw: string): string {
+function parseHttps(raw: string): URL {
   let url: URL;
   try {
     url = new URL(raw.trim());
@@ -34,6 +58,11 @@ function assertHttpsShape(raw: string): string {
   if (url.protocol !== 'https:') {
     throw new BadRequestException('The sign-in URLs must use https.');
   }
+  return url;
+}
+
+function assertHttpsShape(raw: string): string {
+  const url = parseHttps(raw);
   // A trailing dot names the same host ("localhost." is localhost).
   if (url.hostname.endsWith('.')) url.hostname = url.hostname.replace(/\.+$/, '');
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -68,4 +97,66 @@ export function assertAlias(raw: string): string {
     );
   }
   return alias;
+}
+
+const WELL_KNOWN = '/.well-known/openid-configuration';
+const DISCOVERY_MAX_BYTES = 256 * 1024;
+const DISCOVERY_TIMEOUT_MS = 10_000;
+
+export interface OidcDiscovery {
+  authorizationUrl: string;
+  tokenUrl: string;
+}
+
+/**
+ * Read a provider's discovery document and return the two addresses
+ * the sign-in form needs. Accepts the provider's issuer address or the
+ * full `.well-known/openid-configuration` address. Every address that
+ * comes back goes through the same check as one typed in by hand, so a
+ * discovery document cannot point the form at a host the form would
+ * have refused.
+ */
+export async function discoverOidc(raw: string): Promise<OidcDiscovery> {
+  const trimmed = raw.trim();
+  const base = trimmed.replace(/[?#].*$/, '').replace(/\/+$/, '');
+  const address = base.endsWith(WELL_KNOWN) ? base : `${base}${WELL_KNOWN}`;
+  const checked = await assertPublicHttps(address);
+  const signal = AbortSignal.timeout(DISCOVERY_TIMEOUT_MS);
+  const listed = isAllowedHost(new URL(checked));
+  let res: Response;
+  try {
+    res = listed
+      ? await fetch(checked, { signal, redirect: 'error', headers: { accept: 'application/json' } })
+      : await safeFetch(checked, { signal, headers: { accept: 'application/json' } });
+  } catch {
+    throw new BadRequestException('Could not reach that address.');
+  }
+  if (!res.ok) {
+    throw new BadRequestException(
+      `That address answered ${res.status}. Enter the provider's issuer address.`,
+    );
+  }
+  const declared = Number(res.headers.get('content-length') ?? '0');
+  if (declared > DISCOVERY_MAX_BYTES) {
+    throw new BadRequestException('That answer is too large to be a discovery document.');
+  }
+  const text = await res.text().catch(() => '');
+  if (text.length > DISCOVERY_MAX_BYTES) {
+    throw new BadRequestException('That answer is too large to be a discovery document.');
+  }
+  let doc: Record<string, unknown>;
+  try {
+    doc = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new BadRequestException('That address did not return an OpenID Connect discovery document.');
+  }
+  const authorization = doc.authorization_endpoint;
+  const token = doc.token_endpoint;
+  if (typeof authorization !== 'string' || typeof token !== 'string') {
+    throw new BadRequestException('That discovery document has no authorize or token address.');
+  }
+  return {
+    authorizationUrl: await assertPublicHttps(authorization),
+    tokenUrl: await assertPublicHttps(token),
+  };
 }

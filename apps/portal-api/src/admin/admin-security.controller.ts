@@ -17,6 +17,7 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsOptional,
   IsString,
   MaxLength,
@@ -33,7 +34,7 @@ import { AdminAuditService } from './admin-audit.service.js';
 import { AdminGuard } from './admin.guard.js';
 import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-org.js';
 import { KeycloakAdminService } from './keycloak-admin.service.js';
-import { assertAlias, assertPublicHttps } from './oidc-url.js';
+import { assertAlias, assertPublicHttps, discoverOidc } from './oidc-url.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
 import {
   adminEmbedOriginsOrgId,
@@ -50,6 +51,12 @@ class CreateOidcDto {
   @IsString() @MaxLength(2048) authorizationUrl!: string;
   @IsString() @MaxLength(2048) tokenUrl!: string;
   @IsOptional() @IsString() @MaxLength(253) domain?: string;
+  /** Role a first-time sign-in gets. Admin is never offered here. */
+  @IsOptional() @IsIn(['viewer', 'contributor']) defaultRole?: 'viewer' | 'contributor';
+}
+
+class DiscoverOidcDto {
+  @IsString() @MinLength(1) @MaxLength(2048) url!: string;
 }
 
 class MfaDto {
@@ -152,6 +159,7 @@ export class AdminSecurityController {
       tokenUrl: await assertPublicHttps(dto.tokenUrl),
       orgSlug: user.orgSlug,
       domain,
+      defaultRole: dto.defaultRole ?? 'viewer',
     });
     void this.audit?.record({
       orgId: user.orgId,
@@ -160,9 +168,18 @@ export class AdminSecurityController {
       targetType: 'oidc',
       targetId: assertAlias(dto.alias),
       outcome: 'succeeded',
-      detail: { op: 'create' },
+      detail: { op: 'create', defaultRole: dto.defaultRole ?? 'viewer' },
     });
     return { ok: true };
+  }
+
+  /**
+   * Read a provider's discovery document so the form can fill in the
+   * authorize and token addresses. Changes nothing.
+   */
+  @Post('oidc/discover')
+  async discover(@Body() dto: DiscoverOidcDto) {
+    return discoverOidc(dto.url);
   }
 
   @Delete('oidc/:alias')
