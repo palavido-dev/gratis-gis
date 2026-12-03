@@ -9,6 +9,8 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.TileSet
+import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.android.maps.Style
 
 /**
@@ -37,9 +39,15 @@ internal object MapStyleInstaller {
     }
     // Index 0 is the top of the web map's stack, so add from the bottom up.
     for (spec in content.layers.asReversed()) {
-      val source = GeoJsonSource(spec.sourceId)
-      source.setGeoJson(content.geoJson[spec.id] ?: MapController.EMPTY)
-      builder.withSource(source)
+      // A collection that is not on the device draws from the portal's tiles.
+      val tiles = content.vectorTiles[spec.id]
+      if (tiles != null) {
+        builder.withSource(VectorSource(spec.sourceId, TileSet("2.2.0", tiles)))
+      } else {
+        val source = GeoJsonSource(spec.sourceId)
+        source.setGeoJson(content.geoJson[spec.id] ?: MapController.EMPTY)
+        builder.withSource(source)
+      }
       val visibility = PropertyFactory.visibility(if (spec.id in visible) Property.VISIBLE else Property.NONE)
       val paint = spec.paint
       val op = paint.opacity.toFloat()
@@ -50,14 +58,14 @@ internal object MapStyleInstaller {
       }
       when (spec.kind) {
         GeometryKind.Polygon -> {
-          val fill = FillLayer(spec.fillId, spec.sourceId).withProperties(
+          val fill = FillLayer(spec.fillId, spec.sourceId).fromTiles(tiles != null).withProperties(
             PropertyFactory.fillColor(colorOf(renderer, paint.polygon.fillColor)),
             PropertyFactory.fillOpacity((paint.polygon.fillOpacity * paint.opacity).toFloat()),
             visibility,
           )
           styled(fill)
           builder.withLayer(fill)
-          val outline = LineLayer(spec.outlineId, spec.sourceId).withProperties(
+          val outline = LineLayer(spec.outlineId, spec.sourceId).fromTiles(tiles != null).withProperties(
             PropertyFactory.lineColor(colorOf(renderer, paint.polygon.strokeColor)),
             PropertyFactory.lineWidth(paint.polygon.strokeWidth.toFloat()),
             PropertyFactory.lineOpacity(op),
@@ -72,7 +80,7 @@ internal object MapStyleInstaller {
           builder.withLayer(outline)
         }
         GeometryKind.Line -> {
-          val line = LineLayer(spec.lineId, spec.sourceId).withProperties(
+          val line = LineLayer(spec.lineId, spec.sourceId).fromTiles(tiles != null).withProperties(
             PropertyFactory.lineColor(colorOf(renderer, paint.line.color)),
             PropertyFactory.lineWidth(paint.line.width.toFloat()),
             PropertyFactory.lineOpacity(op),
@@ -87,7 +95,7 @@ internal object MapStyleInstaller {
           builder.withLayer(line)
         }
         GeometryKind.Point -> {
-          val circle = CircleLayer(spec.circleId, spec.sourceId).withProperties(
+          val circle = CircleLayer(spec.circleId, spec.sourceId).fromTiles(tiles != null).withProperties(
             PropertyFactory.circleColor(colorOf(renderer, paint.point.color)),
             radiusOf(paint),
             PropertyFactory.circleStrokeColor(paint.point.strokeColor),
@@ -133,6 +141,11 @@ internal object MapStyleInstaller {
     "miter" -> Property.LINE_JOIN_MITER
     else -> Property.LINE_JOIN_ROUND
   }
+
+  /** A layer over a vector tile source names the layer inside the tiles; over GeoJSON it must not. */
+  private fun FillLayer.fromTiles(vector: Boolean): FillLayer = if (vector) withSourceLayer(OnlineLayers.SOURCE_LAYER) else this
+  private fun LineLayer.fromTiles(vector: Boolean): LineLayer = if (vector) withSourceLayer(OnlineLayers.SOURCE_LAYER) else this
+  private fun CircleLayer.fromTiles(vector: Boolean): CircleLayer = if (vector) withSourceLayer(OnlineLayers.SOURCE_LAYER) else this
 
   private fun addSketch(builder: Style.Builder, json: String) {
     val source = GeoJsonSource(MapController.SKETCH_SOURCE)

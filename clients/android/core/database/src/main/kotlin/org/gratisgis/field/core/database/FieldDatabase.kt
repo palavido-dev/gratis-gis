@@ -35,6 +35,7 @@ abstract class FieldDatabase : RoomDatabase() {
   abstract fun drafts(): DraftDao
   abstract fun blobs(): BlobDao
   abstract fun tracks(): TrackDao
+  abstract fun storage(): StorageDao
 
   companion object {
     fun open(context: Context): FieldDatabase =

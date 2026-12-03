@@ -322,6 +322,26 @@ class PortalClient(
     }
   }
 
+  /**
+   * `POST /api/field/queue-manifest`: the device's queue, as metadata
+   * only (no record payloads), so an admin can see what is waiting.
+   * The server answers 204. Throws [PortalError] on refusal; the
+   * caller treats that as best effort.
+   */
+  suspend fun postQueueManifest(body: JsonObject) {
+    http.post("field/queue-manifest") {
+      contentType(ContentType.Application.Json)
+      setBody(body)
+    }
+  }
+
+  /**
+   * The current access token, refreshed when it is about to expire, or
+   * null when signed out. For callers outside this client that talk to
+   * the portal's API themselves (the map's vector tile requests).
+   */
+  suspend fun accessToken(): String? = tokens.accessToken()
+
   override fun close() {
     http.close()
   }

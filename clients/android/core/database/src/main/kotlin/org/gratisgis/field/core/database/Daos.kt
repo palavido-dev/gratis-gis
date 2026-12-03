@@ -294,3 +294,50 @@ interface TrackDao {
   suspend fun points(trackId: String): List<TrackPointEntity>
   @Query("DELETE FROM track WHERE id = :id") suspend fun delete(id: String)
 }
+
+/** Bytes for one collection, as a storage query reports them. */
+data class CollectionBytes(val collectionId: String, val bytes: Long)
+
+/**
+ * What the device holds, per collection, for the account and storage
+ * screen. Sizes of text columns are bytes (cast to a blob first, since
+ * SQLite's LENGTH counts characters on text), so they are close to what
+ * the database file holds without being exact: the file also carries
+ * indexes and free pages.
+ */
+@Dao
+interface StorageDao {
+  /** Prepared basemap packages on disk. */
+  @Query("SELECT collectionId AS collectionId, SUM(sizeBytes) AS bytes FROM offline_package GROUP BY collectionId")
+  suspend fun packageBytes(): List<CollectionBytes>
+
+  /** Cached features. */
+  @Query("SELECT collectionId AS collectionId, SUM(LENGTH(CAST(featureJson AS BLOB))) AS bytes FROM feature GROUP BY collectionId")
+  suspend fun featureBytes(): List<CollectionBytes>
+
+  /** The collection item, its layer schemas and the forms bound to its layers. */
+  @Query(
+    "SELECT collectionId AS collectionId, SUM(bytes) AS bytes FROM (" +
+      "SELECT id AS collectionId, LENGTH(CAST(dataJson AS BLOB)) AS bytes FROM collection " +
+      "UNION ALL " +
+      "SELECT collectionId AS collectionId, LENGTH(CAST(fieldsJson AS BLOB)) AS bytes FROM layer " +
+      "UNION ALL " +
+      "SELECT l.collectionId AS collectionId, LENGTH(CAST(f.schemaJson AS BLOB)) AS bytes FROM form f " +
+      "JOIN (SELECT DISTINCT collectionId, boundFormItemId FROM layer WHERE boundFormItemId IS NOT NULL) l " +
+      "ON l.boundFormItemId = f.id" +
+      ") GROUP BY collectionId",
+  )
+  suspend fun schemaBytes(): List<CollectionBytes>
+
+  /** Edits not yet sent (the Outbox's rows), by the size of what they carry. */
+  @Query(
+    "SELECT collectionId AS collectionId, " +
+      "SUM(LENGTH(CAST(COALESCE(propertiesJson, '') || COALESCE(geometryJson, '') AS BLOB))) AS bytes " +
+      "FROM queue WHERE syncStatus != 'synced' GROUP BY collectionId",
+  )
+  suspend fun queuedBytes(): List<CollectionBytes>
+
+  /** Photos and files waiting to upload. */
+  @Query("SELECT collectionId AS collectionId, SUM(sizeBytes) AS bytes FROM blob GROUP BY collectionId")
+  suspend fun blobBytes(): List<CollectionBytes>
+}

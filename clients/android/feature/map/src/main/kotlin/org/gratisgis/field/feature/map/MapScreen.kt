@@ -64,6 +64,8 @@ import org.maplibre.android.maps.MapView
  * @param onLocate the locate button was pressed. M2 starts watching the fix.
  * @param onCollectionChanged the collection on screen changed (null when none),
  *   so the capture flow knows which layers can be added to.
+ * @param onOpenCollection the person asked to open a collection's page, from the
+ *   "not downloaded" notice, to download it.
  */
 @Composable
 fun MapScreen(
@@ -75,31 +77,47 @@ fun MapScreen(
   onIdentify: (IdentifiedFeature) -> Unit = {},
   onLocate: () -> Unit = {},
   onCollectionChanged: (String?) -> Unit = {},
+  onOpenCollection: (String) -> Unit = {},
 ) {
   var collections by remember { mutableStateOf<List<MapCollection>?>(null) }
   var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
   var content by remember { mutableStateOf<MapContent?>(null) }
+  // The selected collection is one the portal draws, and it could not be loaded.
+  var onlineLoadFailed by remember { mutableStateOf(false) }
 
-  LaunchedEffect(repository) { collections = repository.downloadedCollections() }
+  // The downloaded collections, and while online the others, drawn from the portal.
+  LaunchedEffect(repository, online) { collections = repository.pickerCollections(online) }
   val list = collections
   LaunchedEffect(list, preferredCollectionId) {
     if (list != null && list.none { it.id == selectedId }) {
-      selectedId = list.firstOrNull { it.id == preferredCollectionId }?.id ?: list.firstOrNull()?.id
+      selectedId = list.firstOrNull { it.id == preferredCollectionId }?.id
+        ?: list.firstOrNull { it.downloaded }?.id
+        ?: list.firstOrNull()?.id
     }
   }
   val onCollectionChangedNow by rememberUpdatedState(onCollectionChanged)
   LaunchedEffect(selectedId) { onCollectionChangedNow(selectedId) }
   // Reload when the collection changes and when the network comes or goes:
   // the web map's order and basemap are only fetched while online.
-  LaunchedEffect(selectedId, online) {
+  LaunchedEffect(selectedId, online, list) {
     val id = selectedId
-    content = if (id == null) null else repository.load(id)
+    val entry = list?.firstOrNull { it.id == id }
+    onlineLoadFailed = false
+    content = when {
+      id == null -> null
+      entry != null && !entry.downloaded -> repository.loadOnline(id).also { onlineLoadFailed = it == null }
+      else -> repository.load(id)
+    }
   }
 
   Box(modifier.fillMaxSize().testTag("screen.map")) {
     val loaded = content
     when {
       list == null -> Text(stringResource(R.string.map_loading), Modifier.align(Alignment.Center))
+      loaded == null && onlineLoadFailed -> Text(
+        stringResource(R.string.map_online_only_failed),
+        Modifier.align(Alignment.Center).padding(Spacing.s16).testTag("map.online_only_failed"),
+      )
       loaded == null -> Text(
         stringResource(R.string.map_no_collection),
         Modifier.align(Alignment.Center).padding(Spacing.s16).testTag("map.empty"),
@@ -112,6 +130,7 @@ fun MapScreen(
         onSelectCollection = { selectedId = it },
         onIdentify = onIdentify,
         onLocate = onLocate,
+        onOpenCollection = onOpenCollection,
         repository = repository,
       )
     }
@@ -127,12 +146,15 @@ private fun MapContentView(
   onSelectCollection: (String) -> Unit,
   onIdentify: (IdentifiedFeature) -> Unit,
   onLocate: () -> Unit,
+  onOpenCollection: (String) -> Unit,
   repository: MapRepository,
 ) {
   val context = LocalContext.current
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val mapView = remember {
     MapLibre.getInstance(context.applicationContext)
+    // Before the first MapView: the portal's vector tiles need the session's token.
+    repository.useTileAuth()
     MapView(context)
   }
   var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -204,6 +226,7 @@ private fun MapContentView(
   }
 
   controller.layers = content.layers
+  controller.vectorTiles = content.vectorTiles
   controller.visible.clear()
   controller.visible.addAll(content.layers.filter { visibility[it.id] ?: it.visible }.map { it.id })
 
@@ -282,6 +305,14 @@ private fun MapContentView(
 
     StatusStrip(content.title, online, Modifier.align(Alignment.TopCenter), collections, onSelectCollection)
 
+    if (content.onlineOnly) {
+      OnlineOnlyNotice(
+        onOpen = { onOpenCollection(content.collectionId) },
+        // Above the Add button, which sits at the bottom right and would take the tap.
+        modifier = Modifier.align(Alignment.BottomCenter).padding(start = Spacing.s12, end = Spacing.s12, bottom = 96.dp),
+      )
+    }
+
     var layersOpen by remember { mutableStateOf(false) }
     Box(Modifier.align(Alignment.TopStart).padding(top = 52.dp, start = Spacing.s12)) {
       MapButton("map.layers", stringResource(R.string.map_layers)) { layersOpen = !layersOpen }
@@ -319,6 +350,29 @@ private fun MapContentView(
   }
 }
 
+/** The collection on screen is not on the device: it is drawn from the portal and needs a connection. */
+@Composable
+private fun OnlineOnlyNotice(onOpen: () -> Unit, modifier: Modifier) {
+  Surface(
+    modifier.testTag("map.online_only"),
+    shape = MaterialTheme.shapes.small,
+    color = MaterialTheme.colorScheme.surface,
+    tonalElevation = 3.dp,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+  ) {
+    Row(
+      Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
+    ) {
+      Text(stringResource(R.string.map_online_only_banner), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+      TextButton(onClick = onOpen, modifier = Modifier.testTag("map.online_only.open")) {
+        Text(stringResource(R.string.map_online_only_open))
+      }
+    }
+  }
+}
+
 @Composable
 private fun StatusStrip(
   title: String,
@@ -340,7 +394,13 @@ private fun StatusStrip(
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
           collections.forEach { c ->
-            DropdownMenuItem(text = { Text(c.title) }, onClick = { menu = false; onSelect(c.id) })
+            DropdownMenuItem(
+              text = {
+                Text(if (c.downloaded) c.title else "${c.title} (${stringResource(R.string.map_online_only_tag)})")
+              },
+              onClick = { menu = false; onSelect(c.id) },
+              modifier = Modifier.testTag("map.collection.${c.id}"),
+            )
           }
         }
       }

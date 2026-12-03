@@ -37,6 +37,8 @@
         <item quantity="one">%1$d Änderung ist noch nicht gesendet. Sie bleibt auf diesem Telefon, aber für die erneute Anmeldung ist eine Verbindung zum Portal nötig.</item>
         <item quantity="other">%1$d Änderungen sind noch nicht gesendet. Sie bleiben auf diesem Telefon, aber für die erneute Anmeldung ist eine Verbindung zum Portal nötig.</item>
     </plurals>
+    <string name="collection_offline_areas">Offline-Bereiche</string>
+    <string name="collections_account">Konto</string>
     <string name="details_not_set">Nicht angegeben</string>
     <string name="details_queued">In Warteschlange</string>
     <string name="details_close">Schließen</string>

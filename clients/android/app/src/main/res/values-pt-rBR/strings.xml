@@ -37,6 +37,8 @@
         <item quantity="one">%1$d edição ainda não foi enviada. Ela fica neste aparelho, mas para entrar de novo é preciso ter conexão com o portal.</item>
         <item quantity="other">%1$d edições ainda não foram enviadas. Elas ficam neste aparelho, mas para entrar de novo é preciso ter conexão com o portal.</item>
     </plurals>
+    <string name="collection_offline_areas">Áreas offline</string>
+    <string name="collections_account">Conta</string>
     <string name="details_not_set">Não informado</string>
     <string name="details_queued">Na fila</string>
     <string name="details_close">Fechar</string>

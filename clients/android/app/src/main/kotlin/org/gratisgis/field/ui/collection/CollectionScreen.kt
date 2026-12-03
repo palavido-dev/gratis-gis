@@ -38,6 +38,7 @@ import java.time.Instant
 fun CollectionScreen(
   viewModel: CollectionViewModel,
   onOpenMap: () -> Unit,
+  onOpenOfflineAreas: () -> Unit,
   onResumeDraft: (DraftEntity) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -97,6 +98,10 @@ fun CollectionScreen(
         Text(stringResource(R.string.collection_download))
       }
       Text(stringResource(R.string.collection_open_map_needs_download), style = MaterialTheme.typography.bodySmall)
+    }
+
+    OutlinedButton(onClick = onOpenOfflineAreas, modifier = Modifier.fillMaxWidth().testTag("collection.offline_areas")) {
+      Text(stringResource(R.string.collection_offline_areas))
     }
 
     if (s.drafts.isNotEmpty()) {

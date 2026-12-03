@@ -42,7 +42,10 @@ import org.gratisgis.field.feature.auth.KeystoreTokenStore
 import org.gratisgis.field.feature.auth.TokenStore
 import org.gratisgis.field.feature.camera.InMemoryPhotoResultHolder
 import org.gratisgis.field.feature.camera.PhotoResultHolder
+import org.gratisgis.field.feature.offline.OfflineEnvironment
+import org.gratisgis.field.feature.offline.OfflineJobs
 import org.gratisgis.field.feature.outbox.OutboxEnvironment
+import org.gratisgis.field.ui.offline.AppOfflineEnvironment
 import org.gratisgis.field.feature.sync.DrainContext
 import org.gratisgis.field.feature.sync.DrainEnvironment
 import org.gratisgis.field.feature.sync.DrainHost
@@ -66,6 +69,19 @@ private const val LOG_TAG = "GratisGISField"
 class FieldApplication : Application() {
 
   private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+  /** Downloads started from the offline areas screen; they carry on when the screen closes. */
+  val offlineJobs: OfflineJobs = OfflineJobs(appScope)
+
+  /** What the offline areas and account screens need from the app. */
+  val offlineEnvironment: OfflineEnvironment by lazy { AppOfflineEnvironment(this) }
+
+  /**
+   * Test seam: what to do with a finished diagnostics file instead of
+   * opening the share sheet (an emulator test cannot dismiss a chooser).
+   */
+  @Volatile
+  internal var diagnosticsShare: ((Context, File) -> Unit)? = null
 
   /** Resolves once the bundle is verified and evaluated. A failure here
    *  is fatal to the app's purpose and surfaces on the first screen. */
