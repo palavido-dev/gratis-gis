@@ -31,10 +31,18 @@ data class MapContent(
   val onlineBasemap: OnlineBasemap?,
   /** `[west, south, east, north]` around the cached features, or around the packages. */
   val bounds: List<Double>?,
+  /**
+   * For a collection that is not downloaded: the portal's vector tile
+   * URL template per [MapLayerSpec.id]. Its layers draw from these
+   * instead of from [geoJson].
+   */
+  val vectorTiles: Map<String, String> = emptyMap(),
+  /** True for a collection drawn from the portal only: it needs a connection. */
+  val onlineOnly: Boolean = false,
 )
 
-/** A collection with a download on this device, for the map's picker. */
-data class MapCollection(val id: String, val title: String)
+/** A collection for the map's picker: downloaded, or (online only) drawn from the portal. */
+data class MapCollection(val id: String, val title: String, val downloaded: Boolean = true)
 
 /**
  * Reads the collection the map shows out of Room (features, layers,
@@ -57,6 +65,68 @@ class MapRepository(
     return db.collections().all()
       .filter { it.downloadedAt != null && account.ownsCollection(it) }
       .map { MapCollection(it.id, it.title) }
+  }
+
+  /** Sign the portal's tile requests with the current session. Before the first map is made. */
+  fun useTileAuth() {
+    MapTileAuth.use({ portal()?.apiBaseUrl }) { portal()?.accessToken() }
+  }
+
+  /**
+   * What the picker offers: the downloaded collections and, when the
+   * device is online, the account's other collections, which draw from
+   * the portal as vector tiles (#990). A catalogue that cannot be read
+   * leaves just the downloaded ones.
+   */
+  suspend fun pickerCollections(online: Boolean): List<MapCollection> {
+    val downloaded = downloadedCollections()
+    val client = portal()
+    if (!online || client == null) return downloaded
+    val have = downloaded.map { it.id }.toSet()
+    val others = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+      runCatching { client.listCollections() }.getOrNull()
+    }.orEmpty()
+      .filter { it.id !in have }
+      .map { MapCollection(it.id, it.title, downloaded = false) }
+    return (downloaded + others).sortedBy { it.title.lowercase() }
+  }
+
+  /**
+   * A collection that is not on the device, drawn from the portal: the
+   * web map's layer order and basemap, and each layer as a vector tile
+   * source. Null when the portal cannot be reached or the collection has
+   * no map; the caller says so. Nothing is written to Room.
+   */
+  suspend fun loadOnline(collectionId: String): MapContent? = withContext(Dispatchers.IO) {
+    val client = portal() ?: return@withContext null
+    withTimeoutOrNull(ONLINE_LOAD_TIMEOUT_MS) {
+      runCatching {
+        val item = client.getItem(collectionId)
+        val mapId = (item.data?.get("mapId") as? JsonPrimitive)?.contentOrNull ?: return@runCatching null
+        val descriptor = descriptorFor(mapId)
+        val layerItems = descriptor.layers.map { it.dataLayerId }.distinct().mapNotNull { id ->
+          runCatching { client.getItem(id) }.getOrNull()?.let { id to it.data }
+        }.toMap()
+        val local = descriptor.layers.mapNotNull { ref ->
+          OnlineLayers.sublayers(ref.dataLayerId, layerItems[ref.dataLayerId]).firstOrNull { it.layerKey == ref.layerKey }
+        }
+        val layers = MapDescriptors.orderLayers(descriptor.layers, local)
+        val bounds = OnlineLayers.union(
+          layers.mapNotNull { OnlineLayers.sublayerBounds(layerItems[it.dataLayerId], it.layerKey) },
+        ) ?: offlineAreas(item.data?.toString().orEmpty()).values.firstOrNull { it.bbox.size == 4 }?.bbox
+        MapContent(
+          collectionId = collectionId,
+          title = item.title,
+          layers = layers,
+          geoJson = emptyMap(),
+          packages = emptyList(),
+          onlineBasemap = descriptor.basemap,
+          bounds = bounds,
+          vectorTiles = layers.associate { it.id to OnlineLayers.tileUrl(client.apiBaseUrl, it.dataLayerId, it.layerKey) },
+          onlineOnly = true,
+        )
+      }.getOrNull()
+    }
   }
 
   suspend fun load(collectionId: String): MapContent? = withContext(Dispatchers.IO) {
@@ -208,6 +278,7 @@ class MapRepository(
 
   companion object {
     private const val FETCH_TIMEOUT_MS = 5_000L
+    private const val ONLINE_LOAD_TIMEOUT_MS = 15_000L
     private const val BOUNDS_SAMPLE = 2_000
 
     /** Joins stored Feature texts into one FeatureCollection without re-parsing them. */

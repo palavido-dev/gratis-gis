@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // :feature:offline: Owned by O2: offline areas (1c) and the account and storage screen (1l).
-// Placeholder screen from N1; the owning brief replaces it.
 plugins {
   alias(libs.plugins.android.library)
   alias(libs.plugins.compose.compiler)
@@ -27,8 +26,16 @@ kotlin {
 
 dependencies {
   implementation(project(":core:design"))
+  api(project(":core:database"))
+  api(project(":core:network"))
+  api(project(":feature:sync"))
+  implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.kotlinx.serialization.json)
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.material3)
+
+  testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
 }

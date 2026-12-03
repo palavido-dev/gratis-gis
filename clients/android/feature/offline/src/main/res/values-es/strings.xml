@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="offline_areas_title">Zonas sin conexión</string>
+    <string name="offline_data_title">Datos en este dispositivo</string>
+    <string name="offline_data_none">Aún no se ha descargado.</string>
+    <string name="offline_data_summary">%1$d capas, %2$d entidades, descargada %3$s</string>
+    <string name="offline_data_hint">Solo se descarga lo que cambió desde la última actualización.</string>
+    <string name="offline_data_update">Actualizar datos</string>
+    <string name="offline_data_download">Descargar colección</string>
+    <string name="offline_no_connection">Sin conexión. Se muestra lo que hay en este dispositivo.</string>
+    <string name="offline_loading">Cargando las zonas</string>
+    <string name="offline_empty">Aún no hay zonas sin conexión. Un administrador las dibuja en el portal.</string>
+    <string name="offline_state_ready">Lista</string>
+    <string name="offline_state_update">Actualización disponible</string>
+    <string name="offline_state_not_downloaded">No está en este dispositivo</string>
+    <string name="offline_state_preparing_short">Preparando</string>
+    <string name="offline_state_failed_short">Falló</string>
+    <string name="offline_state_device_only">Solo en este dispositivo</string>
+    <string name="offline_state_preparing">El portal aún está preparando esta zona.</string>
+    <string name="offline_state_failed">El portal no pudo preparar esta zona.</string>
+    <string name="offline_meta_zoom">zoom %1$d a %2$d</string>
+    <string name="offline_meta_downloaded">descargada %1$s</string>
+    <string name="offline_download">Descargar</string>
+    <string name="offline_update">Actualizar</string>
+    <string name="offline_delete">Eliminar</string>
+    <string name="offline_cancel">Cancelar</string>
+    <string name="offline_dismiss">Aceptar</string>
+    <string name="offline_delete_title">¿Eliminar este mapa sin conexión?</string>
+    <string name="offline_delete_body">%1$s se quitará de este dispositivo. Puedes descargarla de nuevo cuando tengas conexión.</string>
+    <string name="offline_working">Trabajando…</string>
+    <string name="offline_downloading">Descargando %1$s</string>
+    <string name="offline_downloading_percent">Descargando %1$s, %2$d%%</string>
+    <string name="offline_downloading_features">Actualizando datos: %1$d capas, %2$d entidades hasta ahora</string>
+    <string name="offline_continues">Puedes salir de esta pantalla. La descarga continúa mientras la app esté abierta.</string>
+    <string name="offline_job_error">La descarga se detuvo: %1$s</string>
+    <string name="offline_shortfalls_title">Una parte no se descargó:</string>
+    <string name="offline_footer">Un administrador dibuja las zonas en el portal. Las nuevas aparecen aquí tras actualizar.</string>
+    <string name="account_title">Cuenta</string>
+    <string name="account_signed_out">Sin sesión</string>
+    <string name="account_session_ok">Con sesión</string>
+    <string name="account_storage_title">Almacenamiento en este dispositivo</string>
+    <string name="account_storage_loading">Calculando…</string>
+    <string name="account_storage_total">%1$s en uso</string>
+    <string name="account_storage_empty">Aún no hay nada guardado en este dispositivo.</string>
+    <string name="account_legend_maps">Mapas sin conexión</string>
+    <string name="account_legend_data">Datos y formularios</string>
+    <string name="account_legend_unsent">Pendiente de enviar</string>
+    <string name="account_legend_other">Otras cuentas</string>
+    <string name="account_storage_note">Las ediciones y fotos pendientes de enviar se quedan en este dispositivo hasta llegar al portal.</string>
+    <string name="account_collections_title">Por colección</string>
+    <string name="account_collection_parts">mapas %1$s, datos %2$s, pendiente %3$s</string>
+    <string name="account_diagnostics_title">Diagnóstico</string>
+    <string name="account_diagnostics">Compartir diagnóstico</string>
+    <string name="account_diagnostics_hint">Crea un archivo de texto sobre la app y este dispositivo, sin nada de lo que recogiste, para enviarlo a quien te ayuda.</string>
+    <string name="account_diagnostics_made">El archivo de diagnóstico está listo.</string>
+    <string name="account_diagnostics_failed">No se pudo crear el archivo: %1$s</string>
+    <string name="account_sign_out">Cerrar sesión</string>
+    <plurals name="account_unsent_hint">
+        <item quantity="one">%d edición sigue pendiente de enviar. Cierra sesión solo cuando llegue al portal.</item>
+        <item quantity="other">%d ediciones siguen pendientes de enviar. Cierra sesión solo cuando lleguen al portal.</item>
+    </plurals>
+</resources>

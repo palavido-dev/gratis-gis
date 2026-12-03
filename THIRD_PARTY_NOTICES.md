@@ -60,6 +60,15 @@ outside of npm, with their licenses and provenance.
   Central at build time. It draws the map, the collection layers and the
   offline `pmtiles://` basemap. It needs no Google Play Services.
 
+## OkHttp (Android field app)
+
+- Source: [square/okhttp](https://github.com/square/okhttp)
+- License: Apache-2.0.
+- What we ship: `com.squareup.okhttp3:okhttp` inside the Android field
+  app, fetched from Maven Central at build time. MapLibre Native and the
+  Ktor client already bring it; the map module names it so it can add the
+  sign-in header to the portal's vector tile requests.
+
 ## ZXing core
 
 - Source: [zxing/zxing](https://github.com/zxing/zxing)

@@ -61,8 +61,8 @@ import org.gratisgis.field.feature.map.GeometryKind
 import org.gratisgis.field.feature.map.MapController
 import org.gratisgis.field.feature.map.FeatureDetailsPlaceholder
 import org.gratisgis.field.feature.map.MapScreen
-import org.gratisgis.field.feature.offline.AccountPlaceholder
-import org.gratisgis.field.feature.offline.OfflineAreasPlaceholder
+import org.gratisgis.field.feature.offline.AccountScreen
+import org.gratisgis.field.feature.offline.OfflineAreasScreen
 import org.gratisgis.field.feature.outbox.OutboxScreen
 import org.gratisgis.field.feature.outbox.observeBadge
 import org.gratisgis.field.ui.capture.PendingPlacement
@@ -144,6 +144,7 @@ fun FieldApp(viewModel: HomeViewModel) {
                 tab = Tab.Map
                 pop()
               },
+              onOpenOfflineAreas = { backStack.add(OfflineAreasDestination(item.id)) },
               onResumeDraft = { draft: DraftEntity ->
                 PendingPlacement.fromDraft(draft)?.let {
                   viewModel.select(item)
@@ -174,8 +175,29 @@ fun FieldApp(viewModel: HomeViewModel) {
         }
       }
       entry<FeatureDetailsDestination> { PushedScreen(pop) { FeatureDetailsPlaceholder() } }
-      entry<OfflineAreasDestination> { PushedScreen(pop) { OfflineAreasPlaceholder() } }
-      entry<AccountDestination> { PushedScreen(pop) { AccountPlaceholder() } }
+      entry<OfflineAreasDestination> { key ->
+        val item = state.collections.firstOrNull { it.id == key.collectionId }
+        if (item == null) {
+          if (state.collections.isNotEmpty()) LaunchedEffect(Unit) { pop() }
+        } else {
+          PushedScreen(pop) { OfflineAreasScreen(app.offlineEnvironment, item) }
+        }
+      }
+      entry<AccountDestination> {
+        var confirmSignOut by remember { mutableStateOf(false) }
+        val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
+        if (confirmSignOut) {
+          SignOutDialog(
+            unsentEdits = unsent,
+            onConfirm = {
+              confirmSignOut = false
+              viewModel.signOut()
+            },
+            onCancel = { confirmSignOut = false },
+          )
+        }
+        PushedScreen(pop) { AccountScreen(app.offlineEnvironment, onSignOut = { confirmSignOut = true }) }
+      }
     },
   )
 }
@@ -230,6 +252,7 @@ private fun MainTabs(
           viewModel.select(item)
           open(CollectionDestination(item.id))
         },
+        onOpenAccount = { open(AccountDestination) },
         modifier = modifier,
       )
       Tab.Map -> MapTab(viewModel, modifier, pendingText, onPending, featureText, onFeature, open)
@@ -271,7 +294,13 @@ private fun MapTab(
   var shownCollection by remember { mutableStateOf<String?>(null) }
   LaunchedEffect(shownCollection) {
     val id = shownCollection
-    val layers = if (id == null) emptyList() else withContext(Dispatchers.IO) { app.db.layers().forCollection(id) }
+    // Only this account's downloaded copy offers Add. A collection drawn online-only,
+    // or another account's cached copy on the same device, offers none.
+    val layers = if (id == null) emptyList() else withContext(Dispatchers.IO) {
+      val scope = app.accountScope()
+      val row = app.db.collections().get(id)
+      if (scope != null && row != null && scope.ownsCollection(row) && row.downloadedAt != null) app.db.layers().forCollection(id) else emptyList()
+    }
     captureVm.setTemplates(
       layers.mapNotNull { l ->
         val kind = GeometryKind.from(l.geometryType)
@@ -305,6 +334,7 @@ private fun MapTab(
       },
       onLocate = locate::trigger,
       onCollectionChanged = { shownCollection = it },
+      onOpenCollection = { id -> open(CollectionDestination(id)) },
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(

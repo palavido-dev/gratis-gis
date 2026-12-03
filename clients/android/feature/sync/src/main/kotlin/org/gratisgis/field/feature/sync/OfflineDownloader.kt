@@ -30,6 +30,7 @@ import org.gratisgis.field.core.database.OfflinePackageEntity
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.ItemSummary
 import org.gratisgis.field.core.network.OfflineAreaWithPackage
+import org.gratisgis.field.core.network.OfflinePackageSummary
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalError
 import java.io.File
@@ -266,20 +267,9 @@ class OfflineDownloader(
       if (OfflineDownloadRules.isPackageCurrent(storedPackages[entry.area.id], current.id)) continue
       report(progress.copy(detail = entry.area.name, packageBytes = 0, packageTotal = current.sizeBytes))
       try {
-        val file = downloadPackage(collection.id, entry.area.id, current.id) { received, total ->
+        fetchAndRecordPackage(collection.id, entry, current, now) { received, total ->
           report(progress.copy(packageBytes = received, packageTotal = total ?: current.sizeBytes))
         }
-        db.offlinePackages().upsert(
-          OfflinePackageEntity(
-            collectionId = collection.id,
-            areaId = entry.area.id,
-            packageId = current.id,
-            areaName = entry.area.name,
-            filePath = file.absolutePath,
-            sizeBytes = file.length(),
-            downloadedAt = now,
-          ),
-        )
       } catch (t: Throwable) {
         rethrowIfCancelled()
         shortfalls += "package ${entry.area.name}: ${t.message}"
@@ -314,6 +304,46 @@ class OfflineDownloader(
       }
     }
     report(progress.copy(phase = "done", detail = ""))
+  }
+
+  /**
+   * Download one prepared basemap area on its own: its current ready
+   * package, to the device, and its row. For the offline areas screen,
+   * where a person fetches or refreshes one area without re-reading the
+   * collection's features. Throws when the area has no ready package or
+   * the transfer fails; the previous file stays in place until the new
+   * one has arrived whole.
+   */
+  suspend fun downloadArea(collectionId: String, entry: OfflineAreaWithPackage, onProgress: (DownloadProgress) -> Unit) {
+    val current = entry.current?.takeIf { it.status == "ready" } ?: error("This area has no ready basemap package yet")
+    val start = DownloadProgress(phase = "packages", detail = entry.area.name, packageTotal = current.sizeBytes)
+    onProgress(start)
+    fetchAndRecordPackage(collectionId, entry, current, Instant.now().toString()) { received, total ->
+      onProgress(start.copy(packageBytes = received, packageTotal = total ?: current.sizeBytes))
+    }
+    onProgress(start.copy(phase = "done", detail = ""))
+  }
+
+  /** Fetch [current]'s file for [entry]'s area and record it in Room. */
+  private suspend fun fetchAndRecordPackage(
+    collectionId: String,
+    entry: OfflineAreaWithPackage,
+    current: OfflinePackageSummary,
+    downloadedAt: String,
+    onBytes: (Long, Long?) -> Unit,
+  ) {
+    val file = downloadPackage(collectionId, entry.area.id, current.id, onBytes)
+    db.offlinePackages().upsert(
+      OfflinePackageEntity(
+        collectionId = collectionId,
+        areaId = entry.area.id,
+        packageId = current.id,
+        areaName = entry.area.name,
+        filePath = file.absolutePath,
+        sizeBytes = file.length(),
+        downloadedAt = downloadedAt,
+      ),
+    )
   }
 
   private data class LayerPull(val layer: LayerEntity, val applied: Int)

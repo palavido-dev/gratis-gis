@@ -39,6 +39,7 @@ import org.gratisgis.field.core.network.ItemSummary
 fun CollectionsScreen(
   viewModel: HomeViewModel,
   onOpen: (ItemSummary) -> Unit,
+  onOpenAccount: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -65,6 +66,9 @@ fun CollectionsScreen(
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       OutlinedButton(onClick = viewModel::loadCollections, enabled = !state.busy, modifier = Modifier.testTag("collections.refresh")) {
         Text(stringResource(R.string.collections_refresh))
+      }
+      OutlinedButton(onClick = onOpenAccount, modifier = Modifier.testTag("collections.account")) {
+        Text(stringResource(R.string.collections_account))
       }
       TextButton(onClick = { confirmSignOut = true }, modifier = Modifier.testTag("collections.sign_out")) {
         Text(stringResource(R.string.collections_sign_out))

@@ -50,9 +50,9 @@ data class CameraDestination(
 @Serializable
 data object FeatureDetailsDestination : NavKey
 
-/** 1c: offline areas. Built by O2. */
+/** 1c: one collection's offline areas. Built by O2. */
 @Serializable
-data object OfflineAreasDestination : NavKey
+data class OfflineAreasDestination(val collectionId: String) : NavKey
 
 /** 1l: account and storage. Built by O2. */
 @Serializable
