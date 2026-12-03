@@ -88,6 +88,7 @@ class FormCaptureTest {
       {"id":"surveyed","type":"date","label":"Surveyed"},
       {"id":"photo","type":"photo","label":"Photo"},
       {"id":"sig","type":"signature","label":"Signature"},
+      {"id":"clip2","type":"video","label":"Video"},
       {"id":"site","type":"group","label":"Site","children":[{"id":"site_note","type":"text","label":"Site note"}]},
       {"id":"visits","type":"group","label":"Visits","repeat":{"min":0},
         "children":[{"id":"v","type":"text","label":"Visit"}]}
@@ -218,10 +219,12 @@ class FormCaptureTest {
   }
 
   @Test
-  fun everyOtherTypeShowsAWebRowAndDoesNotBlockSubmit() {
+  fun aTypeNoPhoneCanCaptureShowsAWebRowAndDoesNotBlockSubmit() {
     openForm(schema())
-    compose.onNodeWithTag("form.web.sig").performScrollTo().assertIsDisplayed()
-    compose.onNodeWithTag("form.web.visits").performScrollTo().assertIsDisplayed()
+    // Signatures and repeating groups are captured on the phone now.
+    compose.onNodeWithTag("form.sign.pad.sig").performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag("form.repeat.visits").performScrollTo().assertIsDisplayed()
+    compose.onNodeWithTag("form.web.clip2").performScrollTo().assertIsDisplayed()
     type("name", "Stream A")
     submit()
     compose.waitUntil(20_000) { queued().isNotEmpty() }

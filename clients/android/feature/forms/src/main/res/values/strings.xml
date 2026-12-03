@@ -22,4 +22,25 @@
     <string name="form_web_required">This question is required, so this form cannot be sent from the phone yet. Fill it in on the web.</string>
     <string name="form_discard">Discard</string>
     <string name="form_save_changes">Save changes</string>
+    <string name="form_add_entry">Add an entry</string>
+    <string name="form_remove_entry">Remove entry</string>
+    <string name="form_no_signature">Not signed.</string>
+    <string name="form_sign_save">Save signature</string>
+    <string name="form_latitude">Latitude</string>
+    <string name="form_longitude">Longitude</string>
+    <string name="form_use_location">Use my location</string>
+    <string name="form_no_fix">No GPS position yet. Wait for a fix, or type the coordinates.</string>
+    <string name="form_scan">Scan</string>
+    <string name="form_no_audio">No audio recorded yet. Clips are kept on this device and uploaded with the record.</string>
+    <string name="form_audio_count">Audio clips: %1$d</string>
+    <string name="form_record_audio">Record audio</string>
+    <string name="form_no_files">No files yet. They are kept on this device and uploaded with the record.</string>
+    <string name="form_file_count">Files: %1$d</string>
+    <string name="form_add_file">Add file</string>
+    <string name="form_page_of">Page %1$d of %2$d</string>
+    <string name="form_next">Next</string>
+    <string name="form_drift_title">This form changed after you started this record</string>
+    <string name="form_drift_body">The layer was updated while this record was waiting. Review the answers before you send it.</string>
+    <string name="form_drift_review">Review answers</string>
+    <string name="form_file_too_large">That file is larger than %1$s, the limit for this question.</string>
 </resources>

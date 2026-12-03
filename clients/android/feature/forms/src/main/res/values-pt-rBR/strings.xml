@@ -22,4 +22,25 @@
     <string name="form_web_required">Esta pergunta é obrigatória, então este formulário ainda não pode ser enviado pelo celular. Preencha-o na web.</string>
     <string name="form_discard">Descartar</string>
     <string name="form_save_changes">Salvar alterações</string>
+    <string name="form_add_entry">Adicionar uma entrada</string>
+    <string name="form_remove_entry">Remover entrada</string>
+    <string name="form_no_signature">Sem assinatura.</string>
+    <string name="form_sign_save">Salvar assinatura</string>
+    <string name="form_latitude">Latitude</string>
+    <string name="form_longitude">Longitude</string>
+    <string name="form_use_location">Usar minha localização</string>
+    <string name="form_no_fix">Ainda sem posição GPS. Aguarde um sinal ou digite as coordenadas.</string>
+    <string name="form_scan">Ler</string>
+    <string name="form_no_audio">Nenhum áudio gravado ainda. Os clipes ficam neste dispositivo e são enviados com o registro.</string>
+    <string name="form_audio_count">Clipes de áudio: %1$d</string>
+    <string name="form_record_audio">Gravar áudio</string>
+    <string name="form_no_files">Ainda sem arquivos. Eles ficam neste dispositivo e são enviados com o registro.</string>
+    <string name="form_file_count">Arquivos: %1$d</string>
+    <string name="form_add_file">Adicionar arquivo</string>
+    <string name="form_page_of">Página %1$d de %2$d</string>
+    <string name="form_next">Avançar</string>
+    <string name="form_drift_title">Este formulário mudou depois que você iniciou este registro</string>
+    <string name="form_drift_body">A camada foi atualizada enquanto este registro esperava. Revise as respostas antes de enviá-lo.</string>
+    <string name="form_drift_review">Revisar respostas</string>
+    <string name="form_file_too_large">Esse arquivo é maior que %1$s, o limite desta pergunta.</string>
 </resources>

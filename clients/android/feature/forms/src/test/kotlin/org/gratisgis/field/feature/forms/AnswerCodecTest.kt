@@ -81,4 +81,24 @@ class AnswerCodecTest {
     assertEquals(true, AnswerCodec.toBoolean(JsonPrimitive(true)))
     assertNull(AnswerCodec.toBoolean(null))
   }
+
+  @Test
+  fun aLocationIsLatLngNumbersAndKeepsWhatIsNotANumber() {
+    assertEquals(
+      kotlinx.serialization.json.JsonObject(mapOf("lat" to JsonPrimitive(38.5), "lng" to JsonPrimitive(-78.25))),
+      AnswerCodec.geopoint(" 38.5 ", "-78.25"),
+    )
+    assertEquals(
+      kotlinx.serialization.json.JsonObject(mapOf("lat" to JsonPrimitive("abc"), "lng" to JsonPrimitive(1.0))),
+      AnswerCodec.geopoint("abc", "1"),
+    )
+    // Half an answer is still an answer; the engine says what is missing.
+    assertEquals(
+      kotlinx.serialization.json.JsonObject(mapOf("lat" to JsonPrimitive(1.0), "lng" to JsonPrimitive(""))),
+      AnswerCodec.geopoint("1", ""),
+    )
+    assertEquals(null, AnswerCodec.geopoint("", " "))
+    assertEquals("38.5" to "-78.25", AnswerCodec.geopointText(AnswerCodec.geopoint("38.5", "-78.25")))
+    assertEquals("" to "", AnswerCodec.geopointText(null))
+  }
 }

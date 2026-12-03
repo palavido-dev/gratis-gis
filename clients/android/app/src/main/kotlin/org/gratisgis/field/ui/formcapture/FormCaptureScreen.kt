@@ -1,20 +1,63 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui.formcapture
 
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.gratisgis.field.feature.camera.AudioRecorderScreen
+import org.gratisgis.field.feature.camera.BarcodeDecoder
+import org.gratisgis.field.feature.camera.BarcodeScannerScreen
 import org.gratisgis.field.feature.camera.PhotoTarget
+import org.gratisgis.field.feature.forms.model.AcceptFilter
 import org.gratisgis.field.feature.forms.ui.FormCallbacks
 import org.gratisgis.field.feature.forms.ui.FormScreenContent
 
+/** A full-screen capture shown over the form while it is open. */
+private sealed interface FormOverlay {
+  data class Scan(val questionKey: String) : FormOverlay
+  data class Audio(val questionKey: String, val maxSeconds: Int?) : FormOverlay
+}
+
+/** Survives a rotation: the system file picker and a recording can both outlive the activity. */
+private val OverlaySaver = Saver<FormOverlay?, List<Any>>(
+  save = { o ->
+    when (o) {
+      is FormOverlay.Scan -> listOf("scan", o.questionKey)
+      is FormOverlay.Audio -> listOf("audio", o.questionKey, o.maxSeconds ?: -1)
+      null -> emptyList()
+    }
+  },
+  restore = { l ->
+    when (l.firstOrNull()) {
+      "scan" -> FormOverlay.Scan(l[1] as String)
+      "audio" -> FormOverlay.Audio(l[1] as String, (l[2] as Int).takeIf { it >= 0 })
+      else -> null
+    }
+  },
+)
+
 /**
- * Screen `1f`. [onTakePhoto] opens the camera for a photo question,
- * wired here so `:feature:forms` never depends on `:feature:camera`:
- * the form calls it with the question key, `:app` pushes the camera
- * with the record's target, and the photos come back through the
- * camera's result holder (see [FormCaptureViewModel]).
+ * Screen `1f` (and `1g` for a form with page breaks). [onTakePhoto]
+ * opens the camera for a photo question, wired here so
+ * `:feature:forms` never depends on `:feature:camera`: the form calls
+ * it with the question key, `:app` pushes the camera with the record's
+ * target, and the photos come back through the camera's result holder
+ * (see [FormCaptureViewModel]). The barcode scanner and the audio
+ * recorder open over the form instead; the file picker is the system's.
  */
 @Composable
 fun FormCaptureScreen(
@@ -26,22 +69,78 @@ fun FormCaptureScreen(
   onDiscard: (() -> Unit)? = null,
 ) {
   val s by viewModel.state.collectAsStateWithLifecycle()
-  FormScreenContent(
-    title = s.layerLabel,
-    model = s.model,
-    snapshot = s.snapshot,
-    callbacks = FormCallbacks(
-      onAnswer = viewModel::setAnswer,
-      onTakePhoto = { question -> onTakePhoto(viewModel.photoTarget(question)) },
-      onRemovePhoto = viewModel::removePhoto,
-    ),
-    busy = s.busy,
-    message = s.message,
-    drainOnly = s.drainOnly,
-    onBack = onBack,
-    onSaveDraft = viewModel::saveDraft,
-    onSubmit = { viewModel.submit(onSubmitted) },
-    modifier = modifier,
-    onDiscard = onDiscard,
-  )
+  var overlay by rememberSaveable(stateSaver = OverlaySaver) { mutableStateOf<FormOverlay?>(null) }
+  var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
+  // Back closes a capture screen, not the form under it (a recording stops and is kept).
+  BackHandler(enabled = overlay != null) { overlay = null }
+  val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val key = pickingFor
+    pickingFor = null
+    if (uri != null && key != null) viewModel.addPickedFile(key, uri)
+  }
+
+  Box(modifier.fillMaxSize()) {
+    FormScreenContent(
+      title = s.layerLabel,
+      model = s.model,
+      snapshot = s.snapshot,
+      callbacks = FormCallbacks(
+        onAnswer = viewModel::setAnswer,
+        onTakePhoto = { question -> onTakePhoto(viewModel.photoTarget(question)) },
+        onRemovePhoto = viewModel::removePhoto,
+        onAddEntry = viewModel::addEntry,
+        onRemoveEntry = viewModel::removeEntry,
+        onSaveSignature = viewModel::saveSignature,
+        onScanBarcode = { question -> overlay = FormOverlay.Scan(question) },
+        onRecordAudio = { question -> overlay = FormOverlay.Audio(question, viewModel.question(question)?.maxDurationSec) },
+        onPickFile = { question, accept ->
+          pickingFor = question
+          picker.launch(AcceptFilter.mimeTypes(accept).toTypedArray())
+        },
+        currentLocation = viewModel::currentLocation,
+      ),
+      busy = s.busy,
+      message = s.message,
+      drainOnly = s.drainOnly,
+      onBack = onBack,
+      onSaveDraft = viewModel::saveDraft,
+      onSubmit = { viewModel.submit(onSubmitted) },
+      modifier = Modifier.fillMaxSize(),
+      blobs = s.blobs,
+      onDiscard = onDiscard,
+      driftWarning = s.driftWarning,
+      onDismissDrift = viewModel::dismissDrift,
+    )
+    val open = overlay
+    if (open != null) {
+      Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
+        when (open) {
+          is FormOverlay.Scan -> BarcodeScannerScreen(
+            onResult = { text ->
+              overlay = null
+              viewModel.scanned(open.questionKey, text)
+            },
+            onCancel = { overlay = null },
+            formats = BarcodeDecoder.formatsOf(viewModel.question(open.questionKey)?.formats),
+          )
+          is FormOverlay.Audio -> {
+            val account = viewModel.account()
+            if (account == null) {
+              LaunchedEffect(Unit) { overlay = null }
+            } else {
+              AudioRecorderScreen(
+                target = viewModel.photoTarget(open.questionKey),
+                account = account,
+                store = viewModel.blobStore,
+                results = viewModel.photoResults,
+                onDone = { overlay = null },
+                maxSeconds = open.maxSeconds,
+                saveScope = viewModel.saveScope,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
 }

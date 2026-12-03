@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,7 @@ import java.util.Calendar
 @Composable
 internal fun TextQuestion(
   q: FormQuestion,
+  path: String,
   label: String,
   shown: String,
   raw: String?,
@@ -57,7 +59,10 @@ internal fun TextQuestion(
 ) {
   // The box keeps its own text: the engine round trip is asynchronous,
   // and a controlled field fed from it drops keystrokes.
-  var text by remember(q.id) { mutableStateOf(raw ?: shown) }
+  var text by remember(path) { mutableStateOf(raw ?: shown) }
+  // An answer changed from outside (an entry above it was removed, a
+  // calculation) while no typed text is held: follow it.
+  LaunchedEffect(raw, shown) { if (raw == null && text != shown) text = shown }
   val keyboard = when (q.kind) {
     QuestionKind.INTEGER -> KeyboardType.Number
     QuestionKind.NUMBER -> KeyboardType.Decimal
@@ -78,7 +83,7 @@ internal fun TextQuestion(
     minLines = if (q.kind == QuestionKind.MULTILINE) 3 else 1,
     enabled = enabled,
     keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-    modifier = Modifier.fillMaxWidth().testTag("form.input.${q.id}"),
+    modifier = Modifier.fillMaxWidth().testTag("form.input.$path"),
   )
 }
 
@@ -113,14 +118,14 @@ private fun ClearButton(id: String, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun SelectOneQuestion(q: FormQuestion, label: String, selected: String, enabled: Boolean, onChange: (String?) -> Unit) {
-  Column(modifier = Modifier.testTag("form.input.${q.id}")) {
+internal fun SelectOneQuestion(q: FormQuestion, path: String, label: String, selected: String, enabled: Boolean, onChange: (String?) -> Unit) {
+  Column(modifier = Modifier.testTag("form.input.${path}")) {
     Text(label, style = MaterialTheme.typography.labelLarge)
     if (q.dropdown) {
-      var open by remember(q.id) { mutableStateOf(false) }
+      var open by remember(path) { mutableStateOf(false) }
       val current = q.choices.firstOrNull { it.value == selected }?.label
       Box {
-        OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.testTag("form.dropdown.${q.id}")) {
+        OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.testTag("form.dropdown.${path}")) {
           Text(current ?: stringResource(R.string.form_choose))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -131,23 +136,23 @@ internal fun SelectOneQuestion(q: FormQuestion, label: String, selected: String,
                 open = false
                 onChange(c.value)
               },
-              modifier = Modifier.testTag("form.choice.${q.id}.${c.value}"),
+              modifier = Modifier.testTag("form.choice.${path}.${c.value}"),
             )
           }
         }
       }
     } else {
       for (c in q.choices) {
-        ChoiceRow(c.label, c.value == selected, enabled, "form.choice.${q.id}.${c.value}") { onChange(c.value) }
+        ChoiceRow(c.label, c.value == selected, enabled, "form.choice.${path}.${c.value}") { onChange(c.value) }
       }
     }
-    if (selected.isNotEmpty() && enabled) ClearButton(q.id) { onChange(null) }
+    if (selected.isNotEmpty() && enabled) ClearButton(path) { onChange(null) }
   }
 }
 
 @Composable
-internal fun SelectManyQuestion(q: FormQuestion, label: String, selected: List<String>, enabled: Boolean, onChange: (List<String>) -> Unit) {
-  Column(modifier = Modifier.testTag("form.input.${q.id}")) {
+internal fun SelectManyQuestion(q: FormQuestion, path: String, label: String, selected: List<String>, enabled: Boolean, onChange: (List<String>) -> Unit) {
+  Column(modifier = Modifier.testTag("form.input.${path}")) {
     Text(label, style = MaterialTheme.typography.labelLarge)
     for (c in q.choices) {
       val on = c.value in selected
@@ -163,7 +168,7 @@ internal fun SelectManyQuestion(q: FormQuestion, label: String, selected: List<S
               onChange(next)
             },
           )
-          .testTag("form.choice.${q.id}.${c.value}"),
+          .testTag("form.choice.${path}.${c.value}"),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Checkbox(checked = on, onCheckedChange = null, enabled = enabled)
@@ -174,7 +179,7 @@ internal fun SelectManyQuestion(q: FormQuestion, label: String, selected: List<S
 }
 
 @Composable
-internal fun DateTimeQuestion(q: FormQuestion, label: String, value: String, enabled: Boolean, onChange: (JsonElement?) -> Unit) {
+internal fun DateTimeQuestion(q: FormQuestion, path: String, label: String, value: String, enabled: Boolean, onChange: (JsonElement?) -> Unit) {
   val context = LocalContext.current
   val (datePart, timePart) = splitDateTime(q.kind, value)
   fun pickDate(then: (String) -> Unit) {
@@ -190,13 +195,13 @@ internal fun DateTimeQuestion(q: FormQuestion, label: String, value: String, ena
     val (h, mi) = if (parts.size >= 2) parts[0] to parts[1] else cal.get(Calendar.HOUR_OF_DAY) to cal.get(Calendar.MINUTE)
     TimePickerDialog(context, { _, hh, mm -> then(AnswerCodec.toText(AnswerCodec.time(hh, mm))) }, h, mi, DateFormat.is24HourFormat(context)).show()
   }
-  Column(modifier = Modifier.testTag("form.input.${q.id}")) {
+  Column(modifier = Modifier.testTag("form.input.${path}")) {
     Text(label, style = MaterialTheme.typography.labelLarge)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
       if (q.kind != QuestionKind.TIME) {
         OutlinedButton(
           enabled = enabled,
-          modifier = Modifier.testTag("form.date.${q.id}"),
+          modifier = Modifier.testTag("form.date.${path}"),
           onClick = {
             pickDate { d ->
               onChange(if (q.kind == QuestionKind.DATE) AnswerCodec.fromChoice(d) else AnswerCodec.dateTime(d, timePart.ifEmpty { "00:00" }))
@@ -207,7 +212,7 @@ internal fun DateTimeQuestion(q: FormQuestion, label: String, value: String, ena
       if (q.kind != QuestionKind.DATE) {
         OutlinedButton(
           enabled = enabled,
-          modifier = Modifier.testTag("form.time.${q.id}"),
+          modifier = Modifier.testTag("form.time.${path}"),
           onClick = {
             pickTime { t ->
               onChange(if (q.kind == QuestionKind.TIME) AnswerCodec.fromChoice(t) else AnswerCodec.dateTime(datePart.ifEmpty { today() }, t))
@@ -215,7 +220,7 @@ internal fun DateTimeQuestion(q: FormQuestion, label: String, value: String, ena
           },
         ) { Text(timePart.ifEmpty { stringResource(R.string.form_pick_time) }) }
       }
-      if (value.isNotEmpty() && enabled) ClearButton(q.id) { onChange(null) }
+      if (value.isNotEmpty() && enabled) ClearButton(path) { onChange(null) }
     }
   }
 }
@@ -230,52 +235,4 @@ internal fun splitDateTime(kind: QuestionKind, value: String): Pair<String, Stri
   QuestionKind.DATE -> value to ""
   QuestionKind.TIME -> "" to value.take(5)
   else -> value.substringBefore('T', "") to value.substringAfter('T', "").take(5)
-}
-
-@Composable
-internal fun PhotoQuestion(
-  id: String,
-  label: String,
-  blobIds: List<String>,
-  enabled: Boolean,
-  thumbnail: PhotoThumbnail,
-  onAdd: () -> Unit,
-  onRemove: (String) -> Unit,
-) {
-  Column(modifier = Modifier.testTag("form.input.$id"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Text(label, style = MaterialTheme.typography.labelLarge)
-    if (blobIds.isEmpty()) {
-      Text(stringResource(R.string.form_no_photos), style = MaterialTheme.typography.bodySmall)
-    } else {
-      Text(stringResource(R.string.form_photo_count, blobIds.size), style = MaterialTheme.typography.bodySmall)
-      Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        for (b in blobIds) {
-          Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.testTag("form.photo.$id.$b")) {
-            thumbnail(b)
-            if (enabled) {
-              TextButton(onClick = { onRemove(b) }) { Text(stringResource(R.string.form_remove_photo)) }
-            }
-          }
-        }
-      }
-    }
-    OutlinedButton(onClick = onAdd, enabled = enabled, modifier = Modifier.testTag("form.photo.add.$id")) {
-      Text(stringResource(R.string.form_add_photo))
-    }
-  }
-}
-
-/** Stand-in tile until the camera lane supplies the real thumbnail. */
-@Composable
-internal fun DefaultPhotoThumbnail(blobId: String) {
-  Surface(
-    color = MaterialTheme.colorScheme.surfaceVariant,
-    shape = MaterialTheme.shapes.small,
-    modifier = Modifier.size(72.dp),
-  ) {
-    Box(contentAlignment = Alignment.Center) { Text(blobId.take(4), style = MaterialTheme.typography.labelSmall) }
-  }
 }
