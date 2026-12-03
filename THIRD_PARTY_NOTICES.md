@@ -69,6 +69,16 @@ outside of npm, with their licenses and provenance.
   Ktor client already bring it; the map module names it so it can add the
   sign-in header to the portal's vector tile requests.
 
+## ZXing core
+
+- Source: [zxing/zxing](https://github.com/zxing/zxing)
+- License: Apache License 2.0.
+- What we ship: the `com.google.zxing:core` library inside the Android
+  field app (`clients/android/feature/camera`), fetched from Maven
+  Central at build time. It reads the barcode and QR codes for a form's
+  barcode question from camera frames on the device. It needs no Google
+  Play Services.
+
 ## Android app tab icons derived from lucide
 
 - Source: [lucide](https://lucide.dev/), ISC-licensed.

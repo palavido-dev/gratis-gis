@@ -1,23 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.forms.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -25,12 +36,17 @@ import androidx.compose.ui.unit.dp
 import org.gratisgis.field.feature.forms.FormSnapshot
 import org.gratisgis.field.feature.forms.R
 import org.gratisgis.field.feature.forms.model.FormModel
+import org.gratisgis.field.feature.forms.model.FormPage
+import org.gratisgis.field.feature.forms.model.FormQuestion
+import org.gratisgis.field.feature.forms.model.QuestionKind
 
 /**
- * The whole form screen (design `1f`): title, the questions, and the
- * Save draft and Submit buttons. [message] is shown above the buttons;
- * [drainOnly] replaces the questions with it for a form this build's
- * engine is too old to evaluate.
+ * The whole form screen (design `1f`, and `1g` for a form with page
+ * breaks): title, the questions, and the Save draft and Submit
+ * buttons. [message] is shown above the buttons; [drainOnly] replaces
+ * the questions with it for a form this build's engine is too old to
+ * evaluate. [driftWarning] says the layer's schema changed since this
+ * record was started.
  */
 @Composable
 fun FormScreenContent(
@@ -45,19 +61,46 @@ fun FormScreenContent(
   onSaveDraft: () -> Unit,
   onSubmit: () -> Unit,
   modifier: Modifier = Modifier,
-  photoThumbnail: PhotoThumbnail = { DefaultPhotoThumbnail(it) },
+  blobs: Map<String, BlobInfo> = emptyMap(),
   /** Throws the record away (the caller confirms). Null hides the button. */
   onDiscard: (() -> Unit)? = null,
+  driftWarning: Boolean = false,
+  onDismissDrift: () -> Unit = {},
 ) {
+  val pages = rememberShownPages(model, snapshot)
+  val paged = pages.size > 1
+  // The current page is kept by its place in the whole form, so a page that
+  // hides or shows ahead of it does not move the person to another page.
+  var pageKey by rememberSaveable { mutableIntStateOf(0) }
+  val index = currentPosition(pages, pageKey)
+  // A submit the engine refused: show the first page that has a message.
+  LaunchedEffect(snapshot.errors, snapshot.submitAttempted) {
+    if (!paged || snapshot.errors.isEmpty()) return@LaunchedEffect
+    val bad = snapshot.errorQuestionIds()
+    val withError = pages.indexOfFirst { shown -> shown.page.questions.any { q -> q.idsWithin().any { it in bad } } }
+    if (withError >= 0 && pages[index].page.questions.none { q -> q.idsWithin().any { it in bad } }) pageKey = pages[withError].position
+  }
+
   Column(modifier = modifier.fillMaxSize().safeDrawingPadding().imePadding().testTag("screen.form")) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
       TextButton(onClick = onBack, modifier = Modifier.testTag("form.back")) { Text(stringResource(R.string.form_back)) }
-      Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 8.dp).weight(1f))
+      Column(Modifier.padding(start = 8.dp).weight(1f)) {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        if (paged && !drainOnly) {
+          Text(
+            stringResource(R.string.form_page_of, index + 1, pages.size) + " · " + stringResource(R.string.form_draft_saved),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("form.page.status"),
+          )
+        }
+      }
       if (onDiscard != null && !drainOnly) {
         TextButton(onClick = onDiscard, modifier = Modifier.testTag("form.discard")) { Text(stringResource(R.string.form_discard)) }
       }
     }
+    if (paged && !drainOnly) PagePills(pages.size, index)
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (driftWarning && !drainOnly) DriftNote(onDismissDrift)
     Column(
       modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -65,7 +108,16 @@ fun FormScreenContent(
       if (drainOnly) {
         Text(message.orEmpty(), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("form.drain_only"))
       } else if (model != null) {
-        FormContent(model.questions, snapshot, callbacks, photoThumbnail = photoThumbnail)
+        if (paged) {
+          Text(
+            pages[index].page.title,
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.testTag("form.page.title"),
+          )
+          FormContent(pages[index].page.questions, snapshot, callbacks, blobs = blobs)
+        } else {
+          FormContent(model.questions, snapshot, callbacks, blobs = blobs)
+        }
       }
     }
     if (!drainOnly) {
@@ -77,16 +129,97 @@ fun FormScreenContent(
           modifier = Modifier.padding(horizontal = 24.dp).testTag("form.message"),
         )
       }
+      val last = !paged || index == pages.size - 1
       Row(
         modifier = Modifier.fillMaxWidth().padding(24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
+        if (paged && index > 0) {
+          OutlinedButton(onClick = { pageKey = pages[index - 1].position }, modifier = Modifier.testTag("form.page.back")) {
+            Text(stringResource(R.string.form_back))
+          }
+        }
         OutlinedButton(onClick = onSaveDraft, enabled = !busy && model != null, modifier = Modifier.testTag("form.save_draft")) {
           Text(stringResource(R.string.form_save_draft))
         }
-        Button(onClick = onSubmit, enabled = !busy && model != null, modifier = Modifier.testTag("form.submit")) {
-          Text(stringResource(R.string.form_submit))
+        if (last) {
+          Button(onClick = onSubmit, enabled = !busy && model != null, modifier = Modifier.testTag("form.submit")) {
+            Text(stringResource(R.string.form_submit))
+          }
+        } else {
+          Button(onClick = { pageKey = pages[index + 1].position }, enabled = model != null, modifier = Modifier.testTag("form.page.next")) {
+            Text(stringResource(R.string.form_next))
+          }
         }
+      }
+    }
+  }
+}
+
+/** The pages worth showing now: one whose questions the engine hid all of is skipped. */
+@Composable
+private fun rememberShownPages(model: FormModel?, snapshot: FormSnapshot): List<ShownPage> {
+  val pages = model?.pages.orEmpty().mapIndexed { i, p -> ShownPage(i, p) }
+  if (pages.size <= 1) return pages
+  val shown = pages.filter { s ->
+    s.page.questions.any { q -> q.kind != QuestionKind.SKIPPED && snapshot.states[q.id]?.visible != false }
+  }
+  return shown.ifEmpty { pages }
+}
+
+/** A page with its place among all the form's pages, hidden ones included. */
+private data class ShownPage(val position: Int, val page: FormPage)
+
+/** Where the page at [key] is in [pages]; if it is hidden now, the next shown one, else the last. */
+private fun currentPosition(pages: List<ShownPage>, key: Int): Int {
+  if (pages.isEmpty()) return 0
+  val at = pages.indexOfFirst { it.position >= key }
+  return if (at >= 0) at else pages.size - 1
+}
+
+/** A question's id and those of everything inside it (plain and repeating groups), as the web's page walk does. */
+private fun FormQuestion.idsWithin(): List<String> = listOf(id) + children.flatMap { it.idsWithin() }
+
+/** The question ids (top level, before any entry index) the engine has a message for. */
+private fun FormSnapshot.errorQuestionIds(): Set<String> =
+  errors.keys.map { it.substringBefore('[').substringBefore('.') }.toSet()
+
+@Composable
+private fun PagePills(count: Int, current: Int) {
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    for (i in 0 until count) {
+      Box(
+        Modifier
+          .weight(1f)
+          .height(4.dp)
+          .background(
+            if (i <= current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+            RoundedCornerShape(2.dp),
+          )
+          .testTag("form.page.pill.$i"),
+      )
+    }
+  }
+}
+
+/** The form change warning (design `1g`): the layer's schema changed since this record was started. */
+@Composable
+private fun DriftNote(onDismiss: () -> Unit) {
+  Surface(
+    color = MaterialTheme.colorScheme.tertiaryContainer,
+    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    shape = MaterialTheme.shapes.small,
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp).testTag("form.drift"),
+  ) {
+    Column(Modifier.padding(12.dp)) {
+      Text(stringResource(R.string.form_drift_title), style = MaterialTheme.typography.titleSmall)
+      Text(stringResource(R.string.form_drift_body), style = MaterialTheme.typography.bodySmall)
+      TextButton(onClick = onDismiss, modifier = Modifier.testTag("form.drift.dismiss")) {
+        Text(stringResource(R.string.form_drift_review))
       }
     }
   }
