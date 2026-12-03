@@ -11,10 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.gratisgis.field.core.design.FieldIcons
-import org.gratisgis.field.core.design.FieldTone
 import org.gratisgis.field.core.design.GratisGISFieldTheme
-import org.gratisgis.field.core.design.StatusChip
 import org.gratisgis.field.core.testing.Screenshots
 import org.gratisgis.field.feature.map.MapCollection
 import org.gratisgis.field.feature.map.MapHeader
@@ -43,10 +40,8 @@ class MapHeaderWidthTest {
             collections = listOf(MapCollection("a", "Riparian survey, north reach"), MapCollection("b", "Culverts")),
             onSelect = {},
             onBack = {},
-            actions = { compact ->
-              StatusChip(if (compact) "12" else "12 queued", FieldTone.Neutral, FieldIcons.cloudUpload, Modifier, onClick = {}, description = "12 queued")
-              StatusChip(if (compact) "3" else "3 refused", FieldTone.Danger, FieldIcons.alertTriangle, Modifier, onClick = {}, description = "3 refused")
-            },
+            offlineInActions = true,
+            actions = { compact -> org.gratisgis.field.ui.HeaderChips(12, 3, false, compact) {} },
             onMore = {},
             modifier = Modifier,
           )
@@ -54,7 +49,8 @@ class MapHeaderWidthTest {
       }
     }
     compose.onNodeWithTag("map.back").assertIsDisplayed()
-    compose.onNodeWithTag("map.status.offline").assertIsDisplayed()
+    compose.onNodeWithTag("map.queue").assertIsDisplayed()
+    compose.onNodeWithTag("map.refused").assertIsDisplayed()
     compose.onNodeWithTag("map.title").assertIsDisplayed().assertWidthIsAtLeast(40.dp)
     compose.onNodeWithTag("map.more").assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
     Screenshots.captureScreen(name)

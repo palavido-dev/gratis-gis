@@ -44,16 +44,35 @@ import org.gratisgis.field.feature.outbox.observeRows
 fun MapHeaderChips(app: FieldApplication, online: Boolean, compact: Boolean, open: () -> Unit) {
   val rows by remember(app) { app.outboxEnvironment.observeRows() }.collectAsStateWithLifecycle(initialValue = emptyList())
   val summary = OutboxModel.summary(rows)
-  val waiting = summary.waiting + summary.sending
-  val refused = summary.failed + summary.conflict
+  HeaderChips(summary.waiting + summary.sending, summary.failed + summary.conflict, online, compact, open)
+}
+
+/**
+ * The chips for [waiting] and [refused] counts. Offline is drawn here too, so
+ * on a phone it can fold into the queue chip ("wifi-off 3") instead of taking
+ * its own slot: back, a readable title and More must always fit.
+ */
+@Composable
+internal fun HeaderChips(waiting: Int, refused: Int, online: Boolean, compact: Boolean, open: () -> Unit) {
+  val merged = !online && compact && waiting > 0
+  if (!online && !merged) {
+    val offline = stringResource(R.string.map_offline)
+    StatusChip(
+      label = if (compact) "" else offline,
+      tone = FieldTone.Warn,
+      icon = FieldIcons.wifiOff,
+      modifier = Modifier.testTag("map.status.offline"),
+      description = offline,
+    )
+  }
   if (waiting > 0) {
     val text = if (online) stringResource(R.string.map_chip_sync, waiting) else pluralStringResource(R.plurals.map_chip_queued, waiting, waiting)
     StatusChip(
       label = if (compact) waiting.toString() else text,
-      description = text,
       tone = if (online) FieldTone.Warn else FieldTone.Neutral,
-      icon = FieldIcons.cloudUpload,
+      icon = if (merged) FieldIcons.wifiOff else FieldIcons.cloudUpload,
       modifier = Modifier.testTag("map.queue"),
+      description = if (merged) stringResource(R.string.map_offline) + ", " + text else text,
       onClick = open,
     )
   }
@@ -61,10 +80,10 @@ fun MapHeaderChips(app: FieldApplication, online: Boolean, compact: Boolean, ope
     val text = pluralStringResource(R.plurals.map_chip_refused, refused, refused)
     StatusChip(
       label = if (compact) refused.toString() else text,
-      description = text,
       tone = FieldTone.Danger,
       icon = FieldIcons.alertTriangle,
       modifier = Modifier.testTag("map.refused"),
+      description = text,
       onClick = open,
     )
   }

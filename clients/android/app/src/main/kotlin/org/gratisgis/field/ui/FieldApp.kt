@@ -336,6 +336,7 @@ private fun MapTab(
       onCollectionChanged = { shownCollection = it },
       onOpenCollection = { id -> open(CollectionDestination(id)) },
       onBack = if (bareMap) onLeave else null,
+      offlineInActions = true,
       headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
       onMore = { moreOpen = true },
       modifier = Modifier.fillMaxSize(),

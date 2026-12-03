@@ -97,6 +97,7 @@ fun MapScreen(
   onBack: (() -> Unit)? = null,
   /** The header's chips after the Offline one (the queue and refused counts), supplied by the app. */
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit = {},
+  offlineInActions: Boolean = false,
   /** Opens the app's More menu. The header shows its button only when this is set. */
   onMore: (() -> Unit)? = null,
 ) {
@@ -163,6 +164,7 @@ fun MapScreen(
         onOpenCollection = onOpenCollection,
         onBack = onBack,
         headerActions = headerActions,
+        offlineInActions = offlineInActions,
         onMore = onMore,
         repository = repository,
       )
@@ -182,6 +184,7 @@ private fun MapContentView(
   onOpenCollection: (String) -> Unit,
   onBack: (() -> Unit)?,
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit,
+  offlineInActions: Boolean,
   onMore: (() -> Unit)?,
   repository: MapRepository,
 ) {
@@ -346,6 +349,7 @@ private fun MapContentView(
       onSelect = onSelectCollection,
       onBack = onBack,
       actions = headerActions,
+      offlineInActions = offlineInActions,
       onMore = onMore,
       modifier = Modifier.align(Alignment.TopCenter),
     )
@@ -430,6 +434,7 @@ fun MapHeader(
   onSelect: (String) -> Unit,
   onBack: (() -> Unit)?,
   actions: @Composable RowScope.(compact: Boolean) -> Unit,
+  offlineInActions: Boolean = false,
   onMore: (() -> Unit)?,
   modifier: Modifier,
 ) {
@@ -468,7 +473,7 @@ fun MapHeader(
     },
     actions = {
       Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else Spacing.s8), verticalAlignment = Alignment.CenterVertically) {
-        if (!online) {
+        if (!online && !offlineInActions) {
           val offline = stringResource(R.string.map_offline)
           StatusChip(
             label = if (compact) "" else offline,
