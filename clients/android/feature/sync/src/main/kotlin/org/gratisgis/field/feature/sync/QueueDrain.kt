@@ -319,12 +319,12 @@ class QueueDrain(
     try {
       val sameFeature = db.queue().forFeature(landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId)
       val before = sameFeature.associateBy { it.id }
-      for (row in if (head == null) emptyList() else FeatureHeadRebase.rowsToRebase(landed, sameFeature, head)) {
+      for (row in head?.let { FeatureHeadRebase.rowsToRebase(landed, sameFeature, it) }.orEmpty()) {
         // A conditional UPDATE of the base column only, so a row that
         // a drain claimed or an edit folded since the read keeps its
         // content; it moves only if it is still pending / failed with
         // the base we read.
-        db.queue().rebase(row.collectionId, row.id, before.getValue(row.id).baseObservationId, head)
+        db.queue().rebase(row.collectionId, row.id, before.getValue(row.id).baseObservationId, checkNotNull(head))
       }
       val cached = db.features().get(landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId)
       if (cached != null) {
