@@ -54,8 +54,8 @@ data class DownloadProgress(
  * Take a data_collection offline: resolve its map's editable layers,
  * cache their features and schemas, fetch bound forms, and download
  * every ready basemap package. Mirrors `downloadDeployment` in
- * apps/portal-web/src/lib/offline-download.ts, minus pick lists and
- * attachments for now. A layer is cached whole, except that a layer
+ * apps/portal-web/src/lib/offline-download.ts, with pick lists (kept in the form table under a
+ * `picklist:` key) and minus attachments for now. A layer is cached whole, except that a layer
  * with more than [OfflineDownloadRules.LIMIT_TO_AREAS_ABOVE] features
  * is pulled only inside the box around the collection's offline areas
  * (the summary lists those layers).
@@ -202,6 +202,9 @@ class OfflineDownloader(
     // Bound forms.
     report(progress.copy(phase = "forms"))
     var formCount = 0
+    // The pick lists the forms need, from the layers' fields and from hand-built forms.
+    val pickListIds = linkedSetOf<String>()
+    for (layer in layersAfter) pickListIds += PickListRefs.fromFields(layer.fieldsJson)
     for (formId in layersAfter.mapNotNull { it.boundFormItemId }.distinct()) {
       try {
         val form = portal.getItem(formId)
@@ -214,11 +217,29 @@ class OfflineDownloader(
             cachedAt = now,
           ),
         )
+        pickListIds += PickListRefs.fromQuestions(schema["questions"])
         formCount += 1
         report(progress.copy(forms = formCount))
       } catch (t: Throwable) {
         rethrowIfCancelled()
         shortfalls += "form ${formId.take(8)}: ${t.message}"
+        report(progress.copy(shortfalls = shortfalls.toList()))
+      }
+    }
+
+    // Pick lists, kept in the same table as forms under a prefixed key:
+    // a select question's choices come from them at fill-in time.
+    report(progress.copy(phase = "picklists"))
+    for (listId in pickListIds) {
+      try {
+        val list = portal.getItem(listId)
+        val listData = list.data ?: error("pick list has no data")
+        db.forms().upsert(
+          FormEntity(id = PickListRefs.key(listId), schemaJson = listData.toString(), requiredEngineVersion = null, cachedAt = now),
+        )
+      } catch (t: Throwable) {
+        rethrowIfCancelled()
+        shortfalls += "pick list ${listId.take(8)}: ${t.message}"
         report(progress.copy(shortfalls = shortfalls.toList()))
       }
     }

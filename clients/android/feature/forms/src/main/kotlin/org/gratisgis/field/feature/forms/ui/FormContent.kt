@@ -1,45 +1,69 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.forms.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import org.gratisgis.field.feature.forms.FormSnapshot
 import org.gratisgis.field.feature.forms.QuestionState
 import org.gratisgis.field.feature.forms.R
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.FormQuestion
 import org.gratisgis.field.feature.forms.model.QuestionKind
+import org.gratisgis.field.feature.forms.model.ResponsePath
 
-/** What a question control may call. Plain parameters only, so this
- *  module never depends on the camera or the database. */
+/**
+ * What a question control may call. Plain parameters only, so this
+ * module never depends on the camera, the database or the location
+ * lane: `:app` wires each one. Every `path` is a question id, or
+ * `group[1].child` for an answer inside a repeating group's entry.
+ */
 class FormCallbacks(
   /** Store an answer (null clears). [raw] is the text as typed, when there is one. */
-  val onAnswer: (id: String, value: JsonElement?, raw: String?) -> Unit,
+  val onAnswer: (path: String, value: JsonElement?, raw: String?) -> Unit,
   /** The photo question's "Add photo": the host captures and then
    *  hands the new blob id back through [onAnswer] or its own state. */
   val onTakePhoto: (questionKey: String) -> Unit = {},
+  /** Remove one file (photo, signature, audio clip or file) from a question and from the device. */
   val onRemovePhoto: (questionKey: String, blobId: String) -> Unit = { _, _ -> },
+  /** A repeating group's "Add an entry". */
+  val onAddEntry: (groupPath: String) -> Unit = {},
+  val onRemoveEntry: (groupPath: String, index: Int) -> Unit = { _, _ -> },
+  /** A signature was drawn: the PNG to keep as the question's attachment. */
+  val onSaveSignature: (questionKey: String, png: ByteArray) -> Unit = { _, _ -> },
+  /** A barcode question's Scan button: the host opens the scanner and answers through [onAnswer]. */
+  val onScanBarcode: (questionKey: String) -> Unit = {},
+  val onRecordAudio: (questionKey: String) -> Unit = {},
+  /** The file question's Add: the host opens the picker for [accept] (the author's filter, if any). */
+  val onPickFile: (questionKey: String, accept: String?) -> Unit = { _, _ -> },
+  /** The receiver's latest position as latitude and longitude, or null with no fix. */
+  val currentLocation: () -> Pair<Double, Double>? = { null },
 )
-
-/** Draws one blob. The camera lane supplies the real thumbnail. */
-typealias PhotoThumbnail = @Composable (blobId: String) -> Unit
 
 /**
  * The questions of a form, driven only by the engine's results in
  * [snapshot]: visible, required and read-only come from `form.state`,
  * messages from `form.validate`. The caller owns scrolling.
+ * [blobs] is what the host knows about each captured file's id.
  */
 @Composable
 fun FormContent(
@@ -47,46 +71,119 @@ fun FormContent(
   snapshot: FormSnapshot,
   callbacks: FormCallbacks,
   modifier: Modifier = Modifier,
-  photoThumbnail: PhotoThumbnail = { DefaultPhotoThumbnail(it) },
+  blobs: Map<String, BlobInfo> = emptyMap(),
 ) {
   Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-    for (q in questions) QuestionRow(q, snapshot, callbacks, photoThumbnail)
+    for (q in questions) QuestionRow(q, snapshot, callbacks, blobs, prefix = "", scope = snapshot.response)
   }
 }
 
 @Composable
-private fun QuestionRow(q: FormQuestion, snap: FormSnapshot, cb: FormCallbacks, thumb: PhotoThumbnail) {
-  if (q.kind == QuestionKind.SKIPPED) return
-  val state = snap.states[q.id]
+private fun QuestionRow(
+  q: FormQuestion,
+  snap: FormSnapshot,
+  cb: FormCallbacks,
+  blobs: Map<String, BlobInfo>,
+  /** `group[1].` inside a repeating group's entry, else empty. */
+  prefix: String,
+  /** The object this question's answer lives in: the response, or the entry. */
+  scope: JsonObject,
+) {
+  if (q.kind == QuestionKind.SKIPPED || q.kind == QuestionKind.PAGE) return
+  val path = prefix + q.id
+  val state = snap.states[path]
   if (state != null && !state.visible) return
-  val error = snap.errors[q.id]
+  val error = snap.errors[path]
 
   when (q.kind) {
     QuestionKind.GROUP -> Column(
-      modifier = Modifier.fillMaxWidth().testTag("form.group.${q.id}"),
+      modifier = Modifier.fillMaxWidth().testTag("form.group.$path"),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       Text(q.label, style = MaterialTheme.typography.titleMedium)
-      for (child in q.children) QuestionRow(child, snap, cb, thumb)
+      for (child in q.children) QuestionRow(child, snap, cb, blobs, prefix, scope)
     }
+    QuestionKind.REPEAT -> RepeatGroup(q, path, snap, cb, blobs, scope, error)
     QuestionKind.DIVIDER -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
-    QuestionKind.NOTE -> Column(Modifier.fillMaxWidth().testTag("form.q.${q.id}")) {
+    QuestionKind.NOTE -> Column(Modifier.fillMaxWidth().testTag("form.q.$path")) {
       Text(q.label, style = MaterialTheme.typography.bodyLarge)
       q.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
     else -> Column(
-      modifier = Modifier.fillMaxWidth().testTag("form.q.${q.id}"),
+      modifier = Modifier.fillMaxWidth().testTag("form.q.$path"),
       verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      QuestionBody(q, snap, state, cb, thumb)
+      QuestionBody(q, path, scope, snap, state, cb, blobs)
       q.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
       if (error != null) {
         Text(
           error,
           color = MaterialTheme.colorScheme.error,
           style = MaterialTheme.typography.bodySmall,
-          modifier = Modifier.testTag("form.error.${q.id}"),
+          modifier = Modifier.testTag("form.error.$path"),
         )
+      }
+    }
+  }
+}
+
+/** A repeating group (design `1g`): a card with a count, numbered entries, and "Add an entry". */
+@Composable
+private fun RepeatGroup(
+  q: FormQuestion,
+  path: String,
+  snap: FormSnapshot,
+  cb: FormCallbacks,
+  blobs: Map<String, BlobInfo>,
+  scope: JsonObject,
+  error: String?,
+) {
+  val entries = (scope[q.id] as? JsonArray).orEmpty()
+  val atMax = q.maxEntries != null && entries.size >= q.maxEntries
+  OutlinedCard(
+    modifier = Modifier.fillMaxWidth().testTag("form.repeat.$path"),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+  ) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+        Text(q.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(
+          entries.size.toString(),
+          style = MaterialTheme.typography.labelLarge,
+          modifier = Modifier.testTag("form.repeat.count.$path"),
+        )
+      }
+      q.hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+      entries.forEachIndexed { i, entry ->
+        val entryObject = entry as? JsonObject ?: JsonObject(emptyMap())
+        Column(
+          modifier = Modifier.fillMaxWidth().testTag("form.repeat.entry.$path.$i"),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          HorizontalDivider()
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Text("#${i + 1}", style = MaterialTheme.typography.labelLarge)
+            TextButton(onClick = { cb.onRemoveEntry(path, i) }, modifier = Modifier.testTag("form.repeat.remove.$path.$i")) {
+              Text(stringResource(R.string.form_remove_entry))
+            }
+          }
+          for (child in q.children) {
+            QuestionRow(child, snap, cb, blobs, prefix = ResponsePath.entryPrefix(path, i), scope = entryObject)
+          }
+        }
+      }
+      if (error != null) {
+        Text(
+          error,
+          color = MaterialTheme.colorScheme.error,
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.testTag("form.error.$path"),
+        )
+      }
+      if (!atMax) {
+        OutlinedButton(onClick = { cb.onAddEntry(path) }, modifier = Modifier.testTag("form.repeat.add.$path")) {
+          Text(q.addLabel ?: stringResource(R.string.form_add_entry))
+        }
       }
     }
   }
@@ -95,43 +192,83 @@ private fun QuestionRow(q: FormQuestion, snap: FormSnapshot, cb: FormCallbacks, 
 @Composable
 private fun QuestionBody(
   q: FormQuestion,
+  path: String,
+  scope: JsonObject,
   snap: FormSnapshot,
   state: QuestionState?,
   cb: FormCallbacks,
-  thumb: PhotoThumbnail,
+  blobs: Map<String, BlobInfo>,
 ) {
   val required = state?.required == true
   val enabled = state?.readOnly != true
   val label = if (required) "${q.label} *" else q.label
-  val value = snap.response[q.id]
+  val value = scope[q.id]
   when (q.kind) {
     QuestionKind.TEXT, QuestionKind.MULTILINE, QuestionKind.EMAIL, QuestionKind.URL,
     QuestionKind.PHONE, QuestionKind.NUMBER, QuestionKind.INTEGER,
-    -> TextQuestion(q, label, AnswerCodec.toText(value), snap.raw[q.id], enabled) { text ->
-      cb.onAnswer(q.id, AnswerCodec.fromText(q.kind, text), text)
+    -> TextQuestion(q, path, label, AnswerCodec.toText(value), snap.raw[path], enabled) { text ->
+      cb.onAnswer(path, AnswerCodec.fromText(q.kind, text), text)
     }
-    QuestionKind.CALCULATED -> ReadOnlyValue(q.id, label, AnswerCodec.toText(value))
-    QuestionKind.BOOLEAN -> BooleanQuestion(q.id, label, AnswerCodec.toBoolean(value), enabled) {
-      cb.onAnswer(q.id, AnswerCodec.fromBoolean(it), null)
+    QuestionKind.CALCULATED -> ReadOnlyValue(path, label, AnswerCodec.toText(value))
+    QuestionKind.BOOLEAN -> BooleanQuestion(path, label, AnswerCodec.toBoolean(value), enabled) {
+      cb.onAnswer(path, AnswerCodec.fromBoolean(it), null)
     }
-    QuestionKind.SELECT_ONE -> SelectOneQuestion(q, label, AnswerCodec.toText(value), enabled) {
-      cb.onAnswer(q.id, AnswerCodec.fromChoice(it), null)
+    QuestionKind.SELECT_ONE -> SelectOneQuestion(q, path, label, AnswerCodec.toText(value), enabled) {
+      cb.onAnswer(path, AnswerCodec.fromChoice(it), null)
     }
-    QuestionKind.SELECT_MANY -> SelectManyQuestion(q, label, AnswerCodec.toChoices(value), enabled) {
-      cb.onAnswer(q.id, AnswerCodec.fromChoices(it), null)
+    QuestionKind.SELECT_MANY -> SelectManyQuestion(q, path, label, AnswerCodec.toChoices(value), enabled) {
+      cb.onAnswer(path, AnswerCodec.fromChoices(it), null)
     }
     QuestionKind.DATE, QuestionKind.TIME, QuestionKind.DATETIME ->
-      DateTimeQuestion(q, label, AnswerCodec.toText(value), enabled) { cb.onAnswer(q.id, it, null) }
-    QuestionKind.PHOTO -> PhotoQuestion(
-      q.id,
-      label,
-      AnswerCodec.toBlobIds(value),
-      enabled,
-      thumb,
-      onAdd = { cb.onTakePhoto(q.id) },
-      onRemove = { blob -> cb.onRemovePhoto(q.id, blob) },
+      DateTimeQuestion(q, path, label, AnswerCodec.toText(value), enabled) { cb.onAnswer(path, it, null) }
+    QuestionKind.PHOTO -> {
+      val ids = AnswerCodec.toBlobIds(value)
+      BlobQuestion(
+        path, label, ids, blobs, enabled, tagKind = "photo",
+        emptyText = stringResource(R.string.form_no_photos),
+        countText = stringResource(R.string.form_photo_count, ids.size),
+        addText = stringResource(R.string.form_add_photo),
+        onAdd = { cb.onTakePhoto(path) },
+        onRemove = { blob -> cb.onRemovePhoto(path, blob) },
+        showImages = true,
+      )
+    }
+    QuestionKind.SIGNATURE -> SignatureQuestion(
+      path, label, AnswerCodec.toBlobIds(value), blobs, enabled,
+      onSave = { png -> cb.onSaveSignature(path, png) },
+      onRemove = { blob -> cb.onRemovePhoto(path, blob) },
     )
-    else -> UnsupportedQuestion(q.id, label, required)
+    QuestionKind.AUDIO -> {
+      val ids = AnswerCodec.toBlobIds(value)
+      BlobQuestion(
+        path, label, ids, blobs, enabled, tagKind = "blob",
+        emptyText = stringResource(R.string.form_no_audio),
+        countText = stringResource(R.string.form_audio_count, ids.size),
+        addText = stringResource(R.string.form_record_audio),
+        onAdd = { cb.onRecordAudio(path) },
+        onRemove = { blob -> cb.onRemovePhoto(path, blob) },
+        showImages = false,
+      )
+    }
+    QuestionKind.FILE -> {
+      val ids = AnswerCodec.toBlobIds(value)
+      BlobQuestion(
+        path, label, ids, blobs, enabled, tagKind = "blob",
+        emptyText = stringResource(R.string.form_no_files),
+        countText = stringResource(R.string.form_file_count, ids.size),
+        addText = stringResource(R.string.form_add_file),
+        onAdd = { cb.onPickFile(path, q.accept) },
+        onRemove = { blob -> cb.onRemovePhoto(path, blob) },
+        showImages = false,
+      )
+    }
+    QuestionKind.GEOPOINT -> GeopointQuestion(path, label, value, enabled, cb.currentLocation) { cb.onAnswer(path, it, null) }
+    QuestionKind.BARCODE -> BarcodeQuestion(
+      path, label, AnswerCodec.toText(value), snap.raw[path], enabled,
+      onScan = { cb.onScanBarcode(path) },
+      onText = { text -> cb.onAnswer(path, AnswerCodec.fromText(QuestionKind.TEXT, text), text) },
+    )
+    else -> UnsupportedQuestion(path, label, required)
   }
 }
 

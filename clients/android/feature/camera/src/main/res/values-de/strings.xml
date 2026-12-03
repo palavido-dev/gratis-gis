@@ -13,4 +13,15 @@
     <string name="camera_unavailable">Auf diesem Gerät ist keine Kamera verfügbar.</string>
     <string name="camera_save_failed">Das Foto konnte nicht gespeichert werden. Versuche es erneut.</string>
     <string name="camera_photo_description">Foto %1$d</string>
+    <string name="barcode_permission_body">Erlauben Sie die Kamera, um für diese Frage einen Barcode zu scannen.</string>
+    <string name="barcode_hint">Richten Sie die Kamera auf den Code. Er wird automatisch gelesen.</string>
+    <string name="barcode_cancel">Abbrechen</string>
+    <string name="audio_permission_body">Erlauben Sie das Mikrofon, um Audio für dieses Formular aufzunehmen.</string>
+    <string name="audio_permission_allow">Mikrofon erlauben</string>
+    <string name="audio_record">Aufnehmen</string>
+    <string name="audio_stop">Stopp</string>
+    <string name="audio_ready">Bereit zur Aufnahme.</string>
+    <string name="audio_recording">Aufnahme: %1$d s</string>
+    <string name="audio_unavailable">Das Mikrofon ist auf diesem Gerät nicht verfügbar.</string>
+    <string name="audio_save_failed">Die Aufnahme konnte nicht gespeichert werden. Versuchen Sie es erneut.</string>
 </resources>
