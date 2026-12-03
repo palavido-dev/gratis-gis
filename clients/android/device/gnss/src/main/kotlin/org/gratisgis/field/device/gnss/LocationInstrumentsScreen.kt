@@ -34,6 +34,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.launch
 import org.gratisgis.field.core.database.TrackDao
@@ -68,9 +71,24 @@ fun LocationInstrumentsScreen(env: InstrumentsEnvironment, modifier: Modifier = 
   val colors = Contour.colors
 
   // The map underneath has stopped watching; this screen watches while it is open.
-  DisposableEffect(env.location) {
-    val hold = env.location.hold()
-    onDispose { hold.close() }
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  DisposableEffect(env.location, lifecycle) {
+    var hold: AutoCloseable? = null
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_START -> if (hold == null) hold = env.location.hold()
+        Lifecycle.Event.ON_STOP -> {
+          hold?.close()
+          hold = null
+        }
+        else -> Unit
+      }
+    }
+    lifecycle.addObserver(observer)
+    onDispose {
+      lifecycle.removeObserver(observer)
+      hold?.close()
+    }
   }
 
   var refresh by remember { mutableIntStateOf(0) }
@@ -151,7 +169,7 @@ fun LocationInstrumentsScreen(env: InstrumentsEnvironment, modifier: Modifier = 
           onCheckedChange = { on ->
             if (!on) {
               TrackLogHost.stop(context)
-            } else if (!loc.permissionGranted) {
+            } else if (!TrackLogHost.canStart(context)) {
               locationLauncher.launch(LocationPermissions.REQUEST)
             } else {
               startTrack()

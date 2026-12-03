@@ -45,10 +45,16 @@ object TrackLogHost {
     _recording.value = p
   }
 
-  fun start(context: Context) {
+  /** True when the phone allows precise location, which a location foreground service needs. A receiver does not stand in for it. */
+  fun canStart(context: Context): Boolean =
+    context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+  fun start(context: Context): Boolean {
+    if (!canStart(context)) return false
     val i = Intent(context, TrackLogService::class.java).setAction(TrackLogService.ACTION_START)
     // Called from the visible app, which is what lets the service use location with the screen off.
     androidx.core.content.ContextCompat.startForegroundService(context, i)
+    return true
   }
 
   fun stop(context: Context) {
@@ -64,8 +70,8 @@ object TrackLogHost {
  * system kills it, the recording ends where it was.
  *
  * Untested on hardware and on a real device with the screen off: the
- * logic is tested on recorded fixes; the service itself is checked only
- * by the emulator job starting and stopping it.
+ * logic is tested on recorded fixes; the service itself has no automated
+ * test yet.
  */
 class TrackLogService : Service() {
 

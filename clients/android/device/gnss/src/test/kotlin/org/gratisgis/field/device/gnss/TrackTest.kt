@@ -51,6 +51,13 @@ class TrackRecorderTest {
 
 class GpxWriterTest {
   @Test
+  fun `small coordinates are written without an exponent`() {
+    val xml = GpxWriter.write("t", listOf(TrackPoint(0.00095, -0.0000095, 1.0E-4, null, null, 0L, "device")))
+    assertTrue(xml.contains("lat=\"0.00095\" lon=\"-0.0000095\""))
+    assertTrue(xml.contains("<ele>0.0001</ele>"))
+  }
+
+  @Test
   fun `writes a gpx 1_1 track with escaped names and utc times`() {
     val xml = GpxWriter.write(
       "Fish & <Wildlife> \"walk\"",

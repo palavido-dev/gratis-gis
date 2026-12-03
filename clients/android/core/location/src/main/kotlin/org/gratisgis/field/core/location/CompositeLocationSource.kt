@@ -63,6 +63,8 @@ class CompositeLocationSource(
   override fun start() {
     screenWatching = true
     update()
+    // Already running: the phone's GPS may have just been allowed, and start() is what registers it.
+    scope?.let { device.start() }
   }
 
   @Synchronized
@@ -113,7 +115,12 @@ class CompositeLocationSource(
     }
   }
 
-  override fun refreshPermission() = device.refreshPermission()
+  @Synchronized
+  override fun refreshPermission() {
+    device.refreshPermission()
+    // Permission just granted while something is watching: register the phone's GPS now.
+    scope?.let { device.start() }
+  }
 
   override fun nowElapsedMs(): Long = device.nowElapsedMs()
 }

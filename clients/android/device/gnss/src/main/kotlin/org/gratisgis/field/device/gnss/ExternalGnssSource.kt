@@ -67,6 +67,10 @@ class ExternalGnssSource(
   private var job: Job? = null
   private var watching = false
 
+  /** Bumped on every restart so an attempt that was replaced cannot write over the new one. */
+  @Volatile
+  private var generation = 0
+
   /** Pick a receiver (or null to forget it). Connects at once when something is watching. */
   @Synchronized
   fun select(choice: ReceiverChoice?) {
@@ -85,6 +89,7 @@ class ExternalGnssSource(
   override fun stop() {
     if (!watching) return
     watching = false
+    generation += 1
     job?.cancel()
     job = null
     scope?.cancel()
@@ -100,6 +105,7 @@ class ExternalGnssSource(
   private fun restart() {
     job?.cancel()
     job = null
+    generation += 1
     _state.update { LocationState() }
     val pick = store.choice
     if (!watching || pick == null) {
@@ -107,12 +113,14 @@ class ExternalGnssSource(
       return
     }
     val s = scope ?: CoroutineScope(SupervisorJob() + io).also { scope = it }
-    job = s.launch { run(pick) }
+    val mine = generation
+    job = s.launch { run(pick, mine) }
   }
 
-  private suspend fun run(pick: ReceiverChoice) {
+  private suspend fun run(pick: ReceiverChoice, mine: Int) {
     var failures = 0
     while (currentCoroutineContext().isActive) {
+      if (mine != generation) return
       _link.value = LinkStatus.Connecting(pick)
       try {
         val dec = decoder()
@@ -128,7 +136,7 @@ class ExternalGnssSource(
             }
           }
           try {
-            pump(pick, conn, dec) { failures = 0 }
+            pump(pick, conn, dec, mine) { failures = 0 }
           } finally {
             watcher.cancel()
             runCatching { conn.close() }
@@ -138,6 +146,7 @@ class ExternalGnssSource(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
+        if (mine != generation) return
         val wait = retryDelaysMs[minOf(failures, retryDelaysMs.lastIndex)]
         failures += 1
         _state.update { it.copy(fix = null, receiver = null) }
@@ -147,11 +156,12 @@ class ExternalGnssSource(
     }
   }
 
-  private suspend fun pump(pick: ReceiverChoice, conn: GnssConnection, dec: NmeaDecoder, onData: () -> Unit) {
+  private suspend fun pump(pick: ReceiverChoice, conn: GnssConnection, dec: NmeaDecoder, mine: Int, onData: () -> Unit) {
     val assembler = NmeaLineAssembler()
     val buffer = ByteArray(1024)
+    if (mine != generation) return
     _link.value = LinkStatus.Connected(pick, hasFix = false)
-    while (currentCoroutineContext().isActive) {
+    while (currentCoroutineContext().isActive && mine == generation) {
       val n = conn.read(buffer)
       if (n < 0) return
       if (n == 0) continue
@@ -160,6 +170,7 @@ class ExternalGnssSource(
       if (lines.isEmpty()) continue
       val result = dec.decode(lines, wallMs())
       val last = result.fixes.lastOrNull()
+      if (mine != generation) return
       if (last != null) {
         val now = elapsedMs()
         _state.update {

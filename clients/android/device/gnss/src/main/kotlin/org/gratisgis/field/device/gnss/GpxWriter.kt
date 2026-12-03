@@ -13,8 +13,8 @@ object GpxWriter {
     append("    <name>").append(escape(name)).append("</name>\n")
     append("    <trkseg>\n")
     for (p in points) {
-      append("      <trkpt lat=\"").append(p.lat).append("\" lon=\"").append(p.lon).append("\">")
-      p.altitudeM?.let { append("<ele>").append(it).append("</ele>") }
+      append("      <trkpt lat=\"").append(plain(p.lat)).append("\" lon=\"").append(plain(p.lon)).append("\">")
+      p.altitudeM?.let { append("<ele>").append(plain(it)).append("</ele>") }
       append("<time>").append(Instant.ofEpochMilli(p.fixAtMs)).append("</time>")
       append("</trkpt>\n")
     }
@@ -22,6 +22,9 @@ object GpxWriter {
     append("  </trk>\n")
     append("</gpx>\n")
   }
+
+  /** A decimal without an exponent: GPX does not allow `9.5E-4`. */
+  internal fun plain(d: Double): String = java.math.BigDecimal.valueOf(d).stripTrailingZeros().toPlainString()
 
   internal fun escape(s: String): String = buildString {
     for (c in s) {
