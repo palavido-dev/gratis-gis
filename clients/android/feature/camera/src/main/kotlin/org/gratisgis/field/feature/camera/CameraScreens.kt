@@ -287,7 +287,7 @@ private fun flashLabel(mode: Int): Int = when (mode) {
   else -> R.string.camera_flash_off
 }
 
-private suspend fun awaitCameraProvider(context: Context): ProcessCameraProvider =
+internal suspend fun awaitCameraProvider(context: Context): ProcessCameraProvider =
   suspendCancellableCoroutine { cont ->
     val future = ProcessCameraProvider.getInstance(context)
     future.addListener(

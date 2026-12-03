@@ -16,7 +16,7 @@ class FormModelParserTest {
   private fun parse(json: String) = FormModelParser.parse(Json.parseToJsonElement(json).jsonObject)
 
   @Test
-  fun everyPhaseOneTypeGetsAKind() {
+  fun everySupportedTypeGetsAKind() {
     val kinds = mapOf(
       "text" to QuestionKind.TEXT,
       "regex" to QuestionKind.TEXT,
@@ -33,10 +33,15 @@ class FormModelParserTest {
       "note" to QuestionKind.NOTE,
       "calculated" to QuestionKind.CALCULATED,
       "photo" to QuestionKind.PHOTO,
-      "signature" to QuestionKind.UNSUPPORTED,
-      "geopoint" to QuestionKind.UNSUPPORTED,
+      "signature" to QuestionKind.SIGNATURE,
+      "geopoint" to QuestionKind.GEOPOINT,
+      "barcode" to QuestionKind.BARCODE,
+      "audio" to QuestionKind.AUDIO,
+      "file" to QuestionKind.FILE,
       "matrix-single" to QuestionKind.UNSUPPORTED,
-      "page" to QuestionKind.SKIPPED,
+      "video" to QuestionKind.UNSUPPORTED,
+      "page" to QuestionKind.PAGE,
+      "hidden" to QuestionKind.SKIPPED,
     )
     val qs = kinds.keys.joinToString(",") { """{"id":"q_${it.replace('-', '_')}","type":"$it","label":"L"}""" }
     val model = parse("""{"title":"T","questions":[$qs]}""")
@@ -46,37 +51,105 @@ class FormModelParserTest {
   }
 
   @Test
-  fun choicesNeedInlineChoicesAndNoPickList() {
+  fun choicesNeedChoicesAndAPickListWithNoneYetStaysAWebRow() {
     val m = parse(
       """{"title":"T","questions":[
         {"id":"a","type":"select-one","label":"A","appearance":"dropdown","choices":[{"value":"x","label":"X"},{"value":"y"}]},
         {"id":"b","type":"select-many","label":"B","choices":[{"value":"x","label":"X"}]},
         {"id":"c","type":"select-one","label":"C","pickListId":"p","choices":[{"value":"x","label":"X"}]},
-        {"id":"d","type":"select-one","label":"D","choices":[]}
+        {"id":"d","type":"select-one","label":"D","choices":[]},
+        {"id":"e","type":"select-one","label":"E","pickListId":"q","choices":[]}
       ]}""",
     )
-    val (a, b, c, d) = m.questions
+    val (a, b, c, d, e) = m.questions
     assertEquals(QuestionKind.SELECT_ONE, a.kind)
     assertTrue(a.dropdown)
     assertEquals("y", a.choices[1].label)
     assertEquals(QuestionKind.SELECT_MANY, b.kind)
     assertFalse(b.dropdown)
-    assertEquals(QuestionKind.UNSUPPORTED, c.kind)
+    // Choices put in from a downloaded pick list read like inline ones.
+    assertEquals(QuestionKind.SELECT_ONE, c.kind)
+    assertEquals("p", c.pickListId)
     assertEquals(QuestionKind.UNSUPPORTED, d.kind)
+    // A pick list that is not on the device has no choices to draw.
+    assertEquals(QuestionKind.UNSUPPORTED, e.kind)
   }
 
   @Test
-  fun groupsNestAndRepeatGroupsAreWebOnly() {
+  fun groupsNestAndRepeatGroupsCarryTheirLimits() {
     val m = parse(
       """{"title":"T","questions":[
         {"id":"g","type":"group","label":"G","children":[{"id":"x","type":"text","label":"X"}]},
-        {"id":"r","type":"group","label":"R","repeat":{"min":1},"children":[{"id":"y","type":"text","label":"Y"}]}
+        {"id":"r","type":"group","label":"R","repeat":{"min":1,"max":3,"addLabel":"Add a visit"},"children":[
+          {"id":"y","type":"text","label":"Y"},
+          {"id":"ph","type":"photo","label":"Photo"},
+          {"id":"w","type":"geopoint","label":"Where"}
+        ]}
       ]}""",
     )
     assertEquals(QuestionKind.GROUP, m.questions[0].kind)
     assertEquals("x", m.questions[0].children.single().id)
-    assertEquals(QuestionKind.UNSUPPORTED, m.questions[1].kind)
-    assertTrue(m.questions[1].repeat)
+    val r = m.questions[1]
+    assertEquals(QuestionKind.REPEAT, r.kind)
+    assertTrue(r.repeat)
+    assertEquals(1, r.minEntries)
+    assertEquals(3, r.maxEntries)
+    assertEquals("Add a visit", r.addLabel)
+    // An entry has no record of its own to keep a photo for, so that stays a web row.
+    assertEquals(QuestionKind.TEXT, r.children[0].kind)
+    assertEquals(QuestionKind.UNSUPPORTED, r.children[1].kind)
+    assertEquals(QuestionKind.GEOPOINT, r.children[2].kind)
+  }
+
+  @Test
+  fun pageBreaksSplitTheFormIntoPages() {
+    val m = parse(
+      """{"title":"Survey","questions":[
+        {"id":"a","type":"text","label":"A"},
+        {"id":"p2","type":"page","label":"Habitat"},
+        {"id":"b","type":"text","label":"B"},
+        {"id":"c","type":"text","label":"C"},
+        {"id":"p3","type":"page","label":"Finish"},
+        {"id":"d","type":"text","label":"D"}
+      ]}""",
+    )
+    assertTrue(m.paged)
+    assertEquals(listOf("Survey", "Habitat", "Finish"), m.pages.map { it.title })
+    assertEquals(listOf(listOf("a"), listOf("b", "c"), listOf("d")), m.pages.map { p -> p.questions.map { it.id } })
+  }
+
+  @Test
+  fun aFormWithoutPageBreaksIsOnePage() {
+    val m = parse("""{"title":"T","questions":[{"id":"a","type":"text","label":"A"}]}""")
+    assertFalse(m.paged)
+    assertEquals(1, m.pages.size)
+  }
+
+  @Test
+  fun aLeadingPageBreakDoesNotMakeAnEmptyFirstPage() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"p1","type":"page","label":"One"},{"id":"a","type":"text","label":"A"},
+        {"id":"p2","type":"page","label":"Two"},{"id":"b","type":"text","label":"B"}
+      ]}""",
+    )
+    assertEquals(listOf("One", "Two"), m.pages.map { it.title })
+  }
+
+  @Test
+  fun attachmentLimitsAreKept() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"au","type":"audio","label":"Au","maxCount":2,"maxDurationSec":30,"maxBytes":1000},
+        {"id":"f","type":"file","label":"F","accept":".pdf"}
+      ]}""",
+    )
+    val (au, f) = m.questions
+    assertEquals(2, au.maxCount)
+    assertEquals(30, au.maxDurationSec)
+    assertEquals(1000L, au.maxBytes)
+    assertEquals(".pdf", f.accept)
+    assertEquals("f", m.find("f")?.id)
   }
 
   @Test
@@ -93,5 +166,18 @@ class FormModelParserTest {
     val stripped = FormModelParser.withoutQuestion(schema, "loc")
     assertFalse("loc" in stripped.toString().replace("geometryQuestionId\":\"loc", ""))
     assertNull(FormModelParser.withoutQuestion(schema, null)["nothing"])
+  }
+
+  @Test
+  fun aBarcodeQuestionKeepsItsAcceptedFormats() {
+    val schema = Json.parseToJsonElement(
+      """{"title":"T","questions":[
+        {"id":"a","type":"barcode","label":"A","formats":["code128","qr"]},
+        {"id":"b","type":"barcode","label":"B"}
+      ]}""",
+    ).jsonObject
+    val model = FormModelParser.parse(schema)
+    assertEquals(listOf("code128", "qr"), model.find("a")!!.formats)
+    assertEquals(emptyList<String>(), model.find("b")!!.formats)
   }
 }

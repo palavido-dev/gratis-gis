@@ -4,11 +4,16 @@ package org.gratisgis.field.ui.formcapture
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.net.Uri
+import android.provider.OpenableColumns
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -16,6 +21,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -26,7 +32,11 @@ import org.gratisgis.field.core.database.DraftEntity
 import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.engine.CallResult
+import org.gratisgis.field.core.location.GpsBanners
 import org.gratisgis.field.core.location.GpsFix
+import org.gratisgis.field.feature.forms.BlobFacts
+import org.gratisgis.field.feature.camera.FileTooLargeException
+import org.gratisgis.field.feature.camera.MediaSaver
 import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.capture.FieldEnginePlacement
 import org.gratisgis.field.ui.capture.FeatureStamps
@@ -37,8 +47,12 @@ import org.gratisgis.field.feature.forms.R as FormsR
 import org.gratisgis.field.feature.forms.SubmitOutcome
 import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.FormModel
+import org.gratisgis.field.feature.forms.model.PickListResolver
+import org.gratisgis.field.feature.forms.model.SchemaDrift
+import org.gratisgis.field.feature.forms.ui.BlobInfo
 import org.gratisgis.field.feature.sync.FeatureEdit
 import org.gratisgis.field.feature.sync.FeatureQueue
+import org.gratisgis.field.feature.sync.PickListRefs
 import java.time.Instant
 import java.util.UUID
 
@@ -52,6 +66,10 @@ data class FormCaptureState(
   /** The form needs a newer engine than this build carries: nothing
    *  can be filled in, and [message] says to update. */
   val drainOnly: Boolean = false,
+  /** The layer's schema changed since this record was started (screen `1g`). */
+  val driftWarning: Boolean = false,
+  /** What the device holds for each captured file the form shows, by blob id. */
+  val blobs: Map<String, BlobInfo> = emptyMap(),
 )
 
 /**
@@ -96,6 +114,9 @@ class FormCaptureViewModel(
    * is using both. Resuming the draft opens a new view model.
    */
   @Volatile private var closed = false
+  /** The layer schema hash the record was started against; null for a draft saved before it was kept. */
+  private var capturedHash: String? = layer.schemaHash
+  private var blobWatch: kotlinx.coroutines.Job? = null
   private var photoWatch: kotlinx.coroutines.Job? = null
   private val persistLock = Mutex()
   /** Answers are applied one at a time, each on the result of the last. */
@@ -109,18 +130,21 @@ class FormCaptureViewModel(
     _state.update { it.copy(busy = true, message = null) }
     try {
       val account = scope ?: error("Signed out. Sign in to fill in this form.")
-      val schema: JsonObject
+      val rawSchema: JsonObject
       val requiredVersion: Int?
       if (formId != null) {
         val form = app.db.forms().get(formId)
           ?: error("Form $formId not cached. Download the collection offline first.")
-        schema = json.parseToJsonElement(form.schemaJson).jsonObject
+        rawSchema = json.parseToJsonElement(form.schemaJson).jsonObject
         requiredVersion = form.requiredEngineVersion
       } else {
-        schema = generatedSchema()
+        rawSchema = generatedSchema()
         requiredVersion = null
       }
       val engine = app.engine.await()
+      // A select question's choices come from its pick list: put them in
+      // before the engine or the renderer sees the form.
+      val schema = resolvePickLists(rawSchema)
       val tooNew = engineGate(requiredVersion, schema)
       if (tooNew != null) {
         _state.update { it.copy(drainOnly = true, message = tooNew) }
@@ -142,22 +166,58 @@ class FormCaptureViewModel(
           gpsFix = runCatching { GpsFix.fromEngineJson(json.parseToJsonElement(f).jsonObject) }.getOrNull()
         }
       }
-      val initial = draft?.let { json.parseToJsonElement(it.responseJson).jsonObject } ?: JsonObject(emptyMap())
-      val snap = s.open(initial)
-      _state.update { it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap) }
+      val saved = draft?.let { json.parseToJsonElement(it.responseJson).jsonObject } ?: JsonObject(emptyMap())
+      // The hash the draft was started against rides in its saved answers
+      // (see SchemaDrift); the engine never sees it. A draft from before
+      // it was kept cannot be compared, so it is not warned about.
+      if (draft != null) capturedHash = SchemaDrift.capturedHash(saved)
+      val drifted = draft != null && SchemaDrift.drifted(capturedHash, layer.schemaHash)
+      val snap = s.open(SchemaDrift.strip(saved))
+      _state.update { it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap, driftWarning = drifted) }
       // The camera's result holder is the one place a photo question's
       // blob ids live while the form is open: seed it from the restored
       // draft, then follow it (a photo taken or deleted in the camera
       // changes the answer here).
-      for (q in s.photoIds) {
-        // Always set, even when empty: a previous form's photos must not carry over.
+      for (q in s.blobIds) {
+        // Always set, even when empty: a previous form's files must not carry over.
         app.photoResults.set(q, AnswerCodec.toBlobIds(snap.response[q]))
       }
       photoWatch = viewModelScope.launch { app.photoResults.photos.collect { applyPhotos(s, it) } }
+      watchBlobs(s)
     } catch (t: Throwable) {
       _state.update { it.copy(message = t.message ?: t.toString()) }
     } finally {
       _state.update { it.copy(busy = false) }
+    }
+  }
+
+  /** Fill each pick list question's choices from the lists downloaded with the collection. */
+  private suspend fun resolvePickLists(schema: JsonObject): JsonObject {
+    val ids = PickListResolver.referencedIds(schema)
+    if (ids.isEmpty()) return schema
+    val lists = ids.mapNotNull { id ->
+      val row = app.db.forms().get(PickListRefs.key(id)) ?: return@mapNotNull null
+      val data = runCatching { json.parseToJsonElement(row.schemaJson).jsonObject }.getOrNull() ?: return@mapNotNull null
+      id to PickListResolver.choicesOf(data)
+    }.toMap()
+    return PickListResolver.resolve(schema, lists)
+  }
+
+  /** Keep [FormCaptureState.blobs] in step with the files the answers name. */
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  private fun watchBlobs(s: FormSession) {
+    if (s.blobIds.isEmpty()) return
+    blobWatch = viewModelScope.launch {
+      _state
+        .map { st -> s.blobIds.flatMap { AnswerCodec.toBlobIds(st.snapshot.response[it]) }.distinct().sorted() }
+        .distinctUntilChanged()
+        .flatMapLatest { ids -> app.blobStore.observe(ids) }
+        .collect { rows ->
+          s.blobFacts = rows.associate { it.id to BlobFacts(it.fileName, it.mimeType, it.sizeBytes) }
+          _state.update { st ->
+            st.copy(blobs = rows.associate { it.id to BlobInfo(it.fileName, it.mimeType, it.sizeBytes, it.filePath) })
+          }
+        }
     }
   }
 
@@ -240,7 +300,7 @@ class FormCaptureViewModel(
   /** Make each photo question's answer the holder's list for it. */
   private suspend fun applyPhotos(s: FormSession, held: Map<String, List<String>>) {
     if (closed) return
-    for (q in s.photoIds) {
+    for (q in s.blobIds) {
       val want = held[q].orEmpty()
       val have = AnswerCodec.toBlobIds(_state.value.snapshot.response[q])
       if (want != have) setAnswer(q, AnswerCodec.fromBlobIds(want), null)
@@ -251,6 +311,117 @@ class FormCaptureViewModel(
   fun removePhoto(questionKey: String, blobId: String) {
     app.photoResults.remove(questionKey, blobId)
     viewModelScope.launch { runCatching { app.blobStore.delete(blobId) } }
+  }
+
+  fun addEntry(groupPath: String) {
+    val s = session ?: return
+    if (closed) return
+    viewModelScope.launch {
+      try {
+        answerLock.withLock {
+          if (closed) return@withLock
+          _state.update { it.copy(snapshot = s.addEntry(it.snapshot, groupPath), message = null) }
+          persist()
+        }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  fun removeEntry(groupPath: String, index: Int) {
+    val s = session ?: return
+    if (closed) return
+    viewModelScope.launch {
+      try {
+        answerLock.withLock {
+          if (closed) return@withLock
+          _state.update { it.copy(snapshot = s.removeEntry(it.snapshot, groupPath, index), message = null) }
+          persist()
+        }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  /** A signature was drawn: keep the PNG as the question's attachment. */
+  fun saveSignature(questionKey: String, png: ByteArray) {
+    viewModelScope.launch {
+      try {
+        val owner = scope ?: error("Signed out")
+        val row = MediaSaver(app.blobStore).saveBytes(photoTarget(questionKey), owner, png, "png", "image/png", "signature.png")
+        app.photoResults.add(questionKey, row.id)
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  /** A file the person picked for a file question: copy it into app-private storage. */
+  fun addPickedFile(questionKey: String, uri: Uri) {
+    viewModelScope.launch {
+      try {
+        val owner = scope ?: error("Signed out")
+        val resolver = getApplication<Application>().contentResolver
+        var name: String? = null
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+          if (c.moveToFirst()) name = c.getString(0)
+        }
+        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        // The question's own cap, never above the portal's, as the web does.
+        val cap = question(questionKey)?.maxBytes?.takeIf { it > 0 }?.let { minOf(it, MediaSaver.MAX_ATTACHMENT_BYTES) }
+          ?: MediaSaver.MAX_ATTACHMENT_BYTES
+        val ext = MediaSaver.safeExtension(name, "bin")
+        val input = resolver.openInputStream(uri) ?: error("The file could not be opened.")
+        val row = input.use {
+          MediaSaver(app.blobStore).copyFrom(
+            photoTarget(questionKey), owner, it, ext, mime, name ?: "file.$ext", cap,
+          )
+        }
+        app.photoResults.add(questionKey, row.id)
+      } catch (e: FileTooLargeException) {
+        val text = sizeText(e.limitBytes)
+        _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_file_too_large, text)) }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  private fun sizeText(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> "${(bytes / (1024.0 * 1024.0)).let { if (it == Math.floor(it)) it.toLong().toString() else String.format(java.util.Locale.ROOT, "%.1f", it) }} MB"
+    else -> "${(bytes + 1023) / 1024} KB"
+  }
+
+  /** A barcode was read: it becomes the question's answer, as if typed. */
+  fun scanned(questionKey: String, text: String) {
+    setAnswer(questionKey, JsonPrimitive(text), null)
+  }
+
+  /** The receiver's latest position for a location question, or null with no fix. */
+  fun currentLocation(): Pair<Double, Double>? {
+    val fix = app.locationSource.state.value.fix ?: return null
+    // An old fix is no fix: the form says there is none rather than using where the person was.
+    if (GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) return null
+    return fix.lat to fix.lon
+  }
+
+  /** The question as the form declares it, for the caps a recorder or picker honours. */
+  fun question(id: String) = _state.value.model?.find(id)
+
+  /** A scope that outlives the capture overlays, for saving a clip the overlay is closing on. */
+  val saveScope get() = viewModelScope
+
+  val blobStore get() = app.blobStore
+  val photoResults get() = app.photoResults
+  fun account(): org.gratisgis.field.core.database.AccountScope? = scope
+
+  /** The person has read the form change warning: the record now counts as started on this schema. */
+  fun dismissDrift() {
+    capturedHash = layer.schemaHash
+    _state.update { it.copy(driftWarning = false) }
+    viewModelScope.launch { runCatching { persist() } }
   }
 
   /** Write the draft now. */
@@ -275,7 +446,7 @@ class FormCaptureViewModel(
           formId = formId ?: layer.layerKey,
           layerKey = layer.layerKey,
           dataLayerId = layer.dataLayerId,
-          responseJson = snap.response.toString(),
+          responseJson = SchemaDrift.stamp(snap.response, capturedHash).toString(),
           updatedAt = Instant.now().toString(),
           ownerUserId = owner.userId,
           portal = owner.portal,
@@ -303,7 +474,8 @@ class FormCaptureViewModel(
       // leave it clean for the next one.
       closed = true
       photoWatch?.cancel()
-      session?.photoIds?.forEach { app.photoResults.clear(it) }
+      blobWatch?.cancel()
+      session?.blobIds?.forEach { app.photoResults.clear(it) }
       onDone()
     }
   }
@@ -314,12 +486,13 @@ class FormCaptureViewModel(
       // Closed first, so nothing in flight writes the draft back.
       closed = true
       photoWatch?.cancel()
+      blobWatch?.cancel()
       val id = _state.value.draftId
       runCatching {
         scope?.let { app.blobStore.deleteForFeature(it, collectionId, layer.dataLayerId, layer.layerKey, id) }
       }
       runCatching { app.db.drafts().delete(id) }
-      session?.photoIds?.forEach { app.photoResults.clear(it) }
+      session?.blobIds?.forEach { app.photoResults.clear(it) }
       onDone()
     }
   }
@@ -346,6 +519,12 @@ class FormCaptureViewModel(
               geometry,
               gpsFix,
             )
+            // Files for a question the engine pruned (it was hidden) are not
+            // part of the record: they would otherwise go up with it.
+            val kept = out.blobs.values.flatten().toSet()
+            for (row in app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, featureId)) {
+              if (row.fieldKey != null && row.id !in kept) app.blobStore.delete(row.id)
+            }
             // The photos may be sent now. This comes before the insert is
             // queued, never after: a drain between the two would send the
             // record without them. Released photos with no queued insert
@@ -368,7 +547,8 @@ class FormCaptureViewModel(
             submitted = true
             closed = true
             photoWatch?.cancel()
-            for (q in out.photos.keys) app.photoResults.clear(q)
+            blobWatch?.cancel()
+            for (q in out.blobs.keys) app.photoResults.clear(q)
             app.db.drafts().delete(featureId)
             _state.update { it.copy(snapshot = out.snapshot) }
             onDone()
@@ -384,7 +564,7 @@ class FormCaptureViewModel(
 
   override fun onCleared() {
     // The holder is shared: leave nothing of this form for the next.
-    session?.photoIds?.forEach { app.photoResults.clear(it) }
+    session?.blobIds?.forEach { app.photoResults.clear(it) }
     // The answers are written after every change; this only covers a
     // change still in flight when the screen is torn down.
     // Off the main thread: a slow disk must never hold the UI.
