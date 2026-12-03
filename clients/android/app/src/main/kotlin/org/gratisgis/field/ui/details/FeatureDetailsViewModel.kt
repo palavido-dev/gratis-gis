@@ -38,6 +38,8 @@ data class FeatureDetailsState(
   val canEdit: Boolean = false,
   /** Whether the shape can be moved vertex by vertex here. */
   val canMove: Boolean = false,
+  /** The own-edit window: Closed hides edit, move and delete, Open says how long is left. */
+  val window: EditWindow = EditWindow.Unlimited,
   val confirmDelete: Boolean = false,
   val busy: Boolean = false,
   val message: String? = null,
@@ -87,6 +89,15 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         FormReadout.rows(session.model.questions, snap.response, snap.states, words)
       }
       val vertexEdit = org.gratisgis.field.feature.capture.VertexEdit.of(feature.geometry)
+      val collectionData = app.db.collections().get(ref.collectionId)?.dataJson
+        ?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+      val window = OwnEditWindow.of(
+        feature.properties,
+        OwnEditWindow.windowOf(collectionData),
+        layerLimitsToOwnRows = feature.layer.editingPolicy == "own-rows-only",
+        now = java.time.Instant.now(),
+      )
+      val open = feature.layer.addable && window != EditWindow.Closed
       _state.update {
         it.copy(
           loading = false,
@@ -95,8 +106,9 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
           place = placeText(feature.geometry),
           kind = GeometryKind.from(feature.layer.geometryType),
           queued = feature.queued,
-          canEdit = feature.layer.addable,
-          canMove = feature.layer.addable && vertexEdit != null,
+          canEdit = open,
+          canMove = open && vertexEdit != null,
+          window = window,
           message = form.tooNewMessage,
         )
       }

@@ -233,6 +233,7 @@ class QueueDrain(
           portal.insertFeatures(
             r.dataLayerId, r.layerKey,
             InsertFeaturesRequest(listOf(FeatureInsert(r.globalId, geometry ?: JsonNull, withPhotos))),
+            dataCollectionId = r.collectionId,
           )
         }
         "update" -> {
@@ -248,10 +249,12 @@ class QueueDrain(
             r.dataLayerId, r.layerKey, r.globalId, patch, geometry,
             baseObservationId = r.baseObservationId,
             checkOnly = true,
+            dataCollectionId = r.collectionId,
           )
           val written = portal.patchFeature(
             r.dataLayerId, r.layerKey, r.globalId, patch, geometry,
             baseObservationId = r.baseObservationId,
+            dataCollectionId = r.collectionId,
           )
           head = FeatureHeadRebase.headFromResponse(written)
         }
@@ -260,10 +263,12 @@ class QueueDrain(
             r.dataLayerId, r.layerKey, r.globalId,
             baseObservationId = r.baseObservationId,
             checkOnly = true,
+            dataCollectionId = r.collectionId,
           )
           portal.deleteFeature(
             r.dataLayerId, r.layerKey, r.globalId,
             baseObservationId = r.baseObservationId,
+            dataCollectionId = r.collectionId,
           )
         }
         else -> return Replay.Refused(message("sync.unknownOp", "op" to JsonPrimitive(r.op)), terminal = true)
@@ -366,7 +371,7 @@ class QueueDrain(
    *  other failure propagates and is handled like a failed send. */
   private suspend fun insertLanded(r: QueueEntity): Boolean {
     val text = try {
-      portal.getFeaturesByEntity(r.dataLayerId, r.layerKey, r.globalId)
+      portal.getFeaturesByEntity(r.dataLayerId, r.layerKey, r.globalId, r.collectionId)
     } catch (_: PortalError.NotFound) {
       return false
     }

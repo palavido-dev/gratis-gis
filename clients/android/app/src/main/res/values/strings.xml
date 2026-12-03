@@ -55,4 +55,17 @@
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
     </plurals>
+    <string name="details_window_closed">This record can no longer be changed. The time for editing it has passed.</string>
+    <plurals name="details_window_days">
+        <item quantity="one">%1$d day left to edit</item>
+        <item quantity="other">%1$d days left to edit</item>
+    </plurals>
+    <plurals name="details_window_hours">
+        <item quantity="one">%1$d hour left to edit</item>
+        <item quantity="other">%1$d hours left to edit</item>
+    </plurals>
+    <plurals name="details_window_minutes">
+        <item quantity="one">%1$d minute left to edit</item>
+        <item quantity="other">%1$d minutes left to edit</item>
+    </plurals>
 </resources>

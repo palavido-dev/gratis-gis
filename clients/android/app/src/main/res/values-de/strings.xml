@@ -55,4 +55,17 @@
         <item quantity="one">%1$d Foto</item>
         <item quantity="other">%1$d Fotos</item>
     </plurals>
+    <string name="details_window_closed">Dieser Datensatz kann nicht mehr geändert werden. Die Bearbeitungszeit ist abgelaufen.</string>
+    <plurals name="details_window_days">
+        <item quantity="one">Noch %1$d Tag zum Bearbeiten</item>
+        <item quantity="other">Noch %1$d Tage zum Bearbeiten</item>
+    </plurals>
+    <plurals name="details_window_hours">
+        <item quantity="one">Noch %1$d Stunde zum Bearbeiten</item>
+        <item quantity="other">Noch %1$d Stunden zum Bearbeiten</item>
+    </plurals>
+    <plurals name="details_window_minutes">
+        <item quantity="one">Noch %1$d Minute zum Bearbeiten</item>
+        <item quantity="other">Noch %1$d Minuten zum Bearbeiten</item>
+    </plurals>
 </resources>

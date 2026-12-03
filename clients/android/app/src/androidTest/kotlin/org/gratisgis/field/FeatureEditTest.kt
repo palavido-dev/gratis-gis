@@ -127,6 +127,7 @@ class FeatureEditTest {
     assertEquals(1, result.synced)
     val patch = portal.requests.single { it.method == "PATCH" }
     assertTrue(patch.path.endsWith("/features/feat-point-1"))
+    assertEquals("the server enforces the own-edit window from this header", ids.COLLECTION, patch.dataCollectionId)
     assertTrue(patch.body!!.contains("obs-feat-point-1"))
     assertTrue(patch.body!!.contains("Pool A renamed"))
     assertTrue(queue().isEmpty())

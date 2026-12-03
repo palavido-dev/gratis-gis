@@ -44,13 +44,15 @@ class ConflictReapplier(private val db: FieldDatabase, private val portal: Porta
           portal.patchFeature(
             row.dataLayerId, row.layerKey, plan.featureId, plan.properties, plan.geometry,
             baseObservationId = plan.baseObservationId,
+            dataCollectionId = row.collectionId,
           )
         is ConflictReapplyPlan.Delete ->
-          portal.deleteFeature(row.dataLayerId, row.layerKey, plan.featureId, baseObservationId = plan.baseObservationId)
+          portal.deleteFeature(row.dataLayerId, row.layerKey, plan.featureId, baseObservationId = plan.baseObservationId, dataCollectionId = row.collectionId)
         is ConflictReapplyPlan.Post ->
           portal.insertFeatures(
             row.dataLayerId, row.layerKey,
             InsertFeaturesRequest(listOf(FeatureInsert(plan.globalId, plan.geometry ?: JsonNull, plan.properties))),
+            dataCollectionId = row.collectionId,
           )
       }
     } catch (e: PortalError.Conflict) {

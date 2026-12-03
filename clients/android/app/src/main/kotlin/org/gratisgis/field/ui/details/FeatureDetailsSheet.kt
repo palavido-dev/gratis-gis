@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -121,6 +122,24 @@ fun FeatureDetailsSheet(
         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("feature.details.message"))
       }
 
+      if (!s.loading && !s.missing) {
+        when (val w = s.window) {
+          EditWindow.Closed -> Text(
+            stringResource(R.string.details_window_closed),
+            style = MaterialTheme.typography.bodySmall,
+            color = Contour.colors.muted,
+            modifier = Modifier.testTag("feature.window.closed"),
+          )
+          is EditWindow.Open -> Text(
+            windowLeftText(w.millis),
+            style = MaterialTheme.typography.bodySmall,
+            color = Contour.colors.muted,
+            modifier = Modifier.testTag("feature.window.left"),
+          )
+          EditWindow.Unlimited -> Unit
+        }
+      }
+
       if (s.canEdit && !s.loading && !s.missing) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.fillMaxWidth()) {
           Button(
@@ -158,5 +177,18 @@ fun FeatureDetailsSheet(
       },
       modifier = Modifier.testTag("feature.delete.dialog"),
     )
+  }
+}
+
+/** "3 days left to edit", in the largest whole unit. */
+@Composable
+private fun windowLeftText(millis: Long): String {
+  val days = millis / 86_400_000L
+  val hours = millis / 3_600_000L
+  val minutes = maxOf(1L, millis / 60_000L)
+  return when {
+    days >= 1 -> pluralStringResource(R.plurals.details_window_days, days.toInt(), days.toInt())
+    hours >= 1 -> pluralStringResource(R.plurals.details_window_hours, hours.toInt(), hours.toInt())
+    else -> pluralStringResource(R.plurals.details_window_minutes, minutes.toInt(), minutes.toInt())
   }
 }

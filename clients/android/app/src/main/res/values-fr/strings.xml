@@ -55,4 +55,17 @@
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
     </plurals>
+    <string name="details_window_closed">Cet enregistrement ne peut plus être modifié. Le délai de modification est écoulé.</string>
+    <plurals name="details_window_days">
+        <item quantity="one">%1$d jour restant pour modifier</item>
+        <item quantity="other">%1$d jours restants pour modifier</item>
+    </plurals>
+    <plurals name="details_window_hours">
+        <item quantity="one">%1$d heure restante pour modifier</item>
+        <item quantity="other">%1$d heures restantes pour modifier</item>
+    </plurals>
+    <plurals name="details_window_minutes">
+        <item quantity="one">%1$d minute restante pour modifier</item>
+        <item quantity="other">%1$d minutes restantes pour modifier</item>
+    </plurals>
 </resources>
