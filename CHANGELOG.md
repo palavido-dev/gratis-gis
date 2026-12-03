@@ -6,6 +6,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-03
+
+Minor release. Upgrading adds a 30 day limit on how long collectors can edit their own records (see Editing your own records below); everything else is additive.
+
 - Fixed the sample data layers failing to open with "Cannot read properties of undefined (reading 'slice')". The data layer's Provenance section now copes with layers that have no importer or import date recorded (#1050).
 - Android field app: a new look that follows the field PWA. Larger text (nothing under 13sp), the PWA's neutral greys with a pure black dark mode and teal accent, darker secondary text for reading in sun, Lucide icons, and 48dp touch targets. The first step of a redesign; the layout changes follow.
 - Android field app: the bottom tab bar is gone. Collections is the home screen, in the style of the field web app: a large title, your account at the top left, the Outbox at the top right with a count while anything waits, and pull down to refresh. Tapping a collection that is on the phone opens its map; its three dots open its page (update, offline areas, drafts). The map has a back arrow, and Sign out is in Account.
@@ -30,6 +34,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Android field app: a collection you have not downloaded now opens on the Map tab while you are online, drawn from the portal and marked "online only", with a button to open its page and download it.
 - Android field app: the background sync now tells the portal what is still waiting on the phone (which collections, how many edits, how old, and why one was refused), the same details the web field app sends, so an admin sees it on the Field Device Queues page. What was collected is never part of it.
 - Android field app: forms now draw repeating groups (add and remove entries), signatures (drawn on the screen and saved as a PNG attachment), location questions (typed, or taken from the GPS), barcode and QR questions (scanned with the camera, or typed), pick lists (downloaded with the collection and kept for offline use), audio recordings and picked files. A form with page breaks is filled one page at a time with Back and Next, and a record started before the layer's fields changed shows a warning to review the answers before it is sent.
+- Sign-in methods: Admin, Security, Add OpenID Connect can now read a provider's discovery address (its issuer address) and fill in the authorize and token addresses for you. You can also choose the role new people get on first sign-in, Viewer or Contributor (Viewer by default, so nothing changes unless you pick otherwise). A provider on a private network, such as a self-hosted Authentik, Authelia or Keycloak, can be allowed by listing its host name in the new `OIDC_ALLOWED_HOSTS` setting, which only the server's environment can set (#1031).
+- Docs: a new guide, Sign in with your own identity provider, with the steps and recipes for Authentik, Microsoft Entra ID, Okta, Google Workspace, Authelia and another Keycloak. The `OIDC_ISSUER` comment in `.env.example` no longer claims it adds a provider (#1030).
+- The public demo banner ("Public demo. It resets every day...") is hidden once you are signed in. It only ever shows on a test instance (#1037).
+- Security: raised the `tar` override to 8.1.0 for two new advisories (GHSA-xm6h-2993-3ch9, GHSA-9hmx-4f52-v64x). It only affects the build of one dependency, not the running portal (#1033).
 
 ## [2.0.2] - 2026-12-02
 
