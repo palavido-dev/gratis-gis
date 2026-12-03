@@ -27,3 +27,17 @@ export const PUBLIC_HELP_ORIGIN = 'https://gratisgis.org';
 export function publicHelpUrl(slug: string): string {
   return slug ? `${PUBLIC_HELP_ORIGIN}/help/${slug}/` : `${PUBLIC_HELP_ORIGIN}/help/`;
 }
+
+/**
+ * Whether the landing page shows the public-demo banner. It is for
+ * visitors who have not signed in: it points them at the test
+ * accounts on the sign-in page, which means nothing to someone who is
+ * already signed in. Decided on the server from the session, so a
+ * signed-in visitor never sees it appear and vanish.
+ */
+export function showPublicTestingBanner(
+  publicTesting: boolean,
+  usableSession: boolean,
+): boolean {
+  return publicTesting && !usableSession;
+}
