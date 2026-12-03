@@ -76,13 +76,14 @@ class ReceiverTest {
 
   private val link = object : GnssTransport {
     override fun open(choice: ReceiverChoice): GnssConnection = object : GnssConnection {
-      private var sent = false
+      private var at = 0
       private val closed = CountDownLatch(1)
       override fun read(buffer: ByteArray): Int {
-        if (!sent) {
-          sent = true
-          System.arraycopy(rtkBytes, 0, buffer, 0, rtkBytes.size)
-          return rtkBytes.size
+        if (at < rtkBytes.size) {
+          val n = minOf(buffer.size, rtkBytes.size - at)
+          System.arraycopy(rtkBytes, at, buffer, 0, n)
+          at += n
+          return n
         }
         closed.await()
         return -1

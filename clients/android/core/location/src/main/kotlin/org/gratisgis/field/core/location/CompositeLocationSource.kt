@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -69,6 +70,13 @@ class CompositeLocationSource(
     publish()
     s.launch { device.state.collect { publish() } }
     s.launch { external.state.collect { publish() } }
+    // A receiver that goes quiet sends nothing to re-judge it by: look again every second.
+    s.launch {
+      while (true) {
+        delay(1_000)
+        publish()
+      }
+    }
   }
 
   @Synchronized

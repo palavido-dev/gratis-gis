@@ -540,4 +540,5 @@ private fun Problems(ui: CaptureUiState) {
 
 /** One decimal under 10 m, whole metres above, with the locale's own separator. */
 internal fun formatMetres(m: Double): String =
-  if (m < 10.0) String.format(Locale.getDefault(), "%.1f", m) else String.format(Locale.getDefault(), "%.0f", m)
+  if (m < 1.0) String.format(Locale.getDefault(), "%.2f", m)
+  else if (m < 10.0) String.format(Locale.getDefault(), "%.1f", m) else String.format(Locale.getDefault(), "%.0f", m)
