@@ -89,6 +89,8 @@ class ShellNavigationTest {
     waitForTag("collections.thumb")
     // Nothing is on the device yet: a grey dot, and a chip as tall as a finger that opens the page.
     compose.onNodeWithTag("collections.dot.off").assertIsDisplayed()
+    // The state is also said in words, so it does not rest on colour.
+    compose.onNodeWithTag("collections.state.off").assertIsDisplayed()
     val chip = compose.onNodeWithTag("collections.manage").getBoundsInRoot()
     org.junit.Assert.assertTrue("the chip is at least 36dp tall, was ${chip.bottom - chip.top}", chip.bottom - chip.top >= 36.dp)
     shot("shell-collection-card")

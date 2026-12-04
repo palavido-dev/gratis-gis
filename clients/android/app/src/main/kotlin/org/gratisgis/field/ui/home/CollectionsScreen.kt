@@ -4,7 +4,6 @@ package org.gratisgis.field.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -161,7 +160,6 @@ private fun CollectionCard(
   onOpen: () -> Unit,
   onManage: () -> Unit,
 ) {
-  val state = stringResource(if (downloaded) R.string.collections_downloaded else R.string.collections_not_downloaded)
   Row(
     Modifier
       .fillMaxWidth()
@@ -173,7 +171,7 @@ private fun CollectionCard(
   ) {
     // The thumbnail tile. The portal's own thumbnail is an SVG, which the app cannot draw without a
     // new dependency, so the tile is drawn here: an accent tile with the collection icon.
-    Box(Modifier.size(width = 96.dp, height = 64.dp).semantics { contentDescription = state }.testTag("collections.thumb")) {
+    Box(Modifier.size(width = 96.dp, height = 64.dp).testTag("collections.thumb")) {
       Box(
         Modifier
           .fillMaxSize()
@@ -198,6 +196,14 @@ private fun CollectionCard(
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
       Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
       Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), verticalAlignment = Alignment.CenterVertically) {
+        // The state in words and a glyph, not only the dot's colour: it must read in sunlight. The title
+        // comes first in reading order, so TalkBack says the name, then where the collection is.
+        StatusChip(
+          stringResource(if (downloaded) R.string.collections_state_on else R.string.collections_state_off),
+          if (downloaded) FieldTone.Success else FieldTone.Neutral,
+          if (downloaded) FieldIcons.check else FieldIcons.cloudOff,
+          modifier = Modifier.testTag(if (downloaded) "collections.state.on" else "collections.state.off"),
+        )
         StatusChip(
           stringResource(R.string.collections_manage_chip),
           FieldTone.Neutral,
