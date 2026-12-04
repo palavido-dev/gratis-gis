@@ -4,6 +4,8 @@ package org.gratisgis.field
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -371,6 +373,12 @@ class FormTypesTest {
     flow.waitForTag("form.input.b")
     assertTrue(absent("form.input.a"))
     Screenshots.captureScreen("form-mode-page-2")
+    // Back and Next share one row, and Next takes the rest of the width at a glove-sized height
+    // (it used to be squeezed into a tall narrow pill by a third button).
+    val next = compose.onNodeWithTag("form.page.next").getBoundsInRoot()
+    assertTrue("Next is wide, was ${next.width}", next.width >= 150.dp)
+    assertTrue("Next is at least 56dp tall, was ${next.height}", next.height >= 56.dp)
+    assertTrue("Next is not taller than wide", next.height < next.width)
     // Back keeps what was typed.
     flow.tap("form.page.back")
     flow.waitForTag("form.input.a")
