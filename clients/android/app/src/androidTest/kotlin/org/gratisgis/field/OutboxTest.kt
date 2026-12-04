@@ -129,12 +129,15 @@ class OutboxTest {
 
   @Test
   fun everySavedEditIsAlsoRememberedForTheRecentList() {
-    queueInserts(2)
-    val remembered = runBlocking(Dispatchers.IO) {
+    fun remembered() = runBlocking(Dispatchers.IO) {
       app.db.submissions().observeSince(FixturePortal.Ids.COLLECTION, "1970-01-01T00:00:00Z").first()
     }
-    assertEquals(2, remembered.size)
-    assertTrue(remembered.all { it.op == "insert" && it.lat == 38.3 })
+    // The database is shared with the other tests in this class, so look at what this one adds.
+    val before = remembered().map { it.id }.toSet()
+    queueInserts(2)
+    val added = remembered().filter { it.id !in before }
+    assertEquals(2, added.size)
+    assertTrue(added.all { it.op == "insert" && it.lat == 38.3 })
   }
 
   private fun put(vararg rows: QueueEntity) = runBlocking(Dispatchers.IO) { rows.forEach { app.db.queue().upsert(it) } }
