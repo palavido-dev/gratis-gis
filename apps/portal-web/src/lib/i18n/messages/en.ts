@@ -1009,6 +1009,8 @@ export const en = {
     noForms: 'This collection has no forms you can add to.',
     locating: 'Finding your location...',
     locationFailed: 'Could not get your location. Allow location access and try again.',
+    retry: 'Try again',
+    cancel: 'Cancel',
   },
   // PostGIS connection wizard (#162).
   postgisConnectionBuilder: {

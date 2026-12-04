@@ -962,6 +962,8 @@ export const de: Partial<CatalogShape> = {
     noForms: 'Zu dieser Erfassung gibt es keine Formulare, zu denen Sie etwas hinzufügen können.',
     locating: 'Standort wird ermittelt...',
     locationFailed: 'Ihr Standort konnte nicht ermittelt werden. Erlauben Sie den Standortzugriff und versuchen Sie es erneut.',
+    retry: 'Erneut versuchen',
+    cancel: 'Abbrechen',
   },
   // PostGIS connection wizard (#162).
   postgisConnectionBuilder: {

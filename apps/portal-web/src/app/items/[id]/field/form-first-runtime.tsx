@@ -37,6 +37,7 @@ interface Props {
 
 interface SentRow {
   featureId: string;
+  dataLayerId: string;
   layerKey: string;
   at: number;
 }
@@ -259,7 +260,7 @@ export function FormFirstRuntime({
                   ) : (
                     <button
                       type="button"
-                      disabled={!canAdd || locating !== null}
+                      disabled={!canAdd || (locating !== null && !gpsFailed)}
                       onClick={() => start(layer)}
                       className={`mt-3 inline-flex h-11 items-center justify-center gap-2 rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground hover:opacity-90 disabled:opacity-50 ${
                         single ? 'w-full' : ''
@@ -280,9 +281,27 @@ export function FormFirstRuntime({
         )}
 
         {locating ? (
-          <p role="status" className="text-sm text-muted">
-            {gpsFailed ? t('formFirst.locationFailed') : t('formFirst.locating')}
-          </p>
+          <div role="status" className="space-y-2 text-sm text-muted">
+            <p>{gpsFailed ? t('formFirst.locationFailed') : t('formFirst.locating')}</p>
+            <div className="flex gap-2">
+              {gpsFailed ? (
+                <button
+                  type="button"
+                  onClick={() => gps.start()}
+                  className="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm font-medium text-accent hover:bg-surface-2"
+                >
+                  {t('formFirst.retry')}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setLocating(null)}
+                className="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm font-medium text-ink-1 hover:bg-surface-2"
+              >
+                {t('formFirst.cancel')}
+              </button>
+            </div>
+          </div>
         ) : null}
 
         <section>
@@ -297,7 +316,9 @@ export function FormFirstRuntime({
                 .slice()
                 .reverse()
                 .map((row) => {
-                  const layer = forms.find((l) => l.layerKey === row.layerKey);
+                  const layer = forms.find(
+                    (l) => l.dataLayerId === row.dataLayerId && l.layerKey === row.layerKey,
+                  );
                   return (
                     <li
                       key={row.featureId}
@@ -341,7 +362,15 @@ export function FormFirstRuntime({
               layer: childLayer,
               mode: 'add',
               featureId: newGlobalId(),
-              geometry: null,
+              // A point child is captured at the current fix, as on the
+              // map; a table child has no location.
+              geometry:
+                childLayer.geometryType === 'point' && gps.position
+                  ? {
+                      type: 'Point',
+                      coordinates: [gps.position.lon, gps.position.lat],
+                    }
+                  : null,
               presetAttributes: { [parentFkColumn]: parentFeatureId },
             })
           }
@@ -359,7 +388,12 @@ export function FormFirstRuntime({
             const done = formModal;
             setSent((rows) => [
               ...rows,
-              { featureId: done.featureId, layerKey: done.layer.layerKey, at: Date.now() },
+              {
+                featureId: done.featureId,
+                dataLayerId: done.layer.dataLayerId,
+                layerKey: done.layer.layerKey,
+                at: Date.now(),
+              },
             ]);
             setFormModal((cur) => (cur && cur.featureId === done.featureId ? null : cur));
             void refreshWaiting();
@@ -367,7 +401,20 @@ export function FormFirstRuntime({
           onLocalWriteApplied={() => void refreshWaiting()}
           onBlobUploadFailed={() => void refreshWaiting()}
           onCoveredHeightChange={() => {}}
-          onUpdatePoint={() => {}}
+          onUpdatePoint={() => {
+            // Move the new point to the latest fix, which is still being
+            // watched. Only a point being added has a place to move.
+            const fix = gps.position;
+            if (!fix) return;
+            setFormModal((prev) =>
+              prev && prev.mode === 'add' && prev.layer.geometryType === 'point'
+                ? {
+                    ...prev,
+                    geometry: { type: 'Point', coordinates: [fix.lon, fix.lat] },
+                  }
+                : prev,
+            );
+          }}
         />
       ) : null}
     </div>

@@ -964,6 +964,8 @@ export const es: Partial<CatalogShape> = {
     noForms: 'Esta recopilación no tiene formularios a los que puedas añadir.',
     locating: 'Buscando tu ubicación...',
     locationFailed: 'No se pudo obtener tu ubicación. Permite el acceso a la ubicación e inténtalo de nuevo.',
+    retry: 'Reintentar',
+    cancel: 'Cancelar',
   },
   // PostGIS connection wizard (#162).
   postgisConnectionBuilder: {
