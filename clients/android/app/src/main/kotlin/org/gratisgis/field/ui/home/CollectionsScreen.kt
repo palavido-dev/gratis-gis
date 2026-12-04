@@ -13,6 +13,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -151,6 +153,7 @@ fun CollectionsScreen(
  * under it and a chevron. The whole card opens the collection; the chip opens its page (updates,
  * offline areas, drafts), which the old kebab button did without saying so.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CollectionCard(
   title: String,
@@ -194,7 +197,8 @@ private fun CollectionCard(
     }
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
       Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-      Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), verticalAlignment = Alignment.CenterVertically) {
+      // Chips wrap to a second line on a narrow screen instead of pushing Manage out of reach.
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
         // The state in words and a glyph, not only the dot's colour: it must read in sunlight. The title
         // comes first in reading order, so TalkBack says the name, then where the collection is.
         StatusChip(
