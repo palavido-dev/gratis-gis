@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field
 
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
@@ -99,6 +101,22 @@ class MapChromeTest {
     assertTrue("the stack shares one column", kotlin.math.abs(locate.center.x - add.center.x) < 2f && kotlin.math.abs(layers.center.x - add.center.x) < 2f)
     assertTrue("zoom stays at the top right", bounds("map.zoom_in").top < screen.center.y)
     Screenshots.captureScreen("map-thumb-stack-right")
+  }
+
+  @Test
+  fun everyMapControlIsAtLeastAsBigAsTheAddButton() {
+    openMap()
+    flow.waitForTag("capture.add")
+    val minimum = 56.dp
+    for (tag in listOf("map.layers", "map.locate", "map.zoom_in", "map.zoom_out", "map.compass", "capture.add")) {
+      val b = compose.onNodeWithTag(tag).getBoundsInRoot()
+      assertTrue("$tag is at least 56dp wide, was ${b.right - b.left}", b.right - b.left >= minimum)
+      assertTrue("$tag is at least 56dp tall, was ${b.bottom - b.top}", b.bottom - b.top >= minimum)
+    }
+    // Bigger buttons must not crowd each other: a gap between neighbours in the top-right column.
+    val zoomIn = bounds("map.zoom_in")
+    val zoomOut = bounds("map.zoom_out")
+    assertTrue("zoom buttons do not touch", zoomOut.top - zoomIn.bottom >= 4f)
   }
 
   @Test
