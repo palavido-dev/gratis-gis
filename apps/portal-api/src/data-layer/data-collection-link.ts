@@ -13,7 +13,7 @@ import type { PrismaService } from '../prisma/prisma.service.js';
  * layer make the server notify (and email) the owner of an arbitrary
  * data_collection, with text taken from the posted properties. It is
  * honoured only when the caller can read the data_collection and the
- * data_collection's map shows the layer being written.
+ * data_collection's map (or, for a form-first collection, its target list) shows the layer being written.
  *
  * The same header carries the deployment's own-edit window on edits and
  * deletes, which is why the result includes it.
@@ -40,15 +40,25 @@ export async function linkedDataCollection(
     return null;
   }
   if (dc.type !== 'data_collection') return null;
-  const mapId = (dc.data as { mapId?: unknown } | null)?.mapId;
-  if (typeof mapId !== 'string' || mapId.length === 0) return null;
-  const map = await prisma.item.findFirst({
-    where: { id: mapId },
-    select: { type: true, data: true, deletedAt: true },
-  });
-  if (!map || map.deletedAt !== null || map.type !== 'map') return null;
-  const deps = extractDependencies({ type: 'map', data: map.data });
-  if (!deps.itemIds.includes(dataLayerId)) return null;
+  const dcData = dc.data as { mapId?: unknown; targets?: unknown } | null;
+  const mapId = dcData?.mapId;
+  if (typeof mapId === 'string' && mapId.length > 0) {
+    const map = await prisma.item.findFirst({
+      where: { id: mapId },
+      select: { type: true, data: true, deletedAt: true },
+    });
+    if (!map || map.deletedAt !== null || map.type !== 'map') return null;
+    const deps = extractDependencies({ type: 'map', data: map.data });
+    if (!deps.itemIds.includes(dataLayerId)) return null;
+  } else {
+    // A form-first collection has no map; its own target list is the
+    // set of layers it may write to.
+    const targets = Array.isArray(dcData?.targets) ? dcData.targets : [];
+    const listed = targets.some(
+      (tg) => (tg as { dataLayerId?: unknown } | null)?.dataLayerId === dataLayerId,
+    );
+    if (!listed) return null;
+  }
   return {
     id: dc.id,
     title: dc.title,

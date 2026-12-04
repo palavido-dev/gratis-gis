@@ -525,3 +525,35 @@ describe('map geocoder and geocoder referencers', () => {
     expect(REFERENCER_TYPES).toContain('geocoding_service');
   });
 });
+
+describe('extractDependencies for data_collection', () => {
+  it('lists the map, the form bindings and the target layers', () => {
+    const result = extractDependencies({
+      type: 'data_collection' as const,
+      data: {
+        version: 1,
+        mapId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        formBindings: {
+          k: { formItemId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' },
+        },
+        targets: [{ dataLayerId: 'cccccccc-cccc-cccc-cccc-cccccccccccc' }],
+      },
+    });
+    expect([...result.itemIds].sort()).toEqual([
+      'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+      'cccccccc-cccc-cccc-cccc-cccccccccccc',
+    ]);
+  });
+
+  it('depends on its target layers when there is no map', () => {
+    const result = extractDependencies({
+      type: 'data_collection' as const,
+      data: {
+        version: 1,
+        targets: [{ dataLayerId: 'cccccccc-cccc-cccc-cccc-cccccccccccc' }],
+      },
+    });
+    expect(result.itemIds).toEqual(['cccccccc-cccc-cccc-cccc-cccccccccccc']);
+  });
+});

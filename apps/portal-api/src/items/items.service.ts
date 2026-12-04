@@ -15,6 +15,7 @@ import {
   defaultThumbnailDesign,
   findUnsafeMapColors,
   safeNavigationUrl,
+  COLLECTION_ENTRIES,
   isValidOwnEditWindow,
   isShareClipGeometry,
   sanitizeAttributionHtml,
@@ -736,6 +737,50 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
     if (win !== undefined && win !== null && !isValidOwnEditWindow(win)) {
       throw new BadRequestException(
         'ownEditWindow must be an ISO 8601 duration such as P30D, between one second and ten years, or null.',
+      );
+    }
+    const dcd = data as {
+      mapId?: unknown;
+      targets?: unknown;
+      entry?: unknown;
+    };
+    if (
+      dcd.entry !== undefined &&
+      !(COLLECTION_ENTRIES as readonly unknown[]).includes(dcd.entry)
+    ) {
+      throw new BadRequestException(
+        "entry must be 'map', 'form' or 'auto'.",
+      );
+    }
+    if (dcd.targets !== undefined) {
+      const ok =
+        Array.isArray(dcd.targets) &&
+        dcd.targets.length <= 50 &&
+        dcd.targets.every((tg) => {
+          const o = tg as { dataLayerId?: unknown; layerKey?: unknown } | null;
+          return (
+            !!o &&
+            typeof o.dataLayerId === 'string' &&
+            o.dataLayerId.length > 0 &&
+            (o.layerKey === undefined || typeof o.layerKey === 'string')
+          );
+        });
+      if (!ok) {
+        throw new BadRequestException(
+          'targets must be a list of up to 50 { dataLayerId, layerKey? } entries.',
+        );
+      }
+    }
+    const hasMap = typeof dcd.mapId === 'string' && dcd.mapId.length > 0;
+    const hasTargets = Array.isArray(dcd.targets) && dcd.targets.length > 0;
+    if (!hasMap && !hasTargets) {
+      throw new BadRequestException(
+        'A data collection needs a map or at least one target layer.',
+      );
+    }
+    if (dcd.entry === 'map' && !hasMap) {
+      throw new BadRequestException(
+        "entry 'map' needs a map; pick a map or use entry 'form'.",
       );
     }
   }

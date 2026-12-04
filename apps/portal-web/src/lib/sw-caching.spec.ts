@@ -286,4 +286,23 @@ describe('sw.js field runtime page cache', () => {
     const offline = await fetchVia(w, PAGE, { mode: 'navigate' });
     expect(await offline!.text()).toContain('read only');
   });
+
+  it('does not let a ?entry= visit replace the default copy', async () => {
+    const w = loadWorker('1');
+    w.fetchMock.mockResolvedValueOnce(html(true));
+    await fetchVia(w, PAGE, { mode: 'navigate' });
+    // The other entry of the same collection, signed in too.
+    w.fetchMock.mockResolvedValueOnce(
+      new Response(
+        '<html><head><meta name="gg-field-signed-in" content="1"/></head><body>other entry</body></html>',
+        { status: 200, headers: { 'content-type': 'text/html' } },
+      ),
+    );
+    await fetchVia(w, `${PAGE}?entry=map`, { mode: 'navigate' });
+    w.fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+    const offline = await fetchVia(w, PAGE, { mode: 'navigate' });
+    const text = await offline!.text();
+    expect(text).toContain('Add');
+    expect(text).not.toContain('other entry');
+  });
 });

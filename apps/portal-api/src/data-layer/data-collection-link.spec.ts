@@ -10,7 +10,12 @@ const MAP = '50000000-0000-4000-8000-000000000003';
 const DC = '50000000-0000-4000-8000-000000000004';
 const user = { id: 'u' } as AuthUser;
 
-function deps(opts: { readable?: boolean; type?: string; mapLayers?: string[] }) {
+function deps(opts: {
+  readable?: boolean;
+  type?: string;
+  mapLayers?: string[];
+  data?: unknown;
+}) {
   const items = {
     get: jest.fn(async () => {
       if (opts.readable === false) throw new NotFoundException();
@@ -19,7 +24,7 @@ function deps(opts: { readable?: boolean; type?: string; mapLayers?: string[] })
         title: 'Survey',
         ownerId: 'owner',
         type: opts.type ?? 'data_collection',
-        data: { mapId: MAP },
+        data: opts.data ?? { mapId: MAP },
       };
     }),
   };
@@ -69,6 +74,32 @@ describe('x-data-collection-id is honoured only when linked', () => {
 
   it('ignores an item that is not a data_collection', async () => {
     const { items, prisma } = deps({ type: 'map' });
+    await expect(
+      linkedDataCollection(prisma as never, items as never, user, DC, LAYER),
+    ).resolves.toBeNull();
+  });
+
+  it('accepts a form-first collection whose target list names the layer', async () => {
+    const { items, prisma } = deps({
+      data: { targets: [{ dataLayerId: LAYER, layerKey: 'main' }] },
+    });
+    await expect(
+      linkedDataCollection(prisma as never, items as never, user, DC, LAYER),
+    ).resolves.toMatchObject({ id: DC });
+    expect(prisma.item.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('ignores a form-first collection whose targets do not name the layer', async () => {
+    const { items, prisma } = deps({
+      data: { targets: [{ dataLayerId: OTHER_LAYER }] },
+    });
+    await expect(
+      linkedDataCollection(prisma as never, items as never, user, DC, LAYER),
+    ).resolves.toBeNull();
+  });
+
+  it('ignores a collection with neither a map nor targets', async () => {
+    const { items, prisma } = deps({ data: { version: 1 } });
     await expect(
       linkedDataCollection(prisma as never, items as never, user, DC, LAYER),
     ).resolves.toBeNull();
