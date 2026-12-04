@@ -1,19 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { applyAccuracyRequirement } from './gps-accuracy-flag.js';
 
-const fields = [
-  { name: 'gps_accuracy_m' },
-  { name: 'gps_below_requirement' },
-  { name: 'note' },
-];
+const fields = [{ name: 'gps_accuracy_m' }, { name: 'gps_below_requirement' }, { name: 'note' }];
 
 describe('applyAccuracyRequirement', () => {
   it('flags a feature whose stored accuracy is worse than the requirement', () => {
-    const out = applyAccuracyRequirement(
-      fields,
-      [{ properties: { gps_accuracy_m: 12 } }],
-      5,
-    );
+    const out = applyAccuracyRequirement(fields, [{ properties: { gps_accuracy_m: 12 } }], 5);
     expect(out[0]!.properties).toEqual({
       gps_accuracy_m: 12,
       gps_below_requirement: true,

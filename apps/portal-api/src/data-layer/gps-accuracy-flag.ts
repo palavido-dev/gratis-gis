@@ -18,18 +18,14 @@ import {
  * when the layer has no such column or the client sent no accuracy (an
  * older client, or a point placed by hand).
  */
-export function applyAccuracyRequirement<
-  F extends { properties?: Record<string, unknown> },
->(
+export function applyAccuracyRequirement<F extends { properties?: Record<string, unknown> }>(
   fields: ReadonlyArray<Pick<FeatureField, 'name'>>,
   features: F[],
   requiredM: number | null,
 ): F[] {
   if (requiredM === null) return features;
   if (!fields.some((f) => f.name === GPS_BELOW_REQUIREMENT_FIELD)) return features;
-  const accuracyField = fields.find(
-    (f) => classifyGpsField(f.name) === 'h_accuracy',
-  )?.name;
+  const accuracyField = fields.find((f) => classifyGpsField(f.name) === 'h_accuracy')?.name;
   if (!accuracyField) return features;
   return features.map((feature) => {
     const props = feature.properties;
