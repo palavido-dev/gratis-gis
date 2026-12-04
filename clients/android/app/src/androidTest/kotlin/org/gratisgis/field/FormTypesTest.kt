@@ -219,6 +219,23 @@ class FormTypesTest {
   }
 
   @Test
+  fun aSmallIntegerRangeHasPlusAndMinusButtons() {
+    openForm(schema("""{"id":"n","type":"integer","label":"Count","min":0,"max":5}"""))
+    flow.waitForTag("form.stepper.inc.n")
+    val plus = compose.onNodeWithTag("form.stepper.inc.n").getBoundsInRoot()
+    assertTrue("plus is at least 56dp wide, was ${plus.right - plus.left}", plus.right - plus.left >= 56.dp)
+    // From empty, plus starts at the minimum; then it counts up and stops at the maximum.
+    click("form.stepper.inc.n")
+    click("form.stepper.inc.n")
+    click("form.stepper.inc.n")
+    flow.waitFor(what = "the count to be 2") { draftHas("2") }
+    repeat(6) { click("form.stepper.inc.n") }
+    click("form.stepper.dec.n")
+    submit()
+    assertEquals(4, properties()["n"]!!.jsonPrimitive.content.toDouble().toInt())
+  }
+
+  @Test
   fun aRequiredAnswerInsideAnEntryBlocksSubmitWithItsOwnMessage() {
     openForm(schema(visits))
     click("form.repeat.add.visits")
