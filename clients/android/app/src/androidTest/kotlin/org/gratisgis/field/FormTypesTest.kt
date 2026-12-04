@@ -190,6 +190,35 @@ class FormTypesTest {
   }
 
   @Test
+  fun aThousandChoicesStayQuickAndSearchable() {
+    val places = (1..1000).joinToString(",") { """{"value":"p$it","label":"Place $it"}""" }
+    openForm(schema("""{"id":"pl","type":"select-one","label":"Place","appearance":"dropdown","choices":[$places]}"""))
+    click("form.dropdown.pl")
+    flow.waitForTag("form.picker.search.pl")
+    // Only the rows on screen are built, so a row far down the list is not there yet.
+    flow.waitForTag("form.choice.pl.p1")
+    assertTrue("rows far down are not built", absent("form.choice.pl.p900"))
+    node("form.picker.search.pl").performTextInput("Place 777")
+    flow.waitFor(what = "the list to narrow") { !absent("form.choice.pl.p777") && absent("form.choice.pl.p1") }
+    click("form.choice.pl.p777")
+    flow.waitFor(what = "the answer to be kept") { draftHas("p777") }
+  }
+
+  @Test
+  fun aRepeatedChoiceValueDoesNotBreakTheChoiceSheet() {
+    val dup = """{"value":"x","label":"First"},{"value":"x","label":"Second"},""" +
+      (1..7).joinToString(",") { """{"value":"c$it","label":"Choice $it"}""" }
+    openForm(schema("""{"id":"d","type":"select-one","label":"Pick","appearance":"dropdown","choices":[$dup]}"""))
+    click("form.dropdown.d")
+    flow.waitForTag("form.picker.search.d")
+    flow.waitFor(what = "both rows with the repeated value") {
+      compose.onAllNodesWithTag("form.choice.d.x").fetchSemanticsNodes().size == 2
+    }
+    click("form.choice.d.c3")
+    flow.waitFor(what = "the answer to be kept") { draftHas("c3") }
+  }
+
+  @Test
   fun aRequiredAnswerInsideAnEntryBlocksSubmitWithItsOwnMessage() {
     openForm(schema(visits))
     click("form.repeat.add.visits")
