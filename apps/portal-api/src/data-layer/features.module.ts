@@ -35,6 +35,7 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     EngineModule,
     ExpressionsModule,
     AreaOfInterestModule,
+    AdminAuditModule,
   ],
   providers: [DataLayerFeaturesService, DataLayerAttachmentsService],
   controllers: [
