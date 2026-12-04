@@ -236,6 +236,15 @@ class FormTypesTest {
   }
 
   @Test
+  fun aTextQuestionShowsItsLabelAboveTheBox() {
+    openForm(schema("""{"id":"t","type":"text","label":"Site name"}"""))
+    flow.waitForTag("form.input.t")
+    val label = compose.onNodeWithText("Site name").getBoundsInRoot()
+    val box = compose.onNodeWithTag("form.input.t").getBoundsInRoot()
+    assertTrue("label ends above the box (${label.bottom} vs ${box.top})", label.bottom <= box.top + 1.dp)
+  }
+
+  @Test
   fun aRequiredAnswerInsideAnEntryBlocksSubmitWithItsOwnMessage() {
     openForm(schema(visits))
     click("form.repeat.add.visits")
