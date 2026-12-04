@@ -30,6 +30,6 @@ object Spacing {
   /** The Add button on the map, as in the PWA (a 56px circle with a white ring). */
   val fab: Dp = 56.dp
 
-  /** Map controls (zoom, compass, search) and the thumb stack's round buttons. */
-  val mapControl: Dp = 48.dp
+  /** Map controls (zoom, compass, search) and the thumb stack's round buttons: as big as the Add button, for gloves and one hand. */
+  val mapControl: Dp = 56.dp
 }
