@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  ArrowLeft,
+  ClipboardList,
+  CloudOff,
+  Loader2,
+  Map as MapIcon,
+  MapPin,
+  Plus,
+  RefreshCw,
+} from 'lucide-react';
+import type { PickListData } from '@gratis-gis/shared-types';
+import type { FormSchema } from '@gratis-gis/form-schema';
+import { useT } from '@/lib/i18n/locale-context';
+import { useIsOnline } from '@/lib/use-is-online';
+import { listQueue } from '@/lib/offline-store';
+import { newGlobalId, syncQueue } from '@/lib/offline-sync';
+import { type EditableLayer, FormModal } from './field-runtime';
+import type { FormModalState } from './field-surfaces';
+import { useGeolocation } from './use-geolocation';
+
+interface Props {
+  dataCollectionId: string;
+  title: string;
+  description: string | null;
+  editableLayers: EditableLayer[];
+  pickLists: Record<string, PickListData>;
+  boundForms: Record<string, FormSchema>;
+  currentUserId: string;
+  /** Link to the map entry, when the collection has a map. */
+  mapHref: string | null;
+}
+
+interface SentRow {
+  featureId: string;
+  layerKey: string;
+  at: number;
+}
+
+/**
+ * The form-first entry to a data collection (Survey123 style): no map.
+ *
+ * It shows the forms the collection collects into, starts a new
+ * survey, and lists what was sent. The form itself is the same sheet
+ * the map runtime uses, so submitting, attachments, the offline queue
+ * and the sync all behave the same; only the way in differs.
+ *
+ * A table needs no location. A layer with points asks for the
+ * device's location before the form opens. Lines and polygons need a
+ * map, so they are offered only as a link to the map entry.
+ *
+ * Not here yet: drafts (the map runtime has none on the web either),
+ * picking a point on a map, and the collection-level GPS accuracy
+ * rule. See plan/form-first-collection-design.md.
+ */
+export function FormFirstRuntime({
+  dataCollectionId,
+  title,
+  description,
+  editableLayers,
+  pickLists,
+  boundForms,
+  currentUserId,
+  mapHref,
+}: Props) {
+  const t = useT();
+  const isOnline = useIsOnline();
+  const gps = useGeolocation();
+  const [formModal, setFormModal] = useState<FormModalState>(null);
+  // The layer waiting for a location fix before its form opens.
+  const [locating, setLocating] = useState<EditableLayer | null>(null);
+  const [sent, setSent] = useState<SentRow[]>([]);
+  const [waiting, setWaiting] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // A related table is reached from its parent record, not from here.
+  const childKeys = new Set(
+    editableLayers.flatMap((l) =>
+      (l.childLayers ?? []).map((c) => `${l.dataLayerId}:${c.layerKey}`),
+    ),
+  );
+  const forms = editableLayers.filter(
+    (l) => l.addable !== false && !childKeys.has(`${l.dataLayerId}:${l.layerKey}`),
+  );
+  const canAdd = currentUserId !== '';
+
+  const refreshWaiting = useCallback(async () => {
+    try {
+      const rows = await listQueue(dataCollectionId, currentUserId);
+      if (mounted.current) {
+        setWaiting(rows.filter((r) => r.syncStatus !== 'synced').length);
+      }
+    } catch {
+      /* IndexedDB unavailable: show no badge rather than a wrong one */
+    }
+  }, [dataCollectionId, currentUserId]);
+
+  useEffect(() => {
+    void refreshWaiting();
+  }, [refreshWaiting]);
+
+  const sync = useCallback(
+    async (manual: boolean) => {
+      setSyncing(true);
+      try {
+        await syncQueue(dataCollectionId, { currentUserId, manual });
+      } catch {
+        /* syncQueue isolates each record; a failure here is the queue read */
+      } finally {
+        if (mounted.current) setSyncing(false);
+        await refreshWaiting();
+      }
+    },
+    [dataCollectionId, currentUserId, refreshWaiting],
+  );
+
+  // Send what is waiting as soon as the device is online.
+  useEffect(() => {
+    if (isOnline && canAdd) void sync(false);
+  }, [isOnline, canAdd, sync]);
+
+  const open = useCallback((layer: EditableLayer, geometry: GeoJSON.Geometry | null) => {
+    setFormModal({
+      layer,
+      mode: 'add',
+      featureId: newGlobalId(),
+      geometry,
+      presetAttributes: {},
+    });
+  }, []);
+
+  function start(layer: EditableLayer) {
+    if (layer.geometryType === null) {
+      open(layer, null);
+    } else if (layer.geometryType === 'point') {
+      setLocating(layer);
+      gps.start();
+    }
+  }
+
+  // A point layer opens its form once the first fix arrives.
+  useEffect(() => {
+    if (!locating || !gps.position) return;
+    open(locating, {
+      type: 'Point',
+      coordinates: [gps.position.lon, gps.position.lat],
+    });
+    setLocating(null);
+  }, [locating, gps.position, open]);
+
+  const gpsFailed =
+    gps.status === 'denied' || gps.status === 'unavailable' || gps.status === 'error';
+
+  function describe(layer: EditableLayer): string {
+    if (layer.geometryType === null) return t('formFirst.table');
+    if (layer.geometryType === 'point') return t('formFirst.usesLocation');
+    return t('formFirst.needsMap');
+  }
+
+  return (
+    <div className="relative mx-auto flex h-dvh w-full max-w-2xl flex-col overflow-hidden bg-surface-0">
+      <header className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-2">
+        <Link
+          href="/field"
+          aria-label={t('formFirst.back')}
+          className="inline-flex h-11 w-11 items-center justify-center rounded-full text-accent hover:bg-surface-2"
+        >
+          <ArrowLeft className="h-5 w-5" />
+        </Link>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-semibold text-ink-0">{title}</h1>
+          {description ? <p className="truncate text-xs text-muted">{description}</p> : null}
+        </div>
+        {waiting > 0 ? (
+          isOnline ? (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={() => void sync(true)}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-warn/40 bg-warn/15 px-3 text-sm font-semibold text-warn disabled:opacity-60"
+            >
+              {syncing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              {t('formFirst.waiting', { count: waiting })}
+            </button>
+          ) : (
+            <span className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3 text-sm font-semibold text-ink-1">
+              <CloudOff className="h-4 w-4" />
+              {t('formFirst.waiting', { count: waiting })}
+            </span>
+          )
+        ) : null}
+      </header>
+
+      <main className="min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-4">
+        {!canAdd ? (
+          <p role="alert" className="rounded-md border border-border bg-surface-1 p-3 text-sm">
+            {t('formFirst.signIn')}
+          </p>
+        ) : null}
+
+        {forms.length === 0 ? (
+          <p className="text-sm text-muted">{t('formFirst.noForms')}</p>
+        ) : (
+          <ul className="space-y-3">
+            {forms.map((layer) => {
+              const single = forms.length === 1;
+              const needsMap = layer.geometryType !== null && layer.geometryType !== 'point';
+              return (
+                <li
+                  key={`${layer.dataLayerId}:${layer.layerKey}`}
+                  className={`rounded-lg border border-border bg-surface-1 ${
+                    single ? 'p-6 text-center' : 'p-4'
+                  }`}
+                >
+                  <div className={single ? 'space-y-1' : 'flex items-center gap-3'}>
+                    <span
+                      aria-hidden="true"
+                      className={`flex shrink-0 items-center justify-center rounded-md bg-violet-700/90 text-white ${
+                        single ? 'mx-auto h-12 w-12' : 'h-10 w-10'
+                      }`}
+                    >
+                      <ClipboardList className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h2 className="truncate text-base font-semibold text-ink-0">
+                        {layer.layerLabel}
+                      </h2>
+                      <p className="flex items-center justify-center gap-1 text-xs text-muted sm:justify-start">
+                        {layer.geometryType === 'point' ? <MapPin className="h-3 w-3" /> : null}
+                        {describe(layer)}
+                      </p>
+                    </div>
+                  </div>
+                  {needsMap ? (
+                    mapHref ? (
+                      <Link
+                        href={mapHref}
+                        className="mt-3 inline-flex h-11 items-center gap-2 rounded-md border border-border px-4 text-sm font-medium text-accent hover:bg-surface-2"
+                      >
+                        <MapIcon className="h-4 w-4" />
+                        {t('formFirst.openMap')}
+                      </Link>
+                    ) : null
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canAdd || locating !== null}
+                      onClick={() => start(layer)}
+                      className={`mt-3 inline-flex h-11 items-center justify-center gap-2 rounded-md bg-accent px-4 text-sm font-semibold text-accent-foreground hover:opacity-90 disabled:opacity-50 ${
+                        single ? 'w-full' : ''
+                      }`}
+                    >
+                      {locating === layer ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Plus className="h-4 w-4" />
+                      )}
+                      {t('formFirst.newSurvey')}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {locating ? (
+          <p role="status" className="text-sm text-muted">
+            {gpsFailed ? t('formFirst.locationFailed') : t('formFirst.locating')}
+          </p>
+        ) : null}
+
+        <section>
+          <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+            {t('formFirst.sent')}
+          </h2>
+          {sent.length === 0 ? (
+            <p className="text-sm text-muted">{t('formFirst.sentNone')}</p>
+          ) : (
+            <ul className="divide-y divide-border rounded-md border border-border bg-surface-1">
+              {sent
+                .slice()
+                .reverse()
+                .map((row) => {
+                  const layer = forms.find((l) => l.layerKey === row.layerKey);
+                  return (
+                    <li
+                      key={row.featureId}
+                      className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+                    >
+                      <span className="truncate">{layer?.layerLabel ?? row.layerKey}</span>
+                      <span className="shrink-0 text-xs text-muted">
+                        {new Date(row.at).toLocaleTimeString()}
+                      </span>
+                    </li>
+                  );
+                })}
+            </ul>
+          )}
+        </section>
+
+        {mapHref ? (
+          <Link
+            href={mapHref}
+            className="inline-flex items-center gap-2 text-sm text-accent hover:underline"
+          >
+            <MapIcon className="h-4 w-4" />
+            {t('formFirst.openMap')}
+          </Link>
+        ) : null}
+      </main>
+
+      {formModal ? (
+        <FormModal
+          key={`${formModal.mode}:${formModal.layer.dataLayerId}:${formModal.layer.layerKey}:${formModal.featureId}`}
+          dataCollectionId={dataCollectionId}
+          modal={formModal}
+          pickLists={pickLists}
+          boundForms={boundForms}
+          currentUserId={currentUserId}
+          isOnline={isOnline}
+          gpsPosition={gps.position}
+          editableLayers={editableLayers}
+          onAddRelated={(childLayer, parentFkColumn, parentFeatureId) =>
+            setFormModal({
+              layer: childLayer,
+              mode: 'add',
+              featureId: newGlobalId(),
+              geometry: null,
+              presetAttributes: { [parentFkColumn]: parentFeatureId },
+            })
+          }
+          onOpenRelated={(childLayer, feature) =>
+            setFormModal({
+              layer: childLayer,
+              mode: 'edit',
+              featureId: feature.id,
+              properties: feature.properties,
+              geometry: feature.geometry,
+            })
+          }
+          onClose={() => setFormModal(null)}
+          onSubmitted={() => {
+            const done = formModal;
+            setSent((rows) => [
+              ...rows,
+              { featureId: done.featureId, layerKey: done.layer.layerKey, at: Date.now() },
+            ]);
+            setFormModal((cur) => (cur && cur.featureId === done.featureId ? null : cur));
+            void refreshWaiting();
+          }}
+          onLocalWriteApplied={() => void refreshWaiting()}
+          onBlobUploadFailed={() => void refreshWaiting()}
+          onCoveredHeightChange={() => {}}
+          onUpdatePoint={() => {}}
+        />
+      ) : null}
+    </div>
+  );
+}

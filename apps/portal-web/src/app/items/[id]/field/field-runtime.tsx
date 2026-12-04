@@ -4252,7 +4252,7 @@ function verticesToGeometry(
   return verts.length >= 2 ? { type: 'LineString', coordinates: verts } : null;
 }
 
-function FormModal({
+export function FormModal({
   dataCollectionId,
   modal,
   pickLists,
