@@ -338,6 +338,7 @@ describe('feature attachments (failure c)', () => {
         findFirst: jest.fn(async () => ({ id: 'a1', storageKey: VICTIM_ATTACHMENT })),
         delete: jest.fn(async () => ({})),
       },
+      formSubmission: { findFirst: jest.fn(async () => null) },
     };
     const t = service(prisma);
     await t.svc.remove('attacker-layer', 'l1', 'f1', 'a1');
