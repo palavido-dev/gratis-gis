@@ -25,7 +25,7 @@ function make(opts: { submissionHit: boolean; rows?: unknown[] }) {
       delete: jest.fn(async () => undefined),
     },
     formSubmission: {
-      findFirst: jest.fn(async () => (opts.submissionHit ? { id: SUB } : null)),
+      findMany: jest.fn(async () => (opts.submissionHit ? [{ id: SUB, verifiedAttachmentKeys: [] }] : [])),
     },
     $queryRaw: jest.fn(async () => [{ found: false }]),
   };
@@ -53,6 +53,19 @@ describe('removing attachments a form submission references', () => {
     });
     await expect(svc.removeAllForLayer('item', 'lyr')).resolves.toBe(1);
     expect(storage.deleteObject).not.toHaveBeenCalled();
+  });
+
+  it('looks submissions up once per batch, not once per attachment', async () => {
+    const { svc, prisma } = make({
+      submissionHit: false,
+      rows: [
+        { id: 'a1', storageKey: KEY + '1', featureId: SUB },
+        { id: 'a2', storageKey: KEY + '2', featureId: SUB },
+        { id: 'a3', storageKey: KEY + '3', featureId: SUB },
+      ],
+    });
+    await svc.removeAllForLayer('item', 'lyr');
+    expect(prisma.formSubmission.findMany).toHaveBeenCalledTimes(1);
   });
 
   it('still deletes the file when no submission references it', async () => {

@@ -179,7 +179,7 @@ describe('attachment scope', () => {
         count: jest.fn(async () => 0),
       },
       item: { findFirst: jest.fn(async () => ({ orgId: '0a1b2c3d-0000-4000-8000-0000000000aa' })) },
-      formSubmission: { findFirst: jest.fn(async () => null) },
+      formSubmission: { findMany: jest.fn(async () => []) },
       $queryRaw: jest.fn(async () => [{ found: false }]),
     };
     const storage = {

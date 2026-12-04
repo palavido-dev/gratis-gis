@@ -62,6 +62,23 @@ describe('delete every attachment on a layer', () => {
     );
   });
 
+  it('records a failed delete in the audit log and rethrows', async () => {
+    const { controller, attachments, audit } = make({
+      admin: true,
+      attachmentsEnabled: false,
+    });
+    attachments.removeAllForLayer.mockRejectedValueOnce(new Error('boom'));
+    await expect(
+      controller.removeAll(user, 'item', 'lyr_1', { confirm: 'poles' }),
+    ).rejects.toThrow('boom');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'layer.attachments_delete',
+        outcome: 'failed',
+      }),
+    );
+  });
+
   it('refuses while attachments are still on', async () => {
     const { controller, attachments } = make({
       admin: true,
