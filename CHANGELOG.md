@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: form choice rows (radio, checkbox, Yes and No) are at least 52dp tall and full width, question labels are 15sp semibold, and typed text is 17sp, so they are easier to hit and read outdoors.
 - Android field app: the form's buttons are one full-width action row (Back and Next, or Submit) with Save draft below it, so Next is no longer squeezed into a narrow pill on paged forms.
 - Android field app: a line or polygon shows its length or area as you place it and in the form's Location bar (in feet, miles and acres for US locales, as the portal does), and Update Point and Use my location in the form can be undone.
 - Android field app: after you place a feature, the form opens in a half-height sheet over the live map, as in the web field app. The pin stays in view above it, and a Location bar in the sheet lets you move the point to the map centre or to your current position.
