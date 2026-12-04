@@ -376,9 +376,11 @@ class FormTypesTest {
     // Back and Next share one row, and Next takes the rest of the width at a glove-sized height
     // (it used to be squeezed into a tall narrow pill by a third button).
     val next = compose.onNodeWithTag("form.page.next").getBoundsInRoot()
-    assertTrue("Next is wide, was ${next.width}", next.width >= 150.dp)
-    assertTrue("Next is at least 56dp tall, was ${next.height}", next.height >= 56.dp)
-    assertTrue("Next is not taller than wide", next.height < next.width)
+    val nextWidth = next.right - next.left
+    val nextHeight = next.bottom - next.top
+    assertTrue("Next is wide, was $nextWidth", nextWidth >= 150.dp)
+    assertTrue("Next is at least 56dp tall, was $nextHeight", nextHeight >= 56.dp)
+    assertTrue("Next is not taller than wide", nextHeight < nextWidth)
     // Back keeps what was typed.
     flow.tap("form.page.back")
     flow.waitForTag("form.input.a")
