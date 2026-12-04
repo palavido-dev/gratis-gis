@@ -2038,6 +2038,8 @@ export const de: Partial<CatalogShape> = {
     heading: 'Fotos und Dateien',
     headingCount: 'Fotos und Dateien · {count}',
     add: 'Foto hinzufügen',
+    addFromLibrary: 'Aus Fotos wählen',
+    formatError: "Dieses Fotoformat kann hier nicht verwendet werden. Stelle die Kamera auf JPEG oder „Maximale Kompatibilität“ und wähle das Foto erneut.",
     emptyCanCapture:
       'Noch keine Fotos. Sie werden auf diesem Gerät aufbewahrt und mit dem Datensatz hochgeladen.',
     emptyReadOnly: 'Keine Fotos zu diesem Datensatz.',
@@ -5732,6 +5734,8 @@ export const de: Partial<CatalogShape> = {
     npsHigh: "Äußerst wahrscheinlich",
     saving: "Speichern...",
     photo: "Foto",
+    photoFormatError: "Dieses Fotoformat kann hier nicht verwendet werden. Stelle die Kamera auf JPEG oder „Maximale Kompatibilität“ und wähle das Foto erneut.",
+    photoFromLibrary: "Fotos",
     audio: "Audio",
     video: "Video",
     clear: "Löschen",

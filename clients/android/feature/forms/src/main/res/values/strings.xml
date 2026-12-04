@@ -13,6 +13,8 @@
     <string name="form_required">Required</string>
     <string name="form_web_only">Fill this question on the web</string>
     <string name="form_add_photo">Add photo</string>
+    <string name="form_photo_unreadable">This picture could not be read. Try another photo.</string>
+    <string name="form_add_photo_gallery">From gallery</string>
     <string name="form_remove_photo">Remove photo</string>
     <string name="form_no_photos">No photos yet. They are kept on this device and uploaded with the record.</string>
     <string name="form_photo_count">Photos: %1$d</string>

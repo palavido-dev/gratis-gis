@@ -13,6 +13,8 @@
     <string name="form_required">Obligatorio</string>
     <string name="form_web_only">Responde esta pregunta en la web</string>
     <string name="form_add_photo">Añadir foto</string>
+    <string name="form_photo_unreadable">No se pudo leer esta imagen. Prueba con otra foto.</string>
+    <string name="form_add_photo_gallery">Desde la galería</string>
     <string name="form_remove_photo">Quitar foto</string>
     <string name="form_no_photos">Aún no hay fotos. Se guardan en este dispositivo y se suben con el registro.</string>
     <string name="form_photo_count">Fotos: %1$d</string>

@@ -84,6 +84,9 @@ internal fun BlobQuestion(
   onRemove: (String) -> Unit,
   /** Draw a picture for an image file; audio and other files get their name instead. */
   showImages: Boolean,
+  /** A second way to add (the photo question's "From gallery"); null for none. */
+  secondaryText: String? = null,
+  onSecondary: () -> Unit = {},
 ) {
   Column(modifier = Modifier.testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(label, style = MaterialTheme.typography.labelLarge)
@@ -121,7 +124,12 @@ internal fun BlobQuestion(
         }
       }
     }
-    OutlinedButton(onClick = onAdd, enabled = enabled, modifier = Modifier.testTag("form.$tagKind.add.$path")) { Text(addText) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      OutlinedButton(onClick = onAdd, enabled = enabled, modifier = Modifier.testTag("form.$tagKind.add.$path")) { Text(addText) }
+      if (secondaryText != null) {
+        OutlinedButton(onClick = onSecondary, enabled = enabled, modifier = Modifier.testTag("form.$tagKind.gallery.$path")) { Text(secondaryText) }
+      }
+    }
   }
 }
 
