@@ -65,6 +65,9 @@ interface Props {
    *  attachments are switched off on a layer that already has some.
    *  Absent on the create wizard. */
   attachmentCounts?: Record<string, number>;
+  /** Extra controls for a layer whose attachments are off and saved
+   *  as off but still hold some (download all, delete all). */
+  renderAttachmentActions?: (layer: DataLayerSublayer) => React.ReactNode;
   /**
    * When the user imports a server-staged spatial file (one upload
    * via /ingest/stage), the builder collects per-layer mappings of
@@ -119,6 +122,7 @@ export function DataLayerBuilder({
   value,
   onChange,
   attachmentCounts,
+  renderAttachmentActions,
   onPendingFileImport,
 }: Props) {
   const t = useT();
@@ -335,6 +339,7 @@ export function DataLayerBuilder({
                 collapseSignal={collapseAllSignal}
                 expandSignal={expandAllSignal}
                 attachmentCount={attachmentCounts?.[layer.id] ?? 0}
+                renderAttachmentActions={renderAttachmentActions}
                 onPatch={(patch) => patchLayer(layer.id, patch)}
                 onReplace={(next) => replaceLayer(layer.id, next)}
                 onRemove={() => removeLayer(layer.id)}
@@ -362,6 +367,7 @@ interface LayerCardProps {
   expandSignal: number;
   /** Attachments already stored on this layer. */
   attachmentCount: number;
+  renderAttachmentActions: Props['renderAttachmentActions'];
   onPatch: (patch: Partial<DataLayerSublayer>) => void;
   onReplace: (next: DataLayerSublayer) => void;
   onRemove: () => void;
@@ -374,6 +380,7 @@ function LayerCard({
   collapseSignal,
   expandSignal,
   attachmentCount,
+  renderAttachmentActions,
   onPatch,
   onReplace,
   onRemove,
@@ -603,6 +610,9 @@ function LayerCard({
               })}
             </p>
           ) : null}
+          {layer.attachmentsEnabled === false && attachmentCount > 0
+            ? renderAttachmentActions?.(layer)
+            : null}
 
           {layer.geometryType !== null ? (
             <TileSettingsSection

@@ -54,6 +54,7 @@ export const AUDIT_ACTIONS = [
   'feature_audit.flag',
   'export.ago.consent',
   'export.ago.run',
+  'layer.attachments_delete',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

@@ -10,6 +10,7 @@ import {
   DataLayerLayerAttachmentsController,
 } from './layer-attachments.controller.js';
 import { ItemsModule } from '../items/items.module.js';
+import { AdminAuditModule } from '../admin/admin-audit.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { DerivedLayersModule } from '../derived-layers/derived-layers.module.js';
@@ -34,6 +35,7 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     EngineModule,
     ExpressionsModule,
     AreaOfInterestModule,
+    AdminAuditModule,
   ],
   providers: [DataLayerFeaturesService, DataLayerAttachmentsService],
   controllers: [

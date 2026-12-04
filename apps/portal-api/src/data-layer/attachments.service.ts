@@ -27,6 +27,7 @@ import {
   orgOwner,
   type ObjectOwner,
 } from '../storage/object-keys.js';
+import { ZipWriter } from '../org-export/zip-writer.js';
 import { visibleFeatureIds, type AttachmentAccess } from './attachments-access.js';
 
 /**
@@ -337,7 +338,30 @@ export class DataLayerAttachmentsService {
       select: { id: true, storageKey: true },
     });
     if (!row) throw new NotFoundException('Attachment not found');
+    await this.deleteRowAndObject(itemId, row, featureId);
+  }
+
+  /**
+   * Delete one attachment row and, when nothing else references it,
+   * its stored object. Shared by the single remove and the layer-wide
+   * delete.
+   */
+  private async deleteRowAndObject(
+    itemId: string,
+    row: { id: string; storageKey: string },
+    featureId: string,
+  ): Promise<void> {
     await this.prisma.featureAttachment.delete({ where: { id: row.id } });
+    // A form submission keeps its own reference to the file: its
+    // response carries the descriptor, and the layer row is a mirror
+    // of it (the feature id is the submission id). Removing the
+    // mirror must not delete the file the submission still shows.
+    if (await this.referencedBySubmission(featureId, row.storageKey)) {
+      this.log.log(
+        `Kept object ${row.storageKey}: a form submission still references it`,
+      );
+      return;
+    }
     // Re-check the prefix before touching storage: rows registered
     // before the guard above landed could carry an arbitrary key,
     // and deleting one verbatim is exactly the primitive we are
@@ -363,5 +387,128 @@ export class DataLayerAttachmentsService {
         );
       }
     }
+  }
+
+  private async referencedBySubmission(
+    featureId: string,
+    storageKey: string,
+  ): Promise<boolean> {
+    const uuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const hit = await this.prisma.formSubmission.findFirst({
+      where: {
+        OR: [
+          ...(uuid.test(featureId) ? [{ id: featureId }] : []),
+          { verifiedAttachmentKeys: { has: storageKey } },
+        ],
+      },
+      select: { id: true },
+    });
+    return hit !== null;
+  }
+
+  /**
+   * Delete every attachment on a layer. Returns how many rows went.
+   * Works in batches so a layer with many photos does not load them
+   * all at once.
+   */
+  async removeAllForLayer(itemId: string, layerId: string): Promise<number> {
+    let deleted = 0;
+    for (;;) {
+      const rows = await this.prisma.featureAttachment.findMany({
+        where: { itemId, layerId },
+        select: { id: true, storageKey: true, featureId: true },
+        orderBy: { id: 'asc' },
+        take: 200,
+      });
+      if (rows.length === 0) return deleted;
+      for (const row of rows) {
+        await this.deleteRowAndObject(itemId, row, row.featureId);
+        deleted += 1;
+      }
+    }
+  }
+
+  /**
+   * Write every attachment on a layer into a zip at `destPath`, as
+   * `<featureId>/<attachmentId>-<fileName>`. An object that is gone
+   * from storage is listed in MISSING.txt instead of failing the
+   * whole download. Returns the number of files zipped.
+   */
+  async zipForLayer(
+    itemId: string,
+    layerId: string,
+    destPath: string,
+    signal?: AbortSignal,
+  ): Promise<number> {
+    const owner = await this.itemOwner(itemId);
+    const zip = new ZipWriter(destPath);
+    const missing: string[] = [];
+    let added = 0;
+    let after: string | undefined;
+    try {
+      for (;;) {
+        const rows = await this.prisma.featureAttachment.findMany({
+          where: { itemId, layerId },
+          select: {
+            id: true,
+            featureId: true,
+            fileName: true,
+            storageKey: true,
+          },
+          orderBy: { id: 'asc' },
+          take: 200,
+          ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+        });
+        if (rows.length === 0) break;
+        after = rows[rows.length - 1]!.id;
+        for (const row of rows) {
+          if (signal?.aborted) throw new Error('Download cancelled');
+          const safeName =
+            Array.from(row.fileName)
+              .map((c) => (c === '/' || c === '\\' || c.charCodeAt(0) < 32 ? '_' : c))
+              .join('')
+              .slice(0, 120) || 'file';
+          const entry = `${row.featureId}/${row.id}-${safeName}`;
+          if (!isKeyOfKind(row.storageKey, 'feature-attachment')) {
+            missing.push(entry);
+            continue;
+          }
+          try {
+            const up = await this.storage.streamObject(
+              row.storageKey,
+              owner,
+            );
+            signal?.addEventListener('abort', () => up.body.destroy(), {
+              once: true,
+            });
+            await zip.addStream(entry, up.body, {
+              ...(up.contentLength !== undefined
+                ? { size: up.contentLength }
+                : {}),
+            });
+            added += 1;
+          } catch (err) {
+            this.log.warn(
+              `Attachment ${row.id} left out of the zip: ${
+                err instanceof Error ? err.message : err
+              }`,
+            );
+            missing.push(entry);
+          }
+        }
+      }
+      if (missing.length > 0) {
+        await zip.addBuffer(
+          'MISSING.txt',
+          `These attachments could not be read from storage:\n${missing.join('\n')}\n`,
+        );
+      }
+      await zip.finish();
+    } catch (err) {
+      zip.abort();
+      throw err;
+    }
+    return added;
   }
 }

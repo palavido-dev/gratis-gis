@@ -506,6 +506,13 @@ export const en = {
     allowAttachments: 'Allow attachments',
     attachmentsTitle: 'Lets editors attach photos and files to features in this layer. When off, new uploads are refused and existing attachments are kept.',
     attachmentsKept: 'This layer has {count} attachment(s). Turning attachments off keeps them: they stay viewable and downloadable in the portal and the field apps. Only new uploads are blocked, and turning attachments back on restores uploads.',
+    downloadAllAttachments: 'Download all attachments (zip)',
+    deleteAttachmentsOpen: 'Delete all attachments…',
+    deleteAttachmentsWarning: 'This permanently deletes all {count} attachment(s) on this layer and cannot be undone. Download them first. Turning attachments off did not delete anything; this does.',
+    deleteAttachmentsType: 'Type the table name "{name}" to confirm',
+    deleteAttachmentsConfirm: 'Delete {count} attachment(s)',
+    deleteAttachmentsCancel: 'Cancel',
+    deleteAttachmentsFailed: 'Could not delete the attachments',
     editorScope: 'Editor scope',
     editorScopeTitle: 'Limit editors to the rows they themselves created',
     allFeatures: 'All features',
@@ -5720,6 +5727,11 @@ export const en = {
         "Submissions go to this layer. New questions land as additive columns the next time someone submits.",
       privacy:
         "Privacy: respondents see only their own submissions in the layer's map and attribute table. Owners and admins still see everything. (Setting the linked layer to public access will broadcast all submissions, so leave it private if that matters.)",
+      attachmentsOffBadge: "attachments off",
+      attachmentsOffTitle:
+        "Attachments are turned off on the linked layer. The answer stays on the submission and shows in its Form View, but is not added to the layer's attachments.",
+      attachmentsOffWarning:
+        "{count} photo or file question(s) point at a layer with attachments turned off. Those answers stay on each submission and show in its Form View, but are not added to the layer's attachments. Turn attachments back on for the layer to add them.",
       multiGeoWarning:
         "Multiple map questions on this form. Only the first one drives the layer's geometry; the rest are stored as data on each submission but won't plot on the map.",
       unlink: "Unlink",

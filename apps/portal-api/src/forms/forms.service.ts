@@ -671,6 +671,20 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
         `submission ${args.submissionId}: registering ${attachments.length} attachment(s) on layer ${layerId}/${layerKey}`,
       );
     }
+    // Attachments switched off on the target layer: do not add rows to
+    // the layer's attachment table. Nothing is lost. The descriptors
+    // stay in the row's properties (kept above), so the Form View
+    // still shows each photo, and the files stay in storage. The
+    // designer warns about this setup ahead of time.
+    if (
+      attachments.length > 0 &&
+      !readSublayerAttachmentsEnabled(layerRow?.data, layerKey)
+    ) {
+      this.log.warn(
+        `submission ${args.submissionId}: attachments are off on layer ${layerId}/${layerKey}; ${attachments.length} attachment(s) kept on the submission only`,
+      );
+      return;
+    }
     let attachmentsOk = 0;
     for (const att of attachments) {
       try {
@@ -1358,6 +1372,25 @@ function readSublayerGeometryType(
     return null;
   }
   return null;
+}
+
+/**
+ * Whether the sublayer takes attachments. Only an explicit false
+ * means off; a missing flag counts as on, like everywhere else.
+ */
+function readSublayerAttachmentsEnabled(
+  data: Prisma.JsonValue | null | undefined,
+  layerKey: string,
+): boolean {
+  if (!data || typeof data !== 'object') return true;
+  const layers = (data as { layers?: unknown }).layers;
+  if (!Array.isArray(layers)) return true;
+  for (const l of layers) {
+    if (!l || typeof l !== 'object') continue;
+    if ((l as { id?: unknown }).id !== layerKey) continue;
+    return (l as { attachmentsEnabled?: unknown }).attachmentsEnabled !== false;
+  }
+  return true;
 }
 
 /**
