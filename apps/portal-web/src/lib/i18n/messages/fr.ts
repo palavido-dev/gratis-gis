@@ -974,7 +974,7 @@ export const fr: Partial<CatalogShape> = {
     save: 'Enregistrer',
     saved: 'Enregistré.',
     saveFailed: 'Impossible d\'enregistrer la précision du GPS (statut {status}).',
-    columnsFailed: 'Le réglage est enregistré, mais les colonnes de revue n\'ont pas pu être ajoutées à toutes les couches. Vous n\'avez peut-être pas l\'accès en modification à toutes.',
+    columnsFailed: 'L\'exigence est enregistrée, mais ces couches n\'ont pas reçu les colonnes de revue ; leurs points ne seront pas signalés tant que leur propriétaire ne les aura pas ajoutées : {layers}.',
     invalid: 'Saisissez un nombre de {min} à {max} mètres, ou laissez vide s\'il n\'y a pas d\'exigence.',
   },
   // PostGIS connection wizard (#162).

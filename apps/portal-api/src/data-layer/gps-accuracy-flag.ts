@@ -20,22 +20,43 @@ import {
  * older client, or a point placed by hand).
  */
 /**
- * Drop the GPS review fields from a patch made by someone who may only
- * edit their own rows. The flag and the accuracy it was judged from
- * record how the point was captured; a collector fixing a typo in
- * their own record must not be able to clear them. People who can edit
- * every row (the owner, an admin, a reviewer with an edit share) keep
- * the ability to change them.
+ * The columns that record how a point was captured and whether it needs
+ * review: the flag, and the accuracy it is judged from.
+ */
+export function gpsReviewFieldNames(
+  fields: ReadonlyArray<Pick<FeatureField, 'name'>>,
+): Set<string> {
+  const names = new Set<string>([GPS_BELOW_REQUIREMENT_FIELD]);
+  for (const f of fields) {
+    if (classifyGpsField(f.name) === 'h_accuracy') names.add(f.name);
+  }
+  return names;
+}
+
+/**
+ * Who may change the GPS review fields on an existing record: the
+ * layer's owner and organisation admins. Collectors, and editors with
+ * a share, may not, whatever their row scope; the flag is how a
+ * reviewer finds points to look at, so the people who captured them
+ * must not be able to clear it. There is no reviewer role yet.
+ */
+export function canEditGpsReviewFields(
+  user: { id: string; orgRole: string },
+  item: { ownerId: string },
+): boolean {
+  return user.id === item.ownerId || user.orgRole === 'admin';
+}
+
+/**
+ * Drop the GPS review fields from a patch made by someone who may not
+ * change them (see canEditGpsReviewFields).
  */
 export function withoutGpsReviewFields(
   fields: ReadonlyArray<Pick<FeatureField, 'name'>>,
   properties: Record<string, unknown> | undefined,
 ): Record<string, unknown> | undefined {
   if (!properties) return properties;
-  const protectedNames = new Set<string>([GPS_BELOW_REQUIREMENT_FIELD]);
-  for (const f of fields) {
-    if (classifyGpsField(f.name) === 'h_accuracy') protectedNames.add(f.name);
-  }
+  const protectedNames = gpsReviewFieldNames(fields);
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(properties)) {
     if (!protectedNames.has(k)) out[k] = v;

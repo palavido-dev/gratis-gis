@@ -972,7 +972,7 @@ export const ptBR: Partial<CatalogShape> = {
     save: 'Salvar',
     saved: 'Salvo.',
     saveFailed: 'Não foi possível salvar a precisão do GPS (status {status}).',
-    columnsFailed: 'A configuração foi salva, mas as colunas de revisão não puderam ser adicionadas a todas as camadas. Talvez você não tenha acesso de edição a todas.',
+    columnsFailed: 'A exigência foi salva, mas estas camadas não receberam as colunas de revisão, então seus pontos não serão sinalizados até que o proprietário as adicione: {layers}.',
     invalid: 'Informe um número de {min} a {max} metros, ou deixe vazio se não houver exigência.',
   },
   // PostGIS connection wizard (#162).

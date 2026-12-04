@@ -1021,7 +1021,7 @@ export const en = {
     save: 'Save',
     saved: 'Saved.',
     saveFailed: 'Could not save the GPS accuracy (status {status}).',
-    columnsFailed: 'The setting saved, but the review columns could not be added to every layer. You may not have edit access to all of them.',
+    columnsFailed: 'The requirement is saved, but these layers did not get the review columns, so their points will not be flagged until their owner adds them: {layers}.',
     invalid: 'Enter a number from {min} to {max} metres, or leave it empty for no requirement.',
   },
   // PostGIS connection wizard (#162).

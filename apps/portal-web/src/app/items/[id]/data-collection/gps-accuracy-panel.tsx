@@ -15,7 +15,11 @@ import { useT } from '@/lib/i18n/locale-context';
 import { ensureGpsReviewColumns } from '@/lib/gps-review-columns';
 import { patchCollectionData } from './patch-collection-data';
 
-/** The data layers a collection collects into: its map's layers, or its targets. */
+/**
+ * The data layers a collection collects into: its targets, or the layers
+ * on its map that people can add to. Reference layers the map only draws
+ * (editing turned off for the field) are left alone.
+ */
 async function collectionLayerIds(data: DataCollectionData): Promise<string[]> {
   const ids = new Set<string>();
   for (const tg of data.targets ?? []) ids.add(tg.dataLayerId);
@@ -24,11 +28,30 @@ async function collectionLayerIds(data: DataCollectionData): Promise<string[]> {
     if (res.ok) {
       const map = (await res.json()) as Item<MapData>;
       for (const l of map.data?.layers ?? []) {
-        if (l.source?.kind === 'data-layer') ids.add(l.source.itemId);
+        if (l.source?.kind !== 'data-layer') continue;
+        if (l.interactions?.editingEnabled === false) continue;
+        ids.add(l.source.itemId);
       }
     }
   }
   return [...ids];
+}
+
+/** A layer's title for a message, falling back to its id. */
+async function layerTitle(id: string): Promise<string> {
+  try {
+    const res = await fetch(`/api/portal/items/${id}`);
+    if (res.ok) return ((await res.json()) as Item).title || id;
+  } catch {
+    /* fall through */
+  }
+  return id;
+}
+
+/** Accept a decimal comma, as typed in de, es, fr and pt-BR. */
+function parseMetres(text: string): number | null {
+  const t = text.trim().replace(',', '.');
+  return t === '' ? null : Number(t);
 }
 
 /**
@@ -53,7 +76,7 @@ export function GpsAccuracyPanel({
   const [saving, setSaving] = useState(false);
 
   const trimmed = text.trim();
-  const parsed = trimmed === '' ? null : Number(trimmed);
+  const parsed = trimmed === '' ? null : parseMetres(trimmed);
   const valid = parsed === null || isValidRequiredAccuracy(parsed);
 
   async function save() {
@@ -70,8 +93,10 @@ export function GpsAccuracyPanel({
       if (parsed !== null) {
         const ids = await collectionLayerIds(data);
         const results = await Promise.all(ids.map((id) => ensureGpsReviewColumns(id)));
-        if (results.some((ok) => !ok)) {
-          toast.error(t('gpsAccuracy.columnsFailed'));
+        const failed = ids.filter((_, i) => !results[i]);
+        if (failed.length > 0) {
+          const names = await Promise.all(failed.map(layerTitle));
+          toast.error(t('gpsAccuracy.columnsFailed', { layers: names.join(', ') }));
           return;
         }
       }

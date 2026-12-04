@@ -113,6 +113,8 @@ import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { linkedDataCollection } from './data-collection-link.js';
 import {
   applyAccuracyRequirement,
+  canEditGpsReviewFields,
+  gpsReviewFieldNames,
   withoutGpsReviewFields,
 } from './gps-accuracy-flag.js';
 import { withEditWindow, type OwnEditWindow } from './own-edit-window.js';
@@ -2099,12 +2101,24 @@ export class DataLayerFeaturesController {
     @Param('layerId') layerId: string,
     @Body() body: CalculateFieldDto,
   ) {
-    const { scope, isTable, item } = await this.assertV3Layer(
+    const { scope, isTable, item, layer } = await this.assertV3Layer(
       user,
       itemId,
       layerId,
       'write',
     );
+    // The GPS review columns record how a point was captured; only the
+    // layer's owner and admins may rewrite them in bulk.
+    if (
+      !canEditGpsReviewFields(user, item) &&
+      gpsReviewFieldNames((layer.fields ?? []) as FeatureField[]).has(
+        body.outputName,
+      )
+    ) {
+      throw new ForbiddenException(
+        'The GPS accuracy columns can be changed only by the layer owner or an admin.',
+      );
+    }
     return this.v3.calculateField({
       itemId,
       orgId: item.orgId,
@@ -2132,12 +2146,13 @@ export class DataLayerFeaturesController {
     @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     assertFeatureIdShape(featureId);
-    const { scope: shareScope, isTable, geoLimit, layer } = await this.assertV3Layer(
-      user,
-      itemId,
-      layerId,
-      'write',
-    );
+    const {
+      scope: shareScope,
+      isTable,
+      geoLimit,
+      layer,
+      item,
+    } = await this.assertV3Layer(user, itemId, layerId, 'write');
     if (body.geometry !== undefined) {
       assertGeometryFamilies(layer.geometryType, [body.geometry]);
     }
@@ -2171,11 +2186,10 @@ export class DataLayerFeaturesController {
     const patch: { geometry?: unknown; properties?: Record<string, unknown> } = {};
     if (body.geometry !== undefined) patch.geometry = body.geometry;
     if (body.properties !== undefined) {
-      // An own-rows collector may not clear the GPS review flag or
-      // change the accuracy it was judged from.
+      // Only the layer's owner and admins may clear the GPS review flag
+      // or change the accuracy it was judged from.
       const given = body.properties as Record<string, unknown>;
-      patch.properties =
-        scope.rowScope === 'own'
+      patch.properties = !canEditGpsReviewFields(user, item)
           ? (withoutGpsReviewFields(
               (layer.fields ?? []) as FeatureField[],
               given,

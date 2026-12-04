@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   applyAccuracyRequirement,
+  canEditGpsReviewFields,
+  gpsReviewFieldNames,
   withoutGpsReviewFields,
 } from './gps-accuracy-flag.js';
 
@@ -77,5 +79,25 @@ describe('column preference', () => {
       5,
     );
     expect(out[0]!.properties).toMatchObject({ gps_below_requirement: true });
+  });
+});
+
+describe('who may change the GPS review fields', () => {
+  const item = { ownerId: 'owner' };
+
+  it('allows the layer owner and org admins only', () => {
+    expect(canEditGpsReviewFields({ id: 'owner', orgRole: 'member' }, item)).toBe(true);
+    expect(canEditGpsReviewFields({ id: 'a', orgRole: 'admin' }, item)).toBe(true);
+  });
+
+  it('refuses a collector or an editor with an all-rows share', () => {
+    expect(canEditGpsReviewFields({ id: 'c', orgRole: 'member' }, item)).toBe(false);
+    expect(canEditGpsReviewFields({ id: 'c', orgRole: 'editor' }, item)).toBe(false);
+  });
+
+  it('names the flag and every accuracy column', () => {
+    expect(
+      [...gpsReviewFieldNames([{ name: 'accuracy' }, { name: 'note' }, { name: 'gps_accuracy_m' }])].sort(),
+    ).toEqual(['accuracy', 'gps_accuracy_m', 'gps_below_requirement']);
   });
 });

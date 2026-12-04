@@ -974,7 +974,7 @@ export const de: Partial<CatalogShape> = {
     save: 'Speichern',
     saved: 'Gespeichert.',
     saveFailed: 'Die GPS-Genauigkeit konnte nicht gespeichert werden (Status {status}).',
-    columnsFailed: 'Die Einstellung wurde gespeichert, aber die Prüfspalten konnten nicht in allen Layern angelegt werden. Möglicherweise fehlen Ihnen Bearbeitungsrechte.',
+    columnsFailed: 'Die Anforderung wurde gespeichert, aber diese Layer haben die Prüfspalten nicht erhalten. Ihre Punkte werden erst markiert, wenn die Eigentümerin oder der Eigentümer sie hinzufügt: {layers}.',
     invalid: 'Geben Sie eine Zahl von {min} bis {max} Metern ein oder lassen Sie das Feld leer, wenn es keine Anforderung gibt.',
   },
   // PostGIS connection wizard (#162).

@@ -976,7 +976,7 @@ export const es: Partial<CatalogShape> = {
     save: 'Guardar',
     saved: 'Guardado.',
     saveFailed: 'No se pudo guardar la precisión del GPS (estado {status}).',
-    columnsFailed: 'El ajuste se guardó, pero no se pudieron añadir las columnas de revisión a todas las capas. Puede que no tengas acceso de edición a todas.',
+    columnsFailed: 'El requisito se guardó, pero estas capas no recibieron las columnas de revisión, así que sus puntos no se marcarán hasta que su propietario las añada: {layers}.',
     invalid: 'Introduce un número de {min} a {max} metros, o déjalo vacío si no hay requisito.',
   },
   // PostGIS connection wizard (#162).
