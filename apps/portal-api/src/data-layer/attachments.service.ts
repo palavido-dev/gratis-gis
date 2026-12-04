@@ -338,7 +338,10 @@ export class DataLayerAttachmentsService {
       select: { id: true, storageKey: true },
     });
     if (!row) throw new NotFoundException('Attachment not found');
-    await this.deleteRowAndObject(itemId, row, featureId);
+    const kept = await this.submissionKeptKeys([
+      { featureId, storageKey: row.storageKey },
+    ]);
+    await this.deleteRowAndObject(itemId, row, kept.has(row.storageKey));
   }
 
   /**
@@ -349,14 +352,14 @@ export class DataLayerAttachmentsService {
   private async deleteRowAndObject(
     itemId: string,
     row: { id: string; storageKey: string },
-    featureId: string,
+    keepObject: boolean,
   ): Promise<void> {
     await this.prisma.featureAttachment.delete({ where: { id: row.id } });
     // A form submission keeps its own reference to the file: its
     // response carries the descriptor, and the layer row is a mirror
     // of it (the feature id is the submission id). Removing the
     // mirror must not delete the file the submission still shows.
-    if (await this.referencedBySubmission(featureId, row.storageKey)) {
+    if (keepObject) {
       this.log.log(
         `Kept object ${row.storageKey}: a form submission still references it`,
       );
@@ -389,22 +392,40 @@ export class DataLayerAttachmentsService {
     }
   }
 
-  private async referencedBySubmission(
-    featureId: string,
-    storageKey: string,
-  ): Promise<boolean> {
+  /**
+   * Of these rows' storage keys, the ones a form submission still
+   * references. One query for the whole batch. A submission matches by
+   * its id (the mirror row's feature id is the submission id) or by
+   * the keys it verified when it was stored.
+   */
+  private async submissionKeptKeys(
+    rows: ReadonlyArray<{ featureId: string; storageKey: string }>,
+  ): Promise<Set<string>> {
     const uuid =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const hit = await this.prisma.formSubmission.findFirst({
+    const kept = new Set<string>();
+    if (rows.length === 0) return kept;
+    const ids = [...new Set(rows.map((r) => r.featureId))].filter((id) =>
+      uuid.test(id),
+    );
+    const keys = [...new Set(rows.map((r) => r.storageKey))];
+    const subs = await this.prisma.formSubmission.findMany({
       where: {
         OR: [
-          ...(uuid.test(featureId) ? [{ id: featureId }] : []),
-          { verifiedAttachmentKeys: { has: storageKey } },
+          ...(ids.length > 0 ? [{ id: { in: ids } }] : []),
+          { verifiedAttachmentKeys: { hasSome: keys } },
         ],
       },
-      select: { id: true },
+      select: { id: true, verifiedAttachmentKeys: true },
     });
-    return hit !== null;
+    const subIds = new Set(subs.map((s) => s.id));
+    const verified = new Set(subs.flatMap((s) => s.verifiedAttachmentKeys));
+    for (const r of rows) {
+      if (subIds.has(r.featureId) || verified.has(r.storageKey)) {
+        kept.add(r.storageKey);
+      }
+    }
+    return kept;
   }
 
   /**
@@ -422,8 +443,9 @@ export class DataLayerAttachmentsService {
         take: 200,
       });
       if (rows.length === 0) return deleted;
+      const kept = await this.submissionKeptKeys(rows);
       for (const row of rows) {
-        await this.deleteRowAndObject(itemId, row, row.featureId);
+        await this.deleteRowAndObject(itemId, row, kept.has(row.storageKey));
         deleted += 1;
       }
     }
@@ -446,6 +468,11 @@ export class DataLayerAttachmentsService {
     const missing: string[] = [];
     let added = 0;
     let after: string | undefined;
+    // One listener for the whole zip, pointed at whichever file is
+    // being read.
+    let current: { destroy(): unknown } | null = null;
+    const onAbort = () => current?.destroy();
+    signal?.addEventListener('abort', onAbort, { once: true });
     try {
       for (;;) {
         const rows = await this.prisma.featureAttachment.findMany({
@@ -479,9 +506,7 @@ export class DataLayerAttachmentsService {
               row.storageKey,
               owner,
             );
-            signal?.addEventListener('abort', () => up.body.destroy(), {
-              once: true,
-            });
+            current = up.body;
             await zip.addStream(entry, up.body, {
               ...(up.contentLength !== undefined
                 ? { size: up.contentLength }
@@ -508,6 +533,8 @@ export class DataLayerAttachmentsService {
     } catch (err) {
       zip.abort();
       throw err;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
     }
     return added;
   }
