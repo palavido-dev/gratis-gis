@@ -107,8 +107,10 @@ internal fun BooleanQuestion(id: String, label: String, value: Boolean?, enabled
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
       ChoiceRow(stringResource(R.string.form_yes), value == true, enabled, "form.choice.$id.yes", Modifier.weight(1f)) { onChange(true) }
       ChoiceRow(stringResource(R.string.form_no), value == false, enabled, "form.choice.$id.no", Modifier.weight(1f)) { onChange(false) }
-      if (value != null && enabled) ClearButton(id) { onChange(null) }
     }
+    // Under the halves, not in the row: a Clear that joined the row shrank both halves and moved the
+    // other answer out from under the thumb.
+    if (value != null && enabled) ClearButton(id) { onChange(null) }
   }
 }
 
