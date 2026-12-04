@@ -470,7 +470,12 @@ internal fun BarcodeQuestion(
 const val ATTACHMENTS_PATH = "_attachments"
 
 /** The record's own photos (the layer's attachments), apart from any photo question. */
-data class FormAttachments(val ids: List<String>, val canAdd: Boolean)
+data class FormAttachments(
+  val ids: List<String>,
+  val canAdd: Boolean,
+  /** Photos the record already has on the server, when known (an edit); they are not listed here. */
+  val existing: Int? = null,
+)
 
 /**
  * "Photos" on every form whose layer takes attachments, whether or not the form has a photo
@@ -482,7 +487,15 @@ internal fun AttachmentsSection(
   blobs: Map<String, BlobInfo>,
   cb: FormCallbacks,
 ) {
-  if (!attachments.canAdd && attachments.ids.isEmpty()) return
+  val existing = attachments.existing?.takeIf { it > 0 }
+  if (!attachments.canAdd && attachments.ids.isEmpty() && existing == null) return
+  if (existing != null) {
+    Text(
+      stringResource(R.string.form_attachments_existing, existing),
+      style = MaterialTheme.typography.bodyMedium,
+      modifier = Modifier.testTag("form.attachments.existing"),
+    )
+  }
   BlobQuestion(
     path = ATTACHMENTS_PATH,
     label = stringResource(R.string.form_photos_section),
@@ -490,7 +503,8 @@ internal fun AttachmentsSection(
     blobs = blobs,
     enabled = attachments.canAdd,
     tagKind = "photo",
-    emptyText = stringResource(R.string.form_no_photos),
+    // With photos already on the record, "No photos yet" would be untrue.
+    emptyText = stringResource(if (existing != null) R.string.form_attachments_none_new else R.string.form_no_photos),
     countText = stringResource(R.string.form_photo_count, attachments.ids.size),
     addText = stringResource(R.string.form_add_photo),
     onAdd = { cb.onTakePhoto(ATTACHMENTS_PATH) },

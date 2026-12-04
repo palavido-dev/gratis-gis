@@ -62,6 +62,9 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   private val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
   private var uploads = 0
 
+  /** How many attachments every feature reports having already (the list endpoint). */
+  @Volatile var existingAttachments = 0
+
   /** Everything the portal has been asked for since [reset]. */
   val requests: List<Recorded> get() = log.toList()
 
@@ -212,6 +215,9 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
           )
         }
         return ok("""{"properties":{"_global_id":"$gid","_observation_id":"obs-after-$gid"}}""")
+      }
+      if (method == "GET" && tail.size == 3 && tail[0] == "features" && tail[2] == "attachments") {
+        return ok((1..existingAttachments).joinToString(",", "[", "]") { """{"id":"att-$it"}""" })
       }
       if (method == "POST" && tail.size == 3 && tail[0] == "features" && tail[2] == "attachments") {
         return respond("""{"id":"attachment-1"}""", HttpStatusCode.Created, jsonHeaders)

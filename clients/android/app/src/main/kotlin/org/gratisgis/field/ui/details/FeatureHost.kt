@@ -153,7 +153,7 @@ fun FeatureHost(
             showSaveDraft = false,
             submitLabel = stringResource(FormsR.string.form_save_changes),
             blobs = st.blobs,
-            attachments = org.gratisgis.field.feature.forms.ui.FormAttachments(st.attachments, st.canAttach),
+            attachments = org.gratisgis.field.feature.forms.ui.FormAttachments(st.attachments, st.canAttach, st.existingAttachments),
           )
           }
         }

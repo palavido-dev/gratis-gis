@@ -3,8 +3,10 @@ package org.gratisgis.field
 
 import android.Manifest
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -69,6 +71,7 @@ class FeatureEditTest {
 
   @After
   fun tearDown() {
+    portal.existingAttachments = 0
     scenario?.close()
     app.useLocationSource(null)
     app.connectivity.setOverride(null)
@@ -251,6 +254,20 @@ class FeatureEditTest {
     assertTrue("sent as an attachment of the existing feature", portal.requestsTo("/features/feat-point-1/attachments").isNotEmpty())
     assertTrue(portal.requests.none { it.method == "PATCH" })
     assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+  }
+
+  @Test
+  fun theEditPhotosSectionCountsThePhotosTheRecordAlreadyHasOnTheServer() {
+    portal.existingAttachments = 3
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    // The count needs the portal, as it does on a phone with signal.
+    app.connectivity.setOverride(true)
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.attachments.existing")
+    compose.onNodeWithTag("form.attachments.existing").assertTextContains("3", substring = true)
+    assertTrue("the section does not claim there are none", compose.onAllNodesWithText("No photos yet", substring = true).fetchSemanticsNodes().isEmpty())
   }
 
   @Test

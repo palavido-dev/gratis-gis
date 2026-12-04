@@ -46,6 +46,8 @@ data class FeatureEditState(
   val attachments: List<String> = emptyList(),
   /** False when the layer's schema turns attachments off: no photo may be added. */
   val canAttach: Boolean = true,
+  /** How many photos and files the record already has on the server, when it could be asked; null when unknown (offline). */
+  val existingAttachments: Int? = null,
   /** What the device holds for each photo the form shows, by blob id. */
   val blobs: Map<String, BlobInfo> = emptyMap(),
 )
@@ -123,6 +125,7 @@ class FeatureEditViewModel(application: Application, private val ref: FeatureRef
         }
       }
       watchBlobs(s)
+      countExisting(feature)
     } catch (t: Throwable) {
       _state.update { it.copy(message = t.message ?: t.toString()) }
     } finally {
@@ -143,6 +146,17 @@ class FeatureEditViewModel(application: Application, private val ref: FeatureRef
             st.copy(blobs = rows.associate { it.id to BlobInfo(it.fileName, it.mimeType, it.sizeBytes, it.filePath) })
           }
         }
+    }
+  }
+
+  /** Best effort: the form says how many attachments the record already has, so it does not read as empty. */
+  private fun countExisting(feature: LoadedFeature) {
+    // A feature that is not on the server yet has none there; offline there is nobody to ask.
+    if (feature.observationId == null || !app.connectivity.online.value) return
+    val client = app.portal ?: return
+    viewModelScope.launch {
+      val n = runCatching { client.countAttachments(ref.dataLayerId, ref.layerKey, ref.globalId) }.getOrNull()
+      if (n != null && !closed) _state.update { it.copy(existingAttachments = n) }
     }
   }
 

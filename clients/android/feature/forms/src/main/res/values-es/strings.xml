@@ -17,6 +17,8 @@
     <string name="form_add_photo_gallery">Desde la galería</string>
     <string name="form_remove_photo">Quitar foto</string>
     <string name="form_no_photos">Aún no hay fotos. Se guardan en este dispositivo y se suben con el registro.</string>
+    <string name="form_attachments_existing">Ya en este registro: %1$d. Las fotos nuevas se añaden a ellas.</string>
+    <string name="form_attachments_none_new">Aún no se ha añadido nada nuevo.</string>
     <string name="form_photos_section">Fotos</string>
     <string name="form_photo_count">Fotos: %1$d</string>
     <string name="form_submit">Enviar</string>
