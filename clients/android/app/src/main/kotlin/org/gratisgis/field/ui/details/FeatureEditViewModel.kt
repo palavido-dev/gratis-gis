@@ -17,6 +17,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
+import org.gratisgis.field.feature.camera.GalleryPhotoImporter
+import org.gratisgis.field.feature.camera.PhotoSaver
 import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.forms.FieldEngineFormEngine
 import org.gratisgis.field.feature.forms.FormSession
@@ -112,6 +114,20 @@ class FeatureEditViewModel(application: Application, private val ref: FeatureRef
           val next = s.set(_state.value.snapshot, id, value, raw)
           _state.update { it.copy(snapshot = next, message = null) }
         }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  /** A picture chosen from the gallery for a photo question: shrunk and stored like a camera photo. */
+  fun addGalleryPhoto(questionKey: String, uri: android.net.Uri) {
+    val feature = loaded ?: return
+    viewModelScope.launch {
+      try {
+        val row = GalleryPhotoImporter(PhotoSaver(app.blobStore))
+          .import(app.contentResolver, photoTarget(questionKey), feature.account, uri)
+        app.photoResults.add(questionKey, row.id)
       } catch (t: Throwable) {
         _state.update { it.copy(message = t.message ?: t.toString()) }
       }

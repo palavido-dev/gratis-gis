@@ -2105,6 +2105,7 @@ export const en = {
     heading: 'Photos and files',
     headingCount: 'Photos and files · {count}',
     add: 'Add photo',
+    addFromLibrary: 'From library',
     emptyCanCapture:
       'No photos yet. They are kept on this device and uploaded with the record.',
     emptyReadOnly: 'No photos on this record.',
@@ -5962,6 +5963,7 @@ export const en = {
     npsHigh: "Extremely likely",
     saving: "Saving...",
     photo: "Photo",
+    photoFromLibrary: "Library",
     audio: "Audio",
     video: "Video",
     clear: "Clear",

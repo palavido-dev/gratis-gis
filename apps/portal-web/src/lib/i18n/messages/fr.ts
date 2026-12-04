@@ -2039,6 +2039,7 @@ export const fr: Partial<CatalogShape> = {
     heading: 'Photos et fichiers',
     headingCount: 'Photos et fichiers · {count}',
     add: 'Ajouter une photo',
+    addFromLibrary: 'Depuis la photothèque',
     emptyCanCapture:
       "Aucune photo pour le moment. Elles sont conservées sur cet appareil et téléversées avec l'enregistrement.",
     emptyReadOnly: 'Aucune photo sur cet enregistrement.',
@@ -5724,6 +5725,7 @@ export const fr: Partial<CatalogShape> = {
     npsHigh: "Extrêmement probable",
     saving: "Enregistrement...",
     photo: "Photo",
+    photoFromLibrary: "Photothèque",
     audio: "Audio",
     video: "Vidéo",
     clear: "Effacer",

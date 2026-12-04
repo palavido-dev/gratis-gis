@@ -43,6 +43,8 @@ class FormCallbacks(
   /** The photo question's "Add photo": the host captures and then
    *  hands the new blob id back through [onAnswer] or its own state. */
   val onTakePhoto: (questionKey: String) -> Unit = {},
+  /** The photo question's "From gallery": the host opens the system photo picker and stores the chosen picture. */
+  val onPickPhoto: (questionKey: String) -> Unit = {},
   /** Remove one file (photo, signature, audio clip or file) from a question and from the device. */
   val onRemovePhoto: (questionKey: String, blobId: String) -> Unit = { _, _ -> },
   /** A repeating group's "Add an entry". */
@@ -237,6 +239,8 @@ private fun QuestionBody(
         onAdd = { cb.onTakePhoto(path) },
         onRemove = { blob -> cb.onRemovePhoto(path, blob) },
         showImages = true,
+        secondaryText = stringResource(R.string.form_add_photo_gallery),
+        onSecondary = { cb.onPickPhoto(path) },
       )
     }
     QuestionKind.SIGNATURE, QuestionKind.AUDIO, QuestionKind.FILE -> if (cb.filesWebOnly) {

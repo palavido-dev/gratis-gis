@@ -34,17 +34,21 @@ class PhotoSaver(private val store: BlobStore) {
     rotationDegrees: Int,
     fix: GeoFix?,
     now: Instant = Instant.now(),
+    /** False for a photo imported from the gallery: the stamp would claim it was taken now. */
+    stamp: Boolean = target.stamp,
+    /** When the picture was taken, for its EXIF time. A gallery photo has its own. */
+    takenAt: Instant = now,
   ): BlobEntity = withContext(Dispatchers.IO) {
     val id = UUID.randomUUID().toString()
     val upright = upright(frame, rotationDegrees)
-    val finished = if (target.stamp) stamped(upright, PhotoStamp.lines(now, fix)) else upright
+    val finished = if (stamp) stamped(upright, PhotoStamp.lines(now, fix)) else upright
     val file = store.newFile(account, id)
     try {
       FileOutputStream(file).use { out ->
         check(finished.compress(Bitmap.CompressFormat.JPEG, PhotoSizing.JPEG_QUALITY, out)) { "JPEG encode failed" }
       }
       ExifInterface(file.absolutePath).apply {
-        setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, EXIF_TIME.format(now))
+        setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, EXIF_TIME.format(takenAt))
         if (fix != null) setLatLong(fix.latitude, fix.longitude)
         saveAttributes()
       }

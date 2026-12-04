@@ -17,6 +17,7 @@ import {
 import { useT } from '@/lib/i18n/locale-context';
 import {
   Camera,
+  Image as ImageIcon,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -1460,6 +1461,16 @@ function normalizePhotoValue(value: unknown): PhotoEntry[] {
 }
 
 
+/**
+ * How a photo question can be filled: straight from the camera, or from
+ * the phone's photo library. Two inputs because one `capture` input
+ * hides the library on iOS Safari and Android Chrome.
+ */
+const PHOTO_SOURCES = [
+  { id: 'camera', capture: true, Icon: Camera, labelKey: 'formRuntime.photo' },
+  { id: 'library', capture: false, Icon: ImageIcon, labelKey: 'formRuntime.photoFromLibrary' },
+] as const;
+
 function PhotoInput({
   q,
   value,
@@ -1477,6 +1488,53 @@ function PhotoInput({
   const max = q.maxCount ?? 1;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const pickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    // Reset the input so re-selecting the same file fires
+    // change again. Without this, picking-then-removing-
+    // then-re-picking the same photo silently no-ops.
+    e.target.value = '';
+    // Too large to ever upload: refuse it here rather than
+    // keep it inline for a drain that can never send it.
+    const tooBig = attachmentSizeProblem(file.size, q.maxBytes);
+    if (tooBig) {
+      setErr(tooBig);
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    try {
+      // Online path: upload directly to MinIO so the
+      // submission JSON stays small. Falls through to the
+      // pending-dataUrl path when the failure may pass (no
+      // network, 5xx, MinIO down): the queue drain retries.
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        try {
+          const uploaded = await uploadFormAttachment(file);
+          previews.remember(uploaded.key, file);
+          onChange((prev: unknown) => [...normalizePhotoValue(prev), uploaded]);
+          return;
+        } catch (upErr) {
+          setErr(presignErrorText(upErr, t, t('formRuntime.uploadFailedOffline')));
+          // Refused for good: keeping it would fail again.
+          if (!isRetryableUploadError(upErr)) return;
+        }
+      }
+      const dataUrl = await fileToDataUrl(file);
+      onChange((prev: unknown) => [
+        ...normalizePhotoValue(prev),
+        {
+          name: file.name || 'photo',
+          mimeType: file.type || 'image/jpeg',
+          sizeBytes: file.size,
+          dataUrl,
+        },
+      ]);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
@@ -1499,70 +1557,32 @@ function PhotoInput({
             ) : null}
           </div>
         ))}
-        {!readOnly && photos.length < max ? (
-          <label
-            className={`flex h-20 w-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border bg-surface-1 text-xs text-muted hover:bg-surface-2 ${
-              busy ? 'opacity-60' : ''
-            }`}
-          >
-            <Camera className="h-5 w-5" />
-            {busy ? t('formRuntime.saving') : t('formRuntime.photo')}
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              disabled={busy}
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                // Reset the input so re-selecting the same file fires
-                // change again. Without this, picking-then-removing-
-                // then-re-picking the same photo silently no-ops.
-                e.target.value = '';
-                // Too large to ever upload: refuse it here rather than
-                // keep it inline for a drain that can never send it.
-                const tooBig = attachmentSizeProblem(file.size, q.maxBytes);
-                if (tooBig) {
-                  setErr(tooBig);
-                  return;
-                }
-                setBusy(true);
-                setErr(null);
-                try {
-                  // Online path: upload directly to MinIO so the
-                  // submission JSON stays small. Falls through to the
-                  // pending-dataUrl path when the failure may pass (no
-                  // network, 5xx, MinIO down): the queue drain retries.
-                  if (typeof navigator !== 'undefined' && navigator.onLine) {
-                    try {
-                      const uploaded = await uploadFormAttachment(file);
-                      previews.remember(uploaded.key, file);
-                      onChange((prev: unknown) => [...normalizePhotoValue(prev), uploaded]);
-                      return;
-                    } catch (upErr) {
-                      setErr(presignErrorText(upErr, t, t('formRuntime.uploadFailedOffline')));
-                      // Refused for good: keeping it would fail again.
-                      if (!isRetryableUploadError(upErr)) return;
-                    }
-                  }
-                  const dataUrl = await fileToDataUrl(file);
-                  onChange((prev: unknown) => [
-                    ...normalizePhotoValue(prev),
-                    {
-                      name: file.name || 'photo',
-                      mimeType: file.type || 'image/jpeg',
-                      sizeBytes: file.size,
-                      dataUrl,
-                    },
-                  ]);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            />
-          </label>
-        ) : null}
+        {!readOnly && photos.length < max
+          ? PHOTO_SOURCES.map((source) => (
+              <label
+                key={source.id}
+                className={`flex h-20 w-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border bg-surface-1 text-center text-xs text-muted hover:bg-surface-2 ${
+                  busy ? 'opacity-60' : ''
+                }`}
+              >
+                <source.Icon className="h-5 w-5" />
+                {busy ? t('formRuntime.saving') : t(source.labelKey)}
+                {/* The camera button asks the phone for the rear camera
+                    directly. The library button must NOT carry `capture`:
+                    with it, iOS Safari and Android Chrome open only the
+                    camera and the person cannot pick an existing photo. */}
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture={source.capture ? 'environment' : undefined}
+                  className="hidden"
+                  disabled={busy}
+                  data-photo-source={source.id}
+                  onChange={pickFile}
+                />
+              </label>
+            ))
+          : null}
       </div>
       {err ? (
         <p className="text-2xs text-warn">{err}</p>

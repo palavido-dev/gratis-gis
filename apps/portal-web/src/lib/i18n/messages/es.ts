@@ -2038,6 +2038,7 @@ export const es: Partial<CatalogShape> = {
     heading: 'Fotos y archivos',
     headingCount: 'Fotos y archivos · {count}',
     add: 'Añadir foto',
+    addFromLibrary: 'Elegir de la galería',
     emptyCanCapture:
       'Aún no hay fotos. Se guardan en este dispositivo y se suben con el registro.',
     emptyReadOnly: 'No hay fotos en este registro.',
@@ -5798,6 +5799,7 @@ export const es: Partial<CatalogShape> = {
     npsHigh: "Extremadamente probable",
     saving: "Guardando...",
     photo: "Foto",
+    photoFromLibrary: "Galería",
     audio: "Audio",
     video: "Vídeo",
     clear: "Borrar",

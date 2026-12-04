@@ -36,7 +36,9 @@ import org.gratisgis.field.core.location.GpsBanners
 import org.gratisgis.field.core.location.GpsFix
 import org.gratisgis.field.feature.forms.BlobFacts
 import org.gratisgis.field.feature.camera.FileTooLargeException
+import org.gratisgis.field.feature.camera.GalleryPhotoImporter
 import org.gratisgis.field.feature.camera.MediaSaver
+import org.gratisgis.field.feature.camera.PhotoSaver
 import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.capture.FieldEnginePlacement
 import org.gratisgis.field.ui.capture.FeatureStamps
@@ -384,6 +386,20 @@ class FormCaptureViewModel(
       try {
         val owner = scope ?: error("Signed out")
         val row = MediaSaver(app.blobStore).saveBytes(photoTarget(questionKey), owner, png, "png", "image/png", "signature.png")
+        app.photoResults.add(questionKey, row.id)
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  /** A picture chosen from the gallery for a photo question: shrunk and stored like a camera photo. */
+  fun addGalleryPhoto(questionKey: String, uri: Uri) {
+    viewModelScope.launch {
+      try {
+        val owner = scope ?: error("Signed out")
+        val row = GalleryPhotoImporter(PhotoSaver(app.blobStore))
+          .import(getApplication<Application>().contentResolver, photoTarget(questionKey), owner, uri)
         app.photoResults.add(questionKey, row.id)
       } catch (t: Throwable) {
         _state.update { it.copy(message = t.message ?: t.toString()) }
