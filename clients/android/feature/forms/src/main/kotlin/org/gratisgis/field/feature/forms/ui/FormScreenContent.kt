@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -155,7 +155,7 @@ fun FormScreenContent(
         if (paged && index > 0) {
           OutlinedButton(
             onClick = { pageKey = pages[index - 1].position },
-            modifier = Modifier.width(96.dp).heightIn(min = 56.dp).testTag("form.page.back"),
+            modifier = Modifier.widthIn(min = 96.dp).heightIn(min = 56.dp).testTag("form.page.back"),
           ) { Text(stringResource(R.string.form_back), maxLines = 1) }
         }
         if (last) {
@@ -177,7 +177,7 @@ fun FormScreenContent(
         TextButton(
           onClick = onSaveDraft,
           enabled = !busy && model != null,
-          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 24.dp).testTag("form.save_draft"),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 24.dp, end = 24.dp, bottom = 8.dp).testTag("form.save_draft"),
         ) { Text(stringResource(R.string.form_save_draft)) }
       }
     }

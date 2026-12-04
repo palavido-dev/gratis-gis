@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +39,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
 import org.gratisgis.field.feature.forms.R
@@ -46,6 +50,14 @@ import org.gratisgis.field.feature.forms.model.AnswerCodec
 import org.gratisgis.field.feature.forms.model.FormQuestion
 import org.gratisgis.field.feature.forms.model.QuestionKind
 import java.util.Calendar
+
+/** Question labels read at 15sp semibold, large enough to take in at a glance in the sun. */
+@Composable
+internal fun questionLabelStyle(): TextStyle =
+  MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+
+/** The height of a choice row: a thumb or a glove can hit it. */
+private val ChoiceRowHeight = 52.dp
 
 @Composable
 internal fun TextQuestion(
@@ -78,6 +90,7 @@ internal fun TextQuestion(
       onText(it)
     },
     label = { Text(label) },
+    textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
     placeholder = q.placeholder?.let { p -> { Text(p) } },
     singleLine = q.kind != QuestionKind.MULTILINE,
     minLines = if (q.kind == QuestionKind.MULTILINE) 3 else 1,
@@ -90,19 +103,20 @@ internal fun TextQuestion(
 @Composable
 internal fun BooleanQuestion(id: String, label: String, value: Boolean?, enabled: Boolean, onChange: (Boolean?) -> Unit) {
   Column(modifier = Modifier.testTag("form.input.$id")) {
-    Text(label, style = MaterialTheme.typography.labelLarge)
+    Text(label, style = questionLabelStyle())
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-      ChoiceRow(stringResource(R.string.form_yes), value == true, enabled, "form.choice.$id.yes") { onChange(true) }
-      ChoiceRow(stringResource(R.string.form_no), value == false, enabled, "form.choice.$id.no") { onChange(false) }
+      ChoiceRow(stringResource(R.string.form_yes), value == true, enabled, "form.choice.$id.yes", Modifier.weight(1f)) { onChange(true) }
+      ChoiceRow(stringResource(R.string.form_no), value == false, enabled, "form.choice.$id.no", Modifier.weight(1f)) { onChange(false) }
       if (value != null && enabled) ClearButton(id) { onChange(null) }
     }
   }
 }
 
 @Composable
-private fun ChoiceRow(text: String, selected: Boolean, enabled: Boolean, tag: String, onClick: () -> Unit) {
+private fun ChoiceRow(text: String, selected: Boolean, enabled: Boolean, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
   Row(
-    modifier = Modifier
+    modifier = modifier
+      .heightIn(min = ChoiceRowHeight)
       .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
       .testTag(tag),
     verticalAlignment = Alignment.CenterVertically,
@@ -120,12 +134,12 @@ private fun ClearButton(id: String, onClick: () -> Unit) {
 @Composable
 internal fun SelectOneQuestion(q: FormQuestion, path: String, label: String, selected: String, enabled: Boolean, onChange: (String?) -> Unit) {
   Column(modifier = Modifier.testTag("form.input.${path}")) {
-    Text(label, style = MaterialTheme.typography.labelLarge)
+    Text(label, style = questionLabelStyle())
     if (q.dropdown) {
       var open by remember(path) { mutableStateOf(false) }
       val current = q.choices.firstOrNull { it.value == selected }?.label
       Box {
-        OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.testTag("form.dropdown.${path}")) {
+        OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.heightIn(min = ChoiceRowHeight).testTag("form.dropdown.${path}")) {
           Text(current ?: stringResource(R.string.form_choose))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -143,7 +157,7 @@ internal fun SelectOneQuestion(q: FormQuestion, path: String, label: String, sel
       }
     } else {
       for (c in q.choices) {
-        ChoiceRow(c.label, c.value == selected, enabled, "form.choice.${path}.${c.value}") { onChange(c.value) }
+        ChoiceRow(c.label, c.value == selected, enabled, "form.choice.${path}.${c.value}", Modifier.fillMaxWidth()) { onChange(c.value) }
       }
     }
     if (selected.isNotEmpty() && enabled) ClearButton(path) { onChange(null) }
@@ -153,11 +167,13 @@ internal fun SelectOneQuestion(q: FormQuestion, path: String, label: String, sel
 @Composable
 internal fun SelectManyQuestion(q: FormQuestion, path: String, label: String, selected: List<String>, enabled: Boolean, onChange: (List<String>) -> Unit) {
   Column(modifier = Modifier.testTag("form.input.${path}")) {
-    Text(label, style = MaterialTheme.typography.labelLarge)
+    Text(label, style = questionLabelStyle())
     for (c in q.choices) {
       val on = c.value in selected
       Row(
         modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(min = ChoiceRowHeight)
           .toggleable(
             value = on,
             enabled = enabled,
@@ -196,7 +212,7 @@ internal fun DateTimeQuestion(q: FormQuestion, path: String, label: String, valu
     TimePickerDialog(context, { _, hh, mm -> then(AnswerCodec.toText(AnswerCodec.time(hh, mm))) }, h, mi, DateFormat.is24HourFormat(context)).show()
   }
   Column(modifier = Modifier.testTag("form.input.${path}")) {
-    Text(label, style = MaterialTheme.typography.labelLarge)
+    Text(label, style = questionLabelStyle())
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
       if (q.kind != QuestionKind.TIME) {
         OutlinedButton(
