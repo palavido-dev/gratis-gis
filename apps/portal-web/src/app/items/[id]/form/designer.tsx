@@ -6222,7 +6222,7 @@ export async function fetchLayerSchema(
           layerKeyOrItemId: l.key ?? l.id ?? '',
           sameItem: true,
           columns: sublayerColumns(l),
-          attachmentsEnabled: Boolean(l.attachmentsEnabled),
+          attachmentsEnabled: l.attachmentsEnabled !== false,
         });
       }
     }
@@ -6241,7 +6241,7 @@ export async function fetchLayerSchema(
       layerKeyOrItemId: rel.relatedItemId,
       sameItem: false,
       columns: cols,
-      attachmentsEnabled: Boolean(childLayer?.attachmentsEnabled),
+      attachmentsEnabled: childLayer ? childLayer.attachmentsEnabled !== false : false,
     });
   }
 
@@ -6258,7 +6258,7 @@ export async function fetchLayerSchema(
   return {
     columns,
     related,
-    attachmentsEnabled: Boolean(picked?.attachmentsEnabled),
+    attachmentsEnabled: picked ? picked.attachmentsEnabled !== false : false,
     ...(pickedKey !== undefined ? { layerKey: pickedKey } : {}),
   };
 }

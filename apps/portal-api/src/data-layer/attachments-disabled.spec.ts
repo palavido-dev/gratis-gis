@@ -40,7 +40,7 @@ const user = { id: 'u', orgId: 'o' } as never;
 
 async function run(
   enabled: boolean | undefined,
-  mode: 'download' | 'write',
+  mode: 'download' | 'write' | 'remove',
 ) {
   const { items, sharing } = harness(enabled);
   return assertAttachmentAccess(
@@ -62,6 +62,10 @@ describe('attachments disabled on a layer', () => {
 
   it('still lists and downloads existing attachments', async () => {
     await expect(run(false, 'download')).resolves.toBeDefined();
+  });
+
+  it('still lets existing attachments be removed', async () => {
+    await expect(run(false, 'remove')).resolves.toBeDefined();
   });
 
   it('accepts new attachments when enabled', async () => {

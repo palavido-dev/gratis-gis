@@ -193,7 +193,7 @@ export class DataLayerAttachmentsController {
       user,
       itemId,
       layerId,
-      'write',
+      'remove',
     );
     // An own-rows or geo-limited editor may only remove attachments
     // on features they can edit.

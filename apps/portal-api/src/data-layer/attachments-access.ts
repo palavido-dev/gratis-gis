@@ -36,7 +36,7 @@ export async function assertAttachmentAccess(
   user: AuthUser,
   itemId: string,
   layerId: string,
-  mode: 'download' | 'write',
+  mode: 'download' | 'write' | 'remove',
 ): Promise<AttachmentAccess> {
   const item = await items.get(user, itemId);
   if (item.type !== 'data_layer') {
@@ -63,8 +63,10 @@ export async function assertAttachmentAccess(
       `Layer ${layerId} is not part of this item's schema`,
     );
   }
-  if (mode === 'write') {
-    if (layer.attachmentsEnabled === false) {
+  if (mode === 'write' || mode === 'remove') {
+    // Removing stays open while attachments are off, so people can
+    // still clean up; only adding is blocked.
+    if (mode === 'write' && layer.attachmentsEnabled === false) {
       throw new ForbiddenException(
         'Attachments are disabled on this layer',
       );
@@ -83,7 +85,7 @@ export async function assertAttachmentAccess(
     );
   }
   const scope = await sharing.featureScopeFor(user, item, shares, {
-    action: mode === 'write' ? 'edit' : 'read',
+    action: mode === 'download' ? 'read' : 'edit',
     layerPolicy: layer.editingPolicy ?? 'all-rows',
   });
   return {
