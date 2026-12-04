@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
@@ -89,7 +91,9 @@ fun FieldSheet(
   content: @Composable ColumnScope.() -> Unit,
 ) {
   BoxWithConstraints(modifier.fillMaxSize()) {
-    val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    // The navigation bar is the host's to clear (MapTab pads for it), and the keyboard's inset includes it,
+    // so it is left out here or it would be taken off the sheet's room twice while the keyboard is up.
+    val ime = WindowInsets.ime.exclude(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
     val available = (maxHeight - ime).coerceAtLeast(0.dp)
     val fraction = if (snap == SheetSnap.Half) halfFraction else fullFraction
     val ceiling = (available - statusBarHeight() - SHEET_TOP_GAP).coerceAtLeast(0.dp)
