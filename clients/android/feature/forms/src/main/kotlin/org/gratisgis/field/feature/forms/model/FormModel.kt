@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
@@ -76,6 +77,9 @@ data class FormQuestion(
   val accept: String? = null,
   /** Declared clip length cap on an audio question, in seconds. */
   val maxDurationSec: Int? = null,
+  /** Declared bounds of a number or integer question, when the author set them. */
+  val min: Double? = null,
+  val max: Double? = null,
   /** Declared byte cap on an attachment question. */
   val maxBytes: Long? = null,
   /** The author's chosen pick list, resolved at runtime. Null when the choices are inline. */
@@ -183,6 +187,8 @@ object FormModelParser {
       accept = q.str("accept"),
       maxDurationSec = (q["maxDurationSec"] as? JsonPrimitive)?.intOrNull,
       maxBytes = (q["maxBytes"] as? JsonPrimitive)?.longOrNull,
+      min = (q["min"] as? JsonPrimitive)?.doubleOrNull,
+      max = (q["max"] as? JsonPrimitive)?.doubleOrNull,
       pickListId = q.str("pickListId"),
       formats = (q["formats"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
     )

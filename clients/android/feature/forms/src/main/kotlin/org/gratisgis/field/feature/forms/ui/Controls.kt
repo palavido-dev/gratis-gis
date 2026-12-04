@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -41,6 +42,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -86,21 +89,59 @@ internal fun TextQuestion(
     QuestionKind.PHONE -> KeyboardType.Phone
     else -> KeyboardType.Text
   }
-  OutlinedTextField(
-    value = text,
-    onValueChange = {
-      text = it
-      onText(it)
-    },
-    label = { Text(label) },
-    textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
-    placeholder = q.placeholder?.let { p -> { Text(p) } },
-    singleLine = q.kind != QuestionKind.MULTILINE,
-    minLines = if (q.kind == QuestionKind.MULTILINE) 3 else 1,
-    enabled = enabled,
-    keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-    modifier = Modifier.fillMaxWidth().testTag("form.input.$path"),
-  )
+  // A small whole-number range gets minus and plus buttons beside the box: a thumb or a glove can
+  // hit 56dp, and no keyboard has to open. The box stays, so a value can still be typed.
+  val lo = q.min
+  val hi = q.max
+  val steps = if (q.kind == QuestionKind.INTEGER && lo != null && hi != null && hi - lo in 1.0..100.0) lo.toInt()..hi.toInt() else null
+  fun step(by: Int) {
+    if (steps == null) return
+    val current = text.trim().toIntOrNull()
+    val next = when {
+      current == null -> if (by > 0) steps.first else steps.last
+      else -> (current + by).coerceIn(steps.first, steps.last)
+    }
+    text = next.toString()
+    onText(text)
+  }
+  val box: @Composable (Modifier) -> Unit = { m ->
+    OutlinedTextField(
+      value = text,
+      onValueChange = {
+        text = it
+        onText(it)
+      },
+      label = { Text(label) },
+      textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
+      placeholder = q.placeholder?.let { p -> { Text(p) } },
+      singleLine = q.kind != QuestionKind.MULTILINE,
+      minLines = if (q.kind == QuestionKind.MULTILINE) 3 else 1,
+      enabled = enabled,
+      keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+      modifier = m.testTag("form.input.$path"),
+    )
+  }
+  if (steps == null) {
+    box(Modifier.fillMaxWidth())
+  } else {
+    val decrease = stringResource(R.string.form_decrease)
+    val increase = stringResource(R.string.form_increase)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+      OutlinedButton(
+        onClick = { step(-1) },
+        enabled = enabled,
+        modifier = Modifier.size(56.dp).testTag("form.stepper.dec.$path").semantics { contentDescription = decrease },
+        contentPadding = PaddingValues(0.dp),
+      ) { Text("−", style = MaterialTheme.typography.titleLarge) }
+      box(Modifier.weight(1f))
+      OutlinedButton(
+        onClick = { step(1) },
+        enabled = enabled,
+        modifier = Modifier.size(56.dp).testTag("form.stepper.inc.$path").semantics { contentDescription = increase },
+        contentPadding = PaddingValues(0.dp),
+      ) { Text("+", style = MaterialTheme.typography.titleLarge) }
+    }
+  }
 }
 
 @Composable
