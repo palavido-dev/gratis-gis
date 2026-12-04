@@ -783,6 +783,7 @@ export const ROUTES: Record<string, RouteEntry> = {
     ...NO_CONTROL('streams a zip of the stored attachment bytes, which are not in storage here'),
   }),
   'DELETE /api/items/:id/layers/:layerId/attachments': write({
+    body: () => ({ confirm: 'not-the-layer-name' }),
     ...NO_CONTROL('refused unless attachments are off and the layer name is typed back'),
   }),
   'GET /api/items/:id/layers/:layerId/csv': read(),
