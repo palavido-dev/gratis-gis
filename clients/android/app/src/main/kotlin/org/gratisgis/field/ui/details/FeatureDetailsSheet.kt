@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -112,7 +113,7 @@ fun FeatureDetailsSheet(
             s.place?.let {
               Row(Modifier.fillMaxWidth().padding(vertical = Spacing.s8), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(stringResource(R.string.details_coordinates), style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted, modifier = Modifier.weight(1f))
-                Text(it, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f).testTag("feature.details.place"))
+                Text(it, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, textAlign = TextAlign.End, modifier = Modifier.weight(1f).testTag("feature.details.place"))
               }
             }
           }
@@ -169,8 +170,9 @@ fun FeatureDetailsSheet(
         TextButton(
           onClick = viewModel::askDelete,
           enabled = !s.busy,
-          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = Spacing.s8).testTag("feature.delete"),
-        ) { Text(stringResource(R.string.details_delete), color = MaterialTheme.colorScheme.error) }
+          colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.fillMaxWidth().padding(top = Spacing.s8).heightIn(min = 48.dp).testTag("feature.delete"),
+        ) { Text(stringResource(R.string.details_delete)) }
       }
     }
   }
@@ -181,9 +183,11 @@ fun FeatureDetailsSheet(
       title = { Text(stringResource(R.string.details_delete_title)) },
       text = { Text(stringResource(R.string.details_delete_body)) },
       confirmButton = {
-        TextButton(onClick = { viewModel.delete(onDeleted) }, modifier = Modifier.heightIn(min = 56.dp).testTag("feature.delete.confirm")) {
-          Text(stringResource(R.string.details_delete), color = MaterialTheme.colorScheme.error)
-        }
+        TextButton(
+          onClick = { viewModel.delete(onDeleted) },
+          colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+          modifier = Modifier.heightIn(min = 56.dp).testTag("feature.delete.confirm"),
+        ) { Text(stringResource(R.string.details_delete)) }
       },
       dismissButton = {
         TextButton(onClick = viewModel::cancelDelete, modifier = Modifier.heightIn(min = 56.dp).testTag("feature.delete.cancel")) {
