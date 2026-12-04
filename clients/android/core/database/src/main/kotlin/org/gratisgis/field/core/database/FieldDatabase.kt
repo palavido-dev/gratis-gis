@@ -22,7 +22,7 @@ import androidx.sqlite.execSQL
     TrackEntity::class,
     TrackPointEntity::class,
   ],
-  version = 8,
+  version = 9,
   exportSchema = true,
 )
 abstract class FieldDatabase : RoomDatabase() {
@@ -40,7 +40,7 @@ abstract class FieldDatabase : RoomDatabase() {
   companion object {
     fun open(context: Context): FieldDatabase =
       Room.databaseBuilder(context.applicationContext, FieldDatabase::class.java, "gratisgis-field.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
         // Survive abrupt process death after a draft upsert / package write.
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .build()
@@ -170,6 +170,13 @@ abstract class FieldDatabase : RoomDatabase() {
      * v8: recorded tracks (G1). Two new tables, so nothing existing
      * changes. Deleting a track deletes its points.
      */
+    /** v9: whether a layer accepts attachments (layer-level photos). */
+    val MIGRATION_8_9 = object : Migration(8, 9) {
+      override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE layer ADD COLUMN attachmentsEnabled INTEGER NOT NULL DEFAULT 1")
+      }
+    }
+
     val MIGRATION_7_8 = object : Migration(7, 8) {
       override fun migrate(connection: SQLiteConnection) {
         connection.execSQL(

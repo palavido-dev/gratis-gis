@@ -613,6 +613,8 @@ class OfflineDownloader(
         editingPolicy = sub["editingPolicy"]?.jsonPrimitive?.contentOrNull ?: "all-rows",
         addable = sub["editingEnabled"]?.jsonPrimitive?.booleanOrNull != false && ref.mapLayerEditable,
         boundFormItemId = (formBindings?.get(subId) as? JsonObject)?.get("formItemId")?.jsonPrimitive?.contentOrNull,
+        // Only an explicit false refuses attachments; a missing flag means on (as the server reads it).
+        attachmentsEnabled = sub["attachmentsEnabled"]?.jsonPrimitive?.booleanOrNull != false,
       )
     }
     return out

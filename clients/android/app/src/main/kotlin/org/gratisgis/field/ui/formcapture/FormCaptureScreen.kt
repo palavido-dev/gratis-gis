@@ -24,6 +24,7 @@ import org.gratisgis.field.feature.camera.BarcodeDecoder
 import org.gratisgis.field.feature.camera.BarcodeScannerScreen
 import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.forms.model.AcceptFilter
+import org.gratisgis.field.feature.forms.ui.FormAttachments
 import org.gratisgis.field.feature.forms.ui.FormCallbacks
 import org.gratisgis.field.feature.forms.ui.FormScreenContent
 
@@ -129,6 +130,7 @@ fun FormCaptureScreen(
       onDismissDrift = viewModel::dismissDrift,
       embedded = embedded,
       locationBar = locationBar,
+      attachments = FormAttachments(s.attachments, s.canAttach),
     )
     val open = overlay
     if (open != null) {

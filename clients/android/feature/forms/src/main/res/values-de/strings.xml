@@ -17,6 +17,7 @@
     <string name="form_add_photo_gallery">Aus der Galerie</string>
     <string name="form_remove_photo">Foto entfernen</string>
     <string name="form_no_photos">Noch keine Fotos. Sie bleiben auf diesem Gerät und werden mit dem Datensatz hochgeladen.</string>
+    <string name="form_photos_section">Fotos</string>
     <string name="form_photo_count">Fotos: %1$d</string>
     <string name="form_submit">Senden</string>
     <string name="form_save_draft">Entwurf speichern</string>
