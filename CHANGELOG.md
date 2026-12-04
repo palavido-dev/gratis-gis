@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- The data collection page has a GPS accuracy setting. Saving a requirement adds two columns, GPS accuracy and Below GPS requirement, to the layers with a shape the collection collects into, so points captured below it can be filtered like any other column. Someone who may only edit their own records cannot change those two columns when they edit a record.
 - A data collection can set the GPS accuracy it requires, in metres. A person may make it stricter on their own device, never looser. A point captured with a worse fix, or with no fix, can still be saved after a warning and is flagged in its `gps_below_requirement` column for later review. This change adds the setting, the shared rule and the server-side flag; the warning in the field apps follows.
 - Android field app: the map buttons (layers, locate, zoom, compass) are 56dp, as big as the Add button, so they are easier to hit with a glove or one thumb.
 - Android field app: a collection that has no map is left out of the Collections list instead of failing to download.

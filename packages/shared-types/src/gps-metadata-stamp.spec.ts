@@ -58,4 +58,14 @@ describe('stampGpsMetadata (shared)', () => {
     // No requirement: the flag column stays blank.
     expect(stampGpsMetadata(cols, {}, fix)).toEqual({ gps_accuracy_m: 4 });
   });
+
+  it('lets a true flag replace a form default of false', () => {
+    const cols = [field('gps_below_requirement', 'boolean')];
+    expect(
+      stampGpsMetadata(cols, { gps_below_requirement: false }, { ...fix, accuracyM: 12 }, 5),
+    ).toEqual({ gps_below_requirement: true });
+    expect(
+      stampGpsMetadata(cols, { gps_below_requirement: false }, fix, 5),
+    ).toEqual({ gps_below_requirement: false });
+  });
 });

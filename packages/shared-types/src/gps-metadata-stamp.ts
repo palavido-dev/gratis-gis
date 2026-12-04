@@ -285,11 +285,17 @@ export function stampGpsMetadata<R extends FormResponse = FormResponse>(
   for (const f of fields) {
     const slot = classifyGpsField(f.name);
     if (!slot) continue;
+    const v = valueForSlot(slot, position, String(f.type), requiredM);
+    // The review flag is the one value a form default must not hide:
+    // a true from the fix replaces an existing false.
+    if (slot === 'below_requirement' && v === true) {
+      out[f.name] = true;
+      continue;
+    }
     // Form-supplied value wins. We only fill blanks.
     if (out[f.name] !== undefined && out[f.name] !== null && out[f.name] !== '') {
       continue;
     }
-    const v = valueForSlot(slot, position, String(f.type), requiredM);
     if (v === null || v === undefined) continue;
     out[f.name] = v;
   }

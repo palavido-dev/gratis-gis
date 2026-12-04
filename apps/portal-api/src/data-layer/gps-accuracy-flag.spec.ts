@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { applyAccuracyRequirement } from './gps-accuracy-flag.js';
+import {
+  applyAccuracyRequirement,
+  withoutGpsReviewFields,
+} from './gps-accuracy-flag.js';
 
 const fields = [{ name: 'gps_accuracy_m' }, { name: 'gps_below_requirement' }, { name: 'note' }];
 
@@ -38,6 +41,39 @@ describe('applyAccuracyRequirement', () => {
     const out = applyAccuracyRequirement(
       [{ name: 'accuracy' }, { name: 'gps_below_requirement' }],
       [{ properties: { accuracy: 20 } }],
+      5,
+    );
+    expect(out[0]!.properties).toMatchObject({ gps_below_requirement: true });
+  });
+});
+
+describe('withoutGpsReviewFields', () => {
+  it('drops the flag and the accuracy, keeps the rest', () => {
+    expect(
+      withoutGpsReviewFields(fields, {
+        gps_below_requirement: false,
+        gps_accuracy_m: 1,
+        note: 'typo fixed',
+      }),
+    ).toEqual({ note: 'typo fixed' });
+  });
+
+  it('drops an accuracy column under another alias', () => {
+    expect(
+      withoutGpsReviewFields([{ name: 'accuracy' }], { accuracy: 1, a: 2 }),
+    ).toEqual({ a: 2 });
+  });
+
+  it('passes an absent patch through', () => {
+    expect(withoutGpsReviewFields(fields, undefined)).toBeUndefined();
+  });
+});
+
+describe('column preference', () => {
+  it('reads gps_accuracy_m before a look-alike column', () => {
+    const out = applyAccuracyRequirement(
+      [{ name: 'accuracy' }, { name: 'gps_accuracy_m' }, { name: 'gps_below_requirement' }],
+      [{ properties: { accuracy: 1, gps_accuracy_m: 20 } }],
       5,
     );
     expect(out[0]!.properties).toMatchObject({ gps_below_requirement: true });

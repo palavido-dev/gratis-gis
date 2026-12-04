@@ -14,6 +14,7 @@ import { FieldHandoff } from '@/components/field-handoff';
 import { OfflineAreasPanel } from './offline-areas-panel';
 import { OwnEditWindowPanel } from './own-edit-window-panel';
 import { EntryPanel } from './entry-panel';
+import { GpsAccuracyPanel } from './gps-accuracy-panel';
 
 /**
  * Detail body for a `data_collection` item (#141).
@@ -184,6 +185,8 @@ export function DataCollectionDetail({
       </section>
 
       <EntryPanel itemId={itemId} data={initial} canEdit={canEdit} />
+
+      <GpsAccuracyPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
       <OwnEditWindowPanel itemId={itemId} data={initial} canEdit={canEdit} />
 

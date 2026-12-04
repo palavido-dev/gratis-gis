@@ -111,7 +111,10 @@ import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { linkedDataCollection } from './data-collection-link.js';
-import { applyAccuracyRequirement } from './gps-accuracy-flag.js';
+import {
+  applyAccuracyRequirement,
+  withoutGpsReviewFields,
+} from './gps-accuracy-flag.js';
 import { withEditWindow, type OwnEditWindow } from './own-edit-window.js';
 import { assertGeometryFamilies } from './geometry-family.js';
 import {
@@ -2167,7 +2170,18 @@ export class DataLayerFeaturesController {
     }
     const patch: { geometry?: unknown; properties?: Record<string, unknown> } = {};
     if (body.geometry !== undefined) patch.geometry = body.geometry;
-    if (body.properties !== undefined) patch.properties = body.properties;
+    if (body.properties !== undefined) {
+      // An own-rows collector may not clear the GPS review flag or
+      // change the accuracy it was judged from.
+      const given = body.properties as Record<string, unknown>;
+      patch.properties =
+        scope.rowScope === 'own'
+          ? (withoutGpsReviewFields(
+              (layer.fields ?? []) as FeatureField[],
+              given,
+            ) ?? {})
+          : given;
+    }
     const ownEditWindow = await this.ownEditWindowFor(
       user,
       itemId,
