@@ -13,7 +13,9 @@ import org.gratisgis.field.feature.map.LatLon
 /**
  * How long a line is and how big a polygon, for the shape bar ("5 vertices, 124 m"). Field-sized
  * shapes only: lengths are great-circle, and areas are measured on a flat projection around the
- * shape's own centre, which is within a fraction of a percent for anything a person walks.
+ * shape's own centre, which is within a fraction of a percent for anything a person walks. A ring
+ * that crosses itself gives its net signed area, and longitudes are not wrapped across the antimeridian.
+ * Units follow the locale like the portal's (imperial for US, Liberia and Myanmar).
  */
 object Measure {
   private const val EARTH_RADIUS_M = 6_371_008.8
@@ -41,15 +43,39 @@ object Measure {
     return abs(twice) / 2
   }
 
-  /** "850 m" or "1.24 km". */
-  fun formatLength(metres: Double, locale: Locale = Locale.getDefault()): String =
-    if (metres < 1000) String.format(locale, "%.0f m", metres) else String.format(locale, "%.2f km", metres / 1000)
+  /** Which units to speak in: imperial where the portal does (#859), else metric. */
+  enum class System { Metric, Imperial }
 
-  /** "420 m²", "1.25 ha" or "2.40 km²". */
-  fun formatArea(squareMetres: Double, locale: Locale = Locale.getDefault()): String = when {
-    squareMetres < 10_000 -> String.format(locale, "%.0f m²", squareMetres)
-    squareMetres < 1_000_000 -> String.format(locale, "%.2f ha", squareMetres / 10_000)
-    else -> String.format(locale, "%.2f km²", squareMetres / 1_000_000)
+  private val IMPERIAL_COUNTRIES = setOf("US", "LR", "MM")
+
+  /** The system a person in [locale] reads, the same set the portal uses. */
+  fun systemFor(locale: Locale): System = if (locale.country in IMPERIAL_COUNTRIES) System.Imperial else System.Metric
+
+  /** "850 m" or "1.24 km"; "420 ft" or "0.77 mi" for an imperial locale. */
+  fun formatLength(metres: Double, locale: Locale = Locale.getDefault()): String = when (systemFor(locale)) {
+    System.Metric ->
+      if (metres < 1000) String.format(locale, "%.0f m", metres) else String.format(locale, "%.2f km", metres / 1000)
+    System.Imperial -> {
+      val feet = metres * 3.28084
+      if (feet < 528) String.format(locale, "%.0f ft", feet) else String.format(locale, "%.2f mi", metres / 1609.344)
+    }
+  }
+
+  /** "420 m²", "1.25 ha" or "2.40 km²"; "4,500 ft²", "3.09 ac" or "1.20 mi²" for an imperial locale. */
+  fun formatArea(squareMetres: Double, locale: Locale = Locale.getDefault()): String = when (systemFor(locale)) {
+    System.Metric -> when {
+      squareMetres < 10_000 -> String.format(locale, "%.0f m²", squareMetres)
+      squareMetres < 1_000_000 -> String.format(locale, "%.2f ha", squareMetres / 10_000)
+      else -> String.format(locale, "%.2f km²", squareMetres / 1_000_000)
+    }
+    System.Imperial -> {
+      val acres = squareMetres / 4046.8564224
+      when {
+        acres < 0.1 -> String.format(locale, "%,.0f ft²", squareMetres * 10.7639104)
+        acres < 640 -> String.format(locale, "%.2f ac", acres)
+        else -> String.format(locale, "%.2f mi²", squareMetres / 2_589_988.110336)
+      }
+    }
   }
 
   /** The size of a line or polygon in words for the bar, or null for a point or too few vertices to measure. */

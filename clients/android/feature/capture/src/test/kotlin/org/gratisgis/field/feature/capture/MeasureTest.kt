@@ -38,11 +38,30 @@ class MeasureTest {
 
   @Test
   fun sizesReadInTheUnitAPersonWouldSay() {
+    val uk = Locale.UK
+    assertEquals("850 m", Measure.formatLength(850.0, uk))
+    assertEquals("1.24 km", Measure.formatLength(1240.0, uk))
+    assertEquals("420 m²", Measure.formatArea(420.0, uk))
+    assertEquals("1.25 ha", Measure.formatArea(12_500.0, uk))
+    assertEquals("2.40 km²", Measure.formatArea(2_400_000.0, uk))
+  }
+
+  @Test
+  fun aUsReaderGetsFeetMilesAndAcres() {
     val us = Locale.US
-    assertEquals("850 m", Measure.formatLength(850.0, us))
-    assertEquals("1.24 km", Measure.formatLength(1240.0, us))
-    assertEquals("420 m²", Measure.formatArea(420.0, us))
-    assertEquals("1.25 ha", Measure.formatArea(12_500.0, us))
-    assertEquals("2.40 km²", Measure.formatArea(2_400_000.0, us))
+    assertEquals(Measure.System.Imperial, Measure.systemFor(us))
+    assertEquals(Measure.System.Metric, Measure.systemFor(Locale.UK))
+    assertEquals("328 ft", Measure.formatLength(100.0, us))
+    assertEquals("0.77 mi", Measure.formatLength(1240.0, us))
+    assertEquals("1,076 ft²", Measure.formatArea(100.0, us))
+    assertEquals("3.09 ac", Measure.formatArea(12_500.0, us))
+    assertEquals("1.20 mi²", Measure.formatArea(3_100_000.0, us))
+  }
+
+  @Test
+  fun imperialReadsTheSameShapeAsMetric() {
+    // 1 ha is 2.47 ac and 1 km is 0.62 mi: the unit changes, the size does not.
+    assertEquals("2.47 ac", Measure.formatArea(10_000.0, Locale.US))
+    assertEquals("0.62 mi", Measure.formatLength(1000.0, Locale.US))
   }
 }
