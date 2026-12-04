@@ -419,8 +419,9 @@ private fun PlacementPanel(
           Text(kindLabel(template.kind), style = MaterialTheme.typography.bodySmall, color = Contour.colors.muted)
         }
         if (template.kind != GeometryKind.Point) {
+          val size = Measure.describe(template.kind, ui.vertices)
           Text(
-            stringResource(R.string.capture_vertices, ui.vertices.size),
+            stringResource(R.string.capture_vertices, ui.vertices.size) + (size?.let { " · $it" } ?: ""),
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.testTag("capture.vertex_count"),
           )

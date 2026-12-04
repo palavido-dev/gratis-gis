@@ -74,6 +74,7 @@
     <string name="collection_open_online_needs_connection">Nécessite une connexion</string>
     <string name="location_bar_not_set">Non défini</string>
     <string name="location_bar_update_point">Mettre à jour le point</string>
+    <string name="location_bar_undo">Annuler</string>
     <string name="location_bar_use_location">Utiliser ma position</string>
     <string name="location_bar_use_location_accuracy">Ma position ±%1$s m</string>
     <plurals name="location_bar_vertices">
