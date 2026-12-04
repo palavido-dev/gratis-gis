@@ -323,19 +323,22 @@ fun CameraScreen(
       // A 76dp round shutter with a ring: a glove can find it, and it is the one thing on the row.
       val shutterLabel = stringResource(R.string.camera_shutter)
       val shutterOn = granted && imageCapture != null && !busy
+      // The ring is the button's own border and the white disc is its content, so the tapped
+      // target is the full 76dp.
       Button(
         onClick = ::shoot,
         enabled = shutterOn,
         shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(containerColor = Color.White, disabledContainerColor = Color.Gray),
+        border = androidx.compose.foundation.BorderStroke(3.dp, if (shutterOn) Color.White else Color.Gray),
+        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, disabledContainerColor = Color.Transparent),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
         modifier = Modifier
           .size(76.dp)
-          .border(3.dp, Color.White, CircleShape)
-          .padding(5.dp)
           .semantics { contentDescription = shutterLabel }
           .testTag("camera.shutter"),
-      ) {}
+      ) {
+        Box(Modifier.size(58.dp).background(if (shutterOn) Color.White else Color.Gray, CircleShape))
+      }
       Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
         if (photos.isNotEmpty()) {
           TextButton(
