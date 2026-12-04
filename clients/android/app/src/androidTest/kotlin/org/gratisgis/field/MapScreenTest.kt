@@ -195,15 +195,16 @@ class MapScreenTest {
   }
 
   @Test
-  fun tappingALayerNameInTheListZoomsToItAndLeavesItOn() {
+  fun tappingALayerNameInTheListZoomsToItAndTurnsItOn() {
     openMapOffline()
     waitForLayersDrawn()
     compose.onNodeWithTag("map.layers").performClick()
-    waitForTag("map.layer_zoom.polygons")
+    waitForTag("map.layer.polygons")
+    compose.onNodeWithTag("map.layer.polygons").performClick()
+    waitFor(what = "the polygon layer to disappear") { controller().renderedFeatureCount(polygonsSpec) == 0 }
     compose.onNodeWithTag("map.layer_zoom.polygons").performClick()
     waitFor(what = "the layer list to close") { compose.onAllNodesWithTag("map.layer_list").fetchSemanticsNodes().isEmpty() }
-    waitFor(what = "the polygon to be in view") { controller().renderedFeatureCount(polygonsSpec) > 0 }
-    assertTrue(controller().renderedFeatureCount(polygonsSpec) > 0)
+    waitFor(what = "the polygon layer to be back and in view") { controller().renderedFeatureCount(polygonsSpec) > 0 }
   }
 
   @Test

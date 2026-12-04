@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -52,6 +53,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
 import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.FieldHeader
@@ -436,14 +440,21 @@ private fun MapContentView(
       )
       MapControl(FieldIcons.locateFixed, stringResource(R.string.map_locate), { onLocate() }, Modifier.testTag("map.locate"))
     }
+    val zoomScope = rememberCoroutineScope()
     if (layersOpen) {
       LayersSheet(
         content.layers,
         visibility,
-        content.layerBounds,
-        onZoomTo = { box ->
+        onZoomTo = { spec ->
           layersOpen = false
-          controller.fitBounds(box)
+          zoomScope.launch {
+            // The extent is read now, not when the map opened. A layer with none has nothing to zoom to.
+            val box = content.layerBounds[spec.id] ?: repository.layerBounds(content.collectionId, spec)
+            if (box != null) {
+              visibility[spec.id] = true
+              controller.fitBounds(box)
+            }
+          }
         },
         onDismiss = { layersOpen = false },
       )
@@ -579,8 +590,7 @@ private val COMPACT_HEADER_WIDTH = 480.dp
 private fun LayersSheet(
   layers: List<MapLayerSpec>,
   visibility: SnapshotStateMap<String, Boolean>,
-  bounds: Map<String, List<Double>>,
-  onZoomTo: (List<Double>) -> Unit,
+  onZoomTo: (MapLayerSpec) -> Unit,
   onDismiss: () -> Unit,
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
@@ -592,7 +602,6 @@ private fun LayersSheet(
       )
       layers.forEach { spec ->
         val shown = visibility[spec.id] ?: spec.visible
-        val box = bounds[spec.id]
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
           // The name zooms to the layer's extent; the switch alone turns it on and off.
           val zoomLabel = stringResource(R.string.map_layer_zoom_to, spec.title)
@@ -600,7 +609,7 @@ private fun LayersSheet(
             Modifier
               .weight(1f)
               .heightIn(min = 56.dp)
-              .then(if (box != null) Modifier.clickable(onClickLabel = zoomLabel) { onZoomTo(box) } else Modifier)
+              .clickable(onClickLabel = zoomLabel) { onZoomTo(spec) }
               .padding(start = Spacing.gutter)
               .testTag("map.layer_zoom.${spec.layerKey}"),
             contentAlignment = Alignment.CenterStart,
@@ -611,6 +620,7 @@ private fun LayersSheet(
             Modifier
               .size(width = 72.dp, height = 56.dp)
               .toggleable(value = shown, role = Role.Switch, onValueChange = { visibility[spec.id] = it })
+              .semantics { contentDescription = spec.title }
               .testTag("map.layer.${spec.layerKey}"),
             contentAlignment = Alignment.Center,
           ) {
