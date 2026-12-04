@@ -187,7 +187,22 @@ export class DataLayerLayerAttachmentsController {
         'Type the layer name exactly to confirm',
       );
     }
-    const deleted = await this.attachments.removeAllForLayer(itemId, layerId);
+    let deleted: number;
+    try {
+      deleted = await this.attachments.removeAllForLayer(itemId, layerId);
+    } catch (err) {
+      // Some attachments may already be gone; say so in the log.
+      await this.audit.record({
+        orgId: user.orgId,
+        actorUserId: user.id,
+        action: 'layer.attachments_delete',
+        targetType: 'data_layer',
+        targetId: itemId,
+        outcome: 'failed',
+        detail: { layerId },
+      });
+      throw err;
+    }
     await this.audit.record({
       orgId: user.orgId,
       actorUserId: user.id,
