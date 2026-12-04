@@ -3,7 +3,6 @@ package org.gratisgis.field.ui.home
 
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
