@@ -774,6 +774,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   }),
 
   // ---------------------------------------------------------------- v3 layers and features
+  'GET /api/items/:id/attachment-counts': read(),
   'GET /api/items/:id/layers/:layerId/aggregate': read({ query: { agg: '=count' } }),
   'GET /api/items/:id/layers/:layerId/attachments': read({
     ...NO_CONTROL('lists every attachment of a layer; covered by the per-feature list'),

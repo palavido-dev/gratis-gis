@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import {
+  Controller,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  Param,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
@@ -67,5 +74,41 @@ export class DataLayerLayerAttachmentsController {
       all: query.all === true,
       access,
     });
+  }
+}
+
+/**
+ * Per-layer attachment counts for one item. Counts only, no file
+ * names or URLs, so the download tier is enough (the same tier that
+ * lists and downloads attachments).
+ */
+@ApiTags('features', 'v3', 'attachments')
+@ApiBearerAuth()
+@Controller('items/:id/attachment-counts')
+export class DataLayerAttachmentCountsController {
+  constructor(
+    private readonly items: ItemsService,
+    private readonly sharing: SharingService,
+    private readonly attachments: DataLayerAttachmentsService,
+  ) {}
+
+  @Get()
+  async counts(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+  ): Promise<{ counts: Record<string, number> }> {
+    const item = await this.items.get(user, itemId);
+    if (item.type !== 'data_layer') {
+      throw new NotFoundException('Not a data_layer item');
+    }
+    const shares =
+      (item as { shares?: Parameters<SharingService['canDownload']>[2] })
+        .shares ?? [];
+    if (!this.sharing.canDownload(user, item, shares)) {
+      throw new ForbiddenException(
+        'Download permission is required to see attachment counts',
+      );
+    }
+    return { counts: await this.attachments.countsByLayer(itemId) };
   }
 }

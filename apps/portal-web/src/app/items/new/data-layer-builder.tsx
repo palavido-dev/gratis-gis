@@ -61,6 +61,10 @@ import type {
 interface Props {
   value: DataLayerDataV3;
   onChange: (next: DataLayerDataV3) => void;
+  /** Saved attachment count per layer id, for the notice shown when
+   *  attachments are switched off on a layer that already has some.
+   *  Absent on the create wizard. */
+  attachmentCounts?: Record<string, number>;
   /**
    * When the user imports a server-staged spatial file (one upload
    * via /ingest/stage), the builder collects per-layer mappings of
@@ -114,6 +118,7 @@ function newField(): FeatureField {
 export function DataLayerBuilder({
   value,
   onChange,
+  attachmentCounts,
   onPendingFileImport,
 }: Props) {
   const t = useT();
@@ -329,6 +334,7 @@ export function DataLayerBuilder({
                 {...(idx >= 0 ? {} : {})}
                 collapseSignal={collapseAllSignal}
                 expandSignal={expandAllSignal}
+                attachmentCount={attachmentCounts?.[layer.id] ?? 0}
                 onPatch={(patch) => patchLayer(layer.id, patch)}
                 onReplace={(next) => replaceLayer(layer.id, next)}
                 onRemove={() => removeLayer(layer.id)}
@@ -354,6 +360,8 @@ interface LayerCardProps {
   collapseSignal: number;
   /** Increment to force-expand the card from the parent. */
   expandSignal: number;
+  /** Attachments already stored on this layer. */
+  attachmentCount: number;
   onPatch: (patch: Partial<DataLayerSublayer>) => void;
   onReplace: (next: DataLayerSublayer) => void;
   onRemove: () => void;
@@ -365,6 +373,7 @@ function LayerCard({
   initialOpen,
   collapseSignal,
   expandSignal,
+  attachmentCount,
   onPatch,
   onReplace,
   onRemove,
@@ -547,7 +556,7 @@ function LayerCard({
             >
               <input
                 type="checkbox"
-                checked={layer.attachmentsEnabled}
+                checked={layer.attachmentsEnabled !== false}
                 onChange={(e) =>
                   onPatch({ attachmentsEnabled: e.target.checked })
                 }
@@ -583,6 +592,17 @@ function LayerCard({
               </select>
             </label>
           </div>
+
+          {layer.attachmentsEnabled === false && attachmentCount > 0 ? (
+            <p
+              role="note"
+              className="rounded-md border border-border bg-surface-1 px-2.5 py-1.5 text-2xs text-ink-1"
+            >
+              {t('layerBuilder.attachmentsKept', {
+                count: attachmentCount.toLocaleString(),
+              })}
+            </p>
+          ) : null}
 
           {layer.geometryType !== null ? (
             <TileSettingsSection

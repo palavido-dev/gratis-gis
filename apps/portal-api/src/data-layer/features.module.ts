@@ -5,7 +5,10 @@ import { DataLayerFeaturesService } from './features.service.js';
 import { DataLayerFeaturesController } from './features.controller.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { DataLayerAttachmentsController } from './attachments.controller.js';
-import { DataLayerLayerAttachmentsController } from './layer-attachments.controller.js';
+import {
+  DataLayerAttachmentCountsController,
+  DataLayerLayerAttachmentsController,
+} from './layer-attachments.controller.js';
 import { ItemsModule } from '../items/items.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
@@ -37,6 +40,7 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     DataLayerFeaturesController,
     DataLayerAttachmentsController,
     DataLayerLayerAttachmentsController,
+    DataLayerAttachmentCountsController,
   ],
   exports: [DataLayerFeaturesService, DataLayerAttachmentsService],
 })

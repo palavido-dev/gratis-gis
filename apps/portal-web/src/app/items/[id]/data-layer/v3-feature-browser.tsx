@@ -99,6 +99,36 @@ export function V3FeatureBrowser({
   const [error, setError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const confirm = useConfirm();
+  // A missing flag counts as on (matches the server). When it is off,
+  // the paperclip stays for layers that already hold attachments so
+  // they remain viewable; only uploading is blocked.
+  const attachmentsOn = layer.attachmentsEnabled !== false;
+  const [storedAttachments, setStoredAttachments] = useState(0);
+  useEffect(() => {
+    if (attachmentsOn || !canDownload) {
+      setStoredAttachments(0);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/portal/items/${itemId}/attachment-counts`,
+        );
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          counts?: Record<string, number>;
+        };
+        if (!cancelled) setStoredAttachments(body.counts?.[layer.id] ?? 0);
+      } catch {
+        // No count means no paperclip on a disabled layer; harmless.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [attachmentsOn, canDownload, itemId, layer.id]);
+  const attachmentsVisible = attachmentsOn || storedAttachments > 0;
   const [attachmentsOpenFor, setAttachmentsOpenFor] = useState<string | null>(
     null,
   );
@@ -427,7 +457,7 @@ export function V3FeatureBrowser({
                         </td>
                       );
                     })}
-                    {canEdit || layer.attachmentsEnabled ? (
+                    {canEdit || attachmentsVisible ? (
                       <td className="sticky right-0 bg-surface-0 px-2 py-1 text-right">
                         <div className="inline-flex items-center gap-0.5">
                           {isEditing ? (
@@ -457,7 +487,7 @@ export function V3FeatureBrowser({
                             </>
                           ) : (
                             <>
-                              {layer.attachmentsEnabled ? (
+                              {attachmentsVisible ? (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -513,7 +543,7 @@ export function V3FeatureBrowser({
                     colSpan={
                       1 +
                       columnKeys.length +
-                      (canEdit || layer.attachmentsEnabled ? 1 : 0)
+                      (canEdit || attachmentsVisible ? 1 : 0)
                     }
                     className="border-t border-border bg-surface-1 px-3 py-2"
                   >
@@ -521,7 +551,7 @@ export function V3FeatureBrowser({
                       itemId={itemId}
                       layerId={layer.id}
                       featureId={attachmentsOpenFor}
-                      canEdit={canEdit}
+                      canEdit={canEdit && attachmentsOn}
                     />
                   </td>
                 </tr>
