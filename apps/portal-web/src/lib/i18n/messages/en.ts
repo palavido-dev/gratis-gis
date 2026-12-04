@@ -2141,6 +2141,7 @@ export const en = {
   fieldRuntime: {
     pickTypeSheet: 'Pick a feature type to add',
     featureDetailsSheet: 'Feature details',
+    sheetResize: 'Resize panel (drag or tap)',
     queueReadFailed: 'Could not read the offline queue.',
     addFeature: 'Add feature',
     addFeatureAria: 'Add feature',

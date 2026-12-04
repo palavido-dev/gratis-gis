@@ -2070,6 +2070,7 @@ export const es: Partial<CatalogShape> = {
   fieldRuntime: {
     pickTypeSheet: 'Elige un tipo de entidad para añadir',
     featureDetailsSheet: 'Detalles de la entidad',
+    sheetResize: 'Cambiar el tamaño del panel (arrastrar o tocar)',
     queueReadFailed: 'No se pudo leer la cola sin conexión.',
     addFeature: "Añadir entidad",
     addFeatureAria: "Añadir entidad",
