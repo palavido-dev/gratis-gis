@@ -143,6 +143,9 @@ export function FormFirstRuntime({
 
   function start(layer: EditableLayer) {
     if (layer.geometryType === null) {
+      // A point still waiting for a fix is abandoned: its late fix must
+      // not open a form over this one.
+      setLocating(null);
       open(layer, null);
     } else if (layer.geometryType === 'point') {
       setLocating(layer);
@@ -152,13 +155,14 @@ export function FormFirstRuntime({
 
   // A point layer opens its form once the first fix arrives.
   useEffect(() => {
-    if (!locating || !gps.position) return;
+    // Never replace a form that is already open: it holds answers.
+    if (!locating || !gps.position || formModal) return;
     open(locating, {
       type: 'Point',
       coordinates: [gps.position.lon, gps.position.lat],
     });
     setLocating(null);
-  }, [locating, gps.position, open]);
+  }, [locating, gps.position, formModal, open]);
 
   const gpsFailed =
     gps.status === 'denied' || gps.status === 'unavailable' || gps.status === 'error';
