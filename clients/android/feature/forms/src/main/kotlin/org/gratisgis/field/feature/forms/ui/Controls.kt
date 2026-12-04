@@ -65,6 +65,9 @@ internal fun questionLabelStyle(): TextStyle =
 /** The height of a choice row: a thumb or a glove can hit it. */
 private val ChoiceRowHeight = 52.dp
 
+/** Date and time buttons are as tall as the footer buttons, so a glove can hit them. */
+private val DateButtonHeight = 56.dp
+
 @Composable
 internal fun TextQuestion(
   q: FormQuestion,
@@ -318,7 +321,7 @@ internal fun DateTimeQuestion(q: FormQuestion, path: String, label: String, valu
       if (q.kind != QuestionKind.TIME) {
         OutlinedButton(
           enabled = enabled,
-          modifier = Modifier.testTag("form.date.${path}"),
+          modifier = Modifier.weight(1f).heightIn(min = DateButtonHeight).testTag("form.date.${path}"),
           onClick = {
             pickDate { d ->
               onChange(if (q.kind == QuestionKind.DATE) AnswerCodec.fromChoice(d) else AnswerCodec.dateTime(d, timePart.ifEmpty { "00:00" }))
@@ -329,7 +332,7 @@ internal fun DateTimeQuestion(q: FormQuestion, path: String, label: String, valu
       if (q.kind != QuestionKind.DATE) {
         OutlinedButton(
           enabled = enabled,
-          modifier = Modifier.testTag("form.time.${path}"),
+          modifier = Modifier.weight(1f).heightIn(min = DateButtonHeight).testTag("form.time.${path}"),
           onClick = {
             pickTime { t ->
               onChange(if (q.kind == QuestionKind.TIME) AnswerCodec.fromChoice(t) else AnswerCodec.dateTime(datePart.ifEmpty { today() }, t))
@@ -337,8 +340,9 @@ internal fun DateTimeQuestion(q: FormQuestion, path: String, label: String, valu
           },
         ) { Text(timePart.ifEmpty { stringResource(R.string.form_pick_time) }) }
       }
-      if (value.isNotEmpty() && enabled) ClearButton(path) { onChange(null) }
     }
+    // Under the row, like Yes and No: a Clear that joined the row shrank both buttons and moved them.
+    if (value.isNotEmpty() && enabled) ClearButton(path) { onChange(null) }
   }
 }
 
