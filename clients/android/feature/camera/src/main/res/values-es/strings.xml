@@ -24,4 +24,7 @@
     <string name="audio_recording">Grabando: %1$d s</string>
     <string name="audio_unavailable">El micrófono no está disponible en este dispositivo.</string>
     <string name="audio_save_failed">No se pudo guardar la grabación. Inténtelo de nuevo.</string>
+    <string name="camera_photo_count">Fotos: %1$d</string>
+    <string name="camera_saved">Guardada</string>
+    <string name="camera_stamp_no_fix">Aún sin ubicación</string>
 </resources>

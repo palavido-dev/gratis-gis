@@ -3,7 +3,10 @@ package org.gratisgis.field
 
 import android.Manifest
 import android.graphics.BitmapFactory
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -194,6 +197,26 @@ class PhotoCaptureTest {
     waitFor(what = "thumbnail gone") { !hasTag("camera.thumb.0") }
     waitFor(what = "row gone") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty() }
     assertFalse(file.exists())
+  }
+
+  @Test
+  fun theCameraStaysOpenForSeveralShotsAndCountsThem() {
+    openPhotoForm()
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitFor(what = "shutter enabled") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    val shutter = compose.onNodeWithTag("camera.shutter").getBoundsInRoot()
+    assertTrue("shutter is at least 72dp, was ${shutter.right - shutter.left}", shutter.right - shutter.left >= 72.dp)
+    compose.onNodeWithTag("camera.shutter").performClick()
+    waitFor(what = "first thumbnail") { hasTag("camera.thumb.0") }
+    waitFor(what = "shutter ready again") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag("camera.shutter").performClick()
+    waitFor(what = "second thumbnail") { hasTag("camera.thumb.1") }
+    compose.onNodeWithTag("camera.count").assertTextEquals("Photos: 2")
+    assertEquals(2, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
   }
 
   @Test

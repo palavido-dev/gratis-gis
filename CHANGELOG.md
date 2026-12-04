@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: the camera is a dark screen with Done and a photo count on top, a position stamp over the preview, a large round shutter, and a brief "Saved" after each shot. It stays open between shots.
 - Android field app: removing a photo, file or recording from a form, clearing a signature, or removing a repeated entry asks first, with large Keep and error-coloured confirm buttons; the add buttons are larger.
 - Android field app: date and time buttons are larger and share the row evenly, with Clear underneath so nothing shifts.
 - Android field app: text, number and similar questions show their label above the box in the same style as other questions, instead of a small caption that floats inside it.

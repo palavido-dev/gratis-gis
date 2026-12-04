@@ -24,4 +24,7 @@
     <string name="audio_recording">Enregistrement : %1$d s</string>
     <string name="audio_unavailable">Le microphone n’est pas disponible sur cet appareil.</string>
     <string name="audio_save_failed">L’enregistrement n’a pas pu être sauvegardé. Réessayez.</string>
+    <string name="camera_photo_count">Photos : %1$d</string>
+    <string name="camera_saved">Enregistrée</string>
+    <string name="camera_stamp_no_fix">Pas encore de position</string>
 </resources>
