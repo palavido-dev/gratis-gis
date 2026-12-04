@@ -16,6 +16,9 @@ import {
   findUnsafeMapColors,
   safeNavigationUrl,
   COLLECTION_ENTRIES,
+  GPS_ACCURACY_MAX_M,
+  GPS_ACCURACY_MIN_M,
+  isValidRequiredAccuracy,
   isValidOwnEditWindow,
   isShareClipGeometry,
   sanitizeAttributionHtml,
@@ -768,6 +771,23 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
       if (!ok) {
         throw new BadRequestException(
           'targets must be a list of up to 50 { dataLayerId, layerKey? } entries.',
+        );
+      }
+    }
+    const acc = (data as { gpsAccuracy?: unknown }).gpsAccuracy;
+    if (acc !== undefined) {
+      const req =
+        acc && typeof acc === 'object'
+          ? (acc as { requiredM?: unknown }).requiredM
+          : undefined;
+      const ok =
+        !!acc &&
+        typeof acc === 'object' &&
+        !Array.isArray(acc) &&
+        (req === undefined || req === null || isValidRequiredAccuracy(req));
+      if (!ok) {
+        throw new BadRequestException(
+          `gpsAccuracy.requiredM must be a number from ${GPS_ACCURACY_MIN_M} to ${GPS_ACCURACY_MAX_M} metres, or null.`,
         );
       }
     }

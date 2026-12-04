@@ -93,6 +93,7 @@ import { validateGeometry } from '../../shared-types/src/geometry-validate';
 import { parseNmeaLines, type NmeaBuilderState } from '../../shared-types/src/nmea';
 import { stampGpsMetadata, type GpsPosition } from '../../shared-types/src/gps-metadata-stamp';
 import { placedAtGpsFix } from '../../shared-types/src/gps-placement';
+import { evaluateFix, resolveRequiredAccuracy } from '../../shared-types/src/gps-accuracy';
 
 /**
  * Every function the host can call, keyed by its wire name. Each takes
@@ -169,12 +170,29 @@ export const SURFACE = {
     properties?: Record<string, unknown>;
     geometry?: { type: string; coordinates?: unknown } | null;
     fix?: GpsPosition | null;
+    /** The accuracy requirement in force on the device, in metres
+     *  (see `gps.accuracy`). When set, a `gps_below_requirement`
+     *  column is stamped true or false. */
+    requiredAccuracyM?: number | null;
   }) => {
     const properties = a.properties ?? {};
     const fix = a.fix ?? null;
     return placedAtGpsFix(a.geometry, fix)
-      ? stampGpsMetadata(a.fields ?? [], properties, fix)
+      ? stampGpsMetadata(a.fields ?? [], properties, fix, a.requiredAccuracyM ?? null)
       : properties;
+  },
+
+  /** The GPS accuracy rule: the requirement in force (the stricter of
+   *  the collection's and the user's own, never looser than the
+   *  collection's) and whether a fix meets it. `accuracyM` is null when
+   *  there is no fix. Show the warning when `flag` is true. */
+  'gps.accuracy': (a: {
+    accuracyM?: number | null;
+    collectionM?: number | null;
+    userM?: number | null;
+  }) => {
+    const requiredM = resolveRequiredAccuracy(a.collectionM, a.userM);
+    return { requiredM, ...evaluateFix(a.accuracyM, requiredM) };
   },
 
   /** External GNSS receivers: NMEA lines in, fixes out. Pass the `state`

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { OfflineArea } from './offline-package';
+import type { GpsAccuracySetting } from './gps-accuracy';
 
 /**
  * Canonical shape stored in an Item's dataJson when
@@ -102,6 +103,12 @@ export interface DataCollectionData {
    * OfflineArea in offline-package.ts for why they are split.
    */
   offlineAreas?: OfflineArea[];
+  /**
+   * The GPS accuracy the owner requires of points collected here. A
+   * person may make it stricter on their own device, never looser. See
+   * gps-accuracy.ts.
+   */
+  gpsAccuracy?: GpsAccuracySetting;
   /**
    * How long after the server received a record its author may still
    * change it, as an ISO 8601 duration (`P30D`, `P7D`, `PT12H`).

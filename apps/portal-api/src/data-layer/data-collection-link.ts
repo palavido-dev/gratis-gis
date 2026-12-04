@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { AuthUser } from '../auth/auth-sync.service.js';
-import { resolveOwnEditWindow } from '@gratis-gis/shared-types';
+import {
+  collectionRequiredAccuracy,
+  resolveOwnEditWindow,
+} from '@gratis-gis/shared-types';
 import { extractDependencies } from '../items/dependency-extractor.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -31,6 +34,8 @@ export async function linkedDataCollection(
   /** The deployment's own-edit window: an ISO 8601 duration, or
    *  null when a collector may not edit a record once submitted. */
   ownEditWindow: string | null;
+  /** The collection's GPS accuracy requirement in metres, or null. */
+  requiredAccuracyM: number | null;
 } | null> {
   let dc: Awaited<ReturnType<ItemsService['get']>>;
   try {
@@ -65,6 +70,9 @@ export async function linkedDataCollection(
     ownerId: dc.ownerId,
     ownEditWindow: resolveOwnEditWindow(
       dc.data as { ownEditWindow?: unknown } | null,
+    ),
+    requiredAccuracyM: collectionRequiredAccuracy(
+      dc.data as Parameters<typeof collectionRequiredAccuracy>[0],
     ),
   };
 }

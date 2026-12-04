@@ -62,6 +62,7 @@
  */
 
 import type { FeatureField } from './data-layer';
+import { evaluateFix } from './gps-accuracy';
 
 /** A form response: question or column name to value. */
 type FormResponse = Record<string, unknown>;
@@ -113,6 +114,7 @@ type GpsSlot =
   | 'src_type'
   | 'src_type_code'
   | 'capture'
+  | 'below_requirement'
   | 'receiver'
   | 'fix_type'
   | 'num_sats'
@@ -159,6 +161,7 @@ const ALIASES: Record<GpsSlot, string[]> = {
   src_type: ['position_source_type'],
   src_type_code: ['esrignss_positionsourcetype'],
   capture: ['capture_method'],
+  below_requirement: ['gps_below_requirement'],
   receiver: ['gnss_receiver', 'esrignss_receiver'],
   fix_type: ['fix_type', 'gnss_fix_type', 'esrignss_fixtype'],
   num_sats: ['num_sats', 'sat_count', 'esrignss_numsats'],
@@ -202,7 +205,12 @@ export function classifyGpsField(name: string): GpsSlot | null {
 /** Field types that hold numbers. */
 const NUMERIC = new Set(['number']);
 
-function valueForSlot(slot: GpsSlot, pos: GpsPosition, fieldType: string): unknown {
+function valueForSlot(
+  slot: GpsSlot,
+  pos: GpsPosition,
+  fieldType: string,
+  requiredM: number | null,
+): unknown {
   const g = pos.gnss;
   switch (slot) {
     case 'longitude':
@@ -227,6 +235,10 @@ function valueForSlot(slot: GpsSlot, pos: GpsPosition, fieldType: string): unkno
       return g ? 3 : 2;
     case 'capture':
       return 'point-collected';
+    case 'below_requirement':
+      // Only stamped when a requirement is in force; the flag column is
+      // otherwise left blank rather than filled with false.
+      return requiredM === null ? undefined : evaluateFix(pos.accuracyM, requiredM).flag;
     case 'receiver':
       return g?.receiver;
     case 'fix_type':
@@ -265,6 +277,8 @@ export function stampGpsMetadata<R extends FormResponse = FormResponse>(
   fields: ReadonlyArray<FeatureField>,
   response: R,
   position: GpsPosition | null,
+  /** The accuracy requirement in force on this device (metres), or null. */
+  requiredM: number | null = null,
 ): R & FormResponse {
   if (!position) return response as R & FormResponse;
   const out: FormResponse = { ...response };
@@ -275,7 +289,7 @@ export function stampGpsMetadata<R extends FormResponse = FormResponse>(
     if (out[f.name] !== undefined && out[f.name] !== null && out[f.name] !== '') {
       continue;
     }
-    const v = valueForSlot(slot, position, String(f.type));
+    const v = valueForSlot(slot, position, String(f.type), requiredM);
     if (v === null || v === undefined) continue;
     out[f.name] = v;
   }

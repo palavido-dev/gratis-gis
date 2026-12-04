@@ -44,4 +44,18 @@ describe('stampGpsMetadata (shared)', () => {
     expect(classifyGpsField('_GPS_LAT')).toBe('latitude');
     expect(classifyGpsField('colour')).toBeNull();
   });
+
+  it('stamps the below-requirement flag only when a requirement is in force', () => {
+    const cols = [field('gps_accuracy_m'), field('gps_below_requirement', 'boolean')];
+    expect(stampGpsMetadata(cols, {}, fix, 5)).toEqual({
+      gps_accuracy_m: 4,
+      gps_below_requirement: false,
+    });
+    expect(stampGpsMetadata(cols, {}, { ...fix, accuracyM: 12 }, 5)).toEqual({
+      gps_accuracy_m: 12,
+      gps_below_requirement: true,
+    });
+    // No requirement: the flag column stays blank.
+    expect(stampGpsMetadata(cols, {}, fix)).toEqual({ gps_accuracy_m: 4 });
+  });
 });
