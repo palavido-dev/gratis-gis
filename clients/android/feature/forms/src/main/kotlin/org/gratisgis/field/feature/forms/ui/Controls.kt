@@ -111,16 +111,25 @@ internal fun TextQuestion(
         text = it
         onText(it)
       },
-      label = { Text(label) },
       textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
       placeholder = q.placeholder?.let { p -> { Text(p) } },
       singleLine = q.kind != QuestionKind.MULTILINE,
       minLines = if (q.kind == QuestionKind.MULTILINE) 3 else 1,
       enabled = enabled,
       keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-      modifier = m.testTag("form.input.$path"),
+      modifier = m.testTag("form.input.$path").semantics { contentDescription = label },
     )
   }
+  // The label sits above the box, in the same style as every other question, so it stays readable
+  // while a value is typed and does not shrink to a floating caption.
+  Column {
+    Text(label, style = questionLabelStyle(), modifier = Modifier.padding(bottom = 4.dp))
+    TextControl(steps, box, enabled, ::step, path)
+  }
+}
+
+@Composable
+private fun TextControl(steps: IntRange?, box: @Composable (Modifier) -> Unit, enabled: Boolean, step: (Int) -> Unit, path: String) {
   if (steps == null) {
     box(Modifier.fillMaxWidth())
   } else {

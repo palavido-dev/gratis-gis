@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -233,6 +234,15 @@ class FormTypesTest {
     click("form.stepper.dec.n")
     submit()
     assertEquals(4, properties()["n"]!!.jsonPrimitive.content.toDouble().toInt())
+  }
+
+  @Test
+  fun aTextQuestionShowsItsLabelAboveTheBox() {
+    openForm(schema("""{"id":"t","type":"text","label":"Site name"}"""))
+    flow.waitForTag("form.input.t")
+    val label = compose.onNodeWithText("Site name").getBoundsInRoot()
+    val box = compose.onNodeWithTag("form.input.t").getBoundsInRoot()
+    assertTrue("label ends above the box (${label.bottom} vs ${box.top})", label.bottom <= box.top + 1.dp)
   }
 
   @Test

@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: text, number and similar questions show their label above the box in the same style as other questions, instead of a small caption that floats inside it.
 - Android field app: a whole-number question with a small range (for example 0 to 5) has large minus and plus buttons beside its box.
 - Android field app: the choice sheet builds only the rows on screen, so a list of a thousand places opens quickly, and it lifts above the keyboard so search results stay in view.
 - Android field app: a dropdown question opens as a bottom sheet of large rows, with a search box when the list is long, instead of a small menu.
