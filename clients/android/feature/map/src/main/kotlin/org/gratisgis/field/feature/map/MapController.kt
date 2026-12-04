@@ -120,6 +120,32 @@ class MapController {
     map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.bearingTo(0.0))
   }
 
+  /**
+   * Frame [box] (`[west, south, east, north]`) with room round it. A box with no span, one
+   * point, centres on it at a working zoom instead.
+   */
+  fun fitBounds(box: List<Double>) {
+    if (box.size != 4) return
+    ifMain {
+      val m = map ?: return@ifMain
+      val spanned = (box[2] - box[0]) > 1e-4 || (box[3] - box[1]) > 1e-4
+      if (!spanned) {
+        m.animateCamera(
+          org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(
+            LatLng((box[1] + box[3]) / 2, (box[0] + box[2]) / 2),
+            17.0,
+          ),
+        )
+        return@ifMain
+      }
+      val bounds = org.maplibre.android.geometry.LatLngBounds.Builder()
+        .include(LatLng(box[1], box[0]))
+        .include(LatLng(box[3], box[2]))
+        .build()
+      m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds, 96, 160, 96, 160))
+    }
+  }
+
   /** Move the camera over [position], keeping the zoom unless [zoom] is given. */
   fun centerOn(position: LatLon, zoom: Double? = null) {
     val update = if (zoom != null) {

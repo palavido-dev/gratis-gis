@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -46,11 +47,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
 import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.FieldHeader
@@ -435,8 +440,24 @@ private fun MapContentView(
       )
       MapControl(FieldIcons.locateFixed, stringResource(R.string.map_locate), { onLocate() }, Modifier.testTag("map.locate"))
     }
+    val zoomScope = rememberCoroutineScope()
     if (layersOpen) {
-      LayersSheet(content.layers, visibility, onDismiss = { layersOpen = false })
+      LayersSheet(
+        content.layers,
+        visibility,
+        onZoomTo = { spec ->
+          layersOpen = false
+          zoomScope.launch {
+            // The extent is read now, not when the map opened. A layer with none has nothing to zoom to.
+            val box = content.layerBounds[spec.id] ?: repository.layerBounds(content.collectionId, spec)
+            if (box != null) {
+              visibility[spec.id] = true
+              controller.fitBounds(box)
+            }
+          }
+        },
+        onDismiss = { layersOpen = false },
+      )
     }
 
     // Zoom and compass are used rarely, so they stay at the top right, out of the thumb's way.
@@ -566,7 +587,12 @@ private val COMPACT_HEADER_WIDTH = 480.dp
 /** The layer list as a sheet of full-width 56dp switch rows: easy to hit with a glove. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LayersSheet(layers: List<MapLayerSpec>, visibility: SnapshotStateMap<String, Boolean>, onDismiss: () -> Unit) {
+private fun LayersSheet(
+  layers: List<MapLayerSpec>,
+  visibility: SnapshotStateMap<String, Boolean>,
+  onZoomTo: (MapLayerSpec) -> Unit,
+  onDismiss: () -> Unit,
+) {
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
     Column(Modifier.padding(bottom = Spacing.s16).testTag("map.layer_list")) {
       Text(
@@ -576,17 +602,30 @@ private fun LayersSheet(layers: List<MapLayerSpec>, visibility: SnapshotStateMap
       )
       layers.forEach { spec ->
         val shown = visibility[spec.id] ?: spec.visible
-        Row(
-          Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .toggleable(value = shown, role = Role.Switch, onValueChange = { visibility[spec.id] = it })
-            .padding(horizontal = Spacing.gutter)
-            .testTag("map.layer.${spec.layerKey}"),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(spec.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-          Switch(checked = shown, onCheckedChange = null)
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+          // The name zooms to the layer's extent; the switch alone turns it on and off.
+          val zoomLabel = stringResource(R.string.map_layer_zoom_to, spec.title)
+          Box(
+            Modifier
+              .weight(1f)
+              .heightIn(min = 56.dp)
+              .clickable(onClickLabel = zoomLabel) { onZoomTo(spec) }
+              .padding(start = Spacing.gutter)
+              .testTag("map.layer_zoom.${spec.layerKey}"),
+            contentAlignment = Alignment.CenterStart,
+          ) {
+            Text(spec.title, style = MaterialTheme.typography.bodyLarge)
+          }
+          Box(
+            Modifier
+              .size(width = 72.dp, height = 56.dp)
+              .toggleable(value = shown, role = Role.Switch, onValueChange = { visibility[spec.id] = it })
+              .semantics { contentDescription = spec.title }
+              .testTag("map.layer.${spec.layerKey}"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Switch(checked = shown, onCheckedChange = null)
+          }
         }
       }
     }

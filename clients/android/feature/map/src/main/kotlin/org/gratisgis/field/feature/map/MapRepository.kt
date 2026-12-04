@@ -39,6 +39,8 @@ data class MapContent(
   val vectorTiles: Map<String, String> = emptyMap(),
   /** True for a collection drawn from the portal only: it needs a connection. */
   val onlineOnly: Boolean = false,
+  /** `[west, south, east, north]` per [MapLayerSpec.id] for an online-only collection, from the portal. */
+  val layerBounds: Map<String, List<Double>> = emptyMap(),
 )
 
 /** A collection for the map's picker: downloaded, or (online only) drawn from the portal. */
@@ -124,6 +126,9 @@ class MapRepository(
           bounds = bounds,
           vectorTiles = layers.associate { it.id to OnlineLayers.tileUrl(client.apiBaseUrl, it.dataLayerId, it.layerKey) },
           onlineOnly = true,
+          layerBounds = layers.mapNotNull { spec ->
+            OnlineLayers.sublayerBounds(layerItems[spec.dataLayerId], spec.layerKey)?.let { spec.id to it }
+          }.toMap(),
         )
       }.getOrNull()
     }
@@ -173,6 +178,18 @@ class MapRepository(
       onlineBasemap = descriptor.basemap,
       bounds = GeoBounds.ofGeoJsonFeatures(sampled)
         ?: packages.firstOrNull { it.bbox.size == 4 }?.bbox,
+    )
+  }
+
+  /**
+   * The box `[west, south, east, north]` around one downloaded layer's features, this phone's
+   * unsent captures included, or null when it has none. Read when someone asks to zoom to the
+   * layer, not when the map opens.
+   */
+  suspend fun layerBounds(collectionId: String, spec: MapLayerSpec): List<Double>? = withContext(Dispatchers.IO) {
+    val rows = db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey)
+    GeoBounds.ofGeoJsonFeatures(
+      withQueued(scope(), collectionId, spec, rows).mapNotNull { runCatching { json.parseToJsonElement(it) }.getOrNull() },
     )
   }
 
