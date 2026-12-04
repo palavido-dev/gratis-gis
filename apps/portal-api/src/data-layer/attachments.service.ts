@@ -434,8 +434,10 @@ export class DataLayerAttachmentsService {
         after = rows[rows.length - 1]!.id;
         for (const row of rows) {
           const safeName =
-            row.fileName.replace(/[\\/\u0000-\u001f]/g, '_').slice(0, 120) ||
-            'file';
+            Array.from(row.fileName)
+              .map((c) => (c === '/' || c === '\\' || c.charCodeAt(0) < 32 ? '_' : c))
+              .join('')
+              .slice(0, 120) || 'file';
           const entry = `${row.featureId}/${row.id}-${safeName}`;
           if (!isKeyOfKind(row.storageKey, 'feature-attachment')) {
             missing.push(entry);
