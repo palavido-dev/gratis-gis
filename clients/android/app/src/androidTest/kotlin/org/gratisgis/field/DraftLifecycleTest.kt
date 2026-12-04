@@ -137,6 +137,37 @@ class DraftLifecycleTest {
   }
 
   @Test
+  fun theMapComesBackToWhereItWasAfterTheCameraForTheRecordsPhoto() {
+    openMapWithPhotoForm()
+    flow.waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
+    flow.placePointAtCrosshair()
+    // Zoom in well past the framing, as a collector standing at the spot does, and let the camera settle.
+    val spot = checkNotNull(MapTestHooks.controller!!.cameraCenter.value)
+    MapTestHooks.controller!!.centerOn(LatLon(spot.lat + 0.0003, spot.lon + 0.0003), 19.0)
+    flow.waitFor(what = "the camera to settle") {
+      val c = MapTestHooks.controller!!.cameraCenter.value
+      c != null && Math.abs(c.lat - (spot.lat + 0.0003)) < 1e-5 && Math.abs(MapTestHooks.controller!!.zoom.value - 19.0) < 0.05
+    }
+    val before = checkNotNull(MapTestHooks.controller!!.cameraCenter.value)
+    val zoomBefore = MapTestHooks.controller!!.zoom.value
+
+    compose.onNodeWithTag("form.photo.add._attachments").performScrollTo().performClick()
+    flow.waitForTag("screen.camera")
+    flow.waitFor(what = "shutter enabled") { flow.hasTag("camera.shutter") }
+    flow.tap("camera.shutter")
+    flow.waitForTag("camera.thumb.0")
+    flow.tap("camera.done")
+    flow.waitForTag("form.submit")
+
+    // Back on the map: the same place and zoom, not the whole collection.
+    flow.waitFor(what = "the camera back where it was") {
+      val c = MapTestHooks.controller?.cameraCenter?.value
+      c != null && Math.abs(c.lat - before.lat) < 1e-5 && Math.abs(c.lon - before.lon) < 1e-5 &&
+        Math.abs(MapTestHooks.controller!!.zoom.value - zoomBefore) < 0.05
+    }
+  }
+
+  @Test
   fun aResumedDraftBringsTheMapToItsPoint() {
     openMapWithPhotoForm()
     flow.waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
