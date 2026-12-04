@@ -201,7 +201,7 @@ class PhotoCaptureTest {
   }
 
   @Test
-  fun aPhotoIsStampedWithTheLiveFixAndNotWithAnOldOne() {
+  fun aPhotoIsStampedWithTheLiveFixAndSavedShowsOnlyAfterAShot() {
     openPhotoForm()
     val gps = app.locationSource as org.gratisgis.field.core.location.ManualLocationSource
     gps.emit(38.3581, -81.6349, accuracyM = 4.0)

@@ -115,6 +115,8 @@ fun CameraScreen(
   var provider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
   var flash by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
   var busy by remember { mutableStateOf(false) }
+  // Counts successful shots only, so a delete, a retake or reopening the camera never says "Saved".
+  var shots by remember { mutableIntStateOf(0) }
   var problem by remember { mutableStateOf<Int?>(null) }
   val previewView = remember {
     PreviewView(context).apply {
@@ -206,8 +208,6 @@ fun CameraScreen(
   // A brief "Saved" after each shot. The camera stays open and the count climbs, so a run of
   // photos needs no trip back to the form between them.
   var savedFlash by remember { mutableStateOf(false) }
-  // Counts successful shots only, so a delete, a retake or reopening the camera never says "Saved".
-  var shots by remember { mutableIntStateOf(0) }
   LaunchedEffect(shots) {
     if (shots > 0) {
       savedFlash = true
