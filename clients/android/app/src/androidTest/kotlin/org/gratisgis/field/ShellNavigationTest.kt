@@ -5,6 +5,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -76,6 +78,22 @@ class ShellNavigationTest {
     compose.onNodeWithTag("collections.outbox").performClick()
     waitForTag("screen.outbox")
     shot("shell-outbox")
+  }
+
+  @Test
+  fun aCollectionIsACardWithAThumbnailStatusDotAndAManageChip() {
+    FixtureSession.install(signedIn = true)
+    ApplicationProvider.getApplicationContext<FieldApplication>().connectivity.setOverride(true)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    waitForTag("collections.list")
+    waitForTag("collections.thumb")
+    // Nothing is on the device yet: a grey dot, and a chip as tall as a finger that opens the page.
+    compose.onNodeWithTag("collections.dot.off").assertIsDisplayed()
+    val chip = compose.onNodeWithTag("collections.manage").getBoundsInRoot()
+    org.junit.Assert.assertTrue("the chip is at least 36dp tall, was ${chip.bottom - chip.top}", chip.bottom - chip.top >= 36.dp)
+    shot("shell-collection-card")
+    compose.onNodeWithTag("collections.manage").performClick()
+    waitForTag("collection.status")
   }
 
   @Test

@@ -100,4 +100,5 @@
     </plurals>
     <string name="more_collection_page">Página de la colección, actualizaciones y borradores</string>
     <string name="more_location">Ubicación e instrumentos</string>
+    <string name="collections_manage_chip">Gestionar</string>
 </resources>

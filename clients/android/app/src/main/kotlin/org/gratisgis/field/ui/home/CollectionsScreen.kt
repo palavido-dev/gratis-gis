@@ -2,6 +2,16 @@
 package org.gratisgis.field.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +49,7 @@ import org.gratisgis.field.core.design.Banner
 import org.gratisgis.field.core.design.FieldIcon
 import org.gratisgis.field.core.design.FieldIcons
 import org.gratisgis.field.core.design.FieldTone
-import org.gratisgis.field.core.design.ListRow
+import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.R as Design
 import org.gratisgis.field.core.design.RowChevron
 import org.gratisgis.field.core.design.Spacing
@@ -123,32 +133,84 @@ fun CollectionsScreen(
         items(state.collections, key = { it.id }) { item ->
           val downloaded = item.id in state.downloadedIds
           val drafts = state.draftCounts[item.id] ?: 0
-          ListRow(
+          CollectionCard(
             title = item.title,
-            meta = stringResource(if (downloaded) R.string.collections_downloaded else R.string.collections_not_downloaded),
-            onClick = { onOpen(item) },
-            modifier = Modifier.testTag("collections.item"),
-            chips = if (drafts > 0) {
-              {
-                StatusChip(
-                  pluralStringResource(R.plurals.collections_drafts, drafts, drafts),
-                  FieldTone.Neutral,
-                  FieldIcons.pencil,
-                )
-              }
-            } else null,
-            trailing = {
-              IconButton(
-                onClick = { onManage(item) },
-                modifier = Modifier.size(Spacing.touchTarget).testTag("collections.manage"),
-              ) {
-                FieldIcon(FieldIcons.moreVertical, stringResource(R.string.collections_manage), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-              }
-            },
+            downloaded = downloaded,
+            drafts = drafts,
+            onOpen = { onOpen(item) },
+            onManage = { onManage(item) },
           )
           HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         }
       }
     }
+  }
+}
+
+/**
+ * One collection as a card, like the PWA's catalog: a thumbnail tile on the left with a status dot
+ * (green when it is on this device, grey when it is not), the title large, a clear action chip
+ * under it and a chevron. The whole card opens the collection; the chip opens its page (updates,
+ * offline areas, drafts), which the old kebab button did without saying so.
+ */
+@Composable
+private fun CollectionCard(
+  title: String,
+  downloaded: Boolean,
+  drafts: Int,
+  onOpen: () -> Unit,
+  onManage: () -> Unit,
+) {
+  val state = stringResource(if (downloaded) R.string.collections_downloaded else R.string.collections_not_downloaded)
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .clickable(role = Role.Button, onClick = onOpen)
+      .padding(horizontal = Spacing.gutter, vertical = Spacing.s12)
+      .testTag("collections.item"),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(Spacing.s16),
+  ) {
+    // The thumbnail tile. The portal's own thumbnail is an SVG, which the app cannot draw without a
+    // new dependency, so the tile is drawn here: an accent tile with the collection icon.
+    Box(Modifier.size(width = 96.dp, height = 64.dp).semantics { contentDescription = state }.testTag("collections.thumb")) {
+      Box(
+        Modifier
+          .fillMaxSize()
+          .clip(RoundedCornerShape(8.dp))
+          .background(MaterialTheme.colorScheme.surfaceVariant)
+          .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)),
+        contentAlignment = Alignment.Center,
+      ) {
+        FieldIcon(FieldIcons.clipboardList, null, tint = MaterialTheme.colorScheme.primary, size = 28.dp)
+      }
+      Box(
+        Modifier
+          .align(Alignment.BottomEnd)
+          .offset(x = 4.dp, y = 4.dp)
+          .size(16.dp)
+          .background(MaterialTheme.colorScheme.background, CircleShape)
+          .padding(2.dp)
+          .background(if (downloaded) Contour.colors.success else Contour.colors.muted.copy(alpha = 0.5f), CircleShape)
+          .testTag(if (downloaded) "collections.dot.on" else "collections.dot.off"),
+      )
+    }
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+      Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), verticalAlignment = Alignment.CenterVertically) {
+        StatusChip(
+          stringResource(R.string.collections_manage_chip),
+          FieldTone.Neutral,
+          FieldIcons.layers,
+          modifier = Modifier.testTag("collections.manage"),
+          onClick = onManage,
+          description = stringResource(R.string.collections_manage),
+        )
+        if (drafts > 0) {
+          StatusChip(pluralStringResource(R.plurals.collections_drafts, drafts, drafts), FieldTone.Neutral, FieldIcons.pencil)
+        }
+      }
+    }
+    FieldIcon(FieldIcons.chevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
   }
 }

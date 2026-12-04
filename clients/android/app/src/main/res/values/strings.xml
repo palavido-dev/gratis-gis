@@ -97,4 +97,5 @@
     </plurals>
     <string name="more_collection_page">Collection page, updates and drafts</string>
     <string name="more_location">Location and instruments</string>
+    <string name="collections_manage_chip">Manage</string>
 </resources>
