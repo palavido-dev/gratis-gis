@@ -6,6 +6,8 @@
     <string name="form_clear">Effacer</string>
     <string name="form_choose">Choisir</string>
     <string name="form_search">Rechercher</string>
+    <string name="form_decrease">Diminuer</string>
+    <string name="form_increase">Augmenter</string>
     <string name="form_pick_date">Choisir une date</string>
     <string name="form_pick_time">Choisir une heure</string>
     <string name="form_required">Obligatoire</string>
