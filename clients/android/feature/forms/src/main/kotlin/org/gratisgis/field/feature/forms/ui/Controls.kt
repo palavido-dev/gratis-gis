@@ -14,12 +14,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
 import org.gratisgis.field.feature.forms.R
 import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.forms.model.FormChoice
 import org.gratisgis.field.feature.forms.model.FormQuestion
 import org.gratisgis.field.feature.forms.model.QuestionKind
 import java.util.Calendar
@@ -140,21 +142,17 @@ internal fun SelectOneQuestion(q: FormQuestion, path: String, label: String, sel
     if (q.dropdown) {
       var open by remember(path) { mutableStateOf(false) }
       val current = q.choices.firstOrNull { it.value == selected }?.label
-      Box {
-        OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.heightIn(min = ChoiceRowHeight).testTag("form.dropdown.${path}")) {
-          Text(current ?: stringResource(R.string.form_choose))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-          for (c in q.choices) {
-            DropdownMenuItem(
-              text = { Text(c.label) },
-              onClick = {
-                open = false
-                onChange(c.value)
-              },
-              modifier = Modifier.testTag("form.choice.${path}.${c.value}"),
-            )
-          }
+      OutlinedButton(
+        onClick = { open = true },
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = ChoiceRowHeight).testTag("form.dropdown.${path}"),
+      ) {
+        Text(current ?: stringResource(R.string.form_choose))
+      }
+      if (open) {
+        ChoicePicker(label, q.choices, selected, path, onDismiss = { open = false }) { value ->
+          open = false
+          onChange(value)
         }
       }
     } else {
@@ -163,6 +161,53 @@ internal fun SelectOneQuestion(q: FormQuestion, path: String, label: String, sel
       }
     }
     if (selected.isNotEmpty() && enabled) ClearButton(path) { onChange(null) }
+  }
+}
+
+/**
+ * The list of a long choice question as a bottom sheet of 52dp rows (a small menu is hard to hit with
+ * gloves), with a search box when the list is long. Rows keep the `form.choice` tags the menu had.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChoicePicker(
+  title: String,
+  choices: List<FormChoice>,
+  selected: String,
+  path: String,
+  onDismiss: () -> Unit,
+  onPick: (String) -> Unit,
+) {
+  var query by remember(path) { mutableStateOf("") }
+  val shown = if (query.isBlank()) choices else choices.filter { it.label.contains(query.trim(), ignoreCase = true) }
+  ModalBottomSheet(onDismissRequest = onDismiss) {
+    Column(Modifier.padding(horizontal = 16.dp)) {
+      Text(title, style = questionLabelStyle(), modifier = Modifier.padding(bottom = 8.dp))
+      if (choices.size > 7) {
+        OutlinedTextField(
+          value = query,
+          onValueChange = { query = it },
+          singleLine = true,
+          placeholder = { Text(stringResource(R.string.form_search)) },
+          modifier = Modifier.fillMaxWidth().testTag("form.picker.search.$path"),
+        )
+      }
+      Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        for (c in shown) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = ChoiceRowHeight)
+              .selectable(selected = c.value == selected, role = Role.RadioButton, onClick = { onPick(c.value) })
+              .testTag("form.choice.${path}.${c.value}"),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            RadioButton(selected = c.value == selected, onClick = null)
+            Text(c.label, modifier = Modifier.padding(start = 8.dp))
+          }
+        }
+      }
+    }
   }
 }
 

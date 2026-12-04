@@ -5,6 +5,7 @@
     <string name="form_no">Não</string>
     <string name="form_clear">Limpar</string>
     <string name="form_choose">Escolher</string>
+    <string name="form_search">Pesquisar</string>
     <string name="form_pick_date">Escolher uma data</string>
     <string name="form_pick_time">Escolher uma hora</string>
     <string name="form_required">Obrigatório</string>

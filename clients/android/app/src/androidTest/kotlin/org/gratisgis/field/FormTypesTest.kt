@@ -172,6 +172,24 @@ class FormTypesTest {
   }
 
   @Test
+  fun aLongChoiceListOpensAsASheetWithSearch() {
+    val species = (1..9).joinToString(",") { """{"value":"s$it","label":"Species $it"}""" }
+    openForm(schema("""{"id":"sp","type":"select-one","label":"Species","appearance":"dropdown","choices":[$species]}"""))
+    click("form.dropdown.sp")
+    flow.waitForTag("form.picker.search.sp")
+    // Search narrows the list, and a row is a 52dp target.
+    node("form.picker.search.sp").performTextInput("Species 7")
+    flow.waitFor(what = "the list to narrow") { absent("form.choice.sp.s1") && !absent("form.choice.sp.s7") }
+    val row = compose.onNodeWithTag("form.choice.sp.s7").getBoundsInRoot()
+    assertTrue("rows are at least 52dp tall, was ${row.bottom - row.top}", row.bottom - row.top >= 52.dp)
+    click("form.choice.sp.s7")
+    flow.waitFor(what = "the sheet to close") { absent("form.picker.search.sp") }
+    flow.waitFor(what = "the answer to be kept") { draftHas("s7") }
+    submit()
+    assertEquals("s7", properties()["sp"]!!.jsonPrimitive.content)
+  }
+
+  @Test
   fun aRequiredAnswerInsideAnEntryBlocksSubmitWithItsOwnMessage() {
     openForm(schema(visits))
     click("form.repeat.add.visits")
