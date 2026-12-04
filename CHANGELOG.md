@@ -7,6 +7,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 - Android field app: the map buttons (layers, locate, zoom, compass) are 56dp, as big as the Add button, so they are easier to hit with a glove or one thumb.
+- Android field app: tap a layer's name in the layer list to zoom the map to it; the switch on the right turns it on and off.
 - Android field app: a collection that has no map is left out of the Collections list instead of failing to download.
 - Android field app: a downloaded collection has Remove from device on its page. It says what goes and how much space it frees, and when edits, drafts or photos have not been sent it counts them and asks a second time before deleting them. The collection stays on the server and can be downloaded again.
 - Android field app: after taking a photo for a record, the map comes back to where it was, at the same zoom, instead of jumping out to the whole collection.

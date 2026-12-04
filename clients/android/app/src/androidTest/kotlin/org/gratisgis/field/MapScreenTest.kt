@@ -195,6 +195,18 @@ class MapScreenTest {
   }
 
   @Test
+  fun tappingALayerNameInTheListZoomsToItAndLeavesItOn() {
+    openMapOffline()
+    waitForLayersDrawn()
+    compose.onNodeWithTag("map.layers").performClick()
+    waitForTag("map.layer_zoom.polygons")
+    compose.onNodeWithTag("map.layer_zoom.polygons").performClick()
+    waitFor(what = "the layer list to close") { compose.onAllNodesWithTag("map.layer_list").fetchSemanticsNodes().isEmpty() }
+    waitFor(what = "the polygon to be in view") { controller().renderedFeatureCount(polygonsSpec) > 0 }
+    assertTrue(controller().renderedFeatureCount(polygonsSpec) > 0)
+  }
+
+  @Test
   fun offlineWithoutAPackageSaysThereIsNoBasemapHereButStillDrawsTheLayers() {
     openMapOffline(withPackage = false)
     waitForTag("map.no_basemap")

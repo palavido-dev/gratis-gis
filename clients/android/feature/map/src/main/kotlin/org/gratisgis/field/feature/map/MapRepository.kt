@@ -39,6 +39,8 @@ data class MapContent(
   val vectorTiles: Map<String, String> = emptyMap(),
   /** True for a collection drawn from the portal only: it needs a connection. */
   val onlineOnly: Boolean = false,
+  /** `[west, south, east, north]` per [MapLayerSpec.id], for the layers whose extent is known. */
+  val layerBounds: Map<String, List<Double>> = emptyMap(),
 )
 
 /** A collection for the map's picker: downloaded, or (online only) drawn from the portal. */
@@ -124,6 +126,9 @@ class MapRepository(
           bounds = bounds,
           vectorTiles = layers.associate { it.id to OnlineLayers.tileUrl(client.apiBaseUrl, it.dataLayerId, it.layerKey) },
           onlineOnly = true,
+          layerBounds = layers.mapNotNull { spec ->
+            OnlineLayers.sublayerBounds(layerItems[spec.dataLayerId], spec.layerKey)?.let { spec.id to it }
+          }.toMap(),
         )
       }.getOrNull()
     }
@@ -141,8 +146,12 @@ class MapRepository(
 
     val geoJson = LinkedHashMap<String, String>()
     val sampled = ArrayList<kotlinx.serialization.json.JsonElement>()
+    val layerBounds = LinkedHashMap<String, List<Double>>()
     for (spec in layers) {
       val rows = db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey)
+      GeoBounds.ofGeoJsonFeatures(
+        rows.take(LAYER_BOUNDS_ROWS).mapNotNull { runCatching { json.parseToJsonElement(it.featureJson) }.getOrNull() },
+      )?.let { layerBounds[spec.id] = it }
       geoJson[spec.id] = featureCollection(withQueued(account, collectionId, spec, rows))
       if (sampled.size < BOUNDS_SAMPLE) {
         rows.take(BOUNDS_SAMPLE - sampled.size).forEach { row ->
@@ -173,6 +182,7 @@ class MapRepository(
       onlineBasemap = descriptor.basemap,
       bounds = GeoBounds.ofGeoJsonFeatures(sampled)
         ?: packages.firstOrNull { it.bbox.size == 4 }?.bbox,
+      layerBounds = layerBounds,
     )
   }
 
@@ -280,6 +290,9 @@ class MapRepository(
     private const val FETCH_TIMEOUT_MS = 5_000L
     private const val ONLINE_LOAD_TIMEOUT_MS = 15_000L
     private const val BOUNDS_SAMPLE = 2_000
+
+    /** Most rows of one layer read to find its extent for "zoom to layer". */
+    private const val LAYER_BOUNDS_ROWS = 20_000
 
     /** Joins stored Feature texts into one FeatureCollection without re-parsing them. */
     fun featureCollection(featureJson: List<String>): String =
