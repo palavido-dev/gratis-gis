@@ -100,6 +100,18 @@
     </plurals>
     <string name="more_collection_page">Página da coleção, atualizações e rascunhos</string>
     <string name="more_location">Localização e instrumentos</string>
+    <string name="collection_remove">Remover do dispositivo</string>
+    <string name="collection_remove_title">Remover deste dispositivo?</string>
+    <string name="collection_remove_body">Os recursos baixados, as áreas de mapa offline e as fotos desta coleção são apagados deste celular. Ela continua no servidor e você pode baixá-la de novo.</string>
+    <string name="collection_remove_frees">Libera cerca de %1$s.</string>
+    <string name="collection_remove_unsent">Ainda não enviado: edições %1$d, rascunhos %2$d, fotos %3$d. Serão perdidos se você remover.</string>
+    <string name="collection_remove_confirm">Remover</string>
+    <string name="collection_remove_next">Continuar</string>
+    <string name="collection_remove_final_title">Apagar o trabalho não enviado?</string>
+    <string name="collection_remove_final_body">Edições %1$d, rascunhos %2$d e fotos %3$d não foram enviados. Não é possível recuperá-los.</string>
+    <string name="collection_remove_final_confirm">Apagar e remover</string>
+    <string name="collection_remove_keep">Manter</string>
+    <string name="collection_remove_sending">Há um envio em andamento. Tente de novo em instantes.</string>
     <string name="collections_manage_chip">Gerenciar</string>
     <string name="collections_state_on">No dispositivo</string>
     <string name="collections_state_off">Fora do dispositivo</string>

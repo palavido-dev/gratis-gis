@@ -100,6 +100,18 @@
     </plurals>
     <string name="more_collection_page">Page de la collection, mises à jour et brouillons</string>
     <string name="more_location">Position et instruments</string>
+    <string name="collection_remove">Retirer de l\'appareil</string>
+    <string name="collection_remove_title">Retirer de cet appareil ?</string>
+    <string name="collection_remove_body">Les entités téléchargées, les zones de carte hors ligne et les photos de cette collection sont supprimées de ce téléphone. Elle reste sur le serveur et vous pouvez la télécharger à nouveau.</string>
+    <string name="collection_remove_frees">Libère environ %1$s.</string>
+    <string name="collection_remove_unsent">Pas encore envoyé : modifications %1$d, brouillons %2$d, photos %3$d. Elles sont perdues si vous la retirez.</string>
+    <string name="collection_remove_confirm">Retirer</string>
+    <string name="collection_remove_next">Continuer</string>
+    <string name="collection_remove_final_title">Supprimer le travail non envoyé ?</string>
+    <string name="collection_remove_final_body">Modifications %1$d, brouillons %2$d et photos %3$d n\'ont pas été envoyés. Ils sont irrécupérables.</string>
+    <string name="collection_remove_final_confirm">Supprimer et retirer</string>
+    <string name="collection_remove_keep">Garder</string>
+    <string name="collection_remove_sending">Un envoi est en cours. Réessayez dans un instant.</string>
     <string name="collections_manage_chip">Gérer</string>
     <string name="collections_state_on">Sur l\'appareil</string>
     <string name="collections_state_off">Pas sur l\'appareil</string>

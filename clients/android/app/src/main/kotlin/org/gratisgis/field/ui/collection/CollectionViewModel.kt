@@ -13,7 +13,9 @@ import org.gratisgis.field.core.database.DraftEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.network.ItemSummary
 import org.gratisgis.field.feature.sync.DownloadProgress
+import org.gratisgis.field.feature.offline.CollectionRemoval
 import org.gratisgis.field.feature.offline.OfflineJob
+import org.gratisgis.field.feature.offline.RemovalPreview
 
 data class CollectionState(
   val collection: ItemSummary,
@@ -26,9 +28,16 @@ data class CollectionState(
   val error: String? = null,
   /** A draft the person asked to discard, with how many photos go with it, waiting on the confirmation. */
   val discardAsk: DiscardAsk? = null,
+  val removeAsk: RemoveAsk? = null,
 )
 
 data class DiscardAsk(val draft: DraftEntity, val photos: Int)
+
+/**
+ * Taking the collection off the device, waiting on the person. [final] is the second step, asked only
+ * when work that was never sent would be lost.
+ */
+data class RemoveAsk(val preview: RemovalPreview, val final: Boolean = false)
 
 /**
  * One collection's page: take it offline (or refresh the copy) and the
@@ -126,6 +135,41 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
         app.db.drafts().delete(draft.id)
       }
       refresh()
+    }
+  }
+
+  /** Step one: say what goes (and how much of it was never sent) before anything is deleted. */
+  fun askRemove() {
+    val scope = app.accountScope() ?: return fail("Signed out")
+    viewModelScope.launch {
+      val preview = CollectionRemoval(app.db, app.blobStore).preview(scope, _state.value.collection.id)
+      _state.update { it.copy(removeAsk = RemoveAsk(preview), error = null) }
+    }
+  }
+
+  fun cancelRemove() {
+    _state.update { it.copy(removeAsk = null) }
+  }
+
+  /** Confirm: a second, sharper question when unsent work would be lost; otherwise remove now. */
+  fun confirmRemove() {
+    val ask = _state.value.removeAsk ?: return
+    if (ask.preview.losesWork && !ask.final) {
+      _state.update { it.copy(removeAsk = ask.copy(final = true)) }
+      return
+    }
+    val scope = app.accountScope() ?: return fail("Signed out")
+    _state.update { it.copy(removeAsk = null, busy = true) }
+    viewModelScope.launch {
+      try {
+        val done = CollectionRemoval(app.db, app.blobStore).remove(scope, _state.value.collection.id)
+        if (!done) fail(getApplication<Application>().getString(org.gratisgis.field.R.string.collection_remove_sending))
+      } catch (t: Throwable) {
+        fail(t.message ?: t.toString())
+      } finally {
+        _state.update { it.copy(busy = false) }
+        refresh()
+      }
     }
   }
 

@@ -97,6 +97,18 @@
     </plurals>
     <string name="more_collection_page">Seite der Sammlung, Updates und Entwürfe</string>
     <string name="more_location">Standort und Instrumente</string>
+    <string name="collection_remove">Vom Gerät entfernen</string>
+    <string name="collection_remove_title">Von diesem Gerät entfernen?</string>
+    <string name="collection_remove_body">Die heruntergeladenen Objekte, Offline-Kartenbereiche und Fotos dieser Sammlung werden von diesem Telefon gelöscht. Sie bleibt auf dem Server und kann erneut heruntergeladen werden.</string>
+    <string name="collection_remove_frees">Gibt etwa %1$s frei.</string>
+    <string name="collection_remove_unsent">Noch nicht gesendet: Änderungen %1$d, Entwürfe %2$d, Fotos %3$d. Sie gehen verloren, wenn Sie entfernen.</string>
+    <string name="collection_remove_confirm">Entfernen</string>
+    <string name="collection_remove_next">Weiter</string>
+    <string name="collection_remove_final_title">Ungesendete Arbeit löschen?</string>
+    <string name="collection_remove_final_body">Änderungen %1$d, Entwürfe %2$d und Fotos %3$d wurden nicht gesendet. Sie lassen sich nicht wiederherstellen.</string>
+    <string name="collection_remove_final_confirm">Löschen und entfernen</string>
+    <string name="collection_remove_keep">Behalten</string>
+    <string name="collection_remove_sending">Es wird gerade gesendet. Versuchen Sie es gleich noch einmal.</string>
     <string name="collections_manage_chip">Verwalten</string>
     <string name="collections_state_on">Auf dem Gerät</string>
     <string name="collections_state_off">Nicht auf dem Gerät</string>

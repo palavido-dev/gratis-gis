@@ -97,6 +97,18 @@
     </plurals>
     <string name="more_collection_page">Collection page, updates and drafts</string>
     <string name="more_location">Location and instruments</string>
+    <string name="collection_remove">Remove from device</string>
+    <string name="collection_remove_title">Remove from this device?</string>
+    <string name="collection_remove_body">The downloaded features, offline map areas and photos for this collection are deleted from this phone. It stays on the server, and you can download it again.</string>
+    <string name="collection_remove_frees">Frees about %1$s.</string>
+    <string name="collection_remove_unsent">Not sent yet: edits %1$d, drafts %2$d, photos %3$d. These are lost if you remove it.</string>
+    <string name="collection_remove_confirm">Remove</string>
+    <string name="collection_remove_next">Continue</string>
+    <string name="collection_remove_final_title">Delete unsent work?</string>
+    <string name="collection_remove_final_body">Edits %1$d, drafts %2$d and photos %3$d have not been sent. They cannot be recovered.</string>
+    <string name="collection_remove_final_confirm">Delete and remove</string>
+    <string name="collection_remove_keep">Keep</string>
+    <string name="collection_remove_sending">A send is in progress. Try again in a moment.</string>
     <string name="collections_manage_chip">Manage</string>
     <string name="collections_state_on">On device</string>
     <string name="collections_state_off">Not on device</string>
