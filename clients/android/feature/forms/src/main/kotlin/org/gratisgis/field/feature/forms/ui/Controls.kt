@@ -117,7 +117,7 @@ internal fun TextQuestion(
       minLines = if (q.kind == QuestionKind.MULTILINE) 3 else 1,
       enabled = enabled,
       keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-      modifier = m.testTag("form.input.$path"),
+      modifier = m.testTag("form.input.$path").semantics { contentDescription = label },
     )
   }
   // The label sits above the box, in the same style as every other question, so it stays readable
