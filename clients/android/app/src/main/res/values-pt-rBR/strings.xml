@@ -74,6 +74,7 @@
     <string name="collection_open_online_needs_connection">Precisa de conexão</string>
     <string name="location_bar_not_set">Não definido</string>
     <string name="location_bar_update_point">Atualizar ponto</string>
+    <string name="location_bar_undo">Desfazer</string>
     <string name="location_bar_use_location">Usar minha localização</string>
     <string name="location_bar_use_location_accuracy">Minha localização ±%1$s m</string>
     <plurals name="location_bar_vertices">

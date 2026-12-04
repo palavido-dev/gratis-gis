@@ -63,6 +63,7 @@ import org.gratisgis.field.ui.formcapture.FormLocationBar
 import org.gratisgis.field.core.location.GpsBanners
 import org.gratisgis.field.feature.capture.Reticle
 import org.gratisgis.field.feature.capture.Geometries
+import org.gratisgis.field.feature.capture.Measure
 import org.gratisgis.field.core.design.SheetSnap
 import org.gratisgis.field.core.design.FieldSheet
 import org.gratisgis.field.core.database.LayerEntity
@@ -459,6 +460,7 @@ private fun MapTab(
       val placedGeometry by formVm.placed.collectAsStateWithLifecycle()
       val placedKind = (placedGeometry as? kotlinx.serialization.json.JsonObject)?.get("type")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
       val isPoint = placedKind == "Point"
+      val canUndoPlace by formVm.canUndoPlace.collectAsStateWithLifecycle()
       LaunchedEffect(placedGeometry) { Geometries.sketchOf(placedGeometry)?.let(controller::setSketch) ?: controller.clearSketch() }
       // Bring the map to the record once when the form opens (a resumed draft, or a point placed from
       // the fix), so the pin and "Update point" refer to the place the record is.
@@ -507,6 +509,8 @@ private fun MapTab(
             FormLocationBar(
               vertices = Geometries.verticesOf(placedGeometry),
               isPoint = isPoint,
+              size = placedKindOf(placedKind)?.let { Measure.describe(it, Geometries.verticesOf(placedGeometry)) },
+              onUndo = if (canUndoPlace) formVm::undoPlace else null,
               fixAccuracyM = freshFix?.accuracyM,
               canUseLocation = freshFix != null,
               onUpdatePoint = {
@@ -547,4 +551,12 @@ private fun PushedScreen(title: String?, onBack: () -> Unit, content: @Composabl
     )
     Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) { content() }
   }
+}
+
+/** The capture kind of a GeoJSON geometry type name, or null for any other. */
+private fun placedKindOf(type: String?): GeometryKind? = when (type) {
+  "Point" -> GeometryKind.Point
+  "LineString" -> GeometryKind.Line
+  "Polygon" -> GeometryKind.Polygon
+  else -> null
 }

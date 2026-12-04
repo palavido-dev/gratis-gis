@@ -101,8 +101,28 @@ class FormCaptureViewModel(
   /** Where the record is now, for the map to draw and the Location bar to say. Changes when it is moved or a draft loads. */
   val placed: StateFlow<JsonElement?> get() = _placed
 
+  private var before: Pair<JsonElement?, GpsFix?>? = null
+  private val _canUndoPlace = MutableStateFlow(false)
+
+  /** True after a move (Update Point, Use my location) that [undoPlace] can still take back. */
+  val canUndoPlace: StateFlow<Boolean> get() = _canUndoPlace
+
   /** Put the record somewhere else (Update Point, Use my location). The draft keeps the new place. */
   fun placeAt(newGeometry: JsonElement, fix: GpsFix?) {
+    before = geometry to gpsFix
+    _canUndoPlace.value = true
+    move(newGeometry, fix)
+  }
+
+  /** Take back the last move, so one mis-tap does not lose the place the record was. */
+  fun undoPlace() {
+    val (g, f) = before ?: return
+    before = null
+    _canUndoPlace.value = false
+    if (g != null) move(g, f)
+  }
+
+  private fun move(newGeometry: JsonElement, fix: GpsFix?) {
     geometry = newGeometry
     gpsFix = fix
     _placed.value = newGeometry

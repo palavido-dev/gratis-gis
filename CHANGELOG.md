@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: a line or polygon shows its length or area as you place it and in the form's Location bar, and Update Point and Use my location in the form can be undone.
 - Android field app: after you place a feature, the form opens in a half-height sheet over the live map, as in the web field app. The pin stays in view above it, and a Location bar in the sheet lets you move the point to the map centre or to your current position.
 
 ## [2.1.0] - 2026-12-03

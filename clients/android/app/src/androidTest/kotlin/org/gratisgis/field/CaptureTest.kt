@@ -72,6 +72,8 @@ class CaptureTest {
     throw AssertionError("Timed out waiting for $what")
   }
 
+  private fun hasTag(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
   private fun waitForTag(tag: String) = waitFor(what = "tag $tag") {
     compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
   }
@@ -347,6 +349,74 @@ class CaptureTest {
     val (lon, lat) = lonLat(geometry(waitForQueued(1).single())["coordinates"]!!)
     assertEquals(target.lat, lat, 1e-3)
     assertEquals(target.lon, lon, 1e-3)
+  }
+
+  /** Pan the map to [target] and return where its centre settled, which is where "Update Point" will put the record. */
+  private fun panTo(target: LatLon): LatLon {
+    runBlocking(Dispatchers.Main) { MapTestHooks.controller!!.centerOn(target, zoom = 15.0) }
+    waitFor(what = "the camera to arrive") {
+      val c = MapTestHooks.controller?.cameraCenter?.value
+      c != null && Math.abs(c.lat - target.lat) < 5e-3 && Math.abs(c.lon - target.lon) < 5e-3
+    }
+    var last = checkNotNull(MapTestHooks.controller!!.cameraCenter.value)
+    waitFor(what = "the camera to settle") {
+      Thread.sleep(300)
+      val now = checkNotNull(MapTestHooks.controller!!.cameraCenter.value)
+      (now == last).also { last = now }
+    }
+    return last
+  }
+
+  @Test
+  fun updatePointMovesTheRecordToTheMapCentre() {
+    openMap()
+    choose("points")
+    waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
+    tap("capture.crosshair")
+    waitForTag("form.location.update")
+    val moved = panTo(LatLon(38.4000, -81.5500))
+    tap("form.location.update")
+    submitForm()
+    val (lon, lat) = lonLat(geometry(waitForQueued(1).single())["coordinates"]!!)
+    assertEquals(moved.lat, lat, 1e-6)
+    assertEquals(moved.lon, lon, 1e-6)
+  }
+
+  @Test
+  fun undoPutsAMovedPointBack() {
+    openMap()
+    choose("points")
+    waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
+    val first = checkNotNull(MapTestHooks.controller!!.cameraCenter.value)
+    tap("capture.crosshair")
+    waitForTag("form.location.update")
+    assertTrue("nothing to undo yet", !hasTag("form.location.undo"))
+    panTo(LatLon(38.4000, -81.5500))
+    tap("form.location.update")
+    waitForTag("form.location.undo")
+    tap("form.location.undo")
+    waitFor(what = "undo to go") { !hasTag("form.location.undo") }
+    submitForm()
+    val (lon, lat) = lonLat(geometry(waitForQueued(1).single())["coordinates"]!!)
+    assertEquals(first.lat, lat, 1e-6)
+    assertEquals(first.lon, lon, 1e-6)
+  }
+
+  @Test
+  fun useMyLocationInTheFormMovesTheRecordToTheFix() {
+    val gps = openMap(pointFields = pointFields, boundForm = ids.FORM)
+    choose("points")
+    waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
+    tap("capture.crosshair")
+    waitForTag("form.location.gps")
+    gps.emit(38.3581, -81.6349, accuracyM = 3.5, satellitesUsed = 9)
+    tapWhenEnabled("form.location.gps")
+    submitForm()
+    val row = waitForQueued(1).single()
+    val (lon, lat) = lonLat(geometry(row)["coordinates"]!!)
+    assertEquals(38.3581, lat, 1e-9)
+    assertEquals(-81.6349, lon, 1e-9)
+    assertEquals(3.5, props(row)["accuracy"]!!.jsonPrimitive.doubleOrNull!!, 1e-9)
   }
 
   private val pointFields = """[{"name":"name","label":"Name","type":"string","nullable":true},
