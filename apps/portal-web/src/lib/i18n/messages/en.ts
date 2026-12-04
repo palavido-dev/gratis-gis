@@ -995,6 +995,21 @@ export const en = {
     saveFailed: 'Could not save how the collection opens (status {status}).',
     saved: 'Saved.',
   },
+  formFirst: {
+    back: 'Back to collections',
+    newSurvey: 'New survey',
+    table: 'Form',
+    usesLocation: 'Form with a location',
+    needsMap: 'Needs a map to place',
+    openMap: 'Open the map',
+    waiting: '{count} waiting',
+    sent: 'Sent this visit',
+    sentNone: 'Nothing sent yet.',
+    signIn: 'Sign in to submit surveys.',
+    noForms: 'This collection has no forms you can add to.',
+    locating: 'Finding your location...',
+    locationFailed: 'Could not get your location. Allow location access and try again.',
+  },
   // PostGIS connection wizard (#162).
   postgisConnectionBuilder: {
   title: 'Connect to PostgreSQL + PostGIS',

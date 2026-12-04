@@ -740,6 +740,7 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
       );
     }
     const dcd = data as {
+      mapId?: unknown;
       targets?: unknown;
       entry?: unknown;
     };
@@ -769,6 +770,18 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
           'targets must be a list of up to 50 { dataLayerId, layerKey? } entries.',
         );
       }
+    }
+    const hasMap = typeof dcd.mapId === 'string' && dcd.mapId.length > 0;
+    const hasTargets = Array.isArray(dcd.targets) && dcd.targets.length > 0;
+    if (!hasMap && !hasTargets) {
+      throw new BadRequestException(
+        'A data collection needs a map or at least one target layer.',
+      );
+    }
+    if (dcd.entry === 'map' && !hasMap) {
+      throw new BadRequestException(
+        "entry 'map' needs a map; pick a map or use entry 'form'.",
+      );
     }
   }
   if (itemType === 'map') {

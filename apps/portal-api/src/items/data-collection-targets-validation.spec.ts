@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { BadRequestException } from '@nestjs/common';
+
+import { assertRenderSafeData } from './items.service.js';
+
+const MAP = '41000000-0000-4000-8000-000000000001';
+const LAYER = '41000000-0000-4000-8000-000000000002';
+
+describe('data_collection map, targets and entry validation', () => {
+  it.each([
+    { mapId: MAP },
+    { mapId: MAP, entry: 'auto' },
+    { mapId: MAP, entry: 'map' },
+    { mapId: MAP, entry: 'form' },
+    { entry: 'form', targets: [{ dataLayerId: LAYER }] },
+    { targets: [{ dataLayerId: LAYER, layerKey: 'main' }] },
+  ])('accepts %p', (data) => {
+    expect(() => assertRenderSafeData('data_collection', data)).not.toThrow();
+  });
+
+  it.each([
+    {},
+    { mapId: '' },
+    { targets: [] },
+    { entry: 'form' },
+    { entry: 'map', targets: [{ dataLayerId: LAYER }] },
+    { mapId: MAP, entry: 'sideways' },
+    { mapId: MAP, targets: 'x' },
+    { mapId: MAP, targets: [{ layerKey: 'a' }] },
+    { mapId: MAP, targets: [{ dataLayerId: LAYER, layerKey: 3 }] },
+    { mapId: MAP, targets: Array.from({ length: 51 }, () => ({ dataLayerId: LAYER })) },
+  ])('rejects %p', (data) => {
+    expect(() => assertRenderSafeData('data_collection', data)).toThrow(
+      BadRequestException,
+    );
+  });
+});
