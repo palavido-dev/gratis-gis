@@ -28,8 +28,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,8 +77,9 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * The camera (design 1j): a live preview, a shutter, flash, a strip of
- * the photos taken for this question with delete, and Done.
+ * The camera (design 1j): a dark screen with Done and a photo count on top,
+ * a live preview with a position stamp, a round shutter, flash, and a strip of
+ * the photos taken for this question with delete. It stays open between shots.
  *
  * A photo is saved the moment it is taken (see [PhotoSaver]), so
  * leaving the screen any way at all loses nothing. Each saved photo's
@@ -104,6 +115,8 @@ fun CameraScreen(
   var provider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
   var flash by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
   var busy by remember { mutableStateOf(false) }
+  // Counts successful shots only, so a delete, a retake or reopening the camera never says "Saved".
+  var shots by remember { mutableIntStateOf(0) }
   var problem by remember { mutableStateOf<Int?>(null) }
   val previewView = remember {
     PreviewView(context).apply {
@@ -168,6 +181,7 @@ fun CameraScreen(
               if (frame == null) error("no frame")
               val saved = saver.save(target, account, frame, rotation, fixes.current())
               results.add(target.questionKey, saved.id)
+              shots += 1
             } catch (t: Throwable) {
               problem = R.string.camera_save_failed
             } finally {
@@ -191,7 +205,44 @@ fun CameraScreen(
     }
   }
 
-  Column(modifier.fillMaxSize().testTag("screen.camera")) {
+  // A brief "Saved" after each shot. The camera stays open and the count climbs, so a run of
+  // photos needs no trip back to the form between them.
+  var savedFlash by remember { mutableStateOf(false) }
+  LaunchedEffect(shots) {
+    if (shots > 0) {
+      savedFlash = true
+      kotlinx.coroutines.delay(1200)
+      savedFlash = false
+    }
+  }
+  // The stamp reads the live fix once a second, so a wrong or missing position is seen before the shot.
+  var stamp by remember { mutableStateOf(fixes.current()) }
+  LaunchedEffect(fixes) {
+    while (true) {
+      stamp = fixes.current()
+      kotlinx.coroutines.delay(1000)
+    }
+  }
+
+  // A dark screen from top to bottom (design 1j), so it does not flip from light to black.
+  Column(modifier.fillMaxSize().background(Color.Black).testTag("screen.camera")) {
+    Row(
+      Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Button(
+        onClick = onDone,
+        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+        modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 96.dp).testTag("camera.done"),
+      ) { Text(stringResource(R.string.camera_done)) }
+      Text(
+        stringResource(R.string.camera_photo_count, photos.size),
+        color = Color.White,
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.testTag("camera.count"),
+      )
+    }
     Box(Modifier.weight(1f).fillMaxWidth()) {
       if (granted) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
@@ -201,15 +252,46 @@ fun CameraScreen(
           verticalArrangement = Arrangement.Center,
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-          Text(stringResource(R.string.camera_permission_body))
+          Text(stringResource(R.string.camera_permission_body), color = Color.White)
           Button(
             onClick = { askPermission.launch(Manifest.permission.CAMERA) },
-            modifier = Modifier.padding(top = 16.dp).testTag("camera.permission.allow"),
+            modifier = Modifier.padding(top = 16.dp).heightIn(min = 56.dp).testTag("camera.permission.allow"),
           ) { Text(stringResource(R.string.camera_permission_allow)) }
         }
       }
+      if (granted) {
+        val fix = stamp
+        Text(
+          if (fix == null) stringResource(R.string.camera_stamp_no_fix) else stampText(fix),
+          color = Color.White,
+          style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+          modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(12.dp)
+            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .testTag("camera.stamp"),
+        )
+      }
+      if (savedFlash) {
+        Text(
+          stringResource(R.string.camera_saved),
+          color = Color.White,
+          style = MaterialTheme.typography.titleMedium,
+          modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(16.dp)
+            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("camera.saved"),
+        )
+      }
       problem?.let {
-        Text(stringResource(it), modifier = Modifier.align(Alignment.TopCenter).padding(16.dp).testTag("camera.problem"))
+        Text(
+          stringResource(it),
+          color = Color.White,
+          modifier = Modifier.align(Alignment.TopCenter).padding(16.dp).background(Color.Black.copy(alpha = 0.6f)).padding(8.dp).testTag("camera.problem"),
+        )
       }
     }
 
@@ -225,34 +307,54 @@ fun CameraScreen(
       }
     }
 
-    // Three equal-weight zones, so larger text wraps instead of pushing Done off the screen.
+    // Three equal-weight zones, so larger text wraps instead of pushing the shutter off the screen.
     Row(
-      Modifier.fillMaxWidth().padding(16.dp),
+      Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-        TextButton(onClick = { flash = nextFlash(flash) }, modifier = Modifier.testTag("camera.flash")) {
-          Text(stringResource(flashLabel(flash)))
-        }
+        TextButton(
+          onClick = { flash = nextFlash(flash) },
+          colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+          modifier = Modifier.heightIn(min = 56.dp).testTag("camera.flash"),
+        ) { Text(stringResource(flashLabel(flash))) }
       }
+      // A 76dp round shutter with a ring: a glove can find it, and it is the one thing on the row.
+      val shutterLabel = stringResource(R.string.camera_shutter)
+      val shutterOn = granted && imageCapture != null && !busy
+      // The ring is the button's own border and the white disc is its content, so the tapped
+      // target is the full 76dp.
       Button(
         onClick = ::shoot,
-        enabled = granted && imageCapture != null && !busy,
-        modifier = Modifier.testTag("camera.shutter"),
-      ) { Text(stringResource(R.string.camera_shutter)) }
-      Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+        enabled = shutterOn,
+        shape = CircleShape,
+        border = androidx.compose.foundation.BorderStroke(3.dp, if (shutterOn) Color.White else Color.Gray),
+        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, disabledContainerColor = Color.Transparent),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+        modifier = Modifier
+          .size(76.dp)
+          .semantics { contentDescription = shutterLabel }
+          .testTag("camera.shutter"),
+      ) {
+        Box(Modifier.size(58.dp).background(if (shutterOn) Color.White else Color.Gray, CircleShape))
+      }
+      Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
         if (photos.isNotEmpty()) {
-          TextButton(onClick = { delete(photos.last().id) }, modifier = Modifier.testTag("camera.retake")) {
-            Text(stringResource(R.string.camera_retake))
-          }
-        }
-        OutlinedButton(onClick = onDone, modifier = Modifier.testTag("camera.done")) {
-          Text(stringResource(R.string.camera_done))
+          TextButton(
+            onClick = { delete(photos.last().id) },
+            colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+            modifier = Modifier.heightIn(min = 56.dp).testTag("camera.retake"),
+          ) { Text(stringResource(R.string.camera_retake)) }
         }
       }
     }
   }
+}
+
+private fun stampText(fix: GeoFix): String {
+  val accuracy = fix.accuracyMeters?.let { " ±" + Math.round(it) + " m" }.orEmpty()
+  return String.format(java.util.Locale.ROOT, "%.5f, %.5f%s", fix.latitude, fix.longitude, accuracy)
 }
 
 @Composable
@@ -264,7 +366,11 @@ private fun Thumbnail(row: BlobEntity, index: Int, onDelete: () -> Unit) {
     Box(Modifier.size(72.dp).testTag("camera.thumb.$index")) {
       bitmap?.let { Image(it, contentDescription = stringResource(R.string.camera_photo_description, index + 1), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
-    TextButton(onClick = onDelete, modifier = Modifier.heightIn(min = 36.dp).testTag("camera.delete.$index")) {
+    TextButton(
+      onClick = onDelete,
+      colors = ButtonDefaults.textButtonColors(contentColor = Color.White),
+      modifier = Modifier.heightIn(min = 48.dp).testTag("camera.delete.$index"),
+    ) {
       Text(stringResource(R.string.camera_delete))
     }
   }

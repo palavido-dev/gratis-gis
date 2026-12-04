@@ -3,7 +3,11 @@ package org.gratisgis.field
 
 import android.Manifest
 import android.graphics.BitmapFactory
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -194,6 +198,52 @@ class PhotoCaptureTest {
     waitFor(what = "thumbnail gone") { !hasTag("camera.thumb.0") }
     waitFor(what = "row gone") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty() }
     assertFalse(file.exists())
+  }
+
+  @Test
+  fun aPhotoIsStampedWithTheLiveFixAndSavedShowsOnlyAfterAShot() {
+    openPhotoForm()
+    val gps = app.locationSource as org.gratisgis.field.core.location.ManualLocationSource
+    gps.emit(38.3581, -81.6349, accuracyM = 4.0)
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitFor(what = "shutter enabled") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    waitFor(what = "stamp with the fix") {
+      runCatching { compose.onNodeWithTag("camera.stamp").assertTextContains("38.35810", substring = true) }.isSuccess
+    }
+    compose.onNodeWithTag("camera.shutter").performClick()
+    waitFor(what = "thumbnail") { hasTag("camera.thumb.0") }
+    val row = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
+    val ll = FloatArray(2)
+    val hasPosition = android.media.ExifInterface(row.filePath).getLatLong(ll)
+    assertTrue("the JPEG carries the fix", hasPosition && Math.abs(ll[0] - 38.3581) < 1e-3 && Math.abs(ll[1] + 81.6349) < 1e-3)
+    // Saved shows after a shot, but not after a delete.
+    waitFor(what = "saved") { hasTag("camera.saved") }
+    waitFor(what = "saved gone") { !hasTag("camera.saved") }
+    compose.onNodeWithTag("camera.delete.0").performClick()
+    waitFor(what = "thumbnail gone") { !hasTag("camera.thumb.0") }
+    assertFalse("a delete does not say Saved", hasTag("camera.saved"))
+  }
+
+  @Test
+  fun theCameraStaysOpenForSeveralShotsAndCountsThem() {
+    openPhotoForm()
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitFor(what = "shutter enabled") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    val shutter = compose.onNodeWithTag("camera.shutter").getBoundsInRoot()
+    assertTrue("shutter is at least 72dp, was ${shutter.right - shutter.left}", shutter.right - shutter.left >= 72.dp)
+    compose.onNodeWithTag("camera.shutter").performClick()
+    waitFor(what = "first thumbnail") { hasTag("camera.thumb.0") }
+    waitFor(what = "shutter ready again") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag("camera.shutter").performClick()
+    waitFor(what = "second thumbnail") { hasTag("camera.thumb.1") }
+    compose.onNodeWithTag("camera.count").assertTextEquals("Photos: 2")
+    assertEquals(2, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
   }
 
   @Test

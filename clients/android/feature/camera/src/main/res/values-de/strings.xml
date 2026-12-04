@@ -24,4 +24,7 @@
     <string name="audio_recording">Aufnahme: %1$d s</string>
     <string name="audio_unavailable">Das Mikrofon ist auf diesem Gerät nicht verfügbar.</string>
     <string name="audio_save_failed">Die Aufnahme konnte nicht gespeichert werden. Versuchen Sie es erneut.</string>
+    <string name="camera_photo_count">Fotos: %1$d</string>
+    <string name="camera_saved">Gespeichert</string>
+    <string name="camera_stamp_no_fix">Noch kein Standort</string>
 </resources>
