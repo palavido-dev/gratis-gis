@@ -10,6 +10,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -133,6 +135,17 @@ class FeatureEditTest {
     assertTrue(patch.body!!.contains("obs-feat-point-1"))
     assertTrue(patch.body!!.contains("Pool A renamed"))
     assertTrue(queue().isEmpty())
+  }
+
+  @Test
+  fun editIsAFullFingerHighAndDeleteIsApartBelowIt() {
+    openMap()
+    tapFirstPoint()
+    flow.waitForTag("feature.edit")
+    val edit = compose.onNodeWithTag("feature.edit").getBoundsInRoot()
+    val delete = compose.onNodeWithTag("feature.delete").getBoundsInRoot()
+    assertTrue("Edit is at least 56dp tall, was ${edit.bottom - edit.top}", edit.bottom - edit.top >= 56.dp)
+    assertTrue("Delete sits below Edit, not beside it", delete.top >= edit.bottom)
   }
 
   @Test

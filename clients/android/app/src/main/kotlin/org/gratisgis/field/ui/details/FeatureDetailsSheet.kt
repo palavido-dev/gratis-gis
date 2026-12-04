@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.gratisgis.field.R
@@ -72,14 +73,21 @@ fun FeatureDetailsSheet(
           modifier = Modifier.weight(1f).testTag("feature.details.title"),
         )
         if (s.queued) {
-          Text(
-            stringResource(R.string.details_queued),
-            style = MaterialTheme.typography.labelMedium,
-            color = Contour.colors.warn,
+          // A pill, not bare text: the state is the first thing a collector checks on a record.
+          Surface(
+            shape = CircleShape,
+            color = Contour.colors.warn.copy(alpha = 0.16f),
             modifier = Modifier.testTag("feature.details.queued"),
-          )
+          ) {
+            Text(
+              stringResource(R.string.details_queued),
+              style = MaterialTheme.typography.labelLarge,
+              color = Contour.colors.warn,
+              modifier = Modifier.padding(horizontal = Spacing.s12, vertical = 4.dp),
+            )
+          }
         }
-        TextButton(onClick = onClose, modifier = Modifier.testTag("feature.details.close")) {
+        TextButton(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp).testTag("feature.details.close")) {
           Text(stringResource(R.string.details_close))
         }
       }
@@ -97,7 +105,7 @@ fun FeatureDetailsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
               ) {
                 Text(row.label, style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted, modifier = Modifier.weight(1f))
-                Text(row.value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(row.value, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
               }
               HorizontalDivider()
             }
@@ -141,21 +149,28 @@ fun FeatureDetailsSheet(
       }
 
       if (s.canEdit && !s.loading && !s.missing) {
+        // Edit is the primary action at full finger height; Move sits beside it. Delete is apart
+        // below, quieter and in the error colour, so a phantom touch on a wet screen cannot reach it
+        // from the primary button (it still asks before anything is lost).
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.fillMaxWidth()) {
           Button(
             onClick = onEdit,
             enabled = !s.busy,
-            modifier = Modifier.weight(1f).testTag("feature.edit"),
+            modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("feature.edit"),
           ) { Text(stringResource(R.string.details_edit)) }
           if (s.canMove) {
-            OutlinedButton(onClick = onMove, enabled = !s.busy, modifier = Modifier.weight(1f).testTag("feature.move")) {
-              Text(stringResource(R.string.details_move))
-            }
-          }
-          OutlinedButton(onClick = viewModel::askDelete, enabled = !s.busy, modifier = Modifier.weight(1f).testTag("feature.delete")) {
-            Text(stringResource(R.string.details_delete), color = MaterialTheme.colorScheme.error)
+            OutlinedButton(
+              onClick = onMove,
+              enabled = !s.busy,
+              modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("feature.move"),
+            ) { Text(stringResource(R.string.details_move)) }
           }
         }
+        TextButton(
+          onClick = viewModel::askDelete,
+          enabled = !s.busy,
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = Spacing.s8).testTag("feature.delete"),
+        ) { Text(stringResource(R.string.details_delete), color = MaterialTheme.colorScheme.error) }
       }
     }
   }
@@ -166,12 +181,12 @@ fun FeatureDetailsSheet(
       title = { Text(stringResource(R.string.details_delete_title)) },
       text = { Text(stringResource(R.string.details_delete_body)) },
       confirmButton = {
-        TextButton(onClick = { viewModel.delete(onDeleted) }, modifier = Modifier.testTag("feature.delete.confirm")) {
+        TextButton(onClick = { viewModel.delete(onDeleted) }, modifier = Modifier.heightIn(min = 56.dp).testTag("feature.delete.confirm")) {
           Text(stringResource(R.string.details_delete), color = MaterialTheme.colorScheme.error)
         }
       },
       dismissButton = {
-        TextButton(onClick = viewModel::cancelDelete, modifier = Modifier.testTag("feature.delete.cancel")) {
+        TextButton(onClick = viewModel::cancelDelete, modifier = Modifier.heightIn(min = 56.dp).testTag("feature.delete.cancel")) {
           Text(stringResource(R.string.dialog_cancel))
         }
       },
