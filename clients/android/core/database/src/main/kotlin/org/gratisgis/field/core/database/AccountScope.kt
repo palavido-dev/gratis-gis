@@ -39,6 +39,10 @@ data class AccountScope(val userId: String, val portal: String) {
   fun ownsQueueRow(row: QueueEntity): Boolean =
     owns(row.ownerUserId, row.portal)
 
+  /** What a phone saved is listed only to the account that saved it, on the portal it saved it to. */
+  fun ownsSubmission(row: SubmissionEntity): Boolean =
+    row.ownerUserId == userId && row.portal == portal
+
   /** Whether a queue row recorded against `rowPortal` may be sent to
    *  this portal. A row with no portal predates the column. */
   fun samePortal(rowPortal: String?): Boolean = rowPortal == null || rowPortal == portal
