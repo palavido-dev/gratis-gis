@@ -56,6 +56,17 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   }
 
   /**
+   * Remove the held layer attachments of one feature (photos added to a
+   * record that exists, in an edit that was left without saving). Photos
+   * already released belong to the drain and stay.
+   */
+  suspend fun deleteHeldAttachments(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
+    for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
+      if (row.fieldKey == null && row.state == BlobStates.HELD && scope.ownsBlob(row)) delete(row.id)
+    }
+  }
+
+  /**
    * Remove the form photos of one feature, held or not, and leave its
    * layer attachments alone: for a discarded update, whose photos went
    * with it. Only this account's own.

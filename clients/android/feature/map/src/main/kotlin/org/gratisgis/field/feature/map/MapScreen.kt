@@ -213,6 +213,14 @@ private fun MapContentView(
     mutableStateOf(content.bounds?.takeIf { it.size == 4 }?.let { LatLon((it[1] + it[3]) / 2, (it[0] + it[2]) / 2) })
   }
   var bearing by remember { mutableStateOf(0.0) }
+  // Where the camera was, kept with the screen's saved state: a screen pushed over the map (the camera)
+  // takes the map out of composition, and it must come back to the same place, also after the process
+  // was killed. Tied to the collection it was for, so another collection frames its own data.
+  var savedCamera by rememberSaveable { mutableStateOf<List<Double>?>(null) }
+  var savedCameraFor by rememberSaveable { mutableStateOf<String?>(null) }
+  val collectionIdNow by rememberUpdatedState(content.collectionId)
+  // False until the camera was put where it belongs, so the map's first, default position is not saved.
+  val cameraReady = remember { booleanArrayOf(false) }
   val onIdentifyNow by rememberUpdatedState(onIdentify)
   val density = LocalDensity.current
   // Scale, logo and attribution sit in the corner opposite the thumb stack, so the thumb never covers them.
@@ -265,6 +273,10 @@ private fun MapContentView(
         center = latLon
         controller.cameraMoved(latLon, m.cameraPosition.bearing, m.cameraPosition.zoom)
         bearing = m.cameraPosition.bearing
+        if (cameraReady[0] && latLon != null) {
+          savedCamera = listOf(latLon.lat, latLon.lon, m.cameraPosition.zoom, m.cameraPosition.bearing)
+          savedCameraFor = collectionIdNow
+        }
       }
       m.addOnCameraMoveListener { bearing = m.cameraPosition.bearing }
       m.addOnMapClickListener { latLng ->
@@ -300,7 +312,24 @@ private fun MapContentView(
   // basemap choice above is made for the right place.
   LaunchedEffect(map, content.collectionId) {
     val m = map ?: return@LaunchedEffect
-    val b = content.bounds?.takeIf { it.size == 4 } ?: return@LaunchedEffect
+    cameraReady[0] = false
+    val saved = savedCamera?.takeIf { it.size == 4 && savedCameraFor == content.collectionId }
+    if (saved != null) {
+      // Coming back to a map that was already framed (from the camera): the same place, not the whole collection.
+      m.moveCamera(
+        CameraUpdateFactory.newCameraPosition(
+          org.maplibre.android.camera.CameraPosition.Builder()
+            .target(LatLng(saved[0], saved[1])).zoom(saved[2]).bearing(saved[3]).build(),
+        ),
+      )
+      cameraReady[0] = true
+      return@LaunchedEffect
+    }
+    val b = content.bounds?.takeIf { it.size == 4 }
+    if (b == null) {
+      cameraReady[0] = true
+      return@LaunchedEffect
+    }
     val bounds = LatLngBounds.Builder()
       .include(LatLng(b[1], b[0]))
       .include(LatLng(b[3], b[2]))
@@ -317,6 +346,7 @@ private fun MapContentView(
     } else {
       m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(b[1], b[0]), 14.0))
     }
+    cameraReady[0] = true
   }
 
   LaunchedEffect(map, choice, content.collectionId, content.layers) {

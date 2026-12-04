@@ -125,11 +125,11 @@ class FieldFlow(private val compose: ComposeTestRule) {
     }
   }
 
-  /** The form of the open feature has a photo question named `photo`: take one picture and come back to the form. */
-  fun takePhoto() {
+  /** In the open form: take one picture for a photo question (by default the one named `photo`, or `_attachments` for the record's own photos) and come back. */
+  fun takePhoto(question: String = "photo") {
     // The question can be below the fold of the form: scroll to it, as a person would.
-    waitForTag("form.photo.add.photo")
-    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitForTag("form.photo.add.$question")
+    compose.onNodeWithTag("form.photo.add.$question").performScrollTo().performClick()
     waitForTag("screen.camera")
     waitFor(what = "shutter enabled") {
       compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
@@ -148,6 +148,12 @@ class FieldFlow(private val compose: ComposeTestRule) {
 
   companion object {
     /** A form with a photo question, as PhotoCaptureTest uses. */
+    /** A form with no photo question: the record's own Photos section is the only way to add one. */
+    val NO_PHOTO_FORM = """
+      {"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Plain survey",
+       "questions":[{"id":"name","type":"text","label":"Name"}]}
+    """.trimIndent()
+
     val PHOTO_FORM = """
       {"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Photo survey",
        "questions":[

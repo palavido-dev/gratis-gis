@@ -17,6 +17,8 @@
     <string name="form_add_photo_gallery">Depuis la galerie</string>
     <string name="form_remove_photo">Retirer la photo</string>
     <string name="form_no_photos">Aucune photo pour l\'instant. Elles restent sur cet appareil et sont envoyées avec l\'enregistrement.</string>
+    <string name="form_attachments_existing">Déjà sur cet enregistrement : %1$d. Les nouvelles photos s\'y ajoutent.</string>
+    <string name="form_attachments_none_new">Rien de nouveau ajouté pour l\'instant.</string>
     <string name="form_photos_section">Photos</string>
     <string name="form_photo_count">Photos : %1$d</string>
     <string name="form_submit">Envoyer</string>

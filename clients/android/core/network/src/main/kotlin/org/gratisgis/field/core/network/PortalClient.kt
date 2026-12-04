@@ -323,6 +323,16 @@ class PortalClient(
   }
 
   /**
+   * `GET .../features/{globalId}/attachments`: how many attachments the
+   * feature already has on the server. Throws on refusal; callers treat
+   * the count as a nicety and carry on without it.
+   */
+  suspend fun countAttachments(dataLayerId: String, layerKey: String, globalId: String): Int =
+    (Json.parseToJsonElement(
+      http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/attachments").bodyAsText(),
+    ) as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+
+  /**
    * `POST /api/field/queue-manifest`: the device's queue, as metadata
    * only (no record payloads), so an admin can see what is waiting.
    * The server answers 204. Throws [PortalError] on refusal; the
