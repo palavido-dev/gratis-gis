@@ -49,4 +49,8 @@
     <string name="form_drift_review">Relire les réponses</string>
     <string name="form_file_too_large">Ce fichier dépasse %1$s, la limite de cette question.</string>
     <string name="form_change_on_web">À modifier sur le web</string>
+    <string name="form_discard_title">Supprimer ce fichier ?</string>
+    <string name="form_discard_message">Il sera supprimé de cet appareil et ne sera pas envoyé.</string>
+    <string name="form_discard_confirm">Supprimer</string>
+    <string name="form_discard_keep">Conserver</string>
 </resources>

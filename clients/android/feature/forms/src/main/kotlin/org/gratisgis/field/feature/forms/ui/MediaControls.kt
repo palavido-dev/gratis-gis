@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -88,8 +90,29 @@ internal fun BlobQuestion(
   secondaryText: String? = null,
   onSecondary: () -> Unit = {},
 ) {
+  // A wet or dirty screen makes phantom touches, so a delete asks first.
+  var discarding by remember(path) { mutableStateOf<String?>(null) }
+  discarding?.let { b ->
+    AlertDialog(
+      onDismissRequest = { discarding = null },
+      title = { Text(stringResource(R.string.form_discard_title)) },
+      text = { Text(stringResource(R.string.form_discard_message)) },
+      confirmButton = {
+        TextButton(
+          onClick = { discarding = null; onRemove(b) },
+          modifier = Modifier.heightIn(min = 56.dp).testTag("form.$tagKind.discard.confirm.$path"),
+        ) { Text(stringResource(R.string.form_discard_confirm)) }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { discarding = null },
+          modifier = Modifier.heightIn(min = 56.dp).testTag("form.$tagKind.discard.keep.$path"),
+        ) { Text(stringResource(R.string.form_discard_keep)) }
+      },
+    )
+  }
   Column(modifier = Modifier.testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Text(label, style = MaterialTheme.typography.labelLarge)
+    Text(label, style = questionLabelStyle())
     if (blobIds.isEmpty()) {
       Text(emptyText, style = MaterialTheme.typography.bodySmall)
     } else {
@@ -102,7 +125,10 @@ internal fun BlobQuestion(
           for (b in blobIds) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.testTag("form.$tagKind.$path.$b")) {
               BlobThumbnail(b, blobs[b])
-              if (enabled) TextButton(onClick = { onRemove(b) }) { Text(stringResource(R.string.form_remove_photo)) }
+              if (enabled) TextButton(
+                onClick = { discarding = b },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("form.$tagKind.remove.$path.$b"),
+              ) { Text(stringResource(R.string.form_remove_photo)) }
             }
           }
         }
@@ -119,15 +145,18 @@ internal fun BlobQuestion(
               style = MaterialTheme.typography.bodyMedium,
               modifier = Modifier.weight(1f),
             )
-            if (enabled) TextButton(onClick = { onRemove(b) }) { Text(stringResource(R.string.form_remove_photo)) }
+            if (enabled) TextButton(
+              onClick = { discarding = b },
+              modifier = Modifier.heightIn(min = 48.dp).testTag("form.$tagKind.remove.$path.$b"),
+            ) { Text(stringResource(R.string.form_remove_photo)) }
           }
         }
       }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedButton(onClick = onAdd, enabled = enabled, modifier = Modifier.testTag("form.$tagKind.add.$path")) { Text(addText) }
+      OutlinedButton(onClick = onAdd, enabled = enabled, modifier = Modifier.heightIn(min = 56.dp).testTag("form.$tagKind.add.$path")) { Text(addText) }
       if (secondaryText != null) {
-        OutlinedButton(onClick = onSecondary, enabled = enabled, modifier = Modifier.testTag("form.$tagKind.gallery.$path")) { Text(secondaryText) }
+        OutlinedButton(onClick = onSecondary, enabled = enabled, modifier = Modifier.heightIn(min = 56.dp).testTag("form.$tagKind.gallery.$path")) { Text(secondaryText) }
       }
     }
   }

@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: removing a photo, file or recording from a form asks first ("Discard this file?"), and the add buttons are larger.
 - Android field app: date and time buttons are larger and share the row evenly, with Clear underneath so nothing shifts.
 - Android field app: text, number and similar questions show their label above the box in the same style as other questions, instead of a small caption that floats inside it.
 - Android field app: a whole-number question with a small range (for example 0 to 5) has large minus and plus buttons beside its box.

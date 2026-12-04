@@ -197,6 +197,36 @@ class PhotoCaptureTest {
   }
 
   @Test
+  fun removingAPhotoFromTheFormAsksFirst() {
+    openPhotoForm()
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitFor(what = "shutter enabled") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag("camera.shutter").performClick()
+    waitFor(what = "thumbnail") { hasTag("camera.thumb.0") }
+    val row = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "photo in the form") { hasTag("form.photo.photo.${row.id}") }
+
+    // Remove asks first; Keep leaves the photo and its file alone.
+    compose.onNodeWithTag("form.photo.remove.photo.${row.id}").performScrollTo().performClick()
+    waitFor(what = "confirm") { hasTag("form.photo.discard.keep.photo") }
+    compose.onNodeWithTag("form.photo.discard.keep.photo").performClick()
+    waitFor(what = "dialog closed") { !hasTag("form.photo.discard.keep.photo") }
+    assertTrue(java.io.File(row.filePath).exists())
+    assertTrue(hasTag("form.photo.photo.${row.id}"))
+
+    // Discard removes the row and the file.
+    compose.onNodeWithTag("form.photo.remove.photo.${row.id}").performScrollTo().performClick()
+    waitFor(what = "confirm again") { hasTag("form.photo.discard.confirm.photo") }
+    compose.onNodeWithTag("form.photo.discard.confirm.photo").performClick()
+    waitFor(what = "photo gone") { !hasTag("form.photo.photo.${row.id}") }
+    waitFor(what = "row gone") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty() }
+    assertFalse(java.io.File(row.filePath).exists())
+  }
+
+  @Test
   fun aQueuedFeatureWithTwoPhotosDrainsInOrderAndTheFilesGo() {
     FixtureSession.install(signedIn = true)
     val globalId = UUID.randomUUID().toString()
