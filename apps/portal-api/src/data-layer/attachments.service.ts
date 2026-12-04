@@ -338,7 +338,7 @@ export class DataLayerAttachmentsService {
       select: { id: true, storageKey: true },
     });
     if (!row) throw new NotFoundException('Attachment not found');
-    await this.deleteRowAndObject(itemId, row);
+    await this.deleteRowAndObject(itemId, row, featureId);
   }
 
   /**
@@ -349,8 +349,19 @@ export class DataLayerAttachmentsService {
   private async deleteRowAndObject(
     itemId: string,
     row: { id: string; storageKey: string },
+    featureId: string,
   ): Promise<void> {
     await this.prisma.featureAttachment.delete({ where: { id: row.id } });
+    // A form submission keeps its own reference to the file: its
+    // response carries the descriptor, and the layer row is a mirror
+    // of it (the feature id is the submission id). Removing the
+    // mirror must not delete the file the submission still shows.
+    if (await this.referencedBySubmission(featureId, row.storageKey)) {
+      this.log.log(
+        `Kept object ${row.storageKey}: a form submission still references it`,
+      );
+      return;
+    }
     // Re-check the prefix before touching storage: rows registered
     // before the guard above landed could carry an arbitrary key,
     // and deleting one verbatim is exactly the primitive we are
@@ -378,6 +389,24 @@ export class DataLayerAttachmentsService {
     }
   }
 
+  private async referencedBySubmission(
+    featureId: string,
+    storageKey: string,
+  ): Promise<boolean> {
+    const uuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const hit = await this.prisma.formSubmission.findFirst({
+      where: {
+        OR: [
+          ...(uuid.test(featureId) ? [{ id: featureId }] : []),
+          { verifiedAttachmentKeys: { has: storageKey } },
+        ],
+      },
+      select: { id: true },
+    });
+    return hit !== null;
+  }
+
   /**
    * Delete every attachment on a layer. Returns how many rows went.
    * Works in batches so a layer with many photos does not load them
@@ -388,13 +417,13 @@ export class DataLayerAttachmentsService {
     for (;;) {
       const rows = await this.prisma.featureAttachment.findMany({
         where: { itemId, layerId },
-        select: { id: true, storageKey: true },
+        select: { id: true, storageKey: true, featureId: true },
         orderBy: { id: 'asc' },
         take: 200,
       });
       if (rows.length === 0) return deleted;
       for (const row of rows) {
-        await this.deleteRowAndObject(itemId, row);
+        await this.deleteRowAndObject(itemId, row, row.featureId);
         deleted += 1;
       }
     }
@@ -410,6 +439,7 @@ export class DataLayerAttachmentsService {
     itemId: string,
     layerId: string,
     destPath: string,
+    signal?: AbortSignal,
   ): Promise<number> {
     const owner = await this.itemOwner(itemId);
     const zip = new ZipWriter(destPath);
@@ -433,6 +463,7 @@ export class DataLayerAttachmentsService {
         if (rows.length === 0) break;
         after = rows[rows.length - 1]!.id;
         for (const row of rows) {
+          if (signal?.aborted) throw new Error('Download cancelled');
           const safeName =
             Array.from(row.fileName)
               .map((c) => (c === '/' || c === '\\' || c.charCodeAt(0) < 32 ? '_' : c))
@@ -448,6 +479,9 @@ export class DataLayerAttachmentsService {
               row.storageKey,
               owner,
             );
+            signal?.addEventListener('abort', () => up.body.destroy(), {
+              once: true,
+            });
             await zip.addStream(entry, up.body, {
               ...(up.contentLength !== undefined
                 ? { size: up.contentLength }

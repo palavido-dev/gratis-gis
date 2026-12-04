@@ -27,6 +27,7 @@ import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import { assertAttachmentAccess } from './attachments-access.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
+import { AdminAuditService } from '../admin/admin-audit.service.js';
 
 class DeleteLayerAttachmentsDto {
   /** The layer's table name, typed by the person as confirmation. */
@@ -65,6 +66,7 @@ export class DataLayerLayerAttachmentsController {
     private readonly items: ItemsService,
     private readonly sharing: SharingService,
     private readonly attachments: DataLayerAttachmentsService,
+    private readonly audit: AdminAuditService,
   ) {}
 
   @Get()
@@ -136,8 +138,19 @@ export class DataLayerLayerAttachmentsController {
     await this.adminLayer(user, itemId, layerId);
     const dir = await mkdtemp(join(tmpdir(), 'layer-attachments-'));
     const zipPath = join(dir, 'attachments.zip');
+    // Stop reading storage and drop the temp file if the browser goes
+    // away before the zip is finished.
+    const cancel = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) cancel.abort();
+    });
     try {
-      await this.attachments.zipForLayer(itemId, layerId, zipPath);
+      await this.attachments.zipForLayer(
+        itemId,
+        layerId,
+        zipPath,
+        cancel.signal,
+      );
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader(
         'Content-Disposition',
@@ -175,6 +188,15 @@ export class DataLayerLayerAttachmentsController {
       );
     }
     const deleted = await this.attachments.removeAllForLayer(itemId, layerId);
+    await this.audit.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'layer.attachments_delete',
+      targetType: 'data_layer',
+      targetId: itemId,
+      outcome: 'succeeded',
+      detail: { layerId, deleted },
+    });
     return { deleted };
   }
 }
