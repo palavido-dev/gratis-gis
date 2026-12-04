@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: after you place a feature, the form opens in a half-height sheet over the live map, as in the web field app. The pin stays in view above it, and a Location bar in the sheet lets you move the point to the map centre or to your current position.
+
 ## [2.1.0] - 2026-12-03
 
 Minor release. Upgrading adds a 30 day limit on how long collectors can edit their own records (see Editing your own records below); everything else is additive. The upgrade script now wants about 20 GB free for building (on top of its safety copy) and stops with nothing changed if there is less. The Android field app is still in testing and is not released yet; the Android entries below describe work in progress.

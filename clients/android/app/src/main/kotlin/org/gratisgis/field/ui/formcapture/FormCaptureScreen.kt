@@ -67,6 +67,9 @@ fun FormCaptureScreen(
   modifier: Modifier = Modifier,
   onTakePhoto: (PhotoTarget) -> Unit = {},
   onDiscard: (() -> Unit)? = null,
+  /** True when the form sits in a sheet over the map. */
+  embedded: Boolean = false,
+  locationBar: (@Composable () -> Unit)? = null,
 ) {
   val s by viewModel.state.collectAsStateWithLifecycle()
   var overlay by rememberSaveable(stateSaver = OverlaySaver) { mutableStateOf<FormOverlay?>(null) }
@@ -110,6 +113,8 @@ fun FormCaptureScreen(
       onDiscard = onDiscard,
       driftWarning = s.driftWarning,
       onDismissDrift = viewModel::dismissDrift,
+      embedded = embedded,
+      locationBar = locationBar,
     )
     val open = overlay
     if (open != null) {

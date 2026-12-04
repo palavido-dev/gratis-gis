@@ -96,6 +96,19 @@ class FormCaptureViewModel(
   private var geometry: JsonElement? = geometry
   private var gpsFix: GpsFix? = gpsFix
 
+  private val _placed = MutableStateFlow(geometry)
+
+  /** Where the record is now, for the map to draw and the Location bar to say. Changes when it is moved or a draft loads. */
+  val placed: StateFlow<JsonElement?> get() = _placed
+
+  /** Put the record somewhere else (Update Point, Use my location). The draft keeps the new place. */
+  fun placeAt(newGeometry: JsonElement, fix: GpsFix?) {
+    geometry = newGeometry
+    gpsFix = fix
+    _placed.value = newGeometry
+    viewModelScope.launch { runCatching { persist() } }
+  }
+
   private val app get() = getApplication<Application>() as FieldApplication
   private val json = Json { ignoreUnknownKeys = true }
   private val scope = app.accountScope()
@@ -161,7 +174,7 @@ class FormCaptureViewModel(
       }
       // A resumed draft is put back where it was placed.
       if (draft != null) {
-        draft.geometryJson?.let { g -> geometry = runCatching { json.parseToJsonElement(g) }.getOrNull() }
+        draft.geometryJson?.let { g -> geometry = runCatching { json.parseToJsonElement(g) }.getOrNull(); _placed.value = geometry }
         draft.gpsFixJson?.let { f ->
           gpsFix = runCatching { GpsFix.fromEngineJson(json.parseToJsonElement(f).jsonObject) }.getOrNull()
         }

@@ -337,7 +337,7 @@ fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier = Modifie
 
 /** The design's reticle: white outer ring, accent inner ring and dot, four ticks. Never takes touches. */
 @Composable
-internal fun Reticle(modifier: Modifier) {
+fun Reticle(modifier: Modifier = Modifier) {
   val accent = MaterialTheme.colorScheme.primary
   val description = stringResource(R.string.capture_reticle)
   Canvas(modifier.size(72.dp).testTag("capture.reticle").semantics { contentDescription = description }) {

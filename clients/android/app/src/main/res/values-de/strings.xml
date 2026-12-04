@@ -72,6 +72,17 @@
     <string name="collections_manage">Diese Sammlung verwalten</string>
     <string name="collection_open_online">Nur online öffnen</string>
     <string name="collection_open_online_needs_connection">Braucht eine Verbindung</string>
+    <string name="location_bar_not_set">Nicht gesetzt</string>
+    <string name="location_bar_update_point">Punkt aktualisieren</string>
+    <string name="location_bar_use_location">Meinen Standort verwenden</string>
+    <string name="location_bar_use_location_accuracy">Mein Standort ±%1$s m</string>
+    <plurals name="location_bar_vertices">
+        <item quantity="one">%1$d Stützpunkt</item>
+        <item quantity="other">%1$d Stützpunkte</item>
+    </plurals>
+    <string name="form_sheet_handle">Formular vergrößern oder verkleinern</string>
+    <string name="form_sheet_half">Halbe Höhe</string>
+    <string name="form_sheet_full">Volle Höhe</string>
     <string name="battery_notice">Akku %1$d%%. Wenig Ladung.</string>
     <string name="battery_notice_send">Akku %1$d%%. Sende, was du hast.</string>
     <string name="map_chip_sync">Sync %1$d</string>

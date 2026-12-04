@@ -13,6 +13,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.testing.Screenshots
+import org.gratisgis.field.feature.map.LatLon
+import org.gratisgis.field.feature.map.MapTestHooks
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,6 +107,29 @@ class DraftLifecycleTest {
     leaveForm()
     assertTrue(drafts().single().responseJson.contains(photoA))
     assertNotNull(blobs().firstOrNull { it.id == photoA })
+  }
+
+  @Test
+  fun aResumedDraftBringsTheMapToItsPoint() {
+    openMapWithPhotoForm()
+    flow.waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
+    flow.placePointAtCrosshair()
+    val placed = checkNotNull(MapTestHooks.controller!!.cameraCenter.value)
+    leaveForm()
+    // Pan the map well away, as a person would between leaving and resuming.
+    MapTestHooks.controller!!.centerOn(LatLon(placed.lat + 0.5, placed.lon + 0.5))
+    flow.waitFor(what = "the map to move away") {
+      val c = MapTestHooks.controller!!.cameraCenter.value
+      c != null && Math.abs(c.lat - placed.lat) > 0.1
+    }
+    flow.reopenCollectionPage()
+    flow.tap("collection.draft")
+    flow.waitForTag("capture.form")
+    flow.waitFor(what = "the map to come back to the draft's point") {
+      val c = MapTestHooks.controller!!.cameraCenter.value
+      c != null && Math.abs(c.lat - placed.lat) < 1e-4 && Math.abs(c.lon - placed.lon) < 1e-4
+    }
+    Screenshots.captureScreen("1f-draft-resumed")
   }
 
   @Test

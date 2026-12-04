@@ -89,6 +89,9 @@ class CaptureTest {
     compose.waitForIdle()
   }
 
+  /** The form opens at half height over the map; open it fully, as a person would drag it. */
+  private fun expandForm() = tap("form.sheet.handle")
+
   private fun tapWhenEnabled(tag: String) {
     waitFor(what = "$tag enabled") { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() && enabled(tag) }
     compose.onNodeWithTag(tag).performClick()
@@ -318,6 +321,7 @@ class CaptureTest {
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     val centre = checkNotNull(MapTestHooks.controller!!.cameraCenter.value)
     tap("capture.crosshair")
+    expandForm()
     submitForm()
     val g = geometry(waitForQueued(1).single())
     val (lon, lat) = lonLat(g["coordinates"]!!)
@@ -338,6 +342,7 @@ class CaptureTest {
       c != null && Math.abs(c.lat - target.lat) < 1e-4 && Math.abs(c.lon - target.lon) < 1e-4
     }
     tap("capture.crosshair")
+    expandForm()
     submitForm()
     val (lon, lat) = lonLat(geometry(waitForQueued(1).single())["coordinates"]!!)
     assertEquals(target.lat, lat, 1e-3)
@@ -359,9 +364,10 @@ class CaptureTest {
     gps.emit(38.3581, -81.6349, accuracyM = 3.5, satellitesUsed = 9)
     tapWhenEnabled("capture.use_location")
     waitForTag("form.input.name")
+    Screenshots.captureScreen("1f-form-over-map")
+    expandForm()
     compose.onNodeWithTag("form.input.name").performTextInput("Oak")
     compose.waitForIdle()
-    Screenshots.captureScreen("1f-form-over-map")
     submitForm()
     val row = waitForQueued(1).single()
     val p = props(row)
@@ -383,6 +389,7 @@ class CaptureTest {
     gps.emit(38.45, -81.50, accuracyM = 3.5, satellitesUsed = 9)
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     tap("capture.crosshair")
+    expandForm()
     waitForTag("form.input.name")
     submitForm()
     val p = props(waitForQueued(1).single())
@@ -397,6 +404,7 @@ class CaptureTest {
     waitForTag("capture.panel")
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     tap("capture.crosshair")
+    expandForm()
     waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performTextInput("Pine")
     submitForm()
@@ -409,6 +417,7 @@ class CaptureTest {
     choose("points")
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     tap("capture.crosshair")
+    expandForm()
     waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performTextInput("Oak")
     compose.waitForIdle()
