@@ -2039,6 +2039,8 @@ export const fr: Partial<CatalogShape> = {
     heading: 'Photos et fichiers',
     headingCount: 'Photos et fichiers · {count}',
     add: 'Ajouter une photo',
+    addFromLibrary: 'Depuis la photothèque',
+    formatError: "Ce format de photo ne peut pas être utilisé ici. Réglez l’appareil photo sur JPEG ou « Le plus compatible » et choisissez à nouveau la photo.",
     emptyCanCapture:
       "Aucune photo pour le moment. Elles sont conservées sur cet appareil et téléversées avec l'enregistrement.",
     emptyReadOnly: 'Aucune photo sur cet enregistrement.',
@@ -5724,6 +5726,8 @@ export const fr: Partial<CatalogShape> = {
     npsHigh: "Extrêmement probable",
     saving: "Enregistrement...",
     photo: "Photo",
+    photoFormatError: "Ce format de photo ne peut pas être utilisé ici. Réglez l’appareil photo sur JPEG ou « Le plus compatible » et choisissez à nouveau la photo.",
+    photoFromLibrary: "Photothèque",
     audio: "Audio",
     video: "Vidéo",
     clear: "Effacer",

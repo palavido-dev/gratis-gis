@@ -3,6 +3,7 @@ package org.gratisgis.field.ui.formcapture
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -82,6 +83,15 @@ fun FormCaptureScreen(
     if (uri != null && key != null) viewModel.addPickedFile(key, uri)
   }
 
+  // The system photo picker: no storage permission, and on phones older than the
+  // system picker the support library falls back to the document picker.
+  var galleryFor by rememberSaveable { mutableStateOf<String?>(null) }
+  val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val key = galleryFor
+    galleryFor = null
+    if (uri != null && key != null) viewModel.addGalleryPhoto(key, uri)
+  }
+
   Box(modifier.fillMaxSize()) {
     FormScreenContent(
       title = s.layerLabel,
@@ -90,6 +100,10 @@ fun FormCaptureScreen(
       callbacks = FormCallbacks(
         onAnswer = viewModel::setAnswer,
         onTakePhoto = { question -> onTakePhoto(viewModel.photoTarget(question)) },
+        onPickPhoto = { question ->
+          galleryFor = question
+          gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
         onRemovePhoto = viewModel::removePhoto,
         onAddEntry = viewModel::addEntry,
         onRemoveEntry = viewModel::removeEntry,

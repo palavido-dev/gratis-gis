@@ -98,6 +98,14 @@ fun FeatureHost(
         )
         val st by vm.state.collectAsStateWithLifecycle()
         val back = { vm.leave { onChange(ref.inMode(FeatureMode.Details)) } }
+        var galleryFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        val gallery = androidx.activity.compose.rememberLauncherForActivityResult(
+          androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+        ) { uri ->
+          val key = galleryFor
+          galleryFor = null
+          if (uri != null && key != null) vm.addGalleryPhoto(key, uri)
+        }
         BackHandler { back() }
         Surface(
           Modifier
@@ -119,6 +127,14 @@ fun FeatureHost(
             callbacks = FormCallbacks(
               onAnswer = vm::setAnswer,
               onTakePhoto = { question -> onTakePhoto(vm.photoTarget(question)) },
+              onPickPhoto = { question ->
+                galleryFor = question
+                gallery.launch(
+                  androidx.activity.result.PickVisualMediaRequest(
+                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                  ),
+                )
+              },
               onRemovePhoto = vm::removePhoto,
               // Editing cannot capture these yet: the answer stays as it is.
               filesWebOnly = true,
