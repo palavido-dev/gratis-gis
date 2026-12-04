@@ -228,6 +228,8 @@ const cases: Array<[string, unknown]> = [
       },
     },
   ],
+  ['gps.accuracy', { accuracyM: 12.4, collectionM: 5, userM: 8 }],
+  ['gps.accuracy', { accuracyM: null, collectionM: 5, userM: null }],
   [
     'gnss.parse',
     {

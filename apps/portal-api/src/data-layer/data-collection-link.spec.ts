@@ -55,6 +55,7 @@ describe('x-data-collection-id is honoured only when linked', () => {
       title: 'Survey',
       ownerId: 'owner',
       ownEditWindow: 'P30D',
+      requiredAccuracyM: null,
     });
   });
 
@@ -103,5 +104,14 @@ describe('x-data-collection-id is honoured only when linked', () => {
     await expect(
       linkedDataCollection(prisma as never, items as never, user, DC, LAYER),
     ).resolves.toBeNull();
+  });
+
+  it('reports the collection GPS accuracy requirement', async () => {
+    const { items, prisma } = deps({
+      data: { mapId: MAP, gpsAccuracy: { requiredM: 5 } },
+    });
+    await expect(
+      linkedDataCollection(prisma as never, items as never, user, DC, LAYER),
+    ).resolves.toMatchObject({ requiredAccuracyM: 5 });
   });
 });

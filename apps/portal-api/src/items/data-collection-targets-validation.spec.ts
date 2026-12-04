@@ -34,4 +34,24 @@ describe('data_collection map, targets and entry validation', () => {
       BadRequestException,
     );
   });
+
+  it.each([
+    { mapId: MAP, gpsAccuracy: { requiredM: 5 } },
+    { mapId: MAP, gpsAccuracy: { requiredM: null } },
+    { mapId: MAP, gpsAccuracy: {} },
+  ])('accepts a GPS accuracy setting %p', (data) => {
+    expect(() => assertRenderSafeData('data_collection', data)).not.toThrow();
+  });
+
+  it.each([
+    { mapId: MAP, gpsAccuracy: { requiredM: 0 } },
+    { mapId: MAP, gpsAccuracy: { requiredM: 5000 } },
+    { mapId: MAP, gpsAccuracy: { requiredM: '5' } },
+    { mapId: MAP, gpsAccuracy: 5 },
+    { mapId: MAP, gpsAccuracy: null },
+  ])('rejects a GPS accuracy setting %p', (data) => {
+    expect(() => assertRenderSafeData('data_collection', data)).toThrow(
+      BadRequestException,
+    );
+  });
 });

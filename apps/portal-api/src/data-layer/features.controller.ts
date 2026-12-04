@@ -111,6 +111,7 @@ import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { linkedDataCollection } from './data-collection-link.js';
+import { applyAccuracyRequirement } from './gps-accuracy-flag.js';
 import { withEditWindow, type OwnEditWindow } from './own-edit-window.js';
 import { assertGeometryFamilies } from './geometry-family.js';
 import {
@@ -1833,10 +1834,29 @@ export class DataLayerFeaturesController {
         op: 'create',
       });
     }
+    // A data collection with a GPS accuracy requirement flags points
+    // that fell short of it. Looked up only when the request names one.
+    let toInsert = body.features;
+    if (dataCollectionId && !editorId) {
+      const dc = await linkedDataCollection(
+        this.prisma,
+        this.items,
+        user,
+        dataCollectionId,
+        itemId,
+      ).catch(() => null);
+      if (dc?.requiredAccuracyM != null) {
+        toInsert = applyAccuracyRequirement(
+          (layer.fields ?? []) as FeatureField[],
+          body.features,
+          dc.requiredAccuracyM,
+        );
+      }
+    }
     const { insertedIndices, ...result } = await this.v3.insertFeatures(
       itemId,
       layerId,
-      body.features,
+      toInsert,
       user,
       { isTable },
     );
