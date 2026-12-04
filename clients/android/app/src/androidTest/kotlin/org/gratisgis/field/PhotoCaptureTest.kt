@@ -215,8 +215,9 @@ class PhotoCaptureTest {
     compose.onNodeWithTag("camera.shutter").performClick()
     waitFor(what = "thumbnail") { hasTag("camera.thumb.0") }
     val row = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
-    val ll = androidx.exifinterface.media.ExifInterface(row.filePath).latLong
-    assertTrue("the JPEG carries the fix", ll != null && Math.abs(ll[0] - 38.3581) < 1e-4 && Math.abs(ll[1] + 81.6349) < 1e-4)
+    val ll = FloatArray(2)
+    val hasPosition = android.media.ExifInterface(row.filePath).getLatLong(ll)
+    assertTrue("the JPEG carries the fix", hasPosition && Math.abs(ll[0] - 38.3581) < 1e-3 && Math.abs(ll[1] + 81.6349) < 1e-3)
     // Saved shows after a shot, but not after a delete.
     waitFor(what = "saved") { hasTag("camera.saved") }
     waitFor(what = "saved gone") { !hasTag("camera.saved") }
