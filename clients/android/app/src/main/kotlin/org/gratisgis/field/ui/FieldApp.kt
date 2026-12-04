@@ -56,6 +56,8 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import org.gratisgis.field.feature.map.LatLon
 import org.gratisgis.field.ui.formcapture.FormLocationBar
 import org.gratisgis.field.core.location.GpsBanners
@@ -460,10 +462,13 @@ private fun MapTab(
       LaunchedEffect(placedGeometry) { Geometries.sketchOf(placedGeometry)?.let(controller::setSketch) ?: controller.clearSketch() }
       // Bring the map to the record once when the form opens (a resumed draft, or a point placed from
       // the fix), so the pin and "Update point" refer to the place the record is.
-      var framed by remember(pending.openId) { mutableStateOf(false) }
+      // Kept across the camera screen, so taking a photo does not jump the map back.
+      var framed by rememberSaveable(pending.openId) { mutableStateOf(false) }
       LaunchedEffect(placedGeometry) {
         val v = Geometries.verticesOf(placedGeometry)
         if (!framed && v.isNotEmpty()) {
+          // Wait for the map to be up and framed on its collection, or this move is lost or overridden.
+          controller.cameraCenter.filterNotNull().first()
           framed = true
           val mid = LatLon((v.minOf { it.lat } + v.maxOf { it.lat }) / 2, (v.minOf { it.lon } + v.maxOf { it.lon }) / 2)
           controller.centerOn(mid, maxOf(controller.zoom.value, 17.0))
