@@ -1024,6 +1024,17 @@ export const en = {
     columnsFailed: 'The requirement is saved, but these layers did not get the review columns, so their points will not be flagged until their owner adds them: {layers}.',
     invalid: 'Enter a number from {min} to {max} metres, or leave it empty for no requirement.',
   },
+  gpsRequirement: {
+    title: 'Stricter GPS accuracy on this device',
+    hint: 'This collection requires {required} m or better. You may ask for more, never less.',
+    unit: 'm',
+    tooLoose: 'Enter a number no larger than {required}, which is what the collection requires.',
+    invalid: 'Enter a number from {min} to {max} metres.',
+    warnTitle: 'The GPS fix is not accurate enough',
+    warnBody: 'Your position is accurate to {accuracy} m. This collection asks for {required} m or better. You can wait for a better fix, or capture the point anyway and it will be flagged for review.',
+    wait: 'Wait for a better fix',
+    captureAnyway: 'Capture anyway',
+  },
   // PostGIS connection wizard (#162).
   postgisConnectionBuilder: {
   title: 'Connect to PostgreSQL + PostGIS',

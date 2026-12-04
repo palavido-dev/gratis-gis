@@ -9,7 +9,10 @@ import type {
   MapData,
   PickListData,
 } from '@gratis-gis/shared-types';
-import { resolveCollectionEntry } from '@gratis-gis/shared-types';
+import {
+  collectionRequiredAccuracy,
+  resolveCollectionEntry,
+} from '@gratis-gis/shared-types';
 import type { FormSchema } from '@gratis-gis/form-schema';
 import type { CustomBasemap } from '@/lib/custom-basemap';
 import { apiFetch, hasSession, publicApiFetch } from '@/lib/api';
@@ -487,6 +490,7 @@ export default async function FieldRuntimePage(props: Props) {
           pickLists={pickLists}
           boundForms={boundForms}
           currentUserId={me.id}
+          collectionAccuracyM={collectionRequiredAccuracy(dc)}
           mapHref={mapItem ? `/items/${dcItem.id}/field?entry=map` : null}
         />
       </>
@@ -512,6 +516,7 @@ export default async function FieldRuntimePage(props: Props) {
         pickLists={pickLists}
         boundForms={boundForms}
         currentUserId={me.id}
+        collectionAccuracyM={collectionRequiredAccuracy(dc)}
       />
     </>
   );
