@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: the choice sheet builds only the rows on screen, so a list of a thousand places opens quickly, and it lifts above the keyboard so search results stay in view.
 - Android field app: a dropdown question opens as a bottom sheet of large rows, with a search box when the list is long, instead of a small menu.
 - Android field app: the Clear button of a Yes and No question sits under the two answers, so answering no longer shrinks them or moves the other answer.
 - Android field app: form choice rows (radio, checkbox, Yes and No) are at least 52dp tall and full width, question labels are 15sp semibold, and typed text is 17sp, so they are easier to hit and read outdoors.

@@ -11,10 +11,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -181,7 +182,8 @@ private fun ChoicePicker(
   var query by remember(path) { mutableStateOf("") }
   val shown = if (query.isBlank()) choices else choices.filter { it.label.contains(query.trim(), ignoreCase = true) }
   ModalBottomSheet(onDismissRequest = onDismiss) {
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    // imePadding lifts the list clear of the keyboard, so the results of a search stay in view.
+    Column(Modifier.padding(horizontal = 16.dp).imePadding()) {
       Text(title, style = questionLabelStyle(), modifier = Modifier.padding(bottom = 8.dp))
       if (choices.size > 7) {
         OutlinedTextField(
@@ -192,8 +194,9 @@ private fun ChoicePicker(
           modifier = Modifier.fillMaxWidth().testTag("form.picker.search.$path"),
         )
       }
-      Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-        for (c in shown) {
+      // Lazy, so a list of a thousand places costs only the rows on screen.
+      LazyColumn(Modifier.heightIn(max = 420.dp).padding(bottom = 16.dp)) {
+        items(shown, key = { it.value }) { c ->
           Row(
             modifier = Modifier
               .fillMaxWidth()
