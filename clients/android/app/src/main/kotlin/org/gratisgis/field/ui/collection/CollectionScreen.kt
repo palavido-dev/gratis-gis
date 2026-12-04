@@ -16,7 +16,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +60,9 @@ fun CollectionScreen(
   val downloaded = s.downloadedAt != null
   // What is on the device may have changed since this page was last shown (a draft left on the map).
   LaunchedEffect(Unit) { viewModel.refresh() }
+  s.removeAsk?.let { ask ->
+    RemoveDialog(ask, onConfirm = viewModel::confirmRemove, onCancel = viewModel::cancelRemove)
+  }
   s.discardAsk?.let { ask ->
     DiscardDraftDialog(
       photoCount = ask.photos,
@@ -135,5 +141,58 @@ fun CollectionScreen(
       }
     }
     s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (downloaded) {
+      // Quiet and apart, in the error colour: it deletes the copy (and any work not yet sent), so it is
+      // not next to the buttons a wet thumb reaches for.
+      TextButton(
+        onClick = viewModel::askRemove,
+        enabled = !s.busy,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 24.dp).heightIn(min = 56.dp).testTag("collection.remove"),
+      ) { Text(stringResource(R.string.collection_remove)) }
+    }
   }
+}
+
+/** Remove from device: what goes first, then (only when unsent work would be lost) a sharper second question. */
+@Composable
+private fun RemoveDialog(ask: RemoveAsk, onConfirm: () -> Unit, onCancel: () -> Unit) {
+  val p = ask.preview
+  val context = androidx.compose.ui.platform.LocalContext.current
+  AlertDialog(
+    onDismissRequest = onCancel,
+    title = { Text(stringResource(if (ask.final) R.string.collection_remove_final_title else R.string.collection_remove_title)) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (ask.final) {
+          Text(stringResource(R.string.collection_remove_final_body, p.unsentEdits, p.drafts, p.photos), color = MaterialTheme.colorScheme.error)
+        } else {
+          Text(stringResource(R.string.collection_remove_body))
+          if (p.bytes > 0) Text(stringResource(R.string.collection_remove_frees, android.text.format.Formatter.formatShortFileSize(context, p.bytes)))
+          if (p.losesWork) {
+            Text(
+              stringResource(R.string.collection_remove_unsent, p.unsentEdits, p.drafts, p.photos),
+              color = MaterialTheme.colorScheme.error,
+              modifier = Modifier.testTag("collection.remove.unsent"),
+            )
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(
+        onClick = onConfirm,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.heightIn(min = 56.dp).testTag("collection.remove.confirm"),
+      ) {
+        Text(stringResource(if (ask.final) R.string.collection_remove_final_confirm else if (p.losesWork) R.string.collection_remove_next else R.string.collection_remove_confirm))
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 56.dp).testTag("collection.remove.keep")) {
+        Text(stringResource(R.string.collection_remove_keep))
+      }
+    },
+    modifier = Modifier.testTag("collection.remove.dialog"),
+  )
 }

@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: a downloaded collection has Remove from device on its page. It says what goes and how much space it frees, and when edits, drafts or photos have not been sent it counts them and asks a second time before deleting them. The collection stays on the server and can be downloaded again.
 - Android field app: after taking a photo for a record, the map comes back to where it was, at the same zoom, instead of jumping out to the whole collection.
 - Android field app: editing an existing record has the same Photos section, so photos can be added to a record after it was collected. They are held until Save, then uploaded as the record's attachments; a photo alone queues no property update. If the record already has photos on the server, the section says how many. Leaving without saving drops the new ones.
 - Android field app: every form has a Photos section for the record itself, whether or not the form has a photo question, with Add photo and From gallery. Photos are held on the device and uploaded as the new record's attachments. A layer that has attachments turned off shows no Photos section.
