@@ -62,7 +62,7 @@ class PhotoSaver(private val store: BlobStore) {
       dataLayerId = target.dataLayerId,
       layerKey = target.layerKey,
       globalId = target.globalId,
-      fieldKey = target.questionKey,
+      fieldKey = target.questionKey.takeUnless { it == LAYER_ATTACHMENTS_KEY },
       fileName = "photo-${FILE_TIME.format(now)}-${id.take(4)}.jpg",
       mimeType = "image/jpeg",
       sizeBytes = file.length(),

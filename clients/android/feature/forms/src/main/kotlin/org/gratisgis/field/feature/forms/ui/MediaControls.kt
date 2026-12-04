@@ -465,3 +465,38 @@ internal fun BarcodeQuestion(
     }
   }
 }
+
+/** The holder key and form path for a layer's own photos; the camera module's `LAYER_ATTACHMENTS_KEY` is the same string. */
+const val ATTACHMENTS_PATH = "_attachments"
+
+/** The record's own photos (the layer's attachments), apart from any photo question. */
+data class FormAttachments(val ids: List<String>, val canAdd: Boolean)
+
+/**
+ * "Photos" on every form whose layer takes attachments, whether or not the form has a photo
+ * question. Hidden when the layer refuses attachments and none are held.
+ */
+@Composable
+internal fun AttachmentsSection(
+  attachments: FormAttachments,
+  blobs: Map<String, BlobInfo>,
+  cb: FormCallbacks,
+) {
+  if (!attachments.canAdd && attachments.ids.isEmpty()) return
+  BlobQuestion(
+    path = ATTACHMENTS_PATH,
+    label = stringResource(R.string.form_photos_section),
+    blobIds = attachments.ids,
+    blobs = blobs,
+    enabled = attachments.canAdd,
+    tagKind = "photo",
+    emptyText = stringResource(R.string.form_no_photos),
+    countText = stringResource(R.string.form_photo_count, attachments.ids.size),
+    addText = stringResource(R.string.form_add_photo),
+    onAdd = { cb.onTakePhoto(ATTACHMENTS_PATH) },
+    onRemove = { blob -> cb.onRemovePhoto(ATTACHMENTS_PATH, blob) },
+    showImages = true,
+    secondaryText = stringResource(R.string.form_add_photo_gallery),
+    onSecondary = { cb.onPickPhoto(ATTACHMENTS_PATH) },
+  )
+}

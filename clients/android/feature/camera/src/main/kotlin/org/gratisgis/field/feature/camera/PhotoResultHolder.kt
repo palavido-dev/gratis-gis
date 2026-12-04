@@ -70,6 +70,13 @@ class InMemoryPhotoResultHolder : PhotoResultHolder {
 }
 
 /**
+ * The holder key (and `PhotoTarget.questionKey`) for a layer's own
+ * attachments, the photos that belong to the record and not to a form
+ * question. Such blobs are stored with a null `fieldKey`.
+ */
+const val LAYER_ATTACHMENTS_KEY = "_attachments"
+
+/**
  * Which feature and question a camera session takes photos for. The
  * form creates the feature's `globalId` when it opens, so the photos
  * can be stored before the feature exists on the server.

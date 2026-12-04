@@ -35,7 +35,9 @@ import org.gratisgis.field.core.engine.CallResult
 import org.gratisgis.field.core.location.GpsBanners
 import org.gratisgis.field.core.location.GpsFix
 import org.gratisgis.field.feature.forms.BlobFacts
+import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.feature.camera.FileTooLargeException
+import org.gratisgis.field.feature.camera.LAYER_ATTACHMENTS_KEY
 import org.gratisgis.field.feature.camera.GalleryPhotoImporter
 import org.gratisgis.field.feature.camera.MediaSaver
 import org.gratisgis.field.feature.camera.PhotoSaver
@@ -73,6 +75,10 @@ data class FormCaptureState(
   val driftWarning: Boolean = false,
   /** What the device holds for each captured file the form shows, by blob id. */
   val blobs: Map<String, BlobInfo> = emptyMap(),
+  /** Blob ids of the layer's own photos for this record (not tied to a question). */
+  val attachments: List<String> = emptyList(),
+  /** False when the layer's schema turns attachments off: no photo may be added. */
+  val canAttach: Boolean = true,
 )
 
 /**
@@ -137,7 +143,11 @@ class FormCaptureViewModel(
   private val scope = app.accountScope()
 
   private val _state = MutableStateFlow(
-    FormCaptureState(layerLabel = layer.label, draftId = existingDraftId ?: UUID.randomUUID().toString()),
+    FormCaptureState(
+      layerLabel = layer.label,
+      draftId = existingDraftId ?: UUID.randomUUID().toString(),
+      canAttach = layer.attachmentsEnabled,
+    ),
   )
   val state: StateFlow<FormCaptureState> = _state
 
@@ -218,7 +228,26 @@ class FormCaptureViewModel(
         // Always set, even when empty: a previous form's files must not carry over.
         app.photoResults.set(q, AnswerCodec.toBlobIds(snap.response[q]))
       }
-      photoWatch = viewModelScope.launch { app.photoResults.photos.collect { applyPhotos(s, it) } }
+      // The layer's own photos: held rows with no question, kept across a resumed draft.
+      val heldAttachments = if (layer.attachmentsEnabled || draft != null) {
+        app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId)
+          .filter { it.fieldKey == null && it.state == BlobStates.HELD }
+          .map { it.id }
+      } else emptyList()
+      app.photoResults.set(LAYER_ATTACHMENTS_KEY, heldAttachments)
+      _state.update { it.copy(attachments = heldAttachments) }
+      photoWatch = viewModelScope.launch {
+        app.photoResults.photos.collect {
+          if (closed) return@collect
+          val mine = it[LAYER_ATTACHMENTS_KEY].orEmpty()
+          if (mine != _state.value.attachments) {
+            _state.update { st -> st.copy(attachments = mine) }
+            // The draft is what leads back to these held photos, so it follows the list.
+            runCatching { persist() }
+          }
+          applyPhotos(s, it)
+        }
+      }
       watchBlobs(s)
     } catch (t: Throwable) {
       _state.update { it.copy(message = t.message ?: t.toString()) }
@@ -242,10 +271,9 @@ class FormCaptureViewModel(
   /** Keep [FormCaptureState.blobs] in step with the files the answers name. */
   @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   private fun watchBlobs(s: FormSession) {
-    if (s.blobIds.isEmpty()) return
     blobWatch = viewModelScope.launch {
       _state
-        .map { st -> s.blobIds.flatMap { AnswerCodec.toBlobIds(st.snapshot.response[it]) }.distinct().sorted() }
+        .map { st -> (s.blobIds.flatMap { AnswerCodec.toBlobIds(st.snapshot.response[it]) } + st.attachments).distinct().sorted() }
         .distinctUntilChanged()
         .flatMapLatest { ids -> app.blobStore.observe(ids) }
         .collect { rows ->
@@ -341,6 +369,11 @@ class FormCaptureViewModel(
       val have = AnswerCodec.toBlobIds(_state.value.snapshot.response[q])
       if (want != have) setAnswer(q, AnswerCodec.fromBlobIds(want), null)
     }
+  }
+
+  private fun clearHolder() {
+    session?.blobIds?.forEach { app.photoResults.clear(it) }
+    app.photoResults.clear(LAYER_ATTACHMENTS_KEY)
   }
 
   /** The form's own remove button: the photo goes from the answer and from the device. */
@@ -486,8 +519,8 @@ class FormCaptureViewModel(
       val id = _state.value.draftId
       // A feature placed on the map is worth keeping even with no answers
       // yet: it carries the place, which is the work. Only a draft with
-      // neither is not.
-      if (snap.response.isEmpty() && geometry == null) {
+      // neither is not. Held photos count too: the draft is how they are found again.
+      if (snap.response.isEmpty() && geometry == null && _state.value.attachments.isEmpty()) {
         app.db.drafts().delete(id)
         return
       }
@@ -527,7 +560,7 @@ class FormCaptureViewModel(
       closed = true
       photoWatch?.cancel()
       blobWatch?.cancel()
-      session?.blobIds?.forEach { app.photoResults.clear(it) }
+      clearHolder()
       onDone()
     }
   }
@@ -544,7 +577,7 @@ class FormCaptureViewModel(
         scope?.let { app.blobStore.deleteForFeature(it, collectionId, layer.dataLayerId, layer.layerKey, id) }
       }
       runCatching { app.db.drafts().delete(id) }
-      session?.blobIds?.forEach { app.photoResults.clear(it) }
+      clearHolder()
       onDone()
     }
   }
@@ -600,7 +633,7 @@ class FormCaptureViewModel(
             closed = true
             photoWatch?.cancel()
             blobWatch?.cancel()
-            for (q in out.blobs.keys) app.photoResults.clear(q)
+            clearHolder()
             app.db.drafts().delete(featureId)
             _state.update { it.copy(snapshot = out.snapshot) }
             onDone()
@@ -616,7 +649,7 @@ class FormCaptureViewModel(
 
   override fun onCleared() {
     // The holder is shared: leave nothing of this form for the next.
-    session?.blobIds?.forEach { app.photoResults.clear(it) }
+    clearHolder()
     // The answers are written after every change; this only covers a
     // change still in flight when the screen is torn down.
     // Off the main thread: a slow disk must never hold the UI.

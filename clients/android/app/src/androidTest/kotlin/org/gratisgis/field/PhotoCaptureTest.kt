@@ -100,13 +100,17 @@ class PhotoCaptureTest {
   private val flow by lazy { FieldFlow(compose) }
 
   /** Sign in, take the fixture collection offline, swap in a form with a photo question, place a point. */
-  private fun openPhotoForm() {
+  private fun openPhotoForm(schema: String = formSchema, attachmentsEnabled: Boolean = true) {
     FixtureSession.install(signedIn = true)
     flow.useManualLocation()
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.openCollectionPage()
     flow.download()
-    flow.bindForm(formSchema)
+    flow.bindForm(schema)
+    if (!attachmentsEnabled) runBlocking(Dispatchers.IO) {
+      val rows = app.db.layers().forCollection(FixturePortal.Ids.COLLECTION)
+      app.db.layers().upsertAll(rows.map { it.copy(attachmentsEnabled = false) })
+    }
     // Offline for the map only: the drain below needs the portal.
     app.connectivity.setOverride(false)
     flow.openOnMap()
@@ -181,6 +185,56 @@ class PhotoCaptureTest {
     assertTrue(answer.getValue("key").jsonPrimitive.content.startsWith("fixture/"))
     assertFalse("sent photo is deleted", file.exists())
     assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+  }
+
+  private val noPhotoQuestionSchema = """
+    {"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Plain survey",
+     "questions":[{"id":"name","type":"text","label":"Name"}]}
+  """.trimIndent()
+
+  @Test
+  fun aFormWithNoPhotoQuestionStillTakesPhotosForTheRecordAndSendsThemAsAttachments() {
+    openPhotoForm(noPhotoQuestionSchema)
+
+    compose.onNodeWithTag("form.photo.add._attachments").performScrollTo().performClick()
+    waitFor(what = "camera screen") { hasTag("screen.camera") }
+    waitFor(what = "shutter enabled") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag("camera.shutter").performClick()
+    waitFor(what = "thumbnail") { hasTag("camera.thumb.0") }
+    val row = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
+    assertNull("a layer photo belongs to no question", row.fieldKey)
+    assertEquals(BlobStates.HELD, row.state)
+    compose.onNodeWithTag("camera.done").performClick()
+    waitFor(what = "photo in the form") { hasTag("form.photo._attachments.${row.id}") }
+
+    compose.onNodeWithTag("form.submit").performClick()
+    waitFor(what = "record queued") {
+      runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isNotEmpty()
+    }
+    assertEquals(BlobStates.PENDING, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+    app.connectivity.setOverride(null)
+    val result = drain()
+    assertEquals(1, result.synced)
+    assertTrue("sent as an attachment of the new feature", portal.requestsTo("/attachments").isNotEmpty())
+    assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+  }
+
+  @Test
+  fun aLayerThatRefusesAttachmentsOffersNoPhotoSection() {
+    openPhotoForm(noPhotoQuestionSchema, attachmentsEnabled = false)
+    compose.onNodeWithTag("form.input.name").assertExists()
+    assertFalse(hasTag("form.photo.add._attachments"))
+    assertFalse(hasTag("form.input._attachments"))
+  }
+
+  @Test
+  fun theCameraAndTheFormShareOneKeyForLayerPhotos() {
+    assertEquals(
+      org.gratisgis.field.feature.camera.LAYER_ATTACHMENTS_KEY,
+      org.gratisgis.field.feature.forms.ui.ATTACHMENTS_PATH,
+    )
   }
 
   @Test

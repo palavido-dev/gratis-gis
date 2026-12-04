@@ -17,6 +17,7 @@
     <string name="form_add_photo_gallery">Da galeria</string>
     <string name="form_remove_photo">Remover foto</string>
     <string name="form_no_photos">Ainda sem fotos. Elas ficam neste dispositivo e são enviadas com o registro.</string>
+    <string name="form_photos_section">Fotos</string>
     <string name="form_photo_count">Fotos: %1$d</string>
     <string name="form_submit">Enviar</string>
     <string name="form_save_draft">Salvar rascunho</string>

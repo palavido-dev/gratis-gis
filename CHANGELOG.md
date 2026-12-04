@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: every form has a Photos section for the record itself, whether or not the form has a photo question, with Add photo and From gallery. Photos are held on the device and uploaded as the new record's attachments. A layer that has attachments turned off shows no Photos section.
 - Android field app: the feature details sheet shows its "Queued" state as a pill, right-aligns values, gives Edit and Move full-finger height, and moves Delete apart below them.
 - Android field app: the camera is a dark screen with Done and a photo count on top, a position stamp over the preview, a large round shutter, and a brief "Saved" after each shot. It stays open between shots.
 - Android field app: removing a photo, file or recording from a form, clearing a signature, or removing a repeated entry asks first, with large Keep and error-coloured confirm buttons; the add buttons are larger.

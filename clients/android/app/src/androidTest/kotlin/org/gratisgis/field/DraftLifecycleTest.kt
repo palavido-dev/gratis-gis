@@ -15,10 +15,12 @@ import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.testing.Screenshots
 import org.gratisgis.field.feature.map.LatLon
 import org.gratisgis.field.feature.map.MapTestHooks
+import androidx.compose.ui.test.performClick
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -107,6 +109,31 @@ class DraftLifecycleTest {
     leaveForm()
     assertTrue(drafts().single().responseJson.contains(photoA))
     assertNotNull(blobs().firstOrNull { it.id == photoA })
+  }
+
+  @Test
+  fun aLeftDraftKeepsAPhotoTakenForTheRecordItselfAndResumeShowsIt() {
+    openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    flow.waitForTag("form.photo.add._attachments")
+    compose.onNodeWithTag("form.photo.add._attachments").performScrollTo().performClick()
+    flow.waitForTag("screen.camera")
+    flow.waitFor(what = "shutter enabled") { flow.hasTag("camera.shutter") }
+    flow.tap("camera.shutter")
+    flow.waitForTag("camera.thumb.0")
+    val row = blobs().single()
+    assertNull("a record photo belongs to no question", row.fieldKey)
+    flow.tap("camera.done")
+    flow.waitForTag("form.photo._attachments.${row.id}")
+    leaveForm()
+    assertEquals(BlobStates.HELD, blobs().single { it.id == row.id }.state)
+    assertEquals(1, drafts().size)
+
+    flow.reopenCollectionPage()
+    flow.tap("collection.draft")
+    flow.waitForTag("form.photo._attachments.${row.id}")
+    leaveForm()
+    assertNotNull(blobs().firstOrNull { it.id == row.id })
   }
 
   @Test

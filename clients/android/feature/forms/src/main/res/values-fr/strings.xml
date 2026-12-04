@@ -17,6 +17,7 @@
     <string name="form_add_photo_gallery">Depuis la galerie</string>
     <string name="form_remove_photo">Retirer la photo</string>
     <string name="form_no_photos">Aucune photo pour l\'instant. Elles restent sur cet appareil et sont envoyées avec l\'enregistrement.</string>
+    <string name="form_photos_section">Photos</string>
     <string name="form_photo_count">Photos : %1$d</string>
     <string name="form_submit">Envoyer</string>
     <string name="form_save_draft">Enregistrer le brouillon</string>

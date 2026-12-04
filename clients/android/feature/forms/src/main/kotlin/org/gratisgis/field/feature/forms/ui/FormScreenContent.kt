@@ -79,6 +79,8 @@ fun FormScreenContent(
   embedded: Boolean = false,
   /** Shown under the title, above the questions: where the record is (the Location bar). */
   locationBar: (@Composable () -> Unit)? = null,
+  /** The record's own photos, shown after the questions on the last page; null for none (an edit). */
+  attachments: FormAttachments? = null,
 ) {
   val pages = rememberShownPages(model, snapshot)
   val paged = pages.size > 1
@@ -130,8 +132,10 @@ fun FormScreenContent(
             modifier = Modifier.testTag("form.page.title"),
           )
           FormContent(pages[index].page.questions, snapshot, callbacks, blobs = blobs)
+          if (index == pages.size - 1 && attachments != null) AttachmentsSection(attachments, blobs, callbacks)
         } else {
           FormContent(model.questions, snapshot, callbacks, blobs = blobs)
+          if (attachments != null) AttachmentsSection(attachments, blobs, callbacks)
         }
       }
     }

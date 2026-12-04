@@ -69,6 +69,9 @@ data class LayerEntity(
    * pull, because the old one may not hold the new area's features.
    */
   val syncBboxJson: String? = null,
+  /** False only when the layer's schema says `attachmentsEnabled: false`; the server refuses uploads then. */
+  @ColumnInfo(defaultValue = "1")
+  val attachmentsEnabled: Boolean = true,
 )
 
 /** A cached feature. `featureJson` is the GeoJSON Feature verbatim. */
