@@ -5,6 +5,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.FieldDatabase
 
@@ -30,7 +31,7 @@ data class RemovalPreview(
  *
  * It also removes work that has not been sent (queued edits, drafts, held
  * photos), so [preview] exists for the confirmation to say how much, and
- * [remove] refuses while a drain is sending one of its rows.
+ * [remove] refuses while a drain is sending one of its rows or photos.
  */
 class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobStore) {
 
@@ -42,11 +43,12 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
     RemovalPreview(edits, drafts, files.size, packages + files.sumOf { it.sizeBytes })
   }
 
-  /** Returns false, and changes nothing, when a drain is sending one of the collection's rows right now. */
+  /** Returns false, and changes nothing, when a drain is sending one of the collection's rows or photos right now. */
   suspend fun remove(scope: AccountScope, collectionId: String): Boolean = withContext(Dispatchers.IO) {
     val stored = db.collections().get(collectionId)
     if (stored != null && !scope.ownsCollection(stored)) return@withContext true
     if (db.queue().byStatus(collectionId, "syncing").any { scope.ownsQueueRow(it) }) return@withContext false
+    if (db.blobs().forCollection(collectionId).any { it.state == BlobStates.UPLOADING && scope.ownsBlob(it) }) return@withContext false
 
     // Files first: if this stops half way the collection still shows as on the device, and a retry finishes.
     blobs.deleteForCollection(scope, collectionId)

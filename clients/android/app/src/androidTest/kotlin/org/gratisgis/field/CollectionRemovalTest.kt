@@ -3,6 +3,7 @@ package org.gratisgis.field
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
@@ -10,6 +11,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobEntity
+import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.core.testing.FixtureTokens
 import org.junit.After
@@ -85,6 +88,80 @@ class CollectionRemovalTest {
     flow.waitFor(what = "the dialog to close") { !flow.hasTag("collection.remove.dialog") }
     assertTrue(flow.isDownloaded())
     assertTrue(features() > 0)
+  }
+
+  private fun queueRow(status: String) = QueueEntity(
+    id = UUID.randomUUID().toString(),
+    collectionId = collectionId,
+    op = "insert",
+    dataLayerId = flow.ids.DATA_LAYER,
+    layerKey = "points",
+    globalId = UUID.randomUUID().toString(),
+    geometryJson = """{"type":"Point","coordinates":[-122.4,37.77]}""",
+    propertiesJson = "{}",
+    queuedAt = Instant.now().toString(),
+    schemaHash = "fixture",
+    syncStatus = status,
+    failureJson = null,
+    lastAttemptAt = null,
+    retryCount = null,
+    ownerUserId = FixtureTokens.SUBJECT,
+    portal = scope.portal,
+  )
+
+  private fun confirmEverything() {
+    tapRemove()
+    flow.tap("collection.remove.confirm")
+    flow.tap("collection.remove.confirm")
+  }
+
+  private fun assertRefusedBecauseASendIsRunning() {
+    flow.waitFor(what = "the refusal") {
+      compose.onAllNodesWithText("A send is in progress", substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+    assertTrue("nothing was deleted", flow.isDownloaded())
+    assertTrue(features() > 0)
+  }
+
+  @Test
+  fun aRowBeingSentRightNowStopsTheRemovalAndNothingIsDeleted() {
+    runBlocking(Dispatchers.IO) { app.db.queue().upsert(queueRow("syncing")) }
+    confirmEverything()
+    assertRefusedBecauseASendIsRunning()
+    assertEquals(1, queue().size)
+  }
+
+  @Test
+  fun aPhotoBeingUploadedRightNowStopsTheRemovalAndNothingIsDeleted() {
+    val id = UUID.randomUUID().toString()
+    runBlocking(Dispatchers.IO) {
+      app.db.blobs().upsert(
+        BlobEntity(
+          id = id,
+          collectionId = collectionId,
+          dataLayerId = flow.ids.DATA_LAYER,
+          layerKey = "points",
+          globalId = "feat-point-1",
+          fieldKey = null,
+          fileName = "photo.jpg",
+          mimeType = "image/jpeg",
+          sizeBytes = 10,
+          filePath = "/nonexistent/photo.jpg",
+          capturedAt = Instant.now().toString(),
+          ownerUserId = FixtureTokens.SUBJECT,
+          portal = scope.portal,
+          state = BlobStates.UPLOADING,
+          retryCount = 0,
+          lastAttemptAt = null,
+          storageKey = null,
+          storageUrl = null,
+          failureJson = null,
+        ),
+      )
+    }
+    confirmEverything()
+    assertRefusedBecauseASendIsRunning()
+    assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().get(id) } != null)
   }
 
   @Test
