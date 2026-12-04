@@ -237,6 +237,14 @@ class FormTypesTest {
   }
 
   @Test
+  fun aDateButtonIsAtLeast56dpTall() {
+    openForm(schema("""{"id":"d","type":"date","label":"Visited"}"""))
+    flow.waitForTag("form.date.d")
+    val b = compose.onNodeWithTag("form.date.d").getBoundsInRoot()
+    assertTrue("date button is at least 56dp tall, was ${b.bottom - b.top}", b.bottom - b.top >= 56.dp)
+  }
+
+  @Test
   fun aTextQuestionShowsItsLabelAboveTheBox() {
     openForm(schema("""{"id":"t","type":"text","label":"Site name"}"""))
     flow.waitForTag("form.input.t")
