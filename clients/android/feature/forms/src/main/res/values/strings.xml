@@ -53,4 +53,8 @@
     <string name="form_discard_message">It will be deleted from this device and will not be sent.</string>
     <string name="form_discard_confirm">Discard</string>
     <string name="form_discard_keep">Keep</string>
+    <string name="form_signature_clear_title">Clear this signature?</string>
+    <string name="form_signature_clear_message">The saved signature is deleted and has to be drawn again.</string>
+    <string name="form_entry_remove_title">Remove this entry?</string>
+    <string name="form_entry_remove_message">The entry and everything in it, photos included, is deleted from this form.</string>
 </resources>

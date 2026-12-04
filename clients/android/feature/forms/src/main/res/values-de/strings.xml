@@ -53,4 +53,8 @@
     <string name="form_discard_message">Sie wird von diesem Gerät gelöscht und nicht gesendet.</string>
     <string name="form_discard_confirm">Verwerfen</string>
     <string name="form_discard_keep">Behalten</string>
+    <string name="form_signature_clear_title">Diese Unterschrift löschen?</string>
+    <string name="form_signature_clear_message">Die gespeicherte Unterschrift wird gelöscht und muss neu gezeichnet werden.</string>
+    <string name="form_entry_remove_title">Diesen Eintrag entfernen?</string>
+    <string name="form_entry_remove_message">Der Eintrag und alles darin, auch Fotos, wird aus diesem Formular gelöscht.</string>
 </resources>

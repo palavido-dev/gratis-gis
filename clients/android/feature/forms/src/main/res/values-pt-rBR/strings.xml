@@ -53,4 +53,8 @@
     <string name="form_discard_message">Ele será excluído deste dispositivo e não será enviado.</string>
     <string name="form_discard_confirm">Descartar</string>
     <string name="form_discard_keep">Manter</string>
+    <string name="form_signature_clear_title">Limpar esta assinatura?</string>
+    <string name="form_signature_clear_message">A assinatura salva é excluída e precisa ser desenhada de novo.</string>
+    <string name="form_entry_remove_title">Remover esta entrada?</string>
+    <string name="form_entry_remove_message">A entrada e tudo o que ela contém, inclusive fotos, é excluída deste formulário.</string>
 </resources>
