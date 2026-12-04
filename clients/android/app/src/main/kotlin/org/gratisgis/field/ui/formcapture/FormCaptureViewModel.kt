@@ -39,6 +39,7 @@ import org.gratisgis.field.feature.camera.FileTooLargeException
 import org.gratisgis.field.feature.camera.GalleryPhotoImporter
 import org.gratisgis.field.feature.camera.MediaSaver
 import org.gratisgis.field.feature.camera.PhotoSaver
+import org.gratisgis.field.feature.camera.UnreadablePhotoException
 import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.capture.FieldEnginePlacement
 import org.gratisgis.field.ui.capture.FeatureStamps
@@ -401,6 +402,8 @@ class FormCaptureViewModel(
         val row = GalleryPhotoImporter(PhotoSaver(app.blobStore))
           .import(getApplication<Application>().contentResolver, photoTarget(questionKey), owner, uri)
         app.photoResults.add(questionKey, row.id)
+      } catch (_: UnreadablePhotoException) {
+        _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_photo_unreadable)) }
       } catch (t: Throwable) {
         _state.update { it.copy(message = t.message ?: t.toString()) }
       }

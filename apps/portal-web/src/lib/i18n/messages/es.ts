@@ -2039,6 +2039,7 @@ export const es: Partial<CatalogShape> = {
     headingCount: 'Fotos y archivos · {count}',
     add: 'Añadir foto',
     addFromLibrary: 'Elegir de la galería',
+    formatError: "Este formato de foto no se puede usar aquí. Ajusta la cámara a JPEG o «Más compatible» y vuelve a elegir la foto.",
     emptyCanCapture:
       'Aún no hay fotos. Se guardan en este dispositivo y se suben con el registro.',
     emptyReadOnly: 'No hay fotos en este registro.',
@@ -5799,6 +5800,7 @@ export const es: Partial<CatalogShape> = {
     npsHigh: "Extremadamente probable",
     saving: "Guardando...",
     photo: "Foto",
+    photoFormatError: "Este formato de foto no se puede usar aquí. Ajusta la cámara a JPEG o «Más compatible» y vuelve a elegir la foto.",
     photoFromLibrary: "Galería",
     audio: "Audio",
     video: "Vídeo",

@@ -53,6 +53,7 @@ import {
 } from '@/lib/offline-store';
 import { formatBytes } from '@/lib/format-bytes';
 import { useT } from '@/lib/i18n/locale-context';
+import { photoForUpload } from '@/lib/photo-format';
 import { tapFeedback } from './field-sheet';
 
 interface ServerAttachment {
@@ -205,10 +206,18 @@ export function FieldAttachments({
     setUploaded([]);
   }, [basePath]);
 
-  async function capture(file: File) {
+  async function capture(picked: File) {
     setError(null);
     setBusy(true);
     try {
+      // HEIC from the library becomes JPEG: most browsers can't show HEIC.
+      let file: File;
+      try {
+        file = await photoForUpload(picked);
+      } catch {
+        setError(t('fieldAttachments.formatError'));
+        return;
+      }
       await putPendingBlob({
         blobId: newUuid(),
         dataCollectionId,

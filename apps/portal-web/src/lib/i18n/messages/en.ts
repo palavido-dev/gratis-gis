@@ -2106,6 +2106,7 @@ export const en = {
     headingCount: 'Photos and files · {count}',
     add: 'Add photo',
     addFromLibrary: 'From library',
+    formatError: "This photo format cannot be used here. Set the camera to JPEG or Most Compatible and pick it again.",
     emptyCanCapture:
       'No photos yet. They are kept on this device and uploaded with the record.',
     emptyReadOnly: 'No photos on this record.',
@@ -5963,6 +5964,7 @@ export const en = {
     npsHigh: "Extremely likely",
     saving: "Saving...",
     photo: "Photo",
+    photoFormatError: "This photo format cannot be used here. Set the camera to JPEG or Most Compatible and pick it again.",
     photoFromLibrary: "Library",
     audio: "Audio",
     video: "Video",

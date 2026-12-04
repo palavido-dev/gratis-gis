@@ -20,6 +20,7 @@ import org.gratisgis.field.R
 import org.gratisgis.field.feature.camera.GalleryPhotoImporter
 import org.gratisgis.field.feature.camera.PhotoSaver
 import org.gratisgis.field.feature.camera.PhotoTarget
+import org.gratisgis.field.feature.camera.UnreadablePhotoException
 import org.gratisgis.field.feature.forms.FieldEngineFormEngine
 import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.FormSnapshot
@@ -128,6 +129,8 @@ class FeatureEditViewModel(application: Application, private val ref: FeatureRef
         val row = GalleryPhotoImporter(PhotoSaver(app.blobStore))
           .import(app.contentResolver, photoTarget(questionKey), feature.account, uri)
         app.photoResults.add(questionKey, row.id)
+      } catch (_: UnreadablePhotoException) {
+        _state.update { it.copy(message = app.getString(org.gratisgis.field.feature.forms.R.string.form_photo_unreadable)) }
       } catch (t: Throwable) {
         _state.update { it.copy(message = t.message ?: t.toString()) }
       }

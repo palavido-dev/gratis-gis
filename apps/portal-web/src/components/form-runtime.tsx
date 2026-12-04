@@ -15,6 +15,7 @@ import {
   isInsecureGeolocationMessage,
 } from '@/lib/geolocation-context';
 import { useT } from '@/lib/i18n/locale-context';
+import { photoForUpload } from '@/lib/photo-format';
 import {
   Camera,
   Image as ImageIcon,
@@ -1489,22 +1490,30 @@ function PhotoInput({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const pickFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const picked = e.target.files?.[0];
+    if (!picked) return;
     // Reset the input so re-selecting the same file fires
     // change again. Without this, picking-then-removing-
     // then-re-picking the same photo silently no-ops.
     e.target.value = '';
-    // Too large to ever upload: refuse it here rather than
-    // keep it inline for a drain that can never send it.
-    const tooBig = attachmentSizeProblem(file.size, q.maxBytes);
-    if (tooBig) {
-      setErr(tooBig);
-      return;
-    }
     setBusy(true);
     setErr(null);
     try {
+      // HEIC from the library becomes JPEG: most browsers can't show HEIC.
+      let file: File;
+      try {
+        file = await photoForUpload(picked);
+      } catch {
+        setErr(t('formRuntime.photoFormatError'));
+        return;
+      }
+      // Too large to ever upload: refuse it here rather than
+      // keep it inline for a drain that can never send it.
+      const tooBig = attachmentSizeProblem(file.size, q.maxBytes);
+      if (tooBig) {
+        setErr(tooBig);
+        return;
+      }
       // Online path: upload directly to MinIO so the
       // submission JSON stays small. Falls through to the
       // pending-dataUrl path when the failure may pass (no

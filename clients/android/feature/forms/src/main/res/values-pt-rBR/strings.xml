@@ -10,6 +10,7 @@
     <string name="form_required">Obrigatório</string>
     <string name="form_web_only">Preencha esta pergunta na web</string>
     <string name="form_add_photo">Adicionar foto</string>
+    <string name="form_photo_unreadable">Não foi possível ler esta imagem. Tente outra foto.</string>
     <string name="form_add_photo_gallery">Da galeria</string>
     <string name="form_remove_photo">Remover foto</string>
     <string name="form_no_photos">Ainda sem fotos. Elas ficam neste dispositivo e são enviadas com o registro.</string>

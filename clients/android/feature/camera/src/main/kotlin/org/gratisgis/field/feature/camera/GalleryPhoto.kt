@@ -2,7 +2,7 @@
 package org.gratisgis.field.feature.camera
 
 import android.content.ContentResolver
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
@@ -14,20 +14,12 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-/** The picked picture could not be read as an image (a format this phone cannot decode, or a broken file). */
-class UnreadablePhotoException : RuntimeException("This picture could not be read.")
+/** The picked picture could not be read as an image (a format this phone cannot decode, or a broken file). The caller shows its own translated text. */
+class UnreadablePhotoException : RuntimeException("unreadable photo")
 
 /** Pure helpers for a picture's EXIF, kept apart from Android so they can be tested on the JVM. */
 object GalleryExif {
   private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
-
-  /** Clockwise degrees that make a picture with this EXIF orientation upright. Mirrored cases rotate only. */
-  fun rotationDegrees(orientation: Int): Int = when (orientation) {
-    ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_TRANSPOSE -> 90
-    ExifInterface.ORIENTATION_ROTATE_180, ExifInterface.ORIENTATION_FLIP_VERTICAL -> 180
-    ExifInterface.ORIENTATION_ROTATE_270, ExifInterface.ORIENTATION_TRANSVERSE -> 270
-    else -> 0
-  }
 
   /**
    * The time a photo was taken from its EXIF text, or null when it is missing or garbled.
@@ -50,7 +42,9 @@ object GalleryExif {
  * whole), turned upright by its EXIF orientation, scaled to
  * [PhotoSizing.MAX_EDGE] and written as JPEG. That also converts HEIC
  * and other formats the portal's viewers may not show. The picture's
- * own time and position are kept; nothing is stamped on it.
+ * own time is kept, and its position when the system picker passed it on
+ * (it usually removes it); nothing is stamped on it. Mirrored
+ * orientations are not flipped.
  */
 class GalleryPhotoImporter(private val saver: PhotoSaver) {
 
@@ -61,27 +55,27 @@ class GalleryPhotoImporter(private val saver: PhotoSaver) {
     uri: Uri,
     now: Instant = Instant.now(),
   ): BlobEntity = withContext(Dispatchers.IO) {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw UnreadablePhotoException()
-    val decode = BitmapFactory.Options().apply {
-      inSampleSize = PhotoSizing.sampleSize(bounds.outWidth, bounds.outHeight, PhotoSizing.MAX_EDGE)
+    // ImageDecoder scales while decoding (a 50 MP original is never held at full
+    // size) and turns the picture upright from its own orientation, HEIC included,
+    // so there is no rotated second copy and no sideways HEIC when EXIF is unreadable.
+    val bitmap = try {
+      ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+        val (w, h) = PhotoSizing.fit(info.size.width, info.size.height)
+        decoder.setTargetSize(w, h)
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+      }
+    } catch (_: Exception) {
+      throw UnreadablePhotoException()
     }
-    val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decode) }
-      ?: throw UnreadablePhotoException()
-    var rotation = 0
     var takenAt: Instant? = null
     var fix: GeoFix? = null
     runCatching {
       resolver.openInputStream(uri)?.use { input ->
         val exif = ExifInterface(input)
-        rotation = GalleryExif.rotationDegrees(
-          exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL),
-        )
         takenAt = GalleryExif.parseTime(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
         exif.latLong?.let { fix = GeoFix(it[0], it[1]) }
       }
     }
-    saver.save(target, account, bitmap, rotation, fix, now, stamp = false, takenAt = takenAt ?: now)
+    saver.save(target, account, bitmap, 0, fix, now, stamp = false, takenAt = takenAt ?: now)
   }
 }
