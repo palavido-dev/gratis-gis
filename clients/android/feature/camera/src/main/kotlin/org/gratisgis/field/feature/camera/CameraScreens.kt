@@ -179,6 +179,7 @@ fun CameraScreen(
               if (frame == null) error("no frame")
               val saved = saver.save(target, account, frame, rotation, fixes.current())
               results.add(target.questionKey, saved.id)
+              shots += 1
             } catch (t: Throwable) {
               problem = R.string.camera_save_failed
             } finally {
@@ -205,8 +206,10 @@ fun CameraScreen(
   // A brief "Saved" after each shot. The camera stays open and the count climbs, so a run of
   // photos needs no trip back to the form between them.
   var savedFlash by remember { mutableStateOf(false) }
-  LaunchedEffect(photos.size) {
-    if (photos.isNotEmpty()) {
+  // Counts successful shots only, so a delete, a retake or reopening the camera never says "Saved".
+  var shots by remember { mutableIntStateOf(0) }
+  LaunchedEffect(shots) {
+    if (shots > 0) {
       savedFlash = true
       kotlinx.coroutines.delay(1200)
       savedFlash = false

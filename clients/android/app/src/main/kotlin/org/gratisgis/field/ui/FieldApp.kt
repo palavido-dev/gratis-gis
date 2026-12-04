@@ -69,6 +69,11 @@ import org.gratisgis.field.core.design.FieldSheet
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.device.gnss.LocationInstrumentsScreen
 import org.gratisgis.field.feature.camera.CameraScreen
+import androidx.compose.ui.graphics.Color
+import org.gratisgis.field.feature.camera.GeoFix
+import org.gratisgis.field.feature.camera.FixProvider
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
 import org.gratisgis.field.feature.capture.CaptureOverlay
 import org.gratisgis.field.feature.capture.CapturePhase
 import org.gratisgis.field.feature.capture.CaptureTemplate
@@ -181,12 +186,26 @@ fun FieldApp(viewModel: HomeViewModel) {
         PushedScreen(null, pop) {
           val account = app.accountScope()
           if (account != null) {
+            // Position is foreground only, so the camera keeps the receiver on while it is open, and a
+            // photo is stamped with the live fix (never an old one, which would put the wrong site on it).
+            DisposableEffect(Unit) {
+              val hold = app.locationSource.hold()
+              onDispose { hold.close() }
+            }
+            val fixes = remember {
+              FixProvider {
+                val fix = app.locationSource.state.value.fix
+                if (fix == null || GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) null
+                else GeoFix(fix.lat, fix.lon, fix.accuracyM?.toFloat())
+              }
+            }
             CameraScreen(
               target = key.toTarget(),
               account = account,
               store = app.blobStore,
               results = app.photoResults,
               onDone = pop,
+              fixes = fixes,
             )
           } else {
             // Not reachable while signed in; keeps the destination's tag either way.
@@ -539,7 +558,22 @@ private fun MapTab(
 @Composable
 private fun PushedScreen(title: String?, onBack: () -> Unit, content: @Composable () -> Unit) {
   if (title == null) {
-    Box(Modifier.fillMaxSize().safeDrawingPadding()) { content() }
+    // The untitled screen is the camera: black behind the system bars too, with light icons on them,
+    // and the phone's own bar style restored when it closes.
+    val view = LocalView.current
+    DisposableEffect(view) {
+      val window = (view.context as? android.app.Activity)?.window
+      val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+      val lightStatus = controller?.isAppearanceLightStatusBars
+      val lightNav = controller?.isAppearanceLightNavigationBars
+      controller?.isAppearanceLightStatusBars = false
+      controller?.isAppearanceLightNavigationBars = false
+      onDispose {
+        if (lightStatus != null) controller.isAppearanceLightStatusBars = lightStatus
+        if (lightNav != null) controller.isAppearanceLightNavigationBars = lightNav
+      }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) { content() }
     return
   }
   Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

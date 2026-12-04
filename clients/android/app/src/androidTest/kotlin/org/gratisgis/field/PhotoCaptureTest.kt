@@ -3,6 +3,7 @@ package org.gratisgis.field
 
 import android.Manifest
 import android.graphics.BitmapFactory
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -197,6 +198,31 @@ class PhotoCaptureTest {
     waitFor(what = "thumbnail gone") { !hasTag("camera.thumb.0") }
     waitFor(what = "row gone") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty() }
     assertFalse(file.exists())
+  }
+
+  @Test
+  fun aPhotoIsStampedWithTheLiveFixAndNotWithAnOldOne() {
+    openPhotoForm()
+    val gps = app.locationSource as org.gratisgis.field.core.location.ManualLocationSource
+    gps.emit(38.3581, -81.6349, accuracyM = 4.0)
+    compose.onNodeWithTag("form.photo.add.photo").performScrollTo().performClick()
+    waitFor(what = "shutter enabled") {
+      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    waitFor(what = "stamp with the fix") {
+      runCatching { compose.onNodeWithTag("camera.stamp").assertTextContains("38.35810", substring = true) }.isSuccess
+    }
+    compose.onNodeWithTag("camera.shutter").performClick()
+    waitFor(what = "thumbnail") { hasTag("camera.thumb.0") }
+    val row = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
+    val ll = androidx.exifinterface.media.ExifInterface(row.filePath).latLong
+    assertTrue("the JPEG carries the fix", ll != null && Math.abs(ll[0] - 38.3581) < 1e-4 && Math.abs(ll[1] + 81.6349) < 1e-4)
+    // Saved shows after a shot, but not after a delete.
+    waitFor(what = "saved") { hasTag("camera.saved") }
+    waitFor(what = "saved gone") { !hasTag("camera.saved") }
+    compose.onNodeWithTag("camera.delete.0").performClick()
+    waitFor(what = "thumbnail gone") { !hasTag("camera.thumb.0") }
+    assertFalse("a delete does not say Saved", hasTag("camera.saved"))
   }
 
   @Test
