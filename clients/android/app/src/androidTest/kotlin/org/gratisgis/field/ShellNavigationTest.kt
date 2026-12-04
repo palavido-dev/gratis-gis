@@ -95,7 +95,8 @@ class ShellNavigationTest {
     org.junit.Assert.assertTrue("the chip is at least 36dp tall, was ${chip.bottom - chip.top}", chip.bottom - chip.top >= 36.dp)
     shot("shell-collection-card")
     compose.onNodeWithTag("collections.manage").performClick()
-    waitForTag("collection.status")
+    // The same page the row opens for a collection that is not on the device yet.
+    waitForTag("collection.open_online")
   }
 
   @Test
