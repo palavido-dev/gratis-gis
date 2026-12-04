@@ -86,9 +86,11 @@ class ShellNavigationTest {
     ApplicationProvider.getApplicationContext<FieldApplication>().connectivity.setOverride(true)
     scenario = ActivityScenario.launch(MainActivity::class.java)
     waitForTag("collections.list")
-    waitForTag("collections.thumb")
+    waitForTag("collections.item")
+    // The card reads as one item, so the tile and the dot sit inside its merged node: look at the unmerged tree.
+    compose.waitUntil(20_000) { compose.onAllNodesWithTag("collections.thumb", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
     // Nothing is on the device yet: a grey dot, and a chip as tall as a finger that opens the page.
-    compose.onNodeWithTag("collections.dot.off").assertIsDisplayed()
+    compose.onNodeWithTag("collections.dot.off", useUnmergedTree = true).assertIsDisplayed()
     // The state is also said in words, so it does not rest on colour.
     compose.onNodeWithTag("collections.state.off").assertIsDisplayed()
     val chip = compose.onNodeWithTag("collections.manage").getBoundsInRoot()
