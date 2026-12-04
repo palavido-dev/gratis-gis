@@ -611,7 +611,11 @@ export default async function ItemDetailPage(props: Props) {
     <>
       <DataLayerSchema data={item.data as DataLayerData | null} />
       <section className="mb-6">
-        <V3StructureSection itemId={item.id} canEdit={itemCanEdit} />
+        <V3StructureSection
+          itemId={item.id}
+          canEdit={itemCanEdit}
+          canAdmin={canManage}
+        />
       </section>
     </>
   ) : null;

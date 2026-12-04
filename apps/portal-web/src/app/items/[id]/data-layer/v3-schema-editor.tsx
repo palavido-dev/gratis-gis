@@ -17,6 +17,7 @@ import { enqueueStagedLayerImports } from '@/lib/staged-layer-import';
 import { useT } from '@/lib/i18n/locale-context';
 import { useV3Editor } from './v3-editor-context';
 import { V3LayerDataPanel } from './v3-layer-data-panel';
+import { LayerAttachmentsActions } from './layer-attachments-actions';
 import { parseApiError } from '@/lib/api-error';
 
 /**
@@ -71,13 +72,16 @@ export function V3DataSection({
 export function V3StructureSection({
   itemId,
   canEdit,
+  canAdmin = false,
 }: {
   itemId: string;
   canEdit: boolean;
+  /** Owner or admin: may download or delete a layer's attachments. */
+  canAdmin?: boolean;
 }) {
   const t = useT();
   const router = useRouter();
-  const { data, setData, dirty, markSaved } = useV3Editor();
+  const { data, setData, dirty, markSaved, initial } = useV3Editor();
   const [pendingImports, setPendingImports] = useState<PendingFileImport[]>(
     [],
   );
@@ -90,6 +94,7 @@ export function V3StructureSection({
   const [attachmentCounts, setAttachmentCounts] = useState<
     Record<string, number>
   >({});
+  const [countsTick, setCountsTick] = useState(0);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -109,7 +114,7 @@ export function V3StructureSection({
     return () => {
       cancelled = true;
     };
-  }, [itemId]);
+  }, [itemId, countsTick]);
 
   async function save() {
     setError(null);
@@ -208,6 +213,27 @@ export function V3StructureSection({
           value={data}
           onChange={setData}
           attachmentCounts={attachmentCounts}
+          renderAttachmentActions={(layer) => {
+            // Download-all and delete-all act on the saved layer, so
+            // they appear only once "off" has been saved, and only for
+            // the owner or an admin (the server enforces both).
+            const savedOff =
+              initial.layers.find((l) => l.id === layer.id)
+                ?.attachmentsEnabled === false;
+            if (!canAdmin || !savedOff || dirty) return null;
+            return (
+              <LayerAttachmentsActions
+                itemId={itemId}
+                layerId={layer.id}
+                layerName={layer.name}
+                count={attachmentCounts[layer.id] ?? 0}
+                onDeleted={() => {
+                  setCountsTick((n) => n + 1);
+                  startTransition(() => router.refresh());
+                }}
+              />
+            );
+          }}
           onPendingFileImport={(entry) =>
             setPendingImports((prev) => [...prev, entry])
           }

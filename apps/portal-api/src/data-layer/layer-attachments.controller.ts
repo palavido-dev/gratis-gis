@@ -1,12 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  BadRequestException,
+  Body,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   NotFoundException,
   Param,
   Query,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
@@ -17,6 +27,13 @@ import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import { assertAttachmentAccess } from './attachments-access.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
+
+class DeleteLayerAttachmentsDto {
+  /** The layer's table name, typed by the person as confirmation. */
+  @IsString()
+  @MaxLength(200)
+  confirm!: string;
+}
 
 class ListLayerAttachmentsQuery {
   /**
@@ -74,6 +91,91 @@ export class DataLayerLayerAttachmentsController {
       all: query.all === true,
       access,
     });
+  }
+
+  /**
+   * The layer, once the caller is known to be its owner or an admin.
+   * Download-all and delete-all are the owner's tools for retiring a
+   * layer's attachments, so share holders do not get them.
+   */
+  private async adminLayer(user: AuthUser, itemId: string, layerId: string) {
+    const item = await this.items.get(user, itemId);
+    if (item.type !== 'data_layer') {
+      throw new NotFoundException('Not a data_layer item');
+    }
+    if (!this.sharing.canAdmin(user, item)) {
+      throw new ForbiddenException(
+        'Only the owner or an admin can do this for a whole layer',
+      );
+    }
+    const layer = (
+      (item.data as {
+        layers?: Array<{
+          id: string;
+          name?: string;
+          attachmentsEnabled?: boolean;
+        }>;
+      } | null)?.layers ?? []
+    ).find((l) => l.id === layerId);
+    if (!layer) {
+      throw new NotFoundException(
+        `Layer ${layerId} is not part of this item's schema`,
+      );
+    }
+    return layer;
+  }
+
+  /** Every attachment on the layer as one zip. Owner or admin. */
+  @Get('zip')
+  async downloadAll(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.adminLayer(user, itemId, layerId);
+    const dir = await mkdtemp(join(tmpdir(), 'layer-attachments-'));
+    const zipPath = join(dir, 'attachments.zip');
+    try {
+      await this.attachments.zipForLayer(itemId, layerId, zipPath);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${layerId.replace(/[^A-Za-z0-9_-]/g, '_')}-attachments.zip"`,
+      );
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      await pipeline(createReadStream(zipPath), res);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  /**
+   * Delete every attachment on a layer. Owner or admin only, only
+   * while attachments are switched off on the layer (turning them off
+   * never deletes anything by itself), and only with the layer's table
+   * name typed back as confirmation.
+   */
+  @Delete()
+  async removeAll(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() dto: DeleteLayerAttachmentsDto,
+  ): Promise<{ deleted: number }> {
+    const layer = await this.adminLayer(user, itemId, layerId);
+    if (layer.attachmentsEnabled !== false) {
+      throw new BadRequestException(
+        'Turn attachments off for this layer before deleting its attachments',
+      );
+    }
+    if (!layer.name || dto.confirm !== layer.name) {
+      throw new BadRequestException(
+        'Type the layer name exactly to confirm',
+      );
+    }
+    const deleted = await this.attachments.removeAllForLayer(itemId, layerId);
+    return { deleted };
   }
 }
 
