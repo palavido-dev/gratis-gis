@@ -297,3 +297,36 @@ data class TrackPointEntity(
   val fixAtMs: Long,
   val source: String,
 )
+
+/**
+ * One feature this phone saved, kept after it is sent so the map can list "what I did today"
+ * and zoom back to it. One row per feature: a later save replaces the earlier one, and an
+ * insert stays an insert when it is edited again. [lat] and [lon] are the middle of the
+ * geometry, or null for a feature with none. Rows older than [SubmissionEntity.KEEP_DAYS]
+ * days are dropped.
+ */
+@Entity(tableName = "submission", indices = [Index(value = ["collectionId", "at"])])
+data class SubmissionEntity(
+  /** `collectionId|dataLayerId|layerKey|globalId`. */
+  @PrimaryKey val id: String,
+  val collectionId: String,
+  val dataLayerId: String,
+  val layerKey: String,
+  val globalId: String,
+  /** insert, update or delete: what the person did first today. */
+  val op: String,
+  /** ISO 8601, UTC: when it was last saved. */
+  val at: String,
+  val lat: Double? = null,
+  val lon: Double? = null,
+  /** Who saved it and on which portal; see [CollectionEntity.ownerUserId]. */
+  val ownerUserId: String? = null,
+  val portal: String? = null,
+) {
+  companion object {
+    const val KEEP_DAYS = 30L
+
+    fun idOf(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) =
+      "$collectionId|$dataLayerId|$layerKey|$globalId"
+  }
+}
