@@ -240,7 +240,11 @@ class FormCaptureViewModel(
         app.photoResults.photos.collect {
           if (closed) return@collect
           val mine = it[LAYER_ATTACHMENTS_KEY].orEmpty()
-          if (mine != _state.value.attachments) _state.update { st -> st.copy(attachments = mine) }
+          if (mine != _state.value.attachments) {
+            _state.update { st -> st.copy(attachments = mine) }
+            // The draft is what leads back to these held photos, so it follows the list.
+            runCatching { persist() }
+          }
           applyPhotos(s, it)
         }
       }
@@ -515,8 +519,8 @@ class FormCaptureViewModel(
       val id = _state.value.draftId
       // A feature placed on the map is worth keeping even with no answers
       // yet: it carries the place, which is the work. Only a draft with
-      // neither is not.
-      if (snap.response.isEmpty() && geometry == null) {
+      // neither is not. Held photos count too: the draft is how they are found again.
+      if (snap.response.isEmpty() && geometry == null && _state.value.attachments.isEmpty()) {
         app.db.drafts().delete(id)
         return
       }
