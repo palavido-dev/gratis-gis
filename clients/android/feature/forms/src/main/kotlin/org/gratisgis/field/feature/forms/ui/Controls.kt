@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -196,7 +196,8 @@ private fun ChoicePicker(
       }
       // Lazy, so a list of a thousand places costs only the rows on screen.
       LazyColumn(Modifier.heightIn(max = 420.dp).padding(bottom = 16.dp)) {
-        items(shown, key = { it.value }) { c ->
+        // Keyed by position: an author can repeat a value, and a repeated key would crash the list.
+        itemsIndexed(shown, key = { i, _ -> i }) { _, c ->
           Row(
             modifier = Modifier
               .fillMaxWidth()

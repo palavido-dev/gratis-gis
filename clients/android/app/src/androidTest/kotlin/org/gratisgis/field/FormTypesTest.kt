@@ -205,6 +205,20 @@ class FormTypesTest {
   }
 
   @Test
+  fun aRepeatedChoiceValueDoesNotBreakTheChoiceSheet() {
+    val dup = """{"value":"x","label":"First"},{"value":"x","label":"Second"},""" +
+      (1..7).joinToString(",") { """{"value":"c$it","label":"Choice $it"}""" }
+    openForm(schema("""{"id":"d","type":"select-one","label":"Pick","appearance":"dropdown","choices":[$dup]}"""))
+    click("form.dropdown.d")
+    flow.waitForTag("form.picker.search.d")
+    flow.waitFor(what = "both rows with the repeated value") {
+      compose.onAllNodesWithTag("form.choice.d.x").fetchSemanticsNodes().size == 2
+    }
+    click("form.choice.d.c3")
+    flow.waitFor(what = "the answer to be kept") { draftHas("c3") }
+  }
+
+  @Test
   fun aRequiredAnswerInsideAnEntryBlocksSubmitWithItsOwnMessage() {
     openForm(schema(visits))
     click("form.repeat.add.visits")
