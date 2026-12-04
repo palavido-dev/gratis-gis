@@ -52,6 +52,21 @@ class PortalClientTest {
   }
 
   @Test
+  fun collectionsWithoutAMapAreLeftOutOfTheList() = runTest {
+    val engine = MockEngine {
+      respond(
+        """[{"id":"a","title":"A","type":"data_collection","data":{"mapId":"m1"}},
+           {"id":"b","title":"B","type":"data_collection","data":{"targets":[],"entry":"form"}}]""",
+        HttpStatusCode.OK,
+        jsonHeaders,
+      )
+    }
+    PortalClient("https://portal.example/api", FakeTokens("tok"), engine).use { client ->
+      assertEquals(listOf("a"), client.listCollections().map { it.id })
+    }
+  }
+
+  @Test
   fun refreshesOnceOn401AndRetries() = runTest {
     var calls = 0
     val engine = MockEngine { request ->

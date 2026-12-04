@@ -99,6 +99,13 @@ data class ItemSummary(
   val data: JsonObject? = null,
 )
 
+/** False for a collection that is explicitly mapless; unknown data counts as mapped. */
+fun ItemSummary.hasMap(): Boolean {
+  val d = data ?: return true
+  val v = d["mapId"] as? kotlinx.serialization.json.JsonPrimitive ?: return false
+  return v.isString && v.content.isNotEmpty()
+}
+
 /**
  * One observation from `GET .../layers/{key}/delta?since=N`
  * (R1-layer-delta-sync / #328). `entity` is the stable feature id

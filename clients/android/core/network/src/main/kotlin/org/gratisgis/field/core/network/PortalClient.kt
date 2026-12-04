@@ -90,13 +90,17 @@ class PortalClient(
     }
   }
 
-  /** `GET /api/items?type=data_collection&full=1`. */
+  /**
+   * `GET /api/items?type=data_collection&full=1`. A collection whose data
+   * carries no `mapId` (a form-first collection) is left out: the app opens
+   * and downloads collections through their map, so it cannot use one yet.
+   */
   suspend fun listCollections(limit: Int = 200): List<ItemSummary> =
     http.get("items") {
       parameter("type", "data_collection")
       parameter("full", "1")
       parameter("limit", limit)
-    }.body()
+    }.body<List<ItemSummary>>().filter { it.hasMap() }
 
   /** `GET /api/items/{id}`. */
   suspend fun getItem(id: String): ItemSummary = http.get("items/$id").body()
