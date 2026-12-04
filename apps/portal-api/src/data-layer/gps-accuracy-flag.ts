@@ -57,11 +57,11 @@ export function withoutGpsReviewFields(
 ): Record<string, unknown> | undefined {
   if (!properties) return properties;
   const protectedNames = gpsReviewFieldNames(fields);
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(properties)) {
-    if (!protectedNames.has(k)) out[k] = v;
-  }
-  return out;
+  const kept = Object.entries(properties).filter(
+    ([k]) =>
+      !protectedNames.has(k) && k !== '__proto__' && k !== 'constructor' && k !== 'prototype',
+  );
+  return Object.fromEntries(kept);
 }
 
 export function applyAccuracyRequirement<F extends { properties?: Record<string, unknown> }>(
