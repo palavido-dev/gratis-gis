@@ -41,6 +41,7 @@ import type {
   ArcgisServiceData,
   BasemapData,
   DataCollectionData,
+  DataCollectionTarget,
   DataLayerDataV3,
   DerivedLayerData,
   FileData,
@@ -100,6 +101,7 @@ import {
   type ServiceProbeResult,
 } from '@/lib/service-probe';
 import { DataCollectionBuilder } from './data-collection-builder';
+import { DataCollectionTargetsBuilder } from './data-collection-targets-builder';
 import { PostgisConnectionBuilder } from './postgis-connection-builder';
 import { BasemapConfigSection } from '../_components/basemap-config-section';
 import { enqueueStagedLayerImports } from '@/lib/staged-layer-import';
@@ -593,6 +595,13 @@ export function NewItemWizard({
   const [dataCollectionMapId, setDataCollectionMapId] = useState<string | null>(
     null,
   );
+  // Map-first (pick a map) or form-first (pick tables and layers).
+  const [dataCollectionMode, setDataCollectionMode] = useState<'map' | 'form'>(
+    'map',
+  );
+  const [dataCollectionTargets, setDataCollectionTargets] = useState<
+    DataCollectionTarget[]
+  >([]);
 
   // #296: file item upload state. The wizard does the presign + PUT
   // up front so the item is fully populated on create -- no "create
@@ -1378,15 +1387,28 @@ export function NewItemWizard({
       // falls through to schema-derived forms (Field Maps default)
       // and online-only mode until an author opts in on the detail
       // page.
-      if (!dataCollectionMapId) {
-        setError('Pick a map for this data collection.');
-        return;
+      if (dataCollectionMode === 'form') {
+        if (dataCollectionTargets.length === 0) {
+          setError('Pick at least one table or layer for this data collection.');
+          return;
+        }
+        const dc: DataCollectionData = {
+          version: 1,
+          entry: 'form',
+          targets: dataCollectionTargets,
+        };
+        data = dc;
+      } else {
+        if (!dataCollectionMapId) {
+          setError('Pick a map for this data collection.');
+          return;
+        }
+        const dc: DataCollectionData = {
+          version: 1,
+          mapId: dataCollectionMapId,
+        };
+        data = dc;
       }
-      const dc: DataCollectionData = {
-        version: 1,
-        mapId: dataCollectionMapId,
-      };
-      data = dc;
     } else if (type === 'service') {
       // #304 slice 3: unified Connected Service probe-or-bail.
       // The wizard requires a successful auto-detect probe so the
@@ -2218,10 +2240,54 @@ export function NewItemWizard({
       ) : null}
 
       {type === 'data_collection' ? (
-        <DataCollectionBuilder
-          value={dataCollectionMapId}
-          onChange={setDataCollectionMapId}
-        />
+        <>
+          <fieldset className="space-y-2 rounded-md border border-border bg-surface-1 p-4">
+            <legend className="px-1 text-sm font-semibold">
+              {t('dataCollectionMode.label')}
+            </legend>
+            {(['map', 'form'] as const).map((m) => (
+              <label
+                key={m}
+                className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 ${
+                  dataCollectionMode === m
+                    ? 'border-accent bg-accent/10'
+                    : 'border-border bg-surface-0'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="data-collection-mode"
+                  checked={dataCollectionMode === m}
+                  onChange={() => setDataCollectionMode(m)}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-ink-0">
+                    {t(m === 'map' ? 'dataCollectionMode.map' : 'dataCollectionMode.form')}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    {t(
+                      m === 'map'
+                        ? 'dataCollectionMode.mapHelp'
+                        : 'dataCollectionMode.formHelp',
+                    )}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          {dataCollectionMode === 'map' ? (
+            <DataCollectionBuilder
+              value={dataCollectionMapId}
+              onChange={setDataCollectionMapId}
+            />
+          ) : (
+            <DataCollectionTargetsBuilder
+              value={dataCollectionTargets}
+              onChange={setDataCollectionTargets}
+            />
+          )}
+        </>
       ) : null}
 
       {type === 'postgis_connection' ? (

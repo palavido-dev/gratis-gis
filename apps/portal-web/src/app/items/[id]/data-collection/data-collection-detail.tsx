@@ -13,6 +13,7 @@ import type { DataCollectionData, Item } from '@gratis-gis/shared-types';
 import { FieldHandoff } from '@/components/field-handoff';
 import { OfflineAreasPanel } from './offline-areas-panel';
 import { OwnEditWindowPanel } from './own-edit-window-panel';
+import { EntryPanel } from './entry-panel';
 
 /**
  * Detail body for a `data_collection` item (#141).
@@ -39,7 +40,11 @@ export function DataCollectionDetail({
 }) {
   const [mapItem, setMapItem] = useState<Item | null | undefined>(undefined);
 
+  const hasMap = typeof initial.mapId === 'string' && initial.mapId.length > 0;
+  const targets = initial.targets ?? [];
+
   useEffect(() => {
+    if (!hasMap) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -57,7 +62,7 @@ export function DataCollectionDetail({
     return () => {
       cancelled = true;
     };
-  }, [initial.mapId]);
+  }, [hasMap, initial.mapId]);
 
   const bindings = Object.entries(initial.formBindings ?? {});
 
@@ -82,6 +87,26 @@ export function DataCollectionDetail({
         </div>
       </header>
 
+      {!hasMap ? (
+        <section className="rounded-md border border-border bg-surface-1 p-4">
+          <h3 className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
+            <ClipboardList className="h-3.5 w-3.5" />
+            Collects into
+          </h3>
+          <ul className="space-y-1 text-sm">
+            {targets.map((tg) => (
+              <li key={`${tg.dataLayerId}:${tg.layerKey ?? ''}`}>
+                <Link
+                  href={`/items/${tg.dataLayerId}`}
+                  className="text-accent hover:underline"
+                >
+                  {tg.layerKey ?? tg.dataLayerId}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : (
       <section className="rounded-md border border-border bg-surface-1 p-4">
         <h3 className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
           <MapIcon className="h-3.5 w-3.5" />
@@ -106,6 +131,7 @@ export function DataCollectionDetail({
           </Link>
         )}
       </section>
+      )}
 
       {bindings.length > 0 ? (
         <section className="rounded-md border border-border bg-surface-1 p-4">
@@ -157,9 +183,13 @@ export function DataCollectionDetail({
         </div>
       </section>
 
+      <EntryPanel itemId={itemId} data={initial} canEdit={canEdit} />
+
       <OwnEditWindowPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
-      <OfflineAreasPanel itemId={itemId} data={initial} canEdit={canEdit} />
+      {hasMap ? (
+        <OfflineAreasPanel itemId={itemId} data={initial} canEdit={canEdit} />
+      ) : null}
     </div>
   );
 }
