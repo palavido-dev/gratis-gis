@@ -288,7 +288,7 @@ fun CaptureOverlay(
 private const val LOCATE_ZOOM = 17.0
 
 /** Each side of the GPS pill: the zoom column's width plus its margin and a gap, so the pill never covers it. */
-private val PILL_SIDE_CLEARANCE = 72.dp
+private val PILL_SIDE_CLEARANCE = Spacing.mapControl + 24.dp
 
 @Composable
 fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier = Modifier) {
