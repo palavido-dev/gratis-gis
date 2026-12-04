@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: editing an existing record has the same Photos section, so photos can be added to a record after it was collected. They are held until Save, then uploaded as the record's attachments; a photo alone queues no property update. Leaving without saving drops them.
 - Android field app: every form has a Photos section for the record itself, whether or not the form has a photo question, with Add photo and From gallery. Photos are held on the device and uploaded as the new record's attachments. A layer that has attachments turned off shows no Photos section.
 - Android field app: the Collections home shows each collection as a card like the web app: a thumbnail tile with a green or grey status dot, a large title, a Manage chip in place of the three-dot button, and a chevron.
 - Android field app: the feature details sheet shows its "Queued" state as a pill, right-aligns values, gives Edit and Move full-finger height, and moves Delete apart below them.

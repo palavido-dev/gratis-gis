@@ -232,6 +232,40 @@ class FeatureEditTest {
   }
 
   @Test
+  fun photosAddedToAnExistingRecordGoUpAsAttachmentsWithNoPatch() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.takePhoto("_attachments")
+    compose.onNodeWithTag("form.submit").performClick()
+    flow.waitFor(what = "the photo released") {
+      runBlocking(Dispatchers.IO) { app.db.blobs().all() }.singleOrNull()?.state == BlobStates.PENDING
+    }
+    val held = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
+    assertNull("a record photo belongs to no question", held.fieldKey)
+    assertTrue("a photo alone changes no property, so no update is queued", queue().none { it.op == "update" })
+
+    app.connectivity.setOverride(null)
+    drain()
+    assertTrue("sent as an attachment of the existing feature", portal.requestsTo("/features/feat-point-1/attachments").isNotEmpty())
+    assertTrue(portal.requests.none { it.method == "PATCH" })
+    assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+  }
+
+  @Test
+  fun leavingAnEditWithoutSavingDropsTheRecordPhotosTakenInIt() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.takePhoto("_attachments")
+    assertEquals(1, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
+    flow.tap("form.back")
+    flow.waitFor(what = "the photo dropped") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty() }
+  }
+
+  @Test
   fun reApplyingAConflictedUpdateSendsItsPhotoToo() {
     openMap(FieldFlow.PHOTO_FORM)
     tapFirstPoint()
