@@ -14,6 +14,11 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -171,7 +176,19 @@ private fun RepeatGroup(
           HorizontalDivider()
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Text("#${i + 1}", style = MaterialTheme.typography.labelLarge)
-            TextButton(onClick = { cb.onRemoveEntry(path, i) }, modifier = Modifier.testTag("form.repeat.remove.$path.$i")) {
+            var removing by remember(path, i) { mutableStateOf(false) }
+            if (removing) {
+              ConfirmDiscardDialog(
+                title = stringResource(R.string.form_entry_remove_title),
+                message = stringResource(R.string.form_entry_remove_message),
+                confirmText = stringResource(R.string.form_remove_entry),
+                confirmTag = "form.repeat.remove.confirm.$path.$i",
+                keepTag = "form.repeat.remove.keep.$path.$i",
+                onConfirm = { removing = false; cb.onRemoveEntry(path, i) },
+                onKeep = { removing = false },
+              )
+            }
+            TextButton(onClick = { removing = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("form.repeat.remove.$path.$i")) {
               Text(stringResource(R.string.form_remove_entry))
             }
           }

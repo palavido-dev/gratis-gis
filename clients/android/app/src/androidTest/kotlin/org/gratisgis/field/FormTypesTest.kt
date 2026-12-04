@@ -162,6 +162,14 @@ class FormTypesTest {
     Screenshots.captureScreen("form-repeat-two-entries")
 
     click("form.repeat.remove.visits.0")
+    // Removing an entry asks first; Keep leaves both, Remove drops the first.
+    flow.waitForTag("form.repeat.remove.keep.visits.0")
+    click("form.repeat.remove.keep.visits.0")
+    flow.waitFor(what = "the dialog to close") { absent("form.repeat.remove.keep.visits.0") }
+    assertTrue(!absent("form.input.visits[1].v"))
+    click("form.repeat.remove.visits.0")
+    flow.waitForTag("form.repeat.remove.confirm.visits.0")
+    click("form.repeat.remove.confirm.visits.0")
     flow.waitFor(what = "the first entry to go") { absent("form.input.visits[1].v") }
     // The second entry moved up and its text with it.
     flow.waitFor(what = "the text to follow") { draftHas("second") && !draftHas("first") }
@@ -295,6 +303,13 @@ class FormTypesTest {
 
     // Clear throws it away, file and row; drawing again makes a new one.
     click("form.sign.redo.sig")
+    flow.waitForTag("form.sign.clear.keep.sig")
+    click("form.sign.clear.keep.sig")
+    flow.waitFor(what = "the dialog to close") { absent("form.sign.clear.keep.sig") }
+    assertEquals(1, blobs().size)
+    click("form.sign.redo.sig")
+    flow.waitForTag("form.sign.clear.confirm.sig")
+    click("form.sign.clear.confirm.sig")
     flow.waitFor(what = "the signature to go") { blobs().isEmpty() }
     flow.waitForTag("form.sign.pad.sig")
     drawOnPad()

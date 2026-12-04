@@ -49,8 +49,12 @@
     <string name="form_drift_review">Relire les réponses</string>
     <string name="form_file_too_large">Ce fichier dépasse %1$s, la limite de cette question.</string>
     <string name="form_change_on_web">À modifier sur le web</string>
-    <string name="form_discard_title">Supprimer ce fichier ?</string>
+    <string name="form_discard_title">Supprimer ce fichier ?</string>
     <string name="form_discard_message">Il sera supprimé de cet appareil et ne sera pas envoyé.</string>
     <string name="form_discard_confirm">Supprimer</string>
     <string name="form_discard_keep">Conserver</string>
+    <string name="form_signature_clear_title">Effacer cette signature ?</string>
+    <string name="form_signature_clear_message">La signature enregistrée est supprimée et doit être redessinée.</string>
+    <string name="form_entry_remove_title">Supprimer cette entrée ?</string>
+    <string name="form_entry_remove_message">L’entrée et tout son contenu, photos comprises, est supprimé de ce formulaire.</string>
 </resources>

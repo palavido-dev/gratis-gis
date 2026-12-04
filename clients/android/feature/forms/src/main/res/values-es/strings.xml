@@ -53,4 +53,8 @@
     <string name="form_discard_message">Se eliminará de este dispositivo y no se enviará.</string>
     <string name="form_discard_confirm">Descartar</string>
     <string name="form_discard_keep">Conservar</string>
+    <string name="form_signature_clear_title">¿Borrar esta firma?</string>
+    <string name="form_signature_clear_message">La firma guardada se elimina y hay que volver a dibujarla.</string>
+    <string name="form_entry_remove_title">¿Quitar esta entrada?</string>
+    <string name="form_entry_remove_message">La entrada y todo lo que contiene, fotos incluidas, se elimina de este formulario.</string>
 </resources>

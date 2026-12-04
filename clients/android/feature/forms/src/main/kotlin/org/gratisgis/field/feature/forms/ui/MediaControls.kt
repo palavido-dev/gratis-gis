@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -93,22 +94,14 @@ internal fun BlobQuestion(
   // A wet or dirty screen makes phantom touches, so a delete asks first.
   var discarding by remember(path) { mutableStateOf<String?>(null) }
   discarding?.let { b ->
-    AlertDialog(
-      onDismissRequest = { discarding = null },
-      title = { Text(stringResource(R.string.form_discard_title)) },
-      text = { Text(stringResource(R.string.form_discard_message)) },
-      confirmButton = {
-        TextButton(
-          onClick = { discarding = null; onRemove(b) },
-          modifier = Modifier.heightIn(min = 56.dp).testTag("form.$tagKind.discard.confirm.$path"),
-        ) { Text(stringResource(R.string.form_discard_confirm)) }
-      },
-      dismissButton = {
-        TextButton(
-          onClick = { discarding = null },
-          modifier = Modifier.heightIn(min = 56.dp).testTag("form.$tagKind.discard.keep.$path"),
-        ) { Text(stringResource(R.string.form_discard_keep)) }
-      },
+    ConfirmDiscardDialog(
+      title = stringResource(R.string.form_discard_title),
+      message = stringResource(R.string.form_discard_message),
+      confirmText = stringResource(R.string.form_discard_confirm),
+      confirmTag = "form.$tagKind.discard.confirm.$path",
+      keepTag = "form.$tagKind.discard.keep.$path",
+      onConfirm = { discarding = null; onRemove(b) },
+      onKeep = { discarding = null },
     )
   }
   Column(modifier = Modifier.testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -160,6 +153,36 @@ internal fun BlobQuestion(
       }
     }
   }
+}
+
+/** A confirm for a delete: a wet or dirty screen makes phantom touches, so nothing is lost on one tap. */
+@Composable
+internal fun ConfirmDiscardDialog(
+  title: String,
+  message: String,
+  confirmText: String,
+  confirmTag: String,
+  keepTag: String,
+  onConfirm: () -> Unit,
+  onKeep: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onKeep,
+    title = { Text(title) },
+    text = { Text(message) },
+    confirmButton = {
+      TextButton(
+        onClick = onConfirm,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.heightIn(min = 56.dp).testTag(confirmTag),
+      ) { Text(confirmText) }
+    },
+    dismissButton = {
+      TextButton(onClick = onKeep, modifier = Modifier.heightIn(min = 56.dp).testTag(keepTag)) {
+        Text(stringResource(R.string.form_discard_keep))
+      }
+    },
+  )
 }
 
 /** The picture of a stored image, or a plain tile while it loads or when it is not one. */
@@ -217,13 +240,25 @@ internal fun SignatureQuestion(
   onSave: (ByteArray) -> Unit,
   onRemove: (String) -> Unit,
 ) {
+  var clearing by remember(path) { mutableStateOf(false) }
+  if (clearing) {
+    ConfirmDiscardDialog(
+      title = stringResource(R.string.form_signature_clear_title),
+      message = stringResource(R.string.form_signature_clear_message),
+      confirmText = stringResource(R.string.form_clear),
+      confirmTag = "form.sign.clear.confirm.$path",
+      keepTag = "form.sign.clear.keep.$path",
+      onConfirm = { clearing = false; blobIds.firstOrNull()?.let(onRemove) },
+      onKeep = { clearing = false },
+    )
+  }
   Column(modifier = Modifier.testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Text(label, style = MaterialTheme.typography.labelLarge)
+    Text(label, style = questionLabelStyle())
     if (blobIds.isNotEmpty()) {
       val b = blobIds.first()
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.testTag("form.sign.saved.$path")) { BlobThumbnail(b, blobs[b]) }
-        if (enabled) TextButton(onClick = { onRemove(b) }, modifier = Modifier.testTag("form.sign.redo.$path")) {
+        if (enabled) TextButton(onClick = { clearing = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("form.sign.redo.$path")) {
           Text(stringResource(R.string.form_clear))
         }
       }
