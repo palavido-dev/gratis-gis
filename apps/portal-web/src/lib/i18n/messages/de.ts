@@ -2070,6 +2070,7 @@ export const de: Partial<CatalogShape> = {
   fieldRuntime: {
     pickTypeSheet: 'Feature-Typ zum Hinzufügen wählen',
     featureDetailsSheet: 'Feature-Details',
+    sheetResize: 'Bereich vergrößern oder verkleinern (ziehen oder tippen)',
     queueReadFailed: 'Die Offline-Warteschlange konnte nicht gelesen werden.',
     addFeature: "Feature hinzufügen",
     addFeatureAria: "Feature hinzufügen",

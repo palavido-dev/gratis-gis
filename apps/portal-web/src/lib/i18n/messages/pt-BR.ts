@@ -2067,6 +2067,7 @@ export const ptBR: Partial<CatalogShape> = {
   fieldRuntime: {
     pickTypeSheet: 'Escolha um tipo de feição para adicionar',
     featureDetailsSheet: 'Detalhes da feição',
+    sheetResize: 'Redimensionar o painel (arrastar ou tocar)',
     queueReadFailed: 'Não foi possível ler a fila offline.',
     addFeature: "Adicionar feição",
     addFeatureAria: "Adicionar feição",
