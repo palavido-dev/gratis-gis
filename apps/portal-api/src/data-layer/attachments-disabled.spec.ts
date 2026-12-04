@@ -9,7 +9,10 @@ import { assertAttachmentAccess } from './attachments-access.js';
  * back on restores uploads with nothing lost.
  */
 
-function harness(attachmentsEnabled: boolean | undefined) {
+function harness(
+  attachmentsEnabled: boolean | undefined,
+  canEdit = true,
+) {
   const item = {
     type: 'data_layer',
     data: {
@@ -26,7 +29,9 @@ function harness(attachmentsEnabled: boolean | undefined) {
   };
   const items = {
     get: jest.fn(async () => item),
-    assertCanEdit: jest.fn(async () => undefined),
+    assertCanEdit: jest.fn(async () => {
+      if (!canEdit) throw new ForbiddenException('No edit rights');
+    }),
     assertLayerEditingEnabled: jest.fn(),
   };
   const sharing = {
@@ -40,9 +45,10 @@ const user = { id: 'u', orgId: 'o' } as never;
 
 async function run(
   enabled: boolean | undefined,
-  mode: 'download' | 'write',
+  mode: 'download' | 'write' | 'remove',
+  canEdit = true,
 ) {
-  const { items, sharing } = harness(enabled);
+  const { items, sharing } = harness(enabled, canEdit);
   return assertAttachmentAccess(
     items as never,
     sharing as never,
@@ -62,6 +68,19 @@ describe('attachments disabled on a layer', () => {
 
   it('still lists and downloads existing attachments', async () => {
     await expect(run(false, 'download')).resolves.toBeDefined();
+  });
+
+  it('still lets existing attachments be removed', async () => {
+    await expect(run(false, 'remove')).resolves.toBeDefined();
+  });
+
+  it('does not let someone without edit rights remove, on or off', async () => {
+    await expect(run(false, 'remove', false)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(run(true, 'remove', false)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
   });
 
   it('accepts new attachments when enabled', async () => {

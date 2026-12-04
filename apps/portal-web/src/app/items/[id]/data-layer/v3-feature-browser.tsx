@@ -551,7 +551,8 @@ export function V3FeatureBrowser({
                       itemId={itemId}
                       layerId={layer.id}
                       featureId={attachmentsOpenFor}
-                      canEdit={canEdit && attachmentsOn}
+                      canEdit={canEdit}
+                      canAdd={attachmentsOn}
                     />
                   </td>
                 </tr>
