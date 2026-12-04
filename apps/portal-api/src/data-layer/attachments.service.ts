@@ -111,6 +111,22 @@ export class DataLayerAttachmentsService {
   }
 
   /**
+   * How many attachments each layer of an item holds. Feeds the
+   * "attachments are kept when you turn them off" notice in the
+   * layer settings and the portal data browser.
+   */
+  async countsByLayer(itemId: string): Promise<Record<string, number>> {
+    const rows = await this.prisma.featureAttachment.groupBy({
+      by: ['layerId'],
+      where: { itemId },
+      _count: { _all: true },
+    });
+    const out: Record<string, number> = {};
+    for (const r of rows) out[r.layerId] = r._count._all;
+    return out;
+  }
+
+  /**
    * Layer-wide attachment inventory (#226). Pass `featureIds` to
    * scope the query, or `all: true` for every attachment on the
    * layer. Returns groups keyed by featureId so callers don't have

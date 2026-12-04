@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Loader2, Plus, Save, X } from 'lucide-react';
 import type {
@@ -85,7 +85,31 @@ export function V3StructureSection({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
-
+  // Saved attachment counts per layer, so switching attachments off
+  // on a layer that has some can say plainly that they are kept.
+  const [attachmentCounts, setAttachmentCounts] = useState<
+    Record<string, number>
+  >({});
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/portal/items/${itemId}/attachment-counts`,
+        );
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          counts?: Record<string, number>;
+        };
+        if (!cancelled) setAttachmentCounts(body.counts ?? {});
+      } catch {
+        // The notice is a courtesy; the toggle works without it.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [itemId]);
 
   async function save() {
     setError(null);
@@ -183,6 +207,7 @@ export function V3StructureSection({
         <DataLayerBuilder
           value={data}
           onChange={setData}
+          attachmentCounts={attachmentCounts}
           onPendingFileImport={(entry) =>
             setPendingImports((prev) => [...prev, entry])
           }
