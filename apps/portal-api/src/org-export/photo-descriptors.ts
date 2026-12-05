@@ -5,6 +5,8 @@
  * in the feature's attributes (sometimes as JSON text inside a string).
  * This pulls those descriptors out so the export can carry the files.
  */
+import { isKeyOfKind } from '../storage/object-keys.js';
+
 export interface PhotoDescriptor {
   key: string;
   name: string;
@@ -12,14 +14,12 @@ export interface PhotoDescriptor {
   sizeBytes: number;
 }
 
-const KEY = /^feature-attachment\/(?:o\/[0-9a-f-]{36}\/)?[0-9a-fA-F-]{36}$/;
-
 export function photoDescriptors(value: unknown, depth = 0): PhotoDescriptor[] {
   const out: PhotoDescriptor[] = [];
   if (depth > 6 || value == null) return out;
   if (typeof value === 'string') {
     const t = value.trimStart();
-    if ((t.startsWith('[') || t.startsWith('{')) && value.includes('feature-attachment/')) {
+    if ((t.startsWith('[') || t.startsWith('{')) && value.includes('"key"')) {
       try {
         return photoDescriptors(JSON.parse(value) as unknown, depth + 1);
       } catch {
@@ -34,7 +34,7 @@ export function photoDescriptors(value: unknown, depth = 0): PhotoDescriptor[] {
   }
   if (typeof value === 'object') {
     const o = value as Record<string, unknown>;
-    if (typeof o.key === 'string' && KEY.test(o.key)) {
+    if (typeof o.key === 'string' && isKeyOfKind(o.key, 'feature-attachment')) {
       out.push({
         key: o.key,
         name: typeof o.name === 'string' && o.name ? o.name : o.key.split('/').pop()!,
