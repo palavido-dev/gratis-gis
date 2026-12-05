@@ -3,6 +3,8 @@ package org.gratisgis.field
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -118,5 +120,28 @@ class HelpScreenshotsTest {
     flow.waitForTag("navigate.panel")
     flow.waitForTag("navigate.distance")
     Screenshots.captureScreen("navigate")
+  }
+
+  @Test
+  fun streamingALine() {
+    val source = openMapWithPoints()
+    flow.tap("capture.add")
+    flow.tap("capture.template.lines")
+    source.emit(38.3580, -81.6350, accuracyM = 3.0)
+    flow.waitFor(what = "the stream button enabled") {
+      compose.onAllNodes(hasTestTag("capture.stream_start") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag("capture.stream_start").performClick()
+    flow.waitForTag("capture.stream_status")
+    // About 5.5 m a step: past the 3 m spacing each time.
+    for (i in 1..6) {
+      source.emit(38.3580 + i * 0.00005, -81.6350, accuracyM = 3.0)
+      Thread.sleep(300)
+      compose.waitForIdle()
+    }
+    // One poor fix, so the skipped count shows.
+    source.emit(38.3584, -81.6350, accuracyM = 60.0)
+    compose.waitForIdle()
+    Screenshots.captureScreen("stream-panel")
   }
 }
