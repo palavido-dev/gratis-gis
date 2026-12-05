@@ -74,4 +74,8 @@
     <string name="navigate_calibrate">A bússola parece instável. Afaste-se de veículos e metal, ou faça um oito com o celular.</string>
     <string name="navigate_gps_rough">O GPS está impreciso agora, então a distância pode variar cerca de quanto a precisão indica.</string>
     <string name="capture_tap_hint">Toque no mapa ou arraste-o para posicionar</string>
+    <string name="capture_accuracy_title">A posição GPS não é precisa o bastante</string>
+    <string name="capture_accuracy_body">Sua posição tem precisão de %1$s m. Esta coleção pede %2$s m ou melhor. Você pode esperar uma posição melhor ou capturar o ponto mesmo assim, e ele será marcado para revisão.</string>
+    <string name="capture_accuracy_wait">Aguardar uma posição melhor</string>
+    <string name="capture_accuracy_anyway">Capturar mesmo assim</string>
 </resources>

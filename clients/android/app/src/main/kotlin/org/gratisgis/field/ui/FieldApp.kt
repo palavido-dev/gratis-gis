@@ -63,6 +63,7 @@ import org.gratisgis.field.ui.recent.RecentSheet
 import org.gratisgis.field.ui.formcapture.FormLocationBar
 import org.gratisgis.field.core.location.GpsBanners
 import org.gratisgis.field.feature.capture.Reticle
+import org.gratisgis.field.feature.capture.R as CaptureR
 import org.gratisgis.field.feature.capture.Geometries
 import org.gratisgis.field.feature.capture.Measure
 import org.gratisgis.field.core.design.SheetSnap
@@ -243,6 +244,7 @@ fun FieldApp(viewModel: HomeViewModel) {
         val themeMode by app.settings.themeModeFlow.collectAsStateWithLifecycle()
         val keepScreenOn by app.settings.keepScreenOnFlow.collectAsStateWithLifecycle()
         val snapToFeatures by app.settings.snapToFeaturesFlow.collectAsStateWithLifecycle()
+        val gpsRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
         PushedScreen("", pop) {
           AccountScreen(
             app.offlineEnvironment,
@@ -255,6 +257,8 @@ fun FieldApp(viewModel: HomeViewModel) {
             onKeepScreenOnChange = { app.settings.keepScreenOn = it },
             snapToFeatures = snapToFeatures,
             onSnapToFeaturesChange = { app.settings.snapToFeatures = it },
+            gpsRequiredM = gpsRequiredM,
+            onGpsRequiredMChange = { app.settings.gpsRequiredM = it },
           )
         }
       }
@@ -353,6 +357,10 @@ private fun MapTab(
 
   // The layers of the collection on screen that can take a new feature.
   var shownCollection by remember { mutableStateOf<String?>(null) }
+  // The owner's GPS accuracy requirement for it, and this device's stricter one: the engine picks the stricter.
+  var collectionRequiredM by remember { mutableStateOf<Double?>(null) }
+  val userRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
+  LaunchedEffect(collectionRequiredM, userRequiredM) { captureVm.setRequirement(collectionRequiredM, userRequiredM) }
   LaunchedEffect(shownCollection) {
     val id = shownCollection
     // Only this account's downloaded copy offers Add. A collection drawn online-only,
@@ -368,8 +376,7 @@ private fun MapTab(
         emptyList()
       }
     }
-    // Streaming skips fixes looser than the owner's requirement (no requirement: the default limit).
-    captureVm.setRequiredAccuracy(requiredM)
+    collectionRequiredM = requiredM
     captureVm.setTemplates(
       layers.mapNotNull { l ->
         val kind = GeometryKind.from(l.geometryType)
@@ -568,6 +575,33 @@ private fun MapTab(
         }
         Reticle(Modifier.align(Alignment.Center).offset(y = -(sheetCovered / 2)), snapped = snap != null)
       }
+      val accuracyWarning by formVm.accuracyWarning.collectAsStateWithLifecycle()
+      accuracyWarning?.let { w ->
+        androidx.compose.material3.AlertDialog(
+          onDismissRequest = formVm::waitForBetterFix,
+          title = { androidx.compose.material3.Text(stringResource(CaptureR.string.capture_accuracy_title)) },
+          text = {
+            androidx.compose.material3.Text(
+              stringResource(
+                CaptureR.string.capture_accuracy_body,
+                w.fix.accuracyM?.let { org.gratisgis.field.feature.capture.formatMetres(it) } ?: "?",
+                org.gratisgis.field.feature.capture.formatMetres(w.requiredM),
+              ),
+            )
+          },
+          confirmButton = {
+            androidx.compose.material3.TextButton(onClick = formVm::waitForBetterFix, modifier = Modifier.testTag("form.accuracy.wait")) {
+              androidx.compose.material3.Text(stringResource(CaptureR.string.capture_accuracy_wait))
+            }
+          },
+          dismissButton = {
+            androidx.compose.material3.TextButton(onClick = formVm::captureAnyway, modifier = Modifier.testTag("form.accuracy.anyway")) {
+              androidx.compose.material3.Text(stringResource(CaptureR.string.capture_accuracy_anyway))
+            }
+          },
+          modifier = Modifier.testTag("form.accuracy"),
+        )
+      }
       val gps by app.locationSource.state.collectAsStateWithLifecycle()
       val freshFix = gps.fix?.takeIf { gps.permissionGranted && !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }
       FieldSheet(
@@ -599,7 +633,7 @@ private fun MapTab(
                 }
               },
               onUseMyLocation = {
-                freshFix?.let { f -> Geometries.toGeoJson(GeometryKind.Point, listOf(LatLon(f.lat, f.lon)))?.let { formVm.placeAt(it, f) } }
+                freshFix?.let { f -> Geometries.toGeoJson(GeometryKind.Point, listOf(LatLon(f.lat, f.lon)))?.let { formVm.useMyLocation(it, f) } }
               },
             )
           },

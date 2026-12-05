@@ -21,6 +21,9 @@ import org.gratisgis.field.feature.map.LatLon
 /** Streaming capture of a line or polygon: vertices drop as you walk. Paused keeps the line and still takes hand-placed vertices. */
 enum class StreamMode { Off, Running, Paused }
 
+/** The point's GPS fix is looser than the requirement (or there is none): ask before capturing it. */
+data class AccuracyWarning(val fix: GpsFix, val requiredM: Double)
+
 enum class CapturePhase { Idle, PickTemplate, Placing }
 
 /** The running average of a point being placed at the GPS fix. */
@@ -46,6 +49,8 @@ data class CaptureUiState(
   /** Fixes skipped for being looser than the accuracy limit, since streaming started. */
   val streamSkipped: Int = 0,
   val streamPolicy: StreamPolicy = StreamPolicy(),
+  /** Set while a point placed at a too-loose fix waits for "Wait for a better fix" or "Capture anyway". */
+  val accuracyWarning: AccuracyWarning? = null,
 ) {
   /** What the map draws for what has been placed so far. */
   val sketch: String? get() = template?.let { Geometries.sketch(it.kind, vertices) }
@@ -149,7 +154,8 @@ class CaptureViewModel(
       return
     }
     addVertex(center)
-    if (t.kind == GeometryKind.Point) finish()
+    // Placed by hand: the live fix is not this point's position, so it is never judged or flagged.
+    if (t.kind == GeometryKind.Point) finish(fix = null)
   }
 
   /** The GPS commit. With averaging on, a point first collects fixes. */
@@ -179,7 +185,7 @@ class CaptureViewModel(
   val rejectLimitM: Double get() = FixAverager.DEFAULT_REJECT_OVER_M
 
   /** Check the geometry with the engine and, when it passes, hand it on. */
-  fun finish(fix: GpsFix? = freshFix()) {
+  fun finish(fix: GpsFix? = freshFix(), skipAccuracyGate: Boolean = false) {
     val s = _state.value
     val t = s.template ?: return
     if (s.busy) return
@@ -188,6 +194,16 @@ class CaptureViewModel(
     _state.update { it.copy(busy = true, stream = if (it.stream == StreamMode.Off) StreamMode.Off else StreamMode.Paused, problems = emptyList(), notice = null) }
     viewModelScope.launch {
       try {
+        // A point placed at the GPS fix must meet the accuracy requirement, or the person decides.
+        val placedAtFix = t.kind == GeometryKind.Point && fix != null &&
+          s.vertices.lastOrNull() == LatLon(fix.lat, fix.lon)
+        if (placedAtFix && !skipAccuracyGate) {
+          val verdict = engine.judge(fix!!.accuracyM, requirement.collectionM, requirement.userM)
+          if (verdict.flag && verdict.requiredM != null) {
+            _state.update { it.copy(busy = false, accuracyWarning = AccuracyWarning(fix, verdict.requiredM)) }
+            return@launch
+          }
+        }
         val problems = engine.validate(geometry, t.kind)
         if (problems.isNotEmpty()) {
           _state.update { it.copy(busy = false, problems = problems) }
@@ -222,6 +238,34 @@ class CaptureViewModel(
   /** Set the spacing and accuracy limit before (or between) streams. */
   fun setStreamPolicy(policy: StreamPolicy) {
     _state.update { it.copy(streamPolicy = policy) }
+  }
+
+  /**
+   * The collection's required accuracy and the person's own stricter one for this device. The shared engine
+   * picks the stricter and never the looser, and that decides both the point warning and streaming's skip limit.
+   */
+  fun setRequirement(collectionM: Double?, userM: Double?) {
+    viewModelScope.launch {
+      val resolved = runCatching { engine.judge(null, collectionM, userM).requiredM }.getOrNull()
+      requirement = Requirement(collectionM, userM)
+      setRequiredAccuracy(resolved)
+    }
+  }
+
+  private data class Requirement(val collectionM: Double?, val userM: Double?)
+
+  private var requirement = Requirement(null, null)
+
+  /** Back off a point that was placed at a loose fix, to try for a better one. */
+  fun waitForBetterFix() {
+    _state.update { it.copy(accuracyWarning = null, vertices = emptyList(), vertexAt = emptyList()) }
+  }
+
+  /** Take the loose fix anyway; the point is stored flagged for review. */
+  fun captureAnyway() {
+    val w = _state.value.accuracyWarning ?: return
+    _state.update { it.copy(accuracyWarning = null) }
+    finish(w.fix, skipAccuracyGate = true)
   }
 
   /** The collection's required accuracy (already made stricter by the device setting), or null for the fallback limit. */

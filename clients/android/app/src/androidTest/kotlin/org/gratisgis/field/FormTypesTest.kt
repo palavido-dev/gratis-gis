@@ -130,8 +130,8 @@ class FormTypesTest {
   }
 
   private fun submit() {
-    click("form.submit")
-    compose.waitForIdle()
+    node("form.submit")
+    flow.tap("form.submit")
   }
 
   private fun queued() = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(collectionId) }
@@ -435,8 +435,7 @@ class FormTypesTest {
     openForm(schema(name, clip))
     type("form.input.name", "Mill Creek")
     flow.waitFor(what = "the draft to be saved") { draftHas("Mill Creek") }
-    click("form.blob.add.clip")
-    flow.waitForTag("audio.toggle")
+    flow.tapUntil("form.blob.add.clip", "the recorder to open", scroll = true) { flow.hasTag("audio.toggle") }
     flow.tap("audio.toggle")
     flow.waitForTag("audio.status")
     Thread.sleep(1500)
@@ -531,8 +530,7 @@ class FormTypesTest {
     flow.waitFor(what = "the draft to be saved") { draftHas("Mill Creek") }
     // A fresh draft was started on the schema the layer has, so it is not warned about.
     assertTrue(absent("form.drift"))
-    flow.tap("form.back")
-    flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
+    flow.tapUntil("form.back", "the form to close") { !flow.hasTag("capture.form") }
 
     // A download changes the layer's schema while the draft waits.
     runBlocking(Dispatchers.IO) {
@@ -540,18 +538,14 @@ class FormTypesTest {
       app.db.layers().upsertAll(listOf(layer.copy(schemaHash = "a-different-schema-hash")))
     }
     flow.reopenCollectionPage()
-    flow.tap("collection.draft")
-    flow.waitForTag("form.drift")
+    flow.tapUntil("collection.draft", "the drift warning") { flow.hasTag("form.drift") }
     Screenshots.captureScreen("form-drift-warning")
 
     // Reviewing it clears the warning, and it stays cleared when the draft is opened again.
-    flow.tap("form.drift.dismiss")
-    flow.waitFor(what = "the warning to go") { absent("form.drift") }
-    flow.tap("form.back")
-    flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
+    flow.tapUntil("form.drift.dismiss", "the warning to go") { absent("form.drift") }
+    flow.tapUntil("form.back", "the form to close") { !flow.hasTag("capture.form") }
     flow.reopenCollectionPage()
-    flow.tap("collection.draft")
-    flow.waitForTag("form.input.name")
+    flow.tapUntil("collection.draft", "the draft to open") { flow.hasTag("form.input.name") }
     assertTrue(absent("form.drift"))
   }
 

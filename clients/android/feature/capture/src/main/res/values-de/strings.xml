@@ -74,4 +74,8 @@
     <string name="navigate_calibrate">Der Kompass wirkt unruhig. Entfernen Sie sich von Fahrzeugen und Metall oder schwenken Sie das Handy in einer Acht.</string>
     <string name="navigate_gps_rough">Das GPS ist gerade ungenau, die Entfernung kann um etwa die angezeigte Genauigkeit abweichen.</string>
     <string name="capture_tap_hint">Tippe auf die Karte oder verschiebe sie zum Platzieren</string>
+    <string name="capture_accuracy_title">Die GPS-Position ist nicht genau genug</string>
+    <string name="capture_accuracy_body">Ihre Position ist auf %1$s m genau. Diese Sammlung verlangt %2$s m oder besser. Sie können auf eine bessere Position warten oder den Punkt trotzdem erfassen. Er wird dann zur Prüfung markiert.</string>
+    <string name="capture_accuracy_wait">Auf bessere Position warten</string>
+    <string name="capture_accuracy_anyway">Trotzdem erfassen</string>
 </resources>

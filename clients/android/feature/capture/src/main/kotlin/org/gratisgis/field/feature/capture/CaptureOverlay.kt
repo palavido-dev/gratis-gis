@@ -241,6 +241,33 @@ fun CaptureOverlay(
       }
     }
 
+    ui.accuracyWarning?.let { w ->
+      AlertDialog(
+        onDismissRequest = viewModel::waitForBetterFix,
+        title = { Text(stringResource(R.string.capture_accuracy_title)) },
+        text = {
+          Text(
+            stringResource(
+              R.string.capture_accuracy_body,
+              w.fix.accuracyM?.let { formatMetres(it) } ?: "?",
+              formatMetres(w.requiredM),
+            ),
+          )
+        },
+        confirmButton = {
+          TextButton(onClick = viewModel::waitForBetterFix, modifier = Modifier.testTag("capture.accuracy.wait")) {
+            Text(stringResource(R.string.capture_accuracy_wait))
+          }
+        },
+        dismissButton = {
+          TextButton(onClick = viewModel::captureAnyway, modifier = Modifier.testTag("capture.accuracy.anyway")) {
+            Text(stringResource(R.string.capture_accuracy_anyway))
+          }
+        },
+        modifier = Modifier.testTag("capture.accuracy"),
+      )
+    }
+
     if (settingsRationale) {
       AlertDialog(
         onDismissRequest = { settingsRationale = false },
@@ -579,7 +606,7 @@ internal fun ProblemLines(problems: List<GeometryProblem>, notice: CaptureNotice
 }
 
 /** One decimal under 10 m, whole metres above, with the locale's own separator. */
-internal fun formatMetres(m: Double): String =
+fun formatMetres(m: Double): String =
   if (m < 1.0) String.format(Locale.getDefault(), "%.2f", m)
   else if (m < 10.0) String.format(Locale.getDefault(), "%.1f", m) else String.format(Locale.getDefault(), "%.0f", m)
 
