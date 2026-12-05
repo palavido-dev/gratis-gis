@@ -93,6 +93,7 @@ import {
 } from '@/lib/offline-store';
 import { loadFeatureForEdit } from '@/lib/field-edit-source';
 import { nextPlacedFix, type PlacedFix } from '@/lib/gps-placed-fix';
+import { gpsBelowRequirementNote, isBelowGpsRequirement } from '@/lib/gps-below-note';
 import { buildOfflineRecoveryZip } from '@/lib/offline-export';
 import { formatBytes } from '@/lib/format-bytes';
 import { formatOfflineMessage } from '@/lib/offline-message';
@@ -165,7 +166,7 @@ import { uploadPendingAttachmentsInResponse } from '@/lib/form-attachment-upload
 import { describeZoom } from '@/lib/map-scale';
 import { parseApiError } from '@/lib/api-error';
 import { applyOfflineExpressionFields, type OfflineSource } from '@/lib/offline-expressions';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
 import { useFormat } from '@/lib/i18n/format';
 import { RelativeTime } from '@/components/relative-time';
 import type { Translator } from '@/lib/i18n';
@@ -5459,6 +5460,7 @@ function FieldFeaturePopupSheet({
   ) => void;
 }) {
   const t = useT();
+  const locale = useLocale();
   // The cast that used to be here is gone: the props are the real
   // types now, so the sheet and the runtime are checked against the
   // same declaration instead of agreeing by convention.
@@ -5655,17 +5657,16 @@ function FieldFeaturePopupSheet({
             </ul>
           ) : (
             <>
-              {concrete.hit.properties['gps_below_requirement'] === true ? (
+              {isBelowGpsRequirement(concrete.hit.properties['gps_below_requirement']) ? (
                 <p
                   role="note"
                   className="border-b border-border bg-warn/10 px-3 py-2 text-sm text-ink-0"
                 >
-                  {t('fieldRuntime.gpsBelowRequirement', {
-                    accuracy:
-                      typeof concrete.hit.properties['gps_accuracy_m'] === 'number'
-                        ? (concrete.hit.properties['gps_accuracy_m'] as number).toFixed(1)
-                        : 'unknown',
-                  })}
+                  {gpsBelowRequirementNote(
+                    t,
+                    locale,
+                    concrete.hit.properties['gps_accuracy_m'],
+                  )}
                 </p>
               ) : null}
               <dl className="divide-y divide-border">
