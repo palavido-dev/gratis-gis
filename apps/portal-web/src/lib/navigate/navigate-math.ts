@@ -5,7 +5,7 @@
  * collector walking cross-country to a sample point wants.
  */
 
-import geomagnetism from 'geomagnetism';
+import { model as magneticModel } from 'geomagnetism';
 
 export type LonLat = [number, number];
 
@@ -222,7 +222,7 @@ export function compassFromEvent(e: {
  */
 export function declinationDeg(lat: number, lon: number, when: Date = new Date()): number {
   try {
-    const d = geomagnetism.model(when, { allowOutOfBoundsModel: true }).point([lat, lon]).decl;
+    const d = magneticModel(when, { allowOutOfBoundsModel: true }).point([lat, lon]).decl;
     return Number.isFinite(d) ? d : 0;
   } catch {
     return 0;
