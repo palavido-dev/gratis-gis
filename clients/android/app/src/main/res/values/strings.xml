@@ -28,6 +28,7 @@
     </plurals>
     <string name="collections_unsent_open">%1$s. Open the Outbox</string>
     <string name="collections_unsent_open_needs_you">%1$s, %2$d need you. Open the Outbox</string>
+    <string name="collections_drafts_open">%1$s. Show the drafts</string>
     <string name="dialog_cancel">Cancel</string>
     <string name="discard_title">Discard this feature?</string>
     <string name="discard_body_no_photos">Its answers will be deleted.</string>

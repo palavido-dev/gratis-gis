@@ -28,6 +28,7 @@
     </plurals>
     <string name="collections_unsent_open">%1$s. Abrir a caixa de saída</string>
     <string name="collections_unsent_open_needs_you">%1$s, %2$d precisam de você. Abrir a caixa de saída</string>
+    <string name="collections_drafts_open">%1$s. Mostrar os rascunhos</string>
     <string name="dialog_cancel">Cancelar</string>
     <string name="discard_title">Descartar esta feição?</string>
     <string name="discard_body_no_photos">As respostas dela serão excluídas.</string>

@@ -28,6 +28,7 @@
     </plurals>
     <string name="collections_unsent_open">%1$s. Ouvrir la boîte d\'envoi</string>
     <string name="collections_unsent_open_needs_you">%1$s, %2$d demandent votre action. Ouvrir la boîte d\'envoi</string>
+    <string name="collections_drafts_open">%1$s. Afficher les brouillons</string>
     <string name="dialog_cancel">Annuler</string>
     <string name="discard_title">Supprimer cette entité ?</string>
     <string name="discard_body_no_photos">Ses réponses seront supprimées.</string>

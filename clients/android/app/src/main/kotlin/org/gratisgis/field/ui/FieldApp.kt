@@ -79,6 +79,8 @@ import org.gratisgis.field.feature.capture.CaptureOverlay
 import org.gratisgis.field.feature.capture.CapturePhase
 import org.gratisgis.field.feature.capture.CaptureTemplate
 import org.gratisgis.field.feature.capture.CaptureViewModel
+import org.gratisgis.field.feature.capture.StreamKeepAlive
+import org.gratisgis.field.device.gnss.StreamKeepAliveHost
 import org.gratisgis.field.feature.capture.FieldEnginePlacement
 import org.gratisgis.field.feature.capture.LocateRequest
 import org.gratisgis.field.feature.map.GeometryKind
@@ -170,6 +172,7 @@ fun FieldApp(viewModel: HomeViewModel) {
                 home = HomeSurface.Map
                 pop()
               },
+              scrollToDrafts = key.showDrafts,
               onOpenOfflineAreas = { backStack.add(OfflineAreasDestination(item.id)) },
               onResumeDraft = { draft: DraftEntity ->
                 PendingPlacement.fromDraft(draft)?.let {
@@ -287,6 +290,10 @@ private fun MainTabs(
         viewModel.select(item)
         open(CollectionDestination(item.id))
       },
+      onOpenDrafts = { item ->
+        viewModel.select(item)
+        open(CollectionDestination(item.id, showDrafts = true))
+      },
       onOpenAccount = { open(AccountDestination) },
       onOpenOutbox = { open(OutboxDestination) },
       modifier = modifier,
@@ -328,7 +335,19 @@ private fun MapTab(
   val locate = remember { LocateRequest() }
   val captureVm: CaptureViewModel = viewModel(
     factory = viewModelFactory {
-      initializer { CaptureViewModel(app.locationSource, FieldEnginePlacement { app.engine.await() }) }
+      initializer {
+        CaptureViewModel(
+          app.locationSource,
+          FieldEnginePlacement { app.engine.await() },
+          object : StreamKeepAlive {
+            override fun start() {
+              StreamKeepAliveHost.start(app)
+            }
+
+            override fun stop() = StreamKeepAliveHost.stop(app)
+          },
+        )
+      }
     },
   )
 

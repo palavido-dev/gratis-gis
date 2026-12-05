@@ -28,6 +28,7 @@
     </plurals>
     <string name="collections_unsent_open">%1$s. Postausgang öffnen</string>
     <string name="collections_unsent_open_needs_you">%1$s, %2$d brauchen dich. Postausgang öffnen</string>
+    <string name="collections_drafts_open">%1$s. Entwürfe anzeigen</string>
     <string name="dialog_cancel">Abbrechen</string>
     <string name="discard_title">Dieses Objekt verwerfen?</string>
     <string name="discard_body_no_photos">Die Antworten werden gelöscht.</string>

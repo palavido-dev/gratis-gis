@@ -72,6 +72,7 @@ fun CollectionsScreen(
   viewModel: HomeViewModel,
   onOpen: (ItemSummary) -> Unit,
   onManage: (ItemSummary) -> Unit,
+  onOpenDrafts: (ItemSummary) -> Unit,
   onOpenAccount: () -> Unit,
   onOpenOutbox: () -> Unit,
   modifier: Modifier = Modifier,
@@ -145,6 +146,7 @@ fun CollectionsScreen(
             onOpenOutbox = onOpenOutbox,
             onOpen = { onOpen(item) },
             onManage = { onManage(item) },
+            onOpenDrafts = { onOpenDrafts(item) },
           )
           HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         }
@@ -169,6 +171,7 @@ private fun CollectionCard(
   onOpenOutbox: () -> Unit,
   onOpen: () -> Unit,
   onManage: () -> Unit,
+  onOpenDrafts: () -> Unit,
 ) {
   Row(
     Modifier
@@ -214,6 +217,7 @@ private fun CollectionCard(
           if (downloaded) FieldTone.Success else FieldTone.Neutral,
           if (downloaded) FieldIcons.check else FieldIcons.cloudOff,
           modifier = Modifier.testTag(if (downloaded) "collections.state.on" else "collections.state.off"),
+          evenHeight = true,
         )
         StatusChip(
           stringResource(R.string.collections_manage_chip),
@@ -222,6 +226,7 @@ private fun CollectionCard(
           modifier = Modifier.testTag("collections.manage"),
           onClick = onManage,
           description = stringResource(R.string.collections_manage),
+          evenHeight = true,
         )
         if (unsent != null && unsent.total > 0) {
           // Unsent edits, as the web card's "Sync N" chip: amber when something needs the person.
@@ -231,6 +236,7 @@ private fun CollectionCard(
             if (unsent.needsYou > 0) FieldTone.Warn else FieldTone.Info,
             FieldIcons.cloudUpload,
             modifier = Modifier.testTag("collections.unsent"),
+            evenHeight = true,
             onClick = onOpenOutbox,
             // The description replaces the chip's text for TalkBack, so it carries the count and the amber state too.
             description = if (unsent.needsYou > 0) {
@@ -241,7 +247,16 @@ private fun CollectionCard(
           )
         }
         if (drafts > 0) {
-          StatusChip(pluralStringResource(R.plurals.collections_drafts, drafts, drafts), FieldTone.Neutral, FieldIcons.pencil)
+          val label = pluralStringResource(R.plurals.collections_drafts, drafts, drafts)
+          StatusChip(
+            label,
+            FieldTone.Neutral,
+            FieldIcons.pencil,
+            modifier = Modifier.testTag("collections.drafts"),
+            onClick = onOpenDrafts,
+            description = stringResource(R.string.collections_drafts_open, label),
+            evenHeight = true,
+          )
         }
       }
     }

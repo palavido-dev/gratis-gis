@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -45,6 +46,8 @@ fun CollectionScreen(
   onOpenOfflineAreas: () -> Unit,
   onResumeDraft: (DraftEntity) -> Unit,
   modifier: Modifier = Modifier,
+  /** Opened from the "N drafts" chip: bring the drafts into view. */
+  scrollToDrafts: Boolean = false,
 ) {
   val s by viewModel.state.collectAsStateWithLifecycle()
   val context = androidx.compose.ui.platform.LocalContext.current
@@ -58,6 +61,10 @@ fun CollectionScreen(
     }.getOrDefault(it)
   }.orEmpty()
   val downloaded = s.downloadedAt != null
+  val draftsInView = androidx.compose.runtime.remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+  androidx.compose.runtime.LaunchedEffect(scrollToDrafts, s.drafts.isNotEmpty()) {
+    if (scrollToDrafts && s.drafts.isNotEmpty()) draftsInView.bringIntoView()
+  }
   // What is on the device may have changed since this page was last shown (a draft left on the map).
   LaunchedEffect(Unit) { viewModel.refresh() }
   s.removeAsk?.let { ask ->
@@ -122,7 +129,11 @@ fun CollectionScreen(
     }
 
     if (s.drafts.isNotEmpty()) {
-      Text(stringResource(R.string.collection_drafts_title), style = MaterialTheme.typography.titleMedium)
+      Text(
+        stringResource(R.string.collection_drafts_title),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.bringIntoViewRequester(draftsInView),
+      )
       s.drafts.forEach { d ->
         val layerLabel = s.layers.firstOrNull { it.dataLayerId == d.dataLayerId && it.layerKey == d.layerKey }?.label
           ?: stringResource(R.string.collection_draft_unknown_layer)

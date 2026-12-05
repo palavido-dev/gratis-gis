@@ -146,9 +146,15 @@ fun StatusChip(
   modifier: Modifier = Modifier,
   onClick: (() -> Unit)? = null,
   description: String? = null,
+  /**
+   * Give every chip the 48dp tap height a tappable one has, so a row mixing tappable and plain
+   * chips lines up on one centre line instead of the plain ones sitting higher.
+   */
+  evenHeight: Boolean = false,
 ) {
   val t = tone.colors()
-  val tapArea = if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick).minimumInteractiveComponentSize() else Modifier
+  val tapArea = (if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick).minimumInteractiveComponentSize() else Modifier)
+    .then(if (evenHeight) Modifier.heightIn(min = 48.dp) else Modifier)
   Box(
     modifier = modifier.then(tapArea).semantics(mergeDescendants = true) {
       if (description != null) contentDescription = description
