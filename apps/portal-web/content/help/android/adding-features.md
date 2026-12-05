@@ -73,6 +73,8 @@ skipped, and the panel tells you how many.
 
 ### When the GPS is not accurate enough
 
+![The GPS accuracy warning](/help/android/gps-warning.png)
+
 A collection's owner can set the accuracy they need, for example 5 m. If
 you place a point at your GPS position (or an averaged one) and the fix
 is looser than that, the app asks: **The GPS fix is not accurate enough.**
