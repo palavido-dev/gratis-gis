@@ -3,6 +3,7 @@ package org.gratisgis.field
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithText
