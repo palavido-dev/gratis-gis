@@ -93,6 +93,15 @@ class OnlineOnlyMapTest {
 
   private fun queued() = runBlocking(Dispatchers.IO) { flow.app.db.queue().forCollection(ids.COLLECTION) }
 
+  /** Back on the Collections list, into the Outbox, and send now. */
+  private fun sendFromOutbox() {
+    flow.tap("map.back")
+    flow.tap("collections.outbox")
+    flow.waitForTag("outbox.list")
+    flow.tap("outbox.syncNow")
+    flow.waitFor(what = "the point to reach the portal") { postsToPoints().isNotEmpty() }
+  }
+
   private fun postsToPoints() =
     FixtureSession.portal.requests.filter { it.method == "POST" && it.path.endsWith("/layers/points/features") }
 
@@ -116,12 +125,12 @@ class OnlineOnlyMapTest {
     flow.waitForTag("capture.add")
     flow.placePointAtCrosshair("points")
     submitForm()
-    flow.waitFor(what = "the point to reach the portal") { postsToPoints().isNotEmpty() }
-    assertFalse(flow.isDownloaded())
     // The tiles do not have it yet: it is drawn from this phone's own copy until they do.
     flow.waitFor(what = "the new point on the map") {
       (MapTestHooks.controller?.renderedFeatureCount("${ids.DATA_LAYER}/points") ?: 0) > 0
     }
+    sendFromOutbox()
+    assertFalse(flow.isDownloaded())
   }
 
   @Test
@@ -180,7 +189,7 @@ class OnlineOnlyMapTest {
     assertTrue(queued().all { it.op == "insert" && it.layerKey == "points" })
     assertTrue(postsToPoints().isEmpty())
     flow.goOnline()
-    flow.waitFor(what = "the point to reach the portal") { postsToPoints().isNotEmpty() }
+    sendFromOutbox()
   }
 
   @Test
