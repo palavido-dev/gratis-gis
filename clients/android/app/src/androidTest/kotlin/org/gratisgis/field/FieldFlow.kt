@@ -63,9 +63,12 @@ class FieldFlow(private val compose: ComposeTestRule) {
    */
   fun tapUntil(tag: String, what: String, timeoutMs: Long = 60_000, scroll: Boolean = false, effect: () -> Boolean) {
     val deadline = System.currentTimeMillis() + timeoutMs
+    var attempt = 0
     while (System.currentTimeMillis() < deadline) {
       if (effect()) return
       if (isEnabledNow(tag)) {
+        if (attempt > 0) android.util.Log.w("FieldFlow", "tapUntil: tapping $tag again (attempt ${attempt + 1}) while waiting for $what")
+        attempt++
         val node = compose.onNodeWithTag(tag)
         if (scroll) runCatching { node.performScrollTo() }
         node.performClick()
@@ -88,9 +91,12 @@ class FieldFlow(private val compose: ComposeTestRule) {
    */
   fun shoot(thumbTag: String, timeoutMs: Long = 90_000) {
     val deadline = System.currentTimeMillis() + timeoutMs
+    var attempt = 0
     while (System.currentTimeMillis() < deadline) {
       waitFor(what = "shutter enabled") { hasTag(thumbTag) || isEnabledNow("camera.shutter") }
       if (hasTag(thumbTag)) return
+      if (attempt > 0) android.util.Log.w("FieldFlow", "shoot: shutter free again with no $thumbTag, pressing it again (attempt ${attempt + 1})")
+      attempt++
       compose.onNodeWithTag("camera.shutter").performClick()
       val retryAt = System.currentTimeMillis() + 15_000
       while (System.currentTimeMillis() < retryAt && System.currentTimeMillis() < deadline) {
