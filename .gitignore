@@ -218,3 +218,7 @@ apps/portal-web/public/maplibre/
 
 # Code-graph tool cache (regenerated).
 graphify-out/
+
+# iOS spike: the engine bundle is copied in by CI (or by hand), never committed
+clients/ios/GratisFieldSpike/Resources/
+clients/ios/*.xcodeproj/
