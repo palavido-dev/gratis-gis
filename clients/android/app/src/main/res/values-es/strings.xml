@@ -46,6 +46,7 @@
     <string name="details_queued_note">Aún no se ha enviado. Se subirá cuando haya señal.</string>
     <string name="details_edit">Editar</string>
     <string name="details_move">Mover</string>
+    <string name="details_navigate">Navegar</string>
     <string name="details_delete">Eliminar</string>
     <string name="details_delete_title">¿Eliminar este elemento?</string>
     <string name="details_delete_body">Sale del mapa ahora y se elimina en el portal cuando se suba.</string>

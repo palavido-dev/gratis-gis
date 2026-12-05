@@ -55,4 +55,14 @@
     <string name="move_hint_point">Desplace el mapa para poner la cruz donde debe estar el punto y toque Mover aquí.</string>
     <string name="move_hint_pick">Desplace el mapa para poner la cruz sobre un vértice y toque Elegir vértice.</string>
     <string name="move_hint_picked">El vértice %1$d de %2$d está marcado con un anillo. Desplace el mapa a su nuevo sitio y toque Mover aquí.</string>
+    <string name="navigate_heading_to">Rumbo a %1$s</string>
+    <string name="navigate_waiting">Esperando el GPS</string>
+    <string name="navigate_arrived">Ya está aquí</string>
+    <string name="navigate_accuracy">Precisión del GPS ±%1$s</string>
+    <string name="navigate_stop">Detener</string>
+    <string name="navigate_no_compass">Este dispositivo no tiene brújula. Camine unos pasos y la flecha seguirá su dirección.</string>
+    <string name="navigate_using_course">La flecha sigue su dirección de marcha</string>
+    <string name="navigate_using_compass">La flecha sigue la brújula del teléfono</string>
+    <string name="navigate_calibrate">La brújula parece inestable. Aléjese de vehículos y metal, o mueva el teléfono en forma de ocho.</string>
+    <string name="navigate_gps_rough">El GPS es impreciso ahora, así que la distancia puede variar aproximadamente la precisión indicada.</string>
 </resources>

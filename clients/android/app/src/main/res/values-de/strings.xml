@@ -46,6 +46,7 @@
     <string name="details_queued_note">Noch nicht gesendet. Es wird hochgeladen, sobald Empfang besteht.</string>
     <string name="details_edit">Bearbeiten</string>
     <string name="details_move">Verschieben</string>
+    <string name="details_navigate">Navigieren</string>
     <string name="details_delete">Löschen</string>
     <string name="details_delete_title">Dieses Objekt löschen?</string>
     <string name="details_delete_body">Es verschwindet jetzt von der Karte und wird im Portal gelöscht, sobald es hochgeladen ist.</string>
