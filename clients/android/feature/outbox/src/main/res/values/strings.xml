@@ -54,4 +54,18 @@
     <string name="outbox_reapply_noop">The feature is already deleted on the server. This clears the row.</string>
     <string name="outbox_reapply_confirm">Re-apply</string>
     <string name="outbox_reapply_cancel">Cancel</string>
+    <string name="outbox_needs_you">Needs you</string>
+    <string name="outbox_summary">Waiting on this device: %1$s.</string>
+    <string name="outbox_summary_and">%1$s and %2$s</string>
+    <string name="outbox_summary_clear">Everything on this device has been sent.</string>
+    <string name="outbox_why_offline">No connection. It sends when you are back online.</string>
+    <string name="outbox_why_needs_you">Nothing more can go until you look at the ones that need you.</string>
+    <plurals name="outbox_n_records">
+        <item quantity="one">%1$d record</item>
+        <item quantity="other">%1$d records</item>
+    </plurals>
+    <plurals name="outbox_n_photos">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
 </resources>

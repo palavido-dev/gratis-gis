@@ -227,6 +227,7 @@ class FieldApplication : Application() {
     override suspend fun onDiscarded(row: QueueEntity) {
       for (hook in discardHooks) hook(row)
     }
+    override fun observeOnline() = connectivity.online
   }
 
   /**

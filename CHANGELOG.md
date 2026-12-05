@@ -7,6 +7,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 - Field web app: tapping a point that was captured below the collection's GPS requirement shows a note at the top of its details, "Captured below the GPS requirement (8.2 m). Flagged for review."
+- Android field app: the Outbox opens with one sentence saying what is waiting on the phone (records and photos), groups rows under Needs you, Sending and Waiting, wraps its counts on a narrow screen, and says why Send all is off (no connection, or something needs you first).
 - Android field app: the layers sheet has a Basemap list when your org offers two or more basemaps, like the field web app. The pick lasts for the visit and applies while online.
 - Android field app: the + and - zoom buttons come back when TalkBack or another accessibility service is on, since pinching is not possible there. Everyone else still pinches.
 - Android field app: the + and - zoom buttons are gone (pinch to zoom). The map stops at zoom 20, and going to your location or to a feature no longer stays zoomed in tighter than 19, which could leave the map looking blank.
