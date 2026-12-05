@@ -92,7 +92,7 @@ import {
   type QueueRecord,
 } from '@/lib/offline-store';
 import { loadFeatureForEdit } from '@/lib/field-edit-source';
-import { placedAtGpsFix } from '@/lib/gps-placement';
+import { nextPlacedFix, type PlacedFix } from '@/lib/gps-placed-fix';
 import { buildOfflineRecoveryZip } from '@/lib/offline-export';
 import { formatBytes } from '@/lib/format-bytes';
 import { formatOfflineMessage } from '@/lib/offline-message';
@@ -4428,6 +4428,18 @@ export function FormModal({
   useEffect(() => {
     setActiveGeometry(modal.geometry);
   }, [modal.geometry]);
+  // The fix the point was placed at. The live fix keeps moving while the
+  // form is open, so the warning and the stamp judge this one.
+  const gpsPositionNow = useRef(gpsPosition);
+  gpsPositionNow.current = gpsPosition;
+  const placedFixRef = useRef<PlacedFix<GpsPosition> | null>(null);
+  useEffect(() => {
+    placedFixRef.current = nextPlacedFix(
+      placedFixRef.current,
+      activeGeometry as { type: string; coordinates?: unknown } | null,
+      gpsPositionNow.current,
+    );
+  }, [activeGeometry]);
   // A new point has a position once Add point puts it at the pin
   // (Add point, then Update point); "place the point first" clears then.
   const newPoint = modal.mode === 'add' && modal.layer.geometryType === 'point';
@@ -4534,13 +4546,12 @@ export function FormModal({
     if (
       modal.mode === 'add' &&
       requiredAccuracyM !== null &&
-      gpsPosition &&
-      placedAtGpsFix(activeGeometry, gpsPosition) &&
-      evaluateFix(gpsPosition.accuracyM, requiredAccuracyM).flag &&
+      placedFixRef.current?.fix &&
+      evaluateFix(placedFixRef.current.fix.accuracyM, requiredAccuracyM).flag &&
       !accuracyAcceptedRef.current
     ) {
       setAccuracyWarning({
-        accuracyM: gpsPosition.accuracyM,
+        accuracyM: placedFixRef.current.fix.accuracyM,
         requiredM: requiredAccuracyM,
       });
       throw new Error('');
@@ -4594,12 +4605,13 @@ export function FormModal({
         ? { ...modal.presetAttributes, ...answers }
         : answers;
     // Only when the point was put at the fix; see placedAtGpsFix.
+    const placedFix = placedFixRef.current?.fix ?? null;
     const gpsStamped: FormResponse =
-      modal.mode === 'add' && placedAtGpsFix(activeGeometry, gpsPosition)
+      modal.mode === 'add' && placedFix
         ? stampGpsMetadata(
             modal.layer.fields,
             responseWithPresets,
-            gpsPosition,
+            placedFix,
             requiredAccuracyM,
           )
         : responseWithPresets;

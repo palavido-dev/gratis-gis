@@ -9,6 +9,7 @@ import {
   resolveRequiredAccuracy,
 } from '@gratis-gis/shared-types';
 import { useT } from '@/lib/i18n/locale-context';
+import { parseRequirementInput } from '@/lib/gps-requirement-input';
 
 const key = (dataCollectionId: string) => `gratis:field:gps-required:${dataCollectionId}`;
 
@@ -80,10 +81,16 @@ export function GpsRequirementControl({
   useEffect(() => {
     setText(userM === null ? '' : String(userM));
   }, [userM]);
-  const trimmed = text.trim();
-  const n = trimmed === '' ? null : Number(trimmed);
-  const tooLoose = n !== null && isValidRequiredAccuracy(n) && n > collectionM;
-  const invalid = n !== null && !isValidRequiredAccuracy(n);
+  const parsed = parseRequirementInput(text, collectionM);
+  const tooLoose = parsed.kind === 'tooLoose';
+  const invalid = parsed.kind === 'invalid';
+  // Apply only a whole, valid value, when the person is done typing. A
+  // value that is not applied leaves the previous setting in force and
+  // the box showing what was typed, with the reason under it.
+  const commit = () => {
+    if (parsed.kind === 'clear') onChange(null);
+    else if (parsed.kind === 'ok') onChange(parsed.value);
+  };
 
   return (
     <div className="space-y-1 px-2 py-2 text-sm text-ink-0">
@@ -94,18 +101,17 @@ export function GpsRequirementControl({
         </span>
         <span className="mt-1 flex items-center gap-2">
           <input
-            type="number"
+            type="text"
             inputMode="decimal"
-            min={GPS_ACCURACY_MIN_M}
-            max={collectionM}
-            step="any"
             value={text}
             placeholder={String(collectionM)}
-            onChange={(e) => {
-              setText(e.target.value);
-              const v = e.target.value.trim() === '' ? null : Number(e.target.value);
-              if (v === null) onChange(null);
-              else if (isValidRequiredAccuracy(v) && v <= collectionM) onChange(v);
+            onChange={(e) => setText(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commit();
+              }
             }}
             aria-invalid={tooLoose || invalid}
             className="h-9 w-24 rounded-md border border-border bg-surface-0 px-2 text-sm"
