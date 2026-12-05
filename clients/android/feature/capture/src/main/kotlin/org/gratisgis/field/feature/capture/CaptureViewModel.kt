@@ -348,7 +348,8 @@ class CaptureViewModel(
 
   override fun onCleared() {
     averageJob?.cancel()
-    streamJob?.cancel()
+    // Also stops the keep-alive service, so backing out mid-stream leaves no notification or GPS watch.
+    stopStreamJob()
     super.onCleared()
   }
 
