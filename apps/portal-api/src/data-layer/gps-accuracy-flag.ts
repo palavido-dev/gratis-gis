@@ -34,11 +34,11 @@ export function gpsReviewFieldNames(
 }
 
 /**
- * Who may change the GPS review fields on an existing record: the
- * layer's owner and organisation admins. Collectors, and editors with
- * a share, may not, whatever their row scope; the flag is how a
- * reviewer finds points to look at, so the people who captured them
- * must not be able to clear it. There is no reviewer role yet.
+ * Who may change the GPS review fields on any record: the layer's
+ * owner and organisation admins. Everyone else may change them only on
+ * rows they created (the service enforces that), never on a peer's
+ * row, and never in bulk. There is no separate reviewer role (Matt,
+ * Dec 5).
  */
 export function canEditGpsReviewFields(
   user: { id: string; orgRole: string },
