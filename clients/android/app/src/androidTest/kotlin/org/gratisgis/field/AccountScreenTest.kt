@@ -58,6 +58,8 @@ class AccountScreenTest {
     scenario?.close()
     app.diagnosticsShare = null
     app.settings.leftHanded = false
+    app.settings.themeMode = org.gratisgis.field.core.design.ThemeMode.System
+    app.settings.keepScreenOn = false
   }
 
   private fun tapInPage(tag: String) {
@@ -171,5 +173,26 @@ class AccountScreenTest {
     flow.waitFor(what = "the left-handed setting to be saved") { app.settings.leftHanded }
     compose.onNodeWithTag("account.left_handed").performClick()
     flow.waitFor(what = "the left-handed setting to be cleared") { !app.settings.leftHanded }
+  }
+
+  @Test
+  fun theThemeChoiceIsSavedOnTheDevice() {
+    assertEquals(org.gratisgis.field.core.design.ThemeMode.System, app.settings.themeMode)
+    compose.onNodeWithTag("account.theme.Dark").performScrollTo().performClick()
+    flow.waitFor(what = "dark to be saved") { app.settings.themeMode == org.gratisgis.field.core.design.ThemeMode.Dark }
+    compose.onNodeWithTag("account.theme.Light").performScrollTo().performClick()
+    flow.waitFor(what = "light to be saved") { app.settings.themeMode == org.gratisgis.field.core.design.ThemeMode.Light }
+  }
+
+  @Test
+  fun keepTheScreenOnIsSavedAndHoldsTheWindowFlag() {
+    assertFalse(app.settings.keepScreenOn)
+    compose.onNodeWithTag("account.keep_awake").performScrollTo().performClick()
+    flow.waitFor(what = "keep screen on to be saved") { app.settings.keepScreenOn }
+    flow.waitFor(what = "the window to stay awake") {
+      var on = false
+      scenario?.onActivity { on = (it.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0 }
+      on
+    }
   }
 }

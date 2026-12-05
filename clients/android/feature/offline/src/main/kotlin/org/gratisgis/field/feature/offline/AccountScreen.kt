@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
@@ -47,6 +49,7 @@ import kotlinx.coroutines.withContext
 import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.ContourMono
 import org.gratisgis.field.core.design.Spacing
+import org.gratisgis.field.core.design.ThemeMode
 import java.time.Instant
 
 /** The numbers behind the storage card, read from Room. */
@@ -89,6 +92,10 @@ fun AccountScreen(
   modifier: Modifier = Modifier,
   leftHanded: Boolean = false,
   onLeftHandedChange: ((Boolean) -> Unit)? = null,
+  themeMode: ThemeMode = ThemeMode.System,
+  onThemeModeChange: ((ThemeMode) -> Unit)? = null,
+  keepScreenOn: Boolean = false,
+  onKeepScreenOnChange: ((Boolean) -> Unit)? = null,
 ) {
   val scope = rememberCoroutineScope()
   val name = environment.signedInName()
@@ -131,27 +138,59 @@ fun AccountScreen(
       }
     }
 
-    if (onLeftHandedChange != null) {
-      Card(Modifier.fillMaxWidth()) {
-        Row(
-          Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .toggleable(value = leftHanded, role = Role.Switch, onValueChange = onLeftHandedChange)
-            .padding(Spacing.s12)
-            .testTag("account.left_handed"),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
-        ) {
-          Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.account_left_handed), style = MaterialTheme.typography.titleSmall)
-            Text(
+    if (onLeftHandedChange != null || onThemeModeChange != null || onKeepScreenOnChange != null) {
+      Card(Modifier.fillMaxWidth().testTag("account.preferences")) {
+        Column(Modifier.padding(vertical = Spacing.s8)) {
+          Text(
+            stringResource(R.string.account_prefs_title),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
+          )
+          if (onThemeModeChange != null) {
+            Column(Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8).selectableGroup().testTag("account.theme")) {
+              Text(stringResource(R.string.account_theme), style = MaterialTheme.typography.bodyLarge)
+              Row(Modifier.fillMaxWidth().padding(top = Spacing.s8), horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+                ThemeMode.entries.forEach { mode ->
+                  val label = when (mode) {
+                    ThemeMode.System -> stringResource(R.string.account_theme_system)
+                    ThemeMode.Light -> stringResource(R.string.account_theme_light)
+                    ThemeMode.Dark -> stringResource(R.string.account_theme_dark)
+                  }
+                  val chosen = mode == themeMode
+                  Box(
+                    Modifier
+                      .weight(1f)
+                      .heightIn(min = 56.dp)
+                      .clip(MaterialTheme.shapes.medium)
+                      .background(if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                      .selectable(selected = chosen, role = Role.RadioButton, onClick = { onThemeModeChange(mode) })
+                      .testTag("account.theme.${mode.name}"),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Text(label, style = MaterialTheme.typography.titleSmall)
+                  }
+                }
+              }
+            }
+          }
+          if (onLeftHandedChange != null) {
+            PreferenceSwitch(
+              stringResource(R.string.account_left_handed),
               stringResource(R.string.account_left_handed_hint),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              leftHanded,
+              onLeftHandedChange,
+              "account.left_handed",
             )
           }
-          Switch(checked = leftHanded, onCheckedChange = null)
+          if (onKeepScreenOnChange != null) {
+            PreferenceSwitch(
+              stringResource(R.string.account_keep_awake),
+              stringResource(R.string.account_keep_awake_hint),
+              keepScreenOn,
+              onKeepScreenOnChange,
+              "account.keep_awake",
+            )
+          }
         }
       }
     }
@@ -214,6 +253,26 @@ fun AccountScreen(
       enabled = name != null,
       modifier = Modifier.fillMaxWidth().testTag("account.sign_out"),
     ) { Text(stringResource(R.string.account_sign_out), color = MaterialTheme.colorScheme.error) }
+  }
+}
+
+@Composable
+private fun PreferenceSwitch(title: String, hint: String, value: Boolean, onChange: (Boolean) -> Unit, tag: String) {
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = 56.dp)
+      .toggleable(value = value, role = Role.Switch, onValueChange = onChange)
+      .padding(horizontal = Spacing.s12, vertical = Spacing.s8)
+      .testTag(tag),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
+  ) {
+    Column(Modifier.weight(1f)) {
+      Text(title, style = MaterialTheme.typography.bodyLarge)
+      Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Switch(checked = value, onCheckedChange = null)
   }
 }
 

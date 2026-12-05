@@ -62,4 +62,11 @@
         <item quantity="one">%d edit is still waiting to send. Sign out only after it reaches the portal.</item>
         <item quantity="other">%d edits are still waiting to send. Sign out only after they reach the portal.</item>
     </plurals>
+    <string name="account_prefs_title">Preferences</string>
+    <string name="account_theme">Theme</string>
+    <string name="account_theme_system">Phone</string>
+    <string name="account_theme_light">Light</string>
+    <string name="account_theme_dark">Dark</string>
+    <string name="account_keep_awake">Keep the screen on</string>
+    <string name="account_keep_awake_hint">The screen stays awake while the app is open. It uses more battery.</string>
 </resources>

@@ -237,12 +237,18 @@ fun FieldApp(viewModel: HomeViewModel) {
           )
         }
         val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
+        val themeMode by app.settings.themeModeFlow.collectAsStateWithLifecycle()
+        val keepScreenOn by app.settings.keepScreenOnFlow.collectAsStateWithLifecycle()
         PushedScreen("", pop) {
           AccountScreen(
             app.offlineEnvironment,
             onSignOut = { confirmSignOut = true },
             leftHanded = leftHanded,
             onLeftHandedChange = { app.settings.leftHanded = it },
+            themeMode = themeMode,
+            onThemeModeChange = { app.settings.themeMode = it },
+            keepScreenOn = keepScreenOn,
+            onKeepScreenOnChange = { app.settings.keepScreenOn = it },
           )
         }
       }
