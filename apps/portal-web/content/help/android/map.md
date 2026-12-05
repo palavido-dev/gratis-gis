@@ -16,7 +16,7 @@ related:
   - android-edit-and-navigate
 ---
 
-![The map screen with header and thumb stack](/help/android/map-header.png)
+![The map screen with header, GPS pill and thumb stack](/help/android/map-gps-pill-band.png)
 
 ## The header
 
@@ -30,10 +30,8 @@ The chip shows only when something is waiting. Tap it to open the
 
 ## The thumb stack
 
-![Thumb stack on the right-hand side](/help/android/map-thumb-stack-right.png)
-
-The three main buttons are stacked at the bottom right, under the
-thumb that holds the phone:
+The three main buttons are stacked at the bottom right (as in the
+picture above), under the thumb that holds the phone:
 
 - **Layers** opens the layer list and basemap choice.
 - **My location** centres the map on you and follows you.

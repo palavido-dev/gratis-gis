@@ -117,7 +117,7 @@ fixes it. Length and area use your phone's regional units.
 
 For a long line or a boundary, tap **Stream** instead of tapping a vertex
 at every bend. The app then drops a vertex by itself every few metres you
-walk (3 m by default). The panel reads **Streaming: a vertex every 3 m of
+walk (3 m by default, shown as 10 ft in US units). The panel reads **Streaming: a vertex every 3 m (or 10 ft) of
 walking. You can still add vertices by hand.**
 
 - **Pause** and **Resume** stop and restart it without losing the line.
@@ -138,8 +138,6 @@ walking. You can still add vertices by hand.**
 Length or area and the vertex count update as vertices arrive.
 
 ## Snapping
-
-![The pin ring turned magenta near another feature](/help/android/snap-ring.png)
 
 While you place with the crosshair, the pin jumps onto a nearby vertex
 or edge of another feature, and its ring turns magenta when it will.
