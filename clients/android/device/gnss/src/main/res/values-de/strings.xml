@@ -38,4 +38,7 @@
     <string name="loc_refresh">Aktualisieren</string>
     <string name="loc_usb_denied">Der USB-Zugriff wurde nicht erlaubt.</string>
     <string name="loc_untested">Die Unterstützung externer Empfänger wurde noch nicht mit echter Hardware getestet.</string>
+    <string name="stream_channel_name">Streaming-Erfassung</string>
+    <string name="stream_notification_title">Linie wird gestreamt</string>
+    <string name="stream_notification_text">Stützpunkte werden auch bei ausgeschaltetem Bildschirm gesetzt. App öffnen, um zu pausieren oder zu beenden.</string>
 </resources>

@@ -53,6 +53,45 @@ class StreamCaptureTest {
   @After
   fun tearDown() = Dispatchers.resetMain()
 
+  private class CountingKeepAlive : StreamKeepAlive {
+    var starts = 0
+    var stops = 0
+    override fun start() { starts++ }
+    override fun stop() { stops++ }
+  }
+
+  @Test
+  fun keepAliveStartsWithTheStreamAndStopsWhenPaused() {
+    val k = CountingKeepAlive()
+    val v = CaptureViewModel(location, Engine(), k)
+    v.setTemplates(listOf(line))
+    v.start()
+    v.startStream()
+    assertEquals(1, k.starts)
+    val stopsBefore = k.stops
+    v.pauseStream()
+    assertEquals(stopsBefore + 1, k.stops)
+  }
+
+  @Test
+  fun clearingTheViewModelMidStreamStopsTheKeepAlive() {
+    val k = CountingKeepAlive()
+    val store = androidx.lifecycle.ViewModelStore()
+    val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+      @Suppress("UNCHECKED_CAST")
+      override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T =
+        CaptureViewModel(location, Engine(), k) as T
+    }
+    val v = androidx.lifecycle.ViewModelProvider(store, factory)[CaptureViewModel::class.java]
+    v.setTemplates(listOf(line))
+    v.start()
+    v.startStream()
+    val stopsBefore = k.stops
+    // What the lifecycle does when the screen's owner goes away.
+    store.clear()
+    assertTrue(k.stops > stopsBefore)
+  }
+
   @Test
   fun dropsAVertexEveryThreeMetres() {
     vm.startStream()

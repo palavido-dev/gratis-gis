@@ -17,6 +17,11 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <service
+            android:name=".StreamKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
         <provider
             android:name=".TrackFileProvider"
             android:authorities="${applicationId}.tracks"

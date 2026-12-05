@@ -38,4 +38,7 @@
     <string name="loc_refresh">Refresh</string>
     <string name="loc_usb_denied">USB access was not allowed.</string>
     <string name="loc_untested">External receiver support has not been tested on hardware yet.</string>
+    <string name="stream_channel_name">Streaming capture</string>
+    <string name="stream_notification_title">Streaming a line</string>
+    <string name="stream_notification_text">Vertices keep dropping while the screen is off. Open the app to pause or finish.</string>
 </resources>
