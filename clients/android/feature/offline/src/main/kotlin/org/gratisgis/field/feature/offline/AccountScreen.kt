@@ -96,6 +96,8 @@ fun AccountScreen(
   onThemeModeChange: ((ThemeMode) -> Unit)? = null,
   keepScreenOn: Boolean = false,
   onKeepScreenOnChange: ((Boolean) -> Unit)? = null,
+  snapToFeatures: Boolean = true,
+  onSnapToFeaturesChange: ((Boolean) -> Unit)? = null,
 ) {
   val scope = rememberCoroutineScope()
   val name = environment.signedInName()
@@ -138,7 +140,7 @@ fun AccountScreen(
       }
     }
 
-    if (onLeftHandedChange != null || onThemeModeChange != null || onKeepScreenOnChange != null) {
+    if (onLeftHandedChange != null || onThemeModeChange != null || onKeepScreenOnChange != null || onSnapToFeaturesChange != null) {
       Card(Modifier.fillMaxWidth().testTag("account.preferences")) {
         Column(Modifier.padding(vertical = Spacing.s8)) {
           Text(
@@ -180,6 +182,15 @@ fun AccountScreen(
               leftHanded,
               onLeftHandedChange,
               "account.left_handed",
+            )
+          }
+          if (onSnapToFeaturesChange != null) {
+            PreferenceSwitch(
+              stringResource(R.string.account_snap),
+              stringResource(R.string.account_snap_hint),
+              snapToFeatures,
+              onSnapToFeaturesChange,
+              "account.snap",
             )
           }
           if (onKeepScreenOnChange != null) {

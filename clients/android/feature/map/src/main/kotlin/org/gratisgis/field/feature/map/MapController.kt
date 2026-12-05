@@ -61,10 +61,49 @@ class MapController {
   /** (dataLayerId, layerKey) of layers whose source must be re-read from Room. */
   internal val refreshRequests: SharedFlow<Pair<String, String>> get() = refreshes
 
+  /** Whether the pin snaps to what is drawn (the "Snap to features" preference). */
+  var snapEnabled: Boolean = true
+    set(value) {
+      field = value
+      _snap.value = if (value) snapNow(_center.value) else null
+    }
+
+  private val _snap = MutableStateFlow<Snapping.Hit?>(null)
+
+  /** Where the pin in the middle of the map would snap right now, or null; follows the camera. */
+  val snap: StateFlow<Snapping.Hit?> get() = _snap
+
+  /** [position], moved onto the nearest drawn vertex or edge when snapping is on and one is close. */
+  fun snapped(position: LatLon?): LatLon? {
+    if (position == null || !snapEnabled) return position
+    return snapNow(position)?.position ?: position
+  }
+
   internal fun cameraMoved(center: LatLon?, bearing: Double, zoom: Double) {
     _center.value = center
     _bearing.value = bearing
     _zoom.value = zoom
+    _snap.value = if (snapEnabled) snapNow(center) else null
+  }
+
+  /** What [position] snaps to among the visible layers' rendered features. Main thread only. */
+  private fun snapNow(position: LatLon?): Snapping.Hit? {
+    val m = map ?: return null
+    if (position == null) return null
+    val density = view?.resources?.displayMetrics?.density ?: return null
+    return runCatching {
+      val radius = Snapping.RADIUS_DP * density
+      val at = m.projection.toScreenLocation(LatLng(position.lat, position.lon))
+      val ids = layers.filter { it.id in visible }.flatMap { it.styleLayerIds }.toTypedArray()
+      if (ids.isEmpty()) return null
+      val rect = RectF(at.x - radius, at.y - radius, at.x + radius, at.y + radius)
+      val shapes = m.queryRenderedFeatures(rect, *ids).mapNotNull { Snapping.shapeOf(it.toJson()) }
+      Snapping.nearest(
+        at.x, at.y, shapes, radius,
+        project = { p -> m.projection.toScreenLocation(LatLng(p.lat, p.lon)).let { it.x to it.y } },
+        unproject = { x, y -> m.projection.fromScreenLocation(PointF(x, y)).let { LatLon(it.latitude, it.longitude) } },
+      )
+    }.getOrNull()
   }
 
   /**

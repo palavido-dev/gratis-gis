@@ -225,11 +225,12 @@ fun CaptureOverlay(
         }
       CapturePhase.PickTemplate -> TemplatePicker(ui.templates, viewModel::choose, viewModel::cancel)
       CapturePhase.Placing -> {
-        Reticle(Modifier.align(Alignment.Center))
+        val snap by controller.snap.collectAsStateWithLifecycle()
+        Reticle(Modifier.align(Alignment.Center), snapped = snap != null)
         PlacementPanel(
           ui = ui,
           banner = banner,
-          onReticle = { viewModel.placeAtReticle(controller.cameraCenter.value) },
+          onReticle = { viewModel.placeAtReticle(controller.snapped(controller.cameraCenter.value)) },
           viewModel = viewModel,
           modifier = Modifier.align(Alignment.BottomCenter).reportHeight(onPanelHeightChange),
         )
@@ -335,10 +336,13 @@ fun GpsPill(banner: GpsBanner, onClick: () -> Unit, modifier: Modifier = Modifie
   )
 }
 
+/** The pin's colour while it would snap to a feature: magenta reads on light and dark basemaps, as on the web. */
+val SnapMarker = Color(0xFFD946EF)
+
 /** The design's reticle: white outer ring, accent inner ring and dot, four ticks. Never takes touches. */
 @Composable
-fun Reticle(modifier: Modifier = Modifier) {
-  val accent = MaterialTheme.colorScheme.primary
+fun Reticle(modifier: Modifier = Modifier, snapped: Boolean = false) {
+  val accent = if (snapped) SnapMarker else MaterialTheme.colorScheme.primary
   val description = stringResource(R.string.capture_reticle)
   Canvas(modifier.size(72.dp).testTag("capture.reticle").semantics { contentDescription = description }) {
     val c = Offset(size.width / 2, size.height / 2)

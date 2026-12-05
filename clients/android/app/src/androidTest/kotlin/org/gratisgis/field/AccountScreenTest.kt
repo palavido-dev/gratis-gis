@@ -195,4 +195,11 @@ class AccountScreenTest {
       on
     }
   }
+
+  @Test
+  fun snapToFeaturesIsOnAndCanBeSwitchedOff() {
+    assertTrue(app.settings.snapToFeatures)
+    compose.onNodeWithTag("account.snap").performScrollTo().performClick()
+    flow.waitFor(what = "snap to be saved off") { !app.settings.snapToFeatures }
+  }
 }
