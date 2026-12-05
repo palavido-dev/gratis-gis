@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Field web app: tapping a point that was captured below the collection's GPS requirement shows a note at the top of its details, "Captured below the GPS requirement (8.2 m). Flagged for review."
 - The data collection page has a GPS accuracy setting. Saving a requirement adds two columns, GPS accuracy and Below GPS requirement, to the layers with a shape the collection collects into, so points captured below it can be filtered like any other column. Only the layer's owner and organization admins can change those two columns on anyone's record, or fill them in bulk with Calculate field. Anyone else can change them only on a record they created.
 - A data collection can set the GPS accuracy it requires, in metres. A person may make it stricter on their own device, never looser. A point captured with a worse fix, or with no fix, can still be saved after a warning and is flagged in its `gps_below_requirement` column for later review. This change adds the setting, the shared rule and the server-side flag; the warning in the field apps follows.
 - Android field app: the phone remembers what it saved for 30 days (database version 10), the base for a recent-submissions list on the map.

@@ -2234,6 +2234,8 @@ export const es: Partial<CatalogShape> = {
     sheetUnnamed: '(sin nombre)',
     sheetEmptyValue: '(vacío)',
     sheetNoAttributes: 'No hay atributos en esta entidad.',
+    gpsBelowRequirement: 'Capturado por debajo del requisito de GPS ({accuracy} m). Marcado para revisión.',
+    gpsBelowRequirementNoAccuracy: 'Capturado por debajo del requisito de GPS. Marcado para revisión.',
     sheetItemCount: '{count, plural, one {# elemento} other {# elementos}}',
     basemapLabel: 'Mapa base: {name}',
     basemapDefault: 'predeterminado',

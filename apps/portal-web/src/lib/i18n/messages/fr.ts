@@ -2236,6 +2236,8 @@ export const fr: Partial<CatalogShape> = {
     sheetUnnamed: '(sans nom)',
     sheetEmptyValue: '(vide)',
     sheetNoAttributes: 'Aucun attribut sur cette entité.',
+    gpsBelowRequirement: "Capturé en dessous de l'exigence GPS ({accuracy} m). Signalé pour examen.",
+    gpsBelowRequirementNoAccuracy: "Capturé en dessous de l'exigence GPS. Signalé pour examen.",
     sheetItemCount: '{count, plural, one {# élément} other {# éléments}}',
     basemapLabel: 'Fond de carte : {name}',
     basemapDefault: 'par défaut',
