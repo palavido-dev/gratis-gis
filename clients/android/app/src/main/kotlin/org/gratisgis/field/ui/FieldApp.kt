@@ -63,6 +63,7 @@ import org.gratisgis.field.ui.recent.RecentSheet
 import org.gratisgis.field.ui.formcapture.FormLocationBar
 import org.gratisgis.field.core.location.GpsBanners
 import org.gratisgis.field.feature.capture.Reticle
+import org.gratisgis.field.feature.capture.R as CaptureR
 import org.gratisgis.field.feature.capture.Geometries
 import org.gratisgis.field.feature.capture.Measure
 import org.gratisgis.field.core.design.SheetSnap
@@ -567,14 +568,13 @@ private fun MapTab(
       }
       val accuracyWarning by formVm.accuracyWarning.collectAsStateWithLifecycle()
       accuracyWarning?.let { w ->
-        val cap = org.gratisgis.field.feature.capture.R.string
         androidx.compose.material3.AlertDialog(
           onDismissRequest = formVm::waitForBetterFix,
-          title = { androidx.compose.material3.Text(stringResource(cap.capture_accuracy_title)) },
+          title = { androidx.compose.material3.Text(stringResource(CaptureR.string.capture_accuracy_title)) },
           text = {
             androidx.compose.material3.Text(
               stringResource(
-                cap.capture_accuracy_body,
+                CaptureR.string.capture_accuracy_body,
                 w.fix.accuracyM?.let { org.gratisgis.field.feature.capture.formatMetres(it) } ?: "?",
                 org.gratisgis.field.feature.capture.formatMetres(w.requiredM),
               ),
@@ -582,12 +582,12 @@ private fun MapTab(
           },
           confirmButton = {
             androidx.compose.material3.TextButton(onClick = formVm::waitForBetterFix, modifier = Modifier.testTag("form.accuracy.wait")) {
-              androidx.compose.material3.Text(stringResource(cap.capture_accuracy_wait))
+              androidx.compose.material3.Text(stringResource(CaptureR.string.capture_accuracy_wait))
             }
           },
           dismissButton = {
             androidx.compose.material3.TextButton(onClick = formVm::captureAnyway, modifier = Modifier.testTag("form.accuracy.anyway")) {
-              androidx.compose.material3.Text(stringResource(cap.capture_accuracy_anyway))
+              androidx.compose.material3.Text(stringResource(CaptureR.string.capture_accuracy_anyway))
             }
           },
           modifier = Modifier.testTag("form.accuracy"),
