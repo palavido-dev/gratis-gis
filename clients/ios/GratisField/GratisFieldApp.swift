@@ -35,7 +35,9 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        if model.isRestoring {
+        if let problem = model.storageError {
+            StorageErrorView(problem: problem)
+        } else if model.isRestoring {
             Contour.surface0.ignoresSafeArea().overlay(ProgressView())
         } else if !model.isSignedIn {
             SignInScreen()

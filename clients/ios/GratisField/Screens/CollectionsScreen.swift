@@ -17,7 +17,7 @@ struct CollectionsScreen: View {
                         .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
                 }
                 if let error = list.catalogue.error {
-                    Banner(LocalizedStringKey(error), tone: .danger, systemImage: "exclamationmark.triangle")
+                    Banner(verbatim: error, tone: .danger, systemImage: "exclamationmark.triangle")
                         .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
                 }
                 if list.catalogue.collections.isEmpty && !list.busy {

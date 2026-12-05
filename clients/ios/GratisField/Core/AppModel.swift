@@ -18,6 +18,9 @@ final class AppModel: ObservableObject {
 
     let auth: AuthSession
     let database: FieldDatabase
+    /// Set when the on-device database could not be opened. The app then blocks instead of
+    /// quietly using memory, because from the download slice on that would lose data.
+    let storageError: String?
     /// Nil until a portal is known. Rebuilt when the portal changes.
     private(set) var client: PortalClient?
     private let web: WebAuthenticating
@@ -30,10 +33,11 @@ final class AppModel: ObservableObject {
     }
 
     init(auth: AuthSession, web: WebAuthenticating, defaults: UserDefaults = .standard, session: URLSession = .shared,
-         database: FieldDatabase? = nil) {
+         database: FieldDatabase? = nil, storageError: String? = nil) {
         self.auth = auth
-        // An in-memory database is only the fallback for tests and for a disk that cannot be opened.
+        // In memory only for tests; when the disk fails, storageError blocks the app (see RootView).
         self.database = database ?? (try! FieldDatabase())
+        self.storageError = storageError
         self.web = web
         self.defaults = defaults
         self.session = session
@@ -64,7 +68,11 @@ final class AppModel: ObservableObject {
     static func live() -> AppModel {
         let store = KeychainTokenStore()
         store.wipeOnFreshInstall()
-        return AppModel(auth: AuthSession(store: store), web: WebAuthenticator(), database: try? FieldDatabase.openDefault())
+        do {
+            return AppModel(auth: AuthSession(store: store), web: WebAuthenticator(), database: try FieldDatabase.openDefault())
+        } catch {
+            return AppModel(auth: AuthSession(store: store), web: WebAuthenticator(), storageError: String(describing: error))
+        }
     }
 
     /// Read the stored session at launch.
