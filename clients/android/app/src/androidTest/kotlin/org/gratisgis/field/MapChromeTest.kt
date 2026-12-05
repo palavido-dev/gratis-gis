@@ -164,6 +164,8 @@ class MapChromeTest {
 
   @Test
   fun thereAreNoPlusAndMinusZoomButtons() {
+    // Instrumentation itself registers an accessibility connection, so the setting reads as on here.
+    org.gratisgis.field.feature.map.MapTestHooks.zoomButtons = false
     openMap()
     flow.waitForTag("capture.add")
     assertFalse(flow.hasTag("map.zoom_in"))
