@@ -41,12 +41,14 @@ interface FeatureDao {
   @Query("DELETE FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
   suspend fun deleteForLayer(collectionId: String, dataLayerId: String, layerKey: String)
   /** After a full pull: drop the layer's rows that the pull did not
-   *  write (it stamps every row it writes with `keepCachedAt`). */
+   *  write (it stamps every row it writes with `keepCachedAt`). A row
+   *  cached after the pull began (a feature this phone sent meanwhile)
+   *  is newer than the pull's view and stays. */
   @Query(
     "DELETE FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId " +
-      "AND layerKey = :layerKey AND cachedAt != :keepCachedAt",
+      "AND layerKey = :layerKey AND cachedAt != :keepCachedAt AND julianday(cachedAt) < julianday(:pullStartedAt)",
   )
-  suspend fun deleteStaleForLayer(collectionId: String, dataLayerId: String, layerKey: String, keepCachedAt: String)
+  suspend fun deleteStaleForLayer(collectionId: String, dataLayerId: String, layerKey: String, keepCachedAt: String, pullStartedAt: String)
   /** One statement; callers go through [deleteByGlobalIds], which keeps
    *  the id list under SQLite's bind variable limit. */
   @Query(

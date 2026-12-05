@@ -503,7 +503,7 @@ class OfflineDownloader(
       if (next == null || !seen.add(next)) break
       cursor = next
     }
-    db.features().deleteStaleForLayer(collectionId, layer.dataLayerId, layer.layerKey, stamp)
+    db.features().deleteStaleForLayer(collectionId, layer.dataLayerId, layer.layerKey, stamp, stamp)
     return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox)), written)
   }
 
