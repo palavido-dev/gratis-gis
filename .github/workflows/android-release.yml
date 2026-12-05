@@ -34,6 +34,9 @@ jobs:
   build:
     name: Build and sign
     runs-on: ubuntu-latest
+    # The signing secrets belong to this environment, which only main and
+    # android-v* tags may deploy to.
+    environment: android-release
     timeout-minutes: 40
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -118,7 +121,7 @@ jobs:
             [ -n "${!name}" ] || missing="$missing $name"
           done
           if [ -n "$missing" ]; then
-            echo "::error::Missing repository secrets:$missing. See docs/operations/android-signing.md."
+            echo "::error::Missing android-release secrets:$missing. See docs/operations/android-signing.md."
             exit 1
           fi
 
