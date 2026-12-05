@@ -119,6 +119,8 @@ fun MapScreen(
   onMore: (() -> Unit)? = null,
   /** The + and - buttons. Shown only when an accessibility service is on, since everyone else pinches. */
   zoomButtons: Boolean = MapTestHooks.zoomButtons ?: rememberAssistiveTechOn(),
+  /** True while a card is open under the header (Navigate), which the top-right zoom buttons would run into. */
+  hideZoomButtons: Boolean = false,
 ) {
   var collections by remember { mutableStateOf<List<MapCollection>?>(null) }
   var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -187,7 +189,7 @@ fun MapScreen(
         bottomObstruction = bottomObstruction,
         onMore = onMore,
         repository = repository,
-        zoomButtons = zoomButtons,
+        zoomButtons = zoomButtons && !hideZoomButtons,
       )
     }
   }

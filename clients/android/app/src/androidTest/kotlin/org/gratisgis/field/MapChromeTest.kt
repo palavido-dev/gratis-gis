@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -165,6 +167,21 @@ class MapChromeTest {
       assertTrue("$tag is at least 56dp, was ${b.right - b.left} by ${b.bottom - b.top}", b.right - b.left >= minimum && b.bottom - b.top >= minimum)
     }
     assertTrue("zoom buttons do not touch", bounds("map.zoom_out").top - bounds("map.zoom_in").bottom >= 4f)
+  }
+
+  @Test
+  fun theZoomButtonsStepAsideWhileNavigateIsOpen() {
+    org.gratisgis.field.feature.map.MapTestHooks.zoomButtons = true
+    openMap()
+    flow.waitForTag("map.zoom_in")
+    val spec = "${flow.ids.DATA_LAYER}/points"
+    flow.waitFor(what = "the points drawn") { org.gratisgis.field.feature.map.MapTestHooks.controller?.renderedFeatureCount(spec)?.let { it > 0 } == true }
+    val at = checkNotNull(org.gratisgis.field.feature.map.MapTestHooks.controller!!.screenPointOf(org.gratisgis.field.feature.map.LatLon(38.358, -81.635)))
+    compose.onNodeWithTag("map.view").performTouchInput { click(androidx.compose.ui.geometry.Offset(at.x, at.y)) }
+    flow.waitForTag("feature.details")
+    flow.tap("feature.navigate")
+    flow.waitForTag("navigate.panel")
+    flow.waitFor(what = "the zoom buttons to go") { !flow.hasTag("map.zoom_in") && !flow.hasTag("map.zoom_out") }
   }
 
   @Test
