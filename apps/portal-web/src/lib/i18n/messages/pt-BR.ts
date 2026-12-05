@@ -2232,6 +2232,7 @@ export const ptBR: Partial<CatalogShape> = {
     sheetUnnamed: '(sem nome)',
     sheetEmptyValue: '(vazio)',
     sheetNoAttributes: 'Nenhum atributo nesta feição.',
+    gpsBelowRequirement: 'Capturado abaixo do requisito de GPS{accuracy, select, unknown {} other { ({accuracy} m)}}. Marcado para revisão.',
     sheetItemCount: '{count, plural, one {# item} other {# itens}}',
     basemapLabel: 'Mapa-base: {name}',
     basemapDefault: 'padrão',

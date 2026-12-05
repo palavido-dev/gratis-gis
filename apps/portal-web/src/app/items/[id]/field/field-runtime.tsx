@@ -5655,6 +5655,19 @@ function FieldFeaturePopupSheet({
             </ul>
           ) : (
             <>
+              {concrete.hit.properties['gps_below_requirement'] === true ? (
+                <p
+                  role="note"
+                  className="border-b border-border bg-warn/10 px-3 py-2 text-sm text-ink-0"
+                >
+                  {t('fieldRuntime.gpsBelowRequirement', {
+                    accuracy:
+                      typeof concrete.hit.properties['gps_accuracy_m'] === 'number'
+                        ? (concrete.hit.properties['gps_accuracy_m'] as number).toFixed(1)
+                        : 'unknown',
+                  })}
+                </p>
+              ) : null}
               <dl className="divide-y divide-border">
                 {Object.entries(concrete.hit.properties).map(([k, v]) => (
                   <div key={k} className="px-3 py-2">

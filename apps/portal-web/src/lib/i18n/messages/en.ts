@@ -2308,6 +2308,7 @@ export const en = {
     sheetUnnamed: '(unnamed)',
     sheetEmptyValue: '(empty)',
     sheetNoAttributes: 'No attributes on this feature.',
+    gpsBelowRequirement: 'Captured below the GPS requirement{accuracy, select, unknown {} other { ({accuracy} m)}}. Flagged for review.',
     sheetItemCount: '{count, plural, one {# item} other {# items}}',
     // Layers panel basemap chip + address search + related-list
     // chrome (R11-i18n-field-layers-search-chrome / #162).

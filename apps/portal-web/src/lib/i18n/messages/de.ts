@@ -2235,6 +2235,7 @@ export const de: Partial<CatalogShape> = {
     sheetUnnamed: '(unbenannt)',
     sheetEmptyValue: '(leer)',
     sheetNoAttributes: 'Keine Attribute an diesem Feature.',
+    gpsBelowRequirement: 'Unterhalb der GPS-Anforderung erfasst{accuracy, select, unknown {} other { ({accuracy} m)}}. Zur Prüfung markiert.',
     sheetItemCount: '{count, plural, one {# Element} other {# Elemente}}',
     basemapLabel: 'Basiskarte: {name}',
     basemapDefault: 'Standard',
