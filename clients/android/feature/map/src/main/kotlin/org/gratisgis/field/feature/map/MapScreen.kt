@@ -296,6 +296,11 @@ private fun MapContentView(
       }
       m.addOnCameraMoveListener { bearing = m.cameraPosition.bearing }
       m.addOnMapClickListener { latLng ->
+        // Placing with the crosshair: a tap brings that spot under it. Pans and pinches never reach here.
+        if (controller.tapToPlace) {
+          controller.panTo(latLng)
+          return@addOnMapClickListener true
+        }
         val point: PointF = m.projection.toScreenLocation(latLng)
         val hit = controller.identifyAt(point, with(density) { 22.dp.toPx() })
         if (hit != null) {

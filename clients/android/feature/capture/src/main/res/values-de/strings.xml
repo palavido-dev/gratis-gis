@@ -73,4 +73,5 @@
     <string name="navigate_using_compass">Der Pfeil folgt dem Kompass des Handys</string>
     <string name="navigate_calibrate">Der Kompass wirkt unruhig. Entfernen Sie sich von Fahrzeugen und Metall oder schwenken Sie das Handy in einer Acht.</string>
     <string name="navigate_gps_rough">Das GPS ist gerade ungenau, die Entfernung kann um etwa die angezeigte Genauigkeit abweichen.</string>
+    <string name="capture_tap_hint">Tippe auf die Karte oder verschiebe sie zum Platzieren</string>
 </resources>

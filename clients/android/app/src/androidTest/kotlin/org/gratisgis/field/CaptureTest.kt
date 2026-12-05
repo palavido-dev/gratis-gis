@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -192,6 +194,23 @@ class CaptureTest {
   private fun fix(source: ManualLocationSource, lat: Double, lon: Double, accuracy: Double = 3.0) {
     Thread.sleep(15)
     source.emit(lat, lon, accuracyM = accuracy)
+  }
+
+  @Test
+  fun aTapOnTheMapWhilePlacingBringsThatSpotUnderTheCrosshair() {
+    openMap()
+    choose("points")
+    waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
+    val controller = MapTestHooks.controller!!
+    val before = controller.cameraCenter.value!!
+    val at = checkNotNull(controller.screenPointOf(before))
+    // 120 px right of the crosshair: the map should move east by that much.
+    compose.onNodeWithTag("map.view").performTouchInput { click(Offset(at.x + 120f, at.y)) }
+    waitFor(what = "the map to move to the tapped spot") {
+      val now = controller.cameraCenter.value
+      now != null && now.lon > before.lon
+    }
+    assertTrue("the hint is shown", compose.onAllNodesWithTag("capture.tap_hint").fetchSemanticsNodes().isNotEmpty())
   }
 
   @Test

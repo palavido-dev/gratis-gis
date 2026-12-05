@@ -131,4 +131,5 @@
     <string name="collections_manage_chip">Manage</string>
     <string name="collections_state_on">On device</string>
     <string name="collections_state_off">Not on device</string>
+    <string name="location_bar_tap_hint">Tap the map or drag it to place</string>
 </resources>

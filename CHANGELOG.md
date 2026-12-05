@@ -7,6 +7,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 - Field web app: tapping a point that was captured below the collection's GPS requirement shows a note at the top of its details, "Captured below the GPS requirement (8.2 m). Flagged for review."
+- Android field app: while placing with the crosshair, tapping the map brings that spot under the crosshair (drag still works), with a one-line hint. Snapping still applies.
 - Android field app: a collection card shows how many edits are waiting to send (amber when something needs you) and opens the Outbox when tapped. The web field catalog already had this chip.
 - Android field app: TalkBack now reads which question a date or time button belongs to ("Inspection date, date: 2026-12-05").
 - Android field app: placing a point, line or polygon vertex snaps the pin onto a nearby vertex or edge of any visible layer (12 dp reach, vertex before edge), and the pin ring turns magenta when it will. Account > Preferences has a Snap to features switch, on by default.

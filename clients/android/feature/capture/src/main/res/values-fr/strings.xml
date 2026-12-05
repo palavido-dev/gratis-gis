@@ -73,4 +73,5 @@
     <string name="navigate_using_compass">La flèche suit la boussole du téléphone</string>
     <string name="navigate_calibrate">La boussole semble instable. Éloignez-vous des véhicules et du métal, ou faites un huit avec le téléphone.</string>
     <string name="navigate_gps_rough">Le GPS est imprécis pour le moment : la distance peut différer d\'environ la précision affichée.</string>
+    <string name="capture_tap_hint">Touchez la carte ou faites-la glisser pour placer</string>
 </resources>

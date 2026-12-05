@@ -73,4 +73,5 @@
     <string name="navigate_using_compass">La flecha sigue la brújula del teléfono</string>
     <string name="navigate_calibrate">La brújula parece inestable. Aléjese de vehículos y metal, o mueva el teléfono en forma de ocho.</string>
     <string name="navigate_gps_rough">El GPS es impreciso ahora, así que la distancia puede variar aproximadamente la precisión indicada.</string>
+    <string name="capture_tap_hint">Toca el mapa o arrástralo para colocar</string>
 </resources>

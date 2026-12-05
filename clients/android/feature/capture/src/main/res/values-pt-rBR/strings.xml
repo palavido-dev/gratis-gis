@@ -73,4 +73,5 @@
     <string name="navigate_using_compass">A seta segue a bússola do celular</string>
     <string name="navigate_calibrate">A bússola parece instável. Afaste-se de veículos e metal, ou faça um oito com o celular.</string>
     <string name="navigate_gps_rough">O GPS está impreciso agora, então a distância pode variar cerca de quanto a precisão indica.</string>
+    <string name="capture_tap_hint">Toque no mapa ou arraste-o para posicionar</string>
 </resources>

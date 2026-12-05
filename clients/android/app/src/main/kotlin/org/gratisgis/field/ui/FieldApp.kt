@@ -543,6 +543,10 @@ private fun MapTab(
       if (isPoint) {
         // The pin sits in the middle of the part of the map the sheet leaves free.
         val snap by controller.snap.collectAsStateWithLifecycle()
+        DisposableEffect(controller) {
+          controller.tapToPlace = true
+          onDispose { controller.tapToPlace = false }
+        }
         Reticle(Modifier.align(Alignment.Center).offset(y = -(sheetCovered / 2)), snapped = snap != null)
       }
       val gps by app.locationSource.state.collectAsStateWithLifecycle()
