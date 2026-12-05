@@ -410,6 +410,23 @@ class PortalSettings(context: Context) {
       _keepScreenOn.value = value
     }
 
+  private val _gpsRequiredM = kotlinx.coroutines.flow.MutableStateFlow(
+    prefs.getFloat("gpsRequiredM", -1f).takeIf { it > 0f }?.toDouble(),
+  )
+
+  /**
+   * A stricter GPS accuracy than the collection asks for, in metres, on this device only. Null for none.
+   * Looser than a collection's requirement has no effect: the shared rule takes the smaller.
+   */
+  val gpsRequiredMFlow: kotlinx.coroutines.flow.StateFlow<Double?> = _gpsRequiredM
+
+  var gpsRequiredM: Double?
+    get() = _gpsRequiredM.value
+    set(value) {
+      prefs.edit().apply { if (value == null) remove("gpsRequiredM") else putFloat("gpsRequiredM", value.toFloat()) }.apply()
+      _gpsRequiredM.value = value
+    }
+
   companion object {
     const val DEFAULT_PORTAL_URL = "https://demo.gratisgis.org"
   }

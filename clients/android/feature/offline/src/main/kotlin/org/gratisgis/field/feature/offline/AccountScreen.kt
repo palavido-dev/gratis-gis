@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,6 +99,8 @@ fun AccountScreen(
   onKeepScreenOnChange: ((Boolean) -> Unit)? = null,
   snapToFeatures: Boolean = true,
   onSnapToFeaturesChange: ((Boolean) -> Unit)? = null,
+  gpsRequiredM: Double? = null,
+  onGpsRequiredMChange: ((Double?) -> Unit)? = null,
 ) {
   val scope = rememberCoroutineScope()
   val name = environment.signedInName()
@@ -140,7 +143,7 @@ fun AccountScreen(
       }
     }
 
-    if (onLeftHandedChange != null || onThemeModeChange != null || onKeepScreenOnChange != null || onSnapToFeaturesChange != null) {
+    if (onLeftHandedChange != null || onThemeModeChange != null || onKeepScreenOnChange != null || onSnapToFeaturesChange != null || onGpsRequiredMChange != null) {
       Card(Modifier.fillMaxWidth().testTag("account.preferences")) {
         Column(Modifier.padding(vertical = Spacing.s8)) {
           Text(
@@ -192,6 +195,9 @@ fun AccountScreen(
               onSnapToFeaturesChange,
               "account.snap",
             )
+          }
+          if (onGpsRequiredMChange != null) {
+            GpsRequiredField(gpsRequiredM, onGpsRequiredMChange)
           }
           if (onKeepScreenOnChange != null) {
             PreferenceSwitch(
@@ -380,3 +386,45 @@ private fun Legend(color: Color, label: String, size: String, tag: String) {
     Text(size, style = ContourMono)
   }
 }
+
+/** The device's own, stricter GPS accuracy in metres: empty for none. The collection's requirement can only be tightened by it. */
+@Composable
+private fun GpsRequiredField(valueM: Double?, onChange: (Double?) -> Unit) {
+  var text by remember { mutableStateOf(valueM?.let { formatRequired(it) }.orEmpty()) }
+  val parsed = text.trim().replace(',', '.').toDoubleOrNull()
+  val invalid = text.isNotBlank() && (parsed == null || parsed < GPS_MIN_M || parsed > GPS_MAX_M)
+  Column(Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8), verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
+    Text(stringResource(R.string.account_gps_required), style = MaterialTheme.typography.bodyLarge)
+    Text(
+      stringResource(R.string.account_gps_required_hint),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedTextField(
+      value = text,
+      onValueChange = { v ->
+        text = v
+        val n = v.trim().replace(',', '.').toDoubleOrNull()
+        when {
+          v.isBlank() -> onChange(null)
+          n != null && n >= GPS_MIN_M && n <= GPS_MAX_M -> onChange(n)
+        }
+      },
+      singleLine = true,
+      isError = invalid,
+      suffix = { Text("m") },
+      supportingText = if (invalid) {
+        { Text(stringResource(R.string.account_gps_required_invalid, formatRequired(GPS_MIN_M), formatRequired(GPS_MAX_M))) }
+      } else {
+        null
+      },
+      keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+      modifier = Modifier.fillMaxWidth().testTag("account.gps_required"),
+    )
+  }
+}
+
+private const val GPS_MIN_M = 0.1
+private const val GPS_MAX_M = 1000.0
+
+private fun formatRequired(m: Double): String = if (m == m.toLong().toDouble()) m.toLong().toString() else m.toString()
