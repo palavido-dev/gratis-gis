@@ -60,4 +60,6 @@
     <string name="form_signature_clear_message">A assinatura salva é excluída e precisa ser desenhada de novo.</string>
     <string name="form_entry_remove_title">Remover esta entrada?</string>
     <string name="form_entry_remove_message">A entrada e tudo o que ela contém, inclusive fotos, é excluída deste formulário.</string>
+    <string name="form_date_a11y">%1$s, data: %2$s</string>
+    <string name="form_time_a11y">%1$s, hora: %2$s</string>
 </resources>
