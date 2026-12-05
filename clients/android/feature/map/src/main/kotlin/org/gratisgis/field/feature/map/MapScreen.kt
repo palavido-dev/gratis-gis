@@ -112,6 +112,8 @@ fun MapScreen(
   bottomObstruction: Dp = 0.dp,
   /** Opens the app's More menu. The header shows its button only when this is set. */
   onMore: (() -> Unit)? = null,
+  /** The + and - buttons. Shown only when an accessibility service is on, since everyone else pinches. */
+  zoomButtons: Boolean = MapTestHooks.zoomButtons ?: rememberAssistiveTechOn(),
 ) {
   var collections by remember { mutableStateOf<List<MapCollection>?>(null) }
   var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -180,6 +182,7 @@ fun MapScreen(
         bottomObstruction = bottomObstruction,
         onMore = onMore,
         repository = repository,
+        zoomButtons = zoomButtons,
       )
     }
   }
@@ -201,6 +204,7 @@ private fun MapContentView(
   bottomObstruction: Dp,
   onMore: (() -> Unit)?,
   repository: MapRepository,
+  zoomButtons: Boolean,
 ) {
   val context = LocalContext.current
   val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -462,11 +466,16 @@ private fun MapContentView(
       )
     }
 
-    // Zoom is by pinch. The compass is used rarely, so it stays at the top right, out of the thumb's way.
+    // Zoom is by pinch; the + and - buttons are for people using TalkBack or another accessibility service.
+    // The compass is used rarely, so it stays at the top right, out of the thumb's way.
     Column(
       Modifier.align(Alignment.TopEnd).padding(top = controlsTop, end = Spacing.s12),
       verticalArrangement = Arrangement.spacedBy(Spacing.s8),
     ) {
+      if (zoomButtons) {
+        MapControl(FieldIcons.plus, stringResource(R.string.map_zoom_in), { controller.zoomIn() }, Modifier.testTag("map.zoom_in"))
+        MapControl(FieldIcons.minus, stringResource(R.string.map_zoom_out), { controller.zoomOut() }, Modifier.testTag("map.zoom_out"))
+      }
       MapControl(
         FieldIcons.compass,
         stringResource(R.string.map_compass),
@@ -639,4 +648,8 @@ object MapTestHooks {
 
   @Volatile
   var lastIdentified: IdentifiedFeature? = null
+
+  /** Forces the zoom buttons on or off; null follows the accessibility setting. */
+  @Volatile
+  var zoomButtons: Boolean? = null
 }

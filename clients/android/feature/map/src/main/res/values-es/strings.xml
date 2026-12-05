@@ -3,6 +3,8 @@
 <resources>
     <string name="map_layers">Capas</string>
     <string name="map_layer_zoom_to">Ir a %1$s</string>
+    <string name="map_zoom_in">Acercar</string>
+    <string name="map_zoom_out">Alejar</string>
     <string name="map_compass">Restablecer orientación</string>
     <string name="map_locate">Mi ubicación</string>
     <string name="map_offline">Sin conexión</string>

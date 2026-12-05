@@ -108,6 +108,14 @@ class MapController {
     ifMain { map?.setPadding(0, 0, 0, bottomPx) }
   }
 
+  fun zoomIn() {
+    ifMain { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn()) }
+  }
+
+  fun zoomOut() {
+    ifMain { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut()) }
+  }
+
   fun resetNorth() {
     map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.bearingTo(0.0))
   }
