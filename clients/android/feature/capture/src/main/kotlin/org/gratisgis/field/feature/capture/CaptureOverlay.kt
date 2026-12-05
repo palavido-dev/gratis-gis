@@ -226,6 +226,10 @@ fun CaptureOverlay(
       CapturePhase.PickTemplate -> TemplatePicker(ui.templates, viewModel::choose, viewModel::cancel)
       CapturePhase.Placing -> {
         val snap by controller.snap.collectAsStateWithLifecycle()
+        DisposableEffect(controller) {
+          controller.tapToPlace = true
+          onDispose { controller.tapToPlace = false }
+        }
         Reticle(Modifier.align(Alignment.Center), snapped = snap != null)
         PlacementPanel(
           ui = ui,
@@ -480,6 +484,13 @@ private fun PlacementPanel(
       }
 
       Problems(ui)
+
+      Text(
+        stringResource(R.string.capture_tap_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = Contour.colors.muted,
+        modifier = Modifier.testTag("capture.tap_hint"),
+      )
 
       if (template.kind == GeometryKind.Point) {
         PointCommits(ui, gpsReady, metres, onReticle, viewModel)

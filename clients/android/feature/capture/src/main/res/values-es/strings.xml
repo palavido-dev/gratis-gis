@@ -73,6 +73,7 @@
     <string name="navigate_using_compass">La flecha sigue la brújula del teléfono</string>
     <string name="navigate_calibrate">La brújula parece inestable. Aléjese de vehículos y metal, o mueva el teléfono en forma de ocho.</string>
     <string name="navigate_gps_rough">El GPS es impreciso ahora, así que la distancia puede variar aproximadamente la precisión indicada.</string>
+    <string name="capture_tap_hint">Toca el mapa o arrástralo para colocar</string>
     <string name="capture_accuracy_title">La posición GPS no es lo bastante precisa</string>
     <string name="capture_accuracy_body">Su posición tiene una precisión de %1$s m. Esta colección pide %2$s m o mejor. Puede esperar una posición mejor o capturar el punto de todos modos y quedará marcado para revisión.</string>
     <string name="capture_accuracy_wait">Esperar una mejor posición</string>

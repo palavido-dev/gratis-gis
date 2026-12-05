@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -192,6 +195,49 @@ class CaptureTest {
   private fun fix(source: ManualLocationSource, lat: Double, lon: Double, accuracy: Double = 3.0) {
     Thread.sleep(15)
     source.emit(lat, lon, accuracyM = accuracy)
+  }
+
+  @Test
+  fun aTapOnTheMapWhilePlacingBringsThatSpotUnderTheCrosshair() {
+    openMap()
+    choose("points")
+    waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
+    val controller = MapTestHooks.controller!!
+    // Start from a known spot, as other camera tests do, so the tap has somewhere to move from.
+    controller.centerOn(LatLon(38.358, -81.635), 14.0)
+    waitFor(what = "the camera to reach the start") {
+      val c = controller.cameraCenter.value
+      c != null && Math.abs(c.lat - 38.358) < 1e-4 && Math.abs(controller.zoom.value - 14.0) < 0.05
+    }
+    // The map frames the collection when it first shows; tap only once the camera has stopped moving,
+    // or that move can land after the tap and hide it.
+    var last = controller.cameraCenter.value
+    var steadySince = System.currentTimeMillis()
+    waitFor(what = "the camera to settle") {
+      Thread.sleep(200)
+      val now = controller.cameraCenter.value
+      if (now != last) {
+        last = now
+        steadySince = System.currentTimeMillis()
+      }
+      System.currentTimeMillis() - steadySince > 2_000
+    }
+    val before = controller.cameraCenter.value!!
+    val at = checkNotNull(controller.screenPointOf(before))
+    // 60 px left of the crosshair (the map's buttons sit on the right): the map should move west by that much.
+    compose.onNodeWithTag("map.view").performTouchInput { click(Offset(at.x - 60f, at.y)) }
+    try {
+      waitFor(what = "the map to move to the tapped spot") {
+        val now = controller.cameraCenter.value
+        now != null && now.lon < before.lon - 1e-6
+      }
+    } catch (e: AssertionError) {
+      throw AssertionError(
+        "tap did not move the map: tapToPlace=${controller.tapToPlace} before=$before now=${controller.cameraCenter.value} tapped=(${at.x - 60f}, ${at.y}) mapSize=${compose.onNodeWithTag("map.view").fetchSemanticsNode().size}",
+        e,
+      )
+    }
+    assertTrue("the hint is shown", compose.onAllNodesWithTag("capture.tap_hint").fetchSemanticsNodes().isNotEmpty())
   }
 
   @Test
