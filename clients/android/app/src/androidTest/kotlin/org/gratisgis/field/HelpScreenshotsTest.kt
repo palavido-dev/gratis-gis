@@ -48,6 +48,7 @@ class HelpScreenshotsTest {
     app.connectivity.setOverride(null)
     app.settings.leftHanded = false
     app.settings.keepScreenOn = false
+    app.settings.gpsRequiredM = null
   }
 
   private fun launchDownloaded() {
@@ -158,5 +159,21 @@ class HelpScreenshotsTest {
       compose.onAllNodesWithText("3 edits to send", substring = true).fetchSemanticsNodes().isNotEmpty()
     }
     Screenshots.captureScreen("cards-unsent-chip")
+  }
+
+  @Test
+  fun gpsAccuracyWarning() {
+    // A stricter device setting stands in for a collection's requirement.
+    app.settings.gpsRequiredM = 5.0
+    val source = openMapWithPoints()
+    flow.tap("capture.add")
+    flow.tap("capture.template.points")
+    source.emit(38.3580, -81.6350, accuracyM = 12.0)
+    flow.waitFor(what = "My location enabled") {
+      compose.onAllNodes(hasTestTag("capture.use_location") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithTag("capture.use_location").performClick()
+    flow.waitForTag("capture.accuracy.wait")
+    Screenshots.captureScreen("gps-warning")
   }
 }
