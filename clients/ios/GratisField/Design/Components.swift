@@ -82,13 +82,17 @@ struct Banner<Action: View>: View {
     let text: LocalizedStringKey
     let tone: FieldTone
     let systemImage: String
+    var verbatim: String? = nil
     @ViewBuilder var action: () -> Action
 
     var body: some View {
         HStack(spacing: Spacing.s12) {
             Image(systemName: systemImage).foregroundStyle(tone.text).accessibilityHidden(true)
-            Text(text).font(FieldFont.secondary).foregroundStyle(Contour.ink)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if let verbatim { Text(verbatim: verbatim) } else { Text(text) }
+            }
+            .font(FieldFont.secondary).foregroundStyle(Contour.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
             action()
         }
         .padding(Spacing.s12)
@@ -99,6 +103,11 @@ struct Banner<Action: View>: View {
 }
 
 extension Banner where Action == EmptyView {
+    /// Runtime text (server or system errors): shown as is, never looked up as a string key.
+    init(verbatim text: String, tone: FieldTone, systemImage: String) {
+        self.init(text: LocalizedStringKey(""), tone: tone, systemImage: systemImage, verbatim: text) { EmptyView() }
+    }
+
     init(_ text: LocalizedStringKey, tone: FieldTone, systemImage: String) {
         self.init(text: text, tone: tone, systemImage: systemImage) { EmptyView() }
     }

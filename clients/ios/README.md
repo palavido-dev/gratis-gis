@@ -53,3 +53,10 @@ xcodebuild test -project GratisField.xcodeproj -scheme GratisField \
 
 The engine files are copied in, not committed (`.gitignore`), so the app can
 never ship a stale engine.
+
+## Swift packages
+
+`project.yml` pins GRDB with `exactVersion`, because `Package.resolved` is not
+committed (the project file is generated). To bump it, change the version in
+`project.yml`, run the "iOS field app" workflow on the pull request, and merge
+only when the simulator tests pass.

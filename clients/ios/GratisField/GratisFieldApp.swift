@@ -5,7 +5,14 @@ import SwiftUI
 struct GratisFieldApp: App {
     @StateObject private var router = AppRouter()
     @StateObject private var settings = AppSettings()
-    @StateObject private var model = AppModel.live()
+    @StateObject private var model: AppModel
+    @StateObject private var list: CollectionsViewModel
+
+    init() {
+        let live = AppModel.live()
+        _model = StateObject(wrappedValue: live)
+        _list = StateObject(wrappedValue: live.makeCollectionsViewModel())
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -13,6 +20,7 @@ struct GratisFieldApp: App {
                 .environmentObject(router)
                 .environmentObject(settings)
                 .environmentObject(model)
+                .environmentObject(list)
                 .task { await model.restore() }
                 .preferredColorScheme(settings.theme.colorScheme)
                 .tint(Contour.accent)
@@ -27,7 +35,9 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        if model.isRestoring {
+        if let problem = model.storageError {
+            StorageErrorView(problem: problem)
+        } else if model.isRestoring {
             Contour.surface0.ignoresSafeArea().overlay(ProgressView())
         } else if !model.isSignedIn {
             SignInScreen()
@@ -42,12 +52,12 @@ struct RootView: View {
                 .navigationDestination(for: Destination.self) { destination in
                     switch destination {
                     case .account: AccountScreen()
-                    case .outbox: ScreenPlaceholder(titleKey: "screen_outbox", detail: "Slice I8")
-                    case .collection: ScreenPlaceholder(titleKey: "screen_collections", detail: "Slice I3")
-                    case .map: ScreenPlaceholder(titleKey: "screen_map", detail: "Slice I5")
-                    case .offlineAreas: ScreenPlaceholder(titleKey: "screen_offline_areas", detail: "Slice I4")
-                    case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I7")
-                    case .locationInstruments: ScreenPlaceholder(titleKey: "account_title", detail: "Slice I12")
+                    case .outbox: ScreenPlaceholder(titleKey: "screen_outbox", detail: "Slice I9")
+                    case .collection(let id, _): CollectionScreen(collectionId: id)
+                    case .map: ScreenPlaceholder(titleKey: "screen_map", detail: "Slice I6")
+                    case .offlineAreas: ScreenPlaceholder(titleKey: "screen_offline_areas", detail: "Slice I5")
+                    case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I8")
+                    case .locationInstruments: ScreenPlaceholder(titleKey: "account_title", detail: "Slice I13")
                     }
                 }
         }
