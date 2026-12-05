@@ -59,6 +59,9 @@ fun OutboxEnvironment.observeRows(): Flow<List<OutboxRow>> =
 /** How many rows are not yet sent, for the Outbox tab's badge. */
 fun OutboxEnvironment.observeBadge(): Flow<Int> = observeRows().map { OutboxModel.summary(it).total }
 
+/** Unsent edits per collection id, for the cards on the Collections screen. */
+fun OutboxEnvironment.observeByCollection(): Flow<Map<String, CollectionOutbox>> = observeRows().map { OutboxModel.byCollection(it) }
+
 /** A one-line result the screen shows under the summary. */
 sealed interface OutboxNotice {
   data object SignedOut : OutboxNotice
