@@ -175,7 +175,7 @@ class PhotoCaptureTest {
     assertEquals(listOf("POST presign", "PUT put", "POST features", "GET features"), steps)
     assertTrue(portal.requestsTo("/attachments").isEmpty())
     assertNull(portal.requests.single { it.method == "PUT" }.authorization)
-    val body = Json.parseToJsonElement(portal.requests.single { it.path.endsWith("/features") }.body!!).jsonObject
+    val body = Json.parseToJsonElement(portal.requests.single { it.method == "POST" && it.path.endsWith("/features") }.body!!).jsonObject
     val feature = body.getValue("features").jsonArray.single().jsonObject
     assertEquals(featureId, feature.getValue("globalId").jsonPrimitive.content)
     val answer = feature.getValue("properties").jsonObject.getValue("photo").jsonArray.single().jsonObject
