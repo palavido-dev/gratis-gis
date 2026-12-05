@@ -49,6 +49,7 @@ fun FeatureDetailsSheet(
   swatch: String?,
   onEdit: () -> Unit,
   onMove: () -> Unit,
+  onNavigate: () -> Unit,
   onClose: () -> Unit,
   onDeleted: () -> Unit,
   modifier: Modifier = Modifier,
@@ -147,6 +148,14 @@ fun FeatureDetailsSheet(
           )
           EditWindow.Unlimited -> Unit
         }
+      }
+
+      if (!s.loading && !s.missing && s.hasGeometry) {
+        // Open to anyone who can see the feature, edit rights or not: walking to it needs neither.
+        OutlinedButton(
+          onClick = onNavigate,
+          modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("feature.navigate"),
+        ) { Text(stringResource(R.string.details_navigate)) }
       }
 
       if (s.canEdit && !s.loading && !s.missing) {

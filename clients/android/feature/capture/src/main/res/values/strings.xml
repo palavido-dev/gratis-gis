@@ -55,4 +55,14 @@
     <string name="move_hint_point">Pan the map to put the crosshair where the point should be, then tap Move here.</string>
     <string name="move_hint_pick">Pan the map to put the crosshair on a vertex, then tap Pick vertex.</string>
     <string name="move_hint_picked">Vertex %1$d of %2$d is ringed. Pan to where it should go, then tap Move here.</string>
+    <string name="navigate_heading_to">Heading to %1$s</string>
+    <string name="navigate_waiting">Waiting for GPS</string>
+    <string name="navigate_arrived">You\'re here</string>
+    <string name="navigate_accuracy">GPS accuracy ±%1$s</string>
+    <string name="navigate_stop">Stop</string>
+    <string name="navigate_no_compass">No compass on this phone. Walk a few steps and the arrow will follow your direction.</string>
+    <string name="navigate_using_course">Arrow follows your walking direction</string>
+    <string name="navigate_using_compass">Arrow follows the phone compass</string>
+    <string name="navigate_calibrate">Compass looks unsteady. Move away from vehicles and metal, or wave the phone in a figure eight.</string>
+    <string name="navigate_gps_rough">GPS is rough right now, so the distance may be off by about the accuracy shown.</string>
 </resources>
