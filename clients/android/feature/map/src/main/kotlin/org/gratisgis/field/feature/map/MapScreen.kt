@@ -48,7 +48,12 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
@@ -315,8 +320,11 @@ private fun MapContentView(
   controller.visible.clear()
   controller.visible.addAll(content.layers.filter { visibility[it.id] ?: it.visible }.map { it.id })
 
-  val choice = remember(online, content, center) {
-    chooseBasemap(online, content.packages, center, content.onlineBasemap)
+  // The basemap picked in the layers sheet, for this visit only (the web app does the same). Null follows the map's own.
+  var pickedBasemapId by rememberSaveable(content.collectionId) { mutableStateOf<String?>(null) }
+  val picked = content.basemapOptions.firstOrNull { it.id == pickedBasemapId && it.id != content.onlineBasemapId }
+  val choice = remember(online, content, center, picked) {
+    chooseBasemap(online, content.packages, center, content.onlineBasemap, picked?.basemap)
   }
 
   // Frame the data once per collection, before the first style so the
@@ -451,6 +459,10 @@ private fun MapContentView(
       LayersSheet(
         content.layers,
         visibility,
+        // Only offered online: offline, the downloaded package is the basemap.
+        basemaps = if (online) content.basemapOptions else emptyList(),
+        currentBasemapId = picked?.id ?: content.onlineBasemapId,
+        onPickBasemap = { pickedBasemapId = it },
         onZoomTo = { spec ->
           layersOpen = false
           zoomScope.launch {
@@ -599,11 +611,14 @@ private val COMPACT_HEADER_WIDTH = 480.dp
 private fun LayersSheet(
   layers: List<MapLayerSpec>,
   visibility: SnapshotStateMap<String, Boolean>,
+  basemaps: List<BasemapOption>,
+  currentBasemapId: String?,
+  onPickBasemap: (String) -> Unit,
   onZoomTo: (MapLayerSpec) -> Unit,
   onDismiss: () -> Unit,
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
-    Column(Modifier.padding(bottom = Spacing.s16).testTag("map.layer_list")) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = Spacing.s16).testTag("map.layer_list")) {
       Text(
         stringResource(R.string.map_layers),
         style = MaterialTheme.typography.titleLarge,
@@ -634,6 +649,30 @@ private fun LayersSheet(
             contentAlignment = Alignment.Center,
           ) {
             Switch(checked = shown, onCheckedChange = null)
+          }
+        }
+      }
+      // One basemap is not a choice, so the picker shows from two.
+      if (basemaps.size >= 2) {
+        Text(
+          stringResource(R.string.map_basemap),
+          style = MaterialTheme.typography.titleLarge,
+          modifier = Modifier.padding(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.s16, bottom = Spacing.s8),
+        )
+        Column(Modifier.selectableGroup().testTag("map.basemap_list")) {
+          basemaps.forEach { option ->
+            Row(
+              Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .selectable(selected = option.id == currentBasemapId, role = Role.RadioButton, onClick = { onPickBasemap(option.id) })
+                .padding(horizontal = Spacing.gutter)
+                .testTag("map.basemap.${option.id}"),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              RadioButton(selected = option.id == currentBasemapId, onClick = null)
+              Text(option.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = Spacing.s16))
+            }
           }
         }
       }

@@ -86,6 +86,24 @@ class MapDescriptorsTest {
   }
 
   @Test
+  fun theCacheKeepsThePickerOptions() {
+    val d = MapDescriptor(emptyList(), null, null, listOf(BasemapOption("b1", "Streets", OnlineBasemap(tileUrl = "https://t/{z}/{x}/{y}.png"))))
+    assertEquals(d, MapDescriptors.decode(obj(MapDescriptors.encode(d))))
+  }
+
+  @Test
+  fun theLibraryBecomesOptionsAndLeavesOutWhatTheAppCannotDraw() {
+    val items = listOf(
+      "b1" to obj("""{"title":"Streets","data":{"kind":"tile-url","tileUrl":"https://t/{z}/{x}/{y}.png"}}"""),
+      "b2" to obj("""{"title":"Archive","data":{"kind":"tile-url","tileUrl":"pmtiles://x"}}"""),
+      "b3" to obj("""{"title":"Dark","data":{"kind":"style-url","styleUrl":"https://s/style.json"}}"""),
+      "b4" to obj("""{"data":{"kind":"tile-url","tileUrl":"https://t/x"}}"""),
+    )
+    assertEquals(listOf("b1", "b3"), MapDescriptors.basemapOptions(items).map { it.id })
+    assertEquals(listOf("Streets", "Dark"), MapDescriptors.basemapOptions(items).map { it.label })
+  }
+
+  @Test
   fun boundsCoverEveryGeometryKind() {
     val features = listOf(
       """{"type":"Feature","geometry":{"type":"Point","coordinates":[-81.635,38.358]}}""",

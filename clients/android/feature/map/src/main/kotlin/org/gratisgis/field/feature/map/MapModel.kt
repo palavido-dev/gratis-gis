@@ -33,6 +33,8 @@ data class MapDescriptor(
   val layers: List<MapLayerRef>,
   val basemapItemId: String?,
   val basemap: OnlineBasemap?,
+  /** Every basemap the org offers that the app can draw, for the picker. */
+  val options: List<BasemapOption> = emptyList(),
 )
 
 /** A layer the device holds, as the map sees it (from `LayerEntity`). */
@@ -193,17 +195,28 @@ object MapDescriptors {
       },
     )
     d.basemapItemId?.let { put("basemapItemId", it) }
-    d.basemap?.let { b ->
-      put(
-        "basemap",
-        buildJsonObject {
-          b.tileUrl?.let { put("tileUrl", it) }
-          b.styleUrl?.let { put("styleUrl", it) }
-          b.attribution?.let { put("attribution", it) }
-        },
-      )
-    }
+    d.basemap?.let { put("basemap", encodeBasemap(it)) }
+    put(
+      "options",
+      buildJsonArray {
+        d.options.forEach { o ->
+          add(
+            buildJsonObject {
+              put("id", o.id)
+              put("label", o.label)
+              put("basemap", encodeBasemap(o.basemap))
+            },
+          )
+        }
+      },
+    )
   }.toString()
+
+  private fun encodeBasemap(b: OnlineBasemap) = buildJsonObject {
+    b.tileUrl?.let { put("tileUrl", it) }
+    b.styleUrl?.let { put("styleUrl", it) }
+    b.attribution?.let { put("attribution", it) }
+  }
 
   fun decode(root: JsonObject): MapDescriptor = MapDescriptor(
     layers = (root["layers"] as? JsonArray).orEmpty().mapNotNull { el ->
@@ -217,10 +230,27 @@ object MapDescriptors {
       )
     },
     basemapItemId = root.string("basemapItemId"),
-    basemap = (root["basemap"] as? JsonObject)?.let {
-      OnlineBasemap(tileUrl = it.string("tileUrl"), styleUrl = it.string("styleUrl"), attribution = it.string("attribution"))
+    basemap = (root["basemap"] as? JsonObject)?.let { decodeBasemap(it) },
+    options = (root["options"] as? JsonArray).orEmpty().mapNotNull { el ->
+      val o = el as? JsonObject ?: return@mapNotNull null
+      BasemapOption(
+        id = o.string("id") ?: return@mapNotNull null,
+        label = o.string("label") ?: return@mapNotNull null,
+        basemap = decodeBasemap(o["basemap"] as? JsonObject ?: return@mapNotNull null),
+      )
     },
   )
+
+  private fun decodeBasemap(it: JsonObject) =
+    OnlineBasemap(tileUrl = it.string("tileUrl"), styleUrl = it.string("styleUrl"), attribution = it.string("attribution"))
+
+  /** The basemaps the picker lists: each library item the app can draw, labelled by its title. */
+  fun basemapOptions(items: List<Pair<String, JsonObject>>): List<BasemapOption> =
+    items.mapNotNull { (id, item) ->
+      val title = item.string("title") ?: return@mapNotNull null
+      val basemap = parseBasemapItem(item)?.takeIf { it.usable } ?: return@mapNotNull null
+      BasemapOption(id, title, basemap)
+    }
 
   /** The parts of a map layer that say how it looks. Null when none are there. */
   private fun lookOf(layer: JsonObject): JsonObject? {

@@ -29,6 +29,10 @@ data class MapContent(
   /** Prepared packages whose file is on disk. */
   val packages: List<PackageExtent>,
   val onlineBasemap: OnlineBasemap?,
+  /** The id of the basemap item the web map uses, so the picker can mark it. */
+  val onlineBasemapId: String? = null,
+  /** Every basemap the org offers that the app can draw. The picker needs two or more. */
+  val basemapOptions: List<BasemapOption> = emptyList(),
   /** `[west, south, east, north]` around the cached features, or around the packages. */
   val bounds: List<Double>?,
   /**
@@ -123,6 +127,8 @@ class MapRepository(
           geoJson = emptyMap(),
           packages = emptyList(),
           onlineBasemap = descriptor.basemap,
+          onlineBasemapId = descriptor.basemapItemId,
+          basemapOptions = descriptor.options,
           bounds = bounds,
           vectorTiles = layers.associate { it.id to OnlineLayers.tileUrl(client.apiBaseUrl, it.dataLayerId, it.layerKey) },
           onlineOnly = true,
@@ -176,6 +182,8 @@ class MapRepository(
       geoJson = geoJson,
       packages = packages,
       onlineBasemap = descriptor.basemap,
+      onlineBasemapId = descriptor.basemapItemId,
+      basemapOptions = descriptor.options,
       bounds = GeoBounds.ofGeoJsonFeatures(sampled)
         ?: packages.firstOrNull { it.bbox.size == 4 }?.bbox,
     )
@@ -260,7 +268,13 @@ class MapRepository(
               MapDescriptors.parseBasemapItem(JsonObject(mapOf("data" to (item.data ?: JsonObject(emptyMap())))))
             }.getOrNull()
           }
-          MapDescriptor(refs, basemapId, basemap)
+          // The picker's list is a nicety: if the library cannot be read, the map still opens.
+          val options = runCatching {
+            MapDescriptors.basemapOptions(
+              client.listBasemaps().map { it.id to JsonObject(mapOf("title" to JsonPrimitive(it.title), "data" to (it.data ?: JsonObject(emptyMap())))) },
+            )
+          }.getOrDefault(emptyList())
+          MapDescriptor(refs, basemapId, basemap, options)
         }.getOrNull()
       }
       if (fresh != null) {

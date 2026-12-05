@@ -6,7 +6,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.test.core.app.ActivityScenario
@@ -160,6 +163,27 @@ class MapChromeTest {
       assertTrue("$tag is at least 56dp, was ${b.right - b.left} by ${b.bottom - b.top}", b.right - b.left >= minimum && b.bottom - b.top >= minimum)
     }
     assertTrue("zoom buttons do not touch", bounds("map.zoom_out").top - bounds("map.zoom_in").bottom >= 4f)
+  }
+
+  @Test
+  fun theLayersSheetOffersTheOrgsBasemapsAndMarksThePick() {
+    openMap()
+    flow.waitForTag("capture.add")
+    flow.tap("map.layers")
+    flow.waitForTag("map.basemap_list")
+    val streets = "map.basemap.00000000-0000-4000-8000-0000000000b1"
+    val satellite = "map.basemap.00000000-0000-4000-8000-0000000000b2"
+    flow.waitForTag(streets)
+    flow.waitForTag(satellite)
+    compose.onNodeWithTag(satellite, useUnmergedTree = false).performScrollTo().performClick()
+    compose.waitUntil(10_000) {
+      compose.onAllNodesWithTag(satellite, useUnmergedTree = false).fetchSemanticsNodes()
+        .firstOrNull()?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true
+    }
+    assertFalse(
+      compose.onNodeWithTag(streets, useUnmergedTree = false).fetchSemanticsNode()
+        .config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true,
+    )
   }
 
   @Test
