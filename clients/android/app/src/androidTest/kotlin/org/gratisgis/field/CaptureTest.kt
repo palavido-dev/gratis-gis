@@ -537,11 +537,6 @@ class CaptureTest {
     waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performTextInput("Oak")
     compose.waitForIdle()
-    // The answer reaches the form's state through the engine, off the UI thread. Backing out before
-    // it has landed leaves "Oak" out of the draft on a slow emulator, so wait for the autosave to hold it.
-    waitFor(what = "the autosaved draft to hold the answer") {
-      runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(ids.COLLECTION) }.any { it.responseJson.contains("Oak") }
-    }
     // Nothing is asked: the form closes and the feature waits as a draft.
     tap("form.back")
     waitFor(what = "the form to close") { compose.onAllNodesWithTag("capture.form").fetchSemanticsNodes().isEmpty() }
