@@ -62,7 +62,10 @@
     <string name="capture_stream_running">Transmitindo</string>
     <string name="capture_stream_paused">Em pausa</string>
     <string name="capture_stream_status">%1$s: um vértice a cada %2$s caminhados. Você ainda pode adicionar vértices à mão.</string>
-    <string name="capture_stream_skipped">%1$d posições ignoradas, menos precisas que %2$s m.</string>
+    <plurals name="capture_stream_skipped">
+        <item quantity="one">%1$d posição ignorada, menos precisa que %2$s m.</item>
+        <item quantity="other">%1$d posições ignoradas, menos precisas que %2$s m.</item>
+    </plurals>
     <string name="navigate_heading_to">Rumo a %1$s</string>
     <string name="navigate_waiting">Aguardando o GPS</string>
     <string name="navigate_arrived">Você chegou</string>
@@ -75,7 +78,7 @@
     <string name="navigate_gps_rough">O GPS está impreciso agora, então a distância pode variar cerca de quanto a precisão indica.</string>
     <string name="capture_tap_hint">Toque no mapa ou arraste-o para posicionar</string>
     <string name="capture_accuracy_title">A posição GPS não é precisa o bastante</string>
-    <string name="capture_accuracy_body">Sua posição tem precisão de %1$s m. Esta coleção pede %2$s m ou melhor. Você pode esperar uma posição melhor ou capturar o ponto mesmo assim, e ele será marcado para revisão.</string>
+    <string name="capture_accuracy_body">Sua posição tem precisão de %1$s m. A precisão exigida é de %2$s m ou melhor. Você pode esperar uma posição melhor ou capturar o ponto mesmo assim, e ele será marcado para revisão.</string>
     <string name="capture_accuracy_wait">Aguardar uma posição melhor</string>
     <string name="capture_accuracy_anyway">Capturar mesmo assim</string>
 </resources>

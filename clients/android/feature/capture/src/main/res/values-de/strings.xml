@@ -62,7 +62,10 @@
     <string name="capture_stream_running">Streaming läuft</string>
     <string name="capture_stream_paused">Pausiert</string>
     <string name="capture_stream_status">%1$s: ein Stützpunkt alle %2$s Gehstrecke. Sie können weiterhin von Hand setzen.</string>
-    <string name="capture_stream_skipped">%1$d Positionen übersprungen, ungenauer als %2$s m.</string>
+    <plurals name="capture_stream_skipped">
+        <item quantity="one">%1$d Position übersprungen, ungenauer als %2$s m.</item>
+        <item quantity="other">%1$d Positionen übersprungen, ungenauer als %2$s m.</item>
+    </plurals>
     <string name="navigate_heading_to">Unterwegs zu %1$s</string>
     <string name="navigate_waiting">Warten auf GPS</string>
     <string name="navigate_arrived">Sie sind da</string>
@@ -75,7 +78,7 @@
     <string name="navigate_gps_rough">Das GPS ist gerade ungenau, die Entfernung kann um etwa die angezeigte Genauigkeit abweichen.</string>
     <string name="capture_tap_hint">Tippe auf die Karte oder verschiebe sie zum Platzieren</string>
     <string name="capture_accuracy_title">Die GPS-Position ist nicht genau genug</string>
-    <string name="capture_accuracy_body">Ihre Position ist auf %1$s m genau. Diese Sammlung verlangt %2$s m oder besser. Sie können auf eine bessere Position warten oder den Punkt trotzdem erfassen. Er wird dann zur Prüfung markiert.</string>
+    <string name="capture_accuracy_body">Ihre Position ist auf %1$s m genau. Verlangt sind %2$s m oder besser. Sie können auf eine bessere Position warten oder den Punkt trotzdem erfassen. Er wird dann zur Prüfung markiert.</string>
     <string name="capture_accuracy_wait">Auf bessere Position warten</string>
     <string name="capture_accuracy_anyway">Trotzdem erfassen</string>
 </resources>

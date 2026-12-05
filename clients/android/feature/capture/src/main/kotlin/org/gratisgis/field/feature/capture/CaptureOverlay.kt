@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -630,7 +631,7 @@ private fun StreamControls(ui: CaptureUiState, gpsReady: Boolean, vm: CaptureVie
     )
     if (ui.streamSkipped > 0) {
       Text(
-        stringResource(R.string.capture_stream_skipped, ui.streamSkipped, formatMetres(ui.streamPolicy.maxAccuracyM ?: StreamPolicy.FALLBACK_MAX_ACCURACY_M)),
+        pluralStringResource(R.plurals.capture_stream_skipped, ui.streamSkipped, ui.streamSkipped, formatMetres(ui.streamPolicy.maxAccuracyM ?: StreamPolicy.FALLBACK_MAX_ACCURACY_M)),
         style = MaterialTheme.typography.bodySmall,
         color = Contour.colors.warn,
         modifier = Modifier.testTag("capture.stream_skipped"),

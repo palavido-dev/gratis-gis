@@ -120,7 +120,7 @@ class OfflineAreasTest {
     flow.waitFor(what = "the delta requests") {
       FixtureSession.portal.requestsTo("/delta").any { it.query.contains("since=7") }
     }
-    flow.waitFor(what = "the update to finish") { !flow.hasTag("offlineareas.progress") && flow.hasTag("offlineareas.job.dismiss") }
+    flow.waitFor(what = "the update to finish") { !flow.hasTag("offlineareas.progress") && !flow.hasTag("offlineareas.job.text") }
     assertEquals("an update does not pull the layers in full again", fullPulls, FixtureSession.portal.requestsTo("/geojson").size)
     compose.onNodeWithTag("offlineareas.data.summary").assertTextContains("3 layers", substring = true)
     Screenshots.captureScreen("offline-areas-updated")

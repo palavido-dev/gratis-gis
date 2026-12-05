@@ -509,8 +509,13 @@ private fun MapContentView(
     }
 
     if (choice is BasemapChoice.NoBasemapHere) {
+      // Leave the thumb stack's side clear, so the notice never sits over Locate.
+      val clear = Spacing.s16 + Spacing.fab + Spacing.s12
+      val atStart = hand == org.gratisgis.field.core.design.Handedness.Right
       Surface(
-        Modifier.align(hand.ornamentCorner).padding(start = Spacing.s12, end = Spacing.s12, bottom = Spacing.s48 + Spacing.s12).testTag("map.no_basemap"),
+        Modifier.align(hand.ornamentCorner)
+          .padding(start = if (atStart) Spacing.s12 else clear, end = if (atStart) clear else Spacing.s12, bottom = Spacing.s48 + Spacing.s12)
+          .testTag("map.no_basemap"),
         shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,

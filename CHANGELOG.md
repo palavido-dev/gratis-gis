@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: the streaming panel says "1 fix skipped" (not "1 fixes"), the accuracy warning names the required accuracy instead of blaming the collection, the "no basemap" notice no longer covers the My location button, and Offline areas no longer shows a stray OK after a clean download.
 - Field web app: tapping a point that was captured below the collection's GPS requirement shows a note at the top of its details, "Captured below the GPS requirement (8.2 m). Flagged for review."
 - Android field app: while placing with the crosshair, tapping the map brings that spot under the crosshair (drag still works), with a one-line hint. Snapping still applies.
 - Android field app: the chips on a collection card now line up on one row height, and the "N drafts" chip opens that collection's drafts instead of the map.
