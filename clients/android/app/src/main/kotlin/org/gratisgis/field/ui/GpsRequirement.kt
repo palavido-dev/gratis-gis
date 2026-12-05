@@ -16,10 +16,10 @@ object GpsRequirement {
   fun requiredM(dataJson: String?): Double? {
     if (dataJson.isNullOrBlank()) return null
     val obj = runCatching { Json.parseToJsonElement(dataJson).jsonObject }.getOrNull() ?: return null
-    return requiredM(obj)
+    return fromObject(obj)
   }
 
-  fun requiredM(data: JsonObject?): Double? {
+  fun fromObject(data: JsonObject?): Double? {
     val block = data?.get("gpsAccuracy") as? JsonObject ?: return null
     val v = (block["requiredM"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return null
     return if (v in MIN_M..MAX_M) v else null
