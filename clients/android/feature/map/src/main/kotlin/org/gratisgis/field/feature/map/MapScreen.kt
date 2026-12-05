@@ -322,7 +322,14 @@ private fun MapContentView(
 
   // The basemap picked in the layers sheet, for this visit only (the web app does the same). Null follows the map's own.
   var pickedBasemapId by rememberSaveable(content.collectionId) { mutableStateOf<String?>(null) }
-  val picked = content.basemapOptions.firstOrNull { it.id == pickedBasemapId && it.id != content.onlineBasemapId }
+  // The library is read once the map is showing, so opening the map never waits on it. Until then, the cached list.
+  var freshOptions by remember(content.collectionId) { mutableStateOf<List<BasemapOption>?>(null) }
+  LaunchedEffect(content.mapId, online) {
+    val id = content.mapId
+    if (online && id != null) repository.refreshBasemapOptions(id)?.let { freshOptions = it }
+  }
+  val basemapOptions = freshOptions ?: content.basemapOptions
+  val picked = basemapOptions.firstOrNull { it.id == pickedBasemapId && it.id != content.onlineBasemapId }
   val choice = remember(online, content, center, picked) {
     chooseBasemap(online, content.packages, center, content.onlineBasemap, picked?.basemap)
   }
@@ -460,7 +467,7 @@ private fun MapContentView(
         content.layers,
         visibility,
         // Only offered online: offline, the downloaded package is the basemap.
-        basemaps = if (online) content.basemapOptions else emptyList(),
+        basemaps = if (online) basemapOptions else emptyList(),
         currentBasemapId = picked?.id ?: content.onlineBasemapId,
         onPickBasemap = { pickedBasemapId = it },
         onZoomTo = { spec ->

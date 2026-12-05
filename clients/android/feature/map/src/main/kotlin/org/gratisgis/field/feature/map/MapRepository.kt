@@ -31,6 +31,8 @@ data class MapContent(
   val onlineBasemap: OnlineBasemap?,
   /** The id of the basemap item the web map uses, so the picker can mark it. */
   val onlineBasemapId: String? = null,
+  /** The web map's item id, which keys the cached picker list. */
+  val mapId: String? = null,
   /** Every basemap the org offers that the app can draw. The picker needs two or more. */
   val basemapOptions: List<BasemapOption> = emptyList(),
   /** `[west, south, east, north]` around the cached features, or around the packages. */
@@ -128,6 +130,7 @@ class MapRepository(
           packages = emptyList(),
           onlineBasemap = descriptor.basemap,
           onlineBasemapId = descriptor.basemapItemId,
+          mapId = mapId,
           basemapOptions = descriptor.options,
           bounds = bounds,
           vectorTiles = layers.associate { it.id to OnlineLayers.tileUrl(client.apiBaseUrl, it.dataLayerId, it.layerKey) },
@@ -183,6 +186,7 @@ class MapRepository(
       packages = packages,
       onlineBasemap = descriptor.basemap,
       onlineBasemapId = descriptor.basemapItemId,
+      mapId = collection.mapId,
       basemapOptions = descriptor.options,
       bounds = GeoBounds.ofGeoJsonFeatures(sampled)
         ?: packages.firstOrNull { it.bbox.size == 4 }?.bbox,
@@ -272,16 +276,8 @@ class MapRepository(
         }.getOrNull()
       }
       if (fresh != null) {
-        // The picker's list is a nicety, read after the map's own descriptor and under its own limit, so a slow
-        // or large library can never keep the map from opening. If it cannot be read, the last cached list stays.
-        val options = withTimeoutOrNull(OPTIONS_TIMEOUT_MS) {
-          runCatching {
-            MapDescriptors.basemapOptions(
-              client.listBasemaps().map { it.id to JsonObject(mapOf("title" to JsonPrimitive(it.title), "data" to (it.data ?: JsonObject(emptyMap())))) },
-            )
-          }.getOrNull()
-        } ?: runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject).options }.getOrDefault(emptyList())
-        val withOptions = fresh.copy(options = options)
+        // The picker's list is read after the map is up (see refreshBasemapOptions); until then the last cached one stands.
+        val withOptions = fresh.copy(options = cachedOptions(file))
         runCatching {
           cacheDir.mkdirs()
           file.writeText(MapDescriptors.encode(withOptions))
@@ -291,6 +287,30 @@ class MapRepository(
     }
     return runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject) }
       .getOrDefault(MapDescriptor(emptyList(), null, null))
+  }
+
+  private fun cachedOptions(file: File): List<BasemapOption> =
+    runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject).options }.getOrDefault(emptyList())
+
+  /**
+   * The org's basemap library for the picker, read from the portal after the map is already showing so it
+   * never delays opening it, and saved with the cached map for offline use. Null when it cannot be read.
+   */
+  suspend fun refreshBasemapOptions(mapId: String): List<BasemapOption>? = withContext(Dispatchers.IO) {
+    val client = portal() ?: return@withContext null
+    val options = withTimeoutOrNull(OPTIONS_TIMEOUT_MS) {
+      runCatching {
+        MapDescriptors.basemapOptions(
+          client.listBasemaps().map { it.id to JsonObject(mapOf("title" to JsonPrimitive(it.title), "data" to (it.data ?: JsonObject(emptyMap())))) },
+        )
+      }.getOrNull()
+    } ?: return@withContext null
+    val file = File(cacheDir, "map-${mapId.filter { it.isLetterOrDigit() || it == '-' }}.json")
+    runCatching {
+      val current = MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject)
+      file.writeText(MapDescriptors.encode(current.copy(options = options)))
+    }
+    options
   }
 
   private data class Area(val bbox: List<Double>, val minZoom: Int, val maxZoom: Int)
