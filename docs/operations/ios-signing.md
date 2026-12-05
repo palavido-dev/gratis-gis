@@ -85,7 +85,7 @@ blue plus.
 1. Under Distribution choose App Store Connect, Continue.
 2. App ID: `GratisGIS Field (org.gratisgis.field)`, Continue.
 3. Select the certificate you made in step 4, Continue.
-4. Name it exactly `GratisGIS Field App Store`, Generate.
+4. Name it `GratisGIS Field App Store`, Generate. The workflow reads the name from the file, so only the app ID and the certificate have to be the right ones.
 5. Download it and save it as `$HOME\gratisgis-ios-signing\GratisGIS_Field_App_Store.mobileprovision`.
 
 ### 6. Make an App Store Connect API key
@@ -147,8 +147,8 @@ private key and the `.p8`.
   done from your PC, not from the cloud.
 
 The run builds the engine bundle, runs the unit tests on a simulator, signs,
-exports and uploads. The build number is the workflow run number, so it
-always goes up, which Apple requires. About ten minutes after the upload
+exports and uploads. The build number is the run number followed by the attempt (two digits), so it
+goes up on every run and every re-run, which Apple requires. About ten minutes after the upload
 finishes, App Store Connect finishes processing and TestFlight on your phone
 offers the build. If it never shows, open the build in App Store Connect,
 TestFlight and read the processing message.
@@ -166,6 +166,4 @@ TestFlight and read the processing message.
 
 ## What the cost is
 
-The tests and the signed build each use a macOS runner, billed per minute.
-The engine bundle is built on a Linux runner on purpose. See
-plan/ios-field-app-plan.md for the rates.
+The repository is public, and GitHub's standard runners, macOS included, are free for public repositories ([billing docs](https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions)). The engine bundle is still built on a Linux runner to keep the Mac jobs short. If the repository ever goes private, macOS minutes are billed at the rates in plan/ios-field-app-plan.md.

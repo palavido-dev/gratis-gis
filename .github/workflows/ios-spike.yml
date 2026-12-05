@@ -226,7 +226,9 @@ jobs:
         env:
           TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
           VERSION: ${{ steps.version.outputs.version }}
-          BUILD_NUMBER: ${{ github.run_number }}
+          # A re-run of failed jobs keeps run_number, so add the attempt: Apple
+          # refuses a build number it has already seen.
+          BUILD_NUMBER: ${{ github.run_number }}${{ format('{0:00}', github.run_attempt) }}
         run: |
           set -o pipefail
           xcodebuild archive \
@@ -287,3 +289,13 @@ jobs:
           path: ${{ runner.temp }}/export/*.plist
           if-no-files-found: ignore
           retention-days: 14
+
+      # Always last. The runner is ephemeral today, but a rented Mac could
+      # become a self-hosted runner, and a failed step skips the inline rm.
+      - name: Remove signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/profile.mobileprovision" "$RUNNER_TEMP/profile.plist" || true
+          rm -f "$HOME"/Library/MobileDevice/Provisioning\ Profiles/*.mobileprovision || true
+          rm -f "$HOME"/.appstoreconnect/private_keys/AuthKey_*.p8 || true
