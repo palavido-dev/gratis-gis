@@ -368,7 +368,7 @@ private fun MapTab(
       collectionId = collection,
       onDismiss = { recentOpen = false },
       onPick = { row ->
-        if (row.lat != null && row.lon != null) controller.centerOn(LatLon(row.lat, row.lon), maxOf(controller.zoom.value, 18.0))
+        if (row.lat != null && row.lon != null) controller.centerOn(LatLon(row.lat, row.lon), controller.focusZoom(18.0))
         // A deleted feature is gone; the map only shows where it was.
         if (collection != null && row.op != "delete" && featureRef == null) {
           onFeature(FeatureRef(collection, row.dataLayerId, row.layerKey, row.globalId).toJson())
@@ -510,7 +510,7 @@ private fun MapTab(
           controller.cameraCenter.filterNotNull().first()
           framed = true
           val mid = LatLon((v.minOf { it.lat } + v.maxOf { it.lat }) / 2, (v.minOf { it.lon } + v.maxOf { it.lon }) / 2)
-          controller.centerOn(mid, maxOf(controller.zoom.value, 17.0))
+          controller.centerOn(mid, controller.focusZoom(17.0))
         }
       }
       val density = androidx.compose.ui.platform.LocalDensity.current

@@ -269,6 +269,8 @@ private fun MapContentView(
   DisposableEffect(mapView) {
     mapView.getMapAsync { m ->
       controller.map = m
+      // Past this the basemap has nothing more to show and the map reads as blank.
+      m.setMaxZoomPreference(MapController.MAX_ZOOM)
       controller.view = mapView
       m.uiSettings.isCompassEnabled = false
       m.uiSettings.isRotateGesturesEnabled = true
@@ -460,13 +462,11 @@ private fun MapContentView(
       )
     }
 
-    // Zoom and compass are used rarely, so they stay at the top right, out of the thumb's way.
+    // Zoom is by pinch. The compass is used rarely, so it stays at the top right, out of the thumb's way.
     Column(
       Modifier.align(Alignment.TopEnd).padding(top = controlsTop, end = Spacing.s12),
       verticalArrangement = Arrangement.spacedBy(Spacing.s8),
     ) {
-      MapControl(FieldIcons.plus, stringResource(R.string.map_zoom_in), { controller.zoomIn() }, Modifier.testTag("map.zoom_in"))
-      MapControl(FieldIcons.minus, stringResource(R.string.map_zoom_out), { controller.zoomOut() }, Modifier.testTag("map.zoom_out"))
       MapControl(
         FieldIcons.compass,
         stringResource(R.string.map_compass),

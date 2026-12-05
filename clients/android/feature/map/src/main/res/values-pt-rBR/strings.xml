@@ -3,8 +3,6 @@
 <resources>
     <string name="map_layers">Camadas</string>
     <string name="map_layer_zoom_to">Ir para %1$s</string>
-    <string name="map_zoom_in">Aproximar</string>
-    <string name="map_zoom_out">Afastar</string>
     <string name="map_compass">Redefinir orientação</string>
     <string name="map_locate">Minha localização</string>
     <string name="map_offline">Offline</string>

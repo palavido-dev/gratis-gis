@@ -108,14 +108,6 @@ class MapController {
     ifMain { map?.setPadding(0, 0, 0, bottomPx) }
   }
 
-  fun zoomIn() {
-    ifMain { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomIn()) }
-  }
-
-  fun zoomOut() {
-    map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.zoomOut())
-  }
-
   fun resetNorth() {
     map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.bearingTo(0.0))
   }
@@ -145,6 +137,13 @@ class MapController {
       m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds, 96, 160, 96, 160))
     }
   }
+
+  /**
+   * The zoom to move to when showing a place: at least [atLeast], otherwise where the map is, but
+   * never past [FOCUS_MAX_ZOOM], so going to a place or a feature does not stay at a zoom too tight
+   * to be of any use.
+   */
+  fun focusZoom(atLeast: Double): Double = focusZoom(zoom.value, atLeast)
 
   /** Move the camera over [position], keeping the zoom unless [zoom] is given. */
   fun centerOn(position: LatLon, zoom: Double? = null) {
@@ -211,6 +210,15 @@ class MapController {
     const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
     const val SKETCH_SOURCE = "gg-sketch"
     const val DEVICE_SOURCE = "gg-device"
+
+    /** The furthest the map zooms in (about 15 cm a pixel). */
+    const val MAX_ZOOM = 20.0
+
+    /** Going to a place or a feature does not stay zoomed in further than this. */
+    const val FOCUS_MAX_ZOOM = 19.0
+
+    /** [current] pulled into the range [atLeast] to [FOCUS_MAX_ZOOM]. */
+    fun focusZoom(current: Double, atLeast: Double): Double = current.coerceIn(atLeast, FOCUS_MAX_ZOOM)
   }
 }
 

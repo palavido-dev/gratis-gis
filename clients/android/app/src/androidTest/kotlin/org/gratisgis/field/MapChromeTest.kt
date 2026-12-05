@@ -130,7 +130,7 @@ class MapChromeTest {
     assertTrue("Locate is above Add", locate.bottom <= add.top)
     assertTrue("Layers is above Locate", layers.bottom <= locate.top)
     assertTrue("the stack shares one column", kotlin.math.abs(locate.center.x - add.center.x) < 2f && kotlin.math.abs(layers.center.x - add.center.x) < 2f)
-    assertTrue("zoom stays at the top right", bounds("map.zoom_in").top < screen.center.y)
+    assertTrue("the compass stays at the top right", bounds("map.compass").top < screen.center.y)
     Screenshots.captureScreen("map-thumb-stack-right")
   }
 
@@ -139,15 +139,19 @@ class MapChromeTest {
     openMap()
     flow.waitForTag("capture.add")
     val minimum = 56.dp
-    for (tag in listOf("map.layers", "map.locate", "map.zoom_in", "map.zoom_out", "map.compass", "capture.add")) {
+    for (tag in listOf("map.layers", "map.locate", "map.compass", "capture.add")) {
       val b = compose.onNodeWithTag(tag).getBoundsInRoot()
       assertTrue("$tag is at least 56dp wide, was ${b.right - b.left}", b.right - b.left >= minimum)
       assertTrue("$tag is at least 56dp tall, was ${b.bottom - b.top}", b.bottom - b.top >= minimum)
     }
-    // Bigger buttons must not crowd each other: a gap between neighbours in the top-right column.
-    val zoomIn = bounds("map.zoom_in")
-    val zoomOut = bounds("map.zoom_out")
-    assertTrue("zoom buttons do not touch", zoomOut.top - zoomIn.bottom >= 4f)
+  }
+
+  @Test
+  fun thereAreNoPlusAndMinusZoomButtons() {
+    openMap()
+    flow.waitForTag("capture.add")
+    assertFalse(flow.hasTag("map.zoom_in"))
+    assertFalse(flow.hasTag("map.zoom_out"))
   }
 
   @Test
