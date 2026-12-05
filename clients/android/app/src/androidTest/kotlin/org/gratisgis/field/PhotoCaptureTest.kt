@@ -214,11 +214,24 @@ class PhotoCaptureTest {
       runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isNotEmpty()
     }
     assertEquals(BlobStates.PENDING, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+    val queued = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.single()
     app.connectivity.setOverride(null)
     val result = drain()
     assertEquals(1, result.synced)
     assertTrue("sent as an attachment of the new feature", portal.requestsTo("/attachments").isNotEmpty())
     assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+
+    // Once sent, the queue row is gone, but the feature stays on the phone: the map and the
+    // details sheet still find it (they said "no longer on this device" and dropped it before).
+    val ref = org.gratisgis.field.ui.details.FeatureRef(queued.collectionId, queued.dataLayerId, queued.layerKey, queued.globalId)
+    assertTrue(runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isEmpty())
+    assertTrue(
+      "the sent feature is still cached",
+      runBlocking(Dispatchers.IO) { app.db.features().get(queued.collectionId, queued.dataLayerId, queued.layerKey, queued.globalId) } != null,
+    )
+    val loaded = runBlocking { org.gratisgis.field.ui.details.FeatureLoader(app).load(ref) }
+    assertTrue("the details sheet can open it", loaded != null)
+    assertFalse("and it is no longer waiting to be sent", loaded!!.queued)
   }
 
   @Test
