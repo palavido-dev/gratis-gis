@@ -7,6 +7,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 - Field web app: tapping a point that was captured below the collection's GPS requirement shows a note at the top of its details, "Captured below the GPS requirement (8.2 m). Flagged for review."
+- Android field app: the offline areas screen shows free space on the device before a download, a check on ready areas, 48dp actions and a slimmer progress bar.
 - Android field app: Account has a Preferences card with a Theme choice (follow the phone, light or dark) and a switch to keep the screen on while the app is open, next to the left-handed switch.
 - Android field app: the Outbox opens with one sentence saying what is waiting on the phone (records and photos), groups rows under Needs you, Sending and Waiting, wraps its counts on a narrow screen, and says why Send all is off (no connection, or something needs you first).
 - Android field app: the layers sheet has a Basemap list when your org offers two or more basemaps, like the field web app. The pick lasts for the visit and applies while online.

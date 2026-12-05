@@ -69,4 +69,5 @@
     <string name="account_theme_dark">Sombre</string>
     <string name="account_keep_awake">Garder l\'écran allumé</string>
     <string name="account_keep_awake_hint">L\'écran reste allumé tant que l\'appli est ouverte. Cela use plus de batterie.</string>
+    <string name="offline_free_space">%1$s libres sur cet appareil. Vérifiez avant de télécharger.</string>
 </resources>

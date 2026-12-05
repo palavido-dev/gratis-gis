@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.offline
 
+import android.os.StatFs
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -93,6 +97,15 @@ fun OfflineAreasScreen(environment: OfflineEnvironment, collection: ItemSummary,
 
   val rows = OfflineAreasModel.rows(server, stored)
 
+  // Room on the device, read again whenever a download starts or stops.
+  val context = LocalContext.current
+  var freeBytes by remember(id) { mutableStateOf<Long?>(null) }
+  LaunchedEffect(id, running, reload) {
+    freeBytes = withContext(Dispatchers.IO) {
+      runCatching { StatFs(context.filesDir.path).availableBytes }.getOrNull()
+    }
+  }
+
   fun startData() {
     environment.jobs.start(id, OfflineJob.Kind.Collection) { onProgress ->
       val account = environment.accountScope() ?: error("Not signed in")
@@ -154,6 +167,15 @@ fun OfflineAreasScreen(environment: OfflineEnvironment, collection: ItemSummary,
     )
 
     if (job != null) JobStatus(job, rows, onDismiss = { environment.jobs.dismiss(id) })
+
+    freeBytes?.let {
+      Text(
+        stringResource(R.string.offline_free_space, StorageModel.formatBytes(it)),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("offlineareas.free_space"),
+      )
+    }
 
     if (!online) {
       Text(
@@ -218,7 +240,7 @@ private fun DataCard(summary: DataSummary, busy: Boolean, canUpdate: Boolean, on
       OutlinedButton(
         onClick = onUpdate,
         enabled = canUpdate,
-        modifier = Modifier.fillMaxWidth().testTag("offlineareas.update_data"),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("offlineareas.update_data"),
       ) {
         Text(stringResource(if (downloaded) R.string.offline_data_update else R.string.offline_data_download))
       }
@@ -249,7 +271,7 @@ private fun JobStatus(job: OfflineJob, rows: List<AreaRow>, onDismiss: () -> Uni
         modifier = Modifier.testTag("offlineareas.job.text"),
       )
       if (percent != null) {
-        LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth().testTag("offlineareas.progress"))
+        LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth().height(6.dp).testTag("offlineareas.progress"))
       }
       Text(
         stringResource(R.string.offline_continues),
@@ -298,7 +320,7 @@ private fun AreaCard(
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(row.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         Text(
-          stringResource(
+          (if (row.state == AreaState.Ready) "\u2713 " else "") + stringResource(
             when (row.state) {
               AreaState.Ready -> R.string.offline_state_ready
               AreaState.UpdateAvailable -> R.string.offline_state_update
@@ -340,17 +362,17 @@ private fun AreaCard(
       }
       Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
         if (row.canDownload) {
-          Button(onClick = onDownload, enabled = online && !busy, modifier = Modifier.testTag("offlineareas.download.${row.areaId}")) {
+          Button(onClick = onDownload, enabled = online && !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("offlineareas.download.${row.areaId}")) {
             Text(stringResource(R.string.offline_download))
           }
         }
         if (row.canUpdate) {
-          Button(onClick = onUpdate, enabled = online && !busy, modifier = Modifier.testTag("offlineareas.update.${row.areaId}")) {
+          Button(onClick = onUpdate, enabled = online && !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("offlineareas.update.${row.areaId}")) {
             Text(stringResource(R.string.offline_update))
           }
         }
         if (row.canDelete) {
-          OutlinedButton(onClick = onDelete, enabled = !busy, modifier = Modifier.testTag("offlineareas.delete.${row.areaId}")) {
+          OutlinedButton(onClick = onDelete, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("offlineareas.delete.${row.areaId}")) {
             Text(stringResource(R.string.offline_delete))
           }
         }
