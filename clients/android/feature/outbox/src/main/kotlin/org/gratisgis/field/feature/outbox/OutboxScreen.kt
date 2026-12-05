@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -91,23 +92,21 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
         verticalArrangement = Arrangement.spacedBy(Spacing.s8),
         contentPadding = PaddingValues(Spacing.s16),
       ) {
-        var lastSection: OutboxSection? = null
-        rows.forEach { row ->
-          val section = OutboxSection.of(row.status)
-          if (section != lastSection) {
-            lastSection = section
-            val count = rows.count { OutboxSection.of(it.status) == section }
-            item(key = "section.${section.name}") { SectionHeader(section, count) }
-          }
-          item(key = row.id) {
-          RowCard(
-            row = row,
-            armed = ui.armedDiscard == row.id,
-            busy = ui.busy,
-            onRetry = { scope.launch { controller.retry(row) } },
-            onDiscard = { scope.launch { controller.discardTapped(row) } },
-            onReapply = { scope.launch { controller.prepareReapply(row) } },
-          )
+        // Group explicitly so a header can never be emitted twice, whatever order the rows arrive in.
+        val bySection = rows.groupBy { OutboxSection.of(it.status) }
+        OutboxSection.entries.forEach { section ->
+          val group = bySection[section].orEmpty()
+          if (group.isEmpty()) return@forEach
+          item(key = "section.${section.name}") { SectionHeader(section, group.size) }
+          items(group, key = { it.id }) { row ->
+            RowCard(
+              row = row,
+              armed = ui.armedDiscard == row.id,
+              busy = ui.busy,
+              onRetry = { scope.launch { controller.retry(row) } },
+              onDiscard = { scope.launch { controller.discardTapped(row) } },
+              onReapply = { scope.launch { controller.prepareReapply(row) } },
+            )
           }
         }
       }

@@ -5,8 +5,6 @@
     <string name="outbox_empty_body">Erfasste Änderungen erscheinen hier, bis sie das Portal erreichen.</string>
     <string name="outbox_signed_out">Melden Sie sich an, um die wartenden Änderungen dieses Geräts zu sehen.</string>
     <string name="outbox_count_waiting">Wartend</string>
-    <string name="outbox_count_failed">Abgelehnt</string>
-    <string name="outbox_count_conflict">Konflikt</string>
     <string name="outbox_count_sending">Wird gesendet</string>
     <string name="outbox_status_waiting">Wartend</string>
     <string name="outbox_status_sending">Wird gesendet</string>

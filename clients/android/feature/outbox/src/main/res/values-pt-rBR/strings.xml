@@ -5,8 +5,6 @@
     <string name="outbox_empty_body">As edições que você coleta aparecem aqui até chegarem ao portal.</string>
     <string name="outbox_signed_out">Entre para ver as edições em fila neste dispositivo.</string>
     <string name="outbox_count_waiting">Aguardando</string>
-    <string name="outbox_count_failed">Recusadas</string>
-    <string name="outbox_count_conflict">Conflito</string>
     <string name="outbox_count_sending">Enviando</string>
     <string name="outbox_status_waiting">Aguardando</string>
     <string name="outbox_status_sending">Enviando</string>

@@ -6,8 +6,6 @@
     <string name="outbox_signed_out">Sign in to see this device\'s queued edits.</string>
 
     <string name="outbox_count_waiting">Waiting</string>
-    <string name="outbox_count_failed">Refused</string>
-    <string name="outbox_count_conflict">Conflict</string>
     <string name="outbox_count_sending">Sending</string>
 
     <string name="outbox_status_waiting">Waiting</string>

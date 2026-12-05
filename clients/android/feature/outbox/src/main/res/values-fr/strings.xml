@@ -5,8 +5,6 @@
     <string name="outbox_empty_body">Les modifications que vous saisissez apparaissent ici jusqu\'à leur arrivée sur le portail.</string>
     <string name="outbox_signed_out">Connectez-vous pour voir les modifications en file d\'attente sur cet appareil.</string>
     <string name="outbox_count_waiting">En attente</string>
-    <string name="outbox_count_failed">Refusées</string>
-    <string name="outbox_count_conflict">Conflit</string>
     <string name="outbox_count_sending">Envoi</string>
     <string name="outbox_status_waiting">En attente</string>
     <string name="outbox_status_sending">Envoi en cours</string>
