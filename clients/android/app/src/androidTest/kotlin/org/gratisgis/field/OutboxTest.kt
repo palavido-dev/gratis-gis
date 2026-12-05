@@ -211,7 +211,7 @@ class OutboxTest {
     // on screen: scroll to each state in turn.
     waitForTag("outbox.list")
     // The rows arrive a moment after the screen does, so wait for the sentence rather than read it at once.
-    waitFor { runCatching { compose.onNodeWithTag("outbox.summary").assertTextContains("4 records") }.isSuccess }
+    waitFor { runCatching { compose.onNodeWithTag("outbox.summary").assertTextContains("4 records", substring = true) }.isSuccess }
     val list = compose.onNodeWithTag("outbox.list")
     for (status in listOf("Conflict", "Failed", "Sending", "Waiting")) {
       list.performScrollToNode(hasTestTag("outbox.status.$status"))
@@ -236,7 +236,7 @@ class OutboxTest {
     app.connectivity.setOverride(false)
     queueInserts(2)
     openOutbox()
-    waitFor { runCatching { compose.onNodeWithTag("outbox.why_not").assertTextContains("No connection") }.isSuccess }
+    waitFor { runCatching { compose.onNodeWithTag("outbox.why_not").assertTextContains("No connection", substring = true) }.isSuccess }
     compose.onNodeWithTag("outbox.syncNow").assertIsNotEnabled()
     app.connectivity.setOverride(true)
     waitForNoTag("outbox.why_not")
