@@ -61,6 +61,17 @@ class MapController {
   /** (dataLayerId, layerKey) of layers whose source must be re-read from Room. */
   internal val refreshRequests: SharedFlow<Pair<String, String>> get() = refreshes
 
+  /**
+   * True while a crosshair is up for placing: a tap on the map then moves the map so the tapped spot
+   * sits under the crosshair (instead of opening the feature under the finger). Set by the capture screens.
+   */
+  var tapToPlace: Boolean = false
+
+  /** Moves the map so [position] is under the crosshair. Main thread only. */
+  internal fun panTo(position: LatLng) {
+    map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLng(position))
+  }
+
   /** Whether the pin snaps to what is drawn (the "Snap to features" preference). */
   var snapEnabled: Boolean = true
     set(value) {

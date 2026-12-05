@@ -59,6 +59,13 @@ fun FormLocationBar(
       }
     }
     if (isPoint) {
+      // Only until the point is placed, so the bar does not grow once there is a record to work on.
+      if (vertices.isEmpty()) Text(
+        stringResource(R.string.location_bar_tap_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("form.location.tap_hint"),
+      )
       Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), verticalAlignment = Alignment.CenterVertically) {
         OutlinedButton(
           onClick = onUpdatePoint,
