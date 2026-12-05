@@ -183,7 +183,10 @@ private fun rememberCompass(at: LatLon?): Double? {
     }
   }
   val declinationNow by androidx.compose.runtime.rememberUpdatedState(declination)
-  DisposableEffect(context) {
+  // Listen only while the screen is in front: the rotation vector wakes the accelerometer, gyro
+  // and magnetometer, which must not keep running after the app is switched away or the phone locks.
+  val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+  DisposableEffect(context, lifecycleOwner) {
     val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     val sensor = sm?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     if (sm == null || sensor == null) return@DisposableEffect onDispose {}
@@ -212,8 +215,28 @@ private fun rememberCompass(at: LatLon?): Double? {
 
       override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
-    sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
-    onDispose { sm.unregisterListener(listener) }
+    var registered = false
+    fun start() {
+      if (!registered) registered = sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+    }
+    fun stop() {
+      if (registered) {
+        sm.unregisterListener(listener)
+        registered = false
+      }
+    }
+    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+      when (event) {
+        androidx.lifecycle.Lifecycle.Event.ON_RESUME -> start()
+        androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> stop()
+        else -> Unit
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+      stop()
+    }
   }
   return degrees
 }
