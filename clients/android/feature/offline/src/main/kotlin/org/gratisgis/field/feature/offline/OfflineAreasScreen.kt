@@ -295,7 +295,8 @@ private fun JobStatus(job: OfflineJob, rows: List<AreaRow>, onDismiss: () -> Uni
         Text(it, color = Contour.colors.warn, style = MaterialTheme.typography.bodySmall)
       }
     }
-    if (!job.running) {
+    // Nothing above to dismiss after a clean finish: the button alone would read as a stray OK.
+    if (!job.running && (job.error != null || shortfalls.isNotEmpty())) {
       TextButton(onClick = onDismiss, modifier = Modifier.testTag("offlineareas.job.dismiss")) {
         Text(stringResource(R.string.offline_dismiss))
       }

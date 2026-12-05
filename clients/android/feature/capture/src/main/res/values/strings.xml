@@ -62,7 +62,10 @@
     <string name="capture_stream_running">Streaming</string>
     <string name="capture_stream_paused">Paused</string>
     <string name="capture_stream_status">%1$s: a vertex every %2$s of walking. You can still add vertices by hand.</string>
-    <string name="capture_stream_skipped">%1$d fixes skipped, looser than %2$s m.</string>
+    <plurals name="capture_stream_skipped">
+        <item quantity="one">%1$d fix skipped, looser than %2$s m.</item>
+        <item quantity="other">%1$d fixes skipped, looser than %2$s m.</item>
+    </plurals>
     <string name="navigate_heading_to">Heading to %1$s</string>
     <string name="navigate_waiting">Waiting for GPS</string>
     <string name="navigate_arrived">You\'re here</string>
@@ -75,7 +78,7 @@
     <string name="navigate_gps_rough">GPS is rough right now, so the distance may be off by about the accuracy shown.</string>
     <string name="capture_tap_hint">Tap the map or drag it to place</string>
     <string name="capture_accuracy_title">The GPS fix is not accurate enough</string>
-    <string name="capture_accuracy_body">Your position is accurate to %1$s m. This collection asks for %2$s m or better. You can wait for a better fix, or capture the point anyway and it will be flagged for review.</string>
+    <string name="capture_accuracy_body">Your position is accurate to %1$s m. The required accuracy is %2$s m or better. You can wait for a better fix, or capture the point anyway and it will be flagged for review.</string>
     <string name="capture_accuracy_wait">Wait for a better fix</string>
     <string name="capture_accuracy_anyway">Capture anyway</string>
 </resources>
