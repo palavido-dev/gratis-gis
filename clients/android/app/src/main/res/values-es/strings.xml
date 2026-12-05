@@ -26,7 +26,8 @@
         <item quantity="one">%1$d edición por enviar</item>
         <item quantity="other">%1$d ediciones por enviar</item>
     </plurals>
-    <string name="collections_unsent_open">Abrir la bandeja de salida</string>
+    <string name="collections_unsent_open">%1$s. Abrir la bandeja de salida</string>
+    <string name="collections_unsent_open_needs_you">%1$s, %2$d requieren tu atención. Abrir la bandeja de salida</string>
     <string name="dialog_cancel">Cancelar</string>
     <string name="discard_title">¿Descartar este elemento?</string>
     <string name="discard_body_no_photos">Se eliminarán sus respuestas.</string>

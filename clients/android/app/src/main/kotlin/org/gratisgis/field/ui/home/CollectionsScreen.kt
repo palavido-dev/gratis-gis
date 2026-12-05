@@ -55,9 +55,9 @@ import org.gratisgis.field.core.design.RowChevron
 import org.gratisgis.field.core.design.Spacing
 import org.gratisgis.field.core.design.StatusChip
 import org.gratisgis.field.core.network.ItemSummary
+import org.gratisgis.field.feature.outbox.CollectionOutbox
 import org.gratisgis.field.feature.outbox.observeBadge
 import org.gratisgis.field.feature.outbox.observeByCollection
-import org.gratisgis.field.feature.outbox.CollectionOutbox
 
 /**
  * The home screen (the PWA's catalog): a large title, the account button at
@@ -225,13 +225,19 @@ private fun CollectionCard(
         )
         if (unsent != null && unsent.total > 0) {
           // Unsent edits, as the web card's "Sync N" chip: amber when something needs the person.
+          val count = pluralStringResource(R.plurals.collections_unsent, unsent.total, unsent.total)
           StatusChip(
-            pluralStringResource(R.plurals.collections_unsent, unsent.total, unsent.total),
+            count,
             if (unsent.needsYou > 0) FieldTone.Warn else FieldTone.Info,
             FieldIcons.cloudUpload,
             modifier = Modifier.testTag("collections.unsent"),
             onClick = onOpenOutbox,
-            description = stringResource(R.string.collections_unsent_open),
+            // The description replaces the chip's text for TalkBack, so it carries the count and the amber state too.
+            description = if (unsent.needsYou > 0) {
+              stringResource(R.string.collections_unsent_open_needs_you, count, unsent.needsYou)
+            } else {
+              stringResource(R.string.collections_unsent_open, count)
+            },
           )
         }
         if (drafts > 0) {

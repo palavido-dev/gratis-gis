@@ -26,7 +26,8 @@
         <item quantity="one">%1$d Änderung zu senden</item>
         <item quantity="other">%1$d Änderungen zu senden</item>
     </plurals>
-    <string name="collections_unsent_open">Postausgang öffnen</string>
+    <string name="collections_unsent_open">%1$s. Postausgang öffnen</string>
+    <string name="collections_unsent_open_needs_you">%1$s, %2$d brauchen dich. Postausgang öffnen</string>
     <string name="dialog_cancel">Abbrechen</string>
     <string name="discard_title">Dieses Objekt verwerfen?</string>
     <string name="discard_body_no_photos">Die Antworten werden gelöscht.</string>

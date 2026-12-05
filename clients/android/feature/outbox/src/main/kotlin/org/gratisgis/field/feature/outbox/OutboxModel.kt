@@ -70,10 +70,10 @@ sealed interface ServerVersion {
   data class Values(val values: List<Pair<String, String>>) : ServerVersion
 }
 
-/** Counts for the summary tiles and the tab badge. */
 /** One collection's unsent edits: all of them, and how many need the person (failed or in conflict). */
 data class CollectionOutbox(val total: Int, val needsYou: Int)
 
+/** Counts for the summary tiles and the tab badge. */
 data class OutboxSummary(val waiting: Int, val sending: Int, val failed: Int, val conflict: Int) {
   /** Rows not yet sent: everything still in the queue. */
   val total: Int get() = waiting + sending + failed + conflict
