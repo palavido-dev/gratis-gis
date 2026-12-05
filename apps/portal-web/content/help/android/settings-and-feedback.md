@@ -53,7 +53,7 @@ Brazilian Portuguese.
 - Some form questions cannot be answered on the phone ("Fill this
   question on the web").
 - External GNSS receivers are untested.
-- The collection owner's required GPS accuracy is not enforced by the app yet.
+- The collection owner's required GPS accuracy is applied to streaming only; single points do not warn yet.
 - No offline sharing of changes between phones.
 
 ## Report a problem or suggest something

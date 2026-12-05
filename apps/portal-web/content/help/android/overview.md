@@ -18,9 +18,8 @@ related:
 
 **GratisGIS Field is in beta.** It collects and edits data on an Android
 phone or tablet, with or without a signal, against your own GratisGIS
-portal. It has been tried by its author on a small number of real
-outings and has not been tested in every situation. Expect rough
-edges, and please report what you find (see
+portal. It has only been tested around the author's own neighborhood, and not
+every part of it has been tried. Expect rough edges, and please report what you find (see
 [Settings, limits and feedback](/help/android/settings-and-feedback)).
 
 The same collections also open in the browser-based field app, which
@@ -35,7 +34,8 @@ a download keeps working after the phone has been off for days.
 - **A map of your layers**, with the basemap, layer list, feature
   details and your own position. See [The map](/help/android/map).
 - **Points, lines and polygons**, placed at your GPS position or at a
-  crosshair, with optional position averaging and snapping. See
+  crosshair, with optional position averaging, snapping and streaming
+  capture that drops vertices as you walk. See
   [Adding features](/help/android/adding-features).
 - **Forms.** The form you designed in the portal, with photos from the
   camera or gallery, audio, barcodes, signatures and repeating groups.
@@ -59,9 +59,10 @@ a download keeps working after the phone has been off for days.
   the list. Use the browser for those.
 - A few form questions cannot be answered on the phone yet. They say
   "Fill this question on the web".
-- The collection owner's **GPS accuracy requirement** is not applied
-  by the app yet. The accuracy you see on screen is still stored with
-  your position where the layer has columns for it.
+- The collection owner's **GPS accuracy requirement** is applied to
+  streaming capture only. Placing a single point does not warn yet; the
+  accuracy you see on screen is still stored with your position where
+  the layer has columns for it.
 - Several people sharing one offline copy and seeing each other's
   changes without a connection is not built.
 

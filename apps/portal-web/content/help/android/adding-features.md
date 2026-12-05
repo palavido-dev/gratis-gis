@@ -88,6 +88,30 @@ fixes it. Length and area use your phone's regional units.
 
 ![A polygon that crosses itself](/help/android/1e-polygon-crosses-itself.png)
 
+## Streaming capture
+
+![Streaming a line while walking](/help/android/stream-panel.png)
+
+For a long line or a boundary, tap **Stream** instead of tapping a vertex
+at every bend. The app then drops a vertex by itself every few metres you
+walk (3 m by default). The panel reads **Streaming: a vertex every 3 m of
+walking. You can still add vertices by hand.**
+
+- **Pause** and **Resume** stop and restart it without losing the line.
+  Hand-placed vertices still work while it runs or is paused.
+- **Undo last 10 s** removes what was streamed in the last ten seconds
+  (for example when you strayed), but never a vertex you placed by hand.
+- A fix whose accuracy is looser than the limit is not used. The limit is
+  25 m unless the collection's owner set a GPS accuracy requirement, which
+  then replaces it. The panel counts the skipped fixes ("3 fixes skipped,
+  looser than 25 m").
+- When you tap **Finish**, runs of streamed vertices are thinned to
+  about 0.5 m, so a straight stretch is not hundreds of points. Both ends
+  and every vertex you placed by hand are kept.
+- The screen stays on while streaming. Keep the app open while you walk.
+
+Length or area and the vertex count update as vertices arrive.
+
 ## Snapping
 
 ![The pin ring turned magenta near another feature](/help/android/snap-ring.png)
