@@ -77,9 +77,15 @@ class QueueDrain(
   private val engine: FieldEngine,
   private val portal: PortalClient,
   private val blobs: BlobStore,
+  /**
+   * Whether [AccountScope] is still who is signed in. The portal client sends
+   * whatever token is current, so a row of account A must not go out after the
+   * session moved to account B: the drain stops at the next row instead.
+   */
+  private val sessionMatches: (AccountScope) -> Boolean = { true },
 ) {
   private val json = Json { ignoreUnknownKeys = true }
-  private val blobDrain = BlobDrain(db, engine, portal, blobs)
+  private val blobDrain = BlobDrain(db, engine, portal, blobs, sessionMatches)
 
   suspend fun drain(collectionId: String, scope: AccountScope, manual: Boolean): SyncResult {
     val nowMs = System.currentTimeMillis()
@@ -106,6 +112,7 @@ class QueueDrain(
     val errors = mutableListOf<SyncError>()
 
     for (record in heads) {
+      if (!sessionMatches(scope)) break
       val attemptAt = Instant.now().toString()
       val claimed = db.queue().claim(collectionId, record.id, record.syncStatus, record.lastAttemptAt, attemptAt) == 1
       if (!claimed) continue
@@ -121,7 +128,9 @@ class QueueDrain(
             // The row is gone, so the feature has to stay on the phone as a cached copy: the map
             // and the details sheet read it from there until the next pull replaces it.
             cacheInserted(record, outcome.sent, scope)
-            runCatching { blobDrain.deleteFormPhotos(record, scope) }
+            // Only the files this insert sent. A photo released by a later edit of the feature (its
+            // own update row) must survive, and an insert that had already landed sent none now.
+            runCatching { blobDrain.deleteBlobs(outcome.photoIds) }
           }
           // An update deletes only the files it sent: a photo released for a second edit that
           // was saved while this one was in flight belongs to that edit's own row.
@@ -238,7 +247,9 @@ class QueueDrain(
           if (r.mayHaveReachedServer && insertLanded(r)) return Replay.Done()
           // A form's photos go up first, and their descriptors replace
           // the question's answer, as the web runtime does.
-          val withPhotos = JsonObject(properties + blobDrain.uploadFormPhotos(r, scope))
+          val uploaded = blobDrain.uploadFormPhotosTracked(r, scope)
+          photoIds = uploaded.blobIds
+          val withPhotos = JsonObject(properties + uploaded.answers)
           portal.insertFeatures(
             r.dataLayerId, r.layerKey,
             InsertFeaturesRequest(listOf(FeatureInsert(r.globalId, geometry ?: JsonNull, withPhotos))),

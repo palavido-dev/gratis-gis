@@ -14580,6 +14580,41 @@
         }
       }
     },
+    "outbox_photos_refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos the portal refused"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos refusées par le portail"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos que el portal rechazó"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vom Portal abgelehnte Fotos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos que o portal recusou"
+          }
+        }
+      }
+    },
     "outbox_reapply": {
       "extractionState": "manual",
       "localizations": {

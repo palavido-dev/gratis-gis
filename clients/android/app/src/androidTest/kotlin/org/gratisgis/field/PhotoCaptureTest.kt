@@ -448,6 +448,55 @@ class PhotoCaptureTest {
     assertTrue(registered.none { "earlier-stale" in it })
   }
 
+  @Test
+  fun aFormPhotoGoesUpWithItsInsertAndOnlyThatFileIsDeleted() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId)
+    val sent = seedBlob(globalId, "sent", fieldKey = "photo")
+
+    assertEquals(1, drain().synced)
+
+    assertTrue("the insert carried the photo", portal.requests.first { it.method == "POST" && it.path.endsWith("/features") }.body!!.contains("fixture/"))
+    assertFalse(sent.exists())
+    assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+  }
+
+  @Test
+  fun anInsertThatHadAlreadyLandedDeletesNoFormPhoto() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    // An earlier attempt created the feature and only the answer was lost. A photo released since
+    // by a later edit belongs to that edit's own update row, not to this insert.
+    portal.setLiveFeature(globalId, """{"type":"Feature","geometry":null,"properties":{"_global_id":"$globalId"}}""")
+    seedInsert(globalId, mayHaveReachedServer = true)
+    val later = seedBlob(globalId, "later-edit", fieldKey = "photo")
+
+    assertEquals(1, drain().synced)
+
+    assertTrue("the photo for the later edit is still on the device", later.isFile)
+    assertEquals(1, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
+    assertTrue(portal.requests.none { it.method == "POST" && it.path.endsWith("/features") })
+  }
+
+  @Test
+  fun aDrainStopsWhenTheSessionMovedToAnotherAccount() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId)
+
+    val result = runBlocking(Dispatchers.IO) {
+      PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
+        QueueDrain(app.db, app.engine.await(), client, app.blobStore, sessionMatches = { false })
+          .drain(FixturePortal.Ids.COLLECTION, scope, manual = true)
+      }
+    }
+
+    assertEquals(0, result.synced)
+    assertTrue("nothing went out under the other account's token", portal.requests.none { it.method == "POST" && it.path.endsWith("/features") })
+    assertEquals("the row waits for its owner", 1, runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.size)
+  }
+
   private fun drain(manual: Boolean = true): SyncResult = runBlocking(Dispatchers.IO) {
     PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
       QueueDrain(app.db, app.engine.await(), client, app.blobStore)
@@ -455,7 +504,7 @@ class PhotoCaptureTest {
     }
   }
 
-  private fun seedInsert(globalId: String) = runBlocking(Dispatchers.IO) {
+  private fun seedInsert(globalId: String, mayHaveReachedServer: Boolean = false) = runBlocking(Dispatchers.IO) {
     app.db.queue().upsert(
       QueueEntity(
         id = UUID.randomUUID().toString(),
@@ -469,6 +518,7 @@ class PhotoCaptureTest {
         queuedAt = Instant.now().toString(),
         schemaHash = "fixture",
         syncStatus = "pending",
+        mayHaveReachedServer = mayHaveReachedServer,
         failureJson = null,
         lastAttemptAt = null,
         retryCount = null,

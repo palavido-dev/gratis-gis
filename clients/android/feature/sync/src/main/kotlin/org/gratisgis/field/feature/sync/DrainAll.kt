@@ -27,7 +27,7 @@ object DrainAll {
   private const val MAX_PASSES = 5
 
   suspend fun run(ctx: DrainContext, manual: Boolean): DrainAllResult {
-    val drain = QueueDrain(ctx.db, ctx.engine, ctx.portal, ctx.blobs)
+    val drain = QueueDrain(ctx.db, ctx.engine, ctx.portal, ctx.blobs, ctx.sessionMatches)
     var synced = 0
     var last = DrainAllResult()
     repeat(MAX_PASSES) {

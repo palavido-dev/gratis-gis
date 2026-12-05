@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import org.gratisgis.field.core.database.BlobEntity
+import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.database.SubmissionEntity
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.FieldDatabase
@@ -42,11 +44,18 @@ interface OutboxEnvironment {
   fun observeOnline(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
 }
 
-/** How many photos of this account are waiting to upload. A refused one needs a person and is not counted. */
+/** How many photos of this account are still on the device: waiting to upload, or refused and waiting for a person. */
 fun OutboxEnvironment.observePhotos(): Flow<Int> =
   db.blobs().observeEvery().map { all ->
     val scope = accountScope()
-    if (scope == null) 0 else all.count { scope.ownsBlob(it) && it.state != "rejected" }
+    if (scope == null) 0 else all.count { scope.ownsBlob(it) }
+  }
+
+/** The photos the portal refused, which only a person can retry or throw away. */
+fun OutboxEnvironment.observeRefusedPhotos(): Flow<List<BlobEntity>> =
+  db.blobs().observeEvery().map { all ->
+    val scope = accountScope()
+    if (scope == null) emptyList() else all.filter { scope.ownsBlob(it) && it.state == BlobStates.REJECTED }
   }
 
 /** The account's queued rows, in display order. Re-emits on every change to the queue. */
@@ -149,6 +158,43 @@ class OutboxController(private val env: OutboxEnvironment) {
     return false
   }
 
+  /** Put a refused photo back in line; the background drain picks it up. */
+  suspend fun retryPhoto(blob: BlobEntity) {
+    _state.update { it.copy(armedDiscard = null, notice = null) }
+    try {
+      if (!ownedPhoto(blob)) return
+      val current = env.db.blobs().get(blob.id) ?: return
+      if (current.state != BlobStates.REJECTED) return
+      env.db.blobs().upsert(current.copy(state = BlobStates.PENDING, retryCount = 0, lastAttemptAt = null, failureJson = null))
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    }
+  }
+
+  /** Discarding a refused photo asks twice, like a refused row. Returns true when it was thrown away. */
+  suspend fun discardPhotoTapped(blob: BlobEntity): Boolean {
+    if (_state.value.armedDiscard != blob.id) {
+      _state.update { it.copy(armedDiscard = blob.id, notice = null) }
+      return false
+    }
+    _state.update { it.copy(armedDiscard = null) }
+    try {
+      if (!ownedPhoto(blob)) return false
+      val current = env.db.blobs().get(blob.id) ?: return false
+      if (current.state != BlobStates.REJECTED) return false
+      runCatching { java.io.File(current.filePath).delete() }
+      env.db.blobs().delete(current.id)
+      return true
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    }
+    return false
+  }
+
   /** Work out what a re-apply would write and show it with both versions. */
   suspend fun prepareReapply(row: OutboxRow) {
     _state.update { it.copy(busy = true, notice = null, armedDiscard = null, reapply = null) }
@@ -201,6 +247,8 @@ class OutboxController(private val env: OutboxEnvironment) {
 
   /** Only the signed-in account may act on its own rows. */
   private fun owned(row: OutboxRow): Boolean = env.accountScope()?.ownsQueueRow(row.entity) == true
+
+  private fun ownedPhoto(blob: BlobEntity): Boolean = env.accountScope()?.ownsBlob(blob) == true
 
   private fun problem(t: Throwable) {
     _state.update { it.copy(notice = OutboxNotice.Problem(t.message ?: t.toString())) }

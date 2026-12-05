@@ -44,6 +44,7 @@
     <string name="outbox_reapply_noop">A feição já foi excluída no servidor. Isso limpa a linha.</string>
     <string name="outbox_reapply_confirm">Reaplicar</string>
     <string name="outbox_reapply_cancel">Cancelar</string>
+    <string name="outbox_photos_refused">Fotos que o portal recusou</string>
     <string name="outbox_needs_you">Precisa de você</string>
     <string name="outbox_summary">Aguardando neste dispositivo: %1$s.</string>
     <string name="outbox_summary_and">%1$s e %2$s</string>

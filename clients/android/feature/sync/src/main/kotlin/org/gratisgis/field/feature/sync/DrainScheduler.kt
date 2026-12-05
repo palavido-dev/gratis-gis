@@ -7,7 +7,10 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
@@ -26,12 +29,30 @@ object DrainScheduler {
   /** First retry delay; doubles each time (WorkManager caps it at 5 hours). */
   const val BACKOFF_SECONDS = 30L
 
-  fun enqueue(context: Context) {
+  fun enqueue(context: Context) = enqueue(context, ExistingWorkPolicy.KEEP)
+
+  /**
+   * Like [enqueue], for new work or a sign-in: a drain that is only waiting
+   * (a long retry backoff after failures, or none at all because a worker
+   * ended while signed out) is replaced by a fresh one with a short backoff,
+   * so the new edits do not sit behind hours of earlier failures. A drain
+   * that is running right now is left alone.
+   */
+  suspend fun restart(context: Context) {
+    val wm = WorkManager.getInstance(context.applicationContext)
+    val running = withContext(Dispatchers.IO) {
+      runCatching { wm.getWorkInfosForUniqueWork(UNIQUE_NAME).get() }.getOrNull().orEmpty()
+        .any { it.state == WorkInfo.State.RUNNING }
+    }
+    enqueue(context, if (running) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE)
+  }
+
+  private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
     val request = OneTimeWorkRequestBuilder<DrainWorker>()
       .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
       .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
       .build()
     WorkManager.getInstance(context.applicationContext)
-      .enqueueUniqueWork(UNIQUE_NAME, ExistingWorkPolicy.KEEP, request)
+      .enqueueUniqueWork(UNIQUE_NAME, policy, request)
   }
 }

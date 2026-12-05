@@ -44,6 +44,7 @@
     <string name="outbox_reapply_noop">L\'entité est déjà supprimée sur le serveur. Cela efface la ligne.</string>
     <string name="outbox_reapply_confirm">Réappliquer</string>
     <string name="outbox_reapply_cancel">Annuler</string>
+    <string name="outbox_photos_refused">Photos refusées par le portail</string>
     <string name="outbox_needs_you">À traiter</string>
     <string name="outbox_summary">En attente sur cet appareil : %1$s.</string>
     <string name="outbox_summary_and">%1$s et %2$s</string>

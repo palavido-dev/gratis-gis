@@ -58,6 +58,7 @@ internal class BlobDrain(
   private val engine: FieldEngine,
   private val portal: PortalClient,
   private val blobs: BlobStore,
+  private val sessionMatches: (AccountScope) -> Boolean = { true },
 ) {
 
   suspend fun drain(collectionId: String, scope: AccountScope, manual: Boolean): BlobDrainResult {
@@ -75,6 +76,8 @@ internal class BlobDrain(
     var rejected = 0
     val errors = mutableListOf<SyncError>()
     for (row in mine) {
+      // The session moved to another account: the token now belongs to someone else.
+      if (!sessionMatches(scope)) break
       if (Triple(row.dataLayerId, row.layerKey, row.globalId) in waitingForInsert) continue
       if (!claimable(row, manual)) continue
       val claimed = db.blobs().claim(row.id, row.state, row.lastAttemptAt, Instant.now().toString()) == 1
@@ -252,11 +255,6 @@ internal class BlobDrain(
   /** Remove exactly these files. A photo released for a later edit while this write was in flight is not among them. */
   suspend fun deleteBlobs(ids: List<String>) {
     for (id in ids) blobs.delete(id)
-  }
-
-  /** Remove a feature's form photos once its insert has landed (held ones are not part of it, so they stay). */
-  suspend fun deleteFormPhotos(row: QueueEntity, scope: AccountScope) {
-    for (photo in formPhotos(row, scope)) blobs.delete(photo.id)
   }
 
   private suspend fun formPhotos(row: QueueEntity, scope: AccountScope): List<BlobEntity> =

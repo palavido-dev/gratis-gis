@@ -37,6 +37,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.gratisgis.field.core.database.BlobEntity
 import org.gratisgis.field.feature.sync.ConflictReapplyPlan
 import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.R as Design
@@ -55,6 +56,7 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
   val scope = rememberCoroutineScope()
   val summary = OutboxModel.summary(rows)
   val photos by remember(environment) { environment.observePhotos() }.collectAsState(initial = 0)
+  val refused by remember(environment) { environment.observeRefusedPhotos() }.collectAsState(initial = emptyList())
   val online by remember(environment) { environment.observeOnline() }.collectAsState(initial = true)
   val signedIn = remember(environment, rows) { environment.accountScope() != null }
 
@@ -73,7 +75,7 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
     SummarySegments(summary, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8))
     ui.notice?.let { Notice(it, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8)) }
 
-    if (rows.isEmpty()) {
+    if (rows.isEmpty() && refused.isEmpty()) {
       Column(
         Modifier.weight(1f).padding(Spacing.s24).testTag("outbox.empty"),
         verticalArrangement = Arrangement.spacedBy(Spacing.s8, Alignment.CenterVertically),
@@ -92,6 +94,26 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
         verticalArrangement = Arrangement.spacedBy(Spacing.s8),
         contentPadding = PaddingValues(Spacing.s16),
       ) {
+        // Photos the portal refused: nothing else will ever send them, so a person has to decide.
+        if (refused.isNotEmpty()) {
+          item(key = "section.refusedPhotos") {
+            Text(
+              "${stringResource(R.string.outbox_photos_refused)} (${refused.size})",
+              style = MaterialTheme.typography.titleMedium,
+              color = Contour.colors.danger,
+              modifier = Modifier.padding(top = Spacing.s8).testTag("outbox.section.RefusedPhotos"),
+            )
+          }
+          items(refused, key = { "photo.${it.id}" }) { blob ->
+            RefusedPhotoCard(
+              blob = blob,
+              armed = ui.armedDiscard == blob.id,
+              busy = ui.busy,
+              onRetry = { scope.launch { controller.retryPhoto(blob) } },
+              onDiscard = { scope.launch { controller.discardPhotoTapped(blob) } },
+            )
+          }
+        }
         // Group explicitly so a header can never be emitted twice, whatever order the rows arrive in.
         val bySection = rows.groupBy { OutboxSection.of(it.status) }
         OutboxSection.entries.forEach { section ->
@@ -303,6 +325,32 @@ private fun RowCard(
               color = c.danger,
             )
           }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun RefusedPhotoCard(blob: BlobEntity, armed: Boolean, busy: Boolean, onRetry: () -> Unit, onDiscard: () -> Unit) {
+  val reason = OutboxModel.parseReason(blob.failureJson)
+  Card(Modifier.fillMaxWidth().testTag("outbox.photo.${blob.id}")) {
+    Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+      Text(blob.fileName, style = MaterialTheme.typography.titleSmall)
+      Text(
+        reason?.let { reasonText(it) } ?: stringResource(R.string.outbox_reason_refused),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.testTag("outbox.photo.reason.${blob.id}"),
+      )
+      Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+        OutlinedButton(onClick = onRetry, enabled = !busy, modifier = Modifier.testTag("outbox.photo.retry.${blob.id}")) {
+          Text(stringResource(R.string.outbox_retry))
+        }
+        TextButton(onClick = onDiscard, modifier = Modifier.testTag("outbox.photo.discard.${blob.id}")) {
+          Text(
+            stringResource(if (armed) R.string.outbox_discard_confirm else R.string.outbox_discard),
+            color = Contour.colors.danger,
+          )
         }
       }
     }

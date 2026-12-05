@@ -52,6 +52,7 @@
     <string name="outbox_reapply_noop">The feature is already deleted on the server. This clears the row.</string>
     <string name="outbox_reapply_confirm">Re-apply</string>
     <string name="outbox_reapply_cancel">Cancel</string>
+    <string name="outbox_photos_refused">Photos the portal refused</string>
     <string name="outbox_needs_you">Needs you</string>
     <string name="outbox_summary">Waiting on this device: %1$s.</string>
     <string name="outbox_summary_and">%1$s and %2$s</string>
