@@ -56,7 +56,7 @@ final class AppModel: ObservableObject {
     }
 
     /// "portal.example.org" means https. An address that already says http:// or https:// is kept as typed.
-    static func normalized(_ text: String) -> String {
+    nonisolated static func normalized(_ text: String) -> String {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines).trimmingTrailingSlashes()
         if t.isEmpty { return t }
         return t.contains("://") ? t : "https://" + t
@@ -94,7 +94,7 @@ final class AppModel: ObservableObject {
         signedInAs = nil
     }
 
-    static func describe(_ error: Error) -> String {
+    nonisolated static func describe(_ error: Error) -> String {
         switch error {
         case let e as PortalError: return "\(e.status): \(e.message)"
         case let e as SignInError: return "Sign-in failed: \(e.errorDescription ?? "")"
