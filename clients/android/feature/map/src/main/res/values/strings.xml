@@ -13,8 +13,8 @@
     <string name="map_no_collection">Download a collection to see its map.</string>
     <string name="map_no_basemap_here">No basemap here. The layers still draw; zoom to an offline area or go online.</string>
     <string name="map_online_only_tag">online only</string>
-    <string name="map_online_only_banner">Not downloaded. It is drawn from the portal, so it needs a connection, and you can only collect once it is downloaded.</string>
-    <string name="map_online_only_open">Download</string>
+    <string name="map_online_only_banner">Not downloaded. Download it to collect here; until then it needs a connection.</string>
+    <string name="map_online_only_open">Open to download</string>
     <string name="map_online_only_dismiss">Dismiss</string>
     <string name="map_online_only_failed">Could not load this collection from the portal. Check the connection and pick it again.</string>
     <string name="map_more">More</string>

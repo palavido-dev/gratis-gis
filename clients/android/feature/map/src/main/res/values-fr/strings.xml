@@ -13,8 +13,8 @@
     <string name="map_no_collection">Téléchargez une collection pour voir sa carte.</string>
     <string name="map_no_basemap_here">Pas de fond de carte ici. Les couches s\'affichent quand même; allez dans une zone hors ligne ou connectez-vous.</string>
     <string name="map_online_only_tag">en ligne seulement</string>
-    <string name="map_online_only_banner">Non téléchargée. Dessinée depuis le portail, elle nécessite une connexion, et la saisie n\'est possible qu\'après le téléchargement.</string>
-    <string name="map_online_only_open">Télécharger</string>
+    <string name="map_online_only_banner">Non téléchargée. Téléchargez-la pour saisir ici ; en attendant, elle nécessite une connexion.</string>
+    <string name="map_online_only_open">Aller au téléchargement</string>
     <string name="map_online_only_dismiss">Fermer</string>
     <string name="map_online_only_failed">Impossible de charger cette collection depuis le portail. Vérifiez la connexion et sélectionnez-la à nouveau.</string>
     <string name="map_more">Plus</string>
