@@ -39,6 +39,6 @@
     <string name="loc_usb_denied">L\'accès USB n\'a pas été autorisé.</string>
     <string name="loc_untested">La prise en charge des récepteurs externes n\'a pas encore été testée sur du matériel.</string>
     <string name="stream_channel_name">Capture en flux continu</string>
-    <string name="stream_notification_title">Flux d'une ligne en cours</string>
-    <string name="stream_notification_text">Les sommets continuent d'être ajoutés écran éteint. Ouvrez l'app pour mettre en pause ou terminer.</string>
+    <string name="stream_notification_title">Flux d\'une ligne en cours</string>
+    <string name="stream_notification_text">Les sommets continuent d\'être ajoutés écran éteint. Ouvrez l\'app pour mettre en pause ou terminer.</string>
 </resources>
