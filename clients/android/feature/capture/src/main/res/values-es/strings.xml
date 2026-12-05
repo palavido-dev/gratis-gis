@@ -55,6 +55,14 @@
     <string name="move_hint_point">Desplace el mapa para poner la cruz donde debe estar el punto y toque Mover aquí.</string>
     <string name="move_hint_pick">Desplace el mapa para poner la cruz sobre un vértice y toque Elegir vértice.</string>
     <string name="move_hint_picked">El vértice %1$d de %2$d está marcado con un anillo. Desplace el mapa a su nuevo sitio y toque Mover aquí.</string>
+    <string name="capture_stream_start">Transmitir</string>
+    <string name="capture_stream_pause">Pausar</string>
+    <string name="capture_stream_resume">Reanudar</string>
+    <string name="capture_stream_undo">Deshacer últimos %1$d s</string>
+    <string name="capture_stream_running">Transmitiendo</string>
+    <string name="capture_stream_paused">En pausa</string>
+    <string name="capture_stream_status">%1$s: un vértice cada %2$s caminados. Aún puedes añadir vértices a mano.</string>
+    <string name="capture_stream_skipped">%1$d posiciones omitidas, menos precisas que %2$s m.</string>
     <string name="navigate_heading_to">Rumbo a %1$s</string>
     <string name="navigate_waiting">Esperando el GPS</string>
     <string name="navigate_arrived">Ya está aquí</string>

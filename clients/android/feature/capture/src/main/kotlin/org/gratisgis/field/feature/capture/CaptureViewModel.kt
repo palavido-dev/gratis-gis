@@ -18,6 +18,9 @@ import org.gratisgis.field.core.location.LocationSource
 import org.gratisgis.field.feature.map.GeometryKind
 import org.gratisgis.field.feature.map.LatLon
 
+/** Streaming capture of a line or polygon: vertices drop as you walk. Paused keeps the line and still takes hand-placed vertices. */
+enum class StreamMode { Off, Running, Paused }
+
 enum class CapturePhase { Idle, PickTemplate, Placing }
 
 /** The running average of a point being placed at the GPS fix. */
@@ -37,6 +40,12 @@ data class CaptureUiState(
   val problems: List<GeometryProblem> = emptyList(),
   val notice: CaptureNotice? = null,
   val busy: Boolean = false,
+  /** Parallel to [vertices]: the monotonic time a vertex was streamed at, null when it was placed by hand. */
+  val vertexAt: List<Long?> = emptyList(),
+  val stream: StreamMode = StreamMode.Off,
+  /** Fixes skipped for being looser than the accuracy limit, since streaming started. */
+  val streamSkipped: Int = 0,
+  val streamPolicy: StreamPolicy = StreamPolicy(),
 ) {
   /** What the map draws for what has been placed so far. */
   val sketch: String? get() = template?.let { Geometries.sketch(it.kind, vertices) }
@@ -73,7 +82,8 @@ class CaptureViewModel(
     if (current != null && templates.none { it.id == current.id }) {
       // The collection changed under a half-placed feature: start over.
       stopAveraging()
-      _state.update { CaptureUiState(templates = templates, averageEnabled = it.averageEnabled) }
+      stopStreamJob()
+      _state.update { CaptureUiState(templates = templates, averageEnabled = it.averageEnabled, streamPolicy = it.streamPolicy) }
     } else {
       _state.update { it.copy(templates = templates) }
     }
@@ -91,11 +101,15 @@ class CaptureViewModel(
 
   fun choose(template: CaptureTemplate) {
     stopAveraging()
+    stopStreamJob()
     _state.update {
       it.copy(
         phase = CapturePhase.Placing,
         template = template,
         vertices = emptyList(),
+        vertexAt = emptyList(),
+        stream = StreamMode.Off,
+        streamSkipped = 0,
         averaging = null,
         problems = emptyList(),
         notice = null,
@@ -105,7 +119,8 @@ class CaptureViewModel(
 
   fun cancel() {
     stopAveraging()
-    _state.update { CaptureUiState(templates = it.templates, averageEnabled = it.averageEnabled) }
+    stopStreamJob()
+    _state.update { CaptureUiState(templates = it.templates, averageEnabled = it.averageEnabled, streamPolicy = it.streamPolicy) }
   }
 
   fun setAverageEnabled(on: Boolean) = _state.update { it.copy(averageEnabled = on) }
@@ -116,7 +131,9 @@ class CaptureViewModel(
       stopAveraging()
       return
     }
-    _state.update { it.copy(vertices = it.vertices.dropLast(1), problems = emptyList(), notice = null) }
+    _state.update {
+      it.copy(vertices = it.vertices.dropLast(1), vertexAt = it.vertexAt.dropLast(1), problems = emptyList(), notice = null)
+    }
   }
 
   /**
@@ -165,8 +182,9 @@ class CaptureViewModel(
     val s = _state.value
     val t = s.template ?: return
     if (s.busy) return
-    val geometry = Geometries.toGeoJson(t.kind, s.vertices) ?: return
-    _state.update { it.copy(busy = true, problems = emptyList(), notice = null) }
+    val geometry = Geometries.toGeoJson(t.kind, thinned(s)) ?: return
+    stopStreamJob()
+    _state.update { it.copy(busy = true, stream = if (it.stream == StreamMode.Off) StreamMode.Off else StreamMode.Paused, problems = emptyList(), notice = null) }
     viewModelScope.launch {
       try {
         val problems = engine.validate(geometry, t.kind)
@@ -175,7 +193,7 @@ class CaptureViewModel(
         } else {
           placedChannel.send(PlacedFeature(t, geometry, fix))
           stopAveraging()
-          _state.update { CaptureUiState(templates = it.templates, averageEnabled = it.averageEnabled) }
+          _state.update { CaptureUiState(templates = it.templates, averageEnabled = it.averageEnabled, streamPolicy = it.streamPolicy) }
         }
       } catch (e: Throwable) {
         _state.update { it.copy(busy = false, problems = listOf(GeometryProblem("engine-error"))) }
@@ -183,13 +201,104 @@ class CaptureViewModel(
     }
   }
 
-  private fun addVertex(p: LatLon) {
+  private fun addVertex(p: LatLon, streamedAt: Long? = null) {
     if (_state.value.busy) return
     _state.update {
       val kind = it.template?.kind
-      val next = if (kind == GeometryKind.Point) listOf(p) else it.vertices + p
-      it.copy(vertices = next, problems = emptyList(), notice = null)
+      val point = kind == GeometryKind.Point
+      val next = if (point) listOf(p) else it.vertices + p
+      val at = if (point) listOf(streamedAt) else it.vertexAt + streamedAt
+      it.copy(vertices = next, vertexAt = at, problems = emptyList(), notice = null)
     }
+  }
+
+  // ---- Streaming capture ----
+
+  private var streamJob: Job? = null
+  private var recorder = StreamRecorder(StreamPolicy())
+  private var lastSeenFix = Long.MIN_VALUE
+
+  /** Set the spacing and accuracy limit before (or between) streams. */
+  fun setStreamPolicy(policy: StreamPolicy) {
+    _state.update { it.copy(streamPolicy = policy) }
+  }
+
+  /** The collection's required accuracy (already made stricter by the device setting), or null for the fallback limit. */
+  fun setRequiredAccuracy(requiredM: Double?) {
+    _state.update {
+      it.copy(streamPolicy = it.streamPolicy.copy(maxAccuracyM = requiredM ?: StreamPolicy.FALLBACK_MAX_ACCURACY_M))
+    }
+  }
+
+  /** Start dropping vertices as the device moves. Only for a line or polygon, and only with a usable fix to follow. */
+  fun startStream() {
+    val s = _state.value
+    val kind = s.template?.kind ?: return
+    if (kind == GeometryKind.Point || s.stream == StreamMode.Running || s.busy) return
+    if (s.phase != CapturePhase.Placing) return
+    val st = location.state.value
+    if (!st.permissionGranted) {
+      _state.update { it.copy(notice = CaptureNotice.NoFix) }
+      return
+    }
+    recorder = StreamRecorder(s.streamPolicy)
+    lastSeenFix = Long.MIN_VALUE
+    _state.update { it.copy(stream = StreamMode.Running, streamSkipped = if (s.stream == StreamMode.Off) 0 else it.streamSkipped, notice = null) }
+    streamJob?.cancel()
+    streamJob = viewModelScope.launch {
+      location.state.collect { st2 ->
+        val fix = st2.fix ?: return@collect
+        if (fix.elapsedMs == lastSeenFix) return@collect
+        lastSeenFix = fix.elapsedMs
+        if (GpsBanners.isStale(fix, location.nowElapsedMs())) return@collect
+        val last = _state.value.vertices.lastOrNull()
+        when (recorder.offer(fix, last)) {
+          StreamVerdict.Keep -> addVertex(LatLon(fix.lat, fix.lon), streamedAt = fix.elapsedMs)
+          StreamVerdict.SkipAccuracy -> _state.update { it.copy(streamSkipped = it.streamSkipped + 1) }
+          StreamVerdict.Skip -> Unit
+        }
+      }
+    }
+  }
+
+  /** Stop following the device but keep the line; hand-placed vertices still work. */
+  fun pauseStream() {
+    if (_state.value.stream != StreamMode.Running) return
+    stopStreamJob()
+    _state.update { it.copy(stream = StreamMode.Paused) }
+  }
+
+  fun resumeStream() {
+    if (_state.value.stream != StreamMode.Paused) return
+    startStream()
+  }
+
+  /** Drop the vertices streamed in the last [windowMs] (back to the last hand-placed vertex at most). */
+  fun undoRecent(windowMs: Long = UNDO_WINDOW_MS) {
+    val s = _state.value
+    val newest = s.vertexAt.lastOrNull() ?: run { undo(); return }
+    var keep = s.vertices.size
+    while (keep > 0) {
+      val at = s.vertexAt[keep - 1] ?: break
+      if (newest - at > windowMs) break
+      keep--
+    }
+    if (keep == s.vertices.size) return
+    _state.update {
+      it.copy(vertices = it.vertices.take(keep), vertexAt = it.vertexAt.take(keep), problems = emptyList(), notice = null)
+    }
+  }
+
+  private fun stopStreamJob() {
+    streamJob?.cancel()
+    streamJob = null
+  }
+
+  /** Thin streamed runs, keeping the ends and every hand-placed vertex. */
+  private fun thinned(s: CaptureUiState): List<LatLon> {
+    if (s.vertices.size < 3 || s.vertexAt.none { it != null }) return s.vertices
+    val handPlaced = s.vertexAt.indices.filter { s.vertexAt[it] == null }.toSet()
+    return Thin.simplify(s.vertices, THIN_TOLERANCE_M, handPlaced).map { s.vertices[it] }
   }
 
   private fun freshFix(): GpsFix? {
@@ -236,10 +345,15 @@ class CaptureViewModel(
 
   override fun onCleared() {
     averageJob?.cancel()
+    streamJob?.cancel()
     super.onCleared()
   }
 
   companion object {
     const val AVERAGE_FIXES = FixAverager.DEFAULT_TARGET
+    /** "Undo last seconds" removes streamed vertices from this long before the newest. */
+    const val UNDO_WINDOW_MS = 10_000L
+    /** Streamed runs thin to this tolerance on finish. */
+    const val THIN_TOLERANCE_M = 0.5
   }
 }

@@ -55,6 +55,14 @@
     <string name="move_hint_point">Déplacez la carte pour placer le réticule où le point doit être, puis touchez Déplacer ici.</string>
     <string name="move_hint_pick">Déplacez la carte pour placer le réticule sur un sommet, puis touchez Choisir un sommet.</string>
     <string name="move_hint_picked">Le sommet %1$d sur %2$d est entouré. Déplacez la carte vers son nouvel emplacement, puis touchez Déplacer ici.</string>
+    <string name="capture_stream_start">Flux continu</string>
+    <string name="capture_stream_pause">Pause</string>
+    <string name="capture_stream_resume">Reprendre</string>
+    <string name="capture_stream_undo">Annuler les %1$d dernières s</string>
+    <string name="capture_stream_running">Flux en cours</string>
+    <string name="capture_stream_paused">En pause</string>
+    <string name="capture_stream_status">%1$s : un sommet tous les %2$s de marche. Vous pouvez toujours en ajouter à la main.</string>
+    <string name="capture_stream_skipped">%1$d positions ignorées, moins précises que %2$s m.</string>
     <string name="navigate_heading_to">En route vers %1$s</string>
     <string name="navigate_waiting">En attente du GPS</string>
     <string name="navigate_arrived">Vous y êtes</string>

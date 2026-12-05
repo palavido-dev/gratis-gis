@@ -55,6 +55,14 @@
     <string name="move_hint_point">Mova o mapa para pôr a mira onde o ponto deve ficar e toque em Mover para cá.</string>
     <string name="move_hint_pick">Mova o mapa para pôr a mira sobre um vértice e toque em Escolher vértice.</string>
     <string name="move_hint_picked">O vértice %1$d de %2$d está circulado. Mova o mapa para onde ele deve ir e toque em Mover para cá.</string>
+    <string name="capture_stream_start">Transmitir</string>
+    <string name="capture_stream_pause">Pausar</string>
+    <string name="capture_stream_resume">Retomar</string>
+    <string name="capture_stream_undo">Desfazer últimos %1$d s</string>
+    <string name="capture_stream_running">Transmitindo</string>
+    <string name="capture_stream_paused">Em pausa</string>
+    <string name="capture_stream_status">%1$s: um vértice a cada %2$s caminhados. Você ainda pode adicionar vértices à mão.</string>
+    <string name="capture_stream_skipped">%1$d posições ignoradas, menos precisas que %2$s m.</string>
     <string name="navigate_heading_to">Rumo a %1$s</string>
     <string name="navigate_waiting">Aguardando o GPS</string>
     <string name="navigate_arrived">Você chegou</string>
