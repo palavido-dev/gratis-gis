@@ -979,6 +979,17 @@ export const es: Partial<CatalogShape> = {
     columnsFailed: 'El requisito se guardó, pero estas capas no recibieron las columnas de revisión, así que sus puntos no se marcarán hasta que su propietario las añada: {layers}.',
     invalid: 'Introduce un número de {min} a {max} metros, o déjalo vacío si no hay requisito.',
   },
+  gpsRequirement: {
+    title: 'Precisión de GPS más estricta en este dispositivo',
+    hint: 'Esta recopilación exige {required} m o mejor. Puedes pedir más, nunca menos.',
+    unit: 'm',
+    tooLoose: 'Introduce un número no mayor que {required}, que es lo que exige la recopilación.',
+    invalid: 'Introduce un número de {min} a {max} metros.',
+    warnTitle: 'La posición GPS no es lo bastante precisa',
+    warnBody: 'Tu posición tiene una precisión de {accuracy} m. Esta recopilación pide {required} m o mejor. Puedes esperar una mejor posición o capturar el punto de todos modos; quedará marcado para revisión.',
+    wait: 'Esperar una mejor posición',
+    captureAnyway: 'Capturar de todos modos',
+  },
   // PostGIS connection wizard (#162).
   postgisConnectionBuilder: {
   title: 'Connect to PostgreSQL + PostGIS',

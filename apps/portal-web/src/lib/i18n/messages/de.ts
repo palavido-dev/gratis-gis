@@ -977,6 +977,17 @@ export const de: Partial<CatalogShape> = {
     columnsFailed: 'Die Anforderung wurde gespeichert, aber diese Layer haben die Prüfspalten nicht erhalten. Ihre Punkte werden erst markiert, wenn die Eigentümerin oder der Eigentümer sie hinzufügt: {layers}.',
     invalid: 'Geben Sie eine Zahl von {min} bis {max} Metern ein oder lassen Sie das Feld leer, wenn es keine Anforderung gibt.',
   },
+  gpsRequirement: {
+    title: 'Strengere GPS-Genauigkeit auf diesem Gerät',
+    hint: 'Diese Erfassung verlangt {required} m oder besser. Sie können mehr verlangen, aber nie weniger.',
+    unit: 'm',
+    tooLoose: 'Geben Sie eine Zahl ein, die nicht größer als {required} ist, die Anforderung der Erfassung.',
+    invalid: 'Geben Sie eine Zahl von {min} bis {max} Metern ein.',
+    warnTitle: 'Die GPS-Ortung ist nicht genau genug',
+    warnBody: 'Ihre Position ist auf {accuracy} m genau. Diese Erfassung verlangt {required} m oder besser. Sie können auf eine bessere Ortung warten oder den Punkt trotzdem erfassen; er wird dann zur Prüfung markiert.',
+    wait: 'Auf bessere Ortung warten',
+    captureAnyway: 'Trotzdem erfassen',
+  },
   // PostGIS connection wizard (#162).
   postgisConnectionBuilder: {
   title: 'Connect to PostgreSQL + PostGIS',

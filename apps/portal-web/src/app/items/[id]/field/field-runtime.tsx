@@ -92,7 +92,7 @@ import {
   type QueueRecord,
 } from '@/lib/offline-store';
 import { loadFeatureForEdit } from '@/lib/field-edit-source';
-import { placedAtGpsFix } from '@/lib/gps-placement';
+import { nextPlacedFix, type PlacedFix } from '@/lib/gps-placed-fix';
 import { buildOfflineRecoveryZip } from '@/lib/offline-export';
 import { formatBytes } from '@/lib/format-bytes';
 import { formatOfflineMessage } from '@/lib/offline-message';
@@ -108,6 +108,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { isOnlineNow, useIsOnline } from '@/lib/use-is-online';
+import { evaluateFix } from '@gratis-gis/shared-types';
+import { GpsRequirementControl, useGpsRequirement } from './gps-requirement';
 import type {
   BottomSheet,
   FeatureSheetHit,
@@ -446,6 +448,8 @@ interface Props {
   /** Pre-fetched bound form schemas keyed by form item id. */
   boundForms: Record<string, FormSchema>;
   currentUserId: string;
+  /** The collection's GPS accuracy requirement in metres, or null. */
+  collectionAccuracyM?: number | null;
 }
 
 /**
@@ -538,7 +542,9 @@ export function FieldRuntime({
   pickLists,
   boundForms,
   currentUserId,
+  collectionAccuracyM = null,
 }: Props) {
+  const gpsReq = useGpsRequirement(dataCollectionId, collectionAccuracyM);
   // Where the back arrow goes. Defaults to the deployment's item
   // detail page (admin / desktop flow); when the user came from the
   // /field catalog, we honor that with ?from=field on the deep link.
@@ -2308,6 +2314,15 @@ export function FieldRuntime({
           onHandednessChange={changeHandedness}
           snapping={snapping}
           onToggleSnapping={toggleSnapping}
+          gpsRequirement={
+            collectionAccuracyM !== null
+              ? {
+                  collectionM: collectionAccuracyM,
+                  userM: gpsReq.userM,
+                  onChange: gpsReq.setUserM,
+                }
+              : null
+          }
         />
       </header>
       ) : null}
@@ -2932,6 +2947,7 @@ export function FieldRuntime({
           currentUserId={currentUserId}
           isOnline={isOnline}
           gpsPosition={gps.position}
+          requiredAccuracyM={gpsReq.requiredM}
           editableLayers={editableLayers}
           onAddRelated={(childLayer, parentFkColumn, parentFeatureId) => {
             // Switch the modal to add-mode for the child layer with
@@ -4260,6 +4276,7 @@ export function FormModal({
   currentUserId,
   isOnline,
   gpsPosition,
+  requiredAccuracyM,
   editableLayers,
   onAddRelated,
   onOpenRelated,
@@ -4298,6 +4315,10 @@ export function FormModal({
    *  fix accuracy + altitude + heading + timestamp alongside the
    *  geometry. Null when the user hasn't enabled location. */
   gpsPosition: GpsPosition | null;
+  /** The GPS accuracy requirement in force on this device (metres), or
+   *  null. A point placed at a fix worse than this asks before saving
+   *  and is flagged. */
+  requiredAccuracyM: number | null;
   /** Phase C: full editable-layer list so the modal can resolve a
    *  child layer key to its full EditableLayer (with fields, form
    *  binding, etc.) when the user taps "Add related." */
@@ -4343,6 +4364,15 @@ export function FormModal({
   vertexControl?: VertexControl | undefined;
 }) {
   const [error, setError] = useState<string | null>(null);
+  // A point placed at a fix worse than the requirement asks first. The
+  // collector either waits for a better fix (the live position keeps
+  // updating, and Update point moves the point to it) or captures
+  // anyway, which saves it flagged for review.
+  const [accuracyWarning, setAccuracyWarning] = useState<{
+    accuracyM: number;
+    requiredM: number;
+  } | null>(null);
+  const accuracyAcceptedRef = useRef(false);
   const confirm = useConfirm();
   const t = useT();
   // True once the collector has typed, picked or drawn anything.
@@ -4398,6 +4428,18 @@ export function FormModal({
   useEffect(() => {
     setActiveGeometry(modal.geometry);
   }, [modal.geometry]);
+  // The fix the point was placed at. The live fix keeps moving while the
+  // form is open, so the warning and the stamp judge this one.
+  const gpsPositionNow = useRef(gpsPosition);
+  gpsPositionNow.current = gpsPosition;
+  const placedFixRef = useRef<PlacedFix<GpsPosition> | null>(null);
+  useEffect(() => {
+    placedFixRef.current = nextPlacedFix(
+      placedFixRef.current,
+      activeGeometry as { type: string; coordinates?: unknown } | null,
+      gpsPositionNow.current,
+    );
+  }, [activeGeometry]);
   // A new point has a position once Add point puts it at the pin
   // (Add point, then Update point); "place the point first" clears then.
   const newPoint = modal.mode === 'add' && modal.layer.geometryType === 'point';
@@ -4498,6 +4540,22 @@ export function FormModal({
       // the shape has enough vertices.
       throw new Error('');
     }
+    // The GPS accuracy rule: a new point placed at the fix is judged
+    // against the requirement in force. Worse than it, the collector is
+    // asked first; "Capture anyway" saves it, flagged for review.
+    if (
+      modal.mode === 'add' &&
+      requiredAccuracyM !== null &&
+      placedFixRef.current?.fix &&
+      evaluateFix(placedFixRef.current.fix.accuracyM, requiredAccuracyM).flag &&
+      !accuracyAcceptedRef.current
+    ) {
+      setAccuracyWarning({
+        accuracyM: placedFixRef.current.fix.accuracyM,
+        requiredM: requiredAccuracyM,
+      });
+      throw new Error('');
+    }
     // GPS fix metadata stamping (#225 item 3). For add-mode features
     // only -- on edit, the existing fix was the one that mattered.
     // Walk the layer's declared fields and populate any whose name
@@ -4547,9 +4605,15 @@ export function FormModal({
         ? { ...modal.presetAttributes, ...answers }
         : answers;
     // Only when the point was put at the fix; see placedAtGpsFix.
+    const placedFix = placedFixRef.current?.fix ?? null;
     const gpsStamped: FormResponse =
-      modal.mode === 'add' && placedAtGpsFix(activeGeometry, gpsPosition)
-        ? stampGpsMetadata(modal.layer.fields, responseWithPresets, gpsPosition)
+      modal.mode === 'add' && placedFix
+        ? stampGpsMetadata(
+            modal.layer.fields,
+            responseWithPresets,
+            placedFix,
+            requiredAccuracyM,
+          )
         : responseWithPresets;
     // Submission bookkeeping, on adds only (an edit keeps the row's
     // original submitted_at). This path writes to the feature endpoint
@@ -4999,6 +5063,44 @@ export function FormModal({
             >
               {error}
             </p>
+          ) : null}
+          {accuracyWarning ? (
+            <div
+              role="alertdialog"
+              aria-label={t('gpsRequirement.warnTitle')}
+              className="mt-2 space-y-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-3 text-sm text-ink-0"
+            >
+              <p className="font-semibold">{t('gpsRequirement.warnTitle')}</p>
+              <p>
+                {t('gpsRequirement.warnBody', {
+                  accuracy: accuracyWarning.accuracyM.toFixed(1),
+                  required: accuracyWarning.requiredM,
+                })}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAccuracyWarning(null)}
+                  className="inline-flex h-10 items-center rounded-md bg-accent px-3 text-sm font-semibold text-accent-foreground hover:opacity-90"
+                >
+                  {t('gpsRequirement.wait')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    accuracyAcceptedRef.current = true;
+                    setAccuracyWarning(null);
+                    const f = document.getElementById(
+                      `field-form-${modal.layer.layerKey}`,
+                    ) as HTMLFormElement | null;
+                    f?.requestSubmit();
+                  }}
+                  className="inline-flex h-10 items-center rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2"
+                >
+                  {t('gpsRequirement.captureAnyway')}
+                </button>
+              </div>
+            </div>
           ) : null}
           {/* Attachments, in BOTH modes and with or without signal.
               This used to be edit-mode and online-only: the endpoint
@@ -5947,7 +6049,15 @@ function FieldMoreMenu({
   onHandednessChange,
   snapping,
   onToggleSnapping,
+  gpsRequirement,
 }: {
+  /** The collection's accuracy requirement and this device's stricter
+   *  one, when the collection sets any. */
+  gpsRequirement?: {
+    collectionM: number;
+    userM: number | null;
+    onChange: (m: number | null) => void;
+  } | null;
   mapTitle: string;
   isOnline: boolean;
   cachedAt: string | null;
@@ -6293,6 +6403,13 @@ function FieldMoreMenu({
                 />
               </span>
             </button>
+            {gpsRequirement ? (
+              <GpsRequirementControl
+                collectionM={gpsRequirement.collectionM}
+                userM={gpsRequirement.userM}
+                onChange={gpsRequirement.onChange}
+              />
+            ) : null}
             <button
               type="button"
               onClick={() => {

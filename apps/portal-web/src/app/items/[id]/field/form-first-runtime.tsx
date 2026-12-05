@@ -22,6 +22,7 @@ import { newGlobalId, syncQueue } from '@/lib/offline-sync';
 import { type EditableLayer, FormModal } from './field-runtime';
 import type { FormModalState } from './field-surfaces';
 import { useGeolocation } from './use-geolocation';
+import { GpsRequirementControl, useGpsRequirement } from './gps-requirement';
 
 interface Props {
   dataCollectionId: string;
@@ -31,6 +32,8 @@ interface Props {
   pickLists: Record<string, PickListData>;
   boundForms: Record<string, FormSchema>;
   currentUserId: string;
+  /** The collection's GPS accuracy requirement in metres, or null. */
+  collectionAccuracyM: number | null;
   /** Link to the map entry, when the collection has a map. */
   mapHref: string | null;
 }
@@ -66,9 +69,11 @@ export function FormFirstRuntime({
   pickLists,
   boundForms,
   currentUserId,
+  collectionAccuracyM,
   mapHref,
 }: Props) {
   const t = useT();
+  const gpsReq = useGpsRequirement(dataCollectionId, collectionAccuracyM);
   const isOnline = useIsOnline();
   const gps = useGeolocation();
   const [formModal, setFormModal] = useState<FormModalState>(null);
@@ -339,6 +344,14 @@ export function FormFirstRuntime({
           )}
         </section>
 
+        {collectionAccuracyM !== null ? (
+          <GpsRequirementControl
+            collectionM={collectionAccuracyM}
+            userM={gpsReq.userM}
+            onChange={gpsReq.setUserM}
+          />
+        ) : null}
+
         {mapHref ? (
           <Link
             href={mapHref}
@@ -360,6 +373,7 @@ export function FormFirstRuntime({
           currentUserId={currentUserId}
           isOnline={isOnline}
           gpsPosition={gps.position}
+          requiredAccuracyM={gpsReq.requiredM}
           editableLayers={editableLayers}
           onAddRelated={(childLayer, parentFkColumn, parentFeatureId) =>
             setFormModal({
