@@ -17,8 +17,9 @@ final class SettingsAndRouterTests: XCTestCase {
         XCTAssertEqual(AppSettings.parseGps("2,5"), .set(2.5), "a comma is a decimal mark")
         XCTAssertEqual(AppSettings.parseGps("0.1"), .set(0.1))
         XCTAssertEqual(AppSettings.parseGps("100"), .set(100))
+        XCTAssertEqual(AppSettings.parseGps("1000"), .set(1000))
         XCTAssertEqual(AppSettings.parseGps("0"), .invalid)
-        XCTAssertEqual(AppSettings.parseGps("101"), .invalid)
+        XCTAssertEqual(AppSettings.parseGps("1001"), .invalid)
         XCTAssertEqual(AppSettings.parseGps("abc"), .invalid)
     }
 
@@ -33,7 +34,7 @@ final class SettingsAndRouterTests: XCTestCase {
         s.leftHanded = true
         s.keepScreenOn = true
         XCTAssertTrue(s.applyGps("4"))
-        XCTAssertFalse(s.applyGps("500"))
+        XCTAssertFalse(s.applyGps("5000"))
         XCTAssertEqual(s.gpsRequiredM, 4)
 
         let again = AppSettings(defaults: defaults)

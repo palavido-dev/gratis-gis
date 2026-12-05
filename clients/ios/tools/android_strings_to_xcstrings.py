@@ -56,8 +56,13 @@ def unescape(text: str) -> str:
 SPEC = re.compile(r'%(?:(\d+)\$)?([-#+ 0,(]*\d*(?:\.\d+)?)([sdf%])')
 
 
+LONE_PERCENT = re.compile(r'%(?!(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[sdf%])')
+
+
 def convert_specs(text: str) -> str:
-    """%1$s -> %1$@, %2$d -> %2$lld, %.1f stays, %% stays."""
+    """%1$s -> %1$@, %2$d -> %2$lld, %.1f stays, %% stays. Anything else is an error."""
+    if LONE_PERCENT.search(text.replace('%%', '')):
+        raise SystemExit(f'unsupported format specifier in: {text!r}')
     def sub(m):
         pos, flags, conv = m.group(1), m.group(2), m.group(3)
         if conv == '%':
@@ -68,8 +73,14 @@ def convert_specs(text: str) -> str:
 
 
 def text_of(el: ET.Element) -> str:
+    if el.get('formatted') == 'false':
+        raise SystemExit(f'formatted="false" is not handled: {el.get("name")}')
     raw = ''.join(el.itertext())
-    # Android collapses runs of whitespace and trims, and strips one pair of quotes.
+    # Android collapses runs of whitespace; this script does not, so refuse such input
+    # rather than ship different text. Only a single trim is applied, as Android does
+    # for a string without quotes.
+    if '\n' in raw.strip() or re.search(r'\s{2,}', raw.strip()):
+        raise SystemExit(f'newline or run of whitespace in {el.get("name")!r}: write \\n or a single space')
     raw = raw.strip()
     if len(raw) >= 2 and raw[0] == '"' and raw[-1] == '"':
         raw = raw[1:-1]
@@ -100,6 +111,11 @@ def load() -> dict:
                 value = text_of(el)
             elif el.tag == 'plurals':
                 value = {i.get('quantity'): text_of(i) for i in el.findall('item')}
+                if 'other' not in value:
+                    raise SystemExit(f'plurals {name} has no "other" item')
+                if len({m for t in value.values() for m in re.findall(r'%(\d+)\$', t)} - {'1'}) or any(
+                        len(re.findall(r'%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[sdf]', t)) > 1 for t in value.values()):
+                    raise SystemExit(f'plurals {name} uses more than one argument, which the catalog cannot express')
             else:
                 continue
             if lang == 'en':

@@ -27,11 +27,12 @@ struct AccountScreen: View {
                             .onSubmit(commitGps)
                             .onChange(of: gpsText) { _ in gpsInvalid = false }
                         Text("m").font(FieldFont.secondary).foregroundStyle(Contour.muted)
-                        Button("OK", action: commitGps)
+                        Button("offline_dismiss", action: commitGps)
                     }
                     if gpsInvalid {
                         Text(String(format: String(localized: "account_gps_required_invalid"),
-                                    "0.1", "100"))
+                                    Self.format(AppSettings.gpsRequiredRange.lowerBound),
+                                    Self.format(AppSettings.gpsRequiredRange.upperBound)))
                             .font(FieldFont.caption).foregroundStyle(Contour.danger)
                     }
                 }
@@ -48,7 +49,7 @@ struct AccountScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             if let v = settings.gpsRequiredM { gpsText = Self.format(v) }
-            engineLines = Self.loadEngineLines()
+            engineLines = await Task.detached { Self.loadEngineLines() }.value
         }
     }
 
@@ -67,7 +68,7 @@ struct AccountScreen: View {
         v == v.rounded() ? String(Int(v)) : String(v)
     }
 
-    private static func loadEngineLines() -> [String] {
+    nonisolated private static func loadEngineLines() -> [String] {
         do {
             let e = try FieldEngine.load()
             return ["engine version: \(e.info.engineVersion)", "bundle: \(e.info.bytes) bytes",

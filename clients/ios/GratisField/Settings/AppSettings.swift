@@ -31,7 +31,7 @@ final class AppSettings: ObservableObject {
     }
 
     /// Accepted range for the stricter GPS accuracy, in metres. Matches Android's Account screen.
-    static let gpsRequiredRange: ClosedRange<Double> = 0.1...100
+    static let gpsRequiredRange: ClosedRange<Double> = 0.1...1000
 
     private let defaults: UserDefaults
 
