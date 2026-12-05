@@ -341,3 +341,16 @@ interface StorageDao {
   @Query("SELECT collectionId AS collectionId, SUM(sizeBytes) AS bytes FROM blob GROUP BY collectionId")
   suspend fun blobBytes(): List<CollectionBytes>
 }
+
+@Dao
+interface SubmissionDao {
+  @Upsert suspend fun upsert(row: SubmissionEntity)
+  @Query("SELECT * FROM submission WHERE id = :id") suspend fun get(id: String): SubmissionEntity?
+  @Query("DELETE FROM submission WHERE id = :id") suspend fun delete(id: String)
+
+  /** What was saved in [collectionId] at or after [since] (ISO 8601, UTC), newest first. */
+  @Query("SELECT * FROM submission WHERE collectionId = :collectionId AND at >= :since ORDER BY at DESC")
+  fun observeSince(collectionId: String, since: String): Flow<List<SubmissionEntity>>
+
+  @Query("DELETE FROM submission WHERE at < :before") suspend fun deleteBefore(before: String): Int
+}

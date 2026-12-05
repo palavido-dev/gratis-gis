@@ -20,6 +20,7 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -124,6 +125,19 @@ class OutboxTest {
       conflictCurrentJson = conflict,
       portal = scope.portal,
     )
+  }
+
+  @Test
+  fun everySavedEditIsAlsoRememberedForTheRecentList() {
+    fun remembered() = runBlocking(Dispatchers.IO) {
+      app.db.submissions().observeSince(FixturePortal.Ids.COLLECTION, "1970-01-01T00:00:00Z").first()
+    }
+    // The database is shared with the other tests in this class, so look at what this one adds.
+    val before = remembered().map { it.id }.toSet()
+    queueInserts(2)
+    val added = remembered().filter { it.id !in before }
+    assertEquals(2, added.size)
+    assertTrue(added.all { it.op == "insert" && it.lat == 38.3 })
   }
 
   private fun put(vararg rows: QueueEntity) = runBlocking(Dispatchers.IO) { rows.forEach { app.db.queue().upsert(it) } }

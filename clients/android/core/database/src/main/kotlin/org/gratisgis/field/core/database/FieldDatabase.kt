@@ -21,8 +21,9 @@ import androidx.sqlite.execSQL
     BlobEntity::class,
     TrackEntity::class,
     TrackPointEntity::class,
+    SubmissionEntity::class,
   ],
-  version = 9,
+  version = 10,
   exportSchema = true,
 )
 abstract class FieldDatabase : RoomDatabase() {
@@ -35,12 +36,13 @@ abstract class FieldDatabase : RoomDatabase() {
   abstract fun drafts(): DraftDao
   abstract fun blobs(): BlobDao
   abstract fun tracks(): TrackDao
+  abstract fun submissions(): SubmissionDao
   abstract fun storage(): StorageDao
 
   companion object {
     fun open(context: Context): FieldDatabase =
       Room.databaseBuilder(context.applicationContext, FieldDatabase::class.java, "gratisgis-field.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
         // Survive abrupt process death after a draft upsert / package write.
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .build()
@@ -170,6 +172,28 @@ abstract class FieldDatabase : RoomDatabase() {
      * v8: recorded tracks (G1). Two new tables, so nothing existing
      * changes. Deleting a track deletes its points.
      */
+    /** v10: what this phone saved, kept after it is sent (the map's "recent" list). */
+    val MIGRATION_9_10 = object : Migration(9, 10) {
+      override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+          "CREATE TABLE IF NOT EXISTS `submission` (" +
+            "`id` TEXT NOT NULL, " +
+            "`collectionId` TEXT NOT NULL, " +
+            "`dataLayerId` TEXT NOT NULL, " +
+            "`layerKey` TEXT NOT NULL, " +
+            "`globalId` TEXT NOT NULL, " +
+            "`op` TEXT NOT NULL, " +
+            "`at` TEXT NOT NULL, " +
+            "`lat` REAL, " +
+            "`lon` REAL, " +
+            "`ownerUserId` TEXT, " +
+            "`portal` TEXT, " +
+            "PRIMARY KEY(`id`))",
+        )
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_submission_collectionId_at` ON `submission` (`collectionId`, `at`)")
+      }
+    }
+
     /** v9: whether a layer accepts attachments (layer-level photos). */
     val MIGRATION_8_9 = object : Migration(8, 9) {
       override fun migrate(connection: SQLiteConnection) {
