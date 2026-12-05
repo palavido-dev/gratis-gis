@@ -172,6 +172,7 @@ fun FieldApp(viewModel: HomeViewModel) {
                 home = HomeSurface.Map
                 pop()
               },
+              scrollToDrafts = key.showDrafts,
               onOpenOfflineAreas = { backStack.add(OfflineAreasDestination(item.id)) },
               onResumeDraft = { draft: DraftEntity ->
                 PendingPlacement.fromDraft(draft)?.let {
@@ -288,6 +289,10 @@ private fun MainTabs(
       onManage = { item ->
         viewModel.select(item)
         open(CollectionDestination(item.id))
+      },
+      onOpenDrafts = { item ->
+        viewModel.select(item)
+        open(CollectionDestination(item.id, showDrafts = true))
       },
       onOpenAccount = { open(AccountDestination) },
       onOpenOutbox = { open(OutboxDestination) },
