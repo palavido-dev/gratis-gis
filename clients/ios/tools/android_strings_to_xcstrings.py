@@ -113,9 +113,11 @@ def load() -> dict:
                 value = {i.get('quantity'): text_of(i) for i in el.findall('item')}
                 if 'other' not in value:
                     raise SystemExit(f'plurals {name} has no "other" item')
-                if len({m for t in value.values() for m in re.findall(r'%(\d+)\$', t)} - {'1'}) or any(
-                        len(re.findall(r'%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[sdf]', t)) > 1 for t in value.values()):
-                    raise SystemExit(f'plurals {name} uses more than one argument, which the catalog cannot express')
+                # The count is the one integer argument, %1$d. Other arguments (strings) may follow it.
+                for t in value.values():
+                    ints = re.findall(r'%(\d+)\$[-#+ 0,(]*\d*d', t) + re.findall(r'%(?!\d+\$)[-#+ 0,(]*\d*d', t)
+                    if len(ints) > 1 or (ints and ints[0] != '1'):
+                        raise SystemExit(f'plurals {name}: only %1$d may be an integer argument, which the catalog cannot express more of')
             else:
                 continue
             if lang == 'en':
