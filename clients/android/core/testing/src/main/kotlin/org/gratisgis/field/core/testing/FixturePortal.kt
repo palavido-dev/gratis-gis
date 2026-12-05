@@ -165,7 +165,8 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
       method == "GET" && path == "/api/portal-info" -> ok(resource("portal-info.json"))
       method == "GET" && path == "${realm}.well-known/openid-configuration" -> ok(resource("openid-configuration.json"))
       method == "POST" && path == "${realm}protocol/openid-connect/token" -> ok(tokenResponse())
-      method == "GET" && path == "/api/items" -> ok(resource("items-collections.json"))
+      method == "GET" && path == "/api/items" ->
+        ok(resource(if (request.url.parameters["type"] == "basemap") "items-basemaps.json" else "items-collections.json"))
       path.startsWith("/api/items/") -> itemsRoute(request, method, path.removePrefix("/api/items/"))
       method == "POST" && path == "/api/storage/presign-upload" -> ok(presign())
       method == "PUT" && path.startsWith("/storage/upload/") -> respond("", HttpStatusCode.OK)

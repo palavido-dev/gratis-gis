@@ -102,6 +102,14 @@ class PortalClient(
       parameter("limit", limit)
     }.body<List<ItemSummary>>().filter { it.hasMap() }
 
+  /** `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker. */
+  suspend fun listBasemaps(limit: Int = 200): List<ItemSummary> =
+    http.get("items") {
+      parameter("type", "basemap")
+      parameter("full", "1")
+      parameter("limit", limit)
+    }.body()
+
   /** `GET /api/items/{id}`. */
   suspend fun getItem(id: String): ItemSummary = http.get("items/$id").body()
 

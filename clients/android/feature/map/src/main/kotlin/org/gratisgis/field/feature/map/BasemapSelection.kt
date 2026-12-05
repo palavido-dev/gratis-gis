@@ -33,6 +33,9 @@ data class OnlineBasemap(
   val usable: Boolean get() = !tileUrl.isNullOrBlank() || !styleUrl.isNullOrBlank()
 }
 
+/** One basemap the portal offers, as the picker lists it. */
+data class BasemapOption(val id: String, val label: String, val basemap: OnlineBasemap)
+
 /** What the map draws underneath the layers right now. */
 sealed interface BasemapChoice {
   data class Online(val basemap: OnlineBasemap) : BasemapChoice
@@ -45,6 +48,7 @@ sealed interface BasemapChoice {
 /**
  * Which basemap to draw. Rules, in order:
  *
+ * 0. One the person picked in the layers sheet, while online.
  * 1. A prepared package whose box holds the view centre wins, online or
  *    not. It is the one that keeps working when the signal drops.
  * 2. Otherwise, online, the web map's own basemap.
@@ -58,7 +62,10 @@ fun chooseBasemap(
   packages: List<PackageExtent>,
   center: LatLon?,
   onlineBasemap: OnlineBasemap?,
+  picked: OnlineBasemap? = null,
 ): BasemapChoice {
+  // A basemap the person picked in the layers sheet wins while online. Offline it cannot load.
+  if (online && picked != null && picked.usable) return BasemapChoice.Online(picked)
   if (center != null) {
     packages.firstOrNull { it.contains(center) }?.let { return BasemapChoice.Offline(it) }
   }

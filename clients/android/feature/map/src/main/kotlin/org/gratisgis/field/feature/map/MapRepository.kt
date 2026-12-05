@@ -29,6 +29,10 @@ data class MapContent(
   /** Prepared packages whose file is on disk. */
   val packages: List<PackageExtent>,
   val onlineBasemap: OnlineBasemap?,
+  /** The id of the basemap item the web map uses, so the picker can mark it. */
+  val onlineBasemapId: String? = null,
+  /** Every basemap the org offers that the app can draw. The picker needs two or more. */
+  val basemapOptions: List<BasemapOption> = emptyList(),
   /** `[west, south, east, north]` around the cached features, or around the packages. */
   val bounds: List<Double>?,
   /**
@@ -123,6 +127,8 @@ class MapRepository(
           geoJson = emptyMap(),
           packages = emptyList(),
           onlineBasemap = descriptor.basemap,
+          onlineBasemapId = descriptor.basemapItemId,
+          basemapOptions = descriptor.options,
           bounds = bounds,
           vectorTiles = layers.associate { it.id to OnlineLayers.tileUrl(client.apiBaseUrl, it.dataLayerId, it.layerKey) },
           onlineOnly = true,
@@ -176,6 +182,8 @@ class MapRepository(
       geoJson = geoJson,
       packages = packages,
       onlineBasemap = descriptor.basemap,
+      onlineBasemapId = descriptor.basemapItemId,
+      basemapOptions = descriptor.options,
       bounds = GeoBounds.ofGeoJsonFeatures(sampled)
         ?: packages.firstOrNull { it.bbox.size == 4 }?.bbox,
     )
@@ -264,11 +272,21 @@ class MapRepository(
         }.getOrNull()
       }
       if (fresh != null) {
+        // The picker's list is a nicety, read after the map's own descriptor and under its own limit, so a slow
+        // or large library can never keep the map from opening. If it cannot be read, the last cached list stays.
+        val options = withTimeoutOrNull(OPTIONS_TIMEOUT_MS) {
+          runCatching {
+            MapDescriptors.basemapOptions(
+              client.listBasemaps().map { it.id to JsonObject(mapOf("title" to JsonPrimitive(it.title), "data" to (it.data ?: JsonObject(emptyMap())))) },
+            )
+          }.getOrNull()
+        } ?: runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject).options }.getOrDefault(emptyList())
+        val withOptions = fresh.copy(options = options)
         runCatching {
           cacheDir.mkdirs()
-          file.writeText(MapDescriptors.encode(fresh))
+          file.writeText(MapDescriptors.encode(withOptions))
         }
-        return fresh
+        return withOptions
       }
     }
     return runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject) }
@@ -295,6 +313,7 @@ class MapRepository(
 
   companion object {
     private const val FETCH_TIMEOUT_MS = 5_000L
+    private const val OPTIONS_TIMEOUT_MS = 3_000L
     private const val ONLINE_LOAD_TIMEOUT_MS = 15_000L
     private const val BOUNDS_SAMPLE = 2_000
 

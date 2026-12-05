@@ -59,4 +59,17 @@ class BasemapSelectionTest {
     assertTrue(pkg.contains(LatLon(38.34, -81.65)))
     assertTrue(pkg.contains(LatLon(38.38, -81.61)))
   }
+
+  @Test
+  fun aBasemapThePersonPickedWinsWhileOnline() {
+    val picked = OnlineBasemap(tileUrl = "https://tiles.example/imagery/{z}/{x}/{y}.png")
+    assertEquals(BasemapChoice.Online(picked), chooseBasemap(true, listOf(pkg), inside, web, picked))
+  }
+
+  @Test
+  fun aPickedBasemapIsIgnoredOfflineWhereThePackageStillWins() {
+    val picked = OnlineBasemap(tileUrl = "https://tiles.example/imagery/{z}/{x}/{y}.png")
+    assertEquals(BasemapChoice.Offline(pkg), chooseBasemap(false, listOf(pkg), inside, web, picked))
+    assertEquals(BasemapChoice.NoBasemapHere, chooseBasemap(false, emptyList(), outside, web, picked))
+  }
 }
