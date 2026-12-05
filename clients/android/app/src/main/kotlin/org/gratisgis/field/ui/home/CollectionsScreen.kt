@@ -56,6 +56,8 @@ import org.gratisgis.field.core.design.Spacing
 import org.gratisgis.field.core.design.StatusChip
 import org.gratisgis.field.core.network.ItemSummary
 import org.gratisgis.field.feature.outbox.observeBadge
+import org.gratisgis.field.feature.outbox.observeByCollection
+import org.gratisgis.field.feature.outbox.CollectionOutbox
 
 /**
  * The home screen (the PWA's catalog): a large title, the account button at
@@ -77,6 +79,8 @@ fun CollectionsScreen(
   val state by viewModel.state.collectAsStateWithLifecycle()
   val app = LocalContext.current.applicationContext as FieldApplication
   val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
+  val unsentByCollection by remember(app) { app.outboxEnvironment.observeByCollection() }
+    .collectAsStateWithLifecycle(initialValue = emptyMap())
   // Drafts and downloads change while other screens are open.
   LaunchedEffect(Unit) { viewModel.refreshLocal() }
 
@@ -137,6 +141,8 @@ fun CollectionsScreen(
             title = item.title,
             downloaded = downloaded,
             drafts = drafts,
+            unsent = unsentByCollection[item.id],
+            onOpenOutbox = onOpenOutbox,
             onOpen = { onOpen(item) },
             onManage = { onManage(item) },
           )
@@ -159,6 +165,8 @@ private fun CollectionCard(
   title: String,
   downloaded: Boolean,
   drafts: Int,
+  unsent: CollectionOutbox?,
+  onOpenOutbox: () -> Unit,
   onOpen: () -> Unit,
   onManage: () -> Unit,
 ) {
@@ -215,6 +223,17 @@ private fun CollectionCard(
           onClick = onManage,
           description = stringResource(R.string.collections_manage),
         )
+        if (unsent != null && unsent.total > 0) {
+          // Unsent edits, as the web card's "Sync N" chip: amber when something needs the person.
+          StatusChip(
+            pluralStringResource(R.plurals.collections_unsent, unsent.total, unsent.total),
+            if (unsent.needsYou > 0) FieldTone.Warn else FieldTone.Info,
+            FieldIcons.cloudUpload,
+            modifier = Modifier.testTag("collections.unsent"),
+            onClick = onOpenOutbox,
+            description = stringResource(R.string.collections_unsent_open),
+          )
+        }
         if (drafts > 0) {
           StatusChip(pluralStringResource(R.plurals.collections_drafts, drafts, drafts), FieldTone.Neutral, FieldIcons.pencil)
         }

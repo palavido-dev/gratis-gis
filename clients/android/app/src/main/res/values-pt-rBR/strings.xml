@@ -22,6 +22,11 @@
         <item quantity="one">%1$d rascunho</item>
         <item quantity="other">%1$d rascunhos</item>
     </plurals>
+    <plurals name="collections_unsent">
+        <item quantity="one">%1$d edição a enviar</item>
+        <item quantity="other">%1$d edições a enviar</item>
+    </plurals>
+    <string name="collections_unsent_open">Abrir a caixa de saída</string>
     <string name="dialog_cancel">Cancelar</string>
     <string name="discard_title">Descartar esta feição?</string>
     <string name="discard_body_no_photos">As respostas dela serão excluídas.</string>

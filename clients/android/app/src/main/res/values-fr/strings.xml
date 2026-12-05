@@ -22,6 +22,11 @@
         <item quantity="one">%1$d brouillon</item>
         <item quantity="other">%1$d brouillons</item>
     </plurals>
+    <plurals name="collections_unsent">
+        <item quantity="one">%1$d modification à envoyer</item>
+        <item quantity="other">%1$d modifications à envoyer</item>
+    </plurals>
+    <string name="collections_unsent_open">Ouvrir la boîte d\'envoi</string>
     <string name="dialog_cancel">Annuler</string>
     <string name="discard_title">Supprimer cette entité ?</string>
     <string name="discard_body_no_photos">Ses réponses seront supprimées.</string>

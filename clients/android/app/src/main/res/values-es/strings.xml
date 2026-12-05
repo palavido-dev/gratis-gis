@@ -22,6 +22,11 @@
         <item quantity="one">%1$d borrador</item>
         <item quantity="other">%1$d borradores</item>
     </plurals>
+    <plurals name="collections_unsent">
+        <item quantity="one">%1$d edición por enviar</item>
+        <item quantity="other">%1$d ediciones por enviar</item>
+    </plurals>
+    <string name="collections_unsent_open">Abrir la bandeja de salida</string>
     <string name="dialog_cancel">Cancelar</string>
     <string name="discard_title">¿Descartar este elemento?</string>
     <string name="discard_body_no_photos">Se eliminarán sus respuestas.</string>

@@ -71,6 +71,9 @@ sealed interface ServerVersion {
 }
 
 /** Counts for the summary tiles and the tab badge. */
+/** One collection's unsent edits: all of them, and how many need the person (failed or in conflict). */
+data class CollectionOutbox(val total: Int, val needsYou: Int)
+
 data class OutboxSummary(val waiting: Int, val sending: Int, val failed: Int, val conflict: Int) {
   /** Rows not yet sent: everything still in the queue. */
   val total: Int get() = waiting + sending + failed + conflict
@@ -117,6 +120,12 @@ object OutboxModel {
   /** Rows in display order: refusals and conflicts first, then what is sending, then the waiting ones, oldest first within each. */
   fun rows(entities: List<QueueEntity>): List<OutboxRow> =
     entities.mapNotNull(::toRow).sortedWith(compareBy<OutboxRow> { it.status.ordinal }.thenBy { it.queuedAt })
+
+  /** Unsent edits per collection, for the badge on each collection's card. Collections with none are absent. */
+  fun byCollection(rows: List<OutboxRow>): Map<String, CollectionOutbox> =
+    rows.groupBy { it.collectionId }.mapValues { (_, r) ->
+      CollectionOutbox(total = r.size, needsYou = r.count { it.status == OutboxStatus.Failed || it.status == OutboxStatus.Conflict })
+    }
 
   fun summary(rows: List<OutboxRow>): OutboxSummary = OutboxSummary(
     waiting = rows.count { it.status == OutboxStatus.Waiting },
