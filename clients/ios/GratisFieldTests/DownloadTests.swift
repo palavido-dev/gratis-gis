@@ -182,6 +182,21 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(features.count, 3)
     }
 
+    func testALimitedLayerKeepsItsBoxWhenItsItemCannotBeRead() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.items["dl1"] = item("dl1", "data_layer", #"""
+            {"version":3,"layers":[{"id":"pts","label":"Points","geometryType":"Point","featureCount":60000,"fields":[]}]}
+            """#)
+        let c = item("c1", "data_collection", #"{"mapId":"m1","offlineAreas":[{"bbox":[0,0,1,1]}]}"#)
+        let d = downloader(api, db)
+        try await d.download(c, scope: scope) { _ in }
+        api.restartPaging()
+        api.itemErrors["dl1"] = PortalError.server(status: 500, message: "busy")
+        try await d.download(c, scope: scope) { _ in }
+        XCTAssertEqual(api.geoJsonCalls.first?.bbox, [0, 0, 1, 1], "the cached box is kept, not the whole layer")
+    }
+
     func testAGoneLayerItemIsDroppedAndItsFeaturesPruned() async throws {
         let db = try FieldDatabase()
         let api = makeAPI()

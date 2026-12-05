@@ -43,9 +43,7 @@ private struct CollectionContent: View {
                         Text(download.local == nil ? "offline_data_download" : "offline_data_update")
                     }
                     .buttonStyle(.borderedProminent)
-                    if download.local != nil {
-                        Text("offline_data_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
-                    }
+                    // offline_data_hint ("only what changed is fetched") comes back with delta refresh.
                 }
                 if let failure = download.failure {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),

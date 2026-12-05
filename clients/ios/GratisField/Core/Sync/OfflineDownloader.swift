@@ -114,7 +114,10 @@ final class OfflineDownloader {
             report { $0.detail = layer.label }
             do {
                 let count = featureCounts["\(layer.dataLayerId):\(layer.layerKey)"]
-                let want = DownloadRules.fullPullBox(featureCount: count, envelope: envelope)
+                // No count this run (its item could not be read) keeps the box the cache already has,
+                // rather than pulling a large layer whole.
+                let have = DownloadRules.decodeBox(layer.syncBboxJson)
+                let want = (count == nil && have != nil) ? have : DownloadRules.fullPullBox(featureCount: count, envelope: envelope)
                 let (updated, written) = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want)
                 layersAfter[index] = updated
                 if updated.syncBboxJson != nil {
@@ -188,7 +191,7 @@ final class OfflineDownloader {
     /// rows from before this pull are removed only once every page has arrived, so a pull that
     /// stops part way never leaves the layer empty.
     private func pullFullAndSeed(collectionId: String, layer: LayerRecord, runStamp: String, bbox: Box?) async throws -> (LayerRecord, Int) {
-        let seeded = await seedCursor(layer)
+        let seeded = try await seedCursor(layer)
         let stamp = DownloadRules.fullPullStamp(now: clock(), runStamp: runStamp)
         var written = 0
         var cursor: String?
@@ -220,9 +223,12 @@ final class OfflineDownloader {
     }
 
     /// Nil when the endpoint is unavailable, so the next run pulls in full again.
-    private func seedCursor(_ layer: LayerRecord) async -> Int64? {
+    private func seedCursor(_ layer: LayerRecord) async throws -> Int64? {
         do { return try await api.layerHeadVersion(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) }
-        catch { return nil }
+        catch {
+            if Task.isCancelled { throw CancellationError() }
+            return nil
+        }
     }
 
     /// The map's editable layers. A data-layer item that could not be fetched this time
