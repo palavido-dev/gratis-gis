@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import XCTest
-@testable import GratisFieldSpike
+@testable import GratisField
 
 /// The form conformance cases (`packages/form-schema/conformance/cases`) run
 /// through the engine bundle in JavaScriptCore. The web suite checks the
