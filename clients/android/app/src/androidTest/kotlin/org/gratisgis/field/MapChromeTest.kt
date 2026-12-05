@@ -124,7 +124,7 @@ class MapChromeTest {
   private fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
   @Test
-  fun theThumbStackIsLayersLocateAddAboveEachOtherOnTheRight() {
+  fun theThumbStackIsCompassLayersLocateAddAboveEachOtherOnTheRight() {
     openMap()
     flow.waitForTag("capture.add")
     val screen = bounds("map.view")
@@ -135,7 +135,8 @@ class MapChromeTest {
     assertTrue("Locate is above Add", locate.bottom <= add.top)
     assertTrue("Layers is above Locate", layers.bottom <= locate.top)
     assertTrue("the stack shares one column", kotlin.math.abs(locate.center.x - add.center.x) < 2f && kotlin.math.abs(layers.center.x - add.center.x) < 2f)
-    assertTrue("the compass stays at the top right", bounds("map.compass").top < screen.center.y)
+    val compass = bounds("map.compass")
+    assertTrue("the compass is the top of the stack", compass.bottom <= layers.top && kotlin.math.abs(compass.center.x - add.center.x) < 2f)
     Screenshots.captureScreen("map-thumb-stack-right")
   }
 
@@ -202,6 +203,7 @@ class MapChromeTest {
     assertTrue("Add moves to the left half", bounds("capture.add").center.x < screen.center.x)
     assertTrue("Layers follows it", bounds("map.layers").center.x < screen.center.x)
     assertTrue("Locate follows it", bounds("map.locate").center.x < screen.center.x)
+    assertTrue("the compass follows it", bounds("map.compass").center.x < screen.center.x)
     Screenshots.captureScreen("map-thumb-stack-left")
   }
 
