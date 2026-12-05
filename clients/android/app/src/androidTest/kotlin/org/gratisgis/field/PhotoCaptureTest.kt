@@ -168,11 +168,11 @@ class PhotoCaptureTest {
 
     val result = drain()
     assertEquals(1, result.synced)
-    // Photo first, then the record that carries it, and no separate attachment call.
+    // Photo first, then the record that carries it (then the read-back that caches it), and no separate attachment call.
     val steps = portal.requests
       .filter { "presign-upload" in it.path || "/storage/upload/" in it.path || it.path.endsWith("/features") }
       .map { it.method + " " + if ("presign-upload" in it.path) "presign" else if ("/storage/upload/" in it.path) "put" else "features" }
-    assertEquals(listOf("POST presign", "PUT put", "POST features"), steps)
+    assertEquals(listOf("POST presign", "PUT put", "POST features", "GET features"), steps)
     assertTrue(portal.requestsTo("/attachments").isEmpty())
     assertNull(portal.requests.single { it.method == "PUT" }.authorization)
     val body = Json.parseToJsonElement(portal.requests.single { it.path.endsWith("/features") }.body!!).jsonObject
@@ -360,7 +360,7 @@ class PhotoCaptureTest {
       .map { it.method to it.path.substringAfterLast('/').let { last -> if (last.all(Char::isDigit)) "upload" else last } }
     assertEquals(
       listOf(
-        "POST" to "features",
+        "POST" to "features", "GET" to "features",
         "POST" to "presign-upload", "PUT" to "upload", "POST" to "attachments",
         "POST" to "presign-upload", "PUT" to "upload", "POST" to "attachments",
       ),
