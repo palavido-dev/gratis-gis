@@ -260,7 +260,7 @@ final class OfflineDownloader {
         let part = dir.appendingPathComponent(safe(entry.area.id) + ".pmtiles.part")
         try await api.downloadOfflinePackage(collectionId: collectionId, packageId: current.id, to: part, onProgress: onBytes)
         if FileManager.default.fileExists(atPath: target.path) {
-            _ = try FileManager.default.replaceItemAt(target, withItemAtURL: part)
+            _ = try FileManager.default.replaceItemAt(target, withItemAt: part)
         } else {
             try FileManager.default.moveItem(at: part, to: target)
         }
