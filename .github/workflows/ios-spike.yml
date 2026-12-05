@@ -93,6 +93,20 @@ jobs:
           name: field-engine
           path: clients/ios/GratisField/Resources
 
+      - name: Use the newest released Xcode
+        run: |
+          # Apple requires the iOS 27 SDK (Xcode 27) for uploads from April 2027 (warning ITMS-90725).
+          # Take the newest Xcode on the runner that is not a beta or release candidate; a beta SDK
+          # cannot be uploaded. If the runner image has no newer one, this keeps the default.
+          newest="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -E 'beta|_rc|candidate|preview' | sort -V | tail -n 1)"
+          if [ -n "$newest" ]; then
+            echo "Selecting $newest"
+            sudo xcode-select -s "$newest/Contents/Developer"
+          else
+            echo "No versioned Xcode found; keeping the default"
+          fi
+          ls -d /Applications/Xcode*.app
+
       - name: Tools
         run: |
           xcodebuild -version
@@ -191,6 +205,20 @@ jobs:
         with:
           name: field-engine
           path: clients/ios/GratisField/Resources
+
+      - name: Use the newest released Xcode
+        run: |
+          # Apple requires the iOS 27 SDK (Xcode 27) for uploads from April 2027 (warning ITMS-90725).
+          # Take the newest Xcode on the runner that is not a beta or release candidate; a beta SDK
+          # cannot be uploaded. If the runner image has no newer one, this keeps the default.
+          newest="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i -E 'beta|_rc|candidate|preview' | sort -V | tail -n 1)"
+          if [ -n "$newest" ]; then
+            echo "Selecting $newest"
+            sudo xcode-select -s "$newest/Contents/Developer"
+          else
+            echo "No versioned Xcode found; keeping the default"
+          fi
+          ls -d /Applications/Xcode*.app
 
       - name: Tools
         run: |

@@ -8,16 +8,22 @@ protocol DownloadAPI {
                          cursor: String?, at: String?, dataCollectionId: String?) async throws -> Data
     /// The layer's head cursor: `GET .../delta?since=0&limit=1`.
     func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> Int64
+    func layerDelta(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse
+    func listOfflineAreas(collectionId: String) async throws -> OfflineAreasResponse
+    func downloadOfflinePackage(collectionId: String, packageId: String, to destination: URL,
+                                onProgress: @escaping (_ received: Int64, _ total: Int64?) -> Void) async throws
 }
 
 /// Live status for the screen while the download runs.
 struct DownloadProgress: Equatable {
-    enum Phase: Equatable { case resolving, features, forms, picklists, done }
+    enum Phase: Equatable { case resolving, features, forms, picklists, packages, done }
     var phase: Phase = .resolving
     var detail = ""
     var layers = 0
     var features = 0
     var forms = 0
+    var packageBytes: Int64 = 0
+    var packageTotal: Int64?
     var shortfalls: [String] = []
     /// Labels of the layers whose features were limited to the offline areas because the layer is large.
     var limitedLayers: [String] = []
@@ -27,10 +33,11 @@ struct DownloadProgress: Equatable {
 /// features and schemas, fetch bound forms and the pick lists they use. Mirrors
 /// Android's OfflineDownloader (and `downloadDeployment` in the web client).
 ///
-/// This slice always pulls a layer in full; delta refresh and basemap packages
-/// arrive with the offline slice. A layer is cached whole, except that a layer
-/// with more than `DownloadRules.limitToAreasAbove` features is pulled only
-/// inside the box around the collection's offline areas.
+/// A layer with a stored cursor is refreshed with `GET .../delta` (paged, the engine's
+/// `sync.deltaNext` deciding each step); a first pull, an unknown or broken cursor, or a cache
+/// that does not cover what is wanted now is pulled in full. A layer is cached whole, except that
+/// a layer with more than `DownloadRules.limitToAreasAbove` features is pulled only inside the box
+/// around the collection's offline areas. Every ready basemap package is downloaded to `packageDir`.
 ///
 /// The cached copy belongs to the account that downloaded it. Downloading a copy
 /// another account (or no recorded account) left on the device first drops its
@@ -43,15 +50,21 @@ final class OfflineDownloader {
     private let api: DownloadAPI
     private let db: FieldDatabase
     private let schemaHash: (JSONValue) async throws -> String
+    private let deltaNext: (JSONValue) async throws -> JSONValue
+    private let packageDir: URL
     private let clock: () -> Date
 
     /// Page size for the keyset-paged full GeoJSON pull.
     static let fullPageLimit = 5_000
 
-    init(api: DownloadAPI, db: FieldDatabase, schemaHash: @escaping (JSONValue) async throws -> String,
+    init(api: DownloadAPI, db: FieldDatabase, packageDir: URL,
+         schemaHash: @escaping (JSONValue) async throws -> String,
+         deltaNext: @escaping (JSONValue) async throws -> JSONValue,
          clock: @escaping () -> Date = Date.init) {
         self.api = api
         self.db = db
+        self.packageDir = packageDir
+        self.deltaNext = deltaNext
         self.schemaHash = schemaHash
         self.clock = clock
     }
@@ -93,8 +106,17 @@ final class OfflineDownloader {
 
         let map = try await api.getItem(id: mapId)
         var featureCounts: [String: Int64] = [:]
-        let layers = try await resolveLayers(collection: collection, map: map, prior: priorLayers,
-                                             shortfalls: &shortfalls, featureCounts: &featureCounts)
+        // Keep prior syncVersion cursors (and the box each is good for) across the layer replace,
+        // so a refresh can delta instead of pulling every feature again.
+        let priorByKey = Dictionary(priorLayers.map { ("\($0.dataLayerId):\($0.layerKey)", $0) }, uniquingKeysWith: { a, _ in a })
+        let layers: [LayerRecord] = try await resolveLayers(collection: collection, map: map, prior: priorLayers,
+                                                            shortfalls: &shortfalls, featureCounts: &featureCounts).map { layer in
+            guard let p = priorByKey["\(layer.dataLayerId):\(layer.layerKey)"], p.syncVersion != nil else { return layer }
+            var kept = layer
+            kept.syncVersion = p.syncVersion
+            kept.syncBboxJson = p.syncBboxJson
+            return kept
+        }
         if !shortfalls.isEmpty { report { $0.shortfalls = shortfalls } }
 
         func record(downloadedAt: String?) -> CollectionRecord {
@@ -114,11 +136,27 @@ final class OfflineDownloader {
             report { $0.detail = layer.label }
             do {
                 let count = featureCounts["\(layer.dataLayerId):\(layer.layerKey)"]
-                // No count this run (its item could not be read) keeps the box the cache already has,
-                // rather than pulling a large layer whole.
+                // What a full pull would fetch now, and what the cache holds. A delta keeps the box the
+                // cache was pulled for; when that box misses part of what is wanted now (the areas moved,
+                // or the layer is no longer limited), pull in full. No count this run (its item could not
+                // be read) keeps the box the cache already has, rather than pulling a large layer whole.
                 let have = DownloadRules.decodeBox(layer.syncBboxJson)
                 let want = (count == nil && have != nil) ? have : DownloadRules.fullPullBox(featureCount: count, envelope: envelope)
-                let (updated, written) = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want)
+                var pulled: (LayerRecord, Int)
+                if let cursor = layer.syncVersion, DownloadRules.covers(have: have, want: want) {
+                    do {
+                        pulled = try await pullLayerDelta(collectionId: collection.id, layer: layer, sinceStart: cursor, cachedAt: runStamp, bbox: have)
+                    } catch {
+                        // A corrupt or unknown cursor, or an older server: fall back to a full pull once and
+                        // re-seed. A transient failure is not one of those and stays a shortfall.
+                        try Task.checkCancellation()
+                        guard DownloadRules.shouldFallbackToFull(error) else { throw error }
+                        pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want)
+                    }
+                } else {
+                    pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want)
+                }
+                let (updated, written) = pulled
                 layersAfter[index] = updated
                 if updated.syncBboxJson != nil {
                     limited.append(layer.label)
@@ -172,6 +210,33 @@ final class OfflineDownloader {
             }
         }
 
+        // Prepared basemap packages: every ready area.
+        report { $0.phase = .packages }
+        var areas: [OfflineAreaWithPackage] = []
+        do {
+            areas = try await api.listOfflineAreas(collectionId: collection.id).areas
+        } catch {
+            // Same as any other step: a shortfall, not the end of the run. Packages already on the device stay.
+            try Task.checkCancellation()
+            shortfall("basemap areas: \(AppModel.describe(error))")
+        }
+        let storedPackages = Dictionary(try await db.packages(collectionId: collection.id).map { ($0.areaId, $0) }, uniquingKeysWith: { a, _ in a })
+        for entry in areas {
+            guard let current = entry.current, current.status == "ready" else { continue }
+            // A package id names one build of the area. The same id with its file in place is the file we
+            // already have, so a feature refresh does not pull hundreds of MB again.
+            if DownloadRules.isPackageCurrent(storedPackages[entry.area.id], packageId: current.id) { continue }
+            report { $0.detail = entry.area.name; $0.packageBytes = 0; $0.packageTotal = current.sizeBytes }
+            do {
+                try await fetchAndRecordPackage(collectionId: collection.id, entry: entry, current: current, downloadedAt: cachedAt) { received, total in
+                    report { $0.packageBytes = received; $0.packageTotal = total ?? current.sizeBytes }
+                }
+            } catch {
+                try Task.checkCancellation()
+                shortfall("package \(entry.area.name): \(AppModel.describe(error))")
+            }
+        }
+
         let fetchedAny = layers.isEmpty || layersPulled > 0
         try await db.upsert(record(downloadedAt: fetchedAny ? runStamp : priorDownloadedAt))
         // Features of layers the map no longer has cannot be opened from this collection.
@@ -182,6 +247,75 @@ final class OfflineDownloader {
         }
         report { $0.phase = .done; $0.detail = "" }
         return progress
+    }
+
+    /// Fetch one area's package into `packageDir` and record it. The file arrives under a temporary name and
+    /// replaces the previous one only once whole.
+    private func fetchAndRecordPackage(collectionId: String, entry: OfflineAreaWithPackage, current: OfflinePackageSummary,
+                                       downloadedAt: String, onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+        func safe(_ s: String) -> String { s.replacingOccurrences(of: "/", with: "_") }
+        let dir = packageDir.appendingPathComponent(safe(collectionId), isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let target = dir.appendingPathComponent(safe(entry.area.id) + ".pmtiles")
+        let part = dir.appendingPathComponent(safe(entry.area.id) + ".pmtiles.part")
+        try await api.downloadOfflinePackage(collectionId: collectionId, packageId: current.id, to: part, onProgress: onBytes)
+        if FileManager.default.fileExists(atPath: target.path) {
+            _ = try FileManager.default.replaceItemAt(target, withItemAtURL: part)
+        } else {
+            try FileManager.default.moveItem(at: part, to: target)
+        }
+        let size = (try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int64) ?? 0
+        try await db.upsert(OfflinePackageRecord(collectionId: collectionId, areaId: entry.area.id, packageId: current.id,
+                                                 areaName: entry.area.name, filePath: target.path, sizeBytes: size, downloadedAt: downloadedAt))
+    }
+
+    /// Walk `GET .../delta` pages until `truncated` clears, applying each page (upserts and deletes in one
+    /// transaction). Each truncated page names its last row in `nextSince` / `nextAfter`; the engine's
+    /// `sync.deltaNext` decides the next request, so a write batch larger than a page arrives whole. Stopping
+    /// early stores the last version applied completely, never a cursor past rows not yet applied.
+    private func pullLayerDelta(collectionId: String, layer: LayerRecord, sinceStart: Int64, cachedAt: String, bbox: Box?) async throws -> (LayerRecord, Int) {
+        var since = sinceStart
+        var after: String?
+        var applied = 0
+        var safeCursor = sinceStart
+        func number(_ v: JSONValue?) throws -> Int64 {
+            guard let d = v?.doubleValue, let n = Int64(exactly: d) else { throw FieldEngineError.badEnvelope("sync.deltaNext: missing cursor") }
+            return n
+        }
+        for _ in 0..<100 {
+            let body = try await api.layerDelta(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, since: since,
+                                                limit: LayerDeltaApply.pageLimit, after: after, bbox: bbox)
+            let result = LayerDeltaApply.apply(body.changes, collectionId: collectionId, dataLayerId: layer.dataLayerId,
+                                               layerKey: layer.layerKey, cachedAt: cachedAt)
+            try await db.applyDelta(upserts: result.upserts, deletes: result.deletes, collectionId: collectionId,
+                                    dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+            applied += result.upserts.count + result.deletes.count
+
+            // The step reads only the page flags and its last row.
+            var page: [String: JSONValue] = ["syncVersion": .number(Double(body.syncVersion)), "truncated": .bool(body.truncated)]
+            if let n = body.nextSince { page["nextSince"] = .number(Double(n)) }
+            if let a = body.nextAfter { page["nextAfter"] = .string(a) }
+            page["changes"] = .array(body.changes.last.map {
+                [.object(["observationId": .string($0.observationId), "entity": .string($0.entity),
+                          "kind": .string($0.kind), "syncVersion": .number(Double($0.syncVersion))])]
+            } ?? [])
+            let step = try await deltaNext(.object(["page": .object(page), "since": .number(Double(since))]))
+            switch step["kind"]?.stringValue {
+            case "done":
+                var updated = layer
+                updated.syncVersion = try number(step["cursor"])
+                return (updated, applied)
+            case "stalled":
+                throw DeltaStalled()
+            default:
+                safeCursor = try number(step["safeCursor"])
+                since = try number(step["since"])
+                after = step["after"]?.stringValue
+            }
+        }
+        var updated = layer
+        updated.syncVersion = safeCursor
+        return (updated, applied)
     }
 
     /// Full replace plus seed. The head cursor is read FIRST: a write that commits during the
@@ -284,7 +418,6 @@ final class OfflineDownloader {
             guard let sub, let subId = sub["id"]?.stringValue, seen.insert("\(item.id):\(subId)").inserted else { continue }
             let fields = sub["fields"] ?? .array([])
             if let n = sub["featureCount"]?.doubleValue, n.isFinite, n >= 0 { featureCounts["\(item.id):\(subId)"] = Int64(n) }
-            // A prior copy's cursor is not carried over here: this slice always pulls in full.
             out.append(LayerRecord(
                 collectionId: collection.id, dataLayerId: item.id, layerKey: subId,
                 label: sub["label"]?.stringValue ?? subId,

@@ -43,7 +43,9 @@ private struct CollectionContent: View {
                         Text(download.local == nil ? "offline_data_download" : "offline_data_update")
                     }
                     .buttonStyle(.borderedProminent)
-                    // offline_data_hint ("only what changed is fetched") comes back with delta refresh.
+                    if download.local != nil {
+                        Text("offline_data_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    }
                 }
                 if let failure = download.failure {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),
@@ -74,6 +76,13 @@ private struct CollectionContent: View {
 
     private var progressText: String {
         let p = download.progress ?? DownloadProgress()
+        if p.phase == .packages, !p.detail.isEmpty {
+            if let total = p.packageTotal, total > 0 {
+                let percent = Int(min(100, p.packageBytes * 100 / total))
+                return String(format: String(localized: "offline_downloading_percent"), p.detail, percent)
+            }
+            return String(format: String(localized: "offline_downloading"), p.detail)
+        }
         return String(format: String(localized: "offline_downloading_features"), p.layers, p.features)
     }
 

@@ -92,3 +92,16 @@ struct AccountScope: Equatable {
         apiBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingTrailingSlashes()
     }
 }
+
+/// A prepared basemap package on disk (Android `offline_package`).
+struct OfflinePackageRecord: Codable, Equatable, FetchableRecord, PersistableRecord {
+    static let databaseTableName = "offline_package"
+    var collectionId: String
+    var areaId: String
+    var packageId: String
+    var areaName: String
+    /// Absolute path of the .pmtiles file.
+    var filePath: String
+    var sizeBytes: Int64
+    var downloadedAt: String
+}

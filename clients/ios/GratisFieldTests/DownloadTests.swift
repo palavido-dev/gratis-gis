@@ -39,7 +39,54 @@ private final class StubAPI: DownloadAPI {
         return head
     }
 
-    func restartPaging() { served = [:]; geoJsonCalls = [] }
+    // Delta
+    var deltaPages: [LayerDeltaResponse] = []
+    var deltaError: Error?
+    private(set) var deltaCalls: [(since: Int64, after: String?, bbox: Box?)] = []
+    private var deltaServed = 0
+
+    func layerDelta(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse {
+        deltaCalls.append((since, after, bbox))
+        if let e = deltaError { throw e }
+        guard deltaServed < deltaPages.count else { return LayerDeltaResponse(syncVersion: since) }
+        defer { deltaServed += 1 }
+        return deltaPages[deltaServed]
+    }
+
+    // Packages
+    var areas: [OfflineAreaWithPackage] = []
+    var areasError: Error?
+    var packageError: Error?
+    private(set) var packageDownloads: [String] = []
+
+    func listOfflineAreas(collectionId: String) async throws -> OfflineAreasResponse {
+        if let e = areasError { throw e }
+        return OfflineAreasResponse(areas: areas)
+    }
+
+    func downloadOfflinePackage(collectionId: String, packageId: String, to destination: URL,
+                                onProgress: @escaping (Int64, Int64?) -> Void) async throws {
+        if let e = packageError { throw e }
+        packageDownloads.append(packageId)
+        try Data("pmtiles-\(packageId)".utf8).write(to: destination)
+        onProgress(10, 10)
+    }
+
+    func restartPaging() { served = [:]; geoJsonCalls = []; deltaServed = 0; deltaCalls = [] }
+}
+
+private func change(_ entity: String, _ kind: String, version: Int64, props: String = "{}") -> LayerDeltaChange {
+    LayerDeltaChange(observationId: "o-\(entity)-\(version)", entity: entity, kind: kind, syncVersion: version,
+                     txTime: "2026-12-05T00:00:00Z", authorSub: "u9", createdBy: nil, createdAt: nil,
+                     geometry: kind == "delete" ? nil : JSONValue.parse(#"{"type":"Point","coordinates":[3,4]}"#),
+                     properties: JSONValue.parse(props))
+}
+
+private func area(_ id: String, package: String?, status: String = "ready") -> OfflineAreaWithPackage {
+    OfflineAreaWithPackage(
+        area: OfflineArea(id: id, name: "Area \(id)", bbox: [0, 0, 1, 1], minZoom: 5, maxZoom: 14, refreshDays: nil),
+        current: package.map { OfflinePackageSummary(id: $0, areaId: id, status: status, bbox: nil, minZoom: nil, maxZoom: nil,
+                                                      tileCount: nil, sizeBytes: 1000, error: nil, createdAt: nil) })
 }
 
 private func feature(_ gid: String?, id: String? = nil) -> String {
@@ -72,9 +119,17 @@ final class DownloadTests: XCTestCase {
         item("c1", "data_collection", #"{"mapId":"m1","formBindings":{"pts":{"formItemId":"f1"}}}"#)
     }
 
+    private lazy var packageDir: URL = {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gg-test-" + UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
     private func downloader(_ api: StubAPI, _ db: FieldDatabase) -> OfflineDownloader {
         var tick = 0
-        return OfflineDownloader(api: api, db: db, schemaHash: { _ in "hash16" }, clock: {
+        let engine = try! FieldEngine.load()
+        return OfflineDownloader(api: api, db: db, packageDir: packageDir, schemaHash: { _ in "hash16" },
+                                 deltaNext: { try await engine.callJSON("sync.deltaNext", $0) }, clock: {
             tick += 1
             return Date(timeIntervalSince1970: 1_800_000_000 + Double(tick) * 10)
         })
@@ -127,9 +182,10 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(row?.portal, "https://p/api")
     }
 
-    func testRefreshDropsFeaturesTheServerNoLongerHas() async throws {
+    func testAFullRefreshDropsFeaturesTheServerNoLongerHas() async throws {
         let db = try FieldDatabase()
         let api = makeAPI()
+        api.head = nil // no cursor stored, so the second run pulls in full again
         let d = downloader(api, db)
         try await d.download(collection, scope: scope) { _ in }
         api.restartPaging()
@@ -137,6 +193,111 @@ final class DownloadTests: XCTestCase {
         try await d.download(collection, scope: scope) { _ in }
         let features = try await db.features(collectionId: "c1", dataLayerId: "dl1", layerKey: "pts")
         XCTAssertEqual(features.map(\.globalId), ["g1"])
+    }
+
+    func testARefreshWithACursorPullsOnlyTheDelta() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+        api.restartPaging()
+        api.deltaPages = [LayerDeltaResponse(syncVersion: 9, changes: [
+            change("g1", "update", version: 8, props: #"{"kind":"b"}"#),
+            change("fid2", "delete", version: 8),
+            change("g9", "create", version: 9),
+        ])]
+        let final = try await d.download(collection, scope: scope) { _ in }
+        XCTAssertTrue(api.geoJsonCalls.isEmpty, "no full pull when a cursor is stored")
+        XCTAssertEqual(api.deltaCalls.first?.since, 7)
+        XCTAssertEqual(final.features, 3, "two upserts and one delete were applied")
+        let features = try await db.features(collectionId: "c1", dataLayerId: "dl1", layerKey: "pts")
+        let ids = Set(features.map(\.globalId))
+        XCTAssertTrue(ids.contains("g1") && ids.contains("g9"))
+        XCTAssertFalse(ids.contains("fid2"))
+        let g1 = try XCTUnwrap(features.first { $0.globalId == "g1" })
+        let props = try XCTUnwrap(JSONValue.parse(g1.featureJson))["properties"]
+        XCTAssertEqual(props?["kind"]?.stringValue, "b")
+        XCTAssertEqual(props?["_observation_id"]?.stringValue, "o-g1-8", "the conflict token comes with the row")
+        XCTAssertEqual(props?["_edited_by"]?.stringValue, "u9")
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(layers[0].syncVersion, 9, "the engine's step names the cursor to store")
+    }
+
+    func testATruncatedDeltaPageWalksOnAndStoresTheFinalCursor() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+        api.restartPaging()
+        api.deltaPages = [
+            LayerDeltaResponse(syncVersion: 12, changes: [change("g1", "update", version: 8)], truncated: true, nextSince: 8, nextAfter: "o-g1-8"),
+            LayerDeltaResponse(syncVersion: 12, changes: [change("g2", "create", version: 12)]),
+        ]
+        try await d.download(collection, scope: scope) { _ in }
+        XCTAssertEqual(api.deltaCalls.count, 2)
+        XCTAssertEqual(api.deltaCalls[1].since, 8)
+        XCTAssertEqual(api.deltaCalls[1].after, "o-g1-8")
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(layers[0].syncVersion, 12)
+    }
+
+    func testABadCursorFallsBackToAFullPullButATransientFailureDoesNot() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+
+        api.restartPaging()
+        api.deltaError = PortalError.notFound(message: "cursor gone")
+        let final = try await d.download(collection, scope: scope) { _ in }
+        XCTAssertEqual(api.geoJsonCalls.count, 2, "a 4xx on the cursor means pull in full and re-seed")
+        XCTAssertTrue(final.shortfalls.isEmpty)
+
+        api.restartPaging()
+        api.deltaError = PortalError.server(status: 503, message: "busy")
+        let failed = try await d.download(collection, scope: scope) { _ in }
+        XCTAssertTrue(api.geoJsonCalls.isEmpty, "a 5xx stays a shortfall instead of pulling the layer over the same bad link")
+        XCTAssertEqual(failed.shortfalls.count, 1)
+        let features = try await db.features(collectionId: "c1", dataLayerId: "dl1", layerKey: "pts")
+        XCTAssertEqual(features.count, 3, "what was cached stays")
+    }
+
+    func testReadyPackagesAreDownloadedOnceAndRefreshedWhenTheBuildChanges() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.areas = [area("a1", package: "p1"), area("a2", package: nil), area("a3", package: "p3", status: "building")]
+        let d = downloader(api, db)
+        try await d.download(collection, scope: scope) { _ in }
+        XCTAssertEqual(api.packageDownloads, ["p1"], "only a ready package")
+        let stored = try await db.packages(collectionId: "c1")
+        XCTAssertEqual(stored.map(\.packageId), ["p1"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stored[0].filePath))
+        XCTAssertGreaterThan(stored[0].sizeBytes, 0)
+
+        try await d.download(collection, scope: scope) { _ in }
+        XCTAssertEqual(api.packageDownloads, ["p1"], "the same build with its file in place is not fetched again")
+
+        api.areas = [area("a1", package: "p1b")]
+        try await d.download(collection, scope: scope) { _ in }
+        XCTAssertEqual(api.packageDownloads, ["p1", "p1b"])
+        let after = try await db.packages(collectionId: "c1")
+        XCTAssertEqual(after.map(\.packageId), ["p1b"])
+        XCTAssertEqual(try String(contentsOfFile: after[0].filePath, encoding: .utf8), "pmtiles-p1b")
+    }
+
+    func testAPackageFailureIsAShortfallAndTheAreasListFailureToo() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.areas = [area("a1", package: "p1")]
+        api.packageError = PortalError.server(status: 500, message: "disk")
+        var final = try await downloader(api, db).download(collection, scope: scope) { _ in }
+        XCTAssertTrue(final.shortfalls.contains { $0.hasPrefix("package Area a1:") })
+        let row = try await db.collection(id: "c1")
+        XCTAssertNotNil(row?.downloadedAt, "the features arrived, so it is downloaded")
+
+        api.areasError = PortalError.server(status: 500, message: "down")
+        final = try await downloader(api, db).download(collection, scope: scope) { _ in }
+        XCTAssertTrue(final.shortfalls.contains { $0.hasPrefix("basemap areas:") })
     }
 
     func testAFailedLayerIsAShortfallAndDoesNotClaimADownload() async throws {
@@ -194,7 +355,8 @@ final class DownloadTests: XCTestCase {
         api.restartPaging()
         api.itemErrors["dl1"] = PortalError.server(status: 500, message: "busy")
         try await d.download(c, scope: scope) { _ in }
-        XCTAssertEqual(api.geoJsonCalls.first?.bbox, [0, 0, 1, 1], "the cached box is kept, not the whole layer")
+        XCTAssertTrue(api.geoJsonCalls.isEmpty, "the cache covers what is wanted, so it refreshes by delta")
+        XCTAssertEqual(api.deltaCalls.first?.bbox, [0, 0, 1, 1], "the cached box is kept, not the whole layer")
     }
 
     func testAGoneLayerItemIsDroppedAndItsFeaturesPruned() async throws {
@@ -237,6 +399,20 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(DownloadRules.fullPullBox(featureCount: 50_001, envelope: [0, 0, 1, 1]), [0, 0, 1, 1])
         XCTAssertNil(DownloadRules.fullPullBox(featureCount: nil, envelope: [0, 0, 1, 1]))
         XCTAssertEqual(DownloadRules.decodeBox(DownloadRules.encodeBox([1, 2, 3, 4])), [1, 2, 3, 4])
+    }
+
+    func testCoversAndFallbackRules() {
+        XCTAssertTrue(DownloadRules.covers(have: nil, want: [0, 0, 1, 1]))
+        XCTAssertFalse(DownloadRules.covers(have: [0, 0, 1, 1], want: nil))
+        XCTAssertTrue(DownloadRules.covers(have: [0, 0, 2, 2], want: [0.5, 0.5, 1, 1]))
+        XCTAssertFalse(DownloadRules.covers(have: [0, 0, 1, 1], want: [0.5, 0.5, 2, 2]))
+        XCTAssertTrue(DownloadRules.shouldFallbackToFull(DeltaStalled()))
+        XCTAssertTrue(DownloadRules.shouldFallbackToFull(PortalError.notFound(message: "")))
+        XCTAssertTrue(DownloadRules.shouldFallbackToFull(PortalError.validation(status: 400, message: "")))
+        XCTAssertFalse(DownloadRules.shouldFallbackToFull(PortalError.auth(status: 401, message: "", code: nil)))
+        XCTAssertFalse(DownloadRules.shouldFallbackToFull(PortalError.rateLimit(status: 429, message: "", retryAfterSeconds: nil)))
+        XCTAssertFalse(DownloadRules.shouldFallbackToFull(PortalError.server(status: 503, message: "")))
+        XCTAssertFalse(DownloadRules.shouldFallbackToFull(URLError(.timedOut)))
     }
 
     func testStampsDifferAndStableIdIsStable() throws {
