@@ -1324,7 +1324,14 @@ export class HousekeepingService {
    *     controller honors both, so the sweep must too)
    *   - regex extraction over the JSON text of item.data_json,
    *     item_data_snapshot.data, analysis_job.params, and
-   *     form_submission.response. Text-level matching is the
+   *     form_submission.response, and observation.attrs. Form
+   *     photos captured through the map path (Android, PWA) are
+   *     stored only as descriptors inside the feature's attrs
+   *     ([{name, mimeType, sizeBytes, url, key}]) and never get a
+   *     feature_attachment row, so without this source they looked
+   *     orphaned after the age floor. Every observation version is
+   *     scanned, history included, so an older version a time-travel
+   *     read can still show keeps its photo. Text-level matching is the
    *     conservative choice: it catches every shape a key can be
    *     embedded in (bare key fields, api-mediated URLs, cloned
    *     web-app config, point-cloud sources arrays, denormalized
@@ -1398,6 +1405,11 @@ export class HousekeepingService {
         UNION ALL
         SELECT (regexp_matches(f.response::text, ${pattern}, 'g'))[1]
           FROM "form_submission" f
+        UNION ALL
+        SELECT (regexp_matches(o.attrs::text, ${pattern}, 'g'))[1]
+          FROM "observation" o
+          WHERE o.attrs IS NOT NULL
+            AND o.attrs::text LIKE '%feature-attachment/%'
       ) u
     `;
     for (const r of rows) referenced.add(r.k);
