@@ -9,8 +9,8 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
 /**
@@ -40,11 +40,12 @@ object DrainScheduler {
    */
   suspend fun restart(context: Context) {
     val wm = WorkManager.getInstance(context.applicationContext)
-    val running = withContext(Dispatchers.IO) {
-      runCatching { wm.getWorkInfosForUniqueWork(UNIQUE_NAME).get() }.getOrNull().orEmpty()
-        .any { it.state == WorkInfo.State.RUNNING }
-    }
-    enqueue(context, if (running) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE)
+    // Only a drain that is waiting out a retry backoff is replaced. Anything else (nothing queued,
+    // a drain about to start, one running right now) is fine as it is, and KEEP covers it.
+    val infos = withTimeoutOrNull(2_000) { wm.getWorkInfosForUniqueWorkFlow(UNIQUE_NAME).first() }.orEmpty()
+    val waitingOutBackoff = infos.any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 } &&
+      infos.none { it.state == WorkInfo.State.RUNNING }
+    enqueue(context, if (waitingOutBackoff) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
   }
 
   private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
