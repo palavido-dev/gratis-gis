@@ -45,20 +45,21 @@ if ($LASTEXITCODE -ne 0) { throw 'keytool failed' }
 # Keep the password next to the key for your password manager.
 @("keystore: gratisgis-field-release.p12", "alias: $alias", "password: $pw") | Set-Content "$dir\gratisgis-field-release-passwords.txt"
 
-# Upload the four secrets to the repository.
+# Upload the four secrets to the android-release environment.
 Set-Location $repo
-[Convert]::ToBase64String([IO.File]::ReadAllBytes($ks)) | gh secret set ANDROID_KEYSTORE_BASE64 --repo palavido-dev/gratis-gis
-$pw    | gh secret set ANDROID_KEYSTORE_PASSWORD --repo palavido-dev/gratis-gis
-$alias | gh secret set ANDROID_KEY_ALIAS        --repo palavido-dev/gratis-gis
-$pw    | gh secret set ANDROID_KEY_PASSWORD     --repo palavido-dev/gratis-gis
+[Convert]::ToBase64String([IO.File]::ReadAllBytes($ks)) | gh secret set ANDROID_KEYSTORE_BASE64 --repo palavido-dev/gratis-gis --env android-release
+$pw    | gh secret set ANDROID_KEYSTORE_PASSWORD --repo palavido-dev/gratis-gis --env android-release
+$alias | gh secret set ANDROID_KEY_ALIAS        --repo palavido-dev/gratis-gis --env android-release
+$pw    | gh secret set ANDROID_KEY_PASSWORD     --repo palavido-dev/gratis-gis --env android-release
 
-gh secret list --repo palavido-dev/gratis-gis | Select-String ANDROID_
+gh secret list --repo palavido-dev/gratis-gis --env android-release | Select-String ANDROID_
 Write-Host "Done. Now store the two files in $dir (see step 2 below)."
 ```
 
 If you would rather not use `gh`, skip the four `gh secret set` lines
 and add the secrets in the browser: repository **Settings, Secrets and
-variables, Actions, New repository secret**. The values are:
+variables, Actions, Manage environment secrets, android-release,
+Add environment secret**. The values are:
 
 | Secret | Value |
 | --- | --- |
