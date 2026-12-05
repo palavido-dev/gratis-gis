@@ -26,6 +26,11 @@ actor AuthSession {
     private var tokens: TokenSet?
     private var discovered: [String: OidcConfig] = [:]
     private var refreshing: Task<String?, Never>?
+    private let changeContinuation: AsyncStream<Bool>.Continuation
+
+    /// Emits true when a session starts and false when it ends, including when a
+    /// refresh finds the session dead, so the UI never shows a user who is no longer signed in.
+    nonisolated let changes: AsyncStream<Bool>
 
     init(store: TokenStore, clientId: String = AuthSession.clientId, redirectUri: String = AuthSession.redirectUri,
          session: URLSession = .shared, clock: @escaping () -> Date = Date.init) {
@@ -35,6 +40,9 @@ actor AuthSession {
         self.session = session
         self.clock = clock
         self.tokens = store.load()
+        let pair = AsyncStream.makeStream(of: Bool.self, bufferingPolicy: .bufferingNewest(1))
+        changes = pair.stream
+        changeContinuation = pair.continuation
     }
 
     /// Nil when signed out.
@@ -106,6 +114,7 @@ actor AuthSession {
         let set = TokenSet.from(try JSONDecoder().decode(TokenResponse.self, from: data), now: clock())
         store.save(set)
         tokens = set
+        changeContinuation.yield(true)
         return set
     }
 
@@ -115,6 +124,7 @@ actor AuthSession {
         store.clear()
         store.savePending(nil)
         tokens = nil
+        changeContinuation.yield(false)
     }
 
     func accessToken() async -> String? {
@@ -144,8 +154,8 @@ actor AuthSession {
     private func doRefresh(rejected: String?) async -> String? {
         guard let current = tokens else { return nil }
         if current.accessToken != rejected, current.isFresh(now: clock()) { return current.accessToken }
-        guard let refresh = current.refreshToken else { return signOutAndNil() }
-        guard let issuer = current.issuer else { return signOutAndNil() }
+        guard let refresh = current.refreshToken else { return signOutAndNil(ifStill: current) }
+        guard let issuer = current.issuer else { return signOutAndNil(ifStill: current) }
         // Unreachable or broken discovery says nothing about the session.
         guard let config = try? await discover(issuer: issuer) else { return nil }
         guard let (data, status) = try? await postForm(config.tokenEndpoint, [
@@ -156,12 +166,16 @@ actor AuthSession {
         if status == 401 || (status == 400 && Self.oauthError(data) == "invalid_grant") {
             // The offline session was revoked or idled out, or the client is no
             // longer accepted: the refresh token is dead.
-            return signOutAndNil()
+            return signOutAndNil(ifStill: current)
         }
         // A rate limit, a timeout, a 5xx or an unexpected 400 says nothing about
         // the grant. Discarding the 30 day offline session over one would force an
         // interactive sign-in, which needs coverage. Keep the tokens; the caller retries.
         guard status < 400, let response = try? JSONDecoder().decode(TokenResponse.self, from: data) else { return nil }
+        // The awaits above let signOut() or a new sign-in run. If the session this
+        // refresh was for is gone or replaced, writing its tokens back would
+        // restore a user who signed out. Hand back whatever is current instead.
+        guard tokens?.refreshToken == refresh else { return tokens?.accessToken }
         var set = TokenSet.from(response, now: clock())
         // Keycloak rotates refresh tokens only when configured to; keep the old one when omitted.
         if set.refreshToken == nil { set = set.replacing(refreshToken: refresh) }
@@ -170,8 +184,10 @@ actor AuthSession {
         return set.accessToken
     }
 
-    private func signOutAndNil() -> String? {
-        signOut()
+    /// Ends the session only if it is still the one the caller read, so a refresh
+    /// that was overtaken by a new sign-in cannot sign the new user out.
+    private func signOutAndNil(ifStill read: TokenSet) -> String? {
+        if tokens == read { signOut() }
         return nil
     }
 
@@ -187,8 +203,8 @@ actor AuthSession {
     }
 
     nonisolated static func formEncode(_ s: String) -> String {
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-._~")
+        // ASCII only: CharacterSet.alphanumerics includes non-ASCII letters, which must be encoded.
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
     }
 

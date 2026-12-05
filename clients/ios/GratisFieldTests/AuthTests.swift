@@ -194,6 +194,64 @@ final class AuthTests: XCTestCase {
         XCTAssertNotNil(flaky.load())
     }
 
+    func testASignOutDuringARefreshIsNotUndoneByIt() async throws {
+        let now = Date()
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: -10, now: now)
+        let hit = DispatchSemaphore(value: 0)
+        let gate = DispatchSemaphore(value: 0)
+        let session = standardSession { _ in
+            hit.signal()
+            _ = gate.wait(timeout: .now() + 10)
+            return self.tokenReply()
+        }
+        let auth = AuthSession(store: store, session: session, clock: { now })
+        let refresh = Task { await auth.accessToken() }
+        // Wait until the token request is in flight, then sign out underneath it.
+        _ = await Task.detached { hit.wait(timeout: .now() + 10) }.value
+        await auth.signOut()
+        gate.signal()
+        _ = await refresh.value
+        XCTAssertNil(store.load(), "the late refresh must not write the old session back")
+        let current = await auth.currentTokens
+        XCTAssertNil(current)
+        let signedInNow = await auth.isSignedIn
+        XCTAssertFalse(signedInNow)
+    }
+
+    func testConcurrentRefreshesShareOneRequest() async throws {
+        let now = Date()
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: -10, now: now)
+        let gate = DispatchSemaphore(value: 0)
+        let session = standardSession { _ in
+            _ = gate.wait(timeout: .now() + 10)
+            return self.tokenReply()
+        }
+        let auth = AuthSession(store: store, session: session, clock: { now })
+        async let a = auth.refreshAccessToken()
+        async let b = auth.refreshAccessToken()
+        async let c = auth.refreshAccessToken()
+        async let d = auth.accessToken()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        gate.signal()
+        let results = await [a, b, c, d]
+        XCTAssertEqual(Set(results.compactMap { $0 }).count, 1, "everyone gets the same new token")
+        let posts = StubURLProtocol.requests.filter { $0.url.absoluteString.hasSuffix("/token") }
+        XCTAssertEqual(posts.count, 1)
+    }
+
+    func testADeadSessionIsAnnouncedToTheUI() async throws {
+        let now = Date()
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: -10, now: now)
+        let auth = AuthSession(store: store, session: standardSession { _ in .json(["error": "invalid_grant"], status: 400) }, clock: { now })
+        var iterator = auth.changes.makeAsyncIterator()
+        _ = await auth.accessToken()
+        let signedInNow = await iterator.next()
+        XCTAssertEqual(signedInNow, false)
+    }
+
     func testTokenClaims() {
         let set = TokenSet(accessToken: jwt(["sub": "u1", "preferred_username": "matt", "org_role": "editor", "iss": issuer]),
                            refreshToken: nil, idToken: nil, expiresAt: Date(), scope: nil)
@@ -206,6 +264,7 @@ final class AuthTests: XCTestCase {
     func testFormEncoding() {
         XCTAssertEqual(AuthSession.formEncode("a b+c/d=e&f"), "a%20b%2Bc%2Fd%3De%26f")
         XCTAssertEqual(AuthSession.formEncode("A-z_0.9~"), "A-z_0.9~")
+        XCTAssertEqual(AuthSession.formEncode("é"), "%C3%A9", "non-ASCII letters are encoded")
     }
 
     // MARK: portal discovery and errors

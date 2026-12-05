@@ -48,7 +48,21 @@ final class AppModel: ObservableObject {
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
         isRestoring = false
+        if listener == nil {
+            // A refresh can find the session dead (revoked, idled out). Follow the actor so the screen never lags it.
+            listener = Task { [weak self] in
+                guard let changes = self?.auth.changes else { return }
+                for await signedIn in changes {
+                    guard let self else { return }
+                    let tokens = await self.auth.currentTokens
+                    self.isSignedIn = signedIn && tokens != nil
+                    self.signedInAs = signedIn ? tokens.flatMap { $0.username ?? $0.subject } : nil
+                }
+            }
+        }
     }
+
+    private var listener: Task<Void, Never>?
 
     func setPortalUrl(_ text: String) {
         portalUrl = text
