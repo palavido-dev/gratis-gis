@@ -203,6 +203,8 @@ class CaptureTest {
     choose("points")
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     val controller = MapTestHooks.controller!!
+    // A map that has drawn its features is rendering, so camera moves run; before that they can stall.
+    waitFor(what = "the points drawn") { controller.renderedFeatureCount("${ids.DATA_LAYER}/points") > 0 }
     // The map frames the collection when it first shows; tap only once the camera has stopped moving,
     // or that move can land after the tap and hide it.
     var last = controller.cameraCenter.value
