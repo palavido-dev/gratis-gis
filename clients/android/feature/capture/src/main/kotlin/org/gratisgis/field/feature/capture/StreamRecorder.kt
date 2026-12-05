@@ -15,7 +15,7 @@ data class StreamPolicy(
   /** Drop a vertex at least this often. Null (the default) turns the time rule off. */
   val intervalMs: Long? = null,
   /** A fix looser than this is skipped and counted. Null means no limit. */
-  val maxAccuracyM: Double? = null,
+  val maxAccuracyM: Double? = FALLBACK_MAX_ACCURACY_M,
 ) {
   companion object {
     const val DEFAULT_DISTANCE_M = 3.0

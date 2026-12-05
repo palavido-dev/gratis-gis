@@ -73,6 +73,16 @@ class StreamCaptureTest {
   }
 
   @Test
+  fun defaultPolicySkipsAFixLooserThan25Metres() {
+    vm.startStream()
+    walk(5.0, acc = 60.0)
+    assertEquals(1, vm.state.value.streamSkipped)
+    assertEquals(1, vm.state.value.vertices.size)
+    walk(5.0, acc = 10.0)
+    assertEquals(2, vm.state.value.vertices.size)
+  }
+
+  @Test
   fun pauseKeepsTheLineAndTakesHandVertices() {
     vm.startStream()
     walk(4.0)
