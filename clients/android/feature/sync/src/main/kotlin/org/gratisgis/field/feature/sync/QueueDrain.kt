@@ -117,7 +117,12 @@ class QueueDrain(
         is Replay.Done -> {
           db.queue().delete(collectionId, record.id)
           // The photos a form captured went up with the insert or the update.
-          if (record.op == "insert") runCatching { blobDrain.deleteFormPhotos(record, scope) }
+          if (record.op == "insert") {
+            // The row is gone, so the feature has to stay on the phone as a cached copy: the map
+            // and the details sheet read it from there until the next pull replaces it.
+            cacheInserted(record, outcome.sent)
+            runCatching { blobDrain.deleteFormPhotos(record, scope) }
+          }
           // An update deletes only the files it sent: a photo released for a second edit that
           // was saved while this one was in flight belongs to that edit's own row.
           if (record.op == "update") runCatching { blobDrain.deleteBlobs(outcome.photoIds) }
@@ -239,6 +244,7 @@ class QueueDrain(
             InsertFeaturesRequest(listOf(FeatureInsert(r.globalId, geometry ?: JsonNull, withPhotos))),
             dataCollectionId = r.collectionId,
           )
+          sent = withPhotos
         }
         "update" -> {
           // Photos taken in the edit form go up first; each question's
@@ -317,6 +323,37 @@ class QueueDrain(
       }
     } catch (e: IOException) {
       Replay.Unreachable(message("sync.networkUnavailableDetail", "error" to JsonPrimitive(e.message ?: e.toString())))
+    }
+  }
+
+  /**
+   * Keep a feature this phone just created as a cached copy, the way a pull would hold it, so it
+   * does not vanish from the map and the details sheet the moment its queue row is sent. A copy a
+   * pull already wrote is left alone. Best effort: the feature is on the server either way.
+   */
+  private suspend fun cacheInserted(landed: QueueEntity, sent: JsonObject?) {
+    try {
+      val geometry = landed.geometryJson?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() } ?: return
+      if (geometry is JsonNull) return
+      if (db.features().get(landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId) != null) return
+      val props = sent ?: landed.propertiesJson?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: JsonObject(emptyMap())
+      val feature = JsonObject(
+        linkedMapOf(
+          "type" to JsonPrimitive("Feature"),
+          "id" to JsonPrimitive(landed.globalId),
+          "geometry" to geometry,
+          "properties" to JsonObject(props + mapOf("_global_id" to JsonPrimitive(landed.globalId))),
+        ),
+      )
+      db.features().insertAll(
+        listOf(
+          org.gratisgis.field.core.database.FeatureEntity(
+            landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId, feature.toString(), Instant.now().toString(),
+          ),
+        ),
+      )
+    } catch (_: Throwable) {
+      currentCoroutineContext().ensureActive()
     }
   }
 
