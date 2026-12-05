@@ -133,4 +133,5 @@
     <string name="collections_state_on">Auf dem Gerät</string>
     <string name="collections_state_off">Nicht auf dem Gerät</string>
     <string name="location_bar_tap_hint">Tippe auf die Karte oder verschiebe sie zum Platzieren</string>
+    <string name="capture_live_unavailable">Diese Sammlung konnte nicht zum Hinzufügen vorbereitet werden. Prüfe die Verbindung und wähle sie erneut.</string>
 </resources>

@@ -3324,6 +3324,30 @@
             "state": "translated",
             "value": "Could not get this collection ready for adding. Check the connection and pick it again."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de préparer cette collection pour l'ajout. Vérifiez la connexion et sélectionnez-la à nouveau."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo preparar esta colección para agregar elementos. Revisa la conexión y elígela de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Sammlung konnte nicht zum Hinzufügen vorbereitet werden. Prüfe die Verbindung und wähle sie erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível preparar esta coleção para adicionar itens. Verifique a conexão e escolha-a de novo."
+          }
         }
       }
     },
