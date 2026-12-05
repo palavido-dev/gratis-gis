@@ -69,4 +69,5 @@
     <string name="account_theme_dark">Oscuro</string>
     <string name="account_keep_awake">Mantener la pantalla encendida</string>
     <string name="account_keep_awake_hint">La pantalla sigue encendida mientras la app está abierta. Gasta más batería.</string>
+    <string name="offline_free_space">%1$s libres en este dispositivo. Compruébalo antes de descargar.</string>
 </resources>

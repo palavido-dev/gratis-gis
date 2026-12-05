@@ -73,6 +73,7 @@ class OfflineAreasTest {
   fun aDownloadedAreaIsReadyWithItsSizeAndCanBeDeletedAndFetchedAgain() {
     openAreas()
     compose.onNodeWithTag("offlineareas.state.$area").assertTextEquals("Ready")
+    compose.onNodeWithTag("offlineareas.free_space").assertTextContains("free on this device", substring = true)
     // 3467 bytes, the fixture basemap.
     compose.onNodeWithTag("offlineareas.meta.$area").assertTextContains("3 KB", substring = true)
     compose.onNodeWithTag("offlineareas.meta.$area").assertTextContains("zoom 8 to 14", substring = true)
