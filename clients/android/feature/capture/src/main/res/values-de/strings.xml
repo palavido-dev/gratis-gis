@@ -55,6 +55,14 @@
     <string name="move_hint_point">Verschieben Sie die Karte, bis das Fadenkreuz dort steht, wo der Punkt sein soll, und tippen Sie auf Hierher verschieben.</string>
     <string name="move_hint_pick">Verschieben Sie die Karte, bis das Fadenkreuz auf einem Stützpunkt steht, und tippen Sie auf Stützpunkt wählen.</string>
     <string name="move_hint_picked">Stützpunkt %1$d von %2$d ist umrandet. Verschieben Sie die Karte an die neue Stelle und tippen Sie auf Hierher verschieben.</string>
+    <string name="capture_stream_start">Streamen</string>
+    <string name="capture_stream_pause">Pause</string>
+    <string name="capture_stream_resume">Fortsetzen</string>
+    <string name="capture_stream_undo">Letzte %1$d s zurück</string>
+    <string name="capture_stream_running">Streaming läuft</string>
+    <string name="capture_stream_paused">Pausiert</string>
+    <string name="capture_stream_status">%1$s: ein Stützpunkt alle %2$s Gehstrecke. Sie können weiterhin von Hand setzen.</string>
+    <string name="capture_stream_skipped">%1$d Positionen übersprungen, ungenauer als %2$s m.</string>
     <string name="navigate_heading_to">Unterwegs zu %1$s</string>
     <string name="navigate_waiting">Warten auf GPS</string>
     <string name="navigate_arrived">Sie sind da</string>

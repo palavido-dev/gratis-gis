@@ -338,11 +338,19 @@ private fun MapTab(
     val id = shownCollection
     // Only this account's downloaded copy offers Add. A collection drawn online-only,
     // or another account's cached copy on the same device, offers none.
+    var requiredM: Double? = null
     val layers = if (id == null) emptyList() else withContext(Dispatchers.IO) {
       val scope = app.accountScope()
       val row = app.db.collections().get(id)
-      if (scope != null && row != null && scope.ownsCollection(row) && row.downloadedAt != null) app.db.layers().forCollection(id) else emptyList()
+      if (scope != null && row != null && scope.ownsCollection(row) && row.downloadedAt != null) {
+        requiredM = GpsRequirement.requiredM(row.dataJson)
+        app.db.layers().forCollection(id)
+      } else {
+        emptyList()
+      }
     }
+    // Streaming skips fixes looser than the owner's requirement (no requirement: the default limit).
+    captureVm.setRequiredAccuracy(requiredM)
     captureVm.setTemplates(
       layers.mapNotNull { l ->
         val kind = GeometryKind.from(l.geometryType)

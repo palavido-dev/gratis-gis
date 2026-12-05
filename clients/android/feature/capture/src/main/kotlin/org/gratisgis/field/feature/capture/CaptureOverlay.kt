@@ -518,6 +518,7 @@ private fun VertexCommits(ui: CaptureUiState, gpsReady: Boolean, onReticle: () -
       modifier = Modifier.weight(1f).heightIn(min = Spacing.commitButton).testTag("capture.vertex_gps"),
     ) { Text(stringResource(R.string.capture_vertex_gps)) }
   }
+  StreamControls(ui, gpsReady, vm)
   Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.fillMaxWidth()) {
     OutlinedButton(
       onClick = vm::undo,
@@ -570,3 +571,57 @@ internal fun ProblemLines(problems: List<GeometryProblem>, notice: CaptureNotice
 internal fun formatMetres(m: Double): String =
   if (m < 1.0) String.format(Locale.getDefault(), "%.2f", m)
   else if (m < 10.0) String.format(Locale.getDefault(), "%.1f", m) else String.format(Locale.getDefault(), "%.0f", m)
+
+/** Stream, pause and resume, and undo of the last seconds, with a line saying what streaming is doing. */
+@Composable
+private fun StreamControls(ui: CaptureUiState, gpsReady: Boolean, vm: CaptureViewModel) {
+  val streaming = ui.stream == StreamMode.Running
+  // The phone must not sleep while it follows you; locking the screen stops the GPS watch.
+  val view = androidx.compose.ui.platform.LocalView.current
+  DisposableEffect(streaming) {
+    view.keepScreenOn = streaming
+    onDispose { view.keepScreenOn = false }
+  }
+  if (ui.stream != StreamMode.Off) {
+    val state = stringResource(if (streaming) R.string.capture_stream_running else R.string.capture_stream_paused)
+    val metres = Measure.formatLength(ui.streamPolicy.distanceM ?: StreamPolicy.DEFAULT_DISTANCE_M)
+    Text(
+      stringResource(R.string.capture_stream_status, state, metres),
+      style = MaterialTheme.typography.bodySmall,
+      modifier = Modifier.testTag("capture.stream_status"),
+    )
+    if (ui.streamSkipped > 0) {
+      Text(
+        stringResource(R.string.capture_stream_skipped, ui.streamSkipped, formatMetres(ui.streamPolicy.maxAccuracyM ?: StreamPolicy.FALLBACK_MAX_ACCURACY_M)),
+        style = MaterialTheme.typography.bodySmall,
+        color = Contour.colors.warn,
+        modifier = Modifier.testTag("capture.stream_skipped"),
+      )
+    }
+  }
+  Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.fillMaxWidth()) {
+    when (ui.stream) {
+      StreamMode.Off -> FilledTonalButton(
+        onClick = vm::startStream,
+        enabled = gpsReady && !ui.busy,
+        modifier = Modifier.weight(1f).testTag("capture.stream_start"),
+      ) { Text(stringResource(R.string.capture_stream_start)) }
+      StreamMode.Running -> FilledTonalButton(
+        onClick = vm::pauseStream,
+        modifier = Modifier.weight(1f).testTag("capture.stream_pause"),
+      ) { Text(stringResource(R.string.capture_stream_pause)) }
+      StreamMode.Paused -> FilledTonalButton(
+        onClick = vm::resumeStream,
+        enabled = gpsReady && !ui.busy,
+        modifier = Modifier.weight(1f).testTag("capture.stream_resume"),
+      ) { Text(stringResource(R.string.capture_stream_resume)) }
+    }
+    if (ui.stream != StreamMode.Off) {
+      OutlinedButton(
+        onClick = { vm.undoRecent() },
+        enabled = ui.vertexAt.lastOrNull() != null && !ui.busy,
+        modifier = Modifier.weight(1f).testTag("capture.stream_undo"),
+      ) { Text(stringResource(R.string.capture_stream_undo, (CaptureViewModel.UNDO_WINDOW_MS / 1000).toInt())) }
+    }
+  }
+}

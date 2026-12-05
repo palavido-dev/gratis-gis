@@ -55,6 +55,14 @@
     <string name="move_hint_point">Pan the map to put the crosshair where the point should be, then tap Move here.</string>
     <string name="move_hint_pick">Pan the map to put the crosshair on a vertex, then tap Pick vertex.</string>
     <string name="move_hint_picked">Vertex %1$d of %2$d is ringed. Pan to where it should go, then tap Move here.</string>
+    <string name="capture_stream_start">Stream</string>
+    <string name="capture_stream_pause">Pause</string>
+    <string name="capture_stream_resume">Resume</string>
+    <string name="capture_stream_undo">Undo last %1$d s</string>
+    <string name="capture_stream_running">Streaming</string>
+    <string name="capture_stream_paused">Paused</string>
+    <string name="capture_stream_status">%1$s: a vertex every %2$s of walking. You can still add vertices by hand.</string>
+    <string name="capture_stream_skipped">%1$d fixes skipped, looser than %2$s m.</string>
     <string name="navigate_heading_to">Heading to %1$s</string>
     <string name="navigate_waiting">Waiting for GPS</string>
     <string name="navigate_arrived">You\'re here</string>
