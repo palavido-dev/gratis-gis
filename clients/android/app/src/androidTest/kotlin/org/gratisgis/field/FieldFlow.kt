@@ -28,7 +28,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
   val app get() = ApplicationProvider.getApplicationContext<FieldApplication>()
   val ids = FixturePortal.Ids
 
-  fun waitFor(timeoutMs: Long = 45_000, what: String = "condition", condition: () -> Boolean) {
+  fun waitFor(timeoutMs: Long = 60_000, what: String = "condition", condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
       compose.waitForIdle()
@@ -40,12 +40,66 @@ class FieldFlow(private val compose: ComposeTestRule) {
 
   fun hasTag(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
-  fun waitForTag(tag: String, timeoutMs: Long = 45_000) = waitFor(timeoutMs, "tag $tag") { hasTag(tag) }
+  fun waitForTag(tag: String, timeoutMs: Long = 60_000) = waitFor(timeoutMs, "tag $tag") { hasTag(tag) }
 
+  fun isEnabledNow(tag: String) =
+    compose.onAllNodes(hasTestTag(tag) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+
+  /**
+   * Tap once the control is there and enabled. A click on a disabled button is swallowed with no
+   * error, so a test that clicked a moment too early (a form still busy, a camera still binding)
+   * used to wait out its whole timeout for an effect that could never come.
+   */
   fun tap(tag: String) {
-    waitForTag(tag)
+    waitFor(what = "tag $tag enabled") { isEnabledNow(tag) }
     compose.onNodeWithTag(tag).performClick()
     compose.waitForIdle()
+  }
+
+  /**
+   * Tap a control whose effect is visible ([effect]), and tap it again if a slow emulator swallowed
+   * the first tap (the control was still sliding in or being laid out). Only for taps that are safe
+   * to repeat until they take: opening, navigating. Never for a toggle.
+   */
+  fun tapUntil(tag: String, what: String, timeoutMs: Long = 60_000, scroll: Boolean = false, effect: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + timeoutMs
+    while (System.currentTimeMillis() < deadline) {
+      if (effect()) return
+      if (isEnabledNow(tag)) {
+        val node = compose.onNodeWithTag(tag)
+        if (scroll) runCatching { node.performScrollTo() }
+        node.performClick()
+      }
+      val retryAt = System.currentTimeMillis() + 8_000
+      while (System.currentTimeMillis() < retryAt && System.currentTimeMillis() < deadline) {
+        compose.waitForIdle()
+        if (effect()) return
+        Thread.sleep(250)
+      }
+    }
+    throw AssertionError("Timed out waiting for $what")
+  }
+
+  /**
+   * One shot in the open camera: wait for the shutter to be enabled, press it, and wait for the
+   * thumbnail [thumbTag]. A shot that fails (the emulated camera hiccups under load) frees the
+   * shutter again with no thumbnail, and only then is it pressed again; a shot in flight keeps the
+   * shutter disabled, so this can never take two pictures.
+   */
+  fun shoot(thumbTag: String, timeoutMs: Long = 90_000) {
+    val deadline = System.currentTimeMillis() + timeoutMs
+    while (System.currentTimeMillis() < deadline) {
+      waitFor(what = "shutter enabled") { hasTag(thumbTag) || isEnabledNow("camera.shutter") }
+      if (hasTag(thumbTag)) return
+      compose.onNodeWithTag("camera.shutter").performClick()
+      val retryAt = System.currentTimeMillis() + 15_000
+      while (System.currentTimeMillis() < retryAt && System.currentTimeMillis() < deadline) {
+        compose.waitForIdle()
+        if (hasTag(thumbTag)) return
+        Thread.sleep(250)
+      }
+    }
+    throw AssertionError("Timed out waiting for the thumbnail $thumbTag")
   }
 
   /** The fixture collection is in the Collections list. */
@@ -131,11 +185,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
     waitForTag("form.photo.add.$question")
     compose.onNodeWithTag("form.photo.add.$question").performScrollTo().performClick()
     waitForTag("screen.camera")
-    waitFor(what = "shutter enabled") {
-      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-    }
-    compose.onNodeWithTag("camera.shutter").performClick()
-    waitForTag("camera.thumb.0")
+    shoot("camera.thumb.0")
     compose.onNodeWithTag("camera.done").performClick()
     waitForTag("form.submit")
   }

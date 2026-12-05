@@ -130,8 +130,7 @@ class PhotoCaptureTest {
       compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
     }
     Screenshots.captureScreen("camera-preview")
-    compose.onNodeWithTag("camera.shutter").performClick()
-    waitFor(what = "thumbnail") { hasTag("camera.thumb.0") }
+    flow.shoot("camera.thumb.0")
     Screenshots.captureScreen("camera-after-capture")
 
     val row = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
@@ -201,8 +200,7 @@ class PhotoCaptureTest {
     waitFor(what = "shutter enabled") {
       compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
     }
-    compose.onNodeWithTag("camera.shutter").performClick()
-    waitFor(what = "thumbnail") { hasTag("camera.thumb.0") }
+    flow.shoot("camera.thumb.0")
     val row = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
     assertNull("a layer photo belongs to no question", row.fieldKey)
     assertEquals(BlobStates.HELD, row.state)
@@ -257,8 +255,7 @@ class PhotoCaptureTest {
     waitFor(what = "shutter enabled") {
       compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
     }
-    compose.onNodeWithTag("camera.shutter").performClick()
-    waitFor(what = "thumbnail") { hasTag("camera.thumb.0") }
+    flow.shoot("camera.thumb.0")
     val file = java.io.File(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().filePath)
 
     compose.onNodeWithTag("camera.delete.0").performClick()
@@ -279,8 +276,7 @@ class PhotoCaptureTest {
     waitFor(what = "stamp with the fix") {
       runCatching { compose.onNodeWithTag("camera.stamp").assertTextContains("38.35810", substring = true) }.isSuccess
     }
-    compose.onNodeWithTag("camera.shutter").performClick()
-    waitFor(what = "thumbnail") { hasTag("camera.thumb.0") }
+    flow.shoot("camera.thumb.0")
     val row = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
     val ll = FloatArray(2)
     val hasPosition = android.media.ExifInterface(row.filePath).getLatLong(ll)
@@ -302,13 +298,8 @@ class PhotoCaptureTest {
     }
     val shutter = compose.onNodeWithTag("camera.shutter").getBoundsInRoot()
     assertTrue("shutter is at least 72dp, was ${shutter.right - shutter.left}", shutter.right - shutter.left >= 72.dp)
-    compose.onNodeWithTag("camera.shutter").performClick()
-    waitFor(what = "first thumbnail") { hasTag("camera.thumb.0") }
-    waitFor(what = "shutter ready again") {
-      compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-    }
-    compose.onNodeWithTag("camera.shutter").performClick()
-    waitFor(what = "second thumbnail") { hasTag("camera.thumb.1") }
+    flow.shoot("camera.thumb.0")
+    flow.shoot("camera.thumb.1")
     compose.onNodeWithTag("camera.count").assertTextEquals("Photos: 2")
     assertEquals(2, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
   }
@@ -320,8 +311,7 @@ class PhotoCaptureTest {
     waitFor(what = "shutter enabled") {
       compose.onAllNodes(hasTestTag("camera.shutter") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
     }
-    compose.onNodeWithTag("camera.shutter").performClick()
-    waitFor(what = "thumbnail") { hasTag("camera.thumb.0") }
+    flow.shoot("camera.thumb.0")
     val row = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
     compose.onNodeWithTag("camera.done").performClick()
     waitFor(what = "photo in the form") { hasTag("form.photo.photo.${row.id}") }

@@ -742,13 +742,20 @@ jobs:
   android-emulator:
     name: Android emulator
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     needs: changes
     if: needs.changes.outputs.android == 'true'
     # Runs the instrumented tests (clients/android/*/src/androidTest) on an
     # API 34 x86_64 emulator against the fixture portal from :core:testing,
     # with no network. Runs in parallel with the other jobs, not after
     # them. Screenshots and test reports are uploaded even on failure.
+    #
+    # The emulator gets all four vCPUs of the runner and 4 GB. It used to
+    # get two cores and the 2 GB default, and every test draws a MapLibre
+    # map in software (SwiftShader), so the app, the renderer and the
+    # test thread starved each other and a camera shot or a form submit
+    # randomly took longer than a test would wait (#1000). The timeout is
+    # a ceiling for a slow runner, not a target: a normal run is ~12 min.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -785,7 +792,7 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-api34-x86_64-emulated-camera-v1
+          key: avd-api34-x86_64-emulated-camera-4core-v2
 
       - name: Create the emulator and save its boot snapshot
         if: steps.avd-cache.outputs.cache-hit != 'true'
@@ -797,6 +804,9 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
           disable-animations: true
+          cores: 4
+          ram-size: 4096M
+          heap-size: 1024M
           script: echo "Generated the AVD snapshot"
 
       - name: Instrumented tests
@@ -810,6 +820,9 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
           disable-animations: true
+          cores: 4
+          ram-size: 4096M
+          heap-size: 1024M
           script: clients/android/ci/run-emulator-tests.sh
 
       - name: Upload screenshots
