@@ -562,6 +562,60 @@ describe('DataLayerFeaturesService.updateFeature merge semantics', () => {
   });
 });
 
+describe('DataLayerFeaturesService GPS review fields on a peer row', () => {
+  const SCHEMA = [
+    { name: 'note', type: 'string', label: 'Note', nullable: true },
+    { name: 'gps_accuracy_m', type: 'number', label: 'GPS accuracy', nullable: true },
+    { name: 'gps_below_requirement', type: 'boolean', label: 'Below', nullable: true },
+  ];
+  const LOCKED = new Set(['gps_accuracy_m', 'gps_below_requirement']);
+  const patch = { properties: { note: 'hi', gps_below_requirement: false, gps_accuracy_m: 1 } };
+
+  it("a collector can change them on a row they created", async () => {
+    const { service, writeFeatureUpdate } = makeService(SCHEMA);
+    const me = { ...makeUser(), id: 'creator' } as AuthUser;
+    await service.updateFeature(ITEM_ID, LAYER_ID, E1, patch, me, { ownRowOnlyFields: LOCKED });
+    const written = writeFeatureUpdate.mock.calls[0]![0] as { properties: Record<string, unknown> };
+    expect(written.properties.gps_below_requirement).toBe(false);
+    expect(written.properties.gps_accuracy_m).toBe(1);
+  });
+
+  it("a peer's row keeps its flag while the other keys apply", async () => {
+    const { service, writeFeatureUpdate } = makeService(SCHEMA);
+    await service.updateFeature(ITEM_ID, LAYER_ID, E1, patch, makeUser(), { ownRowOnlyFields: LOCKED });
+    const written = writeFeatureUpdate.mock.calls[0]![0] as { properties: Record<string, unknown> };
+    expect(written.properties.note).toBe('hi');
+    expect(written.properties.gps_below_requirement).toBeUndefined();
+    expect(written.properties.gps_accuracy_m).toBeUndefined();
+  });
+
+  it('the layer owner or an admin (no lock passed) can change them on any row', async () => {
+    const { service, writeFeatureUpdate } = makeService(SCHEMA);
+    await service.updateFeature(ITEM_ID, LAYER_ID, E1, patch, makeUser());
+    const written = writeFeatureUpdate.mock.calls[0]![0] as { properties: Record<string, unknown> };
+    expect(written.properties.gps_below_requirement).toBe(false);
+  });
+
+  it('applyEdits updates on a peer row drop the keys too, in any letter case', async () => {
+    const { service } = makeService(SCHEMA);
+    const plan = await service.prepareEditBatch(
+      ITEM_ID,
+      LAYER_ID,
+      makeUser(),
+      {
+        adds: [],
+        deletes: [],
+        updates: [{ globalId: E1, properties: { note: 'x', GPS_Below_Requirement: false } }],
+      } as never,
+      { ownRowOnlyFields: LOCKED },
+    );
+    const w = plan.updateWrites[0]!;
+    expect(w.properties.note).toBe('x');
+    expect(w.properties.gps_below_requirement).toBeUndefined();
+    expect(w.properties.GPS_Below_Requirement).toBeUndefined();
+  });
+});
+
 /**
  * Optimistic concurrency for the field client. `baseObservationId` is
  * the `_observation_id` the client read; the service checks it against

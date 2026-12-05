@@ -3,7 +3,7 @@ import {
   applyAccuracyRequirement,
   canEditGpsReviewFields,
   gpsReviewFieldNames,
-  withoutGpsReviewFields,
+  dropGpsReviewFieldsOnPeerRow,
 } from './gps-accuracy-flag.js';
 
 const fields = [{ name: 'gps_accuracy_m' }, { name: 'gps_below_requirement' }, { name: 'note' }];
@@ -49,25 +49,23 @@ describe('applyAccuracyRequirement', () => {
   });
 });
 
-describe('withoutGpsReviewFields', () => {
-  it('drops the flag and the accuracy, keeps the rest', () => {
+describe('dropGpsReviewFieldsOnPeerRow', () => {
+  const names = new Set(['gps_below_requirement', 'gps_accuracy_m']);
+
+  it('drops the flag and the accuracy from a peer row, keeps the rest', () => {
     expect(
-      withoutGpsReviewFields(fields, {
-        gps_below_requirement: false,
-        gps_accuracy_m: 1,
-        note: 'typo fixed',
-      }),
-    ).toEqual({ note: 'typo fixed' });
+      dropGpsReviewFieldsOnPeerRow(names, { gps_below_requirement: false, GPS_ACCURACY_M: 1, note: 'x' }, 'other', 'me'),
+    ).toEqual({ note: 'x' });
   });
 
-  it('drops an accuracy column under another alias', () => {
-    expect(
-      withoutGpsReviewFields([{ name: 'accuracy' }], { accuracy: 1, a: 2 }),
-    ).toEqual({ a: 2 });
+  it('leaves the patch alone on a row the caller created', () => {
+    const p = { gps_below_requirement: false };
+    expect(dropGpsReviewFieldsOnPeerRow(names, p, 'me', 'me')).toBe(p);
   });
 
-  it('passes an absent patch through', () => {
-    expect(withoutGpsReviewFields(fields, undefined)).toBeUndefined();
+  it('leaves the patch alone when nothing is locked (owner or admin)', () => {
+    const p = { gps_below_requirement: false };
+    expect(dropGpsReviewFieldsOnPeerRow(undefined, p, 'other', 'me')).toBe(p);
   });
 });
 

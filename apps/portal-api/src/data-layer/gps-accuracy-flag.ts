@@ -48,20 +48,21 @@ export function canEditGpsReviewFields(
 }
 
 /**
- * Drop the GPS review fields from a patch made by someone who may not
- * change them (see canEditGpsReviewFields).
+ * A patch with the GPS review fields removed when the row was created
+ * by someone else. `names` is empty or undefined for people who may
+ * change them anywhere (see canEditGpsReviewFields). Names compare
+ * without regard to case, because an ArcGIS client may send them in
+ * its own case.
  */
-export function withoutGpsReviewFields(
-  fields: ReadonlyArray<Pick<FeatureField, 'name'>>,
-  properties: Record<string, unknown> | undefined,
-): Record<string, unknown> | undefined {
-  if (!properties) return properties;
-  const protectedNames = gpsReviewFieldNames(fields);
-  const kept = Object.entries(properties).filter(
-    ([k]) =>
-      !protectedNames.has(k) && k !== '__proto__' && k !== 'constructor' && k !== 'prototype',
-  );
-  return Object.fromEntries(kept);
+export function dropGpsReviewFieldsOnPeerRow(
+  names: ReadonlySet<string> | undefined,
+  properties: Record<string, unknown>,
+  rowCreatedBy: unknown,
+  userId: string,
+): Record<string, unknown> {
+  if (!names || names.size === 0 || rowCreatedBy === userId) return properties;
+  const lower = new Set([...names].map((n) => n.toLowerCase()));
+  return Object.fromEntries(Object.entries(properties).filter(([k]) => !lower.has(k.toLowerCase())));
 }
 
 export function applyAccuracyRequirement<F extends { properties?: Record<string, unknown> }>(

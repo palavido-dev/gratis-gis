@@ -76,14 +76,26 @@ import type { TileComputed } from '../engine/data-layer.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { ItemsService } from '../items/items.service.js';
-import { SharingService, featureScopeFilter, type FeatureScope } from '../items/sharing.service.js';
+import {
+  SharingService,
+  featureScopeFilter,
+  type FeatureScope,
+} from '../items/sharing.service.js';
 import { EditorPolicyService } from '../items/editor-policy.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { resolveClipBoundaryGeometry } from '../items/clip-boundary.js';
-import { DataLayerFeaturesService, type EngineVia } from './features.service.js';
+import {
+  DataLayerFeaturesService,
+  type EngineVia,
+} from './features.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { AreaOfInterestService } from '../area-of-interest/area-of-interest.service.js';
-import { csvColumnPlan, csvFeatureRow, csvHeaderRow, type CsvExportOptions } from './csv-export.js';
+import {
+  csvColumnPlan,
+  csvFeatureRow,
+  csvHeaderRow,
+  type CsvExportOptions,
+} from './csv-export.js';
 import {
   parseDeltaAfterParam,
   parseDeltaBboxParam,
@@ -226,6 +238,7 @@ function assertFeatureIdShape(featureId: string): void {
   }
 }
 
+
 /**
  * Per-layer feature CRUD for v3 data_layer items.
  *
@@ -342,7 +355,12 @@ export class DataLayerFeaturesController {
     },
   ) {
     const { at, entity, limit, cursor } = q;
-    const editWindow = await this.ownEditWindowForRead(user, itemId, layerId, q.dataCollectionId);
+    const editWindow = await this.ownEditWindowForRead(
+      user,
+      itemId,
+      layerId,
+      q.dataCollectionId,
+    );
     const { opts } = await this.buildScopedReadOpts(user, itemId, layerId, {
       bbox: q.bbox,
       clip: q.clip,
@@ -371,7 +389,9 @@ export class DataLayerFeaturesController {
       // `entity` is a single-feature lookup; paging it is meaningless
       // and quietly ignoring one of the two would surprise the caller.
       if (entity) {
-        throw new BadRequestException('Use either a single feature lookup or paging, not both.');
+        throw new BadRequestException(
+          'Use either a single feature lookup or paging, not both.',
+        );
       }
       const page = await this.pagedFeatures(fullOpts, itemId, layerId, paging);
       res.json(
@@ -386,7 +406,9 @@ export class DataLayerFeaturesController {
       // it is fine and keeps the exact single-object response shape.
       const one = await this.v3.listFeatures(itemId, layerId, fullOpts);
       res.json(
-        editWindow ? { ...one, features: withEditWindow(one.features, editWindow, user.id) } : one,
+        editWindow
+          ? { ...one, features: withEditWindow(one.features, editWindow, user.id) }
+          : one,
       );
       return;
     }
@@ -399,7 +421,10 @@ export class DataLayerFeaturesController {
     // 100k features and serialising them in one synchronous pass,
     // which could OOM a replica (anonymously, on the public mirror).
     // Same opts the CSV export already streams over.
-    res.setHeader('X-Gratis-Export', `/api/items/${itemId}/layers/${layerId}/csv`);
+    res.setHeader(
+      'X-Gratis-Export',
+      `/api/items/${itemId}/layers/${layerId}/csv`,
+    );
     const iterOpts: Parameters<typeof this.v3.iterateFeatures>[2] = {
       ...opts,
     };
@@ -496,12 +521,8 @@ export class DataLayerFeaturesController {
     };
     item: Awaited<ReturnType<ItemsService['get']>>;
   }> {
-    const { geoLimit, rowScope, isTable, layer, item } = await this.assertV3Layer(
-      user,
-      itemId,
-      layerId,
-      'read',
-    );
+    const { geoLimit, rowScope, isTable, layer, item } =
+      await this.assertV3Layer(user, itemId, layerId, 'read');
     const opts: {
       bbox?: [number, number, number, number];
       geoLimit?: unknown;
@@ -554,7 +575,10 @@ export class DataLayerFeaturesController {
         // rows" gracefully and the worker can still tap Add. Logging
         // this would also be reasonable; for now the silent drop
         // matches how a missing geo_boundary clip is handled above.
-      } else if (!schemaHasField(layer, q.parentFk) && !layerHasParentFk(layer, q.parentFk)) {
+      } else if (
+        !schemaHasField(layer, q.parentFk) &&
+        !layerHasParentFk(layer, q.parentFk)
+      ) {
         // Column not on this layer's schema -- same silent-drop
         // rationale as the regex case.
       } else {
@@ -569,8 +593,13 @@ export class DataLayerFeaturesController {
     // doesn't accidentally constrain the result.
     if (q.timeField) {
       const safeFrom =
-        typeof q.timeFrom === 'string' && q.timeFrom.length > 0 ? q.timeFrom : undefined;
-      const safeTo = typeof q.timeTo === 'string' && q.timeTo.length > 0 ? q.timeTo : undefined;
+        typeof q.timeFrom === 'string' && q.timeFrom.length > 0
+          ? q.timeFrom
+          : undefined;
+      const safeTo =
+        typeof q.timeTo === 'string' && q.timeTo.length > 0
+          ? q.timeTo
+          : undefined;
       const haveBound = safeFrom !== undefined || safeTo !== undefined;
       // The bounds are cast to timestamptz in SQL; one that is not a
       // date was a 500 for the whole read.
@@ -809,12 +838,8 @@ export class DataLayerFeaturesController {
     @Param('id') itemId: string,
     @Param('layerId') layerId: string,
   ) {
-    const { geoLimit, rowScope, isTable, layer, item } = await this.assertV3Layer(
-      user,
-      itemId,
-      layerId,
-      'read',
-    );
+    const { geoLimit, rowScope, isTable, layer, item } =
+      await this.assertV3Layer(user, itemId, layerId, 'read');
     if (isTable) {
       throw new NotFoundException('A table sublayer has no tiles.');
     }
@@ -835,7 +860,9 @@ export class DataLayerFeaturesController {
         `/layers/${encodeURIComponent(layerId)}/tile/{z}/{x}/{y}.mvt`,
       settings,
       fields: plan.fields,
-      bounds: narrowed ? null : storedLayerBounds(layer.bbox, (item as { bbox?: unknown }).bbox),
+      bounds: narrowed
+        ? null
+        : storedLayerBounds(layer.bbox, (item as { bbox?: unknown }).bbox),
       attribution: layerAttribution(layer, item.data),
       labelPoints: plan.labelPoints === true,
     });
@@ -974,9 +1001,7 @@ export class DataLayerFeaturesController {
       const ids = entityIds
         .split(',')
         .map((s) => s.trim())
-        .filter((s) =>
-          /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s),
-        )
+        .filter((s) => /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s))
         .slice(0, 1000);
       if (ids.length > 0) opts.entityIds = ids;
     }
@@ -1014,13 +1039,20 @@ export class DataLayerFeaturesController {
   ): Promise<void> {
     rejectUnknownAggregateParams(Object.keys(req.query));
     const parsed = parseAggregateQuery(req.query as Record<string, unknown>);
-    const { geoLimit, rowScope, layer } = await this.assertV3Layer(user, itemId, layerId, 'read');
+    const { geoLimit, rowScope, layer } = await this.assertV3Layer(
+      user,
+      itemId,
+      layerId,
+      'read',
+    );
     // Group keys and aggregate fields must name real columns. An
     // unknown name would otherwise aggregate a JSONB miss: every row
     // NULL, a confidently wrong zero on the dashboard.
     for (const name of [
       ...parsed.groupBy,
-      ...parsed.aggs.flatMap((a) => [a.field, a.weight]).filter((f): f is string => !!f),
+      ...parsed.aggs
+        .flatMap((a) => [a.field, a.weight])
+        .filter((f): f is string => !!f),
       // Filter fields get the same treatment. A predicate on a
       // misspelled column matches nothing, and "0 of 625" reads as a
       // finding rather than as a typo.
@@ -1032,7 +1064,9 @@ export class DataLayerFeaturesController {
       ...(parsed.bin ? [parsed.bin.field] : []),
     ]) {
       if (!schemaHasField(layer, name)) {
-        throw new BadRequestException(`"${name}" is not a field on this layer.`);
+        throw new BadRequestException(
+          `"${name}" is not a field on this layer.`,
+        );
       }
     }
 
@@ -1136,7 +1170,12 @@ export class DataLayerFeaturesController {
     @Query('limit') limit?: string,
     @Query('clip') clip?: string,
   ) {
-    const { geoLimit, rowScope, layer } = await this.assertV3Layer(user, itemId, layerId, 'read');
+    const { geoLimit, rowScope, layer } = await this.assertV3Layer(
+      user,
+      itemId,
+      layerId,
+      'read',
+    );
     const text = (q ?? '').trim();
     if (text.length === 0) return { results: [], truncated: false };
 
@@ -1187,13 +1226,20 @@ export class DataLayerFeaturesController {
     @Query('entityIds') entityIds?: string,
     @Query('clip') clip?: string,
   ): Promise<{ bbox: [number, number, number, number] | null }> {
-    const { geoLimit, rowScope } = await this.assertV3Layer(user, itemId, layerId, 'read');
+    const { geoLimit, rowScope } = await this.assertV3Layer(
+      user,
+      itemId,
+      layerId,
+      'read',
+    );
     if (!entityIds) return { bbox: null };
     const ids = entityIds
       .split(',')
       .map((s) => s.trim())
       .filter((s) =>
-        /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(s),
+        /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
+          s,
+        ),
       )
       .slice(0, 1000);
     if (ids.length === 0) return { bbox: null };
@@ -1235,7 +1281,12 @@ export class DataLayerFeaturesController {
     @Query('at') at?: string,
     @Query('clip') clip?: string,
   ): Promise<{ bbox: [number, number, number, number] | null }> {
-    const { geoLimit, rowScope, layer } = await this.assertV3Layer(user, itemId, layerId, 'read');
+    const { geoLimit, rowScope, layer } = await this.assertV3Layer(
+      user,
+      itemId,
+      layerId,
+      'read',
+    );
     const opts: {
       where?: MapLayerFilter;
       via?: EngineVia;
@@ -1302,13 +1353,20 @@ export class DataLayerFeaturesController {
     const limit = parseDeltaLimit(limitParam);
     const after = parseDeltaAfterParam(afterParam);
     const bbox = parseDeltaBboxParam(bboxParam);
-    const { geoLimit, rowScope, isTable } = await this.assertV3Layer(user, itemId, layerId, 'read');
+    const { geoLimit, rowScope, isTable } = await this.assertV3Layer(
+      user,
+      itemId,
+      layerId,
+      'read',
+    );
     return this.v3.listDelta(itemId, layerId, since, {
       limit,
       ...(after !== undefined ? { after } : {}),
       ...(geoLimit ? { geoLimit: geoLimit as GeoJsonGeometry } : {}),
       ...(bbox ? { bbox } : {}),
-      ...(rowScope === 'own' ? { ownRowsOnly: true, userId: user.id } : {}),
+      ...(rowScope === 'own'
+        ? { ownRowsOnly: true, userId: user.id }
+        : {}),
       ...(isTable ? { isTable: true } : {}),
     });
   }
@@ -1382,15 +1440,20 @@ export class DataLayerFeaturesController {
     // Visibility + download gate and scoped read opts BEFORE any feature
     // read, same as /geoparquet. buildScopedReadOpts applies bbox, clip,
     // geo limits, own-rows scope, and parentFk in one place.
-    const { opts, isTable, layer, item } = await this.buildScopedReadOpts(user, itemId, layerId, {
-      bbox,
-      clip,
-      parentFk,
-      parentId,
-      timeField: undefined,
-      timeFrom: undefined,
-      timeTo: undefined,
-    });
+    const { opts, isTable, layer, item } = await this.buildScopedReadOpts(
+      user,
+      itemId,
+      layerId,
+      {
+        bbox,
+        clip,
+        parentFk,
+        parentId,
+        timeField: undefined,
+        timeFrom: undefined,
+        timeTo: undefined,
+      },
+    );
     const withShares = item as typeof item & { shares?: ItemShare[] };
     if (!this.sharing.canDownload(user, item, withShares.shares ?? [])) {
       throw new ForbiddenException(
@@ -1422,7 +1485,9 @@ export class DataLayerFeaturesController {
       csvOpts.emitWkt = false;
       csvOpts.emitLonLat = true;
     }
-    const isPoint = (layer as { geometryType?: string } | undefined)?.geometryType === 'point';
+    const isPoint =
+      (layer as { geometryType?: string } | undefined)?.geometryType ===
+      'point';
     const plan = csvColumnPlan(fields, csvOpts, isPoint);
 
     // Pull the first page BEFORE any header is sent, as
@@ -1435,7 +1500,10 @@ export class DataLayerFeaturesController {
 
     const filenameStem = layerId.replace(/[^\w.-]+/g, '_');
     res.setHeader('content-type', 'text/csv; charset=utf-8');
-    res.setHeader('content-disposition', `attachment; filename="${filenameStem}.csv"`);
+    res.setHeader(
+      'content-disposition',
+      `attachment; filename="${filenameStem}.csv"`,
+    );
 
     // Stream over the keyset iterator, one page at a time, so the whole
     // layer is exported rather than the first 100k rows. The old path
@@ -1515,15 +1583,20 @@ export class DataLayerFeaturesController {
     @Query('parentFk') parentFk?: string,
     @Query('parentId') parentId?: string,
   ) {
-    const { opts, isTable, layer, item } = await this.buildScopedReadOpts(user, itemId, layerId, {
-      bbox,
-      clip,
-      parentFk,
-      parentId,
-      timeField: undefined,
-      timeFrom: undefined,
-      timeTo: undefined,
-    });
+    const { opts, isTable, layer, item } = await this.buildScopedReadOpts(
+      user,
+      itemId,
+      layerId,
+      {
+        bbox,
+        clip,
+        parentFk,
+        parentId,
+        timeField: undefined,
+        timeFrom: undefined,
+        timeTo: undefined,
+      },
+    );
 
     // Download-tier gate (#32): bulk extract requires more than
     // view. Owners, org admins, and public / org items pass (same
@@ -1582,7 +1655,10 @@ export class DataLayerFeaturesController {
           workDir,
           fields,
           includeGeometry: !isTable,
-          batches: untilAborted(this.v3.iterateFeatures(itemId, layerId, iterOpts), signal),
+          batches: untilAborted(
+            this.v3.iterateFeatures(itemId, layerId, iterOpts),
+            signal,
+          ),
         });
       } catch (err) {
         // Same mapping IngestService applies on the import side: a
@@ -1599,7 +1675,10 @@ export class DataLayerFeaturesController {
       // the BFF forwards Content-Type and (as of this change)
       // Content-Disposition verbatim, so the browser sees both.
       res.setHeader('content-type', 'application/vnd.apache.parquet');
-      res.setHeader('content-disposition', `attachment; filename="${filenameStem}.parquet"`);
+      res.setHeader(
+        'content-disposition',
+        `attachment; filename="${filenameStem}.parquet"`,
+      );
       try {
         await pipeline(createReadStream(result.path), res);
       } catch {
@@ -1734,7 +1813,12 @@ export class DataLayerFeaturesController {
     @Headers('x-editor-id') editorId?: string,
     @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
-    const { isTable, geoLimit, layer } = await this.assertV3Layer(user, itemId, layerId, 'write');
+    const { isTable, geoLimit, layer } = await this.assertV3Layer(
+      user,
+      itemId,
+      layerId,
+      'write',
+    );
     // A Point posted to a polygon layer used to be stored as is.
     assertGeometryFamilies(
       layer.geometryType,
@@ -1811,7 +1895,11 @@ export class DataLayerFeaturesController {
     // data_collection's owner per inserted feature so field-team
     // managers get the same "an edit just landed" signal Editor
     // owners do.
-    if (dataCollectionId && !editorId && result.inserted > 0) {
+    if (
+      dataCollectionId &&
+      !editorId &&
+      result.inserted > 0
+    ) {
       void this.notifyDataCollectionFeatureCreated({
         dataCollectionId,
         dataLayerId: itemId,
@@ -1868,7 +1956,8 @@ export class DataLayerFeaturesController {
         where: { id: args.creator.id },
         select: { fullName: true, username: true },
       });
-      const createdByName = creatorRow?.fullName || creatorRow?.username || 'Someone';
+      const createdByName =
+        creatorRow?.fullName || creatorRow?.username || 'Someone';
       await this.sendCreatedNotifications(
         editor.ownerId,
         'editor_feature_created',
@@ -1888,7 +1977,9 @@ export class DataLayerFeaturesController {
       // otherwise spam the api logs on every collection.
       // eslint-disable-next-line no-console
       console.warn(
-        `editor_feature_created notify failed: ${err instanceof Error ? err.message : err}`,
+        `editor_feature_created notify failed: ${
+          err instanceof Error ? err.message : err
+        }`,
       );
     }
   }
@@ -1961,7 +2052,8 @@ export class DataLayerFeaturesController {
         where: { id: args.creator.id },
         select: { fullName: true, username: true },
       });
-      const createdByName = creatorRow?.fullName || creatorRow?.username || 'Someone';
+      const createdByName =
+        creatorRow?.fullName || creatorRow?.username || 'Someone';
       await this.sendCreatedNotifications(
         dc.ownerId,
         'data_collection_feature_created',
@@ -2018,7 +2110,9 @@ export class DataLayerFeaturesController {
     // layer's owner and admins may rewrite them in bulk.
     if (
       !canEditGpsReviewFields(user, item) &&
-      gpsReviewFieldNames((layer.fields ?? []) as FeatureField[]).has(body.outputName)
+      gpsReviewFieldNames((layer.fields ?? []) as FeatureField[]).has(
+        body.outputName,
+      )
     ) {
       throw new ForbiddenException(
         'The GPS accuracy columns can be changed in bulk only by the layer owner or an admin.',
@@ -2051,13 +2145,12 @@ export class DataLayerFeaturesController {
     @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     assertFeatureIdShape(featureId);
-    const {
-      scope: shareScope,
-      isTable,
-      geoLimit,
-      layer,
-      item,
-    } = await this.assertV3Layer(user, itemId, layerId, 'write');
+    const { scope: shareScope, isTable, geoLimit, layer, item } = await this.assertV3Layer(
+      user,
+      itemId,
+      layerId,
+      'write',
+    );
     if (body.geometry !== undefined) {
       assertGeometryFamilies(layer.geometryType, [body.geometry]);
     }
@@ -2084,20 +2177,25 @@ export class DataLayerFeaturesController {
     // check because a row already accepted yesterday shouldn't fail
     // an attribute edit today even if the boundary tightened.
     if (body.geometry !== undefined) {
-      await this.assertGeometriesInsideLimit(geoLimit, isTable, [body.geometry]);
+      await this.assertGeometriesInsideLimit(geoLimit, isTable, [
+        body.geometry,
+      ]);
     }
     const patch: { geometry?: unknown; properties?: Record<string, unknown> } = {};
     if (body.geometry !== undefined) patch.geometry = body.geometry;
-    if (body.properties !== undefined) {
-      patch.properties = body.properties as Record<string, unknown>;
-    }
+    if (body.properties !== undefined) patch.properties = body.properties as Record<string, unknown>;
     // The layer's owner and admins may change the GPS review fields on
     // any row; everyone else only on rows they created (the service
     // drops them from a patch to someone else's row).
     const ownRowOnlyFields = canEditGpsReviewFields(user, item)
       ? undefined
       : gpsReviewFieldNames((layer.fields ?? []) as FeatureField[]);
-    const ownEditWindow = await this.ownEditWindowFor(user, itemId, scope, dataCollectionId);
+    const ownEditWindow = await this.ownEditWindowFor(
+      user,
+      itemId,
+      scope,
+      dataCollectionId,
+    );
     return this.v3.updateFeature(itemId, layerId, featureId, patch, user, {
       shareScope: featureScopeFilter(scope),
       isTable,
@@ -2126,7 +2224,12 @@ export class DataLayerFeaturesController {
     @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     assertFeatureIdShape(featureId);
-    const { scope: shareScope, isTable } = await this.assertV3Layer(user, itemId, layerId, 'write');
+    const { scope: shareScope, isTable } = await this.assertV3Layer(
+      user,
+      itemId,
+      layerId,
+      'write',
+    );
     let scope = shareScope;
     if (editorId) {
       const policy = await this.editorPolicy.assertAllows({
@@ -2138,7 +2241,12 @@ export class DataLayerFeaturesController {
       });
       if (policy.ownRowsOnly) scope = { ...scope, rowScope: 'own' };
     }
-    const ownEditWindow = await this.ownEditWindowFor(user, itemId, scope, dataCollectionId);
+    const ownEditWindow = await this.ownEditWindowFor(
+      user,
+      itemId,
+      scope,
+      dataCollectionId,
+    );
     if (body?.checkOnly === true) {
       // Dry run returns a JSON body (200); a real delete stays 204.
       return this.v3.deleteFeature(itemId, layerId, featureId, user, {
@@ -2208,9 +2316,14 @@ export class DataLayerFeaturesController {
       parsed.parentLayerId,
       'read',
     );
-    for (const name of [parsed.parentField, ...whereFieldNames(parsed.parentWhere)]) {
+    for (const name of [
+      parsed.parentField,
+      ...whereFieldNames(parsed.parentWhere),
+    ]) {
       if (!schemaHasField(parent.layer, name)) {
-        throw new BadRequestException(`"${name}" is not a field on the related layer.`);
+        throw new BadRequestException(
+          `"${name}" is not a field on the related layer.`,
+        );
       }
     }
     // Row scope on the parent has no expression inside the semi-join
@@ -2230,7 +2343,9 @@ export class DataLayerFeaturesController {
       parentLayerId: parsed.parentLayerId,
       ...(parsed.parentBbox ? { parentBbox: parsed.parentBbox } : {}),
       ...(parsed.parentWhere ? { parentWhere: parsed.parentWhere } : {}),
-      ...(parent.geoLimit ? { parentGeoLimit: parent.geoLimit as GeoJsonGeometry } : {}),
+      ...(parent.geoLimit
+        ? { parentGeoLimit: parent.geoLimit as GeoJsonGeometry }
+        : {}),
     };
   }
 
@@ -2252,7 +2367,13 @@ export class DataLayerFeaturesController {
     dataCollectionId: string | undefined,
   ): Promise<OwnEditWindow | undefined> {
     if (!dataCollectionId || scope.rowScope !== 'own') return undefined;
-    const dc = await linkedDataCollection(this.prisma, this.items, user, dataCollectionId, itemId);
+    const dc = await linkedDataCollection(
+      this.prisma,
+      this.items,
+      user,
+      dataCollectionId,
+      itemId,
+    );
     return dc ? { window: dc.ownEditWindow } : undefined;
   }
 
@@ -2351,12 +2472,16 @@ export class DataLayerFeaturesController {
       }>;
     } | null;
     if (data?.version !== 3) {
-      throw new NotFoundException('Item is not a v3 multi-layer data_layer');
+      throw new NotFoundException(
+        'Item is not a v3 multi-layer data_layer',
+      );
     }
     const layers = data.layers ?? [];
     const layer = layers.find((l) => l.id === layerId);
     if (!layer) {
-      throw new NotFoundException(`Layer ${layerId} is not part of this item's schema`);
+      throw new NotFoundException(
+        `Layer ${layerId} is not part of this item's schema`,
+      );
     }
     if (mode === 'write') {
       // Authoritative edit gate: same helper update() uses.
@@ -2428,13 +2553,14 @@ async function* mapBatches(
  * runs collapse and the stem is length-capped so a florid title
  * cannot produce an unwieldy or header-breaking filename.
  */
-function exportFilenameStem(item: { title: string; data: unknown }, layerId: string): string {
+function exportFilenameStem(
+  item: { title: string; data: unknown },
+  layerId: string,
+): string {
   const layers =
-    (
-      item.data as {
-        layers?: Array<{ id: string; name?: string; label?: string }>;
-      } | null
-    )?.layers ?? [];
+    (item.data as {
+      layers?: Array<{ id: string; name?: string; label?: string }>;
+    } | null)?.layers ?? [];
   const layerMeta = layers.find((l) => l.id === layerId);
   const layerPart = layerMeta?.label || layerMeta?.name || layerId;
   const stem = `${item.title}_${layerPart}`
@@ -2473,7 +2599,9 @@ function looksLikeGeoJsonGeometry(g: unknown): boolean {
     return Array.isArray(o.geometries) && o.geometries.every(looksLikeGeoJsonGeometry);
   }
   return (
-    typeof o.type === 'string' && GEOJSON_GEOMETRY_TYPES.has(o.type) && Array.isArray(o.coordinates)
+    typeof o.type === 'string' &&
+    GEOJSON_GEOMETRY_TYPES.has(o.type) &&
+    Array.isArray(o.coordinates)
   );
 }
 
@@ -2511,7 +2639,8 @@ function layerHasParentFk(
   fieldName: string,
 ): boolean {
   if (!layer) return false;
-  return typeof layer.parentFkColumn === 'string' && layer.parentFkColumn === fieldName;
+  return typeof layer.parentFkColumn === 'string'
+    && layer.parentFkColumn === fieldName;
 }
 
 /**
@@ -2521,7 +2650,9 @@ function layerHasParentFk(
  * than a uuid. Underscore-prefixed keys (system metadata) are
  * skipped. Falls back to a short literal when nothing's available.
  */
-function pickFeatureSummary(properties: Record<string, unknown> | undefined): string {
+function pickFeatureSummary(
+  properties: Record<string, unknown> | undefined,
+): string {
   if (!properties) return '(no attributes)';
   for (const [k, v] of Object.entries(properties)) {
     if (k.startsWith('_')) continue;
@@ -2531,3 +2662,4 @@ function pickFeatureSummary(properties: Record<string, unknown> | undefined): st
   }
   return '(no attributes)';
 }
+

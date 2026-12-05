@@ -26,13 +26,20 @@ import {
   type ResolvedPickLists,
 } from '@gratis-gis/shared-types';
 
-import { assertInsideOwnEditWindow, type OwnEditWindow } from './own-edit-window.js';
+import {
+  assertInsideOwnEditWindow,
+  type OwnEditWindow,
+} from './own-edit-window.js';
+import { dropGpsReviewFieldsOnPeerRow } from './gps-accuracy-flag.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { expressionTimeZone } from '../expressions/time-zone.js';
 import { ExpressionsService } from '../expressions/expressions.service.js';
 import { parseIntEnv } from '../common/env.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
-import { SharingService, type FeatureScopeFilter } from '../items/sharing.service.js';
+import {
+  SharingService,
+  type FeatureScopeFilter,
+} from '../items/sharing.service.js';
 import { DerivedLayerCacheRefreshService } from '../derived-layers/cache-refresh.service.js';
 import {
   ItemBboxRefreshService,
@@ -150,7 +157,9 @@ export class FeatureConflictException extends ConflictException {
           ? 'This feature was deleted by someone else since you last read it.'
           : 'This feature was changed by someone else since you last read it.',
       current,
-      ...(extras.losingSide !== undefined ? { losingSide: extras.losingSide } : {}),
+      ...(extras.losingSide !== undefined
+        ? { losingSide: extras.losingSide }
+        : {}),
       ...(extras.conflictArtifactId !== undefined
         ? { conflictArtifactId: extras.conflictArtifactId }
         : {}),
@@ -189,12 +198,16 @@ interface LayerSchemaMemo {
 export function parseAsOf(at: string): Date {
   const d = new Date(at);
   if (!Number.isFinite(d.getTime())) {
-    throw new BadRequestException('at must be an RFC 3339 timestamp, e.g. 2026-08-01T00:00:00Z.');
+    throw new BadRequestException(
+      'at must be an RFC 3339 timestamp, e.g. 2026-08-01T00:00:00Z.',
+    );
   }
   return d;
 }
 
-function stripUnderscoreKeys(props: Record<string, unknown>): Record<string, unknown> {
+function stripUnderscoreKeys(
+  props: Record<string, unknown>,
+): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(props)) {
     if (!k.startsWith('_')) out[k] = v;
@@ -245,7 +258,10 @@ export class DataLayerFeaturesService {
   }
 
   /** Current syncVersion for a v3 layer, or 0 when absent. */
-  async readLayerSyncVersion(itemId: string, layerId: string): Promise<number> {
+  async readLayerSyncVersion(
+    itemId: string,
+    layerId: string,
+  ): Promise<number> {
     const row = await this.prisma.item.findFirst({
       where: { id: itemId },
       select: { data: true },
@@ -292,9 +308,11 @@ export class DataLayerFeaturesService {
    */
   private readonly schemaMemo = new Map<string, LayerSchemaMemo>();
   private static readonly SCHEMA_MEMO_MAX = 2_000;
-  private static readonly SCHEMA_MEMO_TTL_MS = parseIntEnv('LAYER_SCHEMA_CACHE_TTL_MS', 60_000, {
-    min: 1,
-  });
+  private static readonly SCHEMA_MEMO_TTL_MS = parseIntEnv(
+    'LAYER_SCHEMA_CACHE_TTL_MS',
+    60_000,
+    { min: 1 },
+  );
 
   /**
    * The layer's declared fields plus any pick lists its domains point
@@ -367,8 +385,7 @@ export class DataLayerFeaturesService {
   ): Promise<{ schema: LayerSchema; stamps: Record<string, number> | null }> {
     const empty = { schema: { fields: [], pickLists: {} }, stamps: null };
     // Item ids are UUIDs. Anything else cannot name an item, and is never used as a key below.
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId))
-      return empty;
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId)) return empty;
     const item = await this.prisma.item.findFirst({
       where: { id: itemId },
       select: { data: true, ownerId: true, updatedAt: true },
@@ -409,7 +426,9 @@ export class DataLayerFeaturesService {
         );
       }
     }
-    const refIds = [...new Set(refDomains.map((d) => d.pickListItemId).filter((id) => isUuid(id)))];
+    const refIds = [
+      ...new Set(refDomains.map((d) => d.pickListItemId).filter((id) => isUuid(id))),
+    ];
     if (refIds.length === 0) return { schema: { fields, pickLists: {} }, stamps };
 
     // Resolve the referenced lists AS THE LAYER'S OWNER would see them.
@@ -427,7 +446,9 @@ export class DataLayerFeaturesService {
     // The owner, not the caller: a share recipient writing a row must
     // be judged by the same domain the owner authored, or two people
     // editing the same layer would be held to different rules.
-    const owner = item.ownerId ? await this.authSync.principalForUserId(item.ownerId) : null;
+    const owner = item.ownerId
+      ? await this.authSync.principalForUserId(item.ownerId)
+      : null;
     const lists = owner
       ? await this.prisma.item.findMany({
           where: {
@@ -539,7 +560,8 @@ export class DataLayerFeaturesService {
     opts: { schema?: LayerSchema; context?: string } = {},
   ): Promise<Array<Record<string, unknown> | undefined>> {
     const originals = inputs.map((f) => f.properties);
-    const { fields, pickLists } = opts.schema ?? (await this.loadLayerSchema(itemId, layerId));
+    const { fields, pickLists } =
+      opts.schema ?? (await this.loadLayerSchema(itemId, layerId));
     if (fields.length === 0) return originals;
 
     const declaresSubmittedBy = fields.some((f) => f.name === 'submitted_by');
@@ -581,7 +603,9 @@ export class DataLayerFeaturesService {
         pickLists,
       });
       if (!result.ok) {
-        throw new BadRequestException(rowLabel(i) + describeViolations(result.violations));
+        throw new BadRequestException(
+          rowLabel(i) + describeViolations(result.violations),
+        );
       }
       if (result.unknownFields.length > 0) {
         const key = `${itemId}:${layerId}:${[...result.unknownFields].sort().join(',')}`;
@@ -641,13 +665,21 @@ export class DataLayerFeaturesService {
       layerId,
       ...(opts.at !== undefined ? { asOf: parseAsOf(opts.at) } : {}),
       ...(opts.bbox !== undefined ? { bbox: opts.bbox } : {}),
-      ...(opts.geoLimit !== undefined ? { geoLimit: opts.geoLimit as GeoJsonGeometry } : {}),
+      ...(opts.geoLimit !== undefined
+        ? { geoLimit: opts.geoLimit as GeoJsonGeometry }
+        : {}),
       ...(opts.boundaryClip !== undefined
         ? { boundaryClip: opts.boundaryClip as GeoJsonGeometry }
         : {}),
-      ...(opts.ownRowsOnly !== undefined ? { ownRowsOnly: opts.ownRowsOnly } : {}),
-      ...(opts.parentFkFilter !== undefined ? { parentFkFilter: opts.parentFkFilter } : {}),
-      ...(opts.timeFilter !== undefined ? { timeFilter: opts.timeFilter } : {}),
+      ...(opts.ownRowsOnly !== undefined
+        ? { ownRowsOnly: opts.ownRowsOnly }
+        : {}),
+      ...(opts.parentFkFilter !== undefined
+        ? { parentFkFilter: opts.parentFkFilter }
+        : {}),
+      ...(opts.timeFilter !== undefined
+        ? { timeFilter: opts.timeFilter }
+        : {}),
       ...(opts.isTable === true ? { isTable: true } : {}),
       ...(opts.entity !== undefined ? { entity: opts.entity } : {}),
       ...(opts.limit !== undefined ? { limit: opts.limit } : {}),
@@ -683,13 +715,21 @@ export class DataLayerFeaturesService {
       layerId,
       ...(opts.at !== undefined ? { asOf: parseAsOf(opts.at) } : {}),
       ...(opts.bbox !== undefined ? { bbox: opts.bbox } : {}),
-      ...(opts.geoLimit !== undefined ? { geoLimit: opts.geoLimit as GeoJsonGeometry } : {}),
+      ...(opts.geoLimit !== undefined
+        ? { geoLimit: opts.geoLimit as GeoJsonGeometry }
+        : {}),
       ...(opts.boundaryClip !== undefined
         ? { boundaryClip: opts.boundaryClip as GeoJsonGeometry }
         : {}),
-      ...(opts.ownRowsOnly !== undefined ? { ownRowsOnly: opts.ownRowsOnly } : {}),
-      ...(opts.parentFkFilter !== undefined ? { parentFkFilter: opts.parentFkFilter } : {}),
-      ...(opts.timeFilter !== undefined ? { timeFilter: opts.timeFilter } : {}),
+      ...(opts.ownRowsOnly !== undefined
+        ? { ownRowsOnly: opts.ownRowsOnly }
+        : {}),
+      ...(opts.parentFkFilter !== undefined
+        ? { parentFkFilter: opts.parentFkFilter }
+        : {}),
+      ...(opts.timeFilter !== undefined
+        ? { timeFilter: opts.timeFilter }
+        : {}),
       ...(opts.isTable === true ? { isTable: true } : {}),
       ...(pageSize !== undefined ? { pageSize } : {}),
     });
@@ -725,13 +765,21 @@ export class DataLayerFeaturesService {
       layerId,
       ...(opts.at !== undefined ? { asOf: parseAsOf(opts.at) } : {}),
       ...(opts.bbox !== undefined ? { bbox: opts.bbox } : {}),
-      ...(opts.geoLimit !== undefined ? { geoLimit: opts.geoLimit as GeoJsonGeometry } : {}),
+      ...(opts.geoLimit !== undefined
+        ? { geoLimit: opts.geoLimit as GeoJsonGeometry }
+        : {}),
       ...(opts.boundaryClip !== undefined
         ? { boundaryClip: opts.boundaryClip as GeoJsonGeometry }
         : {}),
-      ...(opts.ownRowsOnly !== undefined ? { ownRowsOnly: opts.ownRowsOnly } : {}),
-      ...(opts.parentFkFilter !== undefined ? { parentFkFilter: opts.parentFkFilter } : {}),
-      ...(opts.timeFilter !== undefined ? { timeFilter: opts.timeFilter } : {}),
+      ...(opts.ownRowsOnly !== undefined
+        ? { ownRowsOnly: opts.ownRowsOnly }
+        : {}),
+      ...(opts.parentFkFilter !== undefined
+        ? { parentFkFilter: opts.parentFkFilter }
+        : {}),
+      ...(opts.timeFilter !== undefined
+        ? { timeFilter: opts.timeFilter }
+        : {}),
       ...(opts.isTable === true ? { isTable: true } : {}),
       ...(page.after != null ? { after: page.after } : {}),
       ...(page.pageSize !== undefined ? { pageSize: page.pageSize } : {}),
@@ -799,7 +847,9 @@ export class DataLayerFeaturesService {
           source,
           ...(f.globalId !== undefined ? { globalId: f.globalId } : {}),
           ...(validated[i] !== undefined ? { properties: validated[i] } : {}),
-          ...(f.geometry !== undefined ? { geometry: f.geometry as GeoJsonGeometry | null } : {}),
+          ...(f.geometry !== undefined
+            ? { geometry: f.geometry as GeoJsonGeometry | null }
+            : {}),
         }));
         const written = await this.dataLayer.writeFeaturesCreateIdempotent(args, tx);
         const inserted = written.filter((w) => !w.deduplicated).length;
@@ -811,7 +861,9 @@ export class DataLayerFeaturesService {
     const deduplicated = written.length - inserted;
     this.log.log(
       `Inserted ${inserted} features into data_layer:${itemId}:${layerId}` +
-        (deduplicated > 0 ? ` (${deduplicated} deduplicated by globalId)` : ''),
+        (deduplicated > 0
+          ? ` (${deduplicated} deduplicated by globalId)`
+          : ''),
     );
 
     // Lazy-grow buffer-by-field caches on any derived layer that
@@ -926,16 +978,10 @@ export class DataLayerFeaturesService {
       `Feed refresh of data_layer:${itemId}:${layerId}: ${change.creates.length} added, ` +
         `${change.updates.length} updated, ${change.deletes.length} removed`,
     );
-    const changed = [
-      ...change.creates.map((c) => c.properties),
-      ...change.updates.map((u) => u.properties),
-    ];
+    const changed = [...change.creates.map((c) => c.properties), ...change.updates.map((u) => u.properties)];
     if (changed.length > 0) void this.cacheRefresh.notifySourceWrite(itemId, layerId, changed);
     if (change.creates.length > 0) {
-      this.scheduleBboxRefresh(itemId, {
-        kind: 'insert',
-        geometries: change.creates.map((c) => c.geometry),
-      });
+      this.scheduleBboxRefresh(itemId, { kind: 'insert', geometries: change.creates.map((c) => c.geometry) });
     }
     if (change.updates.length > 0) {
       this.scheduleBboxRefresh(itemId, {
@@ -945,10 +991,7 @@ export class DataLayerFeaturesService {
       });
     }
     if (change.deletes.length > 0) {
-      this.scheduleBboxRefresh(itemId, {
-        kind: 'delete',
-        geometries: change.deletes.map((d) => d.geometry),
-      });
+      this.scheduleBboxRefresh(itemId, { kind: 'delete', geometries: change.deletes.map((d) => d.geometry) });
     }
     return {
       created: change.creates.length,
@@ -1005,7 +1048,9 @@ export class DataLayerFeaturesService {
       principal,
       ...(f.globalId !== undefined ? { globalId: f.globalId } : {}),
       ...(validated[i] !== undefined ? { properties: validated[i] } : {}),
-      ...(f.geometry !== undefined ? { geometry: f.geometry as GeoJsonGeometry | null } : {}),
+      ...(f.geometry !== undefined
+        ? { geometry: f.geometry as GeoJsonGeometry | null }
+        : {}),
     }));
 
     const written = await this.dataLayer.copyFeaturesCreate(args, writer);
@@ -1081,13 +1126,17 @@ export class DataLayerFeaturesService {
       ...(args.dir !== undefined ? { dir: args.dir } : {}),
       limit: args.limit ?? 5000,
       ...(args.entityIds !== undefined ? { entityIds: args.entityIds } : {}),
-      ...(args.geoLimit !== undefined ? { geoLimit: args.geoLimit as GeoJsonGeometry } : {}),
+      ...(args.geoLimit !== undefined
+        ? { geoLimit: args.geoLimit as GeoJsonGeometry }
+        : {}),
       ...(args.boundaryClip !== undefined
         ? { boundaryClip: args.boundaryClip as GeoJsonGeometry }
         : {}),
       ...(args.isTable === true ? { isTable: true } : {}),
       ...(args.where !== undefined ? { where: args.where } : {}),
-      ...(args.ownRowsOnly !== undefined ? { ownRowsOnly: args.ownRowsOnly } : {}),
+      ...(args.ownRowsOnly !== undefined
+        ? { ownRowsOnly: args.ownRowsOnly }
+        : {}),
       ...(args.asOf !== undefined ? { asOf: args.asOf } : {}),
       ...(args.via !== undefined ? { via: args.via } : {}),
     });
@@ -1173,15 +1222,21 @@ export class DataLayerFeaturesService {
       ...(args.where !== undefined ? { where: args.where } : {}),
       ...(args.via !== undefined ? { via: args.via } : {}),
       ...(args.bin !== undefined ? { bin: args.bin } : {}),
-      ...(args.geoLimit !== undefined ? { geoLimit: args.geoLimit as GeoJsonGeometry } : {}),
+      ...(args.geoLimit !== undefined
+        ? { geoLimit: args.geoLimit as GeoJsonGeometry }
+        : {}),
       ...(args.boundaryClip !== undefined
         ? { boundaryClip: args.boundaryClip as GeoJsonGeometry }
         : {}),
-      ...(args.areaOfInterestId !== undefined ? { areaOfInterestId: args.areaOfInterestId } : {}),
+      ...(args.areaOfInterestId !== undefined
+        ? { areaOfInterestId: args.areaOfInterestId }
+        : {}),
       ...(args.areaOfInterestGeometry !== undefined
         ? { areaOfInterestGeometry: args.areaOfInterestGeometry }
         : {}),
-      ...(args.ownRowsOnly !== undefined ? { ownRowsOnly: args.ownRowsOnly } : {}),
+      ...(args.ownRowsOnly !== undefined
+        ? { ownRowsOnly: args.ownRowsOnly }
+        : {}),
       ...(args.limit !== undefined ? { limit: args.limit } : {}),
     });
   }
@@ -1211,11 +1266,15 @@ export class DataLayerFeaturesService {
       q: args.q,
       ...(args.fields !== undefined ? { fields: args.fields } : {}),
       limit: args.limit ?? 8,
-      ...(args.geoLimit !== undefined ? { geoLimit: args.geoLimit as GeoJsonGeometry } : {}),
+      ...(args.geoLimit !== undefined
+        ? { geoLimit: args.geoLimit as GeoJsonGeometry }
+        : {}),
       ...(args.boundaryClip !== undefined
         ? { boundaryClip: args.boundaryClip as GeoJsonGeometry }
         : {}),
-      ...(args.ownRowsOnly !== undefined ? { ownRowsOnly: args.ownRowsOnly } : {}),
+      ...(args.ownRowsOnly !== undefined
+        ? { ownRowsOnly: args.ownRowsOnly }
+        : {}),
     });
   }
 
@@ -1239,11 +1298,15 @@ export class DataLayerFeaturesService {
       itemId,
       layerId,
       entityIds: args.entityIds,
-      ...(args.geoLimit !== undefined ? { geoLimit: args.geoLimit as GeoJsonGeometry } : {}),
+      ...(args.geoLimit !== undefined
+        ? { geoLimit: args.geoLimit as GeoJsonGeometry }
+        : {}),
       ...(args.boundaryClip !== undefined
         ? { boundaryClip: args.boundaryClip as GeoJsonGeometry }
         : {}),
-      ...(args.ownRowsOnly !== undefined ? { ownRowsOnly: args.ownRowsOnly } : {}),
+      ...(args.ownRowsOnly !== undefined
+        ? { ownRowsOnly: args.ownRowsOnly }
+        : {}),
     });
   }
 
@@ -1269,11 +1332,15 @@ export class DataLayerFeaturesService {
       layerId,
       ...(args.where !== undefined ? { where: args.where } : {}),
       ...(args.via !== undefined ? { via: args.via } : {}),
-      ...(args.geoLimit !== undefined ? { geoLimit: args.geoLimit as GeoJsonGeometry } : {}),
+      ...(args.geoLimit !== undefined
+        ? { geoLimit: args.geoLimit as GeoJsonGeometry }
+        : {}),
       ...(args.boundaryClip !== undefined
         ? { boundaryClip: args.boundaryClip as GeoJsonGeometry }
         : {}),
-      ...(args.ownRowsOnly !== undefined ? { ownRowsOnly: args.ownRowsOnly } : {}),
+      ...(args.ownRowsOnly !== undefined
+        ? { ownRowsOnly: args.ownRowsOnly }
+        : {}),
       ...(args.asOf !== undefined ? { asOf: args.asOf } : {}),
     });
   }
@@ -1336,7 +1403,10 @@ export class DataLayerFeaturesService {
       computed?: TileComputed;
     } = {},
   ): Promise<TileResult> {
-    if (opts.zoomRange !== undefined && (z < opts.zoomRange.min || z > opts.zoomRange.max)) {
+    if (
+      opts.zoomRange !== undefined &&
+      (z < opts.zoomRange.min || z > opts.zoomRange.max)
+    ) {
       return { mvt: Buffer.alloc(0), etag: '"empty-zoom"' };
     }
     return this.dataLayer.mvtTile({
@@ -1345,12 +1415,16 @@ export class DataLayerFeaturesService {
       z,
       x,
       y,
-      ...(opts.geoLimit !== undefined ? { geoLimit: opts.geoLimit as GeoJsonGeometry } : {}),
+      ...(opts.geoLimit !== undefined
+        ? { geoLimit: opts.geoLimit as GeoJsonGeometry }
+        : {}),
       ...(opts.boundaryClip !== undefined
         ? { boundaryClip: opts.boundaryClip as GeoJsonGeometry }
         : {}),
       ...(opts.isTable === true ? { isTable: true } : {}),
-      ...(opts.ownRowsOnly !== undefined ? { ownRowsOnly: opts.ownRowsOnly } : {}),
+      ...(opts.ownRowsOnly !== undefined
+        ? { ownRowsOnly: opts.ownRowsOnly }
+        : {}),
       ...(opts.fields ? { fields: opts.fields } : {}),
       ...(opts.where !== undefined ? { where: opts.where } : {}),
       ...(opts.via !== undefined ? { via: opts.via } : {}),
@@ -1400,7 +1474,8 @@ export class DataLayerFeaturesService {
       ownRowOnlyFields?: ReadonlySet<string>;
     } = {},
   ): Promise<
-    DataLayerFeatureOut | { ok: true; headObservationId: string | null; syncVersion: number }
+    | DataLayerFeatureOut
+    | { ok: true; headObservationId: string | null; syncVersion: number }
   > {
     const isTable = opts.isTable === true;
 
@@ -1445,20 +1520,26 @@ export class DataLayerFeaturesService {
       // freeze a stale `_created_at` into attrs.
       const base = stripUnderscoreKeys(existing.properties);
       const patchProps =
-        patch.properties !== undefined &&
-        opts.ownRowOnlyFields &&
-        existing.properties['_created_by'] !== user.id
-          ? Object.fromEntries(
-              Object.entries(patch.properties).filter(([k]) => !opts.ownRowOnlyFields!.has(k)),
+        patch.properties !== undefined
+          ? dropGpsReviewFieldsOnPeerRow(
+              opts.ownRowOnlyFields,
+              patch.properties,
+              existing.properties['_created_by'],
+              user.id,
             )
-          : patch.properties;
+          : undefined;
       const nextProps =
         patchProps !== undefined
           ? {
               ...base,
               ...stripUnderscoreKeys(
-                (await this.validateProperties(itemId, layerId, patchProps, 'patch', user)) ??
+                (await this.validateProperties(
+                  itemId,
+                  layerId,
                   patchProps,
+                  'patch',
+                  user,
+                )) ?? patchProps,
               ),
             }
           : base;
@@ -1506,7 +1587,8 @@ export class DataLayerFeaturesService {
       // concurrent edit to another field is caught there instead of
       // being reverted by this write's whole property bag.
       const head = existing.properties._observation_id;
-      const expectedHead = opts.baseObservationId ?? (typeof head === 'string' ? head : undefined);
+      const expectedHead =
+        opts.baseObservationId ?? (typeof head === 'string' ? head : undefined);
       const principal = { sub: user.id, displayName: user.username ?? '' };
       const committed = await this.dataLayer.commitLayerSync(
         itemId,
@@ -1521,7 +1603,9 @@ export class DataLayerFeaturesService {
               source,
               properties: nextProps,
               geometry: nextGeometry,
-              ...(expectedHead !== undefined ? { expectedHeadObservationId: expectedHead } : {}),
+              ...(expectedHead !== undefined
+                ? { expectedHeadObservationId: expectedHead }
+                : {}),
             },
             tx,
           );
@@ -1589,7 +1673,7 @@ export class DataLayerFeaturesService {
     layerId: string,
     user: AuthUser,
     batch: EditBatch,
-    opts: { shareScope?: FeatureScopeFilter; isTable?: boolean },
+    opts: { shareScope?: FeatureScopeFilter; isTable?: boolean; ownRowOnlyFields?: ReadonlySet<string> },
   ): Promise<EditPlan> {
     const isTable = opts.isTable === true;
     const adds: EditOutcome[] = batch.adds.map(() => ({ ok: true }));
@@ -1613,14 +1697,7 @@ export class DataLayerFeaturesService {
         continue;
       }
       try {
-        const [v] = await this.validateAll(
-          itemId,
-          layerId,
-          [{ properties: a.properties }],
-          'create',
-          user,
-          { schema },
-        );
+        const [v] = await this.validateAll(itemId, layerId, [{ properties: a.properties }], 'create', user, { schema });
         addProps.push(v);
       } catch (err) {
         failEdit(adds, i, 1000, messageOf(err));
@@ -1629,9 +1706,7 @@ export class DataLayerFeaturesService {
     }
 
     // Every update and delete target, read once, inside the write scope.
-    const targetIds = [
-      ...new Set([...batch.updates.map((u) => u.globalId), ...batch.deletes]),
-    ].filter((id) => isUuid(id));
+    const targetIds = [...new Set([...batch.updates.map((u) => u.globalId), ...batch.deletes])].filter((id) => isUuid(id));
     const existing = new Map<string, DataLayerFeatureOut>();
     for (let i = 0; i < targetIds.length; i += 1000) {
       const page = await this.dataLayer.listFeatures({
@@ -1660,28 +1735,19 @@ export class DataLayerFeaturesService {
       }
       touched.add(u.globalId);
       try {
-        const patch =
+        const given =
           u.properties !== undefined
-            ? ((
-                await this.validateAll(
-                  itemId,
-                  layerId,
-                  [{ properties: u.properties }],
-                  'patch',
-                  user,
-                  { schema },
-                )
-              )[0] ?? u.properties)
+            ? dropGpsReviewFieldsOnPeerRow(opts.ownRowOnlyFields, u.properties, cur.properties._created_by, user.id)
+            : undefined;
+        const patch =
+          given !== undefined
+            ? ((await this.validateAll(itemId, layerId, [{ properties: given }], 'patch', user, { schema }))[0] ?? given)
             : {};
         const head = cur.properties._observation_id;
         updateWrites.push({
           i,
           properties: { ...stripUnderscoreKeys(cur.properties), ...stripUnderscoreKeys(patch) },
-          geometry: isTable
-            ? null
-            : u.geometry !== undefined
-              ? u.geometry
-              : (cur.geometry as GeoJsonGeometry | null),
+          geometry: isTable ? null : u.geometry !== undefined ? u.geometry : (cur.geometry as GeoJsonGeometry | null),
           before: cur.geometry,
           ...(typeof head === 'string' ? { head } : {}),
         });
@@ -1707,17 +1773,7 @@ export class DataLayerFeaturesService {
       deleteWrites.push({ i, before: cur.geometry, ...(typeof head === 'string' ? { head } : {}) });
     }
 
-    return {
-      layerId,
-      isTable,
-      batch,
-      addProps,
-      updateWrites,
-      deleteWrites,
-      adds,
-      updates,
-      deletes,
-    };
+    return { layerId, isTable, batch, addProps, updateWrites, deleteWrites, adds, updates, deletes };
   }
 
   /**
@@ -1753,13 +1809,7 @@ export class DataLayerFeaturesService {
                 }
               : o,
           );
-        return {
-          layerId: p.layerId,
-          adds: mark(p.adds),
-          updates: mark(p.updates),
-          deletes: mark(p.deletes),
-          applied: false,
-        };
+        return { layerId: p.layerId, adds: mark(p.adds), updates: mark(p.updates), deletes: mark(p.deletes), applied: false };
       });
     const anyFailed = plans.some((p) => [...p.adds, ...p.updates, ...p.deletes].some((o) => !o.ok));
     if (rollbackOnFailure && anyFailed) return notApplied();
@@ -1810,12 +1860,7 @@ export class DataLayerFeaturesService {
             );
             if ('conflict' in r) {
               if (rollbackOnFailure) throw conflict;
-              failEdit(
-                p.updates,
-                u.i,
-                1000,
-                'Someone else changed this feature since it was read. Refresh and try again.',
-              );
+              failEdit(p.updates, u.i, 1000, 'Someone else changed this feature since it was read. Refresh and try again.');
             } else {
               wroteLayers.add(layerId);
             }
@@ -1835,12 +1880,7 @@ export class DataLayerFeaturesService {
             );
             if ('conflict' in r) {
               if (rollbackOnFailure) throw conflict;
-              failEdit(
-                p.deletes,
-                d.i,
-                1000,
-                'Someone else changed this feature since it was read. Refresh and try again.',
-              );
+              failEdit(p.deletes, d.i, 1000, 'Someone else changed this feature since it was read. Refresh and try again.');
             } else {
               wroteLayers.add(layerId);
             }
@@ -1854,11 +1894,7 @@ export class DataLayerFeaturesService {
         ...r,
         updates: r.updates.map((o) =>
           !o.ok && o.message.startsWith('Not applied')
-            ? {
-                ...o,
-                message:
-                  'Not applied: a feature in this request was changed by someone else since it was read.',
-              }
+            ? { ...o, message: 'Not applied: a feature in this request was changed by someone else since it was read.' }
             : o,
         ),
       }));
@@ -1876,10 +1912,7 @@ export class DataLayerFeaturesService {
       }
       if (p.isTable) continue;
       if (writtenAdds.length > 0) {
-        this.scheduleBboxRefresh(itemId, {
-          kind: 'insert',
-          geometries: writtenAdds.map((i) => p.batch.adds[i]!.geometry),
-        });
+        this.scheduleBboxRefresh(itemId, { kind: 'insert', geometries: writtenAdds.map((i) => p.batch.adds[i]!.geometry) });
       }
       if (writtenUpdates.length > 0) {
         this.scheduleBboxRefresh(itemId, {
@@ -1889,10 +1922,7 @@ export class DataLayerFeaturesService {
         });
       }
       if (writtenDeletes.length > 0) {
-        this.scheduleBboxRefresh(itemId, {
-          kind: 'delete',
-          geometries: writtenDeletes.map((d) => d.before),
-        });
+        this.scheduleBboxRefresh(itemId, { kind: 'delete', geometries: writtenDeletes.map((d) => d.before) });
       }
     }
     return plans.map((p) => result(p, true));
@@ -2065,7 +2095,9 @@ export class DataLayerFeaturesService {
         const idx = data.layers.findIndex((l) => l.id === args.layerId);
         if (idx < 0) return undefined;
         const layer = data.layers[idx]!;
-        const prev = Array.isArray(layer.syncConflicts) ? (layer.syncConflicts as unknown[]) : [];
+        const prev = Array.isArray(layer.syncConflicts)
+          ? (layer.syncConflicts as unknown[])
+          : [];
         const nextConflicts = trimConflictRing([...prev, entry].slice(-MAX_SYNC_CONFLICTS));
         const nextLayers = data.layers.slice();
         nextLayers[idx] = { ...layer, syncConflicts: nextConflicts };
@@ -2143,7 +2175,9 @@ export class DataLayerFeaturesService {
       });
       if (updated.count === 1) return { dismissed: true };
     }
-    throw new ConflictException('Could not dismiss that sync conflict; try again.');
+    throw new ConflictException(
+      'Could not dismiss that sync conflict; try again.',
+    );
   }
 
   /**
@@ -2200,7 +2234,9 @@ export class DataLayerFeaturesService {
       ast = parseExpression(args.expression);
     } catch (err) {
       if (err instanceof ExpressionError) {
-        throw new BadRequestException(`expression: ${err.message} (at character ${err.pos + 1})`);
+        throw new BadRequestException(
+          `expression: ${err.message} (at character ${err.pos + 1})`,
+        );
       }
       throw err;
     }
@@ -2216,7 +2252,9 @@ export class DataLayerFeaturesService {
     if (args.scope === 'selection') {
       const ids = args.selectedIds ?? [];
       if (ids.length === 0) {
-        throw new BadRequestException("scope 'selection' requires a non-empty selectedIds list");
+        throw new BadRequestException(
+          "scope 'selection' requires a non-empty selectedIds list",
+        );
       }
       if (ids.length > MAX_CALC_FIELD_ROWS) {
         throw new BadRequestException(
@@ -2224,7 +2262,9 @@ export class DataLayerFeaturesService {
         );
       }
       if (ids.some((id) => !isUuid(id))) {
-        throw new BadRequestException('selectedIds must be feature ids (UUIDs)');
+        throw new BadRequestException(
+          'selectedIds must be feature ids (UUIDs)',
+        );
       }
       selectionIds = ids;
     }
@@ -2337,15 +2377,13 @@ export class DataLayerFeaturesService {
       const oldValue = (f.properties as Record<string, unknown>)[args.outputName];
       let raw: unknown;
       try {
-        raw = sqlValues
-          ? (sqlValues.get(String(f.id)) ?? null)
-          : evaluateExpressionValue(ast, {
-              ...checkOpts,
-              properties: f.properties as Record<string, unknown>,
-              geometry: f.geometry ?? null,
-              as: args.outputType,
-              timeZone,
-            });
+        raw = sqlValues ? (sqlValues.get(String(f.id)) ?? null) : evaluateExpressionValue(ast, {
+          ...checkOpts,
+          properties: f.properties as Record<string, unknown>,
+          geometry: f.geometry ?? null,
+          as: args.outputType,
+          timeZone,
+        });
       } catch {
         errors += 1;
         raw = null;
@@ -2378,7 +2416,9 @@ export class DataLayerFeaturesService {
       if (sample.length < 5) {
         sample.push({ id: String(f.id), oldValue, newValue: coerced });
       }
-      const cleanedProps = stripUnderscoreKeys(f.properties as Record<string, unknown>);
+      const cleanedProps = stripUnderscoreKeys(
+        f.properties as Record<string, unknown>,
+      );
       updates.push({
         id: String(f.id),
         newProperties: { ...cleanedProps, [args.outputName]: coerced },
@@ -2408,18 +2448,16 @@ export class DataLayerFeaturesService {
     const fenced = updates.flatMap((u) => {
       const head = headById.get(u.id);
       if (typeof head !== 'string') return [];
-      return [
-        {
-          itemId: args.itemId,
-          layerId: args.layerId,
-          globalId: u.id,
-          principal,
-          source: { kind: 'data_layer:write', details: { syncVersion: 0 } },
-          properties: u.newProperties,
-          geometry: u.geometry,
-          expectedHeadObservationId: head,
-        },
-      ];
+      return [{
+        itemId: args.itemId,
+        layerId: args.layerId,
+        globalId: u.id,
+        principal,
+        source: { kind: 'data_layer:write', details: { syncVersion: 0 } },
+        properties: u.newProperties,
+        geometry: u.geometry,
+        expectedHeadObservationId: head,
+      }];
     });
     const committed = await this.dataLayer.commitLayerSync(
       args.itemId,
@@ -2441,7 +2479,9 @@ export class DataLayerFeaturesService {
         op: 'update',
         current: current ?? null,
         losingSide: null,
-        ...(conflict.headObservationId ? { baseObservationId: conflict.headObservationId } : {}),
+        ...(conflict.headObservationId
+          ? { baseObservationId: conflict.headObservationId }
+          : {}),
       });
     }
     const appliedRows = committed.value.applied.length;
@@ -2454,9 +2494,13 @@ export class DataLayerFeaturesService {
       void this.cacheRefresh.notifySourceWrite(
         args.itemId,
         args.layerId,
-        updates.filter((u) => !conflictIds.has(u.id)).map((u) => u.newProperties),
+        updates
+          .filter((u) => !conflictIds.has(u.id))
+          .map((u) => u.newProperties),
       );
-      const geometries = updates.filter((u) => !conflictIds.has(u.id)).map((u) => u.geometry);
+      const geometries = updates
+        .filter((u) => !conflictIds.has(u.id))
+        .map((u) => u.geometry);
       this.scheduleBboxRefresh(args.itemId, {
         kind: 'update',
         before: geometries,
@@ -2525,7 +2569,9 @@ export class DataLayerFeaturesService {
       limit: limit + 1, // probe one past so we can set truncated
       ...(opts.geoLimit !== undefined ? { geoLimit: opts.geoLimit } : {}),
       ...(opts.bbox !== undefined ? { bbox: opts.bbox } : {}),
-      ...(opts.ownRowsOnly === true && opts.userId ? { ownRowsOnly: { userId: opts.userId } } : {}),
+      ...(opts.ownRowsOnly === true && opts.userId
+        ? { ownRowsOnly: { userId: opts.userId } }
+        : {}),
       ...(opts.isTable === true ? { isTable: true } : {}),
     });
     const truncated = changes.length > limit;
@@ -2548,7 +2594,10 @@ export class DataLayerFeaturesService {
 const FIELD_NAME_RE = /^[a-z_][a-z0-9_]*$/i;
 const MAX_CALC_FIELD_ROWS = 10_000;
 
-function coerceOutputValue(raw: unknown, outputType: 'number' | 'string' | 'boolean'): unknown {
+function coerceOutputValue(
+  raw: unknown,
+  outputType: 'number' | 'string' | 'boolean',
+): unknown {
   if (raw === null || raw === undefined) return null;
   if (outputType === 'number') {
     const n = Number(raw);
@@ -2574,9 +2623,7 @@ export const SYNC_CONFLICT_RING_MAX_BYTES = 512 * 1024;
  * fit, or only a note that it was too large; the feature history still
  * holds every version.
  */
-export function boundConflictSide<T>(
-  side: T,
-): T | { truncated: true; bytes: number; id?: unknown; properties?: unknown } {
+export function boundConflictSide<T>(side: T): T | { truncated: true; bytes: number; id?: unknown; properties?: unknown } {
   if (side === null || side === undefined) return side;
   const bytes = Buffer.byteLength(JSON.stringify(side), 'utf8');
   if (bytes <= SYNC_CONFLICT_SIDE_MAX_BYTES) return side;
@@ -2587,9 +2634,7 @@ export function boundConflictSide<T>(
     truncated: true,
     bytes,
     ...(s.id !== undefined ? { id: s.id } : {}),
-    ...(props !== undefined && propsBytes <= SYNC_CONFLICT_SIDE_MAX_BYTES
-      ? { properties: props }
-      : {}),
+    ...(props !== undefined && propsBytes <= SYNC_CONFLICT_SIDE_MAX_BYTES ? { properties: props } : {}),
   };
 }
 
@@ -2606,21 +2651,14 @@ export function trimConflictRing<T>(ring: T[]): T[] {
 
 /** One `applyEdits` batch on a sublayer, already in GeoJSON. */
 export interface EditBatch {
-  adds: Array<{
-    globalId?: string;
-    properties: Record<string, unknown>;
-    geometry: GeoJsonGeometry | null;
-  }>;
-  updates: Array<{
-    globalId: string;
-    properties?: Record<string, unknown>;
-    geometry?: GeoJsonGeometry | null;
-  }>;
+  adds: Array<{ globalId?: string; properties: Record<string, unknown>; geometry: GeoJsonGeometry | null }>;
+  updates: Array<{ globalId: string; properties?: Record<string, unknown>; geometry?: GeoJsonGeometry | null }>;
   deletes: string[];
 }
 
 export type EditOutcome =
-  { ok: true; globalId?: string } | { ok: false; globalId?: string; code: number; message: string };
+  | { ok: true; globalId?: string }
+  | { ok: false; globalId?: string; code: number; message: string };
 
 /** A checked batch, ready for commitEditPlans. */
 export interface EditPlan {
