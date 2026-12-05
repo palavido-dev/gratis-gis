@@ -38,6 +38,7 @@ import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.capture.FieldEnginePlacement
 import org.gratisgis.field.feature.capture.GeometryEditOverlay
 import org.gratisgis.field.feature.capture.GeometryEditViewModel
+import org.gratisgis.field.feature.capture.NavigateOverlay
 import org.gratisgis.field.feature.capture.VertexEdit
 import org.gratisgis.field.feature.forms.R as FormsR
 import org.gratisgis.field.feature.forms.ui.FormCallbacks
@@ -82,6 +83,7 @@ fun FeatureHost(
           swatch = ref.swatch,
           onEdit = { onChange(ref.inMode(FeatureMode.Edit)) },
           onMove = { onChange(ref.inMode(FeatureMode.Move)) },
+          onNavigate = { onChange(ref.inMode(FeatureMode.Navigate)) },
           onClose = { onChange(null) },
           onDeleted = {
             refreshMap()
@@ -156,6 +158,28 @@ fun FeatureHost(
             attachments = org.gratisgis.field.feature.forms.ui.FormAttachments(st.attachments, st.canAttach, st.existingAttachments),
           )
           }
+        }
+      }
+
+      FeatureMode.Navigate -> {
+        val loader = remember { FeatureLoader(app) }
+        val feature by produceState<LoadedFeature?>(null, ref.openId) { value = loader.load(ref) }
+        val loaded = feature
+        // Back goes to the details, as from the other modes; the feature stays picked out.
+        BackHandler { onChange(ref.inMode(FeatureMode.Details)) }
+        LaunchedEffect(loaded) {
+          val shape = VertexEdit.of(loaded?.geometry)
+          if (shape != null) controller.setSketch(org.gratisgis.field.feature.map.MapSketch.editing(shape.kind, shape.vertices, null))
+        }
+        DisposableEffect(ref.openId) { onDispose { controller.clearSketch() } }
+        if (loaded != null) {
+          NavigateOverlay(
+            location = app.locationSource,
+            geometry = loaded.geometry,
+            title = loaded.layer.label,
+            onClose = { onChange(null) },
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = headerBottom() + 48.dp),
+          )
         }
       }
 

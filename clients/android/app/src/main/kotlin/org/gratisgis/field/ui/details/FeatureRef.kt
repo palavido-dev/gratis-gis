@@ -10,7 +10,7 @@ import kotlinx.serialization.json.put
 import java.util.UUID
 
 /** What the person is doing with the feature they tapped. */
-enum class FeatureMode { Details, Edit, Move }
+enum class FeatureMode { Details, Edit, Move, Navigate }
 
 /**
  * The feature on screen over the map, and what is being done with it.

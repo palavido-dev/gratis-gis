@@ -46,6 +46,7 @@
     <string name="details_queued_note">Not sent yet. It uploads when there is signal.</string>
     <string name="details_edit">Edit</string>
     <string name="details_move">Move</string>
+    <string name="details_navigate">Navigate</string>
     <string name="details_delete">Delete</string>
     <string name="details_delete_title">Delete this feature?</string>
     <string name="details_delete_body">It leaves the map now and is deleted on the portal when it uploads.</string>

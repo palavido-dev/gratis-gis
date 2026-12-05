@@ -63,4 +63,14 @@
     <string name="capture_stream_paused">Paused</string>
     <string name="capture_stream_status">%1$s: a vertex every %2$s of walking. You can still add vertices by hand.</string>
     <string name="capture_stream_skipped">%1$d fixes skipped, looser than %2$s m.</string>
+    <string name="navigate_heading_to">Heading to %1$s</string>
+    <string name="navigate_waiting">Waiting for GPS</string>
+    <string name="navigate_arrived">You\'re here</string>
+    <string name="navigate_accuracy">GPS accuracy ±%1$s</string>
+    <string name="navigate_stop">Stop</string>
+    <string name="navigate_no_compass">No compass on this phone. Walk a few steps and the arrow will follow your direction.</string>
+    <string name="navigate_using_course">Arrow follows your walking direction</string>
+    <string name="navigate_using_compass">Arrow follows the phone compass</string>
+    <string name="navigate_calibrate">Compass looks unsteady. Move away from vehicles and metal, or wave the phone in a figure eight.</string>
+    <string name="navigate_gps_rough">GPS is rough right now, so the distance may be off by about the accuracy shown.</string>
 </resources>

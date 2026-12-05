@@ -38,6 +38,8 @@ data class FeatureDetailsState(
   val canEdit: Boolean = false,
   /** Whether the shape can be moved vertex by vertex here. */
   val canMove: Boolean = false,
+  /** The feature has a shape to walk to. */
+  val hasGeometry: Boolean = false,
   /** The own-edit window: Closed hides edit, move and delete, Open says how long is left. */
   val window: EditWindow = EditWindow.Unlimited,
   val confirmDelete: Boolean = false,
@@ -109,6 +111,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
           queued = feature.queued,
           canEdit = open,
           canMove = open && vertexEdit != null,
+          hasGeometry = feature.geometry != null,
           window = window,
           message = form.tooNewMessage,
         )

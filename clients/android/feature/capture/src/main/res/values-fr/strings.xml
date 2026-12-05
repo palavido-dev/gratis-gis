@@ -63,4 +63,14 @@
     <string name="capture_stream_paused">En pause</string>
     <string name="capture_stream_status">%1$s : un sommet tous les %2$s de marche. Vous pouvez toujours en ajouter à la main.</string>
     <string name="capture_stream_skipped">%1$d positions ignorées, moins précises que %2$s m.</string>
+    <string name="navigate_heading_to">En route vers %1$s</string>
+    <string name="navigate_waiting">En attente du GPS</string>
+    <string name="navigate_arrived">Vous y êtes</string>
+    <string name="navigate_accuracy">Précision du GPS ±%1$s</string>
+    <string name="navigate_stop">Arrêter</string>
+    <string name="navigate_no_compass">Cet appareil n\'a pas de boussole. Marchez quelques pas et la flèche suivra votre direction.</string>
+    <string name="navigate_using_course">La flèche suit votre direction de marche</string>
+    <string name="navigate_using_compass">La flèche suit la boussole du téléphone</string>
+    <string name="navigate_calibrate">La boussole semble instable. Éloignez-vous des véhicules et du métal, ou faites un huit avec le téléphone.</string>
+    <string name="navigate_gps_rough">Le GPS est imprécis pour le moment : la distance peut différer d\'environ la précision affichée.</string>
 </resources>

@@ -63,4 +63,14 @@
     <string name="capture_stream_paused">En pausa</string>
     <string name="capture_stream_status">%1$s: un vértice cada %2$s caminados. Aún puedes añadir vértices a mano.</string>
     <string name="capture_stream_skipped">%1$d posiciones omitidas, menos precisas que %2$s m.</string>
+    <string name="navigate_heading_to">Rumbo a %1$s</string>
+    <string name="navigate_waiting">Esperando el GPS</string>
+    <string name="navigate_arrived">Ya está aquí</string>
+    <string name="navigate_accuracy">Precisión del GPS ±%1$s</string>
+    <string name="navigate_stop">Detener</string>
+    <string name="navigate_no_compass">Este dispositivo no tiene brújula. Camine unos pasos y la flecha seguirá su dirección.</string>
+    <string name="navigate_using_course">La flecha sigue su dirección de marcha</string>
+    <string name="navigate_using_compass">La flecha sigue la brújula del teléfono</string>
+    <string name="navigate_calibrate">La brújula parece inestable. Aléjese de vehículos y metal, o mueva el teléfono en forma de ocho.</string>
+    <string name="navigate_gps_rough">El GPS es impreciso ahora, así que la distancia puede variar aproximadamente la precisión indicada.</string>
 </resources>

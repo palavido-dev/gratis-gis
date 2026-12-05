@@ -46,6 +46,7 @@
     <string name="details_queued_note">Pas encore envoyé. Il sera transmis dès qu\'il y aura du réseau.</string>
     <string name="details_edit">Modifier</string>
     <string name="details_move">Déplacer</string>
+    <string name="details_navigate">Naviguer</string>
     <string name="details_delete">Supprimer</string>
     <string name="details_delete_title">Supprimer cet élément ?</string>
     <string name="details_delete_body">Il quitte la carte maintenant et sera supprimé du portail lors de l\'envoi.</string>

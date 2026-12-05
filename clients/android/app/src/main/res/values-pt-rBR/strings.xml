@@ -46,6 +46,7 @@
     <string name="details_queued_note">Ainda não enviada. Será enviada quando houver sinal.</string>
     <string name="details_edit">Editar</string>
     <string name="details_move">Mover</string>
+    <string name="details_navigate">Navegar</string>
     <string name="details_delete">Excluir</string>
     <string name="details_delete_title">Excluir esta feição?</string>
     <string name="details_delete_body">Ela sai do mapa agora e é excluída no portal quando for enviada.</string>

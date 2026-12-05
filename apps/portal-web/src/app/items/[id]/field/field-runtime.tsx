@@ -19,6 +19,7 @@ import {
   Layers,
   Loader2,
   LocateFixed,
+  Navigation,
   MapPin,
   Minus,
   MoreVertical,
@@ -30,6 +31,7 @@ import {
   X,
   Undo2,
 } from 'lucide-react';
+import { NavigatePanel, requestCompassAccess } from './navigate-panel';
 import { MapFeatureSnapper, SNAP_MARKER_COLOR, type SnapMap } from '@/lib/map-snap';
 import { formatArea, formatLength, lineLengthMeters, ringAreaSquareMeters } from '@/lib/measure';
 import { DRAW_COORD_PRECISION } from '../map/use-terra-draw';
@@ -624,6 +626,12 @@ export function FieldRuntime({
   const [featureSheet, setFeatureSheet] = useState<FeatureSheetState>(null);
 
   const [formModal, setFormModal] = useState<FormModalState>(null);
+
+  // "Navigate to feature": a live distance and arrow, no routing.
+  const [navTarget, setNavTarget] = useState<{
+    geometry: GeoJSON.Geometry;
+    title: string;
+  } | null>(null);
 
   // False once the runtime unmounts. Several long async paths (the
   // sync run, the deployment load, the download) resolve after a
@@ -2405,6 +2413,14 @@ export function FieldRuntime({
       ) : null}
 
       <div className="relative min-h-0 flex-1">
+        {navTarget ? (
+          <NavigatePanel
+            geometry={navTarget.geometry}
+            title={navTarget.title}
+            position={gps.position}
+            onClose={() => setNavTarget(null)}
+          />
+        ) : null}
         <MapCanvas
           ref={canvasRef}
           map={canvasMapData}
@@ -2849,6 +2865,17 @@ export function FieldRuntime({
           editableLayers={editableLayers}
           onChangeState={setFeatureSheet}
           onCoveredHeightChange={setSheetCoveredPx}
+          onNavigate={(hit) => {
+            if (!hit.geometry) return;
+            // The tap is the gesture iOS needs for the compass prompt.
+            void requestCompassAccess();
+            if (gps.status === 'idle') gps.start();
+            setNavTarget({
+              geometry: hit.geometry,
+              title: pickRowTitle(hit.properties) ?? hit.layerLabel,
+            });
+            setFeatureSheet(null);
+          }}
           onClose={() => setFeatureSheet(null)}
           onOpenRelated={(childLayer, feature) => {
             // #265: tap a related row in the popup -> jump straight
@@ -5421,6 +5448,7 @@ function FieldFeaturePopupSheet({
   onClose,
   onEdit,
   onCopy,
+  onNavigate,
   onOpenRelated,
   onCoveredHeightChange,
 }: {
@@ -5444,6 +5472,7 @@ function FieldFeaturePopupSheet({
   onClose: () => void;
   onEdit: (hit: FeatureSheetHit) => void;
   onCopy: (hit: FeatureSheetHit) => void;
+  onNavigate: (hit: FeatureSheetHit) => void;
   /** Reports how much of the map this sheet covers, so the runtime can
    *  pad the camera out from under it. */
   onCoveredHeightChange: (px: number) => void;
@@ -5587,6 +5616,16 @@ function FieldFeaturePopupSheet({
             the More menu can land in a follow-up. */}
         {concrete.mode === 'detail' ? (
           <div className="flex shrink-0 items-center gap-2 border-b border-border bg-surface-0 px-3 py-2">
+            <button
+              type="button"
+              disabled={!concrete.hit.geometry}
+              onClick={() => onNavigate(concrete.hit)}
+              className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+              title={t('fieldRuntime.sheetNavigateTitle')}
+            >
+              <Navigation className="h-4 w-4" />
+              {t('fieldRuntime.sheetNavigate')}
+            </button>
             <button
               type="button"
               disabled={!hitWritable || !concrete.hit.globalId}
