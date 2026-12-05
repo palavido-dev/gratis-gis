@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.details
+
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * What an edit changes, as the properties of the update to queue.
+ *
+ * A cleared or newly hidden answer is not in the submitted properties at
+ * all (an empty answer removes its key), so a diff of the submitted keys
+ * alone never sees it. Every form answer the record had that is now gone
+ * goes in as an explicit null. The server merges the update over the row,
+ * so a null is what blanks the value there.
+ */
+object EditDiff {
+
+  /**
+   * [original] is the record as the form opened (without service columns),
+   * [submitted] what the form now holds. [isAnswer] says whether a key is a
+   * form question (columns the form does not show are never touched) and
+   * [isFiles] whether it holds files, which are saved a different way.
+   */
+  fun changed(
+    original: JsonObject,
+    submitted: JsonObject,
+    isAnswer: (String) -> Boolean,
+    isFiles: (String) -> Boolean = { false },
+  ): JsonObject {
+    val out = LinkedHashMap<String, JsonElement>()
+    for ((k, v) in submitted) {
+      if (k.startsWith("_")) continue
+      if (original[k] != v) out[k] = v
+    }
+    for ((k, old) in original) {
+      if (k.startsWith("_") || k in submitted) continue
+      if (!isAnswer(k) || isFiles(k)) continue
+      if (old is JsonNull) continue
+      out[k] = JsonNull
+    }
+    return JsonObject(out)
+  }
+}
