@@ -11491,31 +11491,66 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not downloaded. Drawn from the portal, so it needs a connection."
+            "value": "Not downloaded. Download it to collect here; until then it needs a connection."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Non téléchargée. Dessinée depuis le portail, elle nécessite donc une connexion."
+            "value": "Non téléchargée. Téléchargez-la pour saisir ici ; en attendant, elle nécessite une connexion."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No descargada. Se dibuja desde el portal, así que necesita conexión."
+            "value": "No descargada. Descárguela para recopilar aquí; hasta entonces necesita conexión."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nicht heruntergeladen. Wird vom Portal gezeichnet und braucht deshalb eine Verbindung."
+            "value": "Nicht heruntergeladen. Zum Erfassen herunterladen; bis dahin braucht sie eine Verbindung."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não baixada. Desenhada a partir do portal, então precisa de conexão."
+            "value": "Não baixada. Baixe para coletar aqui; até lá, precisa de conexão."
+          }
+        }
+      }
+    },
+    "map_online_only_dismiss": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar"
           }
         }
       }
@@ -11561,31 +11596,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open collection"
+            "value": "Open to download"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouvrir la collection"
+            "value": "Aller au téléchargement"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abrir colección"
+            "value": "Ir a descargar"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sammlung öffnen"
+            "value": "Zum Download"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abrir coleção"
+            "value": "Ir para o download"
           }
         }
       }
