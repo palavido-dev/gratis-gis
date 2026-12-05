@@ -11,6 +11,10 @@ options:
   createIntermediateGroups: true
   developmentLanguage: en
   knownRegions: [en, fr, es, de, pt-BR, Base]
+packages:
+  GRDB:
+    url: https://github.com/groue/GRDB.swift
+    from: 7.0.0
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -23,6 +27,8 @@ targets:
     platform: iOS
     sources:
       - path: GratisField
+    dependencies:
+      - package: GRDB
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.gratisgis.field

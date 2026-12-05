@@ -61,7 +61,7 @@ enum PortalError: Error, Equatable, LocalizedError {
     static func message(from data: Data, status: Int) -> String {
         if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
             if let m = obj["message"] as? String, !m.isEmpty { return m }
-            if let m = obj["message"] as? [String], let first = m.first { return first }
+            if let m = obj["message"] as? [String], !m.isEmpty { return m.joined(separator: "; ") }
             if let e = obj["error"] as? String, !e.isEmpty { return e }
         }
         return HTTPURLResponse.localizedString(forStatusCode: status)

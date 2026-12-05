@@ -17,6 +17,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var isRestoring = true
 
     let auth: AuthSession
+    let database: FieldDatabase
+    /// Nil until a portal is known. Rebuilt when the portal changes.
+    private(set) var client: PortalClient?
     private let web: WebAuthenticating
     private let defaults: UserDefaults
     private let session: URLSession
@@ -26,20 +29,42 @@ final class AppModel: ObservableObject {
         static let portalInfo = "app.portalInfo"
     }
 
-    init(auth: AuthSession, web: WebAuthenticating, defaults: UserDefaults = .standard, session: URLSession = .shared) {
+    init(auth: AuthSession, web: WebAuthenticating, defaults: UserDefaults = .standard, session: URLSession = .shared,
+         database: FieldDatabase? = nil) {
         self.auth = auth
+        // An in-memory database is only the fallback for tests and for a disk that cannot be opened.
+        self.database = database ?? (try! FieldDatabase())
         self.web = web
         self.defaults = defaults
         self.session = session
         portalUrl = defaults.string(forKey: Key.portalUrl) ?? ""
         portal = defaults.data(forKey: Key.portalInfo).flatMap { try? JSONDecoder().decode(PortalInfo.self, from: $0) }
+        if let portal { connect(to: portal) }
+    }
+
+    /// Point the client at a portal. Called with the cached portal at launch and again after discovery.
+    func connect(to info: PortalInfo) {
+        client = PortalClient(apiBaseUrl: info.api.baseUrl, tokens: auth, session: session)
+    }
+
+    /// The signed-in user and the portal they signed in to, or nil when signed out.
+    func accountScope() async -> AccountScope? {
+        guard let sub = await auth.currentTokens?.subject, let base = portal?.api.baseUrl else { return nil }
+        return AccountScope(userId: sub, portal: base)
+    }
+
+    func makeCollectionsViewModel() -> CollectionsViewModel {
+        CollectionsViewModel(repository: CollectionsRepository(
+            db: database,
+            scope: { [weak self] in await self?.accountScope() },
+            api: { [weak self] in self?.client }))
     }
 
     /// The app's own wiring: the Keychain store, the system sign-in sheet.
     static func live() -> AppModel {
         let store = KeychainTokenStore()
         store.wipeOnFreshInstall()
-        return AppModel(auth: AuthSession(store: store), web: WebAuthenticator())
+        return AppModel(auth: AuthSession(store: store), web: WebAuthenticator(), database: try? FieldDatabase.openDefault())
     }
 
     /// Read the stored session at launch.
@@ -87,6 +112,7 @@ final class AppModel: ObservableObject {
             let info = try await PortalDiscovery.discover(portalUrl: url, session: session)
             portalUrl = url
             portal = info
+            connect(to: info)
             defaults.set(url, forKey: Key.portalUrl)
             if let data = try? JSONEncoder().encode(info) { defaults.set(data, forKey: Key.portalInfo) }
             let config = try await auth.discover(issuer: info.auth.issuer)
