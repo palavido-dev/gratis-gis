@@ -81,16 +81,25 @@ class OnlineOnlyMapTest {
   }
 
   @Test
-  fun theNoticeOpensTheCollectionPageToDownloadIt() {
+  fun theNoticeDownloadsTheCollectionInPlace() {
     start(online = true)
     flow.waitForTag("map.online_only")
-    flow.tap("map.online_only.open")
-    flow.waitForTag("collection.status")
-    flow.waitForTag("collection.download")
+    flow.tap("map.online_only.download")
+    flow.waitFor(what = "the download and the notice gone") { flow.isDownloaded() && !flow.hasTag("map.online_only") }
+    flow.waitForTag("capture.add")
   }
 
   @Test
-  fun aCollectionDrawnOnlineOnlyOffersNoAddEvenWithCachedLayers() {
+  fun addOnAMapNotOnTheDeviceDownloadsFirstThenOpensCapture() {
+    start(online = true)
+    flow.waitForTag("map.online_only")
+    flow.tap("capture.add")
+    flow.waitFor(what = "the download") { flow.isDownloaded() }
+    flow.waitForTag("capture.template.points")
+  }
+
+  @Test
+  fun aCollectionDrawnOnlineOnlyOffersAddThatDownloadsFirstEvenWithCachedLayers() {
     FixtureSession.install(signedIn = true)
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.openCollectionPage()
@@ -106,7 +115,9 @@ class OnlineOnlyMapTest {
     flow.tap("collection.open_online")
     flow.waitForTag("map.online_only")
     flow.waitFor(what = "the layers") { MapTestHooks.controller?.layerIds()?.size == 3 }
-    assertFalse(flow.hasTag("capture.add"))
+    // Add is there, but it is the download, not the layer picker: the copy is not ours until it is downloaded.
+    assertTrue(flow.hasTag("capture.add"))
+    assertFalse(flow.hasTag("capture.template.points"))
   }
 
   @Test

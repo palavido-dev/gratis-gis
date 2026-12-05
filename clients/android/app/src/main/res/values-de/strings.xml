@@ -133,4 +133,8 @@
     <string name="collections_state_on">Auf dem Gerät</string>
     <string name="collections_state_off">Nicht auf dem Gerät</string>
     <string name="location_bar_tap_hint">Tippe auf die Karte oder verschiebe sie zum Platzieren</string>
+    <string name="collect_downloading">Sammlung wird heruntergeladen, damit Sie erfassen können …</string>
+    <string name="collect_downloading_progress">Wird heruntergeladen: %1$d Ebenen, %2$d Objekte …</string>
+    <string name="collect_cannot_add_here">Zu dieser Sammlung können Sie keine Objekte hinzufügen.</string>
+    <string name="collect_download_failed">Der Download ist fehlgeschlagen: %1$s</string>
 </resources>

@@ -136,4 +136,8 @@
     <string name="collections_state_on">En el dispositivo</string>
     <string name="collections_state_off">No en el dispositivo</string>
     <string name="location_bar_tap_hint">Toca el mapa o arrástralo para colocar</string>
+    <string name="collect_downloading">Descargando la colección para que pueda recopilar…</string>
+    <string name="collect_downloading_progress">Descargando: %1$d capas, %2$d elementos…</string>
+    <string name="collect_cannot_add_here">No puede añadir elementos a esta colección.</string>
+    <string name="collect_download_failed">Falló la descarga: %1$s</string>
 </resources>

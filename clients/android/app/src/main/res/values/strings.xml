@@ -133,4 +133,8 @@
     <string name="collections_state_on">On device</string>
     <string name="collections_state_off">Not on device</string>
     <string name="location_bar_tap_hint">Tap the map or drag it to place</string>
+    <string name="collect_downloading">Downloading this collection so you can collect…</string>
+    <string name="collect_downloading_progress">Downloading: %1$d layers, %2$d features…</string>
+    <string name="collect_cannot_add_here">You can't add features to this collection.</string>
+    <string name="collect_download_failed">The download failed: %1$s</string>
 </resources>

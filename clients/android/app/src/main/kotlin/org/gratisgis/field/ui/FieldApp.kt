@@ -90,6 +90,7 @@ import org.gratisgis.field.feature.map.FeatureDetailsPlaceholder
 import org.gratisgis.field.feature.map.MapScreen
 import org.gratisgis.field.feature.offline.AccountScreen
 import org.gratisgis.field.feature.offline.OfflineAreasScreen
+import org.gratisgis.field.feature.offline.OfflineJob
 import org.gratisgis.field.feature.outbox.OutboxScreen
 import org.gratisgis.field.feature.outbox.observeBadge
 import org.gratisgis.field.ui.capture.PendingPlacement
@@ -361,15 +362,43 @@ private fun MapTab(
   var collectionRequiredM by remember { mutableStateOf<Double?>(null) }
   val userRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
   LaunchedEffect(collectionRequiredM, userRequiredM) { captureVm.setRequirement(collectionRequiredM, userRequiredM) }
-  LaunchedEffect(shownCollection) {
+  // A collection not on the device is collected into by downloading it first, in place.
+  val jobs by app.offlineJobs.jobs.collectAsStateWithLifecycle()
+  var reloadKey by remember { mutableStateOf(0) }
+  var notDownloaded by remember { mutableStateOf(false) }
+  var addAfterDownload by remember { mutableStateOf<String?>(null) }
+  var downloadNote by remember { mutableStateOf<DownloadNote?>(null) }
+  val shownJob = shownCollection?.let { jobs[it] }
+  val downloading = shownJob?.running == true
+  var wasDownloading by remember { mutableStateOf(false) }
+  LaunchedEffect(downloading) {
+    if (wasDownloading && !downloading) {
+      reloadKey += 1
+      shownJob?.error?.let { downloadNote = DownloadNote.Failed(it) }
+    }
+    wasDownloading = downloading
+  }
+  fun startDownload(id: String, thenAdd: Boolean) {
+    val account = app.accountScope() ?: return
+    downloadNote = null
+    addAfterDownload = if (thenAdd) id else null
+    app.offlineJobs.start(id, OfflineJob.Kind.Collection) { onProgress ->
+      val client = app.portal ?: error("Not connected")
+      val downloader = app.offlineEnvironment.downloader() ?: error("Not connected")
+      downloader.download(client.getItem(id), account, onProgress)
+    }
+  }
+  LaunchedEffect(shownCollection, reloadKey) {
     val id = shownCollection
-    // Only this account's downloaded copy offers Add. A collection drawn online-only,
-    // or another account's cached copy on the same device, offers none.
+    // Only this account's downloaded copy offers Add. Another account's cached copy on the same
+    // device is not this account's; a collection drawn online-only has no layers here yet.
     var requiredM: Double? = null
+    var mine = false
     val layers = if (id == null) emptyList() else withContext(Dispatchers.IO) {
       val scope = app.accountScope()
       val row = app.db.collections().get(id)
       if (scope != null && row != null && scope.ownsCollection(row) && row.downloadedAt != null) {
+        mine = true
         requiredM = GpsRequirement.requiredM(row.dataJson)
         app.db.layers().forCollection(id)
       } else {
@@ -377,13 +406,19 @@ private fun MapTab(
       }
     }
     collectionRequiredM = requiredM
-    captureVm.setTemplates(
-      layers.mapNotNull { l ->
-        val kind = GeometryKind.from(l.geometryType)
-        if (l.addable && kind != null) CaptureTemplate(l.dataLayerId, l.layerKey, l.label, kind) else null
-      },
-    )
+    notDownloaded = id != null && !mine
+    val templates = layers.mapNotNull { l ->
+      val kind = GeometryKind.from(l.geometryType)
+      if (l.addable && kind != null) CaptureTemplate(l.dataLayerId, l.layerKey, l.label, kind) else null
+    }
+    captureVm.setTemplates(templates)
+    // Add was what started the download: carry on into it, or say why there is nothing to add to.
+    if (id != null && addAfterDownload == id && mine) {
+      addAfterDownload = null
+      if (templates.isEmpty()) downloadNote = DownloadNote.CannotAdd else captureVm.start()
+    }
   }
+  LaunchedEffect(shownCollection) { downloadNote = null }
 
   // A placed feature waits here until its form is submitted or left as a draft.
   val pending = remember(pendingText) { PendingPlacement.fromJson(pendingText) }
@@ -449,7 +484,8 @@ private fun MapTab(
       },
       onLocate = locate::trigger,
       onCollectionChanged = { shownCollection = it },
-      onOpenCollection = { id -> open(CollectionDestination(id)) },
+      onDownloadCollection = { id -> startDownload(id, thenAdd = false) },
+      reloadKey = reloadKey,
       onBack = if (bareMap) onLeave else null,
       offlineInActions = true,
       headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
@@ -466,8 +502,16 @@ private fun MapTab(
         shownCollection?.let { onPending(PendingPlacement.of(placed, it).toJson()) }
       },
       onOpenLocation = { open(LocationInstrumentsDestination) },
-      showAdd = featureRef == null,
+      showAdd = featureRef == null && !downloading,
       onPanelHeightChange = { panelHeight = it },
+      addNeedsDownload = online && notDownloaded,
+      onAddDownload = { shownCollection?.let { startDownload(it, thenAdd = true) } },
+    )
+    DownloadNoteView(
+      note = downloadNote,
+      progress = shownJob?.takeIf { it.running }?.progress,
+      downloading = downloading,
+      modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp).padding(bottom = 96.dp),
     )
 
     // A low battery says so, with a way to send what is waiting while there is still charge.
@@ -688,4 +732,28 @@ private fun placedKindOf(type: String?): GeometryKind? = when (type) {
   "LineString" -> GeometryKind.Line
   "Polygon" -> GeometryKind.Polygon
   else -> null
+}
+
+/** What happened to a download that Add started, shown above the thumb stack. */
+private sealed interface DownloadNote {
+  data object CannotAdd : DownloadNote
+  data class Failed(val message: String) : DownloadNote
+}
+
+@Composable
+private fun DownloadNoteView(note: DownloadNote?, progress: org.gratisgis.field.feature.sync.DownloadProgress?, downloading: Boolean, modifier: Modifier) {
+  val text = when {
+    downloading -> progress?.let { stringResource(R.string.collect_downloading_progress, it.layers, it.features) } ?: stringResource(R.string.collect_downloading)
+    note is DownloadNote.CannotAdd -> stringResource(R.string.collect_cannot_add_here)
+    note is DownloadNote.Failed -> stringResource(R.string.collect_download_failed, note.message)
+    else -> return
+  }
+  androidx.compose.material3.Surface(
+    modifier.testTag("map.download_note"),
+    shape = androidx.compose.material3.MaterialTheme.shapes.small,
+    color = androidx.compose.material3.MaterialTheme.colorScheme.surface,
+    tonalElevation = 3.dp,
+  ) {
+    androidx.compose.material3.Text(text, Modifier.padding(12.dp), style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+  }
 }

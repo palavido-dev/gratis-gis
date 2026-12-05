@@ -136,4 +136,8 @@
     <string name="collections_state_on">Sur l\'appareil</string>
     <string name="collections_state_off">Pas sur l\'appareil</string>
     <string name="location_bar_tap_hint">Touchez la carte ou faites-la glisser pour placer</string>
+    <string name="collect_downloading">Téléchargement de la collection pour que vous puissiez saisir…</string>
+    <string name="collect_downloading_progress">Téléchargement : %1$d couches, %2$d entités…</string>
+    <string name="collect_cannot_add_here">Vous ne pouvez pas ajouter d\'entités à cette collection.</string>
+    <string name="collect_download_failed">Échec du téléchargement : %1$s</string>
 </resources>

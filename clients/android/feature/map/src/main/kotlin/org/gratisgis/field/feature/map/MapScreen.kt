@@ -95,8 +95,10 @@ import org.maplibre.android.maps.MapView
  * @param onLocate the locate button was pressed. M2 starts watching the fix.
  * @param onCollectionChanged the collection on screen changed (null when none),
  *   so the capture flow knows which layers can be added to.
- * @param onOpenCollection the person asked to open a collection's page, from the
- *   "not downloaded" notice, to download it.
+ * @param onDownloadCollection the person asked, from the "not downloaded" notice, to download
+ *   the collection on screen.
+ * @param reloadKey changes when what is on the device changed under the map (a download finished),
+ *   so the picker and the collection are read again.
  */
 @Composable
 fun MapScreen(
@@ -108,7 +110,8 @@ fun MapScreen(
   onIdentify: (IdentifiedFeature) -> Unit = {},
   onLocate: () -> Unit = {},
   onCollectionChanged: (String?) -> Unit = {},
-  onOpenCollection: (String) -> Unit = {},
+  onDownloadCollection: (String) -> Unit = {},
+  reloadKey: Int = 0,
   onBack: (() -> Unit)? = null,
   /** The header's chips after the Offline one (the queue and refused counts), supplied by the app. */
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit = {},
@@ -127,7 +130,7 @@ fun MapScreen(
   var onlineLoadFailed by remember { mutableStateOf(false) }
 
   // The downloaded collections, and while online the others, drawn from the portal.
-  LaunchedEffect(repository, online) { collections = repository.pickerCollections(online) }
+  LaunchedEffect(repository, online, reloadKey) { collections = repository.pickerCollections(online) }
   val list = collections
   LaunchedEffect(list, preferredCollectionId) {
     if (list != null && list.none { it.id == selectedId }) {
@@ -140,7 +143,7 @@ fun MapScreen(
   LaunchedEffect(selectedId) { onCollectionChangedNow(selectedId) }
   // Reload when the collection changes and when the network comes or goes:
   // the web map's order and basemap are only fetched while online.
-  LaunchedEffect(selectedId, online, list) {
+  LaunchedEffect(selectedId, online, list, reloadKey) {
     val id = selectedId
     val entry = list?.firstOrNull { it.id == id }
     onlineLoadFailed = false
@@ -180,7 +183,7 @@ fun MapScreen(
         onSelectCollection = { selectedId = it },
         onIdentify = onIdentify,
         onLocate = onLocate,
-        onOpenCollection = onOpenCollection,
+        onDownloadCollection = onDownloadCollection,
         onBack = onBack,
         headerActions = headerActions,
         offlineInActions = offlineInActions,
@@ -202,7 +205,7 @@ private fun MapContentView(
   onSelectCollection: (String) -> Unit,
   onIdentify: (IdentifiedFeature) -> Unit,
   onLocate: () -> Unit,
-  onOpenCollection: (String) -> Unit,
+  onDownloadCollection: (String) -> Unit,
   onBack: (() -> Unit)?,
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit,
   offlineInActions: Boolean,
@@ -442,7 +445,7 @@ private fun MapContentView(
     var noticeDismissed by rememberSaveable(content.collectionId) { mutableStateOf(false) }
     if (content.onlineOnly && !noticeDismissed) {
       OnlineOnlyNotice(
-        onOpen = { onOpenCollection(content.collectionId) },
+        onDownload = { onDownloadCollection(content.collectionId) },
         onDismiss = { noticeDismissed = true },
         // Above the thumb stack (Add, Locate, Layers), which would otherwise cover its button.
         modifier = Modifier.align(Alignment.BottomCenter).padding(start = Spacing.s12, end = Spacing.s12, bottom = ThumbStackTop + Spacing.s8),
@@ -531,7 +534,7 @@ private fun MapContentView(
 
 /** The collection on screen is not on the device: it is drawn from the portal and needs a connection. */
 @Composable
-private fun OnlineOnlyNotice(onOpen: () -> Unit, onDismiss: () -> Unit, modifier: Modifier) {
+private fun OnlineOnlyNotice(onDownload: () -> Unit, onDismiss: () -> Unit, modifier: Modifier) {
   Surface(
     modifier.testTag("map.online_only"),
     shape = MaterialTheme.shapes.small,
@@ -545,8 +548,8 @@ private fun OnlineOnlyNotice(onOpen: () -> Unit, onDismiss: () -> Unit, modifier
       horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
     ) {
       Text(stringResource(R.string.map_online_only_banner), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-      TextButton(onClick = onOpen, modifier = Modifier.testTag("map.online_only.open")) {
-        Text(stringResource(R.string.map_online_only_open))
+      TextButton(onClick = onDownload, modifier = Modifier.testTag("map.online_only.download")) {
+        Text(stringResource(R.string.map_online_only_download))
       }
       IconButton(onClick = onDismiss, modifier = Modifier.size(Spacing.touchTarget).testTag("map.online_only.dismiss")) {
         FieldIcon(FieldIcons.close, stringResource(R.string.map_online_only_dismiss), tint = MaterialTheme.colorScheme.onSurfaceVariant)

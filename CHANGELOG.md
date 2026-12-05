@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Android field app: on a map for a collection that is not on the phone, Add now shows. Tapping it downloads the collection in place and then opens the layer picker; the "Not downloaded" notice has a Download button that does the same without opening capture.
 - Android field app: the "Not downloaded" notice on a collection drawn from the portal can now be dismissed, and it says that collecting needs the download first and points to it.
 - Android field app: a sign-in refresh that was still in flight when someone signed out (or signed in as another person) can no longer write the previous person's tokens back, so the next launch no longer restores them.
 - Android field app: the streaming panel says "1 fix skipped" (not "1 fixes"), the accuracy warning names the required accuracy instead of blaming the collection, the "no basemap" notice no longer covers the My location button, and Offline areas no longer shows a stray OK after a clean download.

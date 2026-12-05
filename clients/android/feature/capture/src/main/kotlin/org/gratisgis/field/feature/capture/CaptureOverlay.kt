@@ -106,6 +106,9 @@ fun CaptureOverlay(
   showAdd: Boolean = true,
   /** The placement panel's height while it is up (zero otherwise), so the map can lift Locate above it. */
   onPanelHeightChange: (Dp) -> Unit = {},
+  /** The collection is not on the device yet: Add shows anyway, and [onAddDownload] downloads it first. */
+  addNeedsDownload: Boolean = false,
+  onAddDownload: () -> Unit = {},
 ) {
   val ui by viewModel.state.collectAsStateWithLifecycle()
   val loc by location.state.collectAsStateWithLifecycle()
@@ -213,11 +216,11 @@ fun CaptureOverlay(
 
     when (ui.phase) {
       CapturePhase.Idle ->
-        if (ui.templates.isNotEmpty() && showAdd) {
+        if ((ui.templates.isNotEmpty() || addNeedsDownload) && showAdd) {
           AddFab(
             icon = FieldIcons.plus,
             description = stringResource(R.string.capture_add),
-            onClick = viewModel::start,
+            onClick = if (ui.templates.isNotEmpty()) viewModel::start else onAddDownload,
             modifier = Modifier
               .align(LocalHandedness.current.stackCorner)
               .padding(horizontal = Spacing.s16, vertical = ThumbStackBottom)

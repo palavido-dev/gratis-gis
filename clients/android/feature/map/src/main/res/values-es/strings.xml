@@ -14,7 +14,7 @@
     <string name="map_no_basemap_here">No hay mapa base aquí. Las capas se siguen dibujando; vaya a un área sin conexión o conéctese.</string>
     <string name="map_online_only_tag">solo en línea</string>
     <string name="map_online_only_banner">No descargada. Descárguela para recopilar aquí; hasta entonces necesita conexión.</string>
-    <string name="map_online_only_open">Ir a descargar</string>
+    <string name="map_online_only_download">Descargar</string>
     <string name="map_online_only_dismiss">Cerrar</string>
     <string name="map_online_only_failed">No se pudo cargar esta colección desde el portal. Revisa la conexión y elígela de nuevo.</string>
     <string name="map_more">Más</string>

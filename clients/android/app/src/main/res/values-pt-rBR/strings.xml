@@ -136,4 +136,8 @@
     <string name="collections_state_on">No dispositivo</string>
     <string name="collections_state_off">Fora do dispositivo</string>
     <string name="location_bar_tap_hint">Toque no mapa ou arraste-o para posicionar</string>
+    <string name="collect_downloading">Baixando a coleção para que você possa coletar…</string>
+    <string name="collect_downloading_progress">Baixando: %1$d camadas, %2$d feições…</string>
+    <string name="collect_cannot_add_here">Você não pode adicionar feições a esta coleção.</string>
+    <string name="collect_download_failed">O download falhou: %1$s</string>
 </resources>
