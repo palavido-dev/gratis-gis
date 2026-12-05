@@ -59,6 +59,7 @@ import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import org.gratisgis.field.feature.map.LatLon
+import org.gratisgis.field.ui.recent.RecentSheet
 import org.gratisgis.field.ui.formcapture.FormLocationBar
 import org.gratisgis.field.core.location.GpsBanners
 import org.gratisgis.field.feature.capture.Reticle
@@ -349,6 +350,7 @@ private fun MapTab(
 
   val featureRef = remember(featureText) { FeatureRef.fromJson(featureText) }
   var moreOpen by remember { mutableStateOf(false) }
+  var recentOpen by remember { mutableStateOf(false) }
   if (moreOpen) {
     MapMoreSheet(
       onDismiss = { moreOpen = false },
@@ -356,6 +358,22 @@ private fun MapTab(
       onCollectionPage = { (shownCollection ?: state.selected?.id)?.let { open(CollectionDestination(it)) } },
       onOutbox = { open(OutboxDestination) },
       onLocation = { open(LocationInstrumentsDestination) },
+      onRecent = { recentOpen = true },
+    )
+  }
+  if (recentOpen) {
+    val collection = shownCollection ?: state.selected?.id
+    RecentSheet(
+      app = app,
+      collectionId = collection,
+      onDismiss = { recentOpen = false },
+      onPick = { row ->
+        if (row.lat != null && row.lon != null) controller.centerOn(LatLon(row.lat, row.lon), maxOf(controller.zoom.value, 18.0))
+        // A deleted feature is gone; the map only shows where it was.
+        if (collection != null && row.op != "delete" && featureRef == null) {
+          onFeature(FeatureRef(collection, row.dataLayerId, row.layerKey, row.globalId).toJson())
+        }
+      },
     )
   }
 

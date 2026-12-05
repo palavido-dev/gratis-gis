@@ -100,6 +100,18 @@
     </plurals>
     <string name="more_collection_page">Page de la collection, mises à jour et brouillons</string>
     <string name="more_location">Position et instruments</string>
+    <string name="more_recent">Enregistré aujourd\'hui</string>
+    <string name="recent_title">Enregistré aujourd\'hui</string>
+    <string name="recent_empty">Rien n\'a été enregistré sur ce téléphone aujourd\'hui.</string>
+    <string name="recent_op_insert">Ajouté</string>
+    <string name="recent_op_update">Modifié</string>
+    <string name="recent_op_delete">Supprimé</string>
+    <string name="recent_state_waiting">En attente</string>
+    <string name="recent_state_sending">Envoi en cours</string>
+    <string name="recent_state_failed">À vérifier</string>
+    <string name="recent_state_sent">Envoyé</string>
+    <string name="recent_state_photos">Envoi des photos</string>
+    <string name="recent_show">Afficher sur la carte</string>
     <string name="collection_remove">Retirer de l\'appareil</string>
     <string name="collection_remove_title">Retirer de cet appareil ?</string>
     <string name="collection_remove_body">Les entités téléchargées, les zones de carte hors ligne et les photos de cette collection sont supprimées de ce téléphone. Elle reste sur le serveur et vous pouvez la télécharger à nouveau.</string>

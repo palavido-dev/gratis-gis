@@ -232,6 +232,7 @@ interface BlobDao {
   @Query("SELECT * FROM blob WHERE id IN (:ids)") suspend fun getAll(ids: List<String>): List<BlobEntity>
   @Query("SELECT * FROM blob WHERE id IN (:ids)") fun observeAll(ids: List<String>): Flow<List<BlobEntity>>
   @Query("SELECT * FROM blob ORDER BY capturedAt") suspend fun all(): List<BlobEntity>
+  @Query("SELECT * FROM blob") fun observeEvery(): Flow<List<BlobEntity>>
   @Query("SELECT * FROM blob WHERE collectionId = :collectionId ORDER BY capturedAt")
   suspend fun forCollection(collectionId: String): List<BlobEntity>
   @Query("SELECT * FROM blob WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId ORDER BY capturedAt")

@@ -100,6 +100,18 @@
     </plurals>
     <string name="more_collection_page">Página da coleção, atualizações e rascunhos</string>
     <string name="more_location">Localização e instrumentos</string>
+    <string name="more_recent">Salvo hoje</string>
+    <string name="recent_title">Salvo hoje</string>
+    <string name="recent_empty">Nada foi salvo neste telefone hoje.</string>
+    <string name="recent_op_insert">Adicionado</string>
+    <string name="recent_op_update">Editado</string>
+    <string name="recent_op_delete">Excluído</string>
+    <string name="recent_state_waiting">Aguardando</string>
+    <string name="recent_state_sending">Enviando</string>
+    <string name="recent_state_failed">Precisa de atenção</string>
+    <string name="recent_state_sent">Enviado</string>
+    <string name="recent_state_photos">Enviando fotos</string>
+    <string name="recent_show">Mostrar no mapa</string>
     <string name="collection_remove">Remover do dispositivo</string>
     <string name="collection_remove_title">Remover deste dispositivo?</string>
     <string name="collection_remove_body">Os recursos baixados, as áreas de mapa offline e as fotos desta coleção são apagados deste celular. Ela continua no servidor e você pode baixá-la de novo.</string>

@@ -97,6 +97,18 @@
     </plurals>
     <string name="more_collection_page">Seite der Sammlung, Updates und Entwürfe</string>
     <string name="more_location">Standort und Instrumente</string>
+    <string name="more_recent">Heute gespeichert</string>
+    <string name="recent_title">Heute gespeichert</string>
+    <string name="recent_empty">Auf diesem Telefon wurde heute nichts gespeichert.</string>
+    <string name="recent_op_insert">Hinzugefügt</string>
+    <string name="recent_op_update">Bearbeitet</string>
+    <string name="recent_op_delete">Gelöscht</string>
+    <string name="recent_state_waiting">Wartet</string>
+    <string name="recent_state_sending">Wird gesendet</string>
+    <string name="recent_state_failed">Braucht Aufmerksamkeit</string>
+    <string name="recent_state_sent">Gesendet</string>
+    <string name="recent_state_photos">Fotos werden hochgeladen</string>
+    <string name="recent_show">Auf der Karte zeigen</string>
     <string name="collection_remove">Vom Gerät entfernen</string>
     <string name="collection_remove_title">Von diesem Gerät entfernen?</string>
     <string name="collection_remove_body">Die heruntergeladenen Objekte, Offline-Kartenbereiche und Fotos dieser Sammlung werden von diesem Telefon gelöscht. Sie bleibt auf dem Server und kann erneut heruntergeladen werden.</string>
