@@ -7,6 +7,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 - A data collection can set the GPS accuracy it requires, in metres. A person may make it stricter on their own device, never looser. A point captured with a worse fix, or with no fix, can still be saved after a warning and is flagged in its `gps_below_requirement` column for later review. This change adds the setting, the shared rule and the server-side flag; the warning in the field apps follows.
+- Android field app: More > Saved today lists what this phone saved today, newest first, with whether each is sent. Tap one to zoom to it and open it.
 - Android field app: the phone remembers what it saved for 30 days (database version 10), the base for a recent-submissions list on the map.
 - Android field app: the map buttons (layers, locate, zoom, compass) are 56dp, as big as the Add button, so they are easier to hit with a glove or one thumb.
 - Android field app: tap a layer's name in the layer list to zoom the map to it; the switch on the right turns it on and off.

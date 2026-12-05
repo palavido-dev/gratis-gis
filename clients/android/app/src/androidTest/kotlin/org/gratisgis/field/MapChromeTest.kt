@@ -66,6 +66,37 @@ class MapChromeTest {
   }
 
   @Test
+  fun theRecentListShowsWhatThisPhoneSavedTodayAndATapOpensIt() {
+    openMap()
+    val scope = checkNotNull(flow.app.accountScope())
+    val ids = org.gratisgis.field.core.testing.FixturePortal.Ids
+    kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+      flow.app.db.submissions().upsert(
+        org.gratisgis.field.core.database.SubmissionEntity(
+          id = org.gratisgis.field.core.database.SubmissionEntity.idOf(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1"),
+          collectionId = ids.COLLECTION,
+          dataLayerId = ids.DATA_LAYER,
+          layerKey = "points",
+          globalId = "feat-point-1",
+          op = "insert",
+          at = java.time.Instant.now().toString(),
+          lat = 38.3,
+          lon = -81.6,
+          ownerUserId = scope.userId,
+          portal = scope.portal,
+        ),
+      )
+    }
+    flow.tap("map.more")
+    flow.tap("more.recent")
+    flow.waitForTag("recent.sheet")
+    flow.waitForTag("recent.row.feat-point-1")
+    Screenshots.captureScreen("map-recent")
+    flow.tap("recent.row.feat-point-1")
+    flow.waitFor(what = "the recent list to close") { !flow.hasTag("recent.sheet") }
+  }
+
+  @Test
   fun theLayersSheetListsTheLayersAsSwitchRows() {
     openMap()
     flow.tap("map.layers")
