@@ -72,4 +72,7 @@
     <string name="offline_free_space">%1$s libres en este dispositivo. Compruébalo antes de descargar.</string>
     <string name="account_snap">Ajustar a objetos</string>
     <string name="account_snap_hint">El pin salta a un vértice o borde cercano de otro objeto, y su anillo se vuelve magenta cuando se va a ajustar.</string>
+    <string name="account_gps_required">Precisión GPS más estricta en este dispositivo</string>
+    <string name="account_gps_required_hint">Pida más que la colección. Nunca puede ser más laxa que la colección. Déjelo vacío para ninguna.</string>
+    <string name="account_gps_required_invalid">Introduzca un número de %1$s a %2$s metros.</string>
 </resources>

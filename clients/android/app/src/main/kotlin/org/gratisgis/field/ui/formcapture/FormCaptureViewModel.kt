@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui.formcapture
 
+import org.gratisgis.field.ui.GpsRequirement
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -121,6 +122,48 @@ class FormCaptureViewModel(
     before = geometry to gpsFix
     _canUndoPlace.value = true
     move(newGeometry, fix)
+  }
+
+  private val _accuracyWarning = MutableStateFlow<org.gratisgis.field.feature.capture.AccuracyWarning?>(null)
+
+  /** Set while "Use my location" waits on a fix looser than the requirement: wait, or capture anyway. */
+  val accuracyWarning: StateFlow<org.gratisgis.field.feature.capture.AccuracyWarning?> get() = _accuracyWarning
+
+  private var warnedGeometry: JsonElement? = null
+
+  /**
+   * "Use my location": moves the record to the fix, unless the fix is looser than the accuracy
+   * requirement, in which case [accuracyWarning] is set first and nothing moves until the person decides.
+   */
+  fun useMyLocation(newGeometry: JsonElement, fix: GpsFix) {
+    viewModelScope.launch {
+      val verdict = runCatching {
+        val collectionM = GpsRequirement.requiredM(app.db.collections().get(collectionId)?.dataJson)
+        FieldEnginePlacement { app.engine.await() }.judge(fix.accuracyM, collectionM, app.settings.gpsRequiredM)
+      }.getOrNull()
+      val required = verdict?.requiredM
+      if (verdict != null && verdict.flag && required != null) {
+        warnedGeometry = newGeometry
+        _accuracyWarning.value = org.gratisgis.field.feature.capture.AccuracyWarning(fix, required)
+      } else {
+        placeAt(newGeometry, fix)
+      }
+    }
+  }
+
+  /** Take the loose fix anyway; the record is flagged for review when it is submitted. */
+  fun captureAnyway() {
+    val w = _accuracyWarning.value ?: return
+    val g = warnedGeometry
+    _accuracyWarning.value = null
+    warnedGeometry = null
+    if (g != null) placeAt(g, w.fix)
+  }
+
+  /** Keep the record where it is and wait for a better fix. */
+  fun waitForBetterFix() {
+    _accuracyWarning.value = null
+    warnedGeometry = null
   }
 
   /** Take back the last move, so one mis-tap does not lose the place the record was. */
@@ -582,6 +625,14 @@ class FormCaptureViewModel(
     }
   }
 
+  /** The GPS accuracy requirement in force for this collection on this device, resolved by the shared engine. */
+  private suspend fun gpsRequiredM(engine: org.gratisgis.field.core.engine.FieldEngine): Double? {
+    val collectionM = runCatching { GpsRequirement.requiredM(app.db.collections().get(collectionId)?.dataJson) }.getOrNull()
+    return runCatching {
+      FieldEnginePlacement { engine }.judge(gpsFix?.accuracyM, collectionM, app.settings.gpsRequiredM).requiredM
+    }.getOrNull()
+  }
+
   /** How many photos are held for this feature, for the confirmation. */
   suspend fun photoCount(): Int = runCatching {
     app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId).size
@@ -603,6 +654,7 @@ class FormCaptureViewModel(
               FeatureStamps.submission(engine, layer, out.properties, owner.userId),
               geometry,
               gpsFix,
+              requiredAccuracyM = gpsRequiredM(engine),
             )
             // Files for a question the engine pruned (it was hidden) are not
             // part of the record: they would otherwise go up with it.

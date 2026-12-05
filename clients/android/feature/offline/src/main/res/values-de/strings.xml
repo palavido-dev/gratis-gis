@@ -72,4 +72,7 @@
     <string name="offline_free_space">%1$s auf diesem Gerät frei. Prüfe das vor dem Download.</string>
     <string name="account_snap">An Objekten einrasten</string>
     <string name="account_snap_hint">Der Pin springt auf einen nahen Knoten oder eine Kante eines anderen Objekts, und sein Ring wird magenta, wenn er einrastet.</string>
+    <string name="account_gps_required">Strengere GPS-Genauigkeit auf diesem Gerät</string>
+    <string name="account_gps_required_hint">Verlangen Sie mehr als die Sammlung. Nie lockerer als die Sammlung. Leer lassen für keine.</string>
+    <string name="account_gps_required_invalid">Geben Sie eine Zahl von %1$s bis %2$s Metern ein.</string>
 </resources>

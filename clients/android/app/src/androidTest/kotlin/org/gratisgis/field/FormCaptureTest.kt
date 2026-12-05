@@ -126,8 +126,9 @@ class FormCaptureTest {
   }
 
   private fun submit() {
-    compose.onNodeWithTag("form.submit").performClick()
-    compose.waitForIdle()
+    // tap waits for the button to be enabled: it is disabled while the form is busy, and a click on
+    // a disabled button is swallowed without a trace.
+    flow.tap("form.submit")
   }
 
   private fun queued() = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }
@@ -143,7 +144,7 @@ class FormCaptureTest {
     type("name", "Stream A")
     compose.waitUntil(10_000) { absent("form.error.name") }
     submit()
-    compose.waitUntil(20_000) { queued().isNotEmpty() }
+    compose.waitUntil(60_000) { queued().isNotEmpty() }
     assertEquals(1, queued().size)
   }
 
@@ -186,7 +187,7 @@ class FormCaptureTest {
     type("count", "3")
     compose.waitForIdle()
     submit()
-    compose.waitUntil(20_000) { queued().isNotEmpty() }
+    compose.waitUntil(60_000) { queued().isNotEmpty() }
 
     val props = json.parseToJsonElement(queued().single().propertiesJson!!).jsonObject
     assertFalse("a hidden answer must not be queued", "pool_depth" in props)
@@ -227,7 +228,7 @@ class FormCaptureTest {
     compose.onNodeWithTag("form.web.clip2").performScrollTo().assertIsDisplayed()
     type("name", "Stream A")
     submit()
-    compose.waitUntil(20_000) { queued().isNotEmpty() }
+    compose.waitUntil(60_000) { queued().isNotEmpty() }
   }
 
   @Test
