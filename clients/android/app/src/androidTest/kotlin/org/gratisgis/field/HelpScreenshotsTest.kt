@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.gratisgis.field.core.testing.Screenshots
+import org.gratisgis.field.feature.map.LatLon
+import org.gratisgis.field.feature.map.MapTestHooks
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Screens the Android help pages show that no other emulator test
+ * photographs: sign-in, the Account preferences, the remove-from-device
+ * confirmation, the pin snapping and the Navigate overlay. The file
+ * names are the ones the help pages use (apps/portal-web/public/help/
+ * android). These tests assert only that the screen is reached.
+ */
+@RunWith(AndroidJUnit4::class)
+class HelpScreenshotsTest {
+
+  @get:Rule
+  val compose = createEmptyComposeRule()
+
+  private var scenario: ActivityScenario<MainActivity>? = null
+  private val flow by lazy { FieldFlow(compose) }
+  private val app get() = flow.app
+  private val pointsSpec get() = "${flow.ids.DATA_LAYER}/points"
+
+  @After
+  fun tearDown() {
+    scenario?.close()
+    app.useLocationSource(null)
+    app.connectivity.setOverride(null)
+    app.settings.leftHanded = false
+    app.settings.keepScreenOn = false
+  }
+
+  private fun launchDownloaded() {
+    FixtureSession.install(signedIn = true)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.download()
+  }
+
+  /** On the map, offline for tiles, with the fixture points drawn. */
+  private fun openMapWithPoints(): org.gratisgis.field.core.location.ManualLocationSource {
+    FixtureSession.install(signedIn = true)
+    val source = flow.useManualLocation()
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.download()
+    app.connectivity.setOverride(false)
+    flow.openOnMap()
+    flow.waitFor(what = "the points drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > 0 } == true }
+    return source
+  }
+
+  @Test
+  fun signIn() {
+    FixtureSession.install(signedIn = false)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.waitForTag("screen.signin", 20_000)
+    Screenshots.captureScreen("signin")
+  }
+
+  @Test
+  fun accountAndPreferences() {
+    launchDownloaded()
+    flow.tap("nav.back")
+    flow.tap("collections.account")
+    flow.waitForTag("screen.account")
+    flow.waitForTag("account.storage.total")
+    Screenshots.captureScreen("account")
+    compose.onNodeWithTag("account.snap").performScrollTo()
+    compose.waitForIdle()
+    Screenshots.captureScreen("account-preferences")
+  }
+
+  @Test
+  fun removeFromDeviceConfirmation() {
+    launchDownloaded()
+    compose.onNodeWithTag("collection.remove").performScrollTo().performClick()
+    flow.waitForTag("collection.remove.dialog")
+    Screenshots.captureScreen("collection-remove")
+  }
+
+  @Test
+  fun pinSnapsToANearbyFeature() {
+    openMapWithPoints()
+    flow.tap("capture.add")
+    flow.tap("capture.template.points")
+    flow.waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
+    // The fixture's first point; the pin is the map's centre.
+    MapTestHooks.controller!!.centerOn(LatLon(38.358, -81.635), 18.0)
+    flow.waitFor(what = "the pin to snap") { MapTestHooks.controller?.snap?.value != null }
+    Screenshots.captureScreen("snap-ring")
+  }
+
+  @Test
+  fun navigateToAFeature() {
+    val source = openMapWithPoints()
+    // About 120 m north of the first point, with a decent fix.
+    source.emit(38.3591, -81.635, accuracyM = 4.0)
+    val at = checkNotNull(MapTestHooks.controller!!.screenPointOf(LatLon(38.358, -81.635)))
+    compose.onNodeWithTag("map.view").performTouchInput { click(Offset(at.x, at.y)) }
+    flow.waitForTag("feature.details")
+    flow.tap("feature.navigate")
+    flow.waitForTag("navigate.panel")
+    flow.waitForTag("navigate.distance")
+    Screenshots.captureScreen("navigate")
+  }
+}
