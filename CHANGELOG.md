@@ -6,7 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
-- Android field app: the "Not downloaded" notice on a collection drawn from the portal can now be dismissed, and it says that collecting needs the download first and points to it.
+- Android field app: the "Not downloaded" notice on a collection drawn from the portal can now be dismissed, and it says the map is live and needs a connection, and points to the download for offline use.
 - Android field app: a sign-in refresh that was still in flight when someone signed out (or signed in as another person) can no longer write the previous person's tokens back, so the next launch no longer restores them.
 - Android field app: the streaming panel says "1 fix skipped" (not "1 fixes"), the accuracy warning names the required accuracy instead of blaming the collection, the "no basemap" notice no longer covers the My location button, and Offline areas no longer shows a stray OK after a clean download.
 - Field web app: tapping a point that was captured below the collection's GPS requirement shows a note at the top of its details, "Captured below the GPS requirement (8.2 m). Flagged for review."

@@ -11491,31 +11491,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not downloaded. Download it to collect here; until then it needs a connection."
+            "value": "Live from the portal, so it needs a connection. Download it to use it offline."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Non téléchargée. Téléchargez-la pour saisir ici ; en attendant, elle nécessite une connexion."
+            "value": "En direct depuis le portail, elle nécessite donc une connexion. Téléchargez-la pour l'utiliser hors ligne."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No descargada. Descárguela para recopilar aquí; hasta entonces necesita conexión."
+            "value": "En vivo desde el portal, así que necesita conexión. Descárguela para usarla sin conexión."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nicht heruntergeladen. Zum Erfassen herunterladen; bis dahin braucht sie eine Verbindung."
+            "value": "Live vom Portal, braucht also eine Verbindung. Zum Offline-Arbeiten herunterladen."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não baixada. Baixe para coletar aqui; até lá, precisa de conexão."
+            "value": "Ao vivo a partir do portal, então precisa de conexão. Baixe para usar offline."
           }
         }
       }
