@@ -62,4 +62,11 @@
         <item quantity="one">%d edição ainda aguarda envio. Saia só depois que ela chegar ao portal.</item>
         <item quantity="other">%d edições ainda aguardam envio. Saia só depois que chegarem ao portal.</item>
     </plurals>
+    <string name="account_prefs_title">Preferências</string>
+    <string name="account_theme">Tema</string>
+    <string name="account_theme_system">Telefone</string>
+    <string name="account_theme_light">Claro</string>
+    <string name="account_theme_dark">Escuro</string>
+    <string name="account_keep_awake">Manter a tela ligada</string>
+    <string name="account_keep_awake_hint">A tela fica acesa enquanto o app está aberto. Gasta mais bateria.</string>
 </resources>

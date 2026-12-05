@@ -62,4 +62,11 @@
         <item quantity="one">%d edición sigue pendiente de enviar. Cierra sesión solo cuando llegue al portal.</item>
         <item quantity="other">%d ediciones siguen pendientes de enviar. Cierra sesión solo cuando lleguen al portal.</item>
     </plurals>
+    <string name="account_prefs_title">Preferencias</string>
+    <string name="account_theme">Tema</string>
+    <string name="account_theme_system">Teléfono</string>
+    <string name="account_theme_light">Claro</string>
+    <string name="account_theme_dark">Oscuro</string>
+    <string name="account_keep_awake">Mantener la pantalla encendida</string>
+    <string name="account_keep_awake_hint">La pantalla sigue encendida mientras la app está abierta. Gasta más batería.</string>
 </resources>

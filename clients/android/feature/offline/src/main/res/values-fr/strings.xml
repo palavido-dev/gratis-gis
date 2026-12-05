@@ -62,4 +62,11 @@
         <item quantity="one">%d modification attend encore d\'être envoyée. Ne vous déconnectez qu\'après son arrivée sur le portail.</item>
         <item quantity="other">%d modifications attendent encore d\'être envoyées. Ne vous déconnectez qu\'après leur arrivée sur le portail.</item>
     </plurals>
+    <string name="account_prefs_title">Préférences</string>
+    <string name="account_theme">Thème</string>
+    <string name="account_theme_system">Téléphone</string>
+    <string name="account_theme_light">Clair</string>
+    <string name="account_theme_dark">Sombre</string>
+    <string name="account_keep_awake">Garder l\'écran allumé</string>
+    <string name="account_keep_awake_hint">L\'écran reste allumé tant que l\'appli est ouverte. Cela use plus de batterie.</string>
 </resources>

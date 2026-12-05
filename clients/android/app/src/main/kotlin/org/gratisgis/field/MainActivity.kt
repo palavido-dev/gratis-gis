@@ -2,14 +2,20 @@
 package org.gratisgis.field
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import org.gratisgis.field.core.design.GratisGISFieldTheme
 import org.gratisgis.field.ui.FieldApp
@@ -24,7 +30,23 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
     handleRedirect(intent)
     setContent {
-      GratisGISFieldTheme {
+      val app = application as FieldApplication
+      val themeMode by app.settings.themeModeFlow.collectAsStateWithLifecycle()
+      val keepScreenOn by app.settings.keepScreenOnFlow.collectAsStateWithLifecycle()
+      // The bars' icons follow the app's own light or dark, not the phone's, so the clock stays readable.
+      val dark = themeMode.isDark()
+      DisposableEffect(dark) {
+        enableEdgeToEdge(
+          statusBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+          navigationBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+        )
+        onDispose {}
+      }
+      DisposableEffect(keepScreenOn) {
+        if (keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+      }
+      GratisGISFieldTheme(darkTheme = dark) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
           FieldApp(viewModel = viewModel)
         }

@@ -62,4 +62,11 @@
         <item quantity="one">%d Änderung wartet noch auf den Versand. Melde dich erst ab, wenn sie das Portal erreicht hat.</item>
         <item quantity="other">%d Änderungen warten noch auf den Versand. Melde dich erst ab, wenn sie das Portal erreicht haben.</item>
     </plurals>
+    <string name="account_prefs_title">Einstellungen</string>
+    <string name="account_theme">Design</string>
+    <string name="account_theme_system">Telefon</string>
+    <string name="account_theme_light">Hell</string>
+    <string name="account_theme_dark">Dunkel</string>
+    <string name="account_keep_awake">Bildschirm anlassen</string>
+    <string name="account_keep_awake_hint">Der Bildschirm bleibt an, solange die App offen ist. Das kostet mehr Akku.</string>
 </resources>

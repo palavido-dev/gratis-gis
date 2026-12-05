@@ -371,6 +371,33 @@ class PortalSettings(context: Context) {
       _leftHanded.value = value
     }
 
+  private val _themeMode = kotlinx.coroutines.flow.MutableStateFlow(
+    runCatching { org.gratisgis.field.core.design.ThemeMode.valueOf(prefs.getString("themeMode", null) ?: "") }
+      .getOrDefault(org.gratisgis.field.core.design.ThemeMode.System),
+  )
+
+  /** Light, dark or follow the phone. Per device: an automatic switch to dark at noon in a shadow is a real failure. */
+  val themeModeFlow: kotlinx.coroutines.flow.StateFlow<org.gratisgis.field.core.design.ThemeMode> = _themeMode
+
+  var themeMode: org.gratisgis.field.core.design.ThemeMode
+    get() = _themeMode.value
+    set(value) {
+      prefs.edit().putString("themeMode", value.name).apply()
+      _themeMode.value = value
+    }
+
+  private val _keepScreenOn = kotlinx.coroutines.flow.MutableStateFlow(prefs.getBoolean("keepScreenOn", false))
+
+  /** Keeps the screen awake while the app is open, so a phone propped up at a site does not lock mid-form. */
+  val keepScreenOnFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _keepScreenOn
+
+  var keepScreenOn: Boolean
+    get() = _keepScreenOn.value
+    set(value) {
+      prefs.edit().putBoolean("keepScreenOn", value).apply()
+      _keepScreenOn.value = value
+    }
+
   companion object {
     const val DEFAULT_PORTAL_URL = "https://demo.gratisgis.org"
   }
