@@ -64,6 +64,7 @@ data class CaptureUiState(
 class CaptureViewModel(
   private val location: LocationSource,
   private val engine: PlacementEngine,
+  private val keepAlive: StreamKeepAlive = StreamKeepAlive.None,
 ) : ViewModel() {
 
   private val _state = MutableStateFlow(CaptureUiState())
@@ -244,6 +245,7 @@ class CaptureViewModel(
     recorder = StreamRecorder(s.streamPolicy)
     lastSeenFix = Long.MIN_VALUE
     _state.update { it.copy(stream = StreamMode.Running, streamSkipped = if (s.stream == StreamMode.Off) 0 else it.streamSkipped, notice = null) }
+    keepAlive.start()
     streamJob?.cancel()
     streamJob = viewModelScope.launch {
       location.state.collect { st2 ->
@@ -292,6 +294,7 @@ class CaptureViewModel(
   private fun stopStreamJob() {
     streamJob?.cancel()
     streamJob = null
+    keepAlive.stop()
   }
 
   /** Thin streamed runs, keeping the ends and every hand-placed vertex. */
