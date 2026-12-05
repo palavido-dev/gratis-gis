@@ -6,6 +6,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -143,5 +144,29 @@ class HelpScreenshotsTest {
     source.emit(38.3584, -81.6350, accuracyM = 60.0)
     compose.waitForIdle()
     Screenshots.captureScreen("stream-panel")
+  }
+
+  @Test
+  fun collectionCardShowsUnsentEdits() {
+    launchDownloaded()
+    val scope = checkNotNull(app.accountScope())
+    kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+      for (i in 1..3) {
+        app.db.queue().upsert(
+          org.gratisgis.field.core.database.QueueEntity(
+            id = "help-$i", collectionId = flow.ids.COLLECTION, op = "update", dataLayerId = flow.ids.DATA_LAYER, layerKey = "points",
+            globalId = "g$i", geometryJson = null, propertiesJson = "{\"name\":\"Edited $i\"}", queuedAt = "2026-12-05T08:00:00Z",
+            schemaHash = "fixture", syncStatus = "pending", failureJson = null, lastAttemptAt = null, retryCount = null,
+            ownerUserId = scope.userId, baseObservationId = "obs-old", portal = scope.portal,
+          ),
+        )
+      }
+    }
+    flow.tap("nav.back")
+    flow.waitForCollectionList()
+    flow.waitFor(what = "the unsent chip") {
+      compose.onAllNodesWithText("3 edits to send", substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+    Screenshots.captureScreen("cards-unsent-chip")
   }
 }

@@ -34,6 +34,8 @@ shared with you is a card, with a thumbnail, a status mark and a
   when something needs you, otherwise blue, and hidden when nothing is
   waiting.
 
+![A collection card with the edits to send chip](/help/android/cards-unsent-chip.png)
+
 If the portal cannot be reached, the app shows the copies already on
 the phone and says so.
 
