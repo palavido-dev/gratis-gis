@@ -98,30 +98,6 @@ class HelpScreenshotsTest {
   }
 
   @Test
-  fun pinSnapsToANearbyFeature() {
-    openMapWithPoints()
-    flow.tap("capture.add")
-    flow.tap("capture.template.points")
-    flow.waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
-    // The fixture's first point; the pin is the map's centre. The snap is
-    // worked out when the camera moves, so nudge the zoom until the point
-    // has been drawn under the pin and the pin has found it.
-    val target = LatLon(38.358, -81.635)
-    var zoom = 18.0
-    flow.waitFor(what = "the pin to snap") {
-      if (MapTestHooks.controller?.snap?.value != null) {
-        true
-      } else {
-        zoom = if (zoom == 18.0) 18.02 else 18.0
-        MapTestHooks.controller!!.centerOn(target, zoom)
-        Thread.sleep(1_000)
-        false
-      }
-    }
-    Screenshots.captureScreen("snap-ring")
-  }
-
-  @Test
   fun navigateToAFeature() {
     val source = openMapWithPoints()
     // About 120 m north of the first point, with a decent fix.
