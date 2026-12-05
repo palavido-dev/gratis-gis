@@ -183,7 +183,7 @@ fun CaptureOverlay(
     val fix = loc.fix
     if (pendingLocate && fix != null && !GpsBanners.isStale(fix, location.nowElapsedMs())) {
       pendingLocate = false
-      controller.centerOn(LatLon(fix.lat, fix.lon), zoom = maxOf(controller.zoom.value, LOCATE_ZOOM))
+      controller.centerOn(LatLon(fix.lat, fix.lon), zoom = controller.focusZoom(LOCATE_ZOOM))
     }
   }
 

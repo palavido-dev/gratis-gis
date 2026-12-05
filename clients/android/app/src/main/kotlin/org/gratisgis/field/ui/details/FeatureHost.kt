@@ -176,7 +176,7 @@ fun FeatureHost(
             val edit = VertexEdit.of(loaded.geometry)
             // A rotation loads the feature again; a move already in progress is kept.
             if (vm.state.value.edit == null) vm.start(edit)
-            edit?.vertices?.firstOrNull()?.let { controller.centerOn(LatLon(it.lat, it.lon), zoom = maxOf(controller.zoom.value, 17.0)) }
+            edit?.vertices?.firstOrNull()?.let { controller.centerOn(LatLon(it.lat, it.lon), zoom = controller.focusZoom(17.0)) }
           }
         }
         val back = {
