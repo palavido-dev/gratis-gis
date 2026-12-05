@@ -118,6 +118,8 @@ Apple ID. Internal builds need no Apple review.
 
 ### 9. Put the secrets in GitHub
 
+The secrets live in the `ios-release` environment, not at repository level. That environment only runs for `main` and `ios-v*` tags, and has you as the required reviewer, so no other branch can read the signing key. If the environment does not exist yet, create it first: GitHub, the repository, Settings, Environments, New environment, `ios-release`, then limit deployment branches and tags to `main` and `ios-v*` and add yourself as a required reviewer.
+
 Replace `YOUR_TEAM_ID`, `YOUR_KEY_ID` and `YOUR_ISSUER_ID` with the values
 from steps 1 and 6.
 
@@ -126,13 +128,13 @@ $repo = 'palavido-dev/gratis-gis'
 $dir  = "$HOME\gratisgis-ios-signing"
 function B64($p) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($p)) }
 
-gh secret set IOS_CERT_P12_BASE64   --repo $repo --body (B64 "$dir\ios-dist.p12")
-gh secret set IOS_CERT_PASSWORD     --repo $repo --body (Get-Content "$dir\ios-dist.p12.password.txt" -Raw).Trim()
-gh secret set IOS_PROFILE_BASE64    --repo $repo --body (B64 "$dir\GratisGIS_Field_App_Store.mobileprovision")
-gh secret set IOS_TEAM_ID           --repo $repo --body 'YOUR_TEAM_ID'
-gh secret set ASC_KEY_ID            --repo $repo --body 'YOUR_KEY_ID'
-gh secret set ASC_ISSUER_ID         --repo $repo --body 'YOUR_ISSUER_ID'
-gh secret set ASC_KEY_P8_BASE64     --repo $repo --body (B64 "$dir\AuthKey.p8")
+gh secret set IOS_CERT_P12_BASE64   --repo $repo --env ios-release --body (B64 "$dir\ios-dist.p12")
+gh secret set IOS_CERT_PASSWORD     --repo $repo --env ios-release --body (Get-Content "$dir\ios-dist.p12.password.txt" -Raw).Trim()
+gh secret set IOS_PROFILE_BASE64    --repo $repo --env ios-release --body (B64 "$dir\GratisGIS_Field_App_Store.mobileprovision")
+gh secret set IOS_TEAM_ID           --repo $repo --env ios-release --body 'YOUR_TEAM_ID'
+gh secret set ASC_KEY_ID            --repo $repo --env ios-release --body 'YOUR_KEY_ID'
+gh secret set ASC_ISSUER_ID         --repo $repo --env ios-release --body 'YOUR_ISSUER_ID'
+gh secret set ASC_KEY_P8_BASE64     --repo $repo --env ios-release --body (B64 "$dir\AuthKey.p8")
 ```
 
 Then copy the whole `gratisgis-ios-signing` folder to somewhere safe and
