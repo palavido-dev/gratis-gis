@@ -86,9 +86,6 @@ class HelpScreenshotsTest {
     flow.waitForTag("screen.account")
     flow.waitForTag("account.storage.total")
     Screenshots.captureScreen("account")
-    compose.onNodeWithTag("account.snap").performScrollTo()
-    compose.waitForIdle()
-    Screenshots.captureScreen("account-preferences")
   }
 
   @Test

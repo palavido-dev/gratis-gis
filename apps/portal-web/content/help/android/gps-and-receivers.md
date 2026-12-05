@@ -23,8 +23,8 @@ Open **More** on the map, then **Location and instruments**.
 ## The phone's GPS
 
 By default the app uses the phone's own location. The screen shows
-**Phone GPS**, whether it is **In use**, the number of satellites and
-the accuracy in metres. The accuracy is also stored with a point when
+**Phone GPS** with the accuracy in metres, and the number of satellites
+when the phone reports it. The accuracy is also stored with a point when
 the layer has columns for it, such as `h_accuracy`. The portal's
 [Data collection](/help/items/data-collection) page lists the column
 names.
