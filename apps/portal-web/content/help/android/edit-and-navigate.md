@@ -1,0 +1,80 @@
+---
+id: android-edit-and-navigate
+title: Edit, move, delete and navigate
+seoTitle: "Edit, move, delete and navigate to features in the GratisGIS Field app"
+summary: Change a feature's attributes or position, delete it, see the own-edit time limit, and walk to a feature with a live distance and arrow.
+category: android
+order: 8
+complexity: basic
+tags:
+  - field
+  - android
+  - edit
+  - navigate
+  - beta
+related:
+  - android-map
+  - android-outbox
+---
+
+Tap a feature on the map to open its details, then pick an action.
+
+![Feature details with Edit, Move, Navigate and Delete](/help/android/feature-details.png)
+
+## Edit
+
+**Edit** opens the form with the current answers. Change what you need and
+choose **Save changes**. If you changed nothing it says "Nothing was
+changed." The edit goes to the [Outbox](/help/android/outbox) and a
+**Queued** mark shows on the feature until it is sent.
+
+## Move
+
+**Move** changes where a feature is.
+
+- **A point:** pan the map to put the crosshair where the point should
+  be, then tap **Move here**.
+- **A line or polygon:** pan to a vertex and tap **Pick vertex**. It is
+  ringed. Pan to where it should go and tap **Move here**. Repeat for other
+  vertices, then **Done**. **Undo** reverses the last move and
+  **Start over** discards the lot.
+
+The length or area updates as you move.
+
+## Delete
+
+**Delete** asks first. The feature leaves the map at once and is deleted
+on the portal when the edit uploads.
+
+## The edit window
+
+If a layer limits you to your own records, the collection's owner can
+also limit how long you may change them (30 days from when you made
+them, by default). The details then show how many days are left to edit.
+After that they say "This record can no longer be changed. The time for
+editing it has passed." and the actions are unavailable. Other people's
+records cannot be changed by someone limited to their own.
+The portal enforces this; the app only stops you from starting an edit
+that would be refused.
+
+## Navigate
+
+**Navigate** points you to a feature.
+
+![The Navigate overlay with an arrow and distance](/help/android/navigate.png)
+
+The screen shows **Heading to** the feature's name, a large arrow, and
+the distance, which updates as you walk. When you are close it says
+**You're here**. **Stop** closes it.
+
+- **The arrow** follows the phone's compass when you stand still, and your
+  walking direction when you move. A line underneath says which it is
+  using. If the compass looks unsteady, move away from vehicles and
+  metal, or wave the phone in a figure eight.
+- A phone with no compass uses your walking direction, so take a few
+  steps and the arrow follows.
+- **GPS accuracy** is shown. When it is rough, the distance may be off by
+  about that much.
+
+It is a straight line to the feature, not a route along roads or paths,
+and it works offline.
