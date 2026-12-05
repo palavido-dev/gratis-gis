@@ -220,9 +220,16 @@ class CaptureTest {
     val at = checkNotNull(controller.screenPointOf(before))
     // 120 px right of the crosshair: the map should move east by that much.
     compose.onNodeWithTag("map.view").performTouchInput { click(Offset(at.x + 120f, at.y)) }
-    waitFor(what = "the map to move to the tapped spot") {
-      val now = controller.cameraCenter.value
-      now != null && now.lon > before.lon + 1e-6
+    try {
+      waitFor(what = "the map to move to the tapped spot") {
+        val now = controller.cameraCenter.value
+        now != null && now.lon > before.lon + 1e-6
+      }
+    } catch (e: AssertionError) {
+      throw AssertionError(
+        "tap did not move the map: tapToPlace=${controller.tapToPlace} before=$before now=${controller.cameraCenter.value} tapped=(${at.x + 120f}, ${at.y})",
+        e,
+      )
     }
     assertTrue("the hint is shown", compose.onAllNodesWithTag("capture.tap_hint").fetchSemanticsNodes().isNotEmpty())
   }
