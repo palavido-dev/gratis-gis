@@ -5,8 +5,6 @@
     <string name="outbox_empty_body">Las ediciones que recopile aparecen aquí hasta que lleguen al portal.</string>
     <string name="outbox_signed_out">Inicie sesión para ver las ediciones en cola de este dispositivo.</string>
     <string name="outbox_count_waiting">En espera</string>
-    <string name="outbox_count_failed">Rechazadas</string>
-    <string name="outbox_count_conflict">Conflicto</string>
     <string name="outbox_count_sending">Enviando</string>
     <string name="outbox_status_waiting">En espera</string>
     <string name="outbox_status_sending">Enviando</string>
@@ -46,4 +44,18 @@
     <string name="outbox_reapply_noop">El elemento ya está eliminado en el servidor. Esto borra la fila.</string>
     <string name="outbox_reapply_confirm">Volver a aplicar</string>
     <string name="outbox_reapply_cancel">Cancelar</string>
+    <string name="outbox_needs_you">Requiere su atención</string>
+    <string name="outbox_summary">En espera en este dispositivo: %1$s.</string>
+    <string name="outbox_summary_and">%1$s y %2$s</string>
+    <string name="outbox_summary_clear">Todo lo de este dispositivo se ha enviado.</string>
+    <string name="outbox_why_offline">Sin conexión. Se enviará al volver a estar en línea.</string>
+    <string name="outbox_why_needs_you">No sale nada más hasta que revise lo que requiere su atención.</string>
+    <plurals name="outbox_n_records">
+        <item quantity="one">%1$d registro</item>
+        <item quantity="other">%1$d registros</item>
+    </plurals>
+    <plurals name="outbox_n_photos">
+        <item quantity="one">%1$d foto</item>
+        <item quantity="other">%1$d fotos</item>
+    </plurals>
 </resources>

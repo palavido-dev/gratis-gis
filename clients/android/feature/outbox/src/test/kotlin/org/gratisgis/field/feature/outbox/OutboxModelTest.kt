@@ -158,4 +158,27 @@ class OutboxModelTest {
     assertEquals(ServerVersion.Values(listOf("name" to "Elm")), row.server)
     assertEquals("sync.conflict", row.reason?.code)
   }
+
+  @Test
+  fun rowsLandInTheSectionThatSaysWhatToDoWithThem() {
+    assertEquals(OutboxSection.NeedsYou, OutboxSection.of(OutboxStatus.Conflict))
+    assertEquals(OutboxSection.NeedsYou, OutboxSection.of(OutboxStatus.Failed))
+    assertEquals(OutboxSection.Sending, OutboxSection.of(OutboxStatus.Sending))
+    assertEquals(OutboxSection.Waiting, OutboxSection.of(OutboxStatus.Waiting))
+  }
+
+  @Test
+  fun needsYouCountsRefusedAndConflictedButSendableLeavesConflictsOut() {
+    val rows = OutboxModel.rows(
+      listOf(
+        entity("a", "pending"),
+        entity("b", "failed"),
+        entity("c", "rejected", conflict = "null"),
+        entity("d", "rejected", failure = "{\"code\":\"sync.serverRefused\"}"),
+      ),
+    )
+    val summary = OutboxModel.summary(rows)
+    assertEquals(3, summary.needsYou)
+    assertEquals(3, summary.sendable)
+  }
 }

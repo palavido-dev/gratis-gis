@@ -5,8 +5,6 @@
     <string name="outbox_empty_body">Erfasste Änderungen erscheinen hier, bis sie das Portal erreichen.</string>
     <string name="outbox_signed_out">Melden Sie sich an, um die wartenden Änderungen dieses Geräts zu sehen.</string>
     <string name="outbox_count_waiting">Wartend</string>
-    <string name="outbox_count_failed">Abgelehnt</string>
-    <string name="outbox_count_conflict">Konflikt</string>
     <string name="outbox_count_sending">Wird gesendet</string>
     <string name="outbox_status_waiting">Wartend</string>
     <string name="outbox_status_sending">Wird gesendet</string>
@@ -46,4 +44,18 @@
     <string name="outbox_reapply_noop">Das Objekt ist auf dem Server bereits gelöscht. Das entfernt die Zeile.</string>
     <string name="outbox_reapply_confirm">Erneut anwenden</string>
     <string name="outbox_reapply_cancel">Abbrechen</string>
+    <string name="outbox_needs_you">Braucht Sie</string>
+    <string name="outbox_summary">Auf diesem Gerät wartend: %1$s.</string>
+    <string name="outbox_summary_and">%1$s und %2$s</string>
+    <string name="outbox_summary_clear">Alles auf diesem Gerät wurde gesendet.</string>
+    <string name="outbox_why_offline">Keine Verbindung. Senden geht, sobald Sie wieder online sind.</string>
+    <string name="outbox_why_needs_you">Es geht nichts weiter, bis Sie sich die Fälle angesehen haben, die Sie brauchen.</string>
+    <plurals name="outbox_n_records">
+        <item quantity="one">%1$d Eintrag</item>
+        <item quantity="other">%1$d Einträge</item>
+    </plurals>
+    <plurals name="outbox_n_photos">
+        <item quantity="one">%1$d Foto</item>
+        <item quantity="other">%1$d Fotos</item>
+    </plurals>
 </resources>

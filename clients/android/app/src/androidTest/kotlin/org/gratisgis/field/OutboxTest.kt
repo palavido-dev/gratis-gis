@@ -2,6 +2,8 @@
 package org.gratisgis.field
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -66,6 +68,7 @@ class OutboxTest {
 
   @After
   fun tearDown() {
+    app.connectivity.setOverride(null)
     scenario?.close()
     app.discardHooks.clear()
     runCatching { WorkManager.getInstance(app).cancelAllWork().result.get() }
@@ -207,6 +210,8 @@ class OutboxTest {
     // The emulator screen is small, so a long list composes only what is
     // on screen: scroll to each state in turn.
     waitForTag("outbox.list")
+    // The rows arrive a moment after the screen does, so wait for the sentence rather than read it at once.
+    waitFor { runCatching { compose.onNodeWithTag("outbox.summary").assertTextContains("4 records", substring = true) }.isSuccess }
     val list = compose.onNodeWithTag("outbox.list")
     for (status in listOf("Conflict", "Failed", "Sending", "Waiting")) {
       list.performScrollToNode(hasTestTag("outbox.status.$status"))
@@ -223,6 +228,18 @@ class OutboxTest {
     compose.onNodeWithTag("nav.back").performClick()
     compose.waitUntil(20_000) { compose.onAllNodesWithTag("badge.outbox", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
     assertTrue(compose.onAllNodesWithText("4", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+  }
+
+  @Test
+  fun sendAllSaysWhyItIsOffWhenThereIsNoConnection() {
+    FixtureSession.install(signedIn = true)
+    app.connectivity.setOverride(false)
+    queueInserts(2)
+    openOutbox()
+    waitFor { runCatching { compose.onNodeWithTag("outbox.why_not").assertTextContains("No connection", substring = true) }.isSuccess }
+    compose.onNodeWithTag("outbox.syncNow").assertIsNotEnabled()
+    app.connectivity.setOverride(true)
+    waitForNoTag("outbox.why_not")
   }
 
   @Test

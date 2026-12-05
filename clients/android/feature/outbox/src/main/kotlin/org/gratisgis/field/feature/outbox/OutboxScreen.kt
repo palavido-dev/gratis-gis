@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -51,6 +54,9 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
   val ui by controller.state.collectAsState()
   val scope = rememberCoroutineScope()
   val summary = OutboxModel.summary(rows)
+  val photos by remember(environment) { environment.observePhotos() }.collectAsState(initial = 0)
+  val online by remember(environment) { environment.observeOnline() }.collectAsState(initial = true)
+  val signedIn = remember(environment, rows) { environment.accountScope() != null }
 
   Column(modifier.fillMaxSize().testTag("screen.outbox")) {
     Text(
@@ -59,7 +65,12 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
       color = MaterialTheme.colorScheme.onBackground,
       modifier = Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s12),
     )
-    SummaryTiles(summary, Modifier.padding(horizontal = Spacing.s16))
+    Text(
+      summarySentence(summary.total, photos),
+      style = MaterialTheme.typography.bodyLarge,
+      modifier = Modifier.padding(horizontal = Spacing.s16).testTag("outbox.summary"),
+    )
+    SummarySegments(summary, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8))
     ui.notice?.let { Notice(it, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8)) }
 
     if (rows.isEmpty()) {
@@ -81,35 +92,59 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
         verticalArrangement = Arrangement.spacedBy(Spacing.s8),
         contentPadding = PaddingValues(Spacing.s16),
       ) {
-        items(rows, key = { it.id }) { row ->
-          RowCard(
-            row = row,
-            armed = ui.armedDiscard == row.id,
-            busy = ui.busy,
-            onRetry = { scope.launch { controller.retry(row) } },
-            onDiscard = { scope.launch { controller.discardTapped(row) } },
-            onReapply = { scope.launch { controller.prepareReapply(row) } },
-          )
+        // Group explicitly so a header can never be emitted twice, whatever order the rows arrive in.
+        val bySection = rows.groupBy { OutboxSection.of(it.status) }
+        OutboxSection.entries.forEach { section ->
+          val group = bySection[section].orEmpty()
+          if (group.isEmpty()) return@forEach
+          item(key = "section.${section.name}") { SectionHeader(section, group.size) }
+          items(group, key = { it.id }) { row ->
+            RowCard(
+              row = row,
+              armed = ui.armedDiscard == row.id,
+              busy = ui.busy,
+              onRetry = { scope.launch { controller.retry(row) } },
+              onDiscard = { scope.launch { controller.discardTapped(row) } },
+              onReapply = { scope.launch { controller.prepareReapply(row) } },
+            )
+          }
         }
       }
     }
 
-    Button(
-      onClick = { scope.launch { controller.syncNow() } },
-      enabled = !ui.busy && summary.sendable > 0,
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(Spacing.s16)
-        .heightIn(min = Spacing.commitButton)
-        .testTag("outbox.syncNow"),
-    ) {
-      Text(
-        when {
-          ui.busy -> stringResource(R.string.outbox_syncing)
-          summary.sendable > 0 -> stringResource(R.string.outbox_sync_now_count, summary.sendable)
-          else -> stringResource(R.string.outbox_sync_now)
-        },
-      )
+    // Why Send all is off is said in words, never just grey.
+    val whyNot = when {
+      ui.busy -> null
+      !signedIn -> stringResource(R.string.outbox_notice_signed_out)
+      summary.sendable == 0 -> if (summary.needsYou > 0) stringResource(R.string.outbox_why_needs_you) else null
+      !online -> stringResource(R.string.outbox_why_offline)
+      else -> null
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.s16).padding(top = Spacing.s8, bottom = Spacing.s16)) {
+      whyNot?.let {
+        Text(
+          it,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(bottom = Spacing.s8).testTag("outbox.why_not"),
+        )
+      }
+      Button(
+        onClick = { scope.launch { controller.syncNow() } },
+        enabled = !ui.busy && summary.sendable > 0 && online && signedIn,
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(min = Spacing.commitButton)
+          .testTag("outbox.syncNow"),
+      ) {
+        Text(
+          when {
+            ui.busy -> stringResource(R.string.outbox_syncing)
+            summary.sendable > 0 -> stringResource(R.string.outbox_sync_now_count, summary.sendable)
+            else -> stringResource(R.string.outbox_sync_now)
+          },
+        )
+      }
     }
   }
 
@@ -118,27 +153,72 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
   }
 }
 
-@Composable
-private fun SummaryTiles(summary: OutboxSummary, modifier: Modifier = Modifier) {
-  val c = Contour.colors
-  Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
-    Tile(summary.waiting, stringResource(R.string.outbox_count_waiting), c.warn, "outbox.count.waiting", Modifier.weight(1f))
-    Tile(summary.sending, stringResource(R.string.outbox_count_sending), c.info, "outbox.count.sending", Modifier.weight(1f))
-    Tile(summary.failed, stringResource(R.string.outbox_count_failed), c.danger, "outbox.count.failed", Modifier.weight(1f))
-    Tile(summary.conflict, stringResource(R.string.outbox_count_conflict), c.danger, "outbox.count.conflict", Modifier.weight(1f))
+/** Which section of the list a row sits in: what needs a person comes first. */
+internal enum class OutboxSection {
+  NeedsYou, Sending, Waiting;
+
+  companion object {
+    fun of(status: OutboxStatus): OutboxSection = when (status) {
+      OutboxStatus.Conflict, OutboxStatus.Failed -> NeedsYou
+      OutboxStatus.Sending -> Sending
+      OutboxStatus.Waiting -> Waiting
+    }
   }
 }
 
 @Composable
-private fun Tile(count: Int, label: String, tint: Color, tag: String, modifier: Modifier) {
-  Column(
-    modifier
+private fun SectionHeader(section: OutboxSection, count: Int) {
+  val title = when (section) {
+    OutboxSection.NeedsYou -> stringResource(R.string.outbox_needs_you)
+    OutboxSection.Sending -> stringResource(R.string.outbox_count_sending)
+    OutboxSection.Waiting -> stringResource(R.string.outbox_count_waiting)
+  }
+  Text(
+    "$title ($count)",
+    style = MaterialTheme.typography.titleMedium,
+    color = if (section == OutboxSection.NeedsYou) Contour.colors.danger else MaterialTheme.colorScheme.onSurface,
+    modifier = Modifier.padding(top = Spacing.s8).testTag("outbox.section.${section.name}"),
+  )
+}
+
+/** One sentence that answers "is it all sent?": records and photos still on this device. */
+@Composable
+private fun summarySentence(records: Int, photos: Int): String {
+  if (records == 0 && photos == 0) return stringResource(R.string.outbox_summary_clear)
+  val recordsText = if (records > 0) pluralStringResource(R.plurals.outbox_n_records, records, records) else null
+  val photosText = if (photos > 0) pluralStringResource(R.plurals.outbox_n_photos, photos, photos) else null
+  val list = if (recordsText != null && photosText != null) {
+    stringResource(R.string.outbox_summary_and, recordsText, photosText)
+  } else {
+    recordsText ?: photosText.orEmpty()
+  }
+  return stringResource(R.string.outbox_summary, list)
+}
+
+/** Three segments that wrap instead of cutting off on a narrow phone. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SummarySegments(summary: OutboxSummary, modifier: Modifier = Modifier) {
+  val c = Contour.colors
+  FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s8), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+    Segment(summary.waiting, stringResource(R.string.outbox_count_waiting), c.warn, "outbox.count.waiting")
+    Segment(summary.sending, stringResource(R.string.outbox_count_sending), c.info, "outbox.count.sending")
+    Segment(summary.needsYou, stringResource(R.string.outbox_needs_you), c.danger, "outbox.count.needs_you")
+  }
+}
+
+@Composable
+private fun Segment(count: Int, label: String, tint: Color, tag: String) {
+  Row(
+    Modifier
       .background(tint.copy(alpha = 0.12f), MaterialTheme.shapes.medium)
-      .padding(Spacing.s8)
+      .padding(horizontal = Spacing.s12, vertical = Spacing.s8)
       .testTag(tag),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
   ) {
     Text(count.toString(), style = MaterialTheme.typography.titleLarge, color = tint)
-    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
   }
 }
 

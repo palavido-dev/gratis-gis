@@ -37,7 +37,17 @@ interface OutboxEnvironment {
    * goes with it. The default does nothing.
    */
   suspend fun onDiscarded(row: QueueEntity) {}
+
+  /** Whether the device has a connection, so Send all can say why it is off. The default says yes. */
+  fun observeOnline(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
 }
+
+/** How many photos of this account are waiting to upload. A refused one needs a person and is not counted. */
+fun OutboxEnvironment.observePhotos(): Flow<Int> =
+  db.blobs().observeEvery().map { all ->
+    val scope = accountScope()
+    if (scope == null) 0 else all.count { scope.ownsBlob(it) && it.state != "rejected" }
+  }
 
 /** The account's queued rows, in display order. Re-emits on every change to the queue. */
 fun OutboxEnvironment.observeRows(): Flow<List<OutboxRow>> =

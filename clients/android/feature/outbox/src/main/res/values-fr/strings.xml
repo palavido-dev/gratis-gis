@@ -5,8 +5,6 @@
     <string name="outbox_empty_body">Les modifications que vous saisissez apparaissent ici jusqu\'à leur arrivée sur le portail.</string>
     <string name="outbox_signed_out">Connectez-vous pour voir les modifications en file d\'attente sur cet appareil.</string>
     <string name="outbox_count_waiting">En attente</string>
-    <string name="outbox_count_failed">Refusées</string>
-    <string name="outbox_count_conflict">Conflit</string>
     <string name="outbox_count_sending">Envoi</string>
     <string name="outbox_status_waiting">En attente</string>
     <string name="outbox_status_sending">Envoi en cours</string>
@@ -46,4 +44,18 @@
     <string name="outbox_reapply_noop">L\'entité est déjà supprimée sur le serveur. Cela efface la ligne.</string>
     <string name="outbox_reapply_confirm">Réappliquer</string>
     <string name="outbox_reapply_cancel">Annuler</string>
+    <string name="outbox_needs_you">À traiter</string>
+    <string name="outbox_summary">En attente sur cet appareil : %1$s.</string>
+    <string name="outbox_summary_and">%1$s et %2$s</string>
+    <string name="outbox_summary_clear">Tout ce qui est sur cet appareil a été envoyé.</string>
+    <string name="outbox_why_offline">Pas de connexion. L\'envoi reprendra au retour du réseau.</string>
+    <string name="outbox_why_needs_you">Rien ne part tant que vous n\'avez pas traité ce qui demande votre attention.</string>
+    <plurals name="outbox_n_records">
+        <item quantity="one">%1$d enregistrement</item>
+        <item quantity="other">%1$d enregistrements</item>
+    </plurals>
+    <plurals name="outbox_n_photos">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
 </resources>

@@ -75,6 +75,9 @@ data class OutboxSummary(val waiting: Int, val sending: Int, val failed: Int, va
   /** Rows not yet sent: everything still in the queue. */
   val total: Int get() = waiting + sending + failed + conflict
 
+  /** Refused or in conflict: a person has to look. */
+  val needsYou: Int get() = failed + conflict
+
   /** Rows a "Sync now" could send. */
   val sendable: Int get() = waiting + failed
 }
