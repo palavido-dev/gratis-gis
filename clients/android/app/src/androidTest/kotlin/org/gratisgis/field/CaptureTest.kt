@@ -203,13 +203,26 @@ class CaptureTest {
     choose("points")
     waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     val controller = MapTestHooks.controller!!
+    // The map frames the collection when it first shows; tap only once the camera has stopped moving,
+    // or that move can land after the tap and hide it.
+    var last = controller.cameraCenter.value
+    var steadySince = System.currentTimeMillis()
+    waitFor(what = "the camera to settle") {
+      Thread.sleep(200)
+      val now = controller.cameraCenter.value
+      if (now != last) {
+        last = now
+        steadySince = System.currentTimeMillis()
+      }
+      System.currentTimeMillis() - steadySince > 2_000
+    }
     val before = controller.cameraCenter.value!!
     val at = checkNotNull(controller.screenPointOf(before))
     // 120 px right of the crosshair: the map should move east by that much.
     compose.onNodeWithTag("map.view").performTouchInput { click(Offset(at.x + 120f, at.y)) }
     waitFor(what = "the map to move to the tapped spot") {
       val now = controller.cameraCenter.value
-      now != null && now.lon > before.lon
+      now != null && now.lon > before.lon + 1e-6
     }
     assertTrue("the hint is shown", compose.onAllNodesWithTag("capture.tap_hint").fetchSemanticsNodes().isNotEmpty())
   }
