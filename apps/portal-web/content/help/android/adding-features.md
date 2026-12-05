@@ -22,7 +22,11 @@ one editable layer, **What are you adding?** lists them with their
 shape: **Point**, **Line** or **Polygon**. Pick one and the placement
 panel opens at the bottom of the map.
 
-![The placement panel for a point](/help/android/1d-idle.png)
+![The map before placing, with the Add feature button](/help/android/1d-idle.png)
+
+The panel that opens after you pick a layer looks like this for a line:
+
+![The placement panel for a line](/help/android/1e-mid-line.png)
 
 You need a downloaded collection to add features. Nothing asks for
 location until you use it. The first time, the app explains why it
@@ -82,9 +86,10 @@ It tells you your accuracy and the requirement, and offers **Wait for a
 better fix** (the default, which clears the point) or **Capture anyway**.
 It never blocks you. A point captured anyway is flagged so someone can
 review it: the layer's `gps_accuracy_m` and `gps_below_requirement`
-columns are filled where the layer has them. The same warning appears when you tap **Use my location** or
-**Update Point** in the form. A point you place by hand with the
-crosshair is not warned, since it is not a GPS reading.
+columns are filled where the layer has them. The same warning appears when you tap **Use my location** in the form.
+A point you place by hand with the crosshair, and **Update Point**, are
+not warned, since they are not GPS readings. Only points are checked:
+**Vertex at my location** on a line or polygon is not.
 
 You can ask for more than the collection does with **Stricter GPS
 accuracy on this device** in Account. It can never be looser than the
@@ -117,8 +122,9 @@ fixes it. Length and area use your phone's regional units.
 
 For a long line or a boundary, tap **Stream** instead of tapping a vertex
 at every bend. The app then drops a vertex by itself every few metres you
-walk (3 m by default, shown as 10 ft in US units). The panel reads **Streaming: a vertex every 3 m (or 10 ft) of
-walking. You can still add vertices by hand.**
+walk (3 m by default, shown as 10 ft in US units). The panel reads **Streaming: a vertex every 3 m of
+walking. You can still add vertices by hand.** (The screen shows one
+unit, chosen by your phone's region.)
 
 - **Pause** and **Resume** stop and restart it without losing the line.
   Hand-placed vertices still work while it runs or is paused.
@@ -147,8 +153,9 @@ features** in Account. The choice is kept on the phone.
 ## Placing with the form open
 
 The form opens over half of the map. Drag the handle to make it taller
-or shorter. For a point you can change your mind with **Update Point**,
-which moves it to your current position, and **Undo**. The panel shows
+or shorter. For a point you can change your mind: **Update Point** moves it to
+the crosshair, **Use my location** moves it to your GPS position, and
+**Undo** puts it back. The panel shows
 **Not set** until a point has been placed.
 
 ## Moving a feature later

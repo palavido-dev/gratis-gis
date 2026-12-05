@@ -33,6 +33,9 @@ between **Half height** and **Full height**. A form with pages shows
 
 ![A form with pages](/help/android/form-mode-page-1.png)
 
+The form's header has **Back** (leave the form; it is kept as a draft) and
+**Discard** (delete it, photos included, after asking).
+
 The buttons along the bottom are **Submit** and **Save draft**.
 **Submit** puts the feature in the Outbox. **Save draft** keeps it
 on the phone, unsent. A required question left empty is marked
@@ -40,7 +43,7 @@ on the phone, unsent. A required question left empty is marked
 
 ## Question types
 
-![The supported question types](/help/android/form-types-light.png)
+![A form with a text question and a repeating group](/help/android/form-types-light.png)
 
 Text, numbers (small whole-number ranges get minus and plus buttons),
 yes and no, choices, dropdowns that open as a searchable list, and
@@ -95,8 +98,9 @@ already on it. New photos are added to them.
 ## Drafts
 
 Leave a form with the phone's Back button and nothing is lost: it is
-kept as a draft, and the Collections card lists it under **Drafts**. Tap
-it to carry on, or **Discard** it.
+kept as a draft. It shows under **Drafts** on the collection's page, and
+a drafts chip appears on the collection's card. Tap it to carry on, or
+**Discard** it.
 
 ![Drafts on a collection's page](/help/android/collection-page-with-draft.png)
 

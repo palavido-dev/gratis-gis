@@ -159,6 +159,8 @@ class FormTypesTest {
     flow.waitFor(what = "two entries counted") {
       runCatching { compose.onNodeWithTag("form.repeat.count.visits").assertTextEquals("2") }.isSuccess
     }
+    androidx.test.espresso.Espresso.closeSoftKeyboard()
+    compose.waitForIdle()
     Screenshots.captureScreen("form-repeat-two-entries")
 
     click("form.repeat.remove.visits.0")
@@ -463,6 +465,8 @@ class FormTypesTest {
     flow.waitForTag("form.page.status")
     assertTrue(absent("form.input.b"))
     assertTrue("Submit waits for the last page", absent("form.submit"))
+    androidx.test.espresso.Espresso.closeSoftKeyboard()
+    compose.waitForIdle()
     Screenshots.captureScreen("form-mode-page-1")
     type("form.input.a", "Mill Creek")
     flow.tap("form.page.next")
@@ -559,6 +563,8 @@ class FormTypesTest {
     flow.waitForTag("form.input.visits[0].v")
     type("form.input.visits[0].v", "Visited after the storm")
     type("form.input.name", "Mill Creek")
+    compose.waitForIdle()
+    androidx.test.espresso.Espresso.closeSoftKeyboard()
     compose.waitForIdle()
     Screenshots.captureScreen("form-types-light")
     nightMode(true)

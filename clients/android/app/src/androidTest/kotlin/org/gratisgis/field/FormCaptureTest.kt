@@ -265,6 +265,8 @@ class FormCaptureTest {
     type("name", "Stream A")
     choose("kind", "pool")
     compose.waitForIdle()
+    androidx.test.espresso.Espresso.closeSoftKeyboard()
+    compose.waitForIdle()
     Screenshots.captureScreen("form-light")
     nightMode(true)
     compose.waitForIdle()

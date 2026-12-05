@@ -23,7 +23,9 @@ related:
 The back arrow returns to Collections. The collection's name sits in
 the middle and opens a list of collections to switch between. At the right are the **Offline** mark when there is no
 connection, a chip counting edits that are waiting (for example
-"3 queued", or "Sync 3" when you are online), and **More**.
+"3 queued", or "Sync 3" when you are online), a red chip for edits the
+portal refused, and **More**. On a narrow phone the chips shrink to an
+icon and a number.
 
 The chip shows only when something is waiting. Tap it to open the
 [Outbox](/help/android/outbox).
@@ -34,7 +36,7 @@ The three main buttons are stacked at the bottom right (as in the
 picture above), under the thumb that holds the phone:
 
 - **Layers** opens the layer list and basemap choice.
-- **My location** centres the map on you and follows you.
+- **My location** centres the map on you.
 - **Add feature** starts a new point, line or polygon.
 
 **Reset bearing** turns the map back to north-up.
@@ -52,7 +54,8 @@ stack at the bottom left.
 
 The **Layers** sheet lists the collection's layers. Switch each on or
 off with its toggle, or tap a name to zoom to it. **Basemap** at the
-bottom switches the background map. A layer that is switched off draws
+bottom switches the background map, when your organization offers more
+than one. The choice lasts for that visit to the map. A layer that is switched off draws
 nothing, but its features are still on the phone.
 
 ![A layer switched off](/help/android/map-layer-off.png)

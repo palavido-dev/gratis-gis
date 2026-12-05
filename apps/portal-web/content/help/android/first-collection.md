@@ -36,7 +36,7 @@ including offline.
 
 ## 2. Download a collection
 
-![Collections list with a collection that is not downloaded yet](/help/android/loop-1-collection-not-downloaded.png)
+![The collection's page before it is downloaded](/help/android/loop-1-collection-not-downloaded.png)
 
 The home screen lists every collection shared with you. A collection
 that is **Not on this device yet** needs a download before you can add
@@ -46,7 +46,7 @@ features to it offline.
 2. Wait for it to say **Downloaded**, with the number of layers and
    features.
 
-![A downloaded collection](/help/android/loop-2-collection-downloaded.png)
+![The collection's page after the download](/help/android/loop-2-collection-downloaded.png)
 
 Do this on Wi-Fi before you leave. How big the download is depends on
 how much data the collection holds; the free space on the phone is

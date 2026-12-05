@@ -25,7 +25,7 @@ every part of it has been tried. Expect rough edges, and please report what you 
 The same collections also open in the browser-based field app, which
 works on iPhones and computers. The Android app is for people who want
 a native app: the camera, GPS and file storage are used directly, and
-a download keeps working after the phone has been off for days.
+a downloaded collection stays on the phone until you remove it.
 
 ## What it does
 

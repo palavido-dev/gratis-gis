@@ -48,11 +48,12 @@ on the portal when the edit uploads.
 
 ## The edit window
 
-The collection's owner can limit how long you may change your own
-records. The default is 30 days from when you made them. After that the
-details say "This record can no longer be changed. The time for editing
-it has passed." and the actions are unavailable. If a layer limits you to your own
-rows, other people's records cannot be changed either.
+If a layer limits you to your own records, the collection's owner can
+also limit how long you may change them (30 days from when you made
+them, by default). The details then show how many days are left to edit.
+After that they say "This record can no longer be changed. The time for
+editing it has passed." and the actions are unavailable. Other people's
+records cannot be changed by someone limited to their own.
 The portal enforces this; the app only stops you from starting an edit
 that would be refused.
 

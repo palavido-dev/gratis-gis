@@ -20,15 +20,8 @@ On the Collections home tap **Account**.
 
 ![The Account screen](/help/android/account.png)
 
-- **Signed in** shows who you are and the portal.
-- **Storage on this device** shows what the app holds, as offline maps,
-  data and forms, and waiting to send, with a breakdown per collection.
-  Unsent edits and photos stay on the phone until they reach the portal.
-- **Sign out** asks first, because signing in again needs a connection.
-
-![Preferences](/help/android/account-preferences.png)
-
-**Preferences**
+**Signed in** shows who you are and the portal. Under it are your
+**Preferences**:
 
 - **Theme**: **Phone**, **Light** or **Dark**.
 - **Keep the screen on** while the app is open. It uses more battery.
@@ -37,6 +30,15 @@ On the Collections home tap **Account**.
   while you place.
 - **Stricter GPS accuracy on this device**: a number of metres. Leave it
   empty for none. It is never looser than the collection's requirement.
+
+Further down:
+
+- **Storage on this device** shows what the app holds, as offline maps,
+  data and forms, and waiting to send, with a breakdown per collection.
+  Unsent edits and photos stay on the phone until they reach the portal.
+- **Sign out** asks first, because signing in again needs a connection.
+
+![Storage, diagnostics and sign out](/help/android/account-lower.png)
 
 ## Diagnostics
 

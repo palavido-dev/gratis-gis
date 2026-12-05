@@ -24,9 +24,8 @@ import org.junit.runner.RunWith
 /**
  * Screens the Android help pages show that no other emulator test
  * photographs: sign-in, the Account preferences, the remove-from-device
- * confirmation, streaming, the card chip and the Navigate overlay. The
- * snap ring (snap-ring.png) is captured by hand: a test could not get
- * the pin to find a feature on the emulator. The file
+ * confirmation, streaming, the card chip, Location and instruments, and
+ * the Navigate overlay. The file
  * names are the ones the help pages use (apps/portal-web/public/help/
  * android). These tests assert only that the screen is reached.
  */
@@ -175,5 +174,28 @@ class HelpScreenshotsTest {
     compose.onNodeWithTag("capture.use_location").performClick()
     flow.waitForTag("capture.accuracy.wait")
     Screenshots.captureScreen("gps-warning")
+  }
+
+  @Test
+  fun accountLowerHalf() {
+    launchDownloaded()
+    flow.tap("nav.back")
+    flow.tap("collections.account")
+    flow.waitForTag("screen.account")
+    compose.onNodeWithTag("account.sign_out").performScrollTo()
+    compose.waitForIdle()
+    Screenshots.captureScreen("account-lower")
+  }
+
+  @Test
+  fun locationAndInstrumentsWithThePhoneGps() {
+    val source = openMapWithPoints()
+    source.emit(38.3580, -81.6350, accuracyM = 4.0)
+    flow.tap("map.more")
+    flow.waitForTag("map.more_sheet")
+    flow.tap("more.location")
+    flow.waitForTag("instruments.screen")
+    compose.waitForIdle()
+    Screenshots.captureScreen("location-instruments")
   }
 }

@@ -18,7 +18,7 @@ related:
 
 Open **More** on the map, then **Location and instruments**.
 
-![Location and instruments](/help/android/1k-location-instruments.png)
+![Location and instruments](/help/android/location-instruments.png)
 
 ## The phone's GPS
 
@@ -55,7 +55,7 @@ so you can send the file to another app or computer.
 
 ## Saving battery
 
-The app reads GPS less often when you are not placing a feature. When
-the battery is low it shows **Low charge** and, lower still, a reminder to
-**send what you have**. **Keep the screen on** in Account is off by
+The app reads GPS less often when you are not placing a feature. At 20%
+charge or less (and not charging) a battery notice shows on the map, in red
+at 10%. If edits are waiting it says **Send what you have**. **Keep the screen on** in Account is off by
 default because it uses more battery.

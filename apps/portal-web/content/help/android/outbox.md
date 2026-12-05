@@ -40,8 +40,8 @@ which layer and when.
 - **Waiting**: in the queue. It goes by itself when you are online.
 - **Sending**: on its way.
 - **Failed**: the portal refused it, or it could not be sent. The row
-  shows the reason. **Retry** tries again; **Discard** removes it (tap
-  twice to confirm).
+  shows the reason. **Retry** tries again. If the portal refused it,
+  **Discard** removes it (tap twice to confirm).
 - **Conflict**: someone else changed the feature before your edit
   arrived. These are under **Needs you**.
 

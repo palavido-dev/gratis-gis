@@ -81,7 +81,8 @@ GitHub on its own.
 
 ## Check the download (optional)
 
-Each release lists a `SHA256SUMS` file. On a computer, run
+Each release lists a checksum file named like
+`gratisgis-field-0.1.3-SHA256SUMS.txt`. On a computer, run
 `sha256sum gratisgis-field-0.1.3-universal.apk` (on Windows,
 `certutil -hashfile <file> SHA256`) and compare it with the line for
 that file.

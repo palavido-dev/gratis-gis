@@ -20,8 +20,6 @@ related:
 shared with you is a card, with a thumbnail, a status mark and a
 **Manage** chip.
 
-![Collections home with downloaded and not downloaded cards](/help/android/loop-2-collection-downloaded.png)
-
 ## Status on a card
 
 - **On device**: the data is downloaded. You can add and edit with no
