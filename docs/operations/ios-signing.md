@@ -147,7 +147,7 @@ private key and the `.p8`.
   done from your PC, not from the cloud.
 
 The run builds the engine bundle, runs the unit tests on a simulator, signs,
-exports and uploads. The build number is the run number followed by the attempt (two digits), so it
+exports and uploads. The build number is the run number times 100 plus the attempt, so it
 goes up on every run and every re-run, which Apple requires. About ten minutes after the upload
 finishes, App Store Connect finishes processing and TestFlight on your phone
 offers the build. If it never shows, open the build in App Store Connect,
@@ -156,8 +156,8 @@ TestFlight and read the processing message.
 ## When it goes wrong
 
 - "No profile for team ..." or a code signing error in Archive: the profile
-  name in step 5 must match exactly, and the profile must contain the
-  certificate from step 4. Regenerate the profile after any new certificate.
+  must be for `org.gratisgis.field` and must contain the certificate from
+  step 4. Regenerate the profile after any new certificate.
 - "Missing secrets": the run lists which. Run step 9 again for those.
 - altool says the app record is missing: step 7, and the bundle ID must be
   `org.gratisgis.field`.

@@ -228,9 +228,11 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           # A re-run of failed jobs keeps run_number, so add the attempt: Apple
           # refuses a build number it has already seen.
-          BUILD_NUMBER: ${{ github.run_number }}${{ format('{0:00}', github.run_attempt) }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -o pipefail
+          BUILD_NUMBER=$((RUN_NUMBER * 100 + RUN_ATTEMPT))
           xcodebuild archive \
             -project GratisFieldSpike.xcodeproj \
             -scheme GratisFieldSpike \
