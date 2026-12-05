@@ -1,0 +1,114 @@
+---
+id: android-forms
+title: Forms and photos
+seoTitle: "Fill in forms, take photos and save drafts in the GratisGIS Field app"
+summary: How the form opens, the question types it supports, photos from the camera or gallery, audio, barcodes, signatures, repeating groups and drafts.
+category: android
+order: 7
+complexity: basic
+tags:
+  - field
+  - android
+  - forms
+  - photos
+  - beta
+related:
+  - items-form
+  - forms-question-types
+  - android-outbox
+---
+
+The form is the one designed in the portal. The app runs the same form
+logic as the portal, so required questions, conditional questions and
+calculated values behave the same way. A layer without a custom form
+gets a form drawn from its fields.
+
+![A form open over the map](/help/android/form-light.png)
+
+## Filling it in
+
+The form opens in a sheet over the map. Drag the handle to switch
+between **Half height** and **Full height**. A form with pages shows
+**Page 1 of 3** with **Next** and **Back**.
+
+![A form with pages](/help/android/form-mode-page-1.png)
+
+The buttons along the bottom are **Submit** and **Save draft**.
+**Submit** puts the feature in the Outbox. **Save draft** keeps it
+on the phone, unsent. A required question left empty is marked
+**Required**, and **Submit** will not go until it is answered.
+
+## Question types
+
+![The supported question types](/help/android/form-types-light.png)
+
+Text, numbers (small whole-number ranges get minus and plus buttons),
+yes and no, choices, dropdowns that open as a searchable list, and
+dates and times all work. Choices come from
+the pick lists downloaded with the collection, so they work offline.
+Also supported:
+
+- **Photos.** See below.
+- **Audio.** **Record audio** records a clip on the phone. The count shows
+  under it. Allow the microphone when asked.
+- **Files.** **Add file** attaches a file, up to the limit set for that
+  question.
+- **Barcodes and QR codes.** **Scan** opens the camera, which reads the
+  code by itself.
+- **Signatures.** Draw, then **Save signature**. Clearing one asks first.
+- **Repeating groups.** **Add an entry** adds a block of questions, and
+  **Remove entry** deletes one (it asks first, since it deletes the
+  photos inside).
+- **Location questions.** **Use my location** fills the latitude and
+  longitude from your GPS position, or type them.
+
+![A repeating group with two entries](/help/android/form-repeat-two-entries.png)
+
+A question the app cannot show yet says **Fill this question on the web**.
+If that question is required, the form cannot be sent from the phone
+yet.
+
+## Photos
+
+![The camera](/help/android/camera-preview.png)
+
+On a photo question tap **Add photo**, allow the camera when asked, and
+take as many pictures as you like. The shutter is the round button. The
+screen shows how many you have taken and has a flash control.
+**Retake** and **Delete** are on each picture, and **Done** returns to
+the form. Photos are stamped with your position when there is a fix,
+otherwise the stamp says "No location yet".
+
+**From gallery** adds a picture already on the phone instead. Removing
+a photo asks first.
+
+![A draft with a photo](/help/android/draft-resumed-with-photo.png)
+
+Photos stay on the phone and upload after the record is sent. They
+count in the Outbox and show **Uploading photos** in Saved today.
+
+## Photos on an existing record
+
+When you edit a feature, a **Photos** section shows how many are
+already on it. New photos are added to them.
+
+## Drafts
+
+Leave a form with the phone's Back button and nothing is lost: it is
+kept as a draft, and the Collections card lists it under **Drafts**. Tap
+it to carry on, or **Discard** it.
+
+![Drafts on a collection's page](/help/android/collection-page-with-draft.png)
+
+## When the form changes under you
+
+If the layer's form is changed in the portal while your record waits,
+the app says **This form changed after you started this record**. Use
+**Review answers** before you send it.
+
+![The form changed warning](/help/android/form-drift-warning.png)
+
+## Newer form engine needed
+
+If the portal has a form that needs a newer app, the form says so and
+asks you to update the app.

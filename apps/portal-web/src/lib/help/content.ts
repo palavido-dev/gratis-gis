@@ -237,6 +237,7 @@ function extractHeadings(
 export const CATEGORY_ORDER: Record<string, number> = {
   'getting-started': 10,
   items: 20,
+  android: 25,
   'map-editing': 30,
   forms: 40,
   'web-apps': 50,
@@ -298,6 +299,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   widgets: 'Widgets',
   symbology: 'Symbology',
   items: 'Items',
+  android: 'Android field app (beta)',
   forms: 'Forms',
   analysis: 'Analysis',
   admin: 'Admin',

@@ -22,6 +22,7 @@ How the help catalog is shaped, and why.
 | --- | --- |
 | Getting started | Coming from ArcGIS |
 | Items | Maps & apps, Data, Field & forms, Organize, Advanced |
+| Android field app (beta) | (flat) |
 | Map editing | Symbology |
 | Forms | (flat) |
 | Web apps | Widgets |

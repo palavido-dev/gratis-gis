@@ -2,9 +2,9 @@
 id: items-field-app-android
 title: Install the Android field app
 seoTitle: "Install the GratisGIS Field Android app from a GitHub download"
-summary: Download the signed GratisGIS Field APK, allow installs from your browser, sign in with your portal address, and keep the app up to date with Obtainium.
-category: items/field-and-forms
-order: 36
+summary: Sideload the beta GratisGIS Field APK from GitHub Releases, allow installs from your browser, sign in, and keep the app up to date with Obtainium.
+category: android
+order: 2
 complexity: basic
 tags:
   - field
@@ -12,11 +12,14 @@ tags:
   - apk
   - offline
 related:
+  - android-overview
+  - android-first-collection
   - items-data-collection
 ---
 
-GratisGIS Field is the Android app for data collection. It is not on
-the Google Play Store yet, so you install it from a file. The file is
+GratisGIS Field is the Android app for data collection. **It is in
+beta.** It is not on the Google Play Store yet, so you install it from
+a file, which is called sideloading. The file is
 signed, which means Android will accept every later update only if it
 comes from the same source. Use the web field app instead if you are on
 an iPhone or a computer; see [Data collection](/help/items/data-collection).
@@ -26,16 +29,25 @@ an iPhone or a computer; see [Data collection](/help/items/data-collection).
 1. On the phone, open the project's releases page in Chrome:
    `https://github.com/palavido-dev/gratis-gis/releases`. Releases for
    the app are named **GratisGIS Field** followed by a version, such
-   as "GratisGIS Field 0.2.0". Portal releases on the same page are a
+   as "GratisGIS Field 0.1.3". Portal releases on the same page are a
    different thing.
 2. Under **Assets**, tap the file ending in `-universal.apk`. It works
-   on every phone. Accept the warning that this type of file can harm
+   on every phone. Most recent phones can instead use the smaller
+   `-arm64-v8a.apk`, which is the same app built for their processor;
+   if it will not install, use the universal one. Ignore the
+   `armeabi-v7a` and `x86_64` files unless you know you need them. Accept the warning that this type of file can harm
    your device; the file is signed, and the checksum file next to it
    lets you verify the download.
 3. When the download finishes, tap **Open**. Android asks you to allow
    Chrome (or whichever app you used) to install apps. Turn on **Allow
    from this source**, go back, and tap **Install**.
 4. Open **GratisGIS Field**.
+
+Wording varies by phone maker. If the phone says it blocks installs
+from this source, the setting is **Install unknown apps** (Settings,
+Apps, Special access), and it is allowed per app, for the browser or
+file manager you opened the file with. You can turn it off again after
+installing.
 
 Android 9 or newer is required.
 
@@ -70,6 +82,11 @@ GitHub on its own.
 ## Check the download (optional)
 
 Each release lists a `SHA256SUMS` file. On a computer, run
-`sha256sum gratisgis-field-0.2.0-universal.apk` (on Windows,
+`sha256sum gratisgis-field-0.1.3-universal.apk` (on Windows,
 `certutil -hashfile <file> SHA256`) and compare it with the line for
 that file.
+
+## Next
+
+[Your first collection on the phone](/help/android/first-collection)
+walks through signing in and downloading a collection.

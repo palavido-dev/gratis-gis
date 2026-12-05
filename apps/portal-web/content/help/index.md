@@ -33,6 +33,8 @@ Every page has the same shape:
 - **Getting started**. Orientation, first map, sharing, uploads, and
   Coming from ArcGIS.
 - **Items**. Maps & apps, data, field & forms, organize, advanced.
+- **Android field app (beta)**. Install, collections, map, capture,
+  forms, Outbox and GPS in the native Android app.
 - **Map editing**. Symbology, labels, filters, popups, markup,
   comments, and live presence.
 - **Forms**. Form designer, question types, conditional logic, XLSForm.
