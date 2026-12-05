@@ -66,7 +66,9 @@ class FeatureLoader(private val app: FieldApplication) {
    */
   private suspend fun fetchLive(ref: FeatureRef): String? {
     val row = app.db.collections().get(ref.collectionId)
-    if (row == null || row.downloadedAt != null || !app.connectivity.online.value) return null
+    val account = app.accountScope() ?: return null
+    // Only this account's downloaded copy is read from Room; another account's is a live collection to this one.
+    if (row == null || (row.downloadedAt != null && account.ownsCollection(row)) || !app.connectivity.online.value) return null
     val client = app.portal ?: return null
     return try {
       val text = client.getFeaturesByEntity(ref.dataLayerId, ref.layerKey, ref.globalId, ref.collectionId)

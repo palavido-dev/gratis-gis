@@ -130,14 +130,8 @@ class MapRepository(
           OnlineLayers.sublayers(ref.dataLayerId, layerItems[ref.dataLayerId]).firstOrNull { it.layerKey == ref.layerKey }
         }
         val layers = MapDescriptors.orderLayers(descriptor.layers, local)
-        // What this phone captured and has not seen in the tiles: its unsent features. A copy cached for a
-        // collection that is not downloaded (a feature sent live) is dropped on opening, as the tiles are
-        // current by then; those sent this visit are put back by the refresh after each capture.
+        // What this phone captured and has not seen in the tiles: its unsent features.
         val account = scope()
-        if (account != null) {
-          val row = db.collections().get(collectionId)
-          if (row != null && row.downloadedAt == null && account.ownsCollection(row)) db.features().deleteForCollection(collectionId)
-        }
         val overlay = layers.associate { spec ->
           spec.id to featureCollection(queuedInserts(account, collectionId, spec, emptySet()))
         }
@@ -226,6 +220,19 @@ class MapRepository(
       withQueued(scope(), collectionId, spec, rows).mapNotNull { runCatching { json.parseToJsonElement(it) }.getOrNull() },
     )
   }
+
+  /**
+   * The overlay of a tiled layer: this account's unsent features, and the ones cached since [since] (a
+   * feature this phone sent live lands in Room), which the tiles may not show yet. Older cached rows are
+   * left out, since the tiles are current by then, and nothing is deleted.
+   */
+  suspend fun liveOverlayGeoJson(collectionId: String, spec: MapLayerSpec, since: java.time.Instant): String =
+    withContext(Dispatchers.IO) {
+      val recent = db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey).filter {
+        runCatching { !java.time.Instant.parse(it.cachedAt).isBefore(since) }.getOrDefault(false)
+      }
+      featureCollection(withQueued(scope(), collectionId, spec, recent))
+    }
 
   /** One layer's current cached features, for a refresh after an edit. */
   suspend fun layerGeoJson(collectionId: String, spec: MapLayerSpec): String = withContext(Dispatchers.IO) {

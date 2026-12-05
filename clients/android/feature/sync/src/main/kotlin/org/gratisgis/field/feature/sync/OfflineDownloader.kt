@@ -4,6 +4,8 @@ package org.gratisgis.field.feature.sync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -88,6 +90,10 @@ class OfflineDownloader(
   private val json = Json { ignoreUnknownKeys = true }
 
   private companion object {
+    /** One lock per collection, shared by every downloader in the process. */
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    fun lockFor(collectionId: String): Mutex = locks.getOrPut(collectionId) { Mutex() }
+
     /** Page size for the keyset-paged full GeoJSON pull. */
     const val FULL_PAGE_LIMIT = 5_000
   }
@@ -97,7 +103,12 @@ class OfflineDownloader(
    *  shortfall. */
   private suspend fun rethrowIfCancelled() = currentCoroutineContext().ensureActive()
 
+  /** Takes the collection's lock: a download and a [provision] of the same collection never overlap. */
   suspend fun download(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
+    lockFor(collection.id).withLock { downloadLocked(collection, scope, onProgress) }
+  }
+
+  private suspend fun downloadLocked(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
     var progress = DownloadProgress(phase = "resolving")
     fun report(p: DownloadProgress) { progress = p; onProgress(p) }
     val shortfalls = mutableListOf<String>()
@@ -275,6 +286,11 @@ class OfflineDownloader(
    * cannot be read, or when no layer can be resolved at all.
    */
   suspend fun provision(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit = {}) {
+    // Under the collection's lock, so the stamp and cursors it keeps are the ones a running download has left.
+    lockFor(collection.id).withLock { provisionLocked(collection, scope, onProgress) }
+  }
+
+  private suspend fun provisionLocked(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
     val shortfalls = mutableListOf<String>()
     val data = collection.data ?: error("Collection ${collection.id} has no data")
     val mapId = data["mapId"]?.jsonPrimitive?.contentOrNull ?: error("Collection has no mapId")

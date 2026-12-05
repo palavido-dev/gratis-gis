@@ -121,6 +121,27 @@ class OnlineOnlyMapTest {
   }
 
   @Test
+  fun openingTheLiveMapKeepsTheFeaturesOfACopyThatIsStillBeingDownloaded() {
+    FixtureSession.install(signedIn = true)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.download()
+    val before = runBlocking(Dispatchers.IO) { flow.app.db.features().countForCollection(ids.COLLECTION) }
+    assertTrue(before > 0)
+    // A first download that has not finished reads as not downloaded: its features must survive the map opening.
+    runBlocking(Dispatchers.IO) {
+      val row = checkNotNull(flow.app.db.collections().get(ids.COLLECTION))
+      flow.app.db.collections().upsert(row.copy(downloadedAt = null))
+    }
+    flow.tap("nav.back")
+    flow.openCollectionPage()
+    flow.tap("collection.open_online")
+    flow.waitForTag("map.online_only")
+    flow.waitFor(what = "the layers") { MapTestHooks.controller?.layerIds()?.size == 3 }
+    assertEquals(before, runBlocking(Dispatchers.IO) { flow.app.db.features().countForCollection(ids.COLLECTION) })
+  }
+
+  @Test
   fun aFeatureOfALiveCollectionIsReadFromThePortalToViewAndEdit() {
     flow.useManualLocation()
     start(online = true)

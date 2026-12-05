@@ -392,7 +392,12 @@ private fun MapTab(
     }
     offer(layers)
     if (id != null && online) {
-      val downloaded = withContext(Dispatchers.IO) { app.db.collections().get(id)?.downloadedAt != null }
+      // Downloaded by this account: another account's copy on a shared phone is a live collection to this one.
+      val downloaded = withContext(Dispatchers.IO) {
+        val account = app.accountScope()
+        val row = app.db.collections().get(id)
+        account != null && row != null && account.ownsCollection(row) && row.downloadedAt != null
+      }
       // A live collection is made ready again each time it opens, so a changed form or field list is picked up.
       // A downloaded copy is refreshed by its own download, not here.
       if (!downloaded) {
