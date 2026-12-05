@@ -55,4 +55,14 @@
     <string name="move_hint_point">Verschieben Sie die Karte, bis das Fadenkreuz dort steht, wo der Punkt sein soll, und tippen Sie auf Hierher verschieben.</string>
     <string name="move_hint_pick">Verschieben Sie die Karte, bis das Fadenkreuz auf einem Stützpunkt steht, und tippen Sie auf Stützpunkt wählen.</string>
     <string name="move_hint_picked">Stützpunkt %1$d von %2$d ist umrandet. Verschieben Sie die Karte an die neue Stelle und tippen Sie auf Hierher verschieben.</string>
+    <string name="navigate_heading_to">Unterwegs zu %1$s</string>
+    <string name="navigate_waiting">Warten auf GPS</string>
+    <string name="navigate_arrived">Sie sind da</string>
+    <string name="navigate_accuracy">GPS-Genauigkeit ±%1$s</string>
+    <string name="navigate_stop">Stopp</string>
+    <string name="navigate_no_compass">Kein Kompass auf diesem Gerät. Gehen Sie ein paar Schritte, dann folgt der Pfeil Ihrer Richtung.</string>
+    <string name="navigate_using_course">Der Pfeil folgt Ihrer Gehrichtung</string>
+    <string name="navigate_using_compass">Der Pfeil folgt dem Kompass des Handys</string>
+    <string name="navigate_calibrate">Der Kompass wirkt unruhig. Entfernen Sie sich von Fahrzeugen und Metall oder schwenken Sie das Handy in einer Acht.</string>
+    <string name="navigate_gps_rough">Das GPS ist gerade ungenau, die Entfernung kann um etwa die angezeigte Genauigkeit abweichen.</string>
 </resources>
