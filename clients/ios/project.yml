@@ -3,12 +3,14 @@
 # XcodeGen spec. The Xcode project is generated in CI (and by anyone with a
 # Mac) with `xcodegen generate`; it is not committed, so there is no
 # project.pbxproj to merge or to hand edit without Xcode.
-name: GratisFieldSpike
+name: GratisField
 options:
   bundleIdPrefix: org.gratisgis
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
+  developmentLanguage: en
+  knownRegions: [en, fr, es, de, pt-BR, Base]
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -16,24 +18,24 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
 targets:
-  GratisFieldSpike:
+  GratisField:
     type: application
     platform: iOS
     sources:
-      - path: GratisFieldSpike
+      - path: GratisField
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.gratisgis.field
-        PRODUCT_MODULE_NAME: GratisFieldSpike
+        PRODUCT_MODULE_NAME: GratisField
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: NO
-        INFOPLIST_FILE: GratisFieldSpike/Info.plist
+        INFOPLIST_FILE: GratisField/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
-  GratisFieldSpikeTests:
+  GratisFieldTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - path: GratisFieldSpikeTests
+      - path: GratisFieldTests
       # The frozen form conformance cases, the same files the web suite and
       # the Android emulator job run. Copied into the test bundle as a folder.
       - path: ../../packages/form-schema/conformance/cases
@@ -42,21 +44,21 @@ targets:
       - path: ../../packages/form-schema/conformance/cases.lock.json
         buildPhase: resources
     dependencies:
-      - target: GratisFieldSpike
+      - target: GratisField
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.gratisgis.field.tests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/GratisFieldSpike.app/GratisFieldSpike"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/GratisField.app/GratisField"
         BUNDLE_LOADER: "$(TEST_HOST)"
 schemes:
-  GratisFieldSpike:
+  GratisField:
     build:
       targets:
-        GratisFieldSpike: all
-        GratisFieldSpikeTests: [test]
+        GratisField: all
+        GratisFieldTests: [test]
     test:
       targets:
-        - GratisFieldSpikeTests
+        - GratisFieldTests
     archive:
       config: Release

@@ -19,6 +19,8 @@ on:
   pull_request:
     paths:
       - 'clients/ios/**'
+      # The iOS String Catalog is generated from these.
+      - 'clients/android/**/res/values*/strings.xml'
       - 'packages/field-engine/**'
       - 'packages/form-schema/**'
       - 'packages/shared-types/**'
@@ -50,6 +52,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The iOS string catalog matches the Android strings
+        run: python3 clients/ios/tools/android_strings_to_xcstrings.py --check
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -86,7 +91,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: field-engine
-          path: clients/ios/GratisFieldSpike/Resources
+          path: clients/ios/GratisField/Resources
 
       - name: Tools
         run: |
@@ -115,8 +120,8 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test \
-            -project GratisFieldSpike.xcodeproj \
-            -scheme GratisFieldSpike \
+            -project GratisField.xcodeproj \
+            -scheme GratisField \
             -destination "platform=iOS Simulator,name=$SIM_NAME" \
             -resultBundlePath "$RUNNER_TEMP/tests.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
@@ -185,7 +190,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: field-engine
-          path: clients/ios/GratisFieldSpike/Resources
+          path: clients/ios/GratisField/Resources
 
       - name: Tools
         run: |
@@ -237,8 +242,8 @@ jobs:
           set -o pipefail
           BUILD_NUMBER=$((RUN_NUMBER * 100 + RUN_ATTEMPT))
           xcodebuild archive \
-            -project GratisFieldSpike.xcodeproj \
-            -scheme GratisFieldSpike \
+            -project GratisField.xcodeproj \
+            -scheme GratisField \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/app.xcarchive" \

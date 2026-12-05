@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// Every place the app can push on top of Collections, as navigation values.
+/// Mirrors the Android `Destinations.kt`. The form is not a destination: it
+/// opens over the map. There is no tab bar; the map's back button returns to
+/// the Collections list, as on Android.
+enum Destination: Hashable {
+    /// One collection's page (download, open on the map, drafts).
+    case collection(id: String, showDrafts: Bool = false)
+    /// The map of one collection.
+    case map(collectionId: String)
+    /// One collection's offline areas.
+    case offlineAreas(collectionId: String)
+    /// Feature details.
+    case featureDetails
+    /// Location and instruments: the external receiver, the track log.
+    case locationInstruments
+    /// Account and storage.
+    case account
+    /// What is queued on this device.
+    case outbox
+}
+
+/// The navigation stack's path. Screens push through this so the stack can be
+/// tested, and later restored, without a view.
+final class AppRouter: ObservableObject {
+    @Published var path: [Destination] = []
+
+    func push(_ destination: Destination) { path.append(destination) }
+    func pop() { if !path.isEmpty { path.removeLast() } }
+    func popToRoot() { path.removeAll() }
+}
