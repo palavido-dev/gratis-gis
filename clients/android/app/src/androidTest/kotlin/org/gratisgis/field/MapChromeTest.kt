@@ -6,7 +6,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -175,15 +176,11 @@ class MapChromeTest {
     val satellite = "map.basemap.00000000-0000-4000-8000-0000000000b2"
     flow.waitForTag(streets)
     flow.waitForTag(satellite)
-    compose.onNodeWithTag(satellite, useUnmergedTree = false).performScrollTo().performClick()
+    compose.onNodeWithTag(satellite).performScrollTo().performClick()
     compose.waitUntil(10_000) {
-      compose.onAllNodesWithTag(satellite, useUnmergedTree = false).fetchSemanticsNodes()
-        .firstOrNull()?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true
+      runCatching { compose.onNodeWithTag(satellite).assertIsSelected() }.isSuccess
     }
-    assertFalse(
-      compose.onNodeWithTag(streets, useUnmergedTree = false).fetchSemanticsNode()
-        .config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true,
-    )
+    compose.onNodeWithTag(streets).assertIsNotSelected()
   }
 
   @Test
