@@ -31,10 +31,10 @@ class StreamCaptureTest {
   private lateinit var vm: CaptureViewModel
   private val line = CaptureTemplate("dl", "lines", "Trails", GeometryKind.Line)
 
-  // About 1.1 m per 0.00001 degree of latitude.
+  // A degree of latitude is about 111,195 m.
   private fun walk(metres: Double, acc: Double = 3.0, seconds: Long = 1) {
     now += seconds * 1_000
-    lat += metres / 111_320.0
+    lat += metres / 111_195.0
     location.emit(lat, 0.0, accuracyM = acc)
   }
 
@@ -56,7 +56,7 @@ class StreamCaptureTest {
   @Test
   fun dropsAVertexEveryThreeMetres() {
     vm.startStream()
-    repeat(10) { walk(1.0) }
+    repeat(10) { walk(1.1) }
     // The first fix, then one per 3 m of the 10 m walked.
     assertEquals(4, vm.state.value.vertices.size)
     assertEquals(StreamMode.Running, vm.state.value.stream)
