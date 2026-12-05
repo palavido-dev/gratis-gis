@@ -120,7 +120,7 @@ class QueueDrain(
           if (record.op == "insert") {
             // The row is gone, so the feature has to stay on the phone as a cached copy: the map
             // and the details sheet read it from there until the next pull replaces it.
-            cacheInserted(record, outcome.sent)
+            cacheInserted(record, outcome.sent, scope)
             runCatching { blobDrain.deleteFormPhotos(record, scope) }
           }
           // An update deletes only the files it sent: a photo released for a second edit that
@@ -331,20 +331,18 @@ class QueueDrain(
    * does not vanish from the map and the details sheet the moment its queue row is sent. A copy a
    * pull already wrote is left alone. Best effort: the feature is on the server either way.
    */
-  private suspend fun cacheInserted(landed: QueueEntity, sent: JsonObject?) {
+  private suspend fun cacheInserted(landed: QueueEntity, sent: JsonObject?, scope: AccountScope) {
     try {
       val geometry = landed.geometryJson?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() } ?: return
       if (geometry is JsonNull) return
       if (db.features().get(landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId) != null) return
+      // The server's own copy first: it has the observation id and who created it, which the
+      // next edit and the own-edit window need.
+      val server = runCatching {
+        InsertedCopy.firstFeature(json.parseToJsonElement(portal.getFeaturesByEntity(landed.dataLayerId, landed.layerKey, landed.globalId, landed.collectionId)))
+      }.getOrNull()
       val props = sent ?: landed.propertiesJson?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: JsonObject(emptyMap())
-      val feature = JsonObject(
-        linkedMapOf(
-          "type" to JsonPrimitive("Feature"),
-          "id" to JsonPrimitive(landed.globalId),
-          "geometry" to geometry,
-          "properties" to JsonObject(props + mapOf("_global_id" to JsonPrimitive(landed.globalId))),
-        ),
-      )
+      val feature = InsertedCopy.build(landed.globalId, geometry, props, server, scope.userId, Instant.now())
       db.features().insertAll(
         listOf(
           org.gratisgis.field.core.database.FeatureEntity(
