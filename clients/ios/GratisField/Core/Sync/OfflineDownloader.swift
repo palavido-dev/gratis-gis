@@ -37,7 +37,7 @@ struct DownloadProgress: Equatable {
 /// `sync.deltaNext` deciding each step); a first pull, an unknown or broken cursor, or a cache
 /// that does not cover what is wanted now is pulled in full. A layer is cached whole, except that
 /// a layer with more than `DownloadRules.limitToAreasAbove` features is pulled only inside the box
-/// around the collection's offline areas. Every ready basemap package is downloaded to `packageDir`.
+/// around the collection's offline areas. Every ready basemap package is downloaded under `supportDir/packages`.
 ///
 /// The cached copy belongs to the account that downloaded it. Downloading a copy
 /// another account (or no recorded account) left on the device first drops its
@@ -51,19 +51,21 @@ final class OfflineDownloader {
     private let db: FieldDatabase
     private let schemaHash: (JSONValue) async throws -> String
     private let deltaNext: (JSONValue) async throws -> JSONValue
-    private let packageDir: URL
+    /// `FieldDatabase.supportDirectory()`. Package paths are stored relative to it, because the app container's
+    /// path changes when the app is updated.
+    private let supportDir: URL
     private let clock: () -> Date
 
     /// Page size for the keyset-paged full GeoJSON pull.
     static let fullPageLimit = 5_000
 
-    init(api: DownloadAPI, db: FieldDatabase, packageDir: URL,
+    init(api: DownloadAPI, db: FieldDatabase, supportDir: URL,
          schemaHash: @escaping (JSONValue) async throws -> String,
          deltaNext: @escaping (JSONValue) async throws -> JSONValue,
          clock: @escaping () -> Date = Date.init) {
         self.api = api
         self.db = db
-        self.packageDir = packageDir
+        self.supportDir = supportDir
         self.deltaNext = deltaNext
         self.schemaHash = schemaHash
         self.clock = clock
@@ -225,7 +227,7 @@ final class OfflineDownloader {
             guard let current = entry.current, current.status == "ready" else { continue }
             // A package id names one build of the area. The same id with its file in place is the file we
             // already have, so a feature refresh does not pull hundreds of MB again.
-            if DownloadRules.isPackageCurrent(storedPackages[entry.area.id], packageId: current.id) { continue }
+            if DownloadRules.isPackageCurrent(storedPackages[entry.area.id], packageId: current.id, supportDir: supportDir) { continue }
             report { $0.detail = entry.area.name; $0.packageBytes = 0; $0.packageTotal = current.sizeBytes }
             do {
                 try await fetchAndRecordPackage(collectionId: collection.id, entry: entry, current: current, downloadedAt: cachedAt) { received, total in
@@ -254,7 +256,8 @@ final class OfflineDownloader {
     private func fetchAndRecordPackage(collectionId: String, entry: OfflineAreaWithPackage, current: OfflinePackageSummary,
                                        downloadedAt: String, onBytes: @escaping (Int64, Int64?) -> Void) async throws {
         func safe(_ s: String) -> String { s.replacingOccurrences(of: "/", with: "_") }
-        let dir = packageDir.appendingPathComponent(safe(collectionId), isDirectory: true)
+        let relativeDir = "packages/" + safe(collectionId)
+        let dir = supportDir.appendingPathComponent(relativeDir, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let target = dir.appendingPathComponent(safe(entry.area.id) + ".pmtiles")
         let part = dir.appendingPathComponent(safe(entry.area.id) + ".pmtiles.part")
@@ -266,7 +269,7 @@ final class OfflineDownloader {
         }
         let size = (try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int64) ?? 0
         try await db.upsert(OfflinePackageRecord(collectionId: collectionId, areaId: entry.area.id, packageId: current.id,
-                                                 areaName: entry.area.name, filePath: target.path, sizeBytes: size, downloadedAt: downloadedAt))
+                                                 areaName: entry.area.name, filePath: relativeDir + "/" + target.lastPathComponent, sizeBytes: size, downloadedAt: downloadedAt))
     }
 
     /// Walk `GET .../delta` pages until `truncated` clears, applying each page (upserts and deletes in one

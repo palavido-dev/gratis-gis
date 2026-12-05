@@ -100,8 +100,11 @@ struct OfflinePackageRecord: Codable, Equatable, FetchableRecord, PersistableRec
     var areaId: String
     var packageId: String
     var areaName: String
-    /// Absolute path of the .pmtiles file.
+    /// The .pmtiles file, relative to `FieldDatabase.supportDirectory()`. Never absolute: the app
+    /// container's path changes with every app update, which would orphan the file.
     var filePath: String
     var sizeBytes: Int64
     var downloadedAt: String
+
+    func fileURL(in supportDir: URL) -> URL { supportDir.appendingPathComponent(filePath) }
 }

@@ -164,8 +164,8 @@ extension DownloadRules {
     }
 
     /// Whether the stored package for an area is already `packageId` with its file in place.
-    static func isPackageCurrent(_ stored: OfflinePackageRecord?, packageId: String) -> Bool {
+    static func isPackageCurrent(_ stored: OfflinePackageRecord?, packageId: String, supportDir: URL) -> Bool {
         guard let stored else { return false }
-        return stored.packageId == packageId && FileManager.default.fileExists(atPath: stored.filePath)
+        return stored.packageId == packageId && FileManager.default.fileExists(atPath: stored.fileURL(in: supportDir).path)
     }
 }

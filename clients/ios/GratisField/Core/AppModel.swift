@@ -87,11 +87,19 @@ final class AppModel: ObservableObject {
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
         // Ask the system for a little extra time if the app is backgrounded mid-download.
-        let task = UIApplication.shared.beginBackgroundTask(withName: "collection-download")
-        defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+        // The expiration handler ends the task, or the system kills the app when the time runs out.
+        var task = UIBackgroundTaskIdentifier.invalid
+        let endTask = {
+            if task != .invalid {
+                UIApplication.shared.endBackgroundTask(task)
+                task = .invalid
+            }
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: "collection-download", expirationHandler: endTask)
+        defer { endTask() }
         let item = try await client.getItem(id: collectionId)
         let downloader = OfflineDownloader(
-            api: client, db: database, packageDir: try FieldDatabase.supportDirectory().appendingPathComponent("packages", isDirectory: true),
+            api: client, db: database, supportDir: try FieldDatabase.supportDirectory(),
             schemaHash: { try await engine.schemaHash(fields: $0) },
             deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
         return try await downloader.download(item, scope: scope, onProgress: onProgress)

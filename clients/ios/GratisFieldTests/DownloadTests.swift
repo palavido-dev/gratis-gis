@@ -128,7 +128,7 @@ final class DownloadTests: XCTestCase {
     private func downloader(_ api: StubAPI, _ db: FieldDatabase) -> OfflineDownloader {
         var tick = 0
         let engine = try! FieldEngine.load()
-        return OfflineDownloader(api: api, db: db, packageDir: packageDir, schemaHash: { _ in "hash16" },
+        return OfflineDownloader(api: api, db: db, supportDir: packageDir, schemaHash: { _ in "hash16" },
                                  deltaNext: { try await engine.callJSON("sync.deltaNext", $0) }, clock: {
             tick += 1
             return Date(timeIntervalSince1970: 1_800_000_000 + Double(tick) * 10)
@@ -271,7 +271,8 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(api.packageDownloads, ["p1"], "only a ready package")
         let stored = try await db.packages(collectionId: "c1")
         XCTAssertEqual(stored.map(\.packageId), ["p1"])
-        XCTAssertTrue(FileManager.default.fileExists(atPath: stored[0].filePath))
+        XCTAssertFalse(stored[0].filePath.hasPrefix("/"), "stored relative to the support directory")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stored[0].fileURL(in: packageDir).path))
         XCTAssertGreaterThan(stored[0].sizeBytes, 0)
 
         try await d.download(collection, scope: scope) { _ in }
@@ -282,7 +283,24 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(api.packageDownloads, ["p1", "p1b"])
         let after = try await db.packages(collectionId: "c1")
         XCTAssertEqual(after.map(\.packageId), ["p1b"])
-        XCTAssertEqual(try String(contentsOfFile: after[0].filePath, encoding: .utf8), "pmtiles-p1b")
+        XCTAssertEqual(try String(contentsOf: after[0].fileURL(in: packageDir), encoding: .utf8), "pmtiles-p1b")
+    }
+
+    func testAMovedAppContainerDoesNotOrphanThePackages() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.areas = [area("a1", package: "p1")]
+        try await downloader(api, db).download(collection, scope: scope) { _ in }
+        // An app update gives the container a new path; the files move with it.
+        let moved = FileManager.default.temporaryDirectory.appendingPathComponent("gg-moved-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.moveItem(at: packageDir, to: moved)
+        var tick = 100
+        let engine = try FieldEngine.load()
+        let after = OfflineDownloader(api: api, db: db, supportDir: moved, schemaHash: { _ in "hash16" },
+                                      deltaNext: { try await engine.callJSON("sync.deltaNext", $0) },
+                                      clock: { tick += 1; return Date(timeIntervalSince1970: 1_800_000_000 + Double(tick) * 10) })
+        try await after.download(collection, scope: scope) { _ in }
+        XCTAssertEqual(api.packageDownloads, ["p1"], "the package is found at the new location, not fetched again")
     }
 
     func testAPackageFailureIsAShortfallAndTheAreasListFailureToo() async throws {
