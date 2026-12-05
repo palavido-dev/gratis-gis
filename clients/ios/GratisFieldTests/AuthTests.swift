@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import XCTest
+@testable import GratisField
+
+final class AuthTests: XCTestCase {
+    private let issuer = "https://auth.example.org/realms/gratis"
+
+    private var oidc: [String: Any] {
+        ["issuer": issuer,
+         "authorization_endpoint": issuer + "/protocol/openid-connect/auth",
+         "token_endpoint": issuer + "/protocol/openid-connect/token"]
+    }
+
+    private func jwt(_ claims: [String: Any]) -> String {
+        func b64(_ d: Data) -> String { Pkce.base64Url(d) }
+        let header = b64(Data(#"{"alg":"none"}"#.utf8))
+        let payload = b64((try? JSONSerialization.data(withJSONObject: claims)) ?? Data())
+        return "\(header).\(payload).sig"
+    }
+
+    private func tokenReply(access: String? = nil, refresh: String? = "refresh-1", expiresIn: Int = 300) -> StubURLProtocol.Reply {
+        var body: [String: Any] = [
+            "access_token": access ?? jwt(["iss": issuer, "sub": "u1", "preferred_username": "matt"]),
+            "expires_in": expiresIn, "token_type": "Bearer",
+        ]
+        if let refresh { body["refresh_token"] = refresh }
+        return .json(body)
+    }
+
+    private func standardSession(token: @escaping (URLRequest) -> StubURLProtocol.Reply) -> URLSession {
+        StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/.well-known/openid-configuration") { return .json(self.oidc) }
+            if url.hasSuffix("/token") { return token(req) }
+            return .init(status: 404)
+        }
+    }
+
+    private func redirect(state: String, code: String = "the-code") -> URL {
+        URL(string: "gratisgis://auth-callback?state=\(state)&code=\(code)")!
+    }
+
+    private func stateOf(_ url: URL) -> String { AuthSession.queryParameters(of: url)["state"]! }
+
+    // MARK: PKCE
+
+    func testPkceMatchesTheRfcVector() {
+        // RFC 7636 appendix B.
+        XCTAssertEqual(Pkce.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+                       "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        let v = Pkce.newVerifier()
+        XCTAssertEqual(v.count, 43)
+        XCTAssertNil(v.range(of: "[^A-Za-z0-9\\-._~]", options: .regularExpression))
+        XCTAssertNotEqual(Pkce.newState(), Pkce.newState())
+    }
+
+    // MARK: sign-in
+
+    func testSignInBuildsTheRequestAndStoresTheTokens() async throws {
+        let session = standardSession { _ in self.tokenReply() }
+        let store = InMemoryTokenStore()
+        let auth = AuthSession(store: store, session: session)
+        let config = try await auth.discover(issuer: issuer + "/")
+        let url = try await auth.beginSignIn(config: config)
+        let q = AuthSession.queryParameters(of: url)
+        XCTAssertEqual(q["client_id"], "field-app")
+        XCTAssertEqual(q["redirect_uri"], "gratisgis://auth-callback")
+        XCTAssertEqual(q["scope"], "openid offline_access")
+        XCTAssertEqual(q["code_challenge_method"], "S256")
+        let pending = try XCTUnwrap(store.loadPending())
+        XCTAssertEqual(q["code_challenge"], Pkce.challenge(for: pending.verifier))
+
+        let set = try await auth.completeSignIn(redirect: redirect(state: stateOf(url)))
+        XCTAssertEqual(set.username, "matt")
+        XCTAssertNil(store.loadPending(), "the pending record is cleared")
+        XCTAssertEqual(store.load(), set)
+        let exchange = try XCTUnwrap(StubURLProtocol.requests.last)
+        XCTAssertEqual(exchange.method, "POST")
+        XCTAssertTrue(exchange.body.contains("grant_type=authorization_code"))
+        XCTAssertTrue(exchange.body.contains("code=the-code"))
+        XCTAssertTrue(exchange.body.contains("code_verifier=\(pending.verifier)"))
+        XCTAssertTrue(exchange.body.contains("redirect_uri=gratisgis%3A%2F%2Fauth-callback"))
+    }
+
+    func testRefusedRedirectsThrowAndClearThePendingRecord() async throws {
+        let session = standardSession { _ in self.tokenReply() }
+        let store = InMemoryTokenStore()
+        let auth = AuthSession(store: store, session: session)
+        let config = try await auth.discover(issuer: issuer)
+
+        // No sign-in in progress.
+        do { _ = try await auth.completeSignIn(redirect: redirect(state: "x")); XCTFail() } catch {}
+
+        // Wrong state.
+        _ = try await auth.beginSignIn(config: config)
+        do { _ = try await auth.completeSignIn(redirect: redirect(state: "not-it")); XCTFail() } catch {
+            XCTAssertEqual(error as? SignInError, .failed("Redirect state did not match"))
+        }
+        XCTAssertNil(store.loadPending())
+
+        // An error from the server, with its description.
+        _ = try await auth.beginSignIn(config: config)
+        let denied = URL(string: "gratisgis://auth-callback?error=access_denied&error_description=Nope")!
+        do { _ = try await auth.completeSignIn(redirect: denied); XCTFail() } catch {
+            XCTAssertEqual(error as? SignInError, .failed("Nope"))
+        }
+        let isSignedIn = await auth.isSignedIn
+        XCTAssertFalse(isSignedIn)
+    }
+
+    func testAFailedTokenExchangeIsReportedWithTheServersWords() async throws {
+        let session = standardSession { _ in .json(["error": "invalid_grant", "error_description": "Code not valid"], status: 400) }
+        let auth = AuthSession(store: InMemoryTokenStore(), session: session)
+        let url = try await auth.beginSignIn(config: try await auth.discover(issuer: issuer))
+        do { _ = try await auth.completeSignIn(redirect: redirect(state: stateOf(url))); XCTFail() } catch {
+            XCTAssertEqual(error as? SignInError, .failed("Token exchange failed: Code not valid"))
+        }
+    }
+
+    func testDiscoveryErrorsAreNotCached() async throws {
+        var up = false
+        let session = StubURLProtocol.makeSession { _ in up ? .json(self.oidc) : .init(status: 503) }
+        let auth = AuthSession(store: InMemoryTokenStore(), session: session)
+        do { _ = try await auth.discover(issuer: issuer); XCTFail() } catch {
+            XCTAssertEqual(error as? SignInError, .failed("Discovery returned HTTP 503"))
+        }
+        up = true
+        let config = try await auth.discover(issuer: issuer)
+        XCTAssertEqual(config.tokenEndpoint, issuer + "/protocol/openid-connect/token")
+    }
+
+    // MARK: access token and refresh
+
+    private func signedIn(store: InMemoryTokenStore, expiresIn: Int, refresh: String? = "refresh-1", now: Date) {
+        let access = jwt(["iss": issuer, "sub": "u1", "preferred_username": "matt", "n": "old"])
+        store.save(TokenSet(accessToken: access, refreshToken: refresh, idToken: nil,
+                            expiresAt: now.addingTimeInterval(TimeInterval(expiresIn)), scope: nil))
+    }
+
+    func testAFreshTokenIsServedWithoutTheNetwork() async {
+        let now = Date()
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: now)
+        let session = StubURLProtocol.makeSession { _ in .init(status: 500) }
+        let auth = AuthSession(store: store, session: session, clock: { now })
+        let token = await auth.accessToken()
+        XCTAssertEqual(token, store.load()?.accessToken)
+        XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    }
+
+    func testAnExpiredTokenRefreshesAndKeepsTheOldRefreshTokenWhenOmitted() async throws {
+        let now = Date()
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: -10, now: now)
+        let fresh = jwt(["iss": issuer, "sub": "u1", "n": "new"])
+        let session = standardSession { _ in self.tokenReply(access: fresh, refresh: nil) }
+        let auth = AuthSession(store: store, session: session, clock: { now })
+        let token = await auth.accessToken()
+        XCTAssertEqual(token, fresh)
+        XCTAssertEqual(store.load()?.refreshToken, "refresh-1")
+        XCTAssertTrue(StubURLProtocol.requests.last!.body.contains("grant_type=refresh_token"))
+    }
+
+    func testAServerRefusalRefreshesEvenAFreshLookingToken() async throws {
+        let now = Date()
+        let store = InMemoryTokenStore()
+        signedIn(store: store, expiresIn: 300, now: now)
+        let fresh = jwt(["iss": issuer, "sub": "u1", "n": "new"])
+        let session = standardSession { _ in self.tokenReply(access: fresh) }
+        let auth = AuthSession(store: store, session: session, clock: { now })
+        let token = await auth.refreshAccessToken()
+        XCTAssertEqual(token, fresh)
+    }
+
+    func testADeadRefreshTokenSignsOutButATransientFailureDoesNot() async throws {
+        let now = Date()
+
+        let revoked = InMemoryTokenStore()
+        signedIn(store: revoked, expiresIn: -10, now: now)
+        var auth = AuthSession(store: revoked, session: standardSession { _ in .json(["error": "invalid_grant"], status: 400) }, clock: { now })
+        var token = await auth.accessToken()
+        XCTAssertNil(token)
+        var signedInNow = await auth.isSignedIn
+        XCTAssertFalse(signedInNow)
+        XCTAssertNil(revoked.load())
+
+        let flaky = InMemoryTokenStore()
+        signedIn(store: flaky, expiresIn: -10, now: now)
+        auth = AuthSession(store: flaky, session: standardSession { _ in .init(status: 503) }, clock: { now })
+        token = await auth.accessToken()
+        XCTAssertNil(token)
+        signedInNow = await auth.isSignedIn
+        XCTAssertTrue(signedInNow, "a 5xx says nothing about the session")
+        XCTAssertNotNil(flaky.load())
+    }
+
+    func testTokenClaims() {
+        let set = TokenSet(accessToken: jwt(["sub": "u1", "preferred_username": "matt", "org_role": "editor", "iss": issuer]),
+                           refreshToken: nil, idToken: nil, expiresAt: Date(), scope: nil)
+        XCTAssertEqual(set.subject, "u1")
+        XCTAssertEqual(set.username, "matt")
+        XCTAssertEqual(set.orgRole, "editor")
+        XCTAssertNil(TokenSet.jwtClaims("not-a-jwt"))
+    }
+
+    func testFormEncoding() {
+        XCTAssertEqual(AuthSession.formEncode("a b+c/d=e&f"), "a%20b%2Bc%2Fd%3De%26f")
+        XCTAssertEqual(AuthSession.formEncode("A-z_0.9~"), "A-z_0.9~")
+    }
+
+    // MARK: portal discovery and errors
+
+    func testPortalInfoDecodesAndErrorsMapLikeAndroid() async throws {
+        let session = StubURLProtocol.makeSession { req in
+            req.url!.absoluteString.hasSuffix("/api/portal-info")
+                ? .json(["name": "Demo", "version": "2.1.0", "api": ["baseUrl": "https://p/api"], "auth": ["type": "oidc", "issuer": self.issuer]])
+                : .init(status: 404)
+        }
+        let info = try await PortalDiscovery.discover(portalUrl: " https://p.example.org/ ", session: session)
+        XCTAssertEqual(info.name, "Demo")
+        XCTAssertEqual(info.auth.issuer, issuer)
+        XCTAssertEqual(StubURLProtocol.requests.first?.url.absoluteString, "https://p.example.org/api/portal-info")
+
+        XCTAssertEqual(PortalError.forStatus(403, message: "m", retryAfter: nil, body: ["code": "org_read_only"]),
+                       .auth(status: 403, message: "m", code: "org_read_only"))
+        XCTAssertEqual(PortalError.forStatus(404, message: "m", retryAfter: nil), .notFound(message: "m"))
+        XCTAssertEqual(PortalError.forStatus(422, message: "m", retryAfter: nil), .validation(status: 422, message: "m"))
+        XCTAssertEqual(PortalError.forStatus(429, message: "m", retryAfter: " 7 "), .rateLimit(status: 429, message: "m", retryAfterSeconds: 7))
+        XCTAssertEqual(PortalError.forStatus(503, message: "m", retryAfter: "3"), .rateLimit(status: 503, message: "m", retryAfterSeconds: 3))
+        XCTAssertEqual(PortalError.forStatus(503, message: "m", retryAfter: nil), .server(status: 503, message: "m"))
+
+        do { _ = try await PortalDiscovery.discover(portalUrl: "https://p.example.org", session: StubURLProtocol.makeSession { _ in .init(status: 404) }); XCTFail() } catch {
+            XCTAssertEqual((error as? PortalError)?.status, 404)
+        }
+    }
+
+    // MARK: the app model
+
+    private struct FakeWeb: WebAuthenticating {
+        var result: Result<URL, Error>?
+        var echoState = true
+        func authenticate(url: URL, callbackScheme: String) async throws -> URL {
+            XCTAssertEqual(callbackScheme, "gratisgis")
+            if let result { return try result.get() }
+            let state = AuthSession.queryParameters(of: url)["state"]!
+            return URL(string: "gratisgis://auth-callback?state=\(state)&code=c")!
+        }
+    }
+
+    @MainActor
+    func testTheAppModelSignsInAndOut() async throws {
+        let defaults = UserDefaults(suiteName: "test.\(UUID().uuidString)")!
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/api/portal-info") {
+                return .json(["name": "Demo", "version": "2.1.0", "api": ["baseUrl": "https://p/api"], "auth": ["type": "oidc", "issuer": self.issuer]])
+            }
+            if url.hasSuffix("/.well-known/openid-configuration") { return .json(self.oidc) }
+            if url.hasSuffix("/token") { return self.tokenReply() }
+            return .init(status: 404)
+        }
+        let store = InMemoryTokenStore()
+        let model = AppModel(auth: AuthSession(store: store, session: session), web: FakeWeb(), defaults: defaults, session: session)
+        await model.restore()
+        XCTAssertFalse(model.isSignedIn)
+        XCTAssertFalse(model.isRestoring)
+
+        model.setPortalUrl("portal.example.org")
+        await model.signIn()
+        XCTAssertTrue(model.isSignedIn, model.error ?? "")
+        XCTAssertEqual(model.signedInAs, "matt")
+        XCTAssertEqual(model.portalUrl, "https://portal.example.org")
+        XCTAssertEqual(defaults.string(forKey: "app.portalUrl"), "https://portal.example.org")
+        XCTAssertEqual(model.portal?.name, "Demo")
+
+        await model.signOut()
+        XCTAssertFalse(model.isSignedIn)
+        XCTAssertNil(store.load())
+    }
+
+    @MainActor
+    func testACancelledSheetIsSilentAndAFailureIsShown() async throws {
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/api/portal-info") {
+                return .json(["name": "Demo", "version": "2.1.0", "api": ["baseUrl": "https://p/api"], "auth": ["type": "oidc", "issuer": self.issuer]])
+            }
+            return url.hasSuffix("/.well-known/openid-configuration") ? .json(self.oidc) : .init(status: 500)
+        }
+        let defaults = UserDefaults(suiteName: "test.\(UUID().uuidString)")!
+        let cancelled = AppModel(auth: AuthSession(store: InMemoryTokenStore(), session: session),
+                                 web: FakeWeb(result: .failure(SignInError.cancelled)), defaults: defaults, session: session)
+        cancelled.setPortalUrl("https://p.example.org")
+        await cancelled.signIn()
+        XCTAssertNil(cancelled.error)
+        XCTAssertFalse(cancelled.isSignedIn)
+
+        let offline = StubURLProtocol.makeSession { _ in .init(status: 502) }
+        let failed = AppModel(auth: AuthSession(store: InMemoryTokenStore(), session: offline), web: FakeWeb(), defaults: defaults, session: offline)
+        failed.setPortalUrl("https://p.example.org")
+        await failed.signIn()
+        XCTAssertEqual(failed.error, "502: \(HTTPURLResponse.localizedString(forStatusCode: 502))")
+    }
+
+    func testPortalAddressNormalisation() {
+        XCTAssertEqual(AppModel.normalized(" portal.example.org/ "), "https://portal.example.org")
+        XCTAssertEqual(AppModel.normalized("http://10.0.0.5:3000"), "http://10.0.0.5:3000")
+        XCTAssertEqual(AppModel.normalized("  "), "")
+    }
+}
