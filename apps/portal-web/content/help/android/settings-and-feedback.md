@@ -55,7 +55,6 @@ Brazilian Portuguese.
 - Some form questions cannot be answered on the phone ("Fill this
   question on the web").
 - External GNSS receivers are untested.
-- The GPS accuracy warning is not shown inside the form's **Use my location** button yet.
 - No offline sharing of changes between phones.
 
 ## Report a problem or suggest something

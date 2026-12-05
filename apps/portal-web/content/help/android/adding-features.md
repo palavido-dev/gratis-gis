@@ -82,8 +82,9 @@ It tells you your accuracy and the requirement, and offers **Wait for a
 better fix** (the default, which clears the point) or **Capture anyway**.
 It never blocks you. A point captured anyway is flagged so someone can
 review it: the layer's `gps_accuracy_m` and `gps_below_requirement`
-columns are filled where the layer has them. A point you place by hand
-with the crosshair is not warned, since it is not a GPS reading.
+columns are filled where the layer has them. The same warning appears when you tap **Use my location** or
+**Update Point** in the form. A point you place by hand with the
+crosshair is not warned, since it is not a GPS reading.
 
 You can ask for more than the collection does with **Stricter GPS
 accuracy on this device** in Account. It can never be looser than the
