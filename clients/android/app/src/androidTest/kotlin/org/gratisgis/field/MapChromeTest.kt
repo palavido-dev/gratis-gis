@@ -33,6 +33,7 @@ class MapChromeTest {
   @After
   fun tearDown() {
     scenario?.close()
+    org.gratisgis.field.feature.map.MapTestHooks.zoomButtons = null
     flow.app.connectivity.setOverride(null)
     flow.app.settings.leftHanded = false
     flow.app.useLocationSource(null)
@@ -147,7 +148,24 @@ class MapChromeTest {
   }
 
   @Test
+  fun theZoomButtonsAppearWhenAnAccessibilityServiceIsOn() {
+    org.gratisgis.field.feature.map.MapTestHooks.zoomButtons = true
+    openMap()
+    flow.waitForTag("capture.add")
+    flow.waitForTag("map.zoom_in")
+    assertTrue(flow.hasTag("map.zoom_out"))
+    val minimum = 56.dp
+    for (tag in listOf("map.zoom_in", "map.zoom_out")) {
+      val b = compose.onNodeWithTag(tag).getBoundsInRoot()
+      assertTrue("$tag is at least 56dp, was ${b.right - b.left} by ${b.bottom - b.top}", b.right - b.left >= minimum && b.bottom - b.top >= minimum)
+    }
+    assertTrue("zoom buttons do not touch", bounds("map.zoom_out").top - bounds("map.zoom_in").bottom >= 4f)
+  }
+
+  @Test
   fun thereAreNoPlusAndMinusZoomButtons() {
+    // Instrumentation itself registers an accessibility connection, so the setting reads as on here.
+    org.gratisgis.field.feature.map.MapTestHooks.zoomButtons = false
     openMap()
     flow.waitForTag("capture.add")
     assertFalse(flow.hasTag("map.zoom_in"))
