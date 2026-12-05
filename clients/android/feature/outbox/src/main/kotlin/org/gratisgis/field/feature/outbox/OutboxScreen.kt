@@ -346,7 +346,7 @@ private fun RefusedPhotoCard(blob: BlobEntity, armed: Boolean, busy: Boolean, on
         OutlinedButton(onClick = onRetry, enabled = !busy, modifier = Modifier.testTag("outbox.photo.retry.${blob.id}")) {
           Text(stringResource(R.string.outbox_retry))
         }
-        TextButton(onClick = onDiscard, modifier = Modifier.testTag("outbox.photo.discard.${blob.id}")) {
+        TextButton(onClick = onDiscard, enabled = !busy, modifier = Modifier.testTag("outbox.photo.discard.${blob.id}")) {
           Text(
             stringResource(if (armed) R.string.outbox_discard_confirm else R.string.outbox_discard),
             color = Contour.colors.danger,

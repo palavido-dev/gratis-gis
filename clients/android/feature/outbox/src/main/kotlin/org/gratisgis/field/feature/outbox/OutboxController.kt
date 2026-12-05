@@ -40,6 +40,13 @@ interface OutboxEnvironment {
    */
   suspend fun onDiscarded(row: QueueEntity) {}
 
+  /** Throw away a photo's row and its file. The app uses its blob store; the default removes both directly. */
+  suspend fun deletePhoto(blobId: String) {
+    val row = db.blobs().get(blobId) ?: return
+    db.blobs().delete(blobId)
+    runCatching { java.io.File(row.filePath).delete() }
+  }
+
   /** Whether the device has a connection, so Send all can say why it is off. The default says yes. */
   fun observeOnline(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
 }
@@ -184,8 +191,7 @@ class OutboxController(private val env: OutboxEnvironment) {
       if (!ownedPhoto(blob)) return false
       val current = env.db.blobs().get(blob.id) ?: return false
       if (current.state != BlobStates.REJECTED) return false
-      runCatching { java.io.File(current.filePath).delete() }
-      env.db.blobs().delete(current.id)
+      env.deletePhoto(current.id)
       return true
     } catch (e: CancellationException) {
       throw e

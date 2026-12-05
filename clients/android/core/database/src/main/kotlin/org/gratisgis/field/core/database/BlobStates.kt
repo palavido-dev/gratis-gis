@@ -28,6 +28,13 @@ object BlobStates {
   const val REJECTED = "rejected"
 
   /**
+   * A form photo that an insert attempt took with it. It stays on the device until the insert is
+   * known to have landed (the answer may be lost), so a retry of the insert sends it again, while
+   * a later update of the same feature never sends it a second time.
+   */
+  const val INSERT_SENT = "insert-sent"
+
+  /**
    * How long an uploaded photo's storage key is reused. The web reuses
    * one for a day; the server deletes an upload nothing has claimed
    * after 48 hours, so past a day the bytes are sent again.

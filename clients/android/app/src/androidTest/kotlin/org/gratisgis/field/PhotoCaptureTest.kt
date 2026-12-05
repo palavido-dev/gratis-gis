@@ -463,20 +463,23 @@ class PhotoCaptureTest {
   }
 
   @Test
-  fun anInsertThatHadAlreadyLandedDeletesNoFormPhoto() {
+  fun anInsertThatHadAlreadyLandedDeletesItsOwnPhotosAndKeepsALaterEditsPhoto() {
     FixtureSession.install(signedIn = true)
     val globalId = UUID.randomUUID().toString()
-    // An earlier attempt created the feature and only the answer was lost. A photo released since
-    // by a later edit belongs to that edit's own update row, not to this insert.
+    // An earlier attempt created the feature (with P1) and only the answer was lost.
     portal.setLiveFeature(globalId, """{"type":"Feature","geometry":null,"properties":{"_global_id":"$globalId"}}""")
     seedInsert(globalId, mayHaveReachedServer = true)
+    val first = seedBlob(globalId, "first-attempt", state = BlobStates.INSERT_SENT, fieldKey = "photo")
+    // P2 was released by a later edit of the feature and belongs to that edit's own update row.
     val later = seedBlob(globalId, "later-edit", fieldKey = "photo")
 
     assertEquals(1, drain().synced)
 
+    assertFalse("the photo the first attempt sent is deleted", first.exists())
     assertTrue("the photo for the later edit is still on the device", later.isFile)
     assertEquals(1, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
     assertTrue(portal.requests.none { it.method == "POST" && it.path.endsWith("/features") })
+    assertTrue("nothing is uploaded again", portal.requestsTo("presign-upload").isEmpty())
   }
 
   @Test

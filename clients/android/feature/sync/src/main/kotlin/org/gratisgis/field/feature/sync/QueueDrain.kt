@@ -244,7 +244,8 @@ class QueueDrain(
           // An earlier attempt may have created it with only the answer
           // lost. Look first, so a retry does not lean on the server's
           // dedupe to absorb a second create.
-          if (r.mayHaveReachedServer && insertLanded(r)) return Replay.Done()
+          // The photos that attempt took with it are on the server with the feature: they go now.
+          if (r.mayHaveReachedServer && insertLanded(r)) return Replay.Done(photoIds = blobDrain.insertSentPhotoIds(r, scope))
           // A form's photos go up first, and their descriptors replace
           // the question's answer, as the web runtime does.
           val uploaded = blobDrain.uploadFormPhotosTracked(r, scope)

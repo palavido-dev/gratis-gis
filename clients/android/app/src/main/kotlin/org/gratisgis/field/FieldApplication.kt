@@ -230,6 +230,7 @@ class FieldApplication : Application() {
     override suspend fun onDiscarded(row: QueueEntity) {
       for (hook in discardHooks) hook(row)
     }
+    override suspend fun deletePhoto(blobId: String) = blobStore.delete(blobId)
     override fun observeOnline() = connectivity.online
   }
 
