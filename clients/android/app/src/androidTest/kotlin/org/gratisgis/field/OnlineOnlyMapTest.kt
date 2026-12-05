@@ -80,24 +80,56 @@ class OnlineOnlyMapTest {
     flow.waitForTag("collection.download")
   }
 
+  private fun submitForm() {
+    flow.waitForTag("form.submit")
+    compose.onNodeWithTag("form.submit").performClick()
+    compose.waitForIdle()
+    flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
+  }
+
+  private fun queued() = runBlocking(Dispatchers.IO) { flow.app.db.queue().forCollection(ids.COLLECTION) }
+
+  private fun postsToPoints() =
+    FixtureSession.portal.requests.filter { it.method == "POST" && it.path.endsWith("/layers/points/features") }
+
   @Test
-  fun aCollectionDrawnOnlineOnlyOffersNoAddEvenWithCachedLayers() {
-    FixtureSession.install(signedIn = true)
-    scenario = ActivityScenario.launch(MainActivity::class.java)
-    flow.openCollectionPage()
-    flow.download()
-    // The copy on the device is no longer a downloaded one (as another account's would not be ours),
-    // but its layer rows are still in Room.
-    runBlocking(Dispatchers.IO) {
-      val row = checkNotNull(flow.app.db.collections().get(ids.COLLECTION))
-      flow.app.db.collections().upsert(row.copy(downloadedAt = null))
-    }
-    flow.tap("nav.back")
-    flow.openCollectionPage()
-    flow.tap("collection.open_online")
+  fun aLiveCollectionOffersAddWithoutBeingDownloaded() {
+    flow.useManualLocation()
+    start(online = true)
     flow.waitForTag("map.online_only")
-    flow.waitFor(what = "the layers") { MapTestHooks.controller?.layerIds()?.size == 3 }
-    assertFalse(flow.hasTag("capture.add"))
+    // Its layers and form are fetched on the spot; no features are pulled.
+    flow.waitForTag("capture.add")
+    assertFalse(flow.isDownloaded())
+    assertTrue(FixtureSession.portal.requestsTo("/geojson").isEmpty())
+    assertTrue(runBlocking(Dispatchers.IO) { flow.app.db.layers().forCollection(ids.COLLECTION) }.isNotEmpty())
+    assertTrue(runBlocking(Dispatchers.IO) { flow.app.db.features().cachedLayers(ids.COLLECTION) }.isEmpty())
+  }
+
+  @Test
+  fun aPointAddedOnALiveCollectionIsSentWithoutADownload() {
+    flow.useManualLocation()
+    start(online = true)
+    flow.waitForTag("capture.add")
+    flow.placePointAtCrosshair("points")
+    submitForm()
+    flow.waitFor(what = "the point to reach the portal") { postsToPoints().isNotEmpty() }
+    assertFalse(flow.isDownloaded())
+  }
+
+  @Test
+  fun aPointAddedOnALiveCollectionWaitsInTheOutboxWhenTheConnectionIsLost() {
+    flow.useManualLocation()
+    start(online = true)
+    flow.waitForTag("capture.add")
+    flow.placePointAtCrosshair("points")
+    // The signal goes while the form is open: the record still saves, and is sent when it returns.
+    flow.goOffline()
+    submitForm()
+    flow.waitFor(what = "a queued row") { queued().isNotEmpty() }
+    assertTrue(queued().all { it.op == "insert" && it.layerKey == "points" })
+    assertTrue(postsToPoints().isEmpty())
+    flow.goOnline()
+    flow.waitFor(what = "the point to reach the portal") { postsToPoints().isNotEmpty() }
   }
 
   @Test

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import android.app.Application
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -329,7 +330,8 @@ private fun MapTab(
   open: (NavKey) -> Unit,
   onLeave: () -> Unit,
 ) {
-  val app = LocalContext.current.applicationContext as FieldApplication
+  val context = LocalContext.current
+  val app = context.applicationContext as FieldApplication
   val scope = rememberCoroutineScope()
   val state by viewModel.state.collectAsStateWithLifecycle()
   val online by app.connectivity.online.collectAsStateWithLifecycle()
@@ -361,28 +363,48 @@ private fun MapTab(
   var collectionRequiredM by remember { mutableStateOf<Double?>(null) }
   val userRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
   LaunchedEffect(collectionRequiredM, userRequiredM) { captureVm.setRequirement(collectionRequiredM, userRequiredM) }
-  LaunchedEffect(shownCollection) {
+  LaunchedEffect(shownCollection, online) {
     val id = shownCollection
-    // Only this account's downloaded copy offers Add. A collection drawn online-only,
-    // or another account's cached copy on the same device, offers none.
     var requiredM: Double? = null
-    val layers = if (id == null) emptyList() else withContext(Dispatchers.IO) {
-      val scope = app.accountScope()
+    // The layers of this account's copy of the collection that can take a feature. A downloaded copy offers
+    // Add as it is; a collection drawn live from the portal gets its schema and form fetched (no features), so
+    // Add works there too, and its edits wait in the Outbox like any other. Another account's copy offers none.
+    suspend fun readLayers(): List<LayerEntity> = if (id == null) emptyList() else withContext(Dispatchers.IO) {
+      val account = app.accountScope()
       val row = app.db.collections().get(id)
-      if (scope != null && row != null && scope.ownsCollection(row) && row.downloadedAt != null) {
-        requiredM = GpsRequirement.requiredM(row.dataJson)
-        app.db.layers().forCollection(id)
+      if (account != null && row != null && account.ownsCollection(row)) {
+        val rows = app.db.layers().forCollection(id)
+        if (rows.isNotEmpty()) requiredM = GpsRequirement.requiredM(row.dataJson)
+        rows
       } else {
         emptyList()
       }
     }
-    collectionRequiredM = requiredM
-    captureVm.setTemplates(
-      layers.mapNotNull { l ->
-        val kind = GeometryKind.from(l.geometryType)
-        if (l.addable && kind != null) CaptureTemplate(l.dataLayerId, l.layerKey, l.label, kind) else null
-      },
-    )
+    var layers = readLayers()
+    fun offer(rows: List<LayerEntity>) {
+      collectionRequiredM = requiredM
+      captureVm.setTemplates(
+        rows.mapNotNull { l ->
+          val kind = GeometryKind.from(l.geometryType)
+          if (l.addable && kind != null) CaptureTemplate(l.dataLayerId, l.layerKey, l.label, kind) else null
+        },
+      )
+    }
+    offer(layers)
+    if (id != null && online) {
+      val downloaded = withContext(Dispatchers.IO) { app.db.collections().get(id)?.downloadedAt != null }
+      // A live collection is made ready again each time it opens, so a changed form or field list is picked up.
+      // A downloaded copy is refreshed by its own download, not here.
+      if (!downloaded) {
+        val ok = withContext(Dispatchers.IO) { provisionLive(app, id) }
+        if (ok) {
+          layers = readLayers()
+          offer(layers)
+        } else if (layers.isEmpty()) {
+          Toast.makeText(context, context.getString(R.string.capture_live_unavailable), Toast.LENGTH_LONG).show()
+        }
+      }
+    }
   }
 
   // A placed feature waits here until its form is submitted or left as a draft.
@@ -688,4 +710,25 @@ private fun placedKindOf(type: String?): GeometryKind? = when (type) {
   "LineString" -> GeometryKind.Line
   "Polygon" -> GeometryKind.Polygon
   else -> null
+}
+
+/**
+ * Fetch the schema, bound form and pick lists of a collection that is drawn live from the portal, so features
+ * can be added to it without downloading it. No features or basemap are taken. True when the layers are ready;
+ * false when the portal or the collection could not be read (the cached copy, if any, stays as it was).
+ */
+private suspend fun provisionLive(app: FieldApplication, collectionId: String): Boolean = try {
+  val account = app.accountScope()
+  val client = app.portal
+  val downloader = app.offlineEnvironment.downloader()
+  if (account == null || client == null || downloader == null) {
+    false
+  } else {
+    downloader.provision(client.getItem(collectionId), account)
+    true
+  }
+} catch (e: kotlinx.coroutines.CancellationException) {
+  throw e
+} catch (e: Throwable) {
+  false
 }

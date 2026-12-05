@@ -75,6 +75,15 @@ class MapRepository(
       .map { MapCollection(it.id, it.title) }
   }
 
+  /** Collections with layers on the device but never downloaded: made ready to capture on while drawn live. */
+  private suspend fun provisionedCollections(downloaded: List<MapCollection>): List<MapCollection> {
+    val account = scope() ?: return emptyList()
+    val have = downloaded.map { it.id }.toSet()
+    return db.collections().all()
+      .filter { it.id !in have && account.ownsCollection(it) && db.layers().forCollection(it.id).isNotEmpty() }
+      .map { MapCollection(it.id, it.title) }
+  }
+
   /** Sign the portal's tile requests with the current session. Before the first map is made. */
   fun useTileAuth() {
     MapTileAuth.use({ portal()?.apiBaseUrl }) { portal()?.accessToken() }
@@ -89,7 +98,9 @@ class MapRepository(
   suspend fun pickerCollections(online: Boolean): List<MapCollection> {
     val downloaded = downloadedCollections()
     val client = portal()
-    if (!online || client == null) return downloaded
+    // Offline, a collection this phone was made ready to capture on (a live one the person added to)
+    // still opens from Room, so a lost connection does not pull the map out from under a capture.
+    if (!online || client == null) return (downloaded + provisionedCollections(downloaded)).sortedBy { it.title.lowercase() }
     val have = downloaded.map { it.id }.toSet()
     val others = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
       runCatching { client.listCollections() }.getOrNull()

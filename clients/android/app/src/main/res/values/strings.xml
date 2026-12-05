@@ -133,4 +133,5 @@
     <string name="collections_state_on">On device</string>
     <string name="collections_state_off">Not on device</string>
     <string name="location_bar_tap_hint">Tap the map or drag it to place</string>
+    <string name="capture_live_unavailable">Could not get this collection ready for adding. Check the connection and pick it again.</string>
 </resources>

@@ -3316,6 +3316,17 @@
         }
       }
     },
+    "capture_live_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not get this collection ready for adding. Check the connection and pick it again."
+          }
+        }
+      }
+    },
     "capture_my_location": {
       "extractionState": "manual",
       "localizations": {
