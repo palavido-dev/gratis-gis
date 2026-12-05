@@ -315,13 +315,16 @@ internal fun DateTimeQuestion(q: FormQuestion, path: String, label: String, valu
     val (h, mi) = if (parts.size >= 2) parts[0] to parts[1] else cal.get(Calendar.HOUR_OF_DAY) to cal.get(Calendar.MINUTE)
     TimePickerDialog(context, { _, hh, mm -> then(AnswerCodec.toText(AnswerCodec.time(hh, mm))) }, h, mi, DateFormat.is24HourFormat(context)).show()
   }
+  // TalkBack reads a button's own text; "Pick a date" alone does not say which question it is for.
+  val dateSays = stringResource(R.string.form_date_a11y, label, datePart.ifEmpty { stringResource(R.string.form_pick_date) })
+  val timeSays = stringResource(R.string.form_time_a11y, label, timePart.ifEmpty { stringResource(R.string.form_pick_time) })
   Column(modifier = Modifier.testTag("form.input.${path}")) {
     Text(label, style = questionLabelStyle())
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
       if (q.kind != QuestionKind.TIME) {
         OutlinedButton(
           enabled = enabled,
-          modifier = Modifier.weight(1f).heightIn(min = DateButtonHeight).testTag("form.date.${path}"),
+          modifier = Modifier.weight(1f).heightIn(min = DateButtonHeight).semantics { contentDescription = dateSays }.testTag("form.date.${path}"),
           onClick = {
             pickDate { d ->
               onChange(if (q.kind == QuestionKind.DATE) AnswerCodec.fromChoice(d) else AnswerCodec.dateTime(d, timePart.ifEmpty { "00:00" }))
@@ -332,7 +335,7 @@ internal fun DateTimeQuestion(q: FormQuestion, path: String, label: String, valu
       if (q.kind != QuestionKind.DATE) {
         OutlinedButton(
           enabled = enabled,
-          modifier = Modifier.weight(1f).heightIn(min = DateButtonHeight).testTag("form.time.${path}"),
+          modifier = Modifier.weight(1f).heightIn(min = DateButtonHeight).semantics { contentDescription = timeSays }.testTag("form.time.${path}"),
           onClick = {
             pickTime { t ->
               onChange(if (q.kind == QuestionKind.TIME) AnswerCodec.fromChoice(t) else AnswerCodec.dateTime(datePart.ifEmpty { today() }, t))

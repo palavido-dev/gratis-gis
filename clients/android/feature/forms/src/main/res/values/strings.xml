@@ -60,4 +60,6 @@
     <string name="form_signature_clear_message">The saved signature is deleted and has to be drawn again.</string>
     <string name="form_entry_remove_title">Remove this entry?</string>
     <string name="form_entry_remove_message">The entry and everything in it, photos included, is deleted from this form.</string>
+    <string name="form_date_a11y">%1$s, date: %2$s</string>
+    <string name="form_time_a11y">%1$s, time: %2$s</string>
 </resources>

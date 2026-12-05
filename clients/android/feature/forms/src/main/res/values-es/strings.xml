@@ -60,4 +60,6 @@
     <string name="form_signature_clear_message">La firma guardada se elimina y hay que volver a dibujarla.</string>
     <string name="form_entry_remove_title">¿Quitar esta entrada?</string>
     <string name="form_entry_remove_message">La entrada y todo lo que contiene, fotos incluidas, se elimina de este formulario.</string>
+    <string name="form_date_a11y">%1$s, fecha: %2$s</string>
+    <string name="form_time_a11y">%1$s, hora: %2$s</string>
 </resources>
