@@ -5,12 +5,15 @@ import SwiftUI
 struct GratisFieldApp: App {
     @StateObject private var router = AppRouter()
     @StateObject private var settings = AppSettings()
+    @StateObject private var model = AppModel.live()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(router)
                 .environmentObject(settings)
+                .environmentObject(model)
+                .task { await model.restore() }
                 .preferredColorScheme(settings.theme.colorScheme)
                 .tint(Contour.accent)
         }
@@ -21,8 +24,19 @@ struct GratisFieldApp: App {
 struct RootView: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        if model.isRestoring {
+            Contour.surface0.ignoresSafeArea().overlay(ProgressView())
+        } else if !model.isSignedIn {
+            SignInScreen()
+        } else {
+            stack
+        }
+    }
+
+    private var stack: some View {
         NavigationStack(path: $router.path) {
             CollectionsScreen()
                 .navigationDestination(for: Destination.self) { destination in

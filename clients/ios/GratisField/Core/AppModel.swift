@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+import SwiftUI
+
+/// What the sign-in screen and the root view need: the portal address, whether
+/// someone is signed in, and the one action that does the whole flow. Mirrors
+/// the sign-in half of Android's `HomeViewModel`.
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var portalUrl: String
+    @Published private(set) var busy = false
+    @Published private(set) var error: String?
+    @Published private(set) var portal: PortalInfo?
+    @Published private(set) var signedInAs: String?
+    @Published private(set) var isSignedIn = false
+    /// True until the stored session has been read, so the sign-in screen does not flash for a returning user.
+    @Published private(set) var isRestoring = true
+
+    let auth: AuthSession
+    private let web: WebAuthenticating
+    private let defaults: UserDefaults
+    private let session: URLSession
+
+    private enum Key {
+        static let portalUrl = "app.portalUrl"
+        static let portalInfo = "app.portalInfo"
+    }
+
+    init(auth: AuthSession, web: WebAuthenticating, defaults: UserDefaults = .standard, session: URLSession = .shared) {
+        self.auth = auth
+        self.web = web
+        self.defaults = defaults
+        self.session = session
+        portalUrl = defaults.string(forKey: Key.portalUrl) ?? ""
+        portal = defaults.data(forKey: Key.portalInfo).flatMap { try? JSONDecoder().decode(PortalInfo.self, from: $0) }
+    }
+
+    /// The app's own wiring: the Keychain store, the system sign-in sheet.
+    static func live() -> AppModel {
+        let store = KeychainTokenStore()
+        store.wipeOnFreshInstall()
+        return AppModel(auth: AuthSession(store: store), web: WebAuthenticator())
+    }
+
+    /// Read the stored session at launch.
+    func restore() async {
+        let tokens = await auth.currentTokens
+        isSignedIn = tokens != nil
+        signedInAs = tokens.flatMap { $0.username ?? $0.subject }
+        isRestoring = false
+        if listener == nil {
+            // A refresh can find the session dead (revoked, idled out). Follow the actor so the screen never lags it.
+            listener = Task { [weak self] in
+                guard let changes = self?.auth.changes else { return }
+                for await signedIn in changes {
+                    guard let self else { return }
+                    let tokens = await self.auth.currentTokens
+                    self.isSignedIn = signedIn && tokens != nil
+                    self.signedInAs = signedIn ? tokens.flatMap { $0.username ?? $0.subject } : nil
+                }
+            }
+        }
+    }
+
+    private var listener: Task<Void, Never>?
+
+    func setPortalUrl(_ text: String) {
+        portalUrl = text
+        error = nil
+    }
+
+    /// "portal.example.org" means https. An address that already says http:// or https:// is kept as typed.
+    nonisolated static func normalized(_ text: String) -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines).trimmingTrailingSlashes()
+        if t.isEmpty { return t }
+        return t.contains("://") ? t : "https://" + t
+    }
+
+    /// Discover the portal, open the sign-in sheet, and finish the exchange.
+    func signIn() async {
+        let url = Self.normalized(portalUrl)
+        guard !url.isEmpty, !busy else { return }
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            let info = try await PortalDiscovery.discover(portalUrl: url, session: session)
+            portalUrl = url
+            portal = info
+            defaults.set(url, forKey: Key.portalUrl)
+            if let data = try? JSONEncoder().encode(info) { defaults.set(data, forKey: Key.portalInfo) }
+            let config = try await auth.discover(issuer: info.auth.issuer)
+            let authorization = try await auth.beginSignIn(config: config)
+            let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme)
+            let tokens = try await auth.completeSignIn(redirect: redirect)
+            signedInAs = tokens.username ?? tokens.subject
+            isSignedIn = true
+        } catch SignInError.cancelled {
+            // The person closed the sheet. Nothing to say.
+        } catch {
+            self.error = Self.describe(error)
+        }
+    }
+
+    func signOut() async {
+        await auth.signOut()
+        isSignedIn = false
+        signedInAs = nil
+    }
+
+    nonisolated static func describe(_ error: Error) -> String {
+        switch error {
+        case let e as PortalError: return "\(e.status): \(e.message)"
+        case let e as SignInError: return "Sign-in failed: \(e.errorDescription ?? "")"
+        default: return error.localizedDescription
+        }
+    }
+}

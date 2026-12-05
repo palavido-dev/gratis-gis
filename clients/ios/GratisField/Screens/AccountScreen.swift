@@ -6,12 +6,29 @@ import SwiftUI
 /// Sign-in state and storage arrive with slices I2 and I4.
 struct AccountScreen: View {
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var router: AppRouter
+    @State private var confirmSignOut = false
     @State private var gpsText = ""
     @State private var gpsInvalid = false
     @State private var engineLines: [String] = []
 
     var body: some View {
         Form {
+            Section {
+                if let name = model.signedInAs {
+                    HStack {
+                        Text("account_session_ok").font(FieldFont.rowTitle)
+                        Spacer()
+                        Text(name).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                    }
+                }
+                if let portal = model.portal {
+                    Text("\(portal.name) (v\(portal.version))").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                }
+                Button("account_sign_out", role: .destructive) { confirmSignOut = true }
+                    .accessibilityIdentifier("account.sign_out")
+            }
             Section("account_prefs_title") {
                 Picker("account_theme", selection: $settings.theme) {
                     ForEach(AppSettings.Theme.allCases) { Text($0.titleKey).tag($0) }
@@ -42,6 +59,17 @@ struct AccountScreen: View {
                     Text(line).font(FieldFont.mono)
                 }
             }
+        }
+        .confirmationDialog("signout_title", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button("account_sign_out", role: .destructive) {
+                Task {
+                    await model.signOut()
+                    router.popToRoot()
+                }
+            }
+            Button("dialog_cancel", role: .cancel) {}
+        } message: {
+            Text("signout_body")
         }
         .scrollContentBackground(.hidden)
         .background(Contour.surface0)

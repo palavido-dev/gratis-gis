@@ -2377,31 +2377,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your position is accurate to %1$@ m. This collection asks for %2$@ m or better. You can wait for a better fix, or capture the point anyway and it will be flagged for review."
+            "value": "Your position is accurate to %1$@ m. The required accuracy is %2$@ m or better. You can wait for a better fix, or capture the point anyway and it will be flagged for review."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Votre position est précise à %1$@ m. Cette collection demande %2$@ m ou mieux. Vous pouvez attendre une meilleure position ou saisir le point quand même ; il sera signalé pour vérification."
+            "value": "Votre position est précise à %1$@ m. La précision requise est de %2$@ m ou mieux. Vous pouvez attendre une meilleure position ou saisir le point quand même ; il sera signalé pour vérification."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Su posición tiene una precisión de %1$@ m. Esta colección pide %2$@ m o mejor. Puede esperar una posición mejor o capturar el punto de todos modos y quedará marcado para revisión."
+            "value": "Su posición tiene una precisión de %1$@ m. Se pide %2$@ m o mejor. Puede esperar una posición mejor o capturar el punto de todos modos y quedará marcado para revisión."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ihre Position ist auf %1$@ m genau. Diese Sammlung verlangt %2$@ m oder besser. Sie können auf eine bessere Position warten oder den Punkt trotzdem erfassen. Er wird dann zur Prüfung markiert."
+            "value": "Ihre Position ist auf %1$@ m genau. Verlangt sind %2$@ m oder besser. Sie können auf eine bessere Position warten oder den Punkt trotzdem erfassen. Er wird dann zur Prüfung markiert."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sua posição tem precisão de %1$@ m. Esta coleção pede %2$@ m ou melhor. Você pode esperar uma posição melhor ou capturar o ponto mesmo assim, e ele será marcado para revisão."
+            "value": "Sua posição tem precisão de %1$@ m. A precisão exigida é de %2$@ m ou melhor. Você pode esperar uma posição melhor ou capturar o ponto mesmo assim, e ele será marcado para revisão."
           }
         }
       }
@@ -4090,33 +4090,93 @@
       "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld fixes skipped, looser than %2$@ m."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld fix skipped, looser than %2$@ m."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld fixes skipped, looser than %2$@ m."
+                }
+              }
+            }
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld positions ignorées, moins précises que %2$@ m."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld position ignorée, moins précise que %2$@ m."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld positions ignorées, moins précises que %2$@ m."
+                }
+              }
+            }
           }
         },
         "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld posiciones omitidas, menos precisas que %2$@ m."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld posición omitida, menos precisa que %2$@ m."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld posiciones omitidas, menos precisas que %2$@ m."
+                }
+              }
+            }
           }
         },
         "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld Positionen übersprungen, ungenauer als %2$@ m."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld Position übersprungen, ungenauer als %2$@ m."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld Positionen übersprungen, ungenauer als %2$@ m."
+                }
+              }
+            }
           }
         },
         "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld posições ignoradas, menos precisas que %2$@ m."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld posição ignorada, menos precisa que %2$@ m."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%1$lld posições ignoradas, menos precisas que %2$@ m."
+                }
+              }
+            }
           }
         }
       }
