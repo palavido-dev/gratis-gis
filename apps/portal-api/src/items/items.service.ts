@@ -775,7 +775,7 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
       }
     }
     const acc = (data as { gpsAccuracy?: unknown }).gpsAccuracy;
-    if (acc !== undefined) {
+    if (acc !== undefined && acc !== null) {
       const req =
         acc && typeof acc === 'object'
           ? (acc as { requiredM?: unknown }).requiredM

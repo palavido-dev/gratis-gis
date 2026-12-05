@@ -30,6 +30,7 @@ import {
   assertInsideOwnEditWindow,
   type OwnEditWindow,
 } from './own-edit-window.js';
+import { dropGpsReviewFieldsOnPeerRow } from './gps-accuracy-flag.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { expressionTimeZone } from '../expressions/time-zone.js';
 import { ExpressionsService } from '../expressions/expressions.service.js';
@@ -1467,6 +1468,10 @@ export class DataLayerFeaturesService {
       /** The data collection's own-edit window (#973). Applies only
        *  when `shareScope` limits the caller to their own rows. */
       ownEditWindow?: OwnEditWindow;
+      /** GPS review columns the caller may change only on rows they
+       *  created. Set for everyone but the layer owner and admins; on
+       *  another person's row these keys are dropped from the patch. */
+      ownRowOnlyFields?: ReadonlySet<string>;
     } = {},
   ): Promise<
     | DataLayerFeatureOut
@@ -1514,18 +1519,27 @@ export class DataLayerFeaturesService {
       // inlines them and a client that echoes them back would otherwise
       // freeze a stale `_created_at` into attrs.
       const base = stripUnderscoreKeys(existing.properties);
-      const nextProps =
+      const patchProps =
         patch.properties !== undefined
+          ? dropGpsReviewFieldsOnPeerRow(
+              opts.ownRowOnlyFields,
+              patch.properties,
+              existing.properties['_created_by'],
+              user.id,
+            )
+          : undefined;
+      const nextProps =
+        patchProps !== undefined
           ? {
               ...base,
               ...stripUnderscoreKeys(
                 (await this.validateProperties(
                   itemId,
                   layerId,
-                  patch.properties,
+                  patchProps,
                   'patch',
                   user,
-                )) ?? patch.properties,
+                )) ?? patchProps,
               ),
             }
           : base;
@@ -1659,7 +1673,7 @@ export class DataLayerFeaturesService {
     layerId: string,
     user: AuthUser,
     batch: EditBatch,
-    opts: { shareScope?: FeatureScopeFilter; isTable?: boolean },
+    opts: { shareScope?: FeatureScopeFilter; isTable?: boolean; ownRowOnlyFields?: ReadonlySet<string> },
   ): Promise<EditPlan> {
     const isTable = opts.isTable === true;
     const adds: EditOutcome[] = batch.adds.map(() => ({ ok: true }));
@@ -1721,10 +1735,13 @@ export class DataLayerFeaturesService {
       }
       touched.add(u.globalId);
       try {
-        const patch =
+        const given =
           u.properties !== undefined
-            ? ((await this.validateAll(itemId, layerId, [{ properties: u.properties }], 'patch', user, { schema }))[0] ??
-              u.properties)
+            ? dropGpsReviewFieldsOnPeerRow(opts.ownRowOnlyFields, u.properties, cur.properties._created_by, user.id)
+            : undefined;
+        const patch =
+          given !== undefined
+            ? ((await this.validateAll(itemId, layerId, [{ properties: given }], 'patch', user, { schema }))[0] ?? given)
             : {};
         const head = cur.properties._observation_id;
         updateWrites.push({

@@ -15,6 +15,8 @@ import { fromGlobalId, toGlobalId } from './esri-fields.js';
 import type { FeatureScopeFilter } from '../items/sharing.service.js';
 import { FeatureOidService } from './feature-oid.service.js';
 import { FeatureServerAccessService, type ResolvedService } from './featureserver-access.service.js';
+import { canEditGpsReviewFields, gpsReviewFieldNames } from '../data-layer/gps-accuracy-flag.js';
+import type { FeatureField } from '@gratis-gis/shared-types';
 import { FeatureServerQueryService, type QueryLayer } from './featureserver-query.service.js';
 
 /** Most edits one request may carry, across all its layers. */
@@ -103,6 +105,15 @@ export class FeatureServerEditService {
         await this.features.prepareEditBatch(svc.itemId, p.layerId, user, p.batch, {
           shareScope,
           isTable: p.layer.geometryType === null,
+          // Only the layer's owner and admins may change the GPS review
+          // fields on a row someone else created.
+          ...(svc.item && canEditGpsReviewFields(user, svc.item)
+            ? {}
+            : {
+                ownRowOnlyFields: gpsReviewFieldNames(
+                  (svc.layers.find((l) => l.layer.id === p.layerId)?.layer.fields ?? []) as FeatureField[],
+                ),
+              }),
         }),
       );
     }

@@ -39,6 +39,7 @@ describe('data_collection map, targets and entry validation', () => {
     { mapId: MAP, gpsAccuracy: { requiredM: 5 } },
     { mapId: MAP, gpsAccuracy: { requiredM: null } },
     { mapId: MAP, gpsAccuracy: {} },
+    { mapId: MAP, gpsAccuracy: null },
   ])('accepts a GPS accuracy setting %p', (data) => {
     expect(() => assertRenderSafeData('data_collection', data)).not.toThrow();
   });
@@ -48,7 +49,6 @@ describe('data_collection map, targets and entry validation', () => {
     { mapId: MAP, gpsAccuracy: { requiredM: 5000 } },
     { mapId: MAP, gpsAccuracy: { requiredM: '5' } },
     { mapId: MAP, gpsAccuracy: 5 },
-    { mapId: MAP, gpsAccuracy: null },
   ])('rejects a GPS accuracy setting %p', (data) => {
     expect(() => assertRenderSafeData('data_collection', data)).toThrow(
       BadRequestException,

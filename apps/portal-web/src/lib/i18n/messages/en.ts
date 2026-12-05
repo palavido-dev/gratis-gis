@@ -1012,6 +1012,18 @@ export const en = {
     retry: 'Try again',
     cancel: 'Cancel',
   },
+  gpsAccuracy: {
+    title: 'GPS accuracy',
+    intro: 'The accuracy you require of points collected here. A person using the field app can make it stricter on their own device, never looser. A point captured with a worse fix, or with no fix, can still be saved after a warning. It is flagged so you can review it later. Setting this adds two columns, GPS accuracy and Below GPS requirement, to the layers with a shape.',
+    label: 'Required accuracy',
+    none: 'No requirement',
+    unit: 'm',
+    save: 'Save',
+    saved: 'Saved.',
+    saveFailed: 'Could not save the GPS accuracy (status {status}).',
+    columnsFailed: 'The requirement is saved, but these layers did not get the review columns, so their points will not be flagged until their owner adds them: {layers}.',
+    invalid: 'Enter a number from {min} to {max} metres, or leave it empty for no requirement.',
+  },
   // PostGIS connection wizard (#162).
   postgisConnectionBuilder: {
   title: 'Connect to PostgreSQL + PostGIS',

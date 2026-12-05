@@ -965,6 +965,18 @@ export const de: Partial<CatalogShape> = {
     retry: 'Erneut versuchen',
     cancel: 'Abbrechen',
   },
+  gpsAccuracy: {
+    title: 'GPS-Genauigkeit',
+    intro: 'Die Genauigkeit, die Sie für hier erfasste Punkte verlangen. Wer die Feld-App nutzt, kann sie auf dem eigenen Gerät strenger, aber nie lockerer einstellen. Ein Punkt mit schlechterer oder ohne Ortung kann nach einer Warnung trotzdem gespeichert werden. Er wird markiert, damit Sie ihn später prüfen können. Beim Speichern werden den Layern mit Geometrie zwei Spalten hinzugefügt: GPS-Genauigkeit und Unter GPS-Anforderung.',
+    label: 'Geforderte Genauigkeit',
+    none: 'Keine Anforderung',
+    unit: 'm',
+    save: 'Speichern',
+    saved: 'Gespeichert.',
+    saveFailed: 'Die GPS-Genauigkeit konnte nicht gespeichert werden (Status {status}).',
+    columnsFailed: 'Die Anforderung wurde gespeichert, aber diese Layer haben die Prüfspalten nicht erhalten. Ihre Punkte werden erst markiert, wenn die Eigentümerin oder der Eigentümer sie hinzufügt: {layers}.',
+    invalid: 'Geben Sie eine Zahl von {min} bis {max} Metern ein oder lassen Sie das Feld leer, wenn es keine Anforderung gibt.',
+  },
   // PostGIS connection wizard (#162).
   postgisConnectionBuilder: {
   title: 'Connect to PostgreSQL + PostGIS',

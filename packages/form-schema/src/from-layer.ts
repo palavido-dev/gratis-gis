@@ -126,6 +126,11 @@ const SYSTEM_FIELDS: ReadonlySet<string> = new Set([
   'st_length',
   'valid_from',
   'valid_to',
+  // The GPS accuracy rule's review columns. The app fills them from
+  // the fix; a collector must not be asked for them, or be able to type
+  // an accuracy that hides a poor fix.
+  'gps_accuracy_m',
+  'gps_below_requirement',
   // The server stamps these on form submissions (shared-types
   // SERVER_STAMPED_FIELDS; this package cannot import it). Asking a
   // collector for them made a required "Submitted at" block the form.

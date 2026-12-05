@@ -157,6 +157,24 @@ describe('minor validation fixes', () => {
     expect(ids).toContain('note');
   });
 
+  it('generated layer forms skip the GPS review columns', () => {
+    const f = generateFormFromLayer(
+      {
+        key: 'l',
+        fields: [
+          { name: 'gps_accuracy_m', type: 'number', nullable: true },
+          { name: 'gps_below_requirement', type: 'boolean', nullable: true },
+          { name: 'note', type: 'string' },
+        ],
+      } as never,
+      { dataLayerId: 'x', formId: 'f' } as never,
+    );
+    const ids = JSON.stringify(f.questions);
+    expect(ids).not.toContain('gps_accuracy_m');
+    expect(ids).not.toContain('gps_below_requirement');
+    expect(ids).toContain('note');
+  });
+
   it('XLSForm group relevant is kept and warned about', () => {
     const out = importXlsForm(
       {

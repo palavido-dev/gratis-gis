@@ -967,6 +967,18 @@ export const es: Partial<CatalogShape> = {
     retry: 'Reintentar',
     cancel: 'Cancelar',
   },
+  gpsAccuracy: {
+    title: 'Precisión del GPS',
+    intro: 'La precisión que exiges a los puntos recopilados aquí. Quien usa la app de campo puede hacerla más estricta en su dispositivo, nunca más laxa. Un punto con peor precisión, o sin posición, aún puede guardarse tras una advertencia. Queda marcado para que lo revises después. Al guardar se añaden dos columnas, Precisión del GPS y Por debajo del requisito de GPS, a las capas con forma.',
+    label: 'Precisión requerida',
+    none: 'Sin requisito',
+    unit: 'm',
+    save: 'Guardar',
+    saved: 'Guardado.',
+    saveFailed: 'No se pudo guardar la precisión del GPS (estado {status}).',
+    columnsFailed: 'El requisito se guardó, pero estas capas no recibieron las columnas de revisión, así que sus puntos no se marcarán hasta que su propietario las añada: {layers}.',
+    invalid: 'Introduce un número de {min} a {max} metros, o déjalo vacío si no hay requisito.',
+  },
   // PostGIS connection wizard (#162).
   postgisConnectionBuilder: {
   title: 'Connect to PostgreSQL + PostGIS',

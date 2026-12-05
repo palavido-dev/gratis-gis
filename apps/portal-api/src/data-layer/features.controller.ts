@@ -111,7 +111,11 @@ import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { linkedDataCollection } from './data-collection-link.js';
-import { applyAccuracyRequirement } from './gps-accuracy-flag.js';
+import {
+  applyAccuracyRequirement,
+  canEditGpsReviewFields,
+  gpsReviewFieldNames,
+} from './gps-accuracy-flag.js';
 import { withEditWindow, type OwnEditWindow } from './own-edit-window.js';
 import { assertGeometryFamilies } from './geometry-family.js';
 import {
@@ -2096,12 +2100,24 @@ export class DataLayerFeaturesController {
     @Param('layerId') layerId: string,
     @Body() body: CalculateFieldDto,
   ) {
-    const { scope, isTable, item } = await this.assertV3Layer(
+    const { scope, isTable, item, layer } = await this.assertV3Layer(
       user,
       itemId,
       layerId,
       'write',
     );
+    // The GPS review columns record how a point was captured; only the
+    // layer's owner and admins may rewrite them in bulk.
+    if (
+      !canEditGpsReviewFields(user, item) &&
+      gpsReviewFieldNames((layer.fields ?? []) as FeatureField[]).has(
+        body.outputName,
+      )
+    ) {
+      throw new ForbiddenException(
+        'The GPS accuracy columns can be changed in bulk only by the layer owner or an admin.',
+      );
+    }
     return this.v3.calculateField({
       itemId,
       orgId: item.orgId,
@@ -2129,7 +2145,7 @@ export class DataLayerFeaturesController {
     @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     assertFeatureIdShape(featureId);
-    const { scope: shareScope, isTable, geoLimit, layer } = await this.assertV3Layer(
+    const { scope: shareScope, isTable, geoLimit, layer, item } = await this.assertV3Layer(
       user,
       itemId,
       layerId,
@@ -2167,7 +2183,13 @@ export class DataLayerFeaturesController {
     }
     const patch: { geometry?: unknown; properties?: Record<string, unknown> } = {};
     if (body.geometry !== undefined) patch.geometry = body.geometry;
-    if (body.properties !== undefined) patch.properties = body.properties;
+    if (body.properties !== undefined) patch.properties = body.properties as Record<string, unknown>;
+    // The layer's owner and admins may change the GPS review fields on
+    // any row; everyone else only on rows they created (the service
+    // drops them from a patch to someone else's row).
+    const ownRowOnlyFields = canEditGpsReviewFields(user, item)
+      ? undefined
+      : gpsReviewFieldNames((layer.fields ?? []) as FeatureField[]);
     const ownEditWindow = await this.ownEditWindowFor(
       user,
       itemId,
@@ -2178,6 +2200,7 @@ export class DataLayerFeaturesController {
       shareScope: featureScopeFilter(scope),
       isTable,
       ...(ownEditWindow ? { ownEditWindow } : {}),
+      ...(ownRowOnlyFields ? { ownRowOnlyFields } : {}),
       ...(body.baseObservationId !== undefined
         ? { baseObservationId: body.baseObservationId }
         : {}),
