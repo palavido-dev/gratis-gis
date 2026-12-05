@@ -72,7 +72,7 @@ class OfflineAreasTest {
   @Test
   fun aDownloadedAreaIsReadyWithItsSizeAndCanBeDeletedAndFetchedAgain() {
     openAreas()
-    compose.onNodeWithTag("offlineareas.state.$area").assertTextEquals("\u2713 Ready")
+    compose.onNodeWithTag("offlineareas.state.$area").assertTextEquals("Ready")
     compose.onNodeWithTag("offlineareas.free_space").assertTextContains("free on this device", substring = true)
     // 3467 bytes, the fixture basemap.
     compose.onNodeWithTag("offlineareas.meta.$area").assertTextContains("3 KB", substring = true)
@@ -92,7 +92,7 @@ class OfflineAreasTest {
     tapInPage("offlineareas.download.$area")
     flow.waitFor(what = "the area to come back") { packages().size == 1 && flow.hasTag("offlineareas.delete.$area") }
     assertEquals(FixtureSession.portal.basemapBytes().size.toLong(), File(packages().single().filePath).length())
-    compose.onNodeWithTag("offlineareas.state.$area").assertTextEquals("\u2713 Ready")
+    compose.onNodeWithTag("offlineareas.state.$area").assertTextEquals("Ready")
   }
 
   @Test
@@ -106,7 +106,7 @@ class OfflineAreasTest {
     tapInPage("offlineareas.update.$area")
     flow.waitFor(what = "the newer build") { packages().singleOrNull()?.packageId == flow.ids.PACKAGE }
     flow.waitFor(what = "the state to settle") {
-      runCatching { compose.onNodeWithTag("offlineareas.state.$area").assertTextEquals("\u2713 Ready") }.isSuccess
+      runCatching { compose.onNodeWithTag("offlineareas.state.$area").assertTextEquals("Ready") }.isSuccess
     }
   }
 
@@ -131,7 +131,7 @@ class OfflineAreasTest {
     flow.goOffline()
     openAreas()
     flow.waitForTag("offlineareas.offline_note")
-    compose.onNodeWithTag("offlineareas.state.$area").assertTextEquals("\u2713 Ready")
+    compose.onNodeWithTag("offlineareas.state.$area").assertTextEquals("Ready")
     compose.onNodeWithTag("offlineareas.update_data").assertIsNotEnabled()
     assertTrue(flow.hasTag("offlineareas.delete.$area"))
     assertFalse(flow.hasTag("offlineareas.download.$area"))

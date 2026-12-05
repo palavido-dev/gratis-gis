@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -319,8 +320,12 @@ private fun AreaCard(
     Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(row.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        if (row.state == AreaState.Ready) {
+          // Decoration only: TalkBack reads the state text, not the mark.
+          Text("\u2713 ", style = MaterialTheme.typography.labelMedium, color = Contour.colors.success, modifier = Modifier.clearAndSetSemantics {})
+        }
         Text(
-          (if (row.state == AreaState.Ready) "\u2713 " else "") + stringResource(
+          stringResource(
             when (row.state) {
               AreaState.Ready -> R.string.offline_state_ready
               AreaState.UpdateAvailable -> R.string.offline_state_update
