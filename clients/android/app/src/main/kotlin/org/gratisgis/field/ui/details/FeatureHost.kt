@@ -104,7 +104,8 @@ fun FeatureHost(
         var askDiscard by remember { mutableStateOf(false) }
         val leaveNow = { vm.leave { onChange(ref.inMode(FeatureMode.Details)) } }
         // Back never throws away work without asking.
-        val back = { if (vm.isDirty() && !st.busy) askDiscard = true else leaveNow() }
+        // While a save is under way Back does nothing: a second way out would delete the photos being sent.
+        val back = { if (vm.isBusy) Unit else if (vm.isDirty()) askDiscard = true else leaveNow() }
         if (askDiscard) {
           org.gratisgis.field.ui.DiscardEditDialog(
             onConfirm = {

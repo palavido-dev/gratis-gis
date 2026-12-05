@@ -52,4 +52,16 @@ class EditDiffTest {
     val d = diff("""{"photo":[{"name":"a"}],"notes":null}""", """{}""")
     assertTrue(d.isEmpty())
   }
+
+  @Test
+  fun anAnswerAlreadyHiddenWhenTheFormOpenedIsNotNulled() {
+    fun st(id: String, visible: Boolean) = org.gratisgis.field.feature.forms.QuestionState(id, id, visible, false, false)
+    val isAnswer = EditDiff.nullable({ it in questions }, mapOf("name" to st("name", true), "notes" to st("notes", false)))
+    // notes was hidden at open and is pruned on submit: leave the server value alone.
+    val hiddenAtOpen = EditDiff.changed(obj("""{"name":"a","notes":"old"}"""), obj("""{"name":"a"}"""), isAnswer)
+    assertTrue(hiddenAtOpen.isEmpty())
+    // name was visible and is now gone: that is a clear.
+    val cleared = EditDiff.changed(obj("""{"name":"a","notes":"old"}"""), obj("""{}"""), isAnswer)
+    assertEquals(setOf("name"), cleared.keys)
+  }
 }

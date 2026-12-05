@@ -94,6 +94,15 @@ class FeatureEditViewModel(
   /** The answers as the form first showed them, to tell whether the person changed anything. */
   private var baseline: JsonObject = JsonObject(emptyMap())
 
+  /** Which questions were visible when the form opened. */
+  private var statesAtOpen: Map<String, org.gratisgis.field.feature.forms.QuestionState> = emptyMap()
+
+  /**
+   * Set the moment the person acts, before the engine has answered, so a Back
+   * pressed right after typing still sees an edit in progress.
+   */
+  @Volatile private var touched = false
+
   private val _state = MutableStateFlow(FeatureEditState())
   val state: StateFlow<FeatureEditState> = _state
 
@@ -134,6 +143,7 @@ class FeatureEditViewModel(
       val initial = JsonObject(original.filterValues { it !is JsonNull } + existingPhotos.mapValues { (_, old) -> JsonArray(old) })
       val first = s.open(initial)
       baseline = first.response
+      statesAtOpen = first.states
       val answers = back?.get("answers") as? JsonObject
       val snap = if (answers != null) s.open(answers) else first
       _state.update { it.copy(model = s.model, snapshot = snap) }
@@ -193,6 +203,7 @@ class FeatureEditViewModel(
   fun setAnswer(id: String, value: JsonElement?, raw: String?) {
     val s = session ?: return
     if (closed) return
+    touched = true
     viewModelScope.launch {
       try {
         answerLock.withLock {
@@ -211,7 +222,15 @@ class FeatureEditViewModel(
     (el as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
 
   /** True when the person has changed an answer or added a photo since the form opened. */
-  fun isDirty(): Boolean = !closed && (_state.value.snapshot.response != baseline || _state.value.attachments.isNotEmpty())
+  fun isDirty(): Boolean = !closed && (
+    touched ||
+      _state.value.snapshot.response != baseline ||
+      _state.value.attachments.isNotEmpty() ||
+      session?.photoIds.orEmpty().any { app.photoResults.photos.value[it].orEmpty().isNotEmpty() }
+    )
+
+  /** Saving or leaving is under way: Back must not start a second way out. */
+  val isBusy: Boolean get() = _state.value.busy
 
   /** Hand the edit in progress to [persist], or clear it when nothing has changed. */
   private fun save() {
@@ -233,6 +252,7 @@ class FeatureEditViewModel(
   /** A picture chosen from the gallery for a photo question: shrunk and stored like a camera photo. */
   fun addGalleryPhoto(questionKey: String, uri: android.net.Uri) {
     val feature = loaded ?: return
+    touched = true
     viewModelScope.launch {
       try {
         val row = GalleryPhotoImporter(PhotoSaver(app.blobStore))
@@ -270,6 +290,7 @@ class FeatureEditViewModel(
 
   /** The form's own remove button: the photo goes from the answer and from the device. */
   fun removePhoto(questionKey: String, blobId: String) {
+    touched = true
     app.photoResults.remove(questionKey, blobId)
     viewModelScope.launch { runCatching { app.blobStore.delete(blobId) } }
   }
@@ -305,7 +326,7 @@ class FeatureEditViewModel(
             val changed = EditDiff.changed(
               original,
               out.properties,
-              isAnswer = { s.model.find(it) != null },
+              isAnswer = EditDiff.nullable({ s.model.find(it) != null }, statesAtOpen),
               isFiles = { it in s.blobIds },
             )
             val addedAttachments = _state.value.attachments.isNotEmpty()

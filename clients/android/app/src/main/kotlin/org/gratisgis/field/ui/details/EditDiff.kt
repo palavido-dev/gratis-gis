@@ -4,6 +4,7 @@ package org.gratisgis.field.ui.details
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import org.gratisgis.field.feature.forms.QuestionState
 
 /**
  * What an edit changes, as the properties of the update to queue.
@@ -41,4 +42,13 @@ object EditDiff {
     }
     return JsonObject(out)
   }
+
+  /**
+   * Which keys may be nulled: form questions that were visible when the form
+   * opened. A value that was already hidden then (a stale answer to a
+   * question its condition had switched off) is not the person's to clear,
+   * and the submit prunes it, so it must not read as cleared.
+   */
+  fun nullable(isQuestion: (String) -> Boolean, statesAtOpen: Map<String, QuestionState>): (String) -> Boolean =
+    { key -> isQuestion(key) && statesAtOpen[key]?.visible != false }
 }
