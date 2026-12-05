@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.map
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.Composable
@@ -35,5 +36,18 @@ fun rememberAssistiveTechOn(): Boolean {
   return on
 }
 
-private fun AccessibilityManager?.assistiveTechOn(): Boolean =
-  this != null && (isEnabled || isTouchExplorationEnabled)
+/**
+ * Not plain [AccessibilityManager.isEnabled]: password managers, launchers and automation apps also
+ * register accessibility services, and they would show the buttons on ordinary phones. So this is
+ * touch exploration (TalkBack), a service that speaks or draws braille, or Switch Access / Voice Access.
+ */
+private fun AccessibilityManager?.assistiveTechOn(): Boolean {
+  if (this == null) return false
+  if (isTouchExplorationEnabled) return true
+  val spokenOrBraille = AccessibilityServiceInfo.FEEDBACK_SPOKEN or AccessibilityServiceInfo.FEEDBACK_BRAILLE
+  return getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any { info ->
+    info.feedbackType and spokenOrBraille != 0 ||
+      info.id.contains("switchaccess", ignoreCase = true) ||
+      info.id.contains("voiceaccess", ignoreCase = true)
+  }
+}
