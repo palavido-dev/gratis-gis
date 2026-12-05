@@ -32,6 +32,9 @@
     <string name="dialog_cancel">Cancel</string>
     <string name="discard_title">Discard this feature?</string>
     <string name="discard_body_no_photos">Its answers will be deleted.</string>
+    <string name="edit_discard_title">Discard your changes?</string>
+    <string name="edit_discard_body">The changes you made to this feature will be lost.</string>
+    <string name="edit_discard_keep">Keep editing</string>
     <string name="signout_title">Sign out?</string>
     <string name="signout_body">Signing in again needs a connection to the portal.</string>
     <plurals name="discard_body_photos">

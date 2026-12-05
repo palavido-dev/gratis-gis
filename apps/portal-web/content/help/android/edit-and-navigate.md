@@ -28,6 +28,11 @@ choose **Save changes**. If you changed nothing it says "Nothing was
 changed." The edit goes to the [Outbox](/help/android/outbox) and a
 **Queued** mark shows on the feature until it is sent.
 
+You can clear an answer: emptying a box and saving blanks it on the
+server too. If you leave with Back after changing something, the app asks
+before it throws your changes away. If the app is closed while you are
+editing, your changes and photos are still there when you open it again.
+
 ## Move
 
 **Move** changes where a feature is.

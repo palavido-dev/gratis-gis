@@ -32,6 +32,9 @@
     <string name="dialog_cancel">Cancelar</string>
     <string name="discard_title">¿Descartar este elemento?</string>
     <string name="discard_body_no_photos">Se eliminarán sus respuestas.</string>
+    <string name="edit_discard_title">¿Descartar los cambios?</string>
+    <string name="edit_discard_body">Se perderán los cambios hechos en este elemento.</string>
+    <string name="edit_discard_keep">Seguir editando</string>
     <string name="signout_title">¿Cerrar sesión?</string>
     <string name="signout_body">Para volver a iniciar sesión se necesita conexión con el portal.</string>
     <plurals name="discard_body_photos">
