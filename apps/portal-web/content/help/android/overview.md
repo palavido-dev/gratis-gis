@@ -59,10 +59,8 @@ a download keeps working after the phone has been off for days.
   the list. Use the browser for those.
 - A few form questions cannot be answered on the phone yet. They say
   "Fill this question on the web".
-- The collection owner's **GPS accuracy requirement** is applied to
-  streaming capture only. Placing a single point does not warn yet; the
-  accuracy you see on screen is still stored with your position where
-  the layer has columns for it.
+- The GPS accuracy warning is not shown inside the form's **Use my
+  location** button yet, only when you place a point from the map.
 - Several people sharing one offline copy and seeing each other's
   changes without a connection is not built.
 

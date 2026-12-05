@@ -88,7 +88,7 @@ it warns you and asks a second time, because they cannot be recovered.
 ## Drafts
 
 A form you started and left shows under **Drafts** on the collection's
-page. Tap one to carry on, or **Discard** it. See
+page. A draft chip on the collection's card jumps straight there. Tap one to carry on, or **Discard** it. See
 [Forms and photos](/help/android/forms).
 
 ## Storage

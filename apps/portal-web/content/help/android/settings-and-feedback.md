@@ -35,6 +35,8 @@ On the Collections home tap **Account**.
 - **Left-handed controls** puts the buttons at the bottom left.
 - **Snap to features**: the pin jumps onto nearby vertices and edges
   while you place.
+- **Stricter GPS accuracy on this device**: a number of metres. Leave it
+  empty for none. It is never looser than the collection's requirement.
 
 ## Diagnostics
 
@@ -53,7 +55,7 @@ Brazilian Portuguese.
 - Some form questions cannot be answered on the phone ("Fill this
   question on the web").
 - External GNSS receivers are untested.
-- The collection owner's required GPS accuracy is applied to streaming only; single points do not warn yet.
+- The GPS accuracy warning is not shown inside the form's **Use my location** button yet.
 - No offline sharing of changes between phones.
 
 ## Report a problem or suggest something

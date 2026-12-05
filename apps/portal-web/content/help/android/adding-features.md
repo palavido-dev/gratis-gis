@@ -52,8 +52,12 @@ settings so you can turn on precise location.
 
 ## A point
 
-1. Choose **My location** to put the point where you stand, or move the
-   map until the crosshair is over the spot and choose **Crosshair**.
+1. Choose **My location** to put the point where you stand, or put the
+   crosshair over the spot and choose **Crosshair**. To move the
+   crosshair, drag the map, or tap the map: the tapped spot slides under
+   the crosshair. The panel says "Tap the map or drag it to place".
+   While placing, a tap on an existing feature moves the crosshair
+   there, rather than opening it.
 2. The form opens. Fill it in and **Submit**.
 
 ![A point placed, with the form over the map](/help/android/1f-form-over-map.png)
@@ -66,6 +70,22 @@ Fixes whose accuracy is worse than a limit (shown on screen) are
 skipped, and the panel tells you how many.
 
 ![Averaging, with skipped fixes counted](/help/android/1e-averaging-skipped.png)
+
+### When the GPS is not accurate enough
+
+A collection's owner can set the accuracy they need, for example 5 m. If
+you place a point at your GPS position (or an averaged one) and the fix
+is looser than that, the app asks: **The GPS fix is not accurate enough.**
+It tells you your accuracy and the requirement, and offers **Wait for a
+better fix** (the default, which clears the point) or **Capture anyway**.
+It never blocks you. A point captured anyway is flagged so someone can
+review it: the layer's `gps_accuracy_m` and `gps_below_requirement`
+columns are filled where the layer has them. A point you place by hand
+with the crosshair is not warned, since it is not a GPS reading.
+
+You can ask for more than the collection does with **Stricter GPS
+accuracy on this device** in Account. It can never be looser than the
+collection's requirement. Streaming uses the same limit.
 
 ## A line or a polygon
 
@@ -102,13 +122,15 @@ walking. You can still add vertices by hand.**
 - **Undo last 10 s** removes what was streamed in the last ten seconds
   (for example when you strayed), but never a vertex you placed by hand.
 - A fix whose accuracy is looser than the limit is not used. The limit is
-  25 m unless the collection's owner set a GPS accuracy requirement, which
-  then replaces it. The panel counts the skipped fixes ("3 fixes skipped,
+  25 m unless the collection's owner set a GPS accuracy requirement (or
+  you set a stricter one on this device), which then replaces it. The panel counts the skipped fixes ("3 fixes skipped,
   looser than 25 m").
 - When you tap **Finish**, runs of streamed vertices are thinned to
   about 0.5 m, so a straight stretch is not hundreds of points. Both ends
   and every vertex you placed by hand are kept.
-- The screen stays on while streaming. Keep the app open while you walk.
+- Streaming keeps going with the screen off or another app in front. While
+  it runs, a **Streaming a line** notification says so. Open the app from it
+  to pause or finish. It stops when you pause, finish or cancel.
 
 Length or area and the vertex count update as vertices arrive.
 
