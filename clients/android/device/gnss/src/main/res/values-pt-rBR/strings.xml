@@ -38,4 +38,7 @@
     <string name="loc_refresh">Atualizar</string>
     <string name="loc_usb_denied">O acesso USB não foi permitido.</string>
     <string name="loc_untested">O suporte a receptores externos ainda não foi testado em hardware.</string>
+    <string name="stream_channel_name">Captura contínua</string>
+    <string name="stream_notification_title">Transmitindo uma linha</string>
+    <string name="stream_notification_text">Os vértices continuam sendo adicionados com a tela apagada. Abra o app para pausar ou concluir.</string>
 </resources>
