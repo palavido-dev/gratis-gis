@@ -129,6 +129,17 @@ class FormTypesTest {
     node(tag).performClick()
   }
 
+  /**
+   * Add a repeat entry with one tap. Adding is not safe to repeat, so there is no retry here: the
+   * button is scrolled into view first (the open keyboard shrinks the form's visible column), a
+   * failed scroll is an error, and the wait for the new entry is the test's own, 60 s.
+   */
+  private fun addEntry() {
+    flow.waitFor(what = "the Add button") { flow.isEnabledNow("form.repeat.add.visits") }
+    compose.onNodeWithTag("form.repeat.add.visits").performScrollTo().performClick()
+    compose.waitForIdle()
+  }
+
   private fun submit() {
     node("form.submit")
     flow.tap("form.submit")
@@ -150,10 +161,10 @@ class FormTypesTest {
   fun aRepeatingGroupGainsAnswersAndLosesEntriesAndSavesWhatIsLeft() {
     openForm(schema(name, visits))
     flow.waitForTag("form.repeat.visits")
-    click("form.repeat.add.visits")
+    addEntry()
     flow.waitForTag("form.input.visits[0].v")
     type("form.input.visits[0].v", "first")
-    click("form.repeat.add.visits")
+    addEntry()
     flow.waitForTag("form.input.visits[1].v")
     type("form.input.visits[1].v", "second")
     flow.waitFor(what = "two entries counted") {
@@ -264,7 +275,7 @@ class FormTypesTest {
   @Test
   fun aRequiredAnswerInsideAnEntryBlocksSubmitWithItsOwnMessage() {
     openForm(schema(visits))
-    click("form.repeat.add.visits")
+    addEntry()
     flow.waitForTag("form.input.visits[0].v")
     submit()
     flow.waitForTag("form.error.visits[0].v")
@@ -555,7 +566,7 @@ class FormTypesTest {
   fun screenshotsOfTheRichFormInLightAndDark() {
     openForm(schema(name, visits, signature, where, tag, soil, clip, doc), withPickList = true)
     flow.waitForTag("form.repeat.visits")
-    click("form.repeat.add.visits")
+    addEntry()
     flow.waitForTag("form.input.visits[0].v")
     type("form.input.visits[0].v", "Visited after the storm")
     type("form.input.name", "Mill Creek")
