@@ -114,6 +114,32 @@ class OnlineOnlyMapTest {
     submitForm()
     flow.waitFor(what = "the point to reach the portal") { postsToPoints().isNotEmpty() }
     assertFalse(flow.isDownloaded())
+    // The tiles do not have it yet: it is drawn from this phone's own copy until they do.
+    flow.waitFor(what = "the new point on the map") {
+      (MapTestHooks.controller?.renderedFeatureCount("${ids.DATA_LAYER}/points") ?: 0) > 0
+    }
+  }
+
+  @Test
+  fun aFeatureOfALiveCollectionIsReadFromThePortalToViewAndEdit() {
+    flow.useManualLocation()
+    start(online = true)
+    flow.waitForTag("capture.add")
+    FixtureSession.portal.setLiveFeature(
+      "live-1",
+      """{"type":"Feature","id":"live-1","geometry":{"type":"Point","coordinates":[-81.635,38.358]},""" +
+        """"properties":{"_global_id":"live-1","_observation_id":"obs-9","name":"Maple"}}""",
+    )
+    val loader = org.gratisgis.field.ui.details.FeatureLoader(flow.app)
+    val ref = org.gratisgis.field.ui.details.FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "live-1")
+    val loaded = checkNotNull(runBlocking(Dispatchers.IO) { loader.load(ref) })
+    assertEquals("obs-9", loaded.observationId)
+    assertFalse(loaded.queued)
+    // Nothing was kept on the phone for it.
+    assertTrue(runBlocking(Dispatchers.IO) { flow.app.db.features().cachedLayers(ids.COLLECTION) }.isEmpty())
+    // With no connection it cannot be read.
+    flow.goOffline()
+    assertNull(runBlocking(Dispatchers.IO) { loader.load(ref) })
   }
 
   @Test

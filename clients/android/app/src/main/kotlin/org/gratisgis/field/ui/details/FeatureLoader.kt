@@ -14,6 +14,7 @@ import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.feature.map.QueuedEdits
 import org.gratisgis.field.feature.sync.FeatureEdit
 import org.gratisgis.field.feature.sync.FeatureQueue
+import org.gratisgis.field.feature.sync.InsertedCopy
 
 /** One feature as this device sees it: the cached copy with its own unsent edits laid over. */
 data class LoadedFeature(
@@ -38,9 +39,10 @@ class FeatureLoader(private val app: FieldApplication) {
     val rows = app.db.queue().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
       .filter { account.ownsQueueRow(it) }
     val cached = app.db.features().get(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
-    val base = cached?.featureJson
-      ?: rows.firstOrNull { it.op == "insert" && it.syncStatus != "rejected" }?.let { QueuedEdits.featureFromInsert(it) }
-      ?: return@withContext null
+    val queuedInsert = rows.firstOrNull { it.op == "insert" && it.syncStatus != "rejected" }?.let { QueuedEdits.featureFromInsert(it) }
+    // A feature of a collection drawn live from the portal is not in Room: read it from the portal now.
+    val live = if (cached == null && queuedInsert == null) fetchLive(ref) else null
+    val base = cached?.featureJson ?: queuedInsert ?: live ?: return@withContext null
     val applied = QueuedEdits.apply(base, rows.sortedBy { it.queuedAt })
     val featureJson = (applied as? QueuedEdits.Applied.Feature) ?: return@withContext null
     val feature = runCatching { json.parseToJsonElement(featureJson.featureJson) as? JsonObject }.getOrNull()
@@ -51,9 +53,29 @@ class FeatureLoader(private val app: FieldApplication) {
       properties = props,
       geometry = (feature["geometry"] as? JsonObject),
       observationId = (props["_observation_id"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.takeIf { it.isNotEmpty() },
-      queued = featureJson.queued || cached == null,
+      queued = featureJson.queued || (cached == null && live == null),
       account = account,
     )
+  }
+
+  /**
+   * The feature as the portal has it, for a collection that is not downloaded. Null when the collection is on
+   * the device, the phone is offline, or the portal does not answer: the details then say it is not available.
+   * Nothing is kept in Room; the next open asks again, so the form is always built on current values and the
+   * `_observation_id` an edit is guarded by is the live one.
+   */
+  private suspend fun fetchLive(ref: FeatureRef): String? {
+    val row = app.db.collections().get(ref.collectionId)
+    if (row == null || row.downloadedAt != null || !app.connectivity.online.value) return null
+    val client = app.portal ?: return null
+    return try {
+      val text = client.getFeaturesByEntity(ref.dataLayerId, ref.layerKey, ref.globalId, ref.collectionId)
+      InsertedCopy.firstFeature(json.parseToJsonElement(text))?.toString()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      null
+    }
   }
 
   /** Queue an update of [ref]'s feature: just the values that changed, and a new geometry when it moved. */

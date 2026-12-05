@@ -64,6 +64,13 @@ data class MapLayerSpec(
   val lineId: String get() = "gg-line:$id"
   val circleId: String get() = "gg-circle:$id"
 
+  /**
+   * A collection drawn from the portal's tiles carries one more GeoJSON source over them: what this phone
+   * captured and sent that the tiles do not show yet. Its layers are the ones above with `:q` added.
+   */
+  val overlaySourceId: String get() = "gg-qsrc:$id"
+  val overlayLayerIds: List<String> get() = styleLayerIds.map { "$it$OVERLAY_SUFFIX" }
+
   /** Every MapLibre layer id this spec adds, for visibility and queries. */
   val styleLayerIds: List<String>
     get() = when (kind) {
@@ -72,9 +79,15 @@ data class MapLayerSpec(
       GeometryKind.Polygon -> listOf(fillId, outlineId)
     }
 
+  /** Every layer id of the spec when it is drawn from tiles: its own and the overlay's. */
+  val tiledStyleLayerIds: List<String> get() = styleLayerIds + overlayLayerIds
+
   /** The id to query when asking "is anything of this layer under the finger". */
   val hitLayerIds: List<String> get() = styleLayerIds
 }
+
+/** Added to a layer id for the overlay of unsent and just-sent features on a tiled layer. */
+internal const val OVERLAY_SUFFIX = ":q"
 
 /** What a tap on a feature reports. M3 builds the details screen on it. */
 data class IdentifiedFeature(

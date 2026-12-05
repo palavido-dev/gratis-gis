@@ -130,6 +130,17 @@ class MapRepository(
           OnlineLayers.sublayers(ref.dataLayerId, layerItems[ref.dataLayerId]).firstOrNull { it.layerKey == ref.layerKey }
         }
         val layers = MapDescriptors.orderLayers(descriptor.layers, local)
+        // What this phone captured and has not seen in the tiles: its unsent features. A copy cached for a
+        // collection that is not downloaded (a feature sent live) is dropped on opening, as the tiles are
+        // current by then; those sent this visit are put back by the refresh after each capture.
+        val account = scope()
+        if (account != null) {
+          val row = db.collections().get(collectionId)
+          if (row != null && row.downloadedAt == null && account.ownsCollection(row)) db.features().deleteForCollection(collectionId)
+        }
+        val overlay = layers.associate { spec ->
+          spec.id to featureCollection(queuedInserts(account, collectionId, spec, emptySet()))
+        }
         val bounds = OnlineLayers.union(
           layers.mapNotNull { OnlineLayers.sublayerBounds(layerItems[it.dataLayerId], it.layerKey) },
         ) ?: offlineAreas(item.data?.toString().orEmpty()).values.firstOrNull { it.bbox.size == 4 }?.bbox
@@ -137,7 +148,7 @@ class MapRepository(
           collectionId = collectionId,
           title = item.title,
           layers = layers,
-          geoJson = emptyMap(),
+          geoJson = overlay,
           packages = emptyList(),
           onlineBasemap = descriptor.basemap,
           onlineBasemapId = descriptor.basemapItemId,
