@@ -64,6 +64,32 @@ final class AppModel: ObservableObject {
             api: { [weak self] in self?.client }))
     }
 
+    private var downloadModels: [String: DownloadModel] = [:]
+    private var engine: FieldEngine?
+
+    /// The download state for one collection, kept so a run survives leaving its page.
+    func downloadModel(for collectionId: String) -> DownloadModel {
+        if let existing = downloadModels[collectionId] { return existing }
+        let model = DownloadModel(
+            collectionId: collectionId, db: database,
+            scope: { [weak self] in await self?.accountScope() },
+            run: { [weak self] id, onProgress in
+                guard let self else { throw CancellationError() }
+                return try await self.runDownload(collectionId: id, onProgress: onProgress)
+            })
+        downloadModels[collectionId] = model
+        return model
+    }
+
+    private func runDownload(collectionId: String, onProgress: @escaping (DownloadProgress) -> Void) async throws -> DownloadProgress {
+        guard let client, let scope = await accountScope() else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+        if engine == nil { engine = try FieldEngine.load() }
+        guard let engine else { throw CancellationError() }
+        let item = try await client.getItem(id: collectionId)
+        let downloader = OfflineDownloader(api: client, db: database, schemaHash: { try await engine.schemaHash(fields: $0) })
+        return try await downloader.download(item, scope: scope, onProgress: onProgress)
+    }
+
     /// The app's own wiring: the Keychain store, the system sign-in sheet.
     static func live() -> AppModel {
         let store = KeychainTokenStore()

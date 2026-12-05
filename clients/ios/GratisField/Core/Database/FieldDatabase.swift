@@ -105,7 +105,7 @@ final class FieldDatabase {
         }
     }
 
-    // MARK: layers and features (read and write arrive with the download slice; the counts are here for the list)
+    // MARK: layers and features
 
     func layerCount(collectionId: String) async throws -> Int {
         try await queue.read { db in try LayerRecord.filter(Column("collectionId") == collectionId).fetchCount(db) }
@@ -118,6 +118,68 @@ final class FieldDatabase {
     func upsert(_ row: LayerRecord) async throws { try await queue.write { db in try row.save(db) } }
     func upsert(_ row: FeatureRecord) async throws { try await queue.write { db in try row.save(db) } }
     func upsert(_ row: FormRecord) async throws { try await queue.write { db in try row.save(db) } }
+
+    // MARK: the download's reads and writes
+
+    func layers(collectionId: String) async throws -> [LayerRecord] {
+        try await queue.read { db in try LayerRecord.filter(Column("collectionId") == collectionId).order(Column("label")).fetchAll(db) }
+    }
+
+    /// Replace a collection's layer rows in one step, so a failure never leaves it with none.
+    func replaceLayers(collectionId: String, with layers: [LayerRecord]) async throws {
+        try await queue.write { db in
+            _ = try LayerRecord.filter(Column("collectionId") == collectionId).deleteAll(db)
+            for layer in layers { try layer.insert(db) }
+        }
+    }
+
+    func deleteLayers(collectionId: String) async throws {
+        try await queue.write { db in _ = try LayerRecord.filter(Column("collectionId") == collectionId).deleteAll(db) }
+    }
+
+    func insertFeatures(_ rows: [FeatureRecord]) async throws {
+        try await queue.write { db in for row in rows { try row.save(db) } }
+    }
+
+    func deleteFeatures(collectionId: String) async throws {
+        try await queue.write { db in _ = try FeatureRecord.filter(Column("collectionId") == collectionId).deleteAll(db) }
+    }
+
+    func deleteFeatures(collectionId: String, dataLayerId: String, layerKey: String) async throws {
+        try await queue.write { db in
+            _ = try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                         && Column("layerKey") == layerKey).deleteAll(db)
+        }
+    }
+
+    /// After a full pull: remove the layer's rows older than this pull's stamp (the ones that no longer exist on the server).
+    func deleteStaleFeatures(collectionId: String, dataLayerId: String, layerKey: String, stamp: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: """
+                DELETE FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ?
+                AND cachedAt != ? AND julianday(cachedAt) < julianday(?)
+                """, arguments: [collectionId, dataLayerId, layerKey, stamp, stamp])
+        }
+    }
+
+    /// The layers that have cached rows, for pruning layers the map no longer has.
+    func cachedLayers(collectionId: String) async throws -> [LayerRef] {
+        try await queue.read { db in
+            try Row.fetchAll(db, sql: "SELECT DISTINCT dataLayerId, layerKey FROM feature WHERE collectionId = ?", arguments: [collectionId])
+                .map { LayerRef(dataLayerId: $0["dataLayerId"], layerKey: $0["layerKey"]) }
+        }
+    }
+
+    func form(id: String) async throws -> FormRecord? {
+        try await queue.read { db in try FormRecord.fetchOne(db, key: id) }
+    }
+
+    func features(collectionId: String, dataLayerId: String, layerKey: String) async throws -> [FeatureRecord] {
+        try await queue.read { db in
+            try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                     && Column("layerKey") == layerKey).order(Column("globalId")).fetchAll(db)
+        }
+    }
 
     func tableNames() async throws -> [String] {
         try await queue.read { db in

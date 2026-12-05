@@ -132,3 +132,18 @@ final class FieldEngine {
         return .failure(code: err?["code"] as? String ?? "unknown", message: err?["message"] as? String ?? "")
     }
 }
+
+extension FieldEngine {
+    /// `feature.schemaCanonical` hashed the way the web runtime and Android do: SHA-256 of the
+    /// canonical text, first 16 hex characters. The rule lives in the engine, not here.
+    func schemaHash(fields: JSONValue) async throws -> String {
+        let args = JSONValue.object(["fields": fields]).jsonString
+        switch try await call("feature.schemaCanonical", args) {
+        case .ok(let value):
+            guard let text = value as? String else { throw FieldEngineError.badEnvelope("schemaCanonical did not return text") }
+            return SHA256.hash(data: Data(text.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        case .failure(let code, let message):
+            throw FieldEngineError.scriptFailed("feature.schemaCanonical: \(code) \(message)")
+        }
+    }
+}

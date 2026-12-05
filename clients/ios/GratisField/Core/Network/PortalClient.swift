@@ -39,7 +39,7 @@ protocol CollectionsAPI {
 /// client goes through a BFF that this app does not have (docs/mobile-field-app.md,
 /// "What the app talks to"). Every request carries the bearer token; a 401
 /// refreshes it once and retries, as the Android client's Ktor Auth plugin does.
-final class PortalClient: CollectionsAPI {
+final class PortalClient: CollectionsAPI, DownloadAPI {
     /// `PortalInfo.api.baseUrl`, ending in `/api`, no trailing slash.
     let apiBaseUrl: String
     private let tokens: TokenProviding
@@ -68,6 +68,28 @@ final class PortalClient: CollectionsAPI {
         try await get("items/\(Self.pathSegment(id))")
     }
 
+    /// `GET /api/items/{id}/layers/{key}/geojson`, one keyset page. Raw bytes: a page can be large and the
+    /// caller parses it. `dataCollectionId` names the collection the read is for (the server checks access through it).
+    func getLayerGeoJson(dataLayerId: String, layerKey: String, bbox: Box?, limit: Int?,
+                         cursor: String?, at: String?, dataCollectionId: String?) async throws -> Data {
+        var query: [URLQueryItem] = []
+        if let bbox { query.append(URLQueryItem(name: "bbox", value: bbox.map { String($0) }.joined(separator: ","))) }
+        if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
+        if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        if let at { query.append(URLQueryItem(name: "at", value: at)) }
+        let headers = dataCollectionId.map { ["x-data-collection-id": $0] } ?? [:]
+        return try await getData("items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/geojson",
+                                 query: query, headers: headers)
+    }
+
+    /// The layer's head cursor, read with a cheap `delta?since=0&limit=1`.
+    func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> Int64 {
+        struct Head: Decodable { let syncVersion: Int64 }
+        let head: Head = try await get("items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/delta",
+                                       query: [URLQueryItem(name: "since", value: "0"), URLQueryItem(name: "limit", value: "1")])
+        return head.syncVersion
+    }
+
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         let (data, _) = try await send(path: path, query: query)
         do { return try JSONDecoder().decode(T.self, from: data) }
@@ -75,11 +97,11 @@ final class PortalClient: CollectionsAPI {
     }
 
     /// Raw bytes of a GET, for GeoJSON and files the caller parses or streams itself.
-    func getData(_ path: String, query: [URLQueryItem] = []) async throws -> Data {
-        try await send(path: path, query: query).0
+    func getData(_ path: String, query: [URLQueryItem] = [], headers: [String: String] = [:]) async throws -> Data {
+        try await send(path: path, query: query, headers: headers).0
     }
 
-    private func request(path: String, query: [URLQueryItem], token: String?) throws -> URLRequest {
+    private func request(path: String, query: [URLQueryItem], headers: [String: String], token: String?) throws -> URLRequest {
         guard var components = URLComponents(string: apiBaseUrl + "/" + path) else {
             throw PortalError.validation(status: 400, message: "Bad request path: \(path)")
         }
@@ -87,16 +109,17 @@ final class PortalClient: CollectionsAPI {
         guard let url = components.url else { throw PortalError.validation(status: 400, message: "Bad request path: \(path)") }
         var request = URLRequest(url: url, timeoutInterval: 60)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         return request
     }
 
-    private func send(path: String, query: [URLQueryItem]) async throws -> (Data, HTTPURLResponse) {
+    private func send(path: String, query: [URLQueryItem], headers: [String: String] = [:]) async throws -> (Data, HTTPURLResponse) {
         var token = await tokens.accessToken()
-        var (data, response) = try await perform(try request(path: path, query: query, token: token))
+        var (data, response) = try await perform(try request(path: path, query: query, headers: headers, token: token))
         if response.statusCode == 401, let fresh = await tokens.refreshAccessToken(), fresh != token {
             token = fresh
-            (data, response) = try await perform(try request(path: path, query: query, token: token))
+            (data, response) = try await perform(try request(path: path, query: query, headers: headers, token: token))
         }
         guard response.statusCode < 400 else { throw Self.error(from: data, response: response) }
         return (data, response)
