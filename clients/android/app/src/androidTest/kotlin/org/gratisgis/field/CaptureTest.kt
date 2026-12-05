@@ -540,9 +540,9 @@ class CaptureTest {
     // Nothing is asked: the form closes and the feature waits as a draft.
     tap("form.back")
     waitFor(what = "the form to close") { compose.onAllNodesWithTag("capture.form").fetchSemanticsNodes().isEmpty() }
-    assertTrue(queued().isEmpty())
+    assertTrue("nothing may be queued", queued().isEmpty())
     val draft = runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(ids.COLLECTION) }.single()
-    assertTrue(draft.responseJson.contains("Oak"))
+    assertTrue("the draft holds the answer: ${draft.responseJson}", draft.responseJson.contains("Oak"))
     val place = Json.parseToJsonElement(checkNotNull(draft.geometryJson)).jsonObject
     assertEquals("Point", place["type"]!!.jsonPrimitive.content)
 

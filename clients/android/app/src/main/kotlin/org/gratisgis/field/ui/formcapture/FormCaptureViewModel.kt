@@ -597,7 +597,9 @@ class FormCaptureViewModel(
 
   fun leave(onDone: () -> Unit) {
     viewModelScope.launch {
-      runCatching { persist() }
+      // Under answerLock, like submit(): an answer still in the engine call finishes first, so
+      // the draft written on the way out holds the last thing typed.
+      runCatching { answerLock.withLock { persist() } }
       // Nothing more from this form: stop following the photo holder and
       // leave it clean for the next one.
       closed = true
