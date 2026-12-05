@@ -124,6 +124,48 @@ class FormCaptureViewModel(
     move(newGeometry, fix)
   }
 
+  private val _accuracyWarning = MutableStateFlow<org.gratisgis.field.feature.capture.AccuracyWarning?>(null)
+
+  /** Set while "Use my location" waits on a fix looser than the requirement: wait, or capture anyway. */
+  val accuracyWarning: StateFlow<org.gratisgis.field.feature.capture.AccuracyWarning?> get() = _accuracyWarning
+
+  private var warnedGeometry: JsonElement? = null
+
+  /**
+   * "Use my location": moves the record to the fix, unless the fix is looser than the accuracy
+   * requirement, in which case [accuracyWarning] is set first and nothing moves until the person decides.
+   */
+  fun useMyLocation(newGeometry: JsonElement, fix: GpsFix) {
+    viewModelScope.launch {
+      val verdict = runCatching {
+        val collectionM = GpsRequirement.requiredM(app.db.collections().get(collectionId)?.dataJson)
+        FieldEnginePlacement { app.engine.await() }.judge(fix.accuracyM, collectionM, app.settings.gpsRequiredM)
+      }.getOrNull()
+      val required = verdict?.requiredM
+      if (verdict != null && verdict.flag && required != null) {
+        warnedGeometry = newGeometry
+        _accuracyWarning.value = org.gratisgis.field.feature.capture.AccuracyWarning(fix, required)
+      } else {
+        placeAt(newGeometry, fix)
+      }
+    }
+  }
+
+  /** Take the loose fix anyway; the record is flagged for review when it is submitted. */
+  fun captureAnyway() {
+    val w = _accuracyWarning.value ?: return
+    val g = warnedGeometry
+    _accuracyWarning.value = null
+    warnedGeometry = null
+    if (g != null) placeAt(g, w.fix)
+  }
+
+  /** Keep the record where it is and wait for a better fix. */
+  fun waitForBetterFix() {
+    _accuracyWarning.value = null
+    warnedGeometry = null
+  }
+
   /** Take back the last move, so one mis-tap does not lose the place the record was. */
   fun undoPlace() {
     val (g, f) = before ?: return

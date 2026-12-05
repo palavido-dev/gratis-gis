@@ -565,6 +565,34 @@ private fun MapTab(
         val snap by controller.snap.collectAsStateWithLifecycle()
         Reticle(Modifier.align(Alignment.Center).offset(y = -(sheetCovered / 2)), snapped = snap != null)
       }
+      val accuracyWarning by formVm.accuracyWarning.collectAsStateWithLifecycle()
+      accuracyWarning?.let { w ->
+        val cap = org.gratisgis.field.feature.capture.R.string
+        androidx.compose.material3.AlertDialog(
+          onDismissRequest = formVm::waitForBetterFix,
+          title = { androidx.compose.material3.Text(stringResource(cap.capture_accuracy_title)) },
+          text = {
+            androidx.compose.material3.Text(
+              stringResource(
+                cap.capture_accuracy_body,
+                w.fix.accuracyM?.let { org.gratisgis.field.feature.capture.formatMetres(it) } ?: "?",
+                org.gratisgis.field.feature.capture.formatMetres(w.requiredM),
+              ),
+            )
+          },
+          confirmButton = {
+            androidx.compose.material3.TextButton(onClick = formVm::waitForBetterFix, modifier = Modifier.testTag("form.accuracy.wait")) {
+              androidx.compose.material3.Text(stringResource(cap.capture_accuracy_wait))
+            }
+          },
+          dismissButton = {
+            androidx.compose.material3.TextButton(onClick = formVm::captureAnyway, modifier = Modifier.testTag("form.accuracy.anyway")) {
+              androidx.compose.material3.Text(stringResource(cap.capture_accuracy_anyway))
+            }
+          },
+          modifier = Modifier.testTag("form.accuracy"),
+        )
+      }
       val gps by app.locationSource.state.collectAsStateWithLifecycle()
       val freshFix = gps.fix?.takeIf { gps.permissionGranted && !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }
       FieldSheet(
@@ -596,7 +624,7 @@ private fun MapTab(
                 }
               },
               onUseMyLocation = {
-                freshFix?.let { f -> Geometries.toGeoJson(GeometryKind.Point, listOf(LatLon(f.lat, f.lon)))?.let { formVm.placeAt(it, f) } }
+                freshFix?.let { f -> Geometries.toGeoJson(GeometryKind.Point, listOf(LatLon(f.lat, f.lon)))?.let { formVm.useMyLocation(it, f) } }
               },
             )
           },

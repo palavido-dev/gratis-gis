@@ -154,7 +154,8 @@ class CaptureViewModel(
       return
     }
     addVertex(center)
-    if (t.kind == GeometryKind.Point) finish()
+    // Placed by hand: the live fix is not this point's position, so it is never judged or flagged.
+    if (t.kind == GeometryKind.Point) finish(fix = null)
   }
 
   /** The GPS commit. With averaging on, a point first collects fixes. */

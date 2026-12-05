@@ -125,7 +125,10 @@ class AccuracyGateTest {
     fix(30.0)
     vm.placeAtReticle(LatLon(41.0, -105.0))
     assertNull(vm.state.value.accuracyWarning)
-    assertNotNull(placed())
+    val p = placed()
+    assertNotNull(p)
+    // Not placed at the fix, so no fix rides along to be stamped or flagged.
+    assertNull(p!!.fix)
   }
 
   @Test
