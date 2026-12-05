@@ -107,6 +107,8 @@
     <string name="recent_state_sending">Sending</string>
     <string name="recent_state_failed">Needs attention</string>
     <string name="recent_state_sent">Sent</string>
+    <string name="recent_state_photos">Uploading photos</string>
+    <string name="recent_show">Show on map</string>
     <string name="collection_remove">Remove from device</string>
     <string name="collection_remove_title">Remove from this device?</string>
     <string name="collection_remove_body">The downloaded features, offline map areas and photos for this collection are deleted from this phone. It stays on the server, and you can download it again.</string>

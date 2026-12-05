@@ -57,13 +57,14 @@ fun RecentSheet(
     app.db.submissions().observeSince(collectionId.orEmpty(), since.toString())
   }.collectAsStateWithLifecycle(initialValue = emptyList())
   val queue by remember { app.db.queue().observeAll() }.collectAsStateWithLifecycle(initialValue = emptyList())
+  val blobs by remember { app.db.blobs().observeEvery() }.collectAsStateWithLifecycle(initialValue = emptyList())
   val labels by produceState(emptyMap<String, String>(), collectionId) {
     value = withContext(Dispatchers.IO) {
       collectionId?.let { id -> app.db.layers().forCollection(id).associate { "${it.dataLayerId}/${it.layerKey}" to it.label } }.orEmpty()
     }
   }
-  val rows = remember(saved, queue, labels) {
-    app.accountScope()?.let { RecentModel.rows(saved, queue, labels, it, since) }.orEmpty()
+  val rows = remember(saved, queue, blobs, labels) {
+    app.accountScope()?.let { RecentModel.rows(saved, queue, blobs, labels, it, since) }.orEmpty()
   }
   val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(zone) }
 
@@ -104,7 +105,7 @@ private fun RecentLine(row: RecentRow, timeText: String, onClick: () -> Unit) {
     Modifier
       .fillMaxWidth()
       .heightIn(min = 64.dp)
-      .clickable(role = Role.Button, onClick = onClick)
+      .clickable(role = Role.Button, onClickLabel = stringResource(R.string.recent_show), onClick = onClick)
       .padding(horizontal = Spacing.gutter, vertical = Spacing.s8)
       .testTag("recent.row.${row.globalId}"),
     verticalAlignment = Alignment.CenterVertically,
@@ -118,6 +119,7 @@ private fun RecentLine(row: RecentRow, timeText: String, onClick: () -> Unit) {
       RecentState.Sent -> Triple(R.string.recent_state_sent, FieldTone.Success, FieldIcons.checkCircle)
       RecentState.Waiting -> Triple(R.string.recent_state_waiting, FieldTone.Warn, FieldIcons.cloudUpload)
       RecentState.Sending -> Triple(R.string.recent_state_sending, FieldTone.Info, FieldIcons.cloudUpload)
+      RecentState.Photos -> Triple(R.string.recent_state_photos, FieldTone.Info, FieldIcons.image)
       RecentState.Failed -> Triple(R.string.recent_state_failed, FieldTone.Danger, FieldIcons.alertTriangle)
     }
     StatusChip(stringResource(label), tone, icon)

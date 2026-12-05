@@ -107,6 +107,8 @@
     <string name="recent_state_sending">Wird gesendet</string>
     <string name="recent_state_failed">Braucht Aufmerksamkeit</string>
     <string name="recent_state_sent">Gesendet</string>
+    <string name="recent_state_photos">Fotos werden hochgeladen</string>
+    <string name="recent_show">Auf der Karte zeigen</string>
     <string name="collection_remove">Vom Gerät entfernen</string>
     <string name="collection_remove_title">Von diesem Gerät entfernen?</string>
     <string name="collection_remove_body">Die heruntergeladenen Objekte, Offline-Kartenbereiche und Fotos dieser Sammlung werden von diesem Telefon gelöscht. Sie bleibt auf dem Server und kann erneut heruntergeladen werden.</string>

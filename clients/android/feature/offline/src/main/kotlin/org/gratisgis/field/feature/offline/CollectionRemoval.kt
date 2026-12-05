@@ -4,6 +4,7 @@ package org.gratisgis.field.feature.offline
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.gratisgis.field.core.database.SubmissionEntity
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.database.BlobStore
@@ -54,7 +55,10 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
     blobs.deleteForCollection(scope, collectionId)
     for (pkg in db.offlinePackages().forCollection(collectionId)) OfflineAreaStore.delete(db, collectionId, pkg.areaId)
     for (row in db.queue().forCollection(collectionId)) {
-      if (scope.ownsQueueRow(row)) db.queue().deleteUnlessSending(collectionId, row.id)
+      if (scope.ownsQueueRow(row) && db.queue().deleteUnlessSending(collectionId, row.id) == 1) {
+        // What never left the phone must not be listed as sent if the collection comes back today.
+        db.submissions().delete(SubmissionEntity.idOf(collectionId, row.dataLayerId, row.layerKey, row.globalId))
+      }
     }
     for (d in db.drafts().forCollection(collectionId)) if (scope.ownsDraft(d)) db.drafts().delete(d.id)
     db.features().deleteForCollection(collectionId)

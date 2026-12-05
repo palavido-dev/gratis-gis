@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import org.gratisgis.field.core.database.SubmissionEntity
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.database.QueueEntity
@@ -122,6 +123,8 @@ class OutboxController(private val env: OutboxEnvironment) {
       val current = env.db.queue().get(row.collectionId, row.id) ?: return false
       if (current.syncStatus != "rejected") return false
       if (env.db.queue().deleteUnlessSending(current.collectionId, current.id) == 1) {
+        // The recent list must not say a thrown-away record was sent.
+        env.db.submissions().delete(SubmissionEntity.idOf(current.collectionId, current.dataLayerId, current.layerKey, current.globalId))
         env.onDiscarded(current)
         return true
       }

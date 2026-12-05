@@ -294,7 +294,18 @@ class OutboxTest {
     FixtureSession.install(signedIn = true)
     val discarded = mutableListOf<String>()
     app.discardHooks.add { discarded += it.id }
-    put(row("r-fail", "rejected", failure = """{"code":"sync.serverRefused","params":{"serverMessage":"Not allowed."}}"""))
+    val failed = row("r-fail", "rejected", failure = """{"code":"sync.serverRefused","params":{"serverMessage":"Not allowed."}}""")
+    put(failed)
+    // The recent list remembers the save; a discarded one must not stay there as "sent".
+    val remembered = org.gratisgis.field.core.database.SubmissionEntity.idOf(failed.collectionId, failed.dataLayerId, failed.layerKey, failed.globalId)
+    runBlocking(Dispatchers.IO) {
+      app.db.submissions().upsert(
+        org.gratisgis.field.core.database.SubmissionEntity(
+          remembered, failed.collectionId, failed.dataLayerId, failed.layerKey, failed.globalId, "update", "2026-12-04T10:00:00Z",
+          ownerUserId = failed.ownerUserId, portal = failed.portal,
+        ),
+      )
+    }
     openOutbox()
 
     waitForTag("outbox.row.r-fail")
@@ -306,6 +317,7 @@ class OutboxTest {
     waitForNoTag("outbox.row.r-fail")
     assertTrue(queued().isEmpty())
     assertEquals(listOf("r-fail"), discarded)
+    assertEquals(null, runBlocking(Dispatchers.IO) { app.db.submissions().get(remembered) })
     compose.waitForIdle()
     Screenshots.captureScreen("outbox-empty")
   }
