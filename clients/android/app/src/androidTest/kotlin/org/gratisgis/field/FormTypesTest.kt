@@ -150,11 +150,9 @@ class FormTypesTest {
   fun aRepeatingGroupGainsAnswersAndLosesEntriesAndSavesWhatIsLeft() {
     openForm(schema(name, visits))
     flow.waitForTag("form.repeat.visits")
-    click("form.repeat.add.visits")
-    flow.waitForTag("form.input.visits[0].v")
+    flow.tapUntil("form.repeat.add.visits", "the first entry", scroll = true) { flow.hasTag("form.input.visits[0].v") }
     type("form.input.visits[0].v", "first")
-    click("form.repeat.add.visits")
-    flow.waitForTag("form.input.visits[1].v")
+    flow.tapUntil("form.repeat.add.visits", "the second entry", scroll = true) { flow.hasTag("form.input.visits[1].v") }
     type("form.input.visits[1].v", "second")
     flow.waitFor(what = "two entries counted") {
       runCatching { compose.onNodeWithTag("form.repeat.count.visits").assertTextEquals("2") }.isSuccess
@@ -264,8 +262,7 @@ class FormTypesTest {
   @Test
   fun aRequiredAnswerInsideAnEntryBlocksSubmitWithItsOwnMessage() {
     openForm(schema(visits))
-    click("form.repeat.add.visits")
-    flow.waitForTag("form.input.visits[0].v")
+    flow.tapUntil("form.repeat.add.visits", "the first entry", scroll = true) { flow.hasTag("form.input.visits[0].v") }
     submit()
     flow.waitForTag("form.error.visits[0].v")
     assertTrue(queued().isEmpty())
@@ -555,8 +552,7 @@ class FormTypesTest {
   fun screenshotsOfTheRichFormInLightAndDark() {
     openForm(schema(name, visits, signature, where, tag, soil, clip, doc), withPickList = true)
     flow.waitForTag("form.repeat.visits")
-    click("form.repeat.add.visits")
-    flow.waitForTag("form.input.visits[0].v")
+    flow.tapUntil("form.repeat.add.visits", "the first entry", scroll = true) { flow.hasTag("form.input.visits[0].v") }
     type("form.input.visits[0].v", "Visited after the storm")
     type("form.input.name", "Mill Creek")
     compose.waitForIdle()

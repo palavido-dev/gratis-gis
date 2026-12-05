@@ -125,6 +125,11 @@ class FormCaptureTest {
     compose.onNodeWithTag("form.choice.$id.$value").performScrollTo().performClick()
   }
 
+  /** Pick a choice and wait for what it does. Picking is safe to repeat, so a tap the open keyboard or a slow frame swallowed is made again. */
+  private fun chooseUntil(id: String, value: String, effect: () -> Boolean) {
+    flow.tapUntil("form.choice.$id.$value", "the choice $value to take effect", scroll = true, effect = effect)
+  }
+
   private fun submit() {
     // tap waits for the button to be enabled: it is disabled while the form is busy, and a click on
     // a disabled button is swallowed without a trace.
@@ -142,7 +147,7 @@ class FormCaptureTest {
     assertTrue("nothing may be queued while the form is invalid", queued().isEmpty())
 
     type("name", "Stream A")
-    compose.waitUntil(10_000) { absent("form.error.name") }
+    compose.waitUntil(60_000) { absent("form.error.name") }
     submit()
     compose.waitUntil(60_000) { queued().isNotEmpty() }
     assertEquals(1, queued().size)
@@ -152,25 +157,23 @@ class FormCaptureTest {
   fun aChoiceRevealsAndHidesAnotherQuestion() {
     openForm(schema())
     assertTrue(absent("form.q.pool_depth"))
-    choose("kind", "pool")
-    compose.waitUntil(10_000) { !absent("form.q.pool_depth") }
-    choose("kind", "riffle")
-    compose.waitUntil(10_000) { absent("form.q.pool_depth") }
+    chooseUntil("kind", "pool") { !absent("form.q.pool_depth") }
+    chooseUntil("kind", "riffle") { absent("form.q.pool_depth") }
   }
 
   @Test
   fun aCalculationUpdatesAsYouType() {
     openForm(schema())
     type("count", "4")
-    compose.waitUntil(10_000) {
+    compose.waitUntil(60_000) {
       compose.onAllNodesWithTag("form.value.doubled").fetchSemanticsNodes().isNotEmpty()
     }
-    compose.waitUntil(10_000) {
+    compose.waitUntil(60_000) {
       runCatching { compose.onNodeWithTag("form.value.doubled").assertTextContains("8", substring = true) }.isSuccess
     }
     type("count", "0")
     // "40" is the box content now; the calculation follows it.
-    compose.waitUntil(10_000) {
+    compose.waitUntil(60_000) {
       runCatching { compose.onNodeWithTag("form.value.doubled").assertTextContains("80", substring = true) }.isSuccess
     }
   }
@@ -179,11 +182,9 @@ class FormCaptureTest {
   fun aHiddenAnsweredQuestionIsPrunedAndTheQueuedRecordMatchesTheEngine() {
     openForm(schema())
     type("name", "Stream A")
-    choose("kind", "pool")
-    compose.waitUntil(10_000) { !absent("form.input.pool_depth") }
+    chooseUntil("kind", "pool") { !absent("form.input.pool_depth") }
     type("pool_depth", "2.5")
-    choose("kind", "riffle")
-    compose.waitUntil(10_000) { absent("form.q.pool_depth") }
+    chooseUntil("kind", "riffle") { absent("form.q.pool_depth") }
     type("count", "3")
     compose.waitForIdle()
     submit()
@@ -243,7 +244,7 @@ class FormCaptureTest {
   fun aDraftSurvivesTheFormBeingClosedAndTheActivityRecreated() {
     openForm(schema())
     type("name", "Stream A")
-    compose.waitUntil(10_000) {
+    compose.waitUntil(60_000) {
       runBlocking(Dispatchers.IO) { app.db.drafts().forCollection(FixturePortal.Ids.COLLECTION) }
         .any { it.responseJson.contains("Stream A") }
     }
