@@ -126,3 +126,11 @@ outside of npm, with their licenses and provenance.
   `apps/portal-api/content/samples/randolph`. Full provenance,
   per-dataset caveats, and processing notes are in
   [docs/sample-data.md](./docs/sample-data.md).
+
+## geomagnetism (World Magnetic Model)
+
+- Source: the [geomagnetism](https://www.npmjs.com/package/geomagnetism)
+  npm package, which bundles the NOAA World Magnetic Model coefficients.
+- License: Apache-2.0.
+- What we ship: the package, bundled into the field app, to correct the
+  phone compass from magnetic to true north for "Navigate".

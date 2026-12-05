@@ -23,6 +23,7 @@
     "@radix-ui/react-dialog": "^1.3.1",
     "@tmcw/togeojson": "^7.1.4",
     "@xmldom/xmldom": "^0.9.12",
+    "geomagnetism": "0.2.0",
     "geotiff": "^3.0.5",
     "js-yaml": "^5.5.0",
     "lucide-react": "^1.82.0",

@@ -3,6 +3,7 @@ import {
   arrivalRadiusM,
   bearingDeg,
   chooseHeading,
+  declinationDeg,
   compassFromEvent,
   formatNavDistance,
   haversineM,
@@ -72,5 +73,11 @@ describe('navigate math', () => {
     expect(compassFromEvent({ alpha: 90 })).toBe(270);
     expect(compassFromEvent({ alpha: 0, webkitCompassHeading: 45 })).toBe(45);
     expect(compassFromEvent({ alpha: null })).toBeNull();
+  });
+  it('knows the magnetic declination', () => {
+    const when = new Date('2026-12-05');
+    expect(declinationDeg(37.77, -122.42, when)).toBeGreaterThan(10);
+    expect(declinationDeg(37.77, -122.42, when)).toBeLessThan(15);
+    expect(declinationDeg(40, -75, when)).toBeLessThan(-9);
   });
 });

@@ -10,6 +10,7 @@ import {
   bearingDeg,
   chooseHeading,
   compassFromEvent,
+  declinationDeg,
   formatNavDistance,
   haversineM,
   navigationTarget,
@@ -118,10 +119,17 @@ export function NavigatePanel({
   const target = here ? navigationTarget(geometry, here) : null;
   const distance = here && target ? haversineM(here, target) : null;
   const bearing = here && target && distance !== null && distance > 0.5 ? bearingDeg(here, target) : null;
+  // The compass reads magnetic north; bearings and GPS course are true.
+  // Recomputed per tenth of a degree of movement, as the model barely changes.
+  const declination = useMemo(
+    () => (here ? declinationDeg(here[1], here[0]) : 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [here ? Math.round(here[1] * 10) : null, here ? Math.round(here[0] * 10) : null],
+  );
   const heading = chooseHeading({
     speedMps: position?.speedMps ?? null,
     courseDeg: position?.headingDeg ?? null,
-    compassDeg: compass,
+    compassDeg: compass === null ? null : (compass + declination + 360) % 360,
   });
   const arrived =
     distance !== null && distance <= arrivalRadiusM(position?.accuracyM ?? null);

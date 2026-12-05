@@ -5,6 +5,8 @@
  * collector walking cross-country to a sample point wants.
  */
 
+import geomagnetism from 'geomagnetism';
+
 export type LonLat = [number, number];
 
 const EARTH_R = 6371008.8;
@@ -211,4 +213,18 @@ export function compassFromEvent(e: {
   if (e.alpha === null || !Number.isFinite(e.alpha)) return null;
   // alpha is counterclockwise from north on an absolute event.
   return norm360(360 - e.alpha);
+}
+
+/**
+ * Degrees to add to a magnetic compass reading to get true north, east
+ * positive. Phone compasses (iOS webkitCompassHeading, Chrome's absolute
+ * orientation) read magnetic north; bearings and GPS course are true.
+ */
+export function declinationDeg(lat: number, lon: number, when: Date = new Date()): number {
+  try {
+    const d = geomagnetism.model(when, { allowOutOfBoundsModel: true }).point([lat, lon]).decl;
+    return Number.isFinite(d) ? d : 0;
+  } catch {
+    return 0;
+  }
 }
