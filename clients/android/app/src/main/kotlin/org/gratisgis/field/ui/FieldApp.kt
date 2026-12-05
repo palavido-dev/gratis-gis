@@ -239,6 +239,7 @@ fun FieldApp(viewModel: HomeViewModel) {
         val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
         val themeMode by app.settings.themeModeFlow.collectAsStateWithLifecycle()
         val keepScreenOn by app.settings.keepScreenOnFlow.collectAsStateWithLifecycle()
+        val snapToFeatures by app.settings.snapToFeaturesFlow.collectAsStateWithLifecycle()
         PushedScreen("", pop) {
           AccountScreen(
             app.offlineEnvironment,
@@ -249,6 +250,8 @@ fun FieldApp(viewModel: HomeViewModel) {
             onThemeModeChange = { app.settings.themeMode = it },
             keepScreenOn = keepScreenOn,
             onKeepScreenOnChange = { app.settings.keepScreenOn = it },
+            snapToFeatures = snapToFeatures,
+            onSnapToFeaturesChange = { app.settings.snapToFeatures = it },
           )
         }
       }
@@ -320,6 +323,8 @@ private fun MapTab(
   val state by viewModel.state.collectAsStateWithLifecycle()
   val online by app.connectivity.online.collectAsStateWithLifecycle()
   val controller = remember { MapController() }
+  val snapToFeatures by app.settings.snapToFeaturesFlow.collectAsStateWithLifecycle()
+  LaunchedEffect(snapToFeatures) { controller.snapEnabled = snapToFeatures }
   val locate = remember { LocateRequest() }
   val captureVm: CaptureViewModel = viewModel(
     factory = viewModelFactory {
@@ -529,7 +534,8 @@ private fun MapTab(
       }
       if (isPoint) {
         // The pin sits in the middle of the part of the map the sheet leaves free.
-        Reticle(Modifier.align(Alignment.Center).offset(y = -(sheetCovered / 2)))
+        val snap by controller.snap.collectAsStateWithLifecycle()
+        Reticle(Modifier.align(Alignment.Center).offset(y = -(sheetCovered / 2)), snapped = snap != null)
       }
       val gps by app.locationSource.state.collectAsStateWithLifecycle()
       val freshFix = gps.fix?.takeIf { gps.permissionGranted && !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }
@@ -557,7 +563,7 @@ private fun MapTab(
               fixAccuracyM = freshFix?.accuracyM,
               canUseLocation = freshFix != null,
               onUpdatePoint = {
-                controller.cameraCenter.value?.let { c ->
+                controller.snapped(controller.cameraCenter.value)?.let { c ->
                   Geometries.toGeoJson(GeometryKind.Point, listOf(c))?.let { formVm.placeAt(it, null) }
                 }
               },

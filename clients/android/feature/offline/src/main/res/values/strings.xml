@@ -70,4 +70,6 @@
     <string name="account_keep_awake">Keep the screen on</string>
     <string name="account_keep_awake_hint">The screen stays awake while the app is open. It uses more battery.</string>
     <string name="offline_free_space">%1$s free on this device. Check before you download.</string>
+    <string name="account_snap">Snap to features</string>
+    <string name="account_snap_hint">The pin jumps onto a nearby vertex or edge of another feature, and its ring turns magenta when it will.</string>
 </resources>

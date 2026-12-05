@@ -386,6 +386,18 @@ class PortalSettings(context: Context) {
       _themeMode.value = value
     }
 
+  private val _snapToFeatures = kotlinx.coroutines.flow.MutableStateFlow(prefs.getBoolean("snapToFeatures", true))
+
+  /** The placement pin snaps onto nearby features' vertices and edges. On unless switched off. */
+  val snapToFeaturesFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _snapToFeatures
+
+  var snapToFeatures: Boolean
+    get() = _snapToFeatures.value
+    set(value) {
+      prefs.edit().putBoolean("snapToFeatures", value).apply()
+      _snapToFeatures.value = value
+    }
+
   private val _keepScreenOn = kotlinx.coroutines.flow.MutableStateFlow(prefs.getBoolean("keepScreenOn", false))
 
   /** Keeps the screen awake while the app is open, so a phone propped up at a site does not lock mid-form. */

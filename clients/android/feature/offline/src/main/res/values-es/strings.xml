@@ -70,4 +70,6 @@
     <string name="account_keep_awake">Mantener la pantalla encendida</string>
     <string name="account_keep_awake_hint">La pantalla sigue encendida mientras la app está abierta. Gasta más batería.</string>
     <string name="offline_free_space">%1$s libres en este dispositivo. Compruébalo antes de descargar.</string>
+    <string name="account_snap">Ajustar a objetos</string>
+    <string name="account_snap_hint">El pin salta a un vértice o borde cercano de otro objeto, y su anillo se vuelve magenta cuando se va a ajustar.</string>
 </resources>
