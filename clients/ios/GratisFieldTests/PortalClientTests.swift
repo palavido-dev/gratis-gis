@@ -31,6 +31,38 @@ final class PortalClientTests: XCTestCase {
                                                       URLQueryItem(name: "limit", value: "200")])
     }
 
+    func testLayerGeoJsonPageAsksWithKeysetParametersAndNamesTheCollection() async throws {
+        var seen: [URLRequest] = []
+        let session = StubURLProtocol.makeSession { req in
+            seen.append(req)
+            return StubURLProtocol.Reply(status: 200, body: Data(#"{"features":[]}"#.utf8))
+        }
+        let client = PortalClient(apiBaseUrl: "https://p.example.org/api", tokens: FakeTokens(), session: session)
+        _ = try await client.getLayerGeoJson(dataLayerId: "dl 1", layerKey: "pts/a", bbox: [1, 2, 3.5, 4], limit: 5000,
+                                             cursor: "c1", at: "T0", dataCollectionId: "col1")
+        let req = try XCTUnwrap(seen.first)
+        XCTAssertEqual(req.value(forHTTPHeaderField: "x-data-collection-id"), "col1")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer old")
+        XCTAssertEqual(req.url?.absoluteString.contains("/items/dl%201/layers/pts%2Fa/geojson?"), true)
+        let comps = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!
+        XCTAssertEqual(Set(comps.queryItems ?? []), [URLQueryItem(name: "bbox", value: "1.0,2.0,3.5,4.0"), URLQueryItem(name: "limit", value: "5000"),
+                                                      URLQueryItem(name: "cursor", value: "c1"), URLQueryItem(name: "at", value: "T0")])
+    }
+
+    func testLayerHeadReadsTheCursorFromACheapDelta() async throws {
+        var seen: [URLRequest] = []
+        let session = StubURLProtocol.makeSession { req in
+            seen.append(req)
+            return StubURLProtocol.Reply(status: 200, body: Data(#"{"syncVersion":42,"changes":[],"truncated":false}"#.utf8))
+        }
+        let client = PortalClient(apiBaseUrl: "https://p.example.org/api", tokens: FakeTokens(), session: session)
+        let head = try await client.layerHeadVersion(dataLayerId: "dl", layerKey: "pts")
+        XCTAssertEqual(head, 42)
+        let comps = URLComponents(url: try XCTUnwrap(seen.first?.url), resolvingAgainstBaseURL: false)!
+        XCTAssertEqual(comps.path, "/api/items/dl/layers/pts/delta")
+        XCTAssertEqual(Set(comps.queryItems ?? []), [URLQueryItem(name: "since", value: "0"), URLQueryItem(name: "limit", value: "1")])
+    }
+
     func testA401RefreshesOnceAndRetries() async throws {
         let tokens = FakeTokens()
         var auths: [String] = []
