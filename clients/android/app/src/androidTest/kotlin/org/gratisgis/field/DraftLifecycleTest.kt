@@ -253,6 +253,18 @@ class DraftLifecycleTest {
   }
 
   @Test
+  fun theDraftsChipOnTheCollectionCardOpensTheDraftsNotTheMap() {
+    openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    leaveForm()
+    if (flow.hasTag("map.back")) flow.tap("map.back")
+    flow.waitForTag("collections.drafts")
+    flow.tap("collections.drafts")
+    flow.waitForTag("collection.draft")
+    assertFalse("the map must not open", flow.hasTag("map.back"))
+  }
+
+  @Test
   fun theCollectionsListIsNotReachableWhileAFormIsOpenSoItCannotBeReplaced() {
     openMapWithPhotoForm()
     flow.placePointAtCrosshair()

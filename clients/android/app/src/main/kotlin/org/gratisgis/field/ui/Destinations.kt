@@ -18,7 +18,7 @@ data object Main : NavKey
 
 /** 1c-ish: one collection's page (download, open on the map, drafts). The form is not a destination: it opens over the map. */
 @Serializable
-data class CollectionDestination(val collectionId: String) : NavKey
+data class CollectionDestination(val collectionId: String, val showDrafts: Boolean = false) : NavKey
 
 /**
  * 1j: the camera, for one form question of one feature. Built by A1.
