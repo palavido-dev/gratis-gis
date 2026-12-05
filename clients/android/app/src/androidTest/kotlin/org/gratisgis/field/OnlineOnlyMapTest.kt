@@ -72,6 +72,15 @@ class OnlineOnlyMapTest {
   }
 
   @Test
+  fun theNoticeCanBePutAwayAndTheMapStaysUsable() {
+    start(online = true)
+    flow.waitForTag("map.online_only")
+    flow.tap("map.online_only.dismiss")
+    flow.waitFor(what = "the notice to go") { !flow.hasTag("map.online_only") }
+    assertTrue(flow.hasTag("map.view"))
+  }
+
+  @Test
   fun theNoticeOpensTheCollectionPageToDownloadIt() {
     start(online = true)
     flow.waitForTag("map.online_only")

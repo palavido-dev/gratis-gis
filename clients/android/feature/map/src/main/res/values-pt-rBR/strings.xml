@@ -13,8 +13,9 @@
     <string name="map_no_collection">Baixe uma coleção para ver o mapa dela.</string>
     <string name="map_no_basemap_here">Sem mapa base aqui. As camadas continuam aparecendo; vá para uma área offline ou conecte-se.</string>
     <string name="map_online_only_tag">somente online</string>
-    <string name="map_online_only_banner">Não baixada. Desenhada a partir do portal, então precisa de conexão.</string>
-    <string name="map_online_only_open">Abrir coleção</string>
+    <string name="map_online_only_banner">Não baixada. Desenhada a partir do portal, então precisa de conexão, e a coleta só é possível depois de baixar.</string>
+    <string name="map_online_only_open">Baixar</string>
+    <string name="map_online_only_dismiss">Fechar</string>
     <string name="map_online_only_failed">Não foi possível carregar esta coleção do portal. Verifique a conexão e escolha-a de novo.</string>
     <string name="map_more">Mais</string>
 </resources>
