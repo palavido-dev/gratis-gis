@@ -181,4 +181,22 @@ class OutboxModelTest {
     assertEquals(3, summary.needsYou)
     assertEquals(3, summary.sendable)
   }
+
+  @Test
+  fun unsentEditsAreCountedPerCollectionWithTheOnesThatNeedAPersonSeparate() {
+    fun inCollection(e: QueueEntity, c: String) = e.copy(collectionId = c)
+    val rows = OutboxModel.rows(
+      listOf(
+        inCollection(entity("a", "pending"), "dc-1"),
+        inCollection(entity("b", "pending"), "dc-1"),
+        inCollection(entity("c", "failed"), "dc-1"),
+        inCollection(entity("d", "pending"), "dc-2"),
+        inCollection(entity("e", "synced"), "dc-3"),
+      ),
+    )
+    val by = OutboxModel.byCollection(rows)
+    assertEquals(CollectionOutbox(total = 3, needsYou = 1), by["dc-1"])
+    assertEquals(CollectionOutbox(total = 1, needsYou = 0), by["dc-2"])
+    assertNull(by["dc-3"])
+  }
 }
