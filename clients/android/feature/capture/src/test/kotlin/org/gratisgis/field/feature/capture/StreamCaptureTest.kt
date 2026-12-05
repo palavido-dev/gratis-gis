@@ -23,7 +23,7 @@ class StreamCaptureTest {
 
   private class Engine : PlacementEngine {
     override suspend fun validate(geometry: JsonObject, kind: GeometryKind) = emptyList<GeometryProblem>()
-    override suspend fun stampGps(fieldsJson: String, properties: JsonObject, geometry: JsonElement?, fix: GpsFix?) = properties
+    override suspend fun stampGps(fieldsJson: String, properties: JsonObject, geometry: JsonElement?, fix: GpsFix?, requiredAccuracyM: Double?) = properties
   }
 
   private var now = 1_000_000L

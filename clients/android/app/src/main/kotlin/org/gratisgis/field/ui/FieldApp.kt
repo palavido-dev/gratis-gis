@@ -242,6 +242,7 @@ fun FieldApp(viewModel: HomeViewModel) {
         val themeMode by app.settings.themeModeFlow.collectAsStateWithLifecycle()
         val keepScreenOn by app.settings.keepScreenOnFlow.collectAsStateWithLifecycle()
         val snapToFeatures by app.settings.snapToFeaturesFlow.collectAsStateWithLifecycle()
+        val gpsRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
         PushedScreen("", pop) {
           AccountScreen(
             app.offlineEnvironment,
@@ -254,6 +255,8 @@ fun FieldApp(viewModel: HomeViewModel) {
             onKeepScreenOnChange = { app.settings.keepScreenOn = it },
             snapToFeatures = snapToFeatures,
             onSnapToFeaturesChange = { app.settings.snapToFeatures = it },
+            gpsRequiredM = gpsRequiredM,
+            onGpsRequiredMChange = { app.settings.gpsRequiredM = it },
           )
         }
       }
@@ -348,6 +351,10 @@ private fun MapTab(
 
   // The layers of the collection on screen that can take a new feature.
   var shownCollection by remember { mutableStateOf<String?>(null) }
+  // The owner's GPS accuracy requirement for it, and this device's stricter one: the engine picks the stricter.
+  var collectionRequiredM by remember { mutableStateOf<Double?>(null) }
+  val userRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
+  LaunchedEffect(collectionRequiredM, userRequiredM) { captureVm.setRequirement(collectionRequiredM, userRequiredM) }
   LaunchedEffect(shownCollection) {
     val id = shownCollection
     // Only this account's downloaded copy offers Add. A collection drawn online-only,
@@ -363,8 +370,7 @@ private fun MapTab(
         emptyList()
       }
     }
-    // Streaming skips fixes looser than the owner's requirement (no requirement: the default limit).
-    captureVm.setRequiredAccuracy(requiredM)
+    collectionRequiredM = requiredM
     captureVm.setTemplates(
       layers.mapNotNull { l ->
         val kind = GeometryKind.from(l.geometryType)

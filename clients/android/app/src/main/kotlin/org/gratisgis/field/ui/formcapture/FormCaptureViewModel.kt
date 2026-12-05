@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui.formcapture
 
+import org.gratisgis.field.ui.GpsRequirement
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -582,6 +583,14 @@ class FormCaptureViewModel(
     }
   }
 
+  /** The GPS accuracy requirement in force for this collection on this device, resolved by the shared engine. */
+  private suspend fun gpsRequiredM(engine: org.gratisgis.field.core.engine.FieldEngine): Double? {
+    val collectionM = runCatching { GpsRequirement.requiredM(app.db.collections().get(collectionId)?.dataJson) }.getOrNull()
+    return runCatching {
+      FieldEnginePlacement { engine }.judge(gpsFix?.accuracyM, collectionM, app.settings.gpsRequiredM).requiredM
+    }.getOrNull()
+  }
+
   /** How many photos are held for this feature, for the confirmation. */
   suspend fun photoCount(): Int = runCatching {
     app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId).size
@@ -603,6 +612,7 @@ class FormCaptureViewModel(
               FeatureStamps.submission(engine, layer, out.properties, owner.userId),
               geometry,
               gpsFix,
+              requiredAccuracyM = gpsRequiredM(engine),
             )
             // Files for a question the engine pruned (it was hidden) are not
             // part of the record: they would otherwise go up with it.

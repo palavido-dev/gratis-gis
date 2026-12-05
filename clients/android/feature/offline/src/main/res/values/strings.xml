@@ -72,4 +72,7 @@
     <string name="offline_free_space">%1$s free on this device. Check before you download.</string>
     <string name="account_snap">Snap to features</string>
     <string name="account_snap_hint">The pin jumps onto a nearby vertex or edge of another feature, and its ring turns magenta when it will.</string>
+    <string name="account_gps_required">Stricter GPS accuracy on this device</string>
+    <string name="account_gps_required_hint">Ask for better than a collection requires. It can never be looser than the collection. Leave empty for none.</string>
+    <string name="account_gps_required_invalid">Enter a number from %1$s to %2$s metres.</string>
 </resources>

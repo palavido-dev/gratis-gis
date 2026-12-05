@@ -72,4 +72,7 @@
     <string name="offline_free_space">%1$s libres sur cet appareil. Vérifiez avant de télécharger.</string>
     <string name="account_snap">Accrocher aux objets</string>
     <string name="account_snap_hint">Le repère se cale sur un sommet ou un bord proche d\'un autre objet, et son anneau devient magenta quand il va s\'accrocher.</string>
+    <string name="account_gps_required">Précision GPS plus stricte sur cet appareil</string>
+    <string name="account_gps_required_hint">Exigez mieux que la collection. Jamais moins strict que la collection. Laissez vide pour aucune.</string>
+    <string name="account_gps_required_invalid">Saisissez un nombre de %1$s à %2$s mètres.</string>
 </resources>

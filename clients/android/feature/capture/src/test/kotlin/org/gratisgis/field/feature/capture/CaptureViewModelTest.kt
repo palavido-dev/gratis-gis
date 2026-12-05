@@ -41,7 +41,7 @@ class CaptureViewModelTest {
       return problems
     }
 
-    override suspend fun stampGps(fieldsJson: String, properties: JsonObject, geometry: JsonElement?, fix: GpsFix?) = properties
+    override suspend fun stampGps(fieldsJson: String, properties: JsonObject, geometry: JsonElement?, fix: GpsFix?, requiredAccuracyM: Double?) = properties
   }
 
   private var now = 1_000_000L

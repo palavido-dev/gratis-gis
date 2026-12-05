@@ -73,4 +73,8 @@
     <string name="navigate_using_compass">La flèche suit la boussole du téléphone</string>
     <string name="navigate_calibrate">La boussole semble instable. Éloignez-vous des véhicules et du métal, ou faites un huit avec le téléphone.</string>
     <string name="navigate_gps_rough">Le GPS est imprécis pour le moment : la distance peut différer d\'environ la précision affichée.</string>
+    <string name="capture_accuracy_title">La position GPS n\'est pas assez précise</string>
+    <string name="capture_accuracy_body">Votre position est précise à %1$s m. Cette collection demande %2$s m ou mieux. Vous pouvez attendre une meilleure position ou saisir le point quand même ; il sera signalé pour vérification.</string>
+    <string name="capture_accuracy_wait">Attendre une meilleure position</string>
+    <string name="capture_accuracy_anyway">Saisir quand même</string>
 </resources>

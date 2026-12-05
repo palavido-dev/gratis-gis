@@ -237,6 +237,33 @@ fun CaptureOverlay(
       }
     }
 
+    ui.accuracyWarning?.let { w ->
+      AlertDialog(
+        onDismissRequest = viewModel::waitForBetterFix,
+        title = { Text(stringResource(R.string.capture_accuracy_title)) },
+        text = {
+          Text(
+            stringResource(
+              R.string.capture_accuracy_body,
+              w.fix.accuracyM?.let { formatMetres(it) } ?: "?",
+              formatMetres(w.requiredM),
+            ),
+          )
+        },
+        confirmButton = {
+          TextButton(onClick = viewModel::waitForBetterFix, modifier = Modifier.testTag("capture.accuracy.wait")) {
+            Text(stringResource(R.string.capture_accuracy_wait))
+          }
+        },
+        dismissButton = {
+          TextButton(onClick = viewModel::captureAnyway, modifier = Modifier.testTag("capture.accuracy.anyway")) {
+            Text(stringResource(R.string.capture_accuracy_anyway))
+          }
+        },
+        modifier = Modifier.testTag("capture.accuracy"),
+      )
+    }
+
     if (settingsRationale) {
       AlertDialog(
         onDismissRequest = { settingsRationale = false },
