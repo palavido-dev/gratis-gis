@@ -265,7 +265,8 @@ fun FieldApp(viewModel: HomeViewModel) {
             gpsRequiredM = gpsRequiredM,
             onGpsRequiredMChange = { app.settings.gpsRequiredM = it },
             saveToGallery = saveToGallery,
-            onSaveToGalleryChange = { app.settings.saveToGallery = it },
+            // Android 9 cannot write to the shared gallery without a permission the app does not ask for: no switch there.
+            onSaveToGalleryChange = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) { { app.settings.saveToGallery = it } } else null,
           )
         }
       }
