@@ -124,6 +124,16 @@ final class AppModel: ObservableObject {
                 CaptureModel(source: location, rules: FieldEngineGps(engine: engine),
                              geometry: FieldEngineGeometry(engine: engine), onPlaced: onPlaced)
             },
+            makeForm: { [weak self] placed, collectionId in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }
+                guard let collection = try await db.collection(id: collectionId),
+                      let layer = try await db.layers(collectionId: collectionId).first(where: {
+                          $0.dataLayerId == placed.template.dataLayerId && $0.layerKey == placed.template.layerKey
+                      }) else { throw FormEngineError(message: "This layer is no longer on the device.") }
+                let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: placed.id,
+                                             geometry: placed.geometry, fix: placed.fix)
+                return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM })
+            },
             userRequiredM: { settings.gpsRequiredM })
     }
 

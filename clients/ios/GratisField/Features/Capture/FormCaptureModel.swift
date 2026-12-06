@@ -18,11 +18,15 @@ struct FormCaptureSetup {
 /// Mirrors Android's `FormCaptureViewModel` for the parts that need no files (photos, signatures, audio and
 /// files arrive with I10). Every rule (visibility, validation, calculations, the GPS stamp) is the engine's.
 @MainActor
-final class FormCaptureModel: ObservableObject {
+final class FormCaptureModel: ObservableObject, Identifiable {
     let controller: FormController
+    /// One form per feature id.
+    let id: String
     @Published private(set) var driftWarning = false
     @Published private(set) var message: String?
     @Published private(set) var saving = false
+    /// True once the record is in the queue.
+    @Published private(set) var submitted = false
 
     private(set) var setup: FormCaptureSetup
     private let db: FieldDatabase
@@ -37,6 +41,7 @@ final class FormCaptureModel: ObservableObject {
     private init(controller: FormController, setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, gps: GpsRuling,
                  userRequiredM: @escaping () -> Double?, capturedHash: String?) {
         self.controller = controller
+        self.id = setup.featureId
         self.setup = setup
         self.db = db
         self.engine = engine
@@ -178,6 +183,7 @@ final class FormCaptureModel: ObservableObject {
             sub?.cancel()
             await persistTask?.value
             try await db.enqueueInsert(row, deletingDraft: setup.featureId)
+            submitted = true
             return true
         } catch {
             closed = false

@@ -83,7 +83,9 @@ struct MapScreen: View {
     @StateObject private var connectivity = ConnectivityMonitor()
     @State private var showLayers = false
     @State private var capture: CaptureModel?
-    @State private var placedNote: String?
+    @State private var formModel: FormCaptureModel?
+    @State private var captureError: String?
+    @State private var savedNote = false
     @State private var locationHold: LocationHold?
     @State private var collectionRequiredM: Double?
     @Environment(\.scenePhase) private var scenePhase
@@ -122,8 +124,16 @@ struct MapScreen: View {
                         }
                     }
                     .padding(Spacing.s12)
-                    if let placedNote {
-                        Text(verbatim: placedNote).font(FieldFont.secondary).padding(Spacing.s12)
+                    if let captureError {
+                        Banner(verbatim: captureError, tone: .danger, systemImage: "exclamationmark.triangle")
+                            .padding(Spacing.s12).frame(maxHeight: .infinity, alignment: .center)
+                    }
+                    if savedNote {
+                        VStack(spacing: Spacing.s4) {
+                            Text("details_queued").font(FieldFont.rowTitle)
+                            Text("details_queued_note").font(FieldFont.secondary)
+                        }
+                        .padding(Spacing.s12)
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.md))
                             .frame(maxHeight: .infinity, alignment: .center)
                     }
@@ -137,6 +147,15 @@ struct MapScreen: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { showLayers = true } label: { Image(systemName: "square.3.layers.3d") }
                         .accessibilityLabel(Text("map_layers"))
+                }
+            }
+        }
+        .fullScreenCover(item: $formModel) { form in
+            if let support {
+                FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location) {
+                    let queued = form.submitted
+                    formModel = nil
+                    if queued { showQueuedNote() }
                 }
             }
         }
@@ -155,6 +174,14 @@ struct MapScreen: View {
         .onDisappear { dropLocation() }
         .onChange(of: scenePhase) { phase in
             if phase == .active { takeLocation() } else { dropLocation() }
+        }
+    }
+
+    private func showQueuedNote() {
+        savedNote = true
+        Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            savedNote = false
         }
     }
 
@@ -182,12 +209,12 @@ struct MapScreen: View {
         guard capture == nil, let support, case .ready(let content) = model.state else { return }
         let setup = await support.setup(content.collectionId)
         collectionRequiredM = setup.requiredM
+        let collectionId = content.collectionId
         let m = support.makeModel { placed in
-            // The form flow takes this over in the next slice; until then it says what was placed.
-            placedNote = String(format: "%@: %d vertices", placed.template.label, Geometries.vertices(of: placed.geometry).count)
+            // A placed feature opens its form, with its draft already written.
             Task {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                placedNote = nil
+                captureError = nil
+                do { formModel = try await support.makeForm(placed, collectionId) } catch { captureError = "\(error)" }
             }
         }
         m.setTemplates(setup.templates)
@@ -207,6 +234,8 @@ struct CaptureSupport {
     let location: LocationService
     let setup: (String) async -> (templates: [CaptureTemplate], requiredM: Double?)
     let makeModel: @MainActor (@escaping (PlacedFeature) -> Void) -> CaptureModel
+    /// The form for a placed feature on this collection.
+    let makeForm: (PlacedFeature, String) async throws -> FormCaptureModel
     let userRequiredM: @MainActor () -> Double?
 }
 
