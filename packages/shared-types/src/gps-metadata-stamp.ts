@@ -91,6 +91,7 @@ export interface GpsPosition {
   lon: number;
   lat: number;
   accuracyM: number;
+  /** Height above the WGS84 ellipsoid, metres (what a GNSS receiver and Android's Location.altitude report; the iOS app converts from its mean-sea-level reading). */
   altitudeM: number | null;
   altitudeAccuracyM: number | null;
   headingDeg: number | null;

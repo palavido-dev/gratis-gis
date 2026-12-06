@@ -15,6 +15,8 @@
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
   <key>LSRequiresIPhoneOS</key><true/>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>GratisGIS Field uses your location to place features where you are standing and to show how accurate your position is.</string>
   <key>UILaunchScreen</key><dict/>
   <key>UIApplicationSceneManifest</key>
   <dict>
