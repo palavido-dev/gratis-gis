@@ -44,6 +44,10 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: GratisField/Info.plist
         TARGETED_DEVICE_FAMILY: "1,2"
+        # CI passes GG_APP_PROFILE on the archive command line. Only this target
+        # reads it, so Swift package targets (GRDB's resource bundle) get no
+        # provisioning profile, which Xcode refuses for them. Empty locally.
+        PROVISIONING_PROFILE_SPECIFIER: "$(GG_APP_PROFILE)"
   GratisFieldTests:
     type: bundle.unit-test
     platform: iOS

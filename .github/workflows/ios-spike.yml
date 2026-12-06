@@ -279,6 +279,10 @@ jobs:
         run: |
           set -o pipefail
           BUILD_NUMBER=$((RUN_NUMBER * 100 + RUN_ATTEMPT))
+          # The profile goes in through GG_APP_PROFILE, which only the app target
+          # reads (project.yml). PROVISIONING_PROFILE_SPECIFIER here would apply
+          # to every target, and Swift package targets such as GRDB's resource
+          # bundle fail the archive when they are given a profile.
           xcodebuild archive \
             -project GratisField.xcodeproj \
             -scheme GratisField \
@@ -288,7 +292,7 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="Apple Distribution" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
-            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            GG_APP_PROFILE="$PROFILE_NAME" \
             MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             | tail -n 200
