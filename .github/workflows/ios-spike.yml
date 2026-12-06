@@ -141,6 +141,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | tee "$RUNNER_TEMP/test.log" | tail -n 200
 
+      # GitHub's macOS runners cannot draw a MapLibre map, so the offline basemap test skips there. Say so
+      # loudly, so a green run is not read as proof that offline maps draw. The Account screen has a
+      # "Check offline basemap" action that proves it on a real phone.
+      - name: Warn when the offline basemap test was skipped
+        if: always()
+        run: |
+          if grep -qE "OfflineBasemapRenderTests.* skipped" "$RUNNER_TEMP/test.log" 2>/dev/null; then
+            echo "::warning title=Offline basemap not verified::The offline basemap render test was skipped on this runner (no graphics). Run Account > Check offline basemap on a phone from TestFlight."
+          fi
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

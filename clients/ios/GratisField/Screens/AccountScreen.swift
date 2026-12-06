@@ -12,6 +12,8 @@ struct AccountScreen: View {
     @State private var gpsText = ""
     @State private var gpsInvalid = false
     @State private var engineLines: [String] = []
+    @State private var basemapCheck: String?
+    @State private var basemapChecking = false
 
     var body: some View {
         Form {
@@ -58,6 +60,12 @@ struct AccountScreen: View {
                 ForEach(Array(engineLines.enumerated()), id: \.offset) { _, line in
                     Text(line).font(FieldFont.mono)
                 }
+                Button(action: runBasemapCheck) { Text(verbatim: "Check offline basemap") }
+                    .disabled(basemapChecking)
+                    .accessibilityIdentifier("account.check_basemap")
+                if let basemapCheck {
+                    Text(verbatim: basemapCheck).font(FieldFont.mono)
+                }
             }
         }
         .confirmationDialog("signout_title", isPresented: $confirmSignOut, titleVisibility: .visible) {
@@ -85,6 +93,18 @@ struct AccountScreen: View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             Text(title).font(FieldFont.rowTitle)
             Text(hint).font(FieldFont.caption).foregroundStyle(Contour.muted)
+        }
+    }
+
+    private func runBasemapCheck() {
+        basemapChecking = true
+        basemapCheck = "Drawing the test archive..."
+        Task {
+            switch await OfflineBasemapCheck.run() {
+            case .drawn: basemapCheck = "Offline basemap drawn: OK"
+            case .failed(let why): basemapCheck = "Offline basemap FAILED: \(why)"
+            }
+            basemapChecking = false
         }
     }
 
