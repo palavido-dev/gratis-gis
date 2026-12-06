@@ -82,10 +82,14 @@ struct MapScreen: View {
     @StateObject private var model: MapViewModel
     @StateObject private var connectivity = ConnectivityMonitor()
     @State private var showLayers = false
+    @State private var capture: CaptureModel?
+    @State private var placedNote: String?
     private let previews = BasemapPreviews()
+    private let support: CaptureSupport?
 
-    init(collectionId: String, repository: MapRepository) {
+    init(collectionId: String, repository: MapRepository, capture support: CaptureSupport? = nil) {
         _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository))
+        self.support = support
     }
 
     var body: some View {
@@ -100,8 +104,12 @@ struct MapScreen: View {
             case .ready(let content):
                 let choice = model.choice(online: connectivity.online, content: content)
                 ZStack(alignment: .top) {
-                    MapLibreView(content: content, choice: choice, visible: model.visible, zoomRequest: model.zoomRequest) { model.center = $0 }
+                    MapLibreView(content: content, choice: choice, visible: model.visible, zoomRequest: model.zoomRequest,
+                                 sketchJSON: sketchJSON) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
+                    if let capture, let support {
+                        CaptureOverlay(model: capture, location: support.location, center: model.center)
+                    }
                     VStack(spacing: Spacing.s8) {
                         if !connectivity.online {
                             Banner("map_offline", tone: .warn, systemImage: "icloud.slash")
@@ -111,6 +119,11 @@ struct MapScreen: View {
                         }
                     }
                     .padding(Spacing.s12)
+                    if let placedNote {
+                        Text(verbatim: placedNote).font(FieldFont.secondary).padding(Spacing.s12)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.md))
+                            .frame(maxHeight: .infinity, alignment: .center)
+                    }
                 }
             }
         }
@@ -130,13 +143,49 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .task { await model.load() }
+        .task {
+            await model.load()
+            await startCapture()
+        }
+    }
+
+    private var sketchJSON: String {
+        guard let capture, let t = capture.template else { return CaptureSketch.empty }
+        return CaptureSketch.geoJSON(t.kind, capture.vertices)
+    }
+
+    /// Wire capture to this collection once its layers are known: which layers take a new feature, and the
+    /// collection's GPS requirement. Without a support bundle (a preview or a test) the map is view only.
+    @MainActor
+    private func startCapture() async {
+        guard capture == nil, let support, case .ready(let content) = model.state else { return }
+        let setup = await support.setup(content.collectionId)
+        let m = support.makeModel { placed in
+            // The form flow takes this over in the next slice; until then it says what was placed.
+            placedNote = String(format: "%@: %d vertices", placed.template.label, Geometries.vertices(of: placed.geometry).count)
+            Task {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                placedNote = nil
+            }
+        }
+        m.setTemplates(setup.templates)
+        await m.setRequirement(collectionM: setup.requiredM, userM: support.userRequiredM())
+        capture = m
     }
 
     private var title: Text {
         if case .ready(let content) = model.state { return Text(verbatim: content.title) }
         return Text("screen_map")
     }
+}
+
+/// What the map needs from the app to let a person add features: the receiver, a way to build the placing model,
+/// and what the collection says about which layers take a feature and how accurate a point must be.
+struct CaptureSupport {
+    let location: LocationService
+    let setup: (String) async -> (templates: [CaptureTemplate], requiredM: Double?)
+    let makeModel: @MainActor (@escaping (PlacedFeature) -> Void) -> CaptureModel
+    let userRequiredM: @MainActor () -> Double?
 }
 
 /// MapLibre Native in SwiftUI. The style (basemap) is replaced when the choice changes; the collection's layers
@@ -146,6 +195,8 @@ struct MapLibreView: UIViewRepresentable {
     let choice: BasemapChoice
     let visible: Set<String>
     let zoomRequest: MapViewModel.ZoomRequest?
+    /// What capture is drawing (`CaptureSketch`), or the empty collection.
+    var sketchJSON = CaptureSketch.empty
     let onCenterChange: (LatLon) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -164,6 +215,10 @@ struct MapLibreView: UIViewRepresentable {
         c.parent = self
         if c.appliedChoiceKey != choice.key { c.apply(choice: choice, to: view) }
         c.applyVisibility(on: view)
+        if c.drawnSketch != sketchJSON, let style = view.style {
+            c.drawnSketch = sketchJSON
+            CaptureSketchLayers.update(on: style, json: sketchJSON)
+        }
         if let request = zoomRequest, request.id != c.handledZoomId, request.bounds.count == 4 {
             c.handledZoomId = request.id
             let b = request.bounds
@@ -177,6 +232,7 @@ struct MapLibreView: UIViewRepresentable {
         var parent: MapLibreView
         var appliedChoiceKey: String?
         var handledZoomId: UUID?
+        var drawnSketch = CaptureSketch.empty
         private var fitted = false
 
         init(_ parent: MapLibreView) { self.parent = parent }
@@ -199,6 +255,8 @@ struct MapLibreView: UIViewRepresentable {
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             MapLayerInstaller.install(parent.content, on: style)
+            drawnSketch = parent.sketchJSON
+            CaptureSketchLayers.install(on: style, json: parent.sketchJSON)
             applyVisibility(on: mapView)
             if !fitted, let b = parent.content.bounds, b.count == 4 {
                 fitted = true

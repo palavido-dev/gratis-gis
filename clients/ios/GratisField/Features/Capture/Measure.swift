@@ -70,12 +70,27 @@ enum Measure {
         }
     }
 
+    /// Formatters are costly to build and the bar asks on every vertex move, so they are kept by locale and digits.
+    private static var formatters: [String: NumberFormatter] = [:]
+    private static let lock = NSLock()
+
     private static func number(_ value: Double, _ digits: Int, _ locale: Locale) -> String {
-        let f = NumberFormatter()
-        f.locale = locale
-        f.numberStyle = .decimal
-        f.minimumFractionDigits = digits
-        f.maximumFractionDigits = digits
+        lock.lock()
+        defer { lock.unlock() }
+        let key = "\(locale.identifier)|\(digits)"
+        let f: NumberFormatter
+        if let cached = formatters[key] {
+            f = cached
+        } else {
+            f = NumberFormatter()
+            f.locale = locale
+            f.numberStyle = .decimal
+            f.minimumFractionDigits = digits
+            f.maximumFractionDigits = digits
+            // Java's String.format, which Android uses, rounds half up; the formatter's default is half even.
+            f.roundingMode = .halfUp
+            formatters[key] = f
+        }
         return f.string(from: NSNumber(value: value)) ?? String(format: "%.\(digits)f", value)
     }
 

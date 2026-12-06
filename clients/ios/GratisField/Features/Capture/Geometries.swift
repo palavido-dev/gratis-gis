@@ -41,9 +41,10 @@ enum Geometries {
         guard case .object(let o)? = geometry, let coords = o["coordinates"] else { return [] }
         switch o["type"]?.stringValue {
         case "Point": return position(coords).map { [$0] } ?? []
-        case "LineString": return positions(coords) ?? []
+        case "LineString": return skippingBad(coords)
         case "Polygon":
-            guard case .array(let rings) = coords, let first = rings.first, let ring = positions(first) else { return [] }
+            guard case .array(let rings) = coords, let first = rings.first else { return [] }
+            let ring = skippingBad(first)
             return ring.count > 1 && ring.first == ring.last ? Array(ring.dropLast()) : ring
         default: return []
         }
@@ -56,6 +57,12 @@ enum Geometries {
         case .line: return "LineString"
         case .polygon: return "Polygon"
         }
+    }
+
+    /// The readable positions of a coordinate list; one bad position is skipped, not a reason to show nothing.
+    private static func skippingBad(_ value: JSONValue) -> [LatLon] {
+        guard case .array(let items) = value else { return [] }
+        return items.compactMap(position)
     }
 
     static func position(_ value: JSONValue) -> LatLon? {
@@ -90,8 +97,10 @@ struct FieldEngineGeometry: GeometryChecking {
         }
         if case .bool(true)? = result["ok"] { return [] }
         guard case .array(let problems)? = result["problems"] else { return [] }
+        // A refusal must never read as "fit to save": a problem with no code still counts, as Android's does.
         return problems.compactMap { p in
-            guard case .object(let o) = p, let code = o["code"]?.stringValue else { return nil }
+            guard case .object(let o) = p else { return nil }
+            let code = o["code"]?.stringValue ?? "unknown"
             func int(_ key: String) -> Int? { if case .number(let n)? = o[key] { return Int(n) } else { return nil } }
             return GeometryProblem(code: code, need: int("need"), have: int("have"))
         }

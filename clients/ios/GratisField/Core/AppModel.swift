@@ -103,6 +103,30 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// What the map needs to add features: the receiver, the engine-backed rules, and each collection's layers
+    /// that take a new feature. Nil only when the engine bundle cannot be read.
+    func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {
+        if engine == nil { engine = try? FieldEngine.load() }
+        guard let engine else { return nil }
+        let db = database
+        return CaptureSupport(
+            location: location,
+            setup: { collectionId in
+                let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+                let templates: [CaptureTemplate] = layers.compactMap { layer in
+                    guard layer.addable, let kind = GeometryKind(layer.geometryType) else { return nil }
+                    return CaptureTemplate(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, label: layer.label, kind: kind)
+                }
+                let collection = try? await db.collection(id: collectionId)
+                return (templates, GpsRequirement.requiredM(dataJson: collection?.dataJson))
+            },
+            makeModel: { [location] onPlaced in
+                CaptureModel(source: location, rules: FieldEngineGps(engine: engine),
+                             geometry: FieldEngineGeometry(engine: engine), onPlaced: onPlaced)
+            },
+            userRequiredM: { settings.gpsRequiredM })
+    }
+
     /// The offline areas screen's model for one collection.
     func makeOfflineAreasModel(collectionId: String) -> OfflineAreasViewModel {
         let supportDir = (try? FieldDatabase.supportDirectory()) ?? FileManager.default.temporaryDirectory
