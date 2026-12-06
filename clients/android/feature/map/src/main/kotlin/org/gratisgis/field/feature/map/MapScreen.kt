@@ -453,9 +453,12 @@ private fun MapContentView(
       modifier = Modifier.align(Alignment.TopCenter),
     )
 
-    if (content.onlineOnly) {
+    // The notice can be put away for this visit; the map underneath is the same either way.
+    var noticeDismissed by rememberSaveable(content.collectionId) { mutableStateOf(false) }
+    if (content.onlineOnly && !noticeDismissed) {
       OnlineOnlyNotice(
         onOpen = { onOpenCollection(content.collectionId) },
+        onDismiss = { noticeDismissed = true },
         // Above the thumb stack (Add, Locate, Layers), which would otherwise cover its button.
         modifier = Modifier.align(Alignment.BottomCenter).padding(start = Spacing.s12, end = Spacing.s12, bottom = ThumbStackTop + Spacing.s8),
       )
@@ -545,7 +548,7 @@ private fun MapContentView(
 
 /** The collection on screen is not on the device: it is drawn from the portal and needs a connection. */
 @Composable
-private fun OnlineOnlyNotice(onOpen: () -> Unit, modifier: Modifier) {
+private fun OnlineOnlyNotice(onOpen: () -> Unit, onDismiss: () -> Unit, modifier: Modifier) {
   Surface(
     modifier.testTag("map.online_only"),
     shape = MaterialTheme.shapes.small,
@@ -561,6 +564,9 @@ private fun OnlineOnlyNotice(onOpen: () -> Unit, modifier: Modifier) {
       Text(stringResource(R.string.map_online_only_banner), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
       TextButton(onClick = onOpen, modifier = Modifier.testTag("map.online_only.open")) {
         Text(stringResource(R.string.map_online_only_open))
+      }
+      IconButton(onClick = onDismiss, modifier = Modifier.size(Spacing.touchTarget).testTag("map.online_only.dismiss")) {
+        FieldIcon(FieldIcons.close, stringResource(R.string.map_online_only_dismiss), tint = MaterialTheme.colorScheme.onSurfaceVariant)
       }
     }
   }

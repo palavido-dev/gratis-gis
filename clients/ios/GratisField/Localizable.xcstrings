@@ -11771,31 +11771,66 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not downloaded. Drawn from the portal, so it needs a connection."
+            "value": "Live from the portal, so it needs a connection. Download it to use it offline."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Non téléchargée. Dessinée depuis le portail, elle nécessite donc une connexion."
+            "value": "En direct depuis le portail, elle nécessite donc une connexion. Téléchargez-la pour l'utiliser hors ligne."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No descargada. Se dibuja desde el portal, así que necesita conexión."
+            "value": "En vivo desde el portal, así que necesita conexión. Descárguela para usarla sin conexión."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nicht heruntergeladen. Wird vom Portal gezeichnet und braucht deshalb eine Verbindung."
+            "value": "Live vom Portal, braucht also eine Verbindung. Zum Offline-Arbeiten herunterladen."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não baixada. Desenhada a partir do portal, então precisa de conexão."
+            "value": "Ao vivo a partir do portal, então precisa de conexão. Baixe para usar offline."
+          }
+        }
+      }
+    },
+    "map_online_only_dismiss": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar"
           }
         }
       }
