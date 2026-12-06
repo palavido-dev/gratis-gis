@@ -748,8 +748,9 @@ private fun BasemapCard(
   center: LatLon?,
   modifier: Modifier,
 ) {
+  val context = LocalContext.current
   val picture by produceState<ImageBitmap?>(null, option.id, center?.lat, center?.lon) {
-    value = previews.load(option.basemap, center?.lat ?: 0.0, center?.lon ?: 0.0)
+    value = previews.load(context, option.basemap, center?.lat ?: 0.0, center?.lon ?: 0.0)
   }
   val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
   Surface(
