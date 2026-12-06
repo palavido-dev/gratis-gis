@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// Reads the collection the map shows out of the database (features, layers, packages) and the portal (the web
+/// map's layer order and basemap). The portal part is cached under `cacheDir`, so a collection opened once online
+/// keeps its order and basemap when the signal drops. Never throws for a missing network: the map falls back to
+/// what the database holds. Mirrors Android's `MapRepository`.
+final class MapRepository {
+    private let db: FieldDatabase
+    private let supportDir: URL
+    private let cacheDir: URL
+    private let scope: () async -> AccountScope?
+    private let portal: () -> DownloadAPI?
+
+    static let fetchTimeout: TimeInterval = 5
+    private static let boundsSample = 2_000
+
+    init(db: FieldDatabase, supportDir: URL, cacheDir: URL, scope: @escaping () async -> AccountScope?, portal: @escaping () -> DownloadAPI?) {
+        self.db = db
+        self.supportDir = supportDir
+        self.cacheDir = cacheDir
+        self.scope = scope
+        self.portal = portal
+    }
+
+    /// The collections this account has downloaded on this portal.
+    func downloadedCollections() async -> [CollectionRecord] {
+        guard let account = await scope(), let rows = try? await db.allCollections() else { return [] }
+        return rows.filter { $0.downloadedAt != nil && account.ownsCollection($0) }
+    }
+
+    func load(collectionId: String) async -> MapContent? {
+        guard let account = await scope(), let collection = try? await db.collection(id: collectionId),
+              account.ownsCollection(collection) else { return nil }
+        let layerRows = (try? await db.layers(collectionId: collectionId)) ?? []
+        let local = layerRows.map { LocalLayer(dataLayerId: $0.dataLayerId, layerKey: $0.layerKey, label: $0.label, geometryType: $0.geometryType) }
+        let descriptor = await descriptorFor(mapId: collection.mapId)
+        let layers = MapDescriptors.orderLayers(refs: descriptor.layers, local: local)
+
+        var geoJson: [String: String] = [:]
+        var sampled: [JSONValue] = []
+        for spec in layers {
+            let rows = (try? await db.features(collectionId: collectionId, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey)) ?? []
+            geoJson[spec.id] = Self.featureCollection(rows.map(\.featureJson))
+            if sampled.count < Self.boundsSample {
+                for row in rows.prefix(Self.boundsSample - sampled.count) {
+                    if let f = JSONValue.parse(row.featureJson) { sampled.append(f) }
+                }
+            }
+        }
+
+        let areas = Self.offlineAreas(collection.dataJson)
+        let packageRows = (try? await db.packages(collectionId: collectionId)) ?? []
+        let packages: [PackageExtent] = packageRows.compactMap { pkg in
+            let url = pkg.fileURL(in: supportDir)
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            let area = areas[pkg.areaId]
+            return PackageExtent(areaId: pkg.areaId, areaName: pkg.areaName, filePath: url.path,
+                                 bbox: area?.bbox ?? [], minZoom: area?.minZoom ?? 0, maxZoom: area?.maxZoom ?? 22)
+        }
+        return MapContent(collectionId: collectionId, title: collection.title, layers: layers, geoJson: geoJson, packages: packages,
+                          onlineBasemap: descriptor.basemap, onlineBasemapId: descriptor.basemapItemId, mapId: collection.mapId,
+                          basemapOptions: descriptor.options,
+                          bounds: GeoBounds.ofFeatures(sampled) ?? packages.first(where: { $0.bbox.count == 4 })?.bbox)
+    }
+
+    /// The map item and its basemap from the portal (cached), or the cached copy when the portal cannot be reached.
+    private func descriptorFor(mapId: String) async -> MapDescriptor {
+        let name = "map-" + mapId.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".json"
+        let file = cacheDir.appendingPathComponent(name)
+        if let api = portal() {
+            let fresh: MapDescriptor? = await Self.withTimeout(Self.fetchTimeout) {
+                let mapItem = try await api.getItem(id: mapId)
+                let parsed = MapDescriptors.parseMapItem(data: mapItem.data)
+                var basemap: OnlineBasemap?
+                if let id = parsed.basemapItemId, let item = try? await api.getItem(id: id) {
+                    basemap = MapDescriptors.parseBasemapItem(data: item.data)
+                }
+                return MapDescriptor(layers: parsed.layers, basemapItemId: parsed.basemapItemId, basemap: basemap)
+            }
+            if var fresh {
+                // The picker's list arrives with a later slice; until then the last cached one stands.
+                fresh.options = cachedDescriptor(file)?.options ?? []
+                try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+                try? MapDescriptors.encode(fresh).write(to: file, atomically: true, encoding: .utf8)
+                return fresh
+            }
+        }
+        return cachedDescriptor(file) ?? MapDescriptor(layers: [], basemapItemId: nil, basemap: nil)
+    }
+
+    private func cachedDescriptor(_ file: URL) -> MapDescriptor? {
+        guard let text = try? String(contentsOf: file, encoding: .utf8), let json = JSONValue.parse(text) else { return nil }
+        return MapDescriptors.decode(json)
+    }
+
+    struct Area: Equatable {
+        var bbox: [Double]
+        var minZoom: Int
+        var maxZoom: Int
+    }
+
+    static func offlineAreas(_ dataJson: String) -> [String: Area] {
+        guard let data = JSONValue.parse(dataJson) else { return [:] }
+        var out: [String: Area] = [:]
+        for el in data["offlineAreas"]?.arrayValue ?? [] {
+            guard let id = el["id"]?.stringValue, let box = el["bbox"]?.arrayValue else { continue }
+            let nums = box.compactMap(\.doubleValue)
+            guard nums.count == box.count else { continue }
+            out[id] = Area(bbox: nums, minZoom: el["minZoom"]?.intValue ?? 0, maxZoom: el["maxZoom"]?.intValue ?? 22)
+        }
+        return out
+    }
+
+    /// Joins stored Feature texts into one FeatureCollection without re-parsing them.
+    static func featureCollection(_ featureJson: [String]) -> String {
+        "{\"type\":\"FeatureCollection\",\"features\":[" + featureJson.joined(separator: ",") + "]}"
+    }
+
+    /// The operation's result, or nil if it throws or takes longer than `seconds`.
+    static func withTimeout<T: Sendable>(_ seconds: TimeInterval, _ operation: @escaping @Sendable () async throws -> T) async -> T? {
+        await withTaskGroup(of: T?.self) { group in
+            group.addTask { try? await operation() }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+}

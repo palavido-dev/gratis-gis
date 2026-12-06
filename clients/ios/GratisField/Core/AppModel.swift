@@ -105,6 +105,16 @@ final class AppModel: ObservableObject {
         return try await downloader.download(item, scope: scope, onProgress: onProgress)
     }
 
+    func makeMapRepository() -> MapRepository {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        return MapRepository(
+            db: database,
+            supportDir: (try? FieldDatabase.supportDirectory()) ?? FileManager.default.temporaryDirectory,
+            cacheDir: caches.appendingPathComponent("maps", isDirectory: true),
+            scope: { [weak self] in await self?.accountScope() },
+            portal: { [weak self] in self?.client })
+    }
+
     /// The app's own wiring: the Keychain store, the system sign-in sheet.
     static func live() -> AppModel {
         let store = KeychainTokenStore()

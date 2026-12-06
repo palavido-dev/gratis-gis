@@ -2,7 +2,7 @@
 import Foundation
 
 /// What the portal gives the downloader. A protocol so the rules can be tested without a network.
-protocol DownloadAPI {
+protocol DownloadAPI: AnyObject {
     func getItem(id: String) async throws -> ItemSummary
     func getLayerGeoJson(dataLayerId: String, layerKey: String, bbox: Box?, limit: Int?,
                          cursor: String?, at: String?, dataCollectionId: String?) async throws -> Data

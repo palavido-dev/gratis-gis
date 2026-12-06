@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// The map's data types and rules. Mirrors Android's feature/map (MapModel.kt, BasemapSelection.kt,
+/// LayerStyle.kt) so both apps draw the same collection the same way. Pure Swift: tested without MapLibre.
+
+/// A WGS84 position.
+struct LatLon: Equatable {
+    var lat: Double
+    var lon: Double
+}
+
+/// The three drawing kinds the map knows. Table sublayers have none and are not drawn.
+enum GeometryKind: Equatable {
+    case point, line, polygon
+
+    /// From a layer's GeoJSON geometry type or the web's `point|line|polygon`; nil for a table.
+    init?(_ raw: String?) {
+        switch raw?.lowercased() {
+        case "point", "multipoint": self = .point
+        case "line", "linestring", "multilinestring", "polyline": self = .line
+        case "polygon", "multipolygon": self = .polygon
+        default: return nil
+        }
+    }
+}
+
+/// The plain default look of a layer: one colour per layer from a fixed palette, a size per geometry kind.
+enum LayerStyle {
+    static let palette = ["#3b7a57", "#2563eb", "#c2410c", "#7c3aed", "#0f766e", "#b45309"]
+    /// A 15 px marker with a 2.5 px white edge.
+    static let pointRadius = 7.5
+    static let pointStroke = 2.5
+    static let lineWidth = 3.0
+    static let polygonFillOpacity = 0.25
+    static let polygonOutlineWidth = 2.0
+    static let strokeColor = "#ffffff"
+
+    static func color(for index: Int) -> String {
+        let n = palette.count
+        return palette[((index % n) + n) % n]
+    }
+}
+
+/// One entry of the web map's `data.layers` that points at a data layer.
+struct MapLayerRef: Equatable {
+    var dataLayerId: String
+    var layerKey: String
+    var title: String?
+    var visible: Bool
+    /// The web map's own look for the layer (`style`, `renderer`, `opacity`, `scale`), verbatim, so it
+    /// survives the cache. Drawn by a later slice; kept now so the cache does not have to change.
+    var look: JSONValue?
+}
+
+/// The web map's basemap, reduced to what the map needs: a raster tile template or a style document URL.
+struct OnlineBasemap: Equatable {
+    var tileUrl: String?
+    var styleUrl: String?
+    var attribution: String?
+
+    var usable: Bool { !(tileUrl ?? "").isEmpty || !(styleUrl ?? "").isEmpty }
+}
+
+/// One basemap the portal offers, as the picker lists it.
+struct BasemapOption: Equatable {
+    var id: String
+    var label: String
+    var basemap: OnlineBasemap
+}
+
+/// What the map item says, reduced to what the app draws.
+struct MapDescriptor: Equatable {
+    /// Top of the render stack first, as the web map stores them.
+    var layers: [MapLayerRef]
+    var basemapItemId: String?
+    var basemap: OnlineBasemap?
+    var options: [BasemapOption] = []
+}
+
+/// A layer the device holds, as the map sees it (from `LayerRecord`).
+struct LocalLayer: Equatable {
+    var dataLayerId: String
+    var layerKey: String
+    var label: String
+    var geometryType: String?
+}
+
+/// One layer to draw, in render order.
+struct MapLayerSpec: Equatable {
+    var dataLayerId: String
+    var layerKey: String
+    var title: String
+    var kind: GeometryKind
+    var visible: Bool
+    var color: String
+    var look: JSONValue?
+
+    /// Stable id of the layer on this collection.
+    var id: String { "\(dataLayerId)/\(layerKey)" }
+    var sourceId: String { "gg-src:\(id)" }
+    var fillId: String { "gg-fill:\(id)" }
+    var outlineId: String { "gg-outline:\(id)" }
+    var lineId: String { "gg-line:\(id)" }
+    var circleId: String { "gg-circle:\(id)" }
+
+    /// Every MapLibre layer id this spec adds, for visibility and queries.
+    var styleLayerIds: [String] {
+        switch kind {
+        case .point: return [circleId]
+        case .line: return [lineId]
+        case .polygon: return [fillId, outlineId]
+        }
+    }
+}
+
+/// One prepared offline basemap on the device and the box it covers.
+struct PackageExtent: Equatable {
+    var areaId: String
+    var areaName: String
+    /// Absolute path of the .pmtiles file, resolved from the stored relative path at load time.
+    var filePath: String
+    /// west, south, east, north.
+    var bbox: [Double]
+    var minZoom: Int
+    var maxZoom: Int
+
+    func contains(_ p: LatLon) -> Bool {
+        bbox.count == 4 && p.lon >= bbox[0] && p.lon <= bbox[2] && p.lat >= bbox[1] && p.lat <= bbox[3]
+    }
+}
+
+/// What the map draws underneath the layers right now.
+enum BasemapChoice: Equatable {
+    case online(OnlineBasemap)
+    case offline(PackageExtent)
+    /// Offline (or no usable online basemap) and nothing prepared covers the view.
+    case noBasemapHere
+
+    /// A short stable key, so a view can tell whether the style needs to change.
+    var key: String {
+        switch self {
+        case .online(let b): return "online:\(b.styleUrl ?? b.tileUrl ?? "")"
+        case .offline(let p): return "offline:\(p.areaId):\(p.filePath)"
+        case .noBasemapHere: return "none"
+        }
+    }
+}
+
+/// Which basemap to draw. Rules, in order:
+///
+/// 0. One the person picked in the layers sheet, while online.
+/// 1. A prepared package whose box holds the view centre wins, online or not. It is the one that keeps
+///    working when the signal drops.
+/// 2. Otherwise, online, the web map's own basemap.
+/// 3. Otherwise there is no basemap here: the layers still draw over a plain background and the screen says so.
+///
+/// `packages` must only list packages whose file is on disk.
+func chooseBasemap(online: Bool, packages: [PackageExtent], center: LatLon?, onlineBasemap: OnlineBasemap?,
+                   picked: OnlineBasemap? = nil) -> BasemapChoice {
+    if online, let picked, picked.usable { return .online(picked) }
+    if let center, let pkg = packages.first(where: { $0.contains(center) }) { return .offline(pkg) }
+    if online, let onlineBasemap, onlineBasemap.usable { return .online(onlineBasemap) }
+    return .noBasemapHere
+}
+
+/// Everything the map needs to draw one downloaded collection.
+struct MapContent: Equatable {
+    var collectionId: String
+    var title: String
+    /// Top of the render stack first.
+    var layers: [MapLayerSpec]
+    /// GeoJSON `FeatureCollection` text per `MapLayerSpec.id`.
+    var geoJson: [String: String]
+    /// Prepared packages whose file is on disk.
+    var packages: [PackageExtent]
+    var onlineBasemap: OnlineBasemap?
+    var onlineBasemapId: String?
+    var mapId: String?
+    var basemapOptions: [BasemapOption] = []
+    /// `[west, south, east, north]` around the cached features, or around the packages.
+    var bounds: [Double]?
+}
