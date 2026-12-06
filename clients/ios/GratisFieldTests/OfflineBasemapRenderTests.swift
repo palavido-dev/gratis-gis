@@ -7,8 +7,8 @@ import XCTest
 /// Loads the offline basemap style against a real archive, from a path with a space in it (the app's own
 /// `Application Support` folder has one), and checks that the water polygon is drawn.
 ///
-/// The drawing needs the simulator's graphics. If the runner cannot render, the map never reports a finished
-/// frame, and the test is skipped instead of failed: a missing GPU is not a bug in the app. A style that
+/// The drawing needs the simulator's graphics. If the runner cannot render, the map never reports a loaded
+/// style or a finished frame, and the test is skipped instead of failed: a missing GPU is not a bug in the app. A style that
 /// loads but draws nothing is a failure, and the message says which path form was used.
 @MainActor
 final class OfflineBasemapRenderTests: XCTestCase {
@@ -48,8 +48,10 @@ final class OfflineBasemapRenderTests: XCTestCase {
         map.setCenter(CLLocationCoordinate2D(latitude: 38.35, longitude: -81.6325), zoomLevel: 13, animated: false)
         map.styleJSON = BasemapStyles.offline(pkg)
 
-        await fulfillment(of: [probe.styleLoaded!], timeout: 30)
+        let loaded = await XCTWaiter.fulfillment(of: [probe.styleLoaded!], timeout: 30)
         XCTAssertNil(probe.failure, "the style with a pmtiles://file:// source failed to load: \(probe.failure ?? "")")
+
+        try XCTSkipIf(loaded != .completed, "this runner never reported the map as loaded (no graphics); nothing to check")
 
         probe.rendered = expectation(description: "a full frame")
         let waited = await XCTWaiter.fulfillment(of: [probe.rendered!], timeout: 30)
