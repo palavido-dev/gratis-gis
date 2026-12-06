@@ -148,3 +148,23 @@ export const RELATED_ERROR_CODES = {
 function nonEmpty(v: unknown): boolean {
   return typeof v === 'string' && v.trim().length > 0;
 }
+
+/** Order related records newest first: by `field` when set, then by
+ *  created time. Numbers compare as numbers, everything else as text
+ *  (ISO dates sort correctly as text); blanks go last. */
+export function compareRelatedNewestFirst(
+  field: string | undefined,
+): (a: { properties: Record<string, unknown> }, b: { properties: Record<string, unknown> }) => number {
+  const cmp = (x: unknown, y: unknown): number => {
+    const blankX = x === undefined || x === null || x === '';
+    const blankY = y === undefined || y === null || y === '';
+    if (blankX || blankY) return blankX === blankY ? 0 : blankX ? 1 : -1;
+    if (typeof x === 'number' && typeof y === 'number') return y - x;
+    const sx = String(x);
+    const sy = String(y);
+    return sx < sy ? 1 : sx > sy ? -1 : 0;
+  };
+  return (a, b) =>
+    (field !== undefined ? cmp(a.properties[field], b.properties[field]) : 0) ||
+    cmp(a.properties._created_at, b.properties._created_at);
+}

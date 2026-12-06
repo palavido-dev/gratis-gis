@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, UnprocessableEntityException } 
 
 import { DataLayerFeaturesService } from './features.service.js';
 import { normalizeParentKey, normalizeRelationSettingsInData, recordsExistError } from './related-records.js';
-import { compareRelatedNewestFirst } from './features.controller.js';
+import { compareRelatedNewestFirst } from '@gratis-gis/shared-types';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { DataLayerEngine } from '../engine/data-layer.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
