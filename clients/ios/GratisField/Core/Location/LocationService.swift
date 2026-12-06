@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import Combine
 import CoreLocation
 import Foundation
 
@@ -11,6 +12,15 @@ enum LocationPermission: Equatable {
     /// The person chose "Precise: Off". Nothing better than a few kilometres can be read until they allow it.
     case approximateOnly
     case granted
+}
+
+/// What capture needs from the receiver: whether it may read, the latest fix, and every new one. The service is
+/// the one real source; tests use a fake.
+@MainActor
+protocol FixSource: AnyObject {
+    var permission: LocationPermission { get }
+    var fix: GpsFix? { get }
+    var fixes: AnyPublisher<GpsFix?, Never> { get }
 }
 
 /// A claim on the receiver. The service watches while at least one is held; release it when the screen goes.
@@ -28,10 +38,12 @@ final class LocationHold {
 /// `release()`). The one thing that touches CoreLocation; tests drive `ingest(_:)` instead. Mirrors Android's
 /// `LocationSource`.
 @MainActor
-final class LocationService: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class LocationService: NSObject, ObservableObject, CLLocationManagerDelegate, FixSource {
     @Published private(set) var permission: LocationPermission = .notDetermined
     /// The latest fix since the first hold, nil before it.
     @Published private(set) var fix: GpsFix?
+
+    var fixes: AnyPublisher<GpsFix?, Never> { $fix.eraseToAnyPublisher() }
 
     private let manager: CLLocationManager
     private var holds = 0

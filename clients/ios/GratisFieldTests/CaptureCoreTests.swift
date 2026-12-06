@@ -99,4 +99,51 @@ final class CaptureCoreTests: XCTestCase {
         XCTAssertNil(Measure.describe(.polygon, [ll(0, 0), ll(0, 1)], locale: metric))
         XCTAssertNotNil(Measure.describe(.line, [ll(0, 0), ll(0, 0.001)], locale: metric))
     }
+
+    func testARefusalWithNoCodeStillRefuses() async throws {
+        // The engine answering "not ok" with problems that carry no code must not read as fit to save.
+        let check = FieldEngineGeometry(engine: try FieldEngine.load(from: Bundle(for: FieldEngine.self)))
+        let notAShape = try await check.validate(.object(["type": .string("Point"), "coordinates": .array([])]), kind: .point)
+        XCTAssertFalse(notAShape.isEmpty)
+    }
+
+    func testOneBadPositionDoesNotHideTheRest() {
+        let g = JSONValue.parse(#"{"type":"LineString","coordinates":[[1,2],["x"],[3,4]]}"#)
+        XCTAssertEqual(Geometries.vertices(of: g), [ll(2, 1), ll(4, 3)])
+    }
+
+    func testRoundingIsHalfUpLikeAndroid() {
+        XCTAssertEqual(Measure.formatLength(0.5, locale: metric), "1 m")
+        XCTAssertEqual(Measure.formatLength(2.5, locale: metric), "3 m")
+    }
+}
+
+final class CaptureSketchTests: XCTestCase {
+    private func ll(_ lat: Double, _ lon: Double) -> LatLon { LatLon(lat: lat, lon: lon) }
+
+    private func kinds(_ json: String) -> [String] {
+        guard case .object(let o)? = JSONValue.parse(json), case .array(let fs)? = o["features"] else { return [] }
+        return fs.compactMap { $0["geometry"]?["type"]?.stringValue }
+    }
+
+    func testNothingPlacedDrawsNothing() {
+        XCTAssertEqual(kinds(CaptureSketch.geoJSON(.line, [])), [])
+    }
+
+    func testALineDrawsItsOutlineOnceItHasTwoVerticesAndADotPerVertex() {
+        XCTAssertEqual(kinds(CaptureSketch.geoJSON(.line, [ll(0, 0)])), ["Point"])
+        XCTAssertEqual(kinds(CaptureSketch.geoJSON(.line, [ll(0, 0), ll(0, 1)])), ["LineString", "Point", "Point"])
+    }
+
+    func testAPolygonDrawsALineThenTheFilledRing() {
+        XCTAssertEqual(kinds(CaptureSketch.geoJSON(.polygon, [ll(0, 0), ll(0, 1)])), ["LineString", "Point", "Point"])
+        XCTAssertEqual(kinds(CaptureSketch.geoJSON(.polygon, [ll(0, 0), ll(0, 1), ll(1, 1)])), ["Polygon", "Point", "Point", "Point"])
+    }
+
+    func testAPointDrawsOneDotMarkedLast() {
+        let json = CaptureSketch.geoJSON(.point, [ll(1, 2)])
+        guard case .object(let o)? = JSONValue.parse(json), case .array(let fs)? = o["features"] else { return XCTFail("shape") }
+        XCTAssertEqual(fs.count, 1)
+        XCTAssertEqual(fs[0]["properties"]?["last"], .bool(true))
+    }
 }
