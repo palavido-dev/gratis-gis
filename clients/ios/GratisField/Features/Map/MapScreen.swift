@@ -11,6 +11,13 @@ final class MapViewModel: ObservableObject {
     @Published private(set) var visible: Set<String> = []
     /// Where the view is looking, so a prepared package that covers it can win over the online basemap.
     @Published var center: LatLon?
+    /// A request to move the camera to a box; the view acts on each new one once.
+    @Published private(set) var zoomRequest: ZoomRequest?
+
+    struct ZoomRequest: Equatable {
+        let id = UUID()
+        let bounds: [Double]
+    }
 
     private let collectionId: String
     private let repository: MapRepository
@@ -29,6 +36,17 @@ final class MapViewModel: ObservableObject {
         state = .ready(content)
     }
 
+    func setVisible(_ id: String, _ on: Bool) {
+        if on { visible.insert(id) } else { visible.remove(id) }
+    }
+
+    /// Move the camera to a layer's features. Nothing happens for a layer that has none.
+    func zoom(to spec: MapLayerSpec, content: MapContent) {
+        guard let text = content.geoJson[spec.id], let collection = JSONValue.parse(text),
+              let b = GeoBounds.ofFeatures(collection["features"]?.arrayValue ?? []) else { return }
+        zoomRequest = ZoomRequest(bounds: b)
+    }
+
     func choice(online: Bool, content: MapContent) -> BasemapChoice {
         chooseBasemap(online: online, packages: content.packages, center: center ?? content.bounds.map(Self.centre),
                       onlineBasemap: content.onlineBasemap)
@@ -43,6 +61,7 @@ final class MapViewModel: ObservableObject {
 struct MapScreen: View {
     @StateObject private var model: MapViewModel
     @StateObject private var connectivity = ConnectivityMonitor()
+    @State private var showLayers = false
 
     init(collectionId: String, repository: MapRepository) {
         _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository))
@@ -60,7 +79,7 @@ struct MapScreen: View {
             case .ready(let content):
                 let choice = model.choice(online: connectivity.online, content: content)
                 ZStack(alignment: .top) {
-                    MapLibreView(content: content, choice: choice, visible: model.visible) { model.center = $0 }
+                    MapLibreView(content: content, choice: choice, visible: model.visible, zoomRequest: model.zoomRequest) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     VStack(spacing: Spacing.s8) {
                         if !connectivity.online {
@@ -76,6 +95,20 @@ struct MapScreen: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if case .ready = model.state {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { showLayers = true } label: { Image(systemName: "square.3.layers.3d") }
+                        .accessibilityLabel(Text("map_layers"))
+                }
+            }
+        }
+        .sheet(isPresented: $showLayers) {
+            if case .ready(let content) = model.state {
+                LayersSheet(content: content, model: model)
+                    .presentationDetents([.medium, .large])
+            }
+        }
         .task { await model.load() }
     }
 
@@ -91,6 +124,7 @@ struct MapLibreView: UIViewRepresentable {
     let content: MapContent
     let choice: BasemapChoice
     let visible: Set<String>
+    let zoomRequest: MapViewModel.ZoomRequest?
     let onCenterChange: (LatLon) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -109,11 +143,19 @@ struct MapLibreView: UIViewRepresentable {
         c.parent = self
         if c.appliedChoiceKey != choice.key { c.apply(choice: choice, to: view) }
         c.applyVisibility(on: view)
+        if let request = zoomRequest, request.id != c.handledZoomId, request.bounds.count == 4 {
+            c.handledZoomId = request.id
+            let b = request.bounds
+            let box = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: b[1], longitude: b[0]),
+                                          ne: CLLocationCoordinate2D(latitude: b[3], longitude: b[2]))
+            view.setVisibleCoordinateBounds(box, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 40, right: 40), animated: true)
+        }
     }
 
     final class Coordinator: NSObject, MLNMapViewDelegate {
         var parent: MapLibreView
         var appliedChoiceKey: String?
+        var handledZoomId: UUID?
         private var fitted = false
 
         init(_ parent: MapLibreView) { self.parent = parent }
@@ -135,7 +177,7 @@ struct MapLibreView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
-            install(layers: parent.content, on: style)
+            MapLayerInstaller.install(parent.content, on: style)
             applyVisibility(on: mapView)
             if !fitted, let b = parent.content.bounds, b.count == 4 {
                 fitted = true
@@ -157,46 +199,6 @@ struct MapLibreView: UIViewRepresentable {
                 for id in spec.styleLayerIds { style.layer(withIdentifier: id)?.isVisible = on }
             }
         }
-
-        /// The collection's layers, bottom of the stack first (index 0 is the top of the web map's stack).
-        private func install(layers content: MapContent, on style: MLNStyle) {
-            for spec in content.layers.reversed() {
-                let text = content.geoJson[spec.id] ?? "{\"type\":\"FeatureCollection\",\"features\":[]}"
-                let source: MLNShapeSource
-                if let shape = try? MLNShape(data: Data(text.utf8), encoding: String.Encoding.utf8.rawValue) {
-                    source = MLNShapeSource(identifier: spec.sourceId, shape: shape, options: nil)
-                } else {
-                    source = MLNShapeSource(identifier: spec.sourceId, features: [], options: nil)
-                }
-                style.addSource(source)
-                let color = UIColor(hex: spec.color)
-                switch spec.kind {
-                case .polygon:
-                    let fill = MLNFillStyleLayer(identifier: spec.fillId, source: source)
-                    fill.fillColor = NSExpression(forConstantValue: color)
-                    fill.fillOpacity = NSExpression(forConstantValue: LayerStyle.polygonFillOpacity)
-                    style.addLayer(fill)
-                    let outline = MLNLineStyleLayer(identifier: spec.outlineId, source: source)
-                    outline.lineColor = NSExpression(forConstantValue: color)
-                    outline.lineWidth = NSExpression(forConstantValue: LayerStyle.polygonOutlineWidth)
-                    style.addLayer(outline)
-                case .line:
-                    let line = MLNLineStyleLayer(identifier: spec.lineId, source: source)
-                    line.lineColor = NSExpression(forConstantValue: color)
-                    line.lineWidth = NSExpression(forConstantValue: LayerStyle.lineWidth)
-                    line.lineCap = NSExpression(forConstantValue: "round")
-                    line.lineJoin = NSExpression(forConstantValue: "round")
-                    style.addLayer(line)
-                case .point:
-                    let circle = MLNCircleStyleLayer(identifier: spec.circleId, source: source)
-                    circle.circleColor = NSExpression(forConstantValue: color)
-                    circle.circleRadius = NSExpression(forConstantValue: LayerStyle.pointRadius)
-                    circle.circleStrokeColor = NSExpression(forConstantValue: UIColor(hex: LayerStyle.strokeColor))
-                    circle.circleStrokeWidth = NSExpression(forConstantValue: LayerStyle.pointStroke)
-                    style.addLayer(circle)
-                }
-            }
-        }
     }
 }
 
@@ -206,5 +208,41 @@ extension UIColor {
         let s = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
         let v = UInt32(s, radix: 16) ?? 0
         self.init(red: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1)
+    }
+}
+
+/// The layers of the collection: show or hide each, or move the map to it. Mirrors Android's Layers tab.
+struct LayersSheet: View {
+    let content: MapContent
+    @ObservedObject var model: MapViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(content.layers, id: \.id) { spec in
+                    HStack(spacing: Spacing.s12) {
+                        Circle().fill(Color(UIColor(hex: spec.paint.swatchColor(spec.kind)))).frame(width: 14, height: 14)
+                            .accessibilityHidden(true)
+                        Toggle(isOn: Binding(get: { model.visible.contains(spec.id) }, set: { model.setVisible(spec.id, $0) })) {
+                            Text(verbatim: spec.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                        }
+                        Button {
+                            model.zoom(to: spec, content: content)
+                            dismiss()
+                        } label: {
+                            Image(systemName: "scope")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
+                    }
+                }
+            }
+            .navigationTitle("map_layers")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("offline_dismiss") { dismiss() } }
+            }
+        }
     }
 }
