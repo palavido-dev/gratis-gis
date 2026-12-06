@@ -464,6 +464,7 @@ export const ptBR: Partial<CatalogShape> = {
     deleteAttachmentsConfirm: 'Delete {count} attachment(s)',
     deleteAttachmentsCancel: 'Cancel',
     deleteAttachmentsFailed: 'Could not delete the attachments',
+    downloadAttachmentsFailed: 'Could not start the download',
     editorScope: 'Editor scope',
     editorScopeTitle: 'Limit editors to the rows they themselves created',
     allFeatures: 'All features',

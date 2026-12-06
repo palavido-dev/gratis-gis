@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Download all attachments on a layer is now limited so it cannot fill the server's disk: it refuses a layer over 4 GB (`ATTACHMENT_ZIP_MAX_MB` changes the limit) with a message that says so, runs two at a time (`ATTACHMENT_ZIP_CONCURRENCY`), allows three requests a minute, and checks the disk has room first.
 - Android field app: the "Not downloaded" notice on a collection drawn from the portal can now be dismissed, and it says the map is live and needs a connection, with Open collection to go and download it for offline use.
 - Android field app: the map's Layers sheet has two tabs, Layers and Basemaps, so the basemaps are no longer lost below a long layer list. Basemaps show as cards with a small picture of each (a tile or a small render of the style, kept for offline), its name, and a tick on the chosen one.
 - Android field app: the compass (north arrow) button moved from the top right into the bottom thumb stack with Layers and My location (bottom left when left-handed), so it no longer crowds the Navigate card.

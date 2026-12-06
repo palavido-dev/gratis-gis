@@ -31,8 +31,29 @@ export function LayerAttachmentsActions({
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const base = `/api/portal/items/${itemId}/layers/${encodeURIComponent(layerId)}/attachments`;
   const n = count.toLocaleString();
+
+  // Ask the server first: a refusal (too big, busy) comes back as a
+  // message here, where a plain link would show a failed download.
+  async function download() {
+    setDownloadBusy(true);
+    setDownloadError(null);
+    try {
+      const res = await fetch(`${base}/zip?check=1`);
+      if (!res.ok) {
+        setDownloadError(await parseApiError(res, t('layerBuilder.downloadAttachmentsFailed')));
+        return;
+      }
+      window.location.assign(`${base}/zip`);
+    } catch {
+      setDownloadError(t('layerBuilder.downloadAttachmentsFailed'));
+    } finally {
+      setDownloadBusy(false);
+    }
+  }
 
   async function remove() {
     setBusy(true);
@@ -58,13 +79,15 @@ export function LayerAttachmentsActions({
   return (
     <div className="flex flex-col gap-2 text-2xs">
       <div className="flex flex-wrap items-center gap-2">
-        <a
-          href={`${base}/zip`}
-          className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 font-medium text-ink-1 hover:bg-surface-2"
+        <button
+          type="button"
+          disabled={downloadBusy}
+          onClick={() => void download()}
+          className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
         >
-          <Download className="h-3 w-3" />
+          {downloadBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
           {t('layerBuilder.downloadAllAttachments')}
-        </a>
+        </button>
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
@@ -74,6 +97,11 @@ export function LayerAttachmentsActions({
           {t('layerBuilder.deleteAttachmentsOpen')}
         </button>
       </div>
+      {downloadError ? (
+        <p role="alert" className="text-danger">
+          {downloadError}
+        </p>
+      ) : null}
       {open ? (
         <div
           role="group"
