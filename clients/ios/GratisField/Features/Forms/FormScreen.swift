@@ -20,8 +20,8 @@ struct FormScreen: View {
                 content
                 Divider()
                 footer
-            } else if let failure = controller.failure {
-                Text(verbatim: failure)
+            } else if let message = controller.blocked ?? controller.failure {
+                Text(verbatim: message)
                     .font(FieldFont.body)
                     .foregroundStyle(Contour.muted)
                     .padding(Spacing.s16)

@@ -28,6 +28,10 @@ protocol FormEngine {
     func applyCalculations(form: JSONObject, response: JSONObject) async throws -> JSONObject
     func validate(form: JSONObject, response: JSONObject) async throws -> [ValidationIssue]
     func pruneHidden(form: JSONObject, response: JSONObject) async throws -> JSONObject
+    /// The engine version this build carries.
+    var engineVersion: Int { get }
+    /// The engine version the form needs (`form.requirement`), or nil when the engine cannot tell.
+    func requirement(form: JSONObject) async -> Int?
 }
 
 /// `FormEngine` over the JavaScriptCore-hosted bundle.
@@ -78,6 +82,15 @@ struct FieldEngineFormEngine: FormEngine {
             throw FormEngineError(message: "form.pruneHidden returned a non-object")
         }
         return o
+    }
+
+    var engineVersion: Int { engine.info.engineVersion }
+
+    func requirement(form: JSONObject) async -> Int? {
+        let args: JSONValue = .object(["form": .object(form)])
+        guard case .object(let o)? = try? await engine.callJSON("form.requirement", args),
+              case .number(let n)? = o["version"] else { return nil }
+        return Int(n)
     }
 
     private static func bool(_ v: JSONValue?) -> Bool {

@@ -9,6 +9,8 @@ final class FormController: ObservableObject {
     @Published private(set) var snapshot = FormSnapshot()
     @Published private(set) var ready = false
     @Published private(set) var failure: String?
+    /// Why the form cannot be filled in on this build (it needs a newer engine), or nil.
+    @Published private(set) var blocked: String?
     @Published private(set) var submitting = false
     /// True once the person changed anything, for the Back confirmation.
     @Published private(set) var touched = false
@@ -27,7 +29,11 @@ final class FormController: ObservableObject {
     var model: FormModel { session.model }
 
     /// Start from `initial` (a restored draft, an existing record's answers, or empty).
-    func open(_ initial: JSONObject) async {
+    func open(_ initial: JSONObject, requiredEngineVersion: Int? = nil) async {
+        if let message = await session.engineGate(requiredVersion: requiredEngineVersion) {
+            blocked = message
+            return
+        }
         do {
             snapshot = try await session.open(initial)
             statesAtOpen = snapshot.states

@@ -62,6 +62,19 @@ final class FormSession {
         standInIds = Set(Self.collect(model.questions) { $0.kind == .signature || $0.kind == .audio || $0.kind == .file })
     }
 
+    /// A form stamped with, or needing, a newer engine than this build carries is not evaluated. The server
+    /// stamps `requiredEngineVersion` on save; the engine's own `form.requirement` covers forms saved before the
+    /// stamp and anything this build does not recognise (an unreadable answer counts as "too new").
+    /// Returns the message to show, or nil when the form can be filled. Mirrors Android's `engineGate`.
+    func engineGate(requiredVersion: Int?) async -> String? {
+        let walked = await engine.requirement(form: engineSchema) ?? Int.max
+        let needed = max(requiredVersion ?? 0, walked)
+        let have = engine.engineVersion
+        guard needed > have else { return nil }
+        let shown = needed == Int.max ? have + 1 : needed
+        return String(format: String(localized: "form_needs_update"), shown, have)
+    }
+
     /// Start from `initial` (a restored draft or empty).
     func open(_ initial: JSONObject) async throws -> FormSnapshot {
         try await refresh(FormSnapshot(response: initial))

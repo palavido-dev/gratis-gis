@@ -174,3 +174,18 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(ResponsePath.entryCount(snap.response, "insp"), 0)
     }
 }
+
+extension FormsTests {
+    func testAFormNeedingANewerEngineIsBlockedWithAnUpdateMessage() async throws {
+        let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
+        let s = FormSession(schema: obj(formText), engine: FieldEngineFormEngine(engine: engine))
+        let have = engine.info.engineVersion
+        let none = await s.engineGate(requiredVersion: nil)
+        XCTAssertNil(none)
+        let ok = await s.engineGate(requiredVersion: have)
+        XCTAssertNil(ok)
+        let blocked = await s.engineGate(requiredVersion: have + 1)
+        XCTAssertNotNil(blocked)
+        XCTAssertTrue(blocked?.contains("\(have + 1)") ?? false)
+    }
+}
