@@ -2,15 +2,18 @@
 import SwiftUI
 
 /// A whole form on screen: one scroll without page breaks, one page at a time with them (Back and Next, then
-/// Submit on the last page). Leaving after a change asks first, so a stray swipe never loses what was typed.
-/// What happens to a valid submission, and on leaving, is the caller's: `onSubmit` and `onClose`.
+/// Submit on the last page). Leaving after a change asks first, so a stray swipe never loses what was typed;
+/// a host that keeps a draft (`onDiscard` set) lets Back simply leave and puts a Discard button in its place.
+/// What happens to a valid submission, and on leaving, is the caller's.
 struct FormScreen: View {
     @ObservedObject var controller: FormController
     var host = FormHost()
     let title: String
-    /// Called with what to save once the form validates. Return false to stay on the form.
-    let onSubmit: (SubmitOutcome) async -> Bool
+    /// Validate and save. True when saved: the screen then closes. False stays, with the messages shown.
+    let submit: () async -> Bool
     let onClose: () -> Void
+    /// Set by a host that autosaves a draft: Back keeps it, and this throws the record away after a confirmation.
+    var onDiscard: (() -> Void)?
 
     @State private var confirmingDiscard = false
 
@@ -43,16 +46,23 @@ struct FormScreen: View {
             ToolbarItem(placement: .navigationBarLeading) {
                 Button(String(localized: "form_back")) { back() }
             }
+            if onDiscard != nil {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(String(localized: "form_discard"), role: .destructive) { confirmingDiscard = true }
+                }
+            }
         }
         .confirmationDialog(
-            String(localized: "edit_discard_title"),
+            String(localized: onDiscard == nil ? "edit_discard_title" : "form_discard_title"),
             isPresented: $confirmingDiscard,
             titleVisibility: .visible
         ) {
-            Button(String(localized: "form_discard"), role: .destructive) { onClose() }
-            Button(String(localized: "edit_discard_keep"), role: .cancel) {}
+            Button(String(localized: onDiscard == nil ? "form_discard" : "form_discard_confirm"), role: .destructive) {
+                if let onDiscard { onDiscard() } else { onClose() }
+            }
+            Button(String(localized: onDiscard == nil ? "edit_discard_keep" : "form_discard_keep"), role: .cancel) {}
         } message: {
-            Text(String(localized: "edit_discard_body"))
+            Text(String(localized: onDiscard == nil ? "edit_discard_body" : "form_discard_message"))
         }
     }
 
@@ -95,7 +105,7 @@ struct FormScreen: View {
                 Button(String(localized: "form_next")) { controller.pageKey = pages[pageIndex + 1].position }
                     .buttonStyle(.borderedProminent)
             } else {
-                Button(String(localized: "form_submit")) { submit() }
+                Button(String(localized: "form_submit")) { runSubmit() }
                     .buttonStyle(.borderedProminent)
                     .disabled(controller.submitting)
             }
@@ -104,13 +114,12 @@ struct FormScreen: View {
     }
 
     private func back() {
-        if controller.touched { confirmingDiscard = true } else { onClose() }
+        if onDiscard == nil && controller.touched { confirmingDiscard = true } else { onClose() }
     }
 
-    private func submit() {
+    private func runSubmit() {
         Task {
-            guard let outcome = await controller.submit() else { return }
-            if case .valid = outcome { _ = await onSubmit(outcome) }
+            if await submit() { onClose() }
         }
     }
 }

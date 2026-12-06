@@ -31,11 +31,13 @@ enum MapLayerInstaller {
                 source = MLNShapeSource(identifier: spec.sourceId, features: [], options: nil)
             }
             style.addSource(source)
-            addLayers(for: spec, source: source, to: style)
+            for layer in makeLayers(for: spec, source: source) { style.addLayer(layer) }
         }
     }
 
-    private static func addLayers(for spec: MapLayerSpec, source: MLNShapeSource, to style: MLNStyle) {
+    /// The MapLibre layers for one spec, bottom first, not yet on a style (so a test can build them anywhere).
+    static func makeLayers(for spec: MapLayerSpec, source: MLNShapeSource) -> [MLNStyleLayer] {
+        var layers: [MLNStyleLayer] = []
         let paint = spec.paint
         let opacity = NSExpression(forConstantValue: paint.opacity)
         func zoomRange(_ layer: MLNStyleLayer) {
@@ -48,7 +50,7 @@ enum MapLayerInstaller {
             fill.fillColor = colour(paint.renderer, paint.polygon.fillColor)
             fill.fillOpacity = NSExpression(forConstantValue: paint.polygon.fillOpacity * paint.opacity)
             zoomRange(fill)
-            style.addLayer(fill)
+            layers.append(fill)
             let outline = MLNLineStyleLayer(identifier: spec.outlineId, source: source)
             outline.lineColor = colour(paint.renderer, paint.polygon.strokeColor)
             outline.lineWidth = NSExpression(forConstantValue: paint.polygon.strokeWidth)
@@ -57,7 +59,7 @@ enum MapLayerInstaller {
             outline.lineJoin = NSExpression(forConstantValue: NSValue(mlnLineJoin: join(paint.polygon.strokeJoin)))
             if !paint.polygon.strokeDash.isEmpty { outline.lineDashPattern = NSExpression(forConstantValue: paint.polygon.strokeDash.map { NSNumber(value: $0) }) }
             zoomRange(outline)
-            style.addLayer(outline)
+            layers.append(outline)
         case .line:
             let line = MLNLineStyleLayer(identifier: spec.lineId, source: source)
             line.lineColor = colour(paint.renderer, paint.line.color)
@@ -67,25 +69,50 @@ enum MapLayerInstaller {
             line.lineJoin = NSExpression(forConstantValue: NSValue(mlnLineJoin: join(paint.line.join)))
             if !paint.line.dash.isEmpty { line.lineDashPattern = NSExpression(forConstantValue: paint.line.dash.map { NSNumber(value: $0) }) }
             zoomRange(line)
-            style.addLayer(line)
+            layers.append(line)
         case .point:
             let circle = MLNCircleStyleLayer(identifier: spec.circleId, source: source)
             circle.circleColor = colour(paint.renderer, paint.point.color)
             circle.circleRadius = expression(WebMapStyles.radiusExpression(base: paint.point.radius, scaleWithZoom: paint.scaleWithZoom))
-            circle.circleStrokeColor = NSExpression(mglJSONObject: ["to-color", paint.point.strokeColor])
+            circle.circleStrokeColor = constantColour(paint.point.strokeColor)
             circle.circleStrokeWidth = NSExpression(forConstantValue: paint.point.strokeWidth)
             circle.circleOpacity = opacity
             circle.circleStrokeOpacity = opacity
             zoomRange(circle)
-            style.addLayer(circle)
+            layers.append(circle)
         }
+        return layers
     }
 
-    /// A colour (or colour expression) for a paint property: a to-color call when nothing is data-driven.
-    private static func colour(_ renderer: LayerRenderer, _ fallback: String) -> NSExpression {
+    /// A plain colour as MapLibre iOS wants it: a `UIColor` constant. A `to-color` call on a constant string
+    /// makes Foundation's predicate parser throw, and that aborts the app.
+    static func constantColour(_ css: String) -> NSExpression {
+        NSExpression(forConstantValue: CssColor.colour(css))
+    }
+
+    /// A colour (or colour expression) for a paint property: a constant when nothing is data-driven.
+    static func colour(_ renderer: LayerRenderer, _ fallback: String) -> NSExpression {
         let e = WebMapStyles.colorExpression(renderer, fallback: fallback)
-        if case .string(let s) = e { return NSExpression(mglJSONObject: ["to-color", s]) }
-        return NSExpression(mglJSONObject: e.foundationObject)
+        if case .string(let s) = e { return constantColour(s) }
+        return NSExpression(mglJSONObject: normalisingColours(e).foundationObject)
+    }
+
+    /// Every colour literal in a data-driven colour expression (`match`, `step`, `case` outputs and their
+    /// fallback) rewritten as `rgba(r, g, b, a)`, or the fallback blue when unreadable. MapLibre core parses
+    /// those literals as colours and the iOS setter raises on one it cannot read, which ends the app.
+    static func normalisingColours(_ e: JSONValue) -> JSONValue {
+        guard case .array(var items) = e, case .string(let op)? = items.first else { return e }
+        let outputs: [Int]
+        switch op {
+        case "match": outputs = Array(stride(from: 3, to: items.count - 1, by: 2)) + [items.count - 1]
+        case "step": outputs = [2] + Array(stride(from: 4, to: items.count, by: 2))
+        case "case": outputs = Array(stride(from: 2, to: items.count - 1, by: 2)) + [items.count - 1]
+        default: return e
+        }
+        for i in outputs where items.indices.contains(i) {
+            if case .string(let s) = items[i] { items[i] = .string(CssColor.canonical(s)) }
+        }
+        return .array(items)
     }
 
     private static func expression(_ e: JSONValue) -> NSExpression {

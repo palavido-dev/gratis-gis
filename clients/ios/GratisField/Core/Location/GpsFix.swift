@@ -60,6 +60,18 @@ struct GpsFix: Equatable {
             elapsedMs: nowElapsedMs - ageMs)
     }
 
+    /// A fix read back from `engineJSON` (a draft keeps the fix it was placed with). Its monotonic time is
+    /// derived from its age on the wall clock; nothing reads it except to judge staleness.
+    init?(engineJSON json: JSONValue) {
+        guard let lat = json["lat"]?.doubleValue, let lon = json["lon"]?.doubleValue else { return nil }
+        let at = Int64(json["fixAt"]?.doubleValue ?? 0)
+        let ageMs = max(0, Int64(Date().timeIntervalSince1970 * 1000) - at)
+        self.init(lat: lat, lon: lon, accuracyM: json["accuracyM"]?.doubleValue, altitudeM: json["altitudeM"]?.doubleValue,
+                  altitudeAccuracyM: json["altitudeAccuracyM"]?.doubleValue, headingDeg: json["headingDeg"]?.doubleValue,
+                  speedMps: json["speedMps"]?.doubleValue, fixAtMs: at, elapsedMs: GpsFix.nowElapsedMs() - ageMs,
+                  satellitesUsed: json["satellites"]?.doubleValue.map { Int($0) })
+    }
+
     /// The `fix` argument of the engine's `feature.stampGps`.
     var engineJSON: JSONValue {
         func num(_ v: Double?) -> JSONValue { v.map { .number($0) } ?? .null }

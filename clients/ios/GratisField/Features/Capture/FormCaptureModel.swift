@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Combine
+import Foundation
+
+/// What a form capture needs to know about where and on what a record is being made.
+struct FormCaptureSetup {
+    var collection: CollectionRecord
+    var layer: LayerRecord
+    var scope: AccountScope
+    /// The feature's id: the draft's id and, once submitted, the queued insert's `globalId`.
+    var featureId: String
+    var geometry: JSONValue?
+    var fix: GpsFix?
+}
+
+/// A placed feature's form: which form (the layer's bound one, else the one the engine derives from the layer's
+/// fields), the draft kept as the person fills it in, and the submit that stamps the record and queues the insert.
+/// Mirrors Android's `FormCaptureViewModel` for the parts that need no files (photos, signatures, audio and
+/// files arrive with I10). Every rule (visibility, validation, calculations, the GPS stamp) is the engine's.
+@MainActor
+final class FormCaptureModel: ObservableObject, Identifiable {
+    let controller: FormController
+    /// One form per feature id.
+    let id: String
+    @Published private(set) var driftWarning = false
+    @Published private(set) var message: String?
+    @Published private(set) var saving = false
+    /// True once the record is in the queue.
+    @Published private(set) var submitted = false
+
+    private(set) var setup: FormCaptureSetup
+    private let db: FieldDatabase
+    private let engine: FieldEngine
+    private let gps: GpsRuling
+    private let userRequiredM: () -> Double?
+    private var capturedHash: String?
+    private var sub: AnyCancellable?
+    private var closed = false
+    private var persistTask: Task<Void, Never>?
+
+    private init(controller: FormController, setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, gps: GpsRuling,
+                 userRequiredM: @escaping () -> Double?, capturedHash: String?) {
+        self.controller = controller
+        self.id = setup.featureId
+        self.setup = setup
+        self.db = db
+        self.engine = engine
+        self.gps = gps
+        self.userRequiredM = userRequiredM
+        self.capturedHash = capturedHash
+    }
+
+    /// Build the form for `setup` and open it, with the draft's answers when `draft` is the account's own.
+    static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
+                        userRequiredM: @escaping () -> Double? = { nil }) async throws -> FormCaptureModel {
+        // The placed shape is kept before anything that can fail (a form not on the device, an engine error, the
+        // engine-version gate), so a walked line is never lost to a form that would not open.
+        if draft == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
+        let (rawSchema, requiredVersion) = try await schema(for: setup.layer, db: db, engine: engine)
+        let schema = try await resolvePickLists(rawSchema, db: db)
+        let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine))
+        let own = draft.flatMap { setup.scope.ownsDraft($0) ? $0 : nil }
+        var saved: JSONObject = [:]
+        if let own, case .object(let o)? = JSONValue.parse(own.responseJson) { saved = o }
+        // The hash the draft was started against rides in its saved answers; a draft from before it was kept
+        // cannot be compared and is not warned about.
+        let hash = own == nil ? setup.layer.schemaHash : SchemaDrift.capturedHash(saved)
+        let controller = FormController(session: session)
+        let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
+                                     userRequiredM: userRequiredM, capturedHash: hash)
+        model.driftWarning = own != nil && SchemaDrift.drifted(captured: hash, current: setup.layer.schemaHash)
+        await controller.open(SchemaDrift.strip(saved), requiredEngineVersion: requiredVersion)
+        if controller.ready, own == nil, setup.geometry != nil { await model.persist() }
+        model.watch()
+        return model
+    }
+
+    /// Write a draft row holding only the placed geometry and fix, with no answers. Best effort: nothing here
+    /// may stop the form from opening.
+    static func checkpoint(_ setup: FormCaptureSetup, schemaHash: String?, db: FieldDatabase) async {
+        await checkpoint(featureId: setup.featureId, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                         layerKey: setup.layer.layerKey, formId: setup.layer.boundFormItemId ?? setup.layer.layerKey,
+                         geometry: setup.geometry, fix: setup.fix, scope: setup.scope, schemaHash: schemaHash, db: db)
+    }
+
+    static func checkpoint(featureId: String, collectionId: String, dataLayerId: String, layerKey: String, formId: String,
+                           geometry: JSONValue?, fix: GpsFix?, scope: AccountScope, schemaHash: String?, db: FieldDatabase) async {
+        guard geometry != nil else { return }
+        let row = DraftRecord(
+            id: featureId, collectionId: collectionId, formId: formId, layerKey: layerKey, dataLayerId: dataLayerId,
+            responseJson: JSONValue.object(SchemaDrift.stamp([:], hash: schemaHash)).jsonString,
+            updatedAt: now(), ownerUserId: scope.userId, portal: scope.portal,
+            geometryJson: geometry?.jsonString, gpsFixJson: fix?.engineJSON.jsonString)
+        try? await db.saveDraft(row)
+    }
+
+    // MARK: the form's schema
+
+    private static func schema(for layer: LayerRecord, db: FieldDatabase, engine: FieldEngine) async throws -> (JSONObject, Int?) {
+        if let formId = layer.boundFormItemId {
+            guard let form = try await db.form(id: formId), case .object(let o)? = JSONValue.parse(form.schemaJson) else {
+                throw FormEngineError(message: "Form \(formId) is not on this device. Download the collection again.")
+            }
+            return (o, form.requiredEngineVersion)
+        }
+        // The same form the web builds for a layer with none bound.
+        let fields = JSONValue.parse(layer.fieldsJson) ?? .array([])
+        let args: JSONValue = .object([
+            "layer": .object(["key": .string(layer.layerKey), "label": .string(layer.label), "fields": fields]),
+            "options": .object(["dataLayerId": .string(layer.dataLayerId), "formId": .string(layer.layerKey)]),
+        ])
+        guard case .object(let o) = try await engine.callJSON("form.fromLayer", args) else {
+            throw FormEngineError(message: "form.fromLayer returned a non-object")
+        }
+        return (o, nil)
+    }
+
+    /// A select question's choices come from its pick list: put them in before the engine or the screen sees the form.
+    private static func resolvePickLists(_ schema: JSONObject, db: FieldDatabase) async throws -> JSONObject {
+        let ids = PickListResolver.referencedIds(schema)
+        if ids.isEmpty { return schema }
+        var lists: [String: [FormChoice]] = [:]
+        for id in ids {
+            guard let row = try await db.form(id: PickListRefs.key(id)), case .object(let data)? = JSONValue.parse(row.schemaJson) else { continue }
+            lists[id] = PickListResolver.choicesOf(data)
+        }
+        return PickListResolver.resolve(schema, lists: lists)
+    }
+
+    // MARK: the draft
+
+    /// Write the draft after the answers settle, so typing is not a write per key.
+    private func watch() {
+        sub = controller.$snapshot
+            .dropFirst()
+            .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.persistTask = Task { await self.persist() }
+            }
+    }
+
+    func persist() async {
+        guard !closed, controller.ready else { return }
+        let account = setup.scope
+        let snap = controller.snapshot
+        // A feature placed on the map is worth keeping even with no answers yet: it carries the place, which is
+        // the work. Only a draft with neither is not.
+        if snap.response.isEmpty && setup.geometry == nil {
+            try? await db.deleteDraft(id: setup.featureId)
+            return
+        }
+        let row = DraftRecord(
+            id: setup.featureId, collectionId: setup.collection.id, formId: setup.layer.boundFormItemId ?? setup.layer.layerKey,
+            layerKey: setup.layer.layerKey, dataLayerId: setup.layer.dataLayerId,
+            responseJson: JSONValue.object(SchemaDrift.stamp(snap.response, hash: capturedHash)).jsonString,
+            updatedAt: Self.now(), ownerUserId: account.userId, portal: account.portal,
+            geometryJson: setup.geometry?.jsonString, gpsFixJson: setup.fix?.engineJSON.jsonString)
+        do { try await db.saveDraft(row) } catch { message = error.localizedDescription }
+    }
+
+    /// The person has read the form change warning: the record now counts as started on this schema.
+    func dismissDrift() {
+        capturedHash = setup.layer.schemaHash
+        driftWarning = false
+        Task { await persist() }
+    }
+
+    /// Leave with the draft written, so what was typed is kept. The camera and the like arrive later.
+    func leave() async {
+        sub?.cancel()
+        await persistTask?.value
+        await persist()
+        closed = true
+    }
+
+    /// Throw the feature away: its draft and the answers. The caller has confirmed.
+    func discard() async {
+        closed = true
+        sub?.cancel()
+        await persistTask?.value
+        try? await db.deleteDraft(id: setup.featureId)
+    }
+
+    // MARK: submit
+
+    /// Validate and, when the form is valid, stamp the record and queue the insert, dropping the draft in the same
+    /// step. Returns true when queued; an invalid form keeps its messages on the screen and returns false.
+    func submit() async -> Bool {
+        saving = true
+        message = nil
+        defer { saving = false }
+        guard let outcome = await controller.submit() else { return false }
+        guard case .valid(_, let properties, _) = outcome else { return false }
+        do {
+            let stamped = try await stamped(properties)
+            let row = QueueRecord(
+                id: UUID().uuidString, collectionId: setup.collection.id, op: "insert", dataLayerId: setup.layer.dataLayerId,
+                layerKey: setup.layer.layerKey, globalId: setup.featureId, geometryJson: setup.geometry?.jsonString,
+                propertiesJson: JSONValue.object(stamped).jsonString, queuedAt: Self.now(), schemaHash: setup.layer.schemaHash,
+                syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: setup.scope.userId,
+                baseObservationId: nil, conflictCurrentJson: nil, portal: setup.scope.portal, mayHaveReachedServer: false)
+            closed = true
+            sub?.cancel()
+            await persistTask?.value
+            try await db.enqueueInsert(row, deletingDraft: setup.featureId)
+            submitted = true
+            return true
+        } catch {
+            closed = false
+            watch()
+            message = error.localizedDescription
+            return false
+        }
+    }
+
+    /// The record's properties with the layer's submission columns (`submitted_at`, `submitted_by`) and GPS
+    /// columns filled in by the shared engine.
+    private func stamped(_ properties: JSONObject) async throws -> JSONObject {
+        let fields = JSONValue.parse(setup.layer.fieldsJson) ?? .array([])
+        let context: JSONValue = .object(["userId": .string(setup.scope.userId), "capturedAt": .string(Self.now())])
+        guard case .object(let submission) = try await engine.callJSON(
+            "feature.stamp", .object(["fields": fields, "properties": .object(properties), "context": context])) else {
+            throw FormEngineError(message: "feature.stamp returned a non-object")
+        }
+        let collectionM = GpsRequirement.requiredM(dataJson: setup.collection.dataJson)
+        let required = try? await gps.judge(accuracyM: setup.fix?.accuracyM, collectionM: collectionM, userM: userRequiredM()).requiredM
+        return try await gps.stampGps(fields: fields, properties: submission, geometry: setup.geometry, fix: setup.fix, requiredAccuracyM: required)
+    }
+
+    /// Fractional seconds, so rows queued in the same second still sort in the order they were made.
+    static func now() -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: Date())
+    }
+}

@@ -87,10 +87,60 @@ struct AccountScope: Equatable {
         row.ownerUserId == userId && row.portal == portal
     }
 
+    /// A draft is this account's only when it started it, on this portal.
+    func ownsDraft(_ row: DraftRecord) -> Bool {
+        row.ownerUserId == userId && row.portal == portal
+    }
+
     /// The key stored in the `portal` columns for an API base URL.
     static func portalKey(_ apiBaseUrl: String) -> String {
         apiBaseUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingTrailingSlashes()
     }
+}
+
+/// An in-progress form response (Android `draft`). The record's place and the fix it was placed with are kept
+/// so a draft reopens on the spot it was started at. A draft with no place cannot be submitted.
+struct DraftRecord: Codable, Equatable, FetchableRecord, PersistableRecord {
+    static let databaseTableName = "draft"
+    var id: String
+    var collectionId: String
+    var formId: String
+    var layerKey: String?
+    var dataLayerId: String?
+    /// The form response object as JSON text.
+    var responseJson: String
+    var updatedAt: String
+    var ownerUserId: String?
+    var portal: String?
+    var geometryJson: String?
+    /// The device fix the record was placed with (the engine's JSON shape), when it was placed by GPS.
+    var gpsFixJson: String?
+}
+
+/// A queued edit (Android `queue`, the web's `QueueRecord`). `syncStatus` is pending, syncing, synced, failed or
+/// rejected. `mayHaveReachedServer` is set once a drain has claimed the row: from then on nothing folds into it.
+struct QueueRecord: Codable, Equatable, FetchableRecord, PersistableRecord {
+    static let databaseTableName = "queue"
+    var id: String
+    var collectionId: String
+    /// insert, update or delete.
+    var op: String
+    var dataLayerId: String
+    var layerKey: String
+    var globalId: String
+    var geometryJson: String?
+    var propertiesJson: String?
+    var queuedAt: String
+    var schemaHash: String
+    var syncStatus: String
+    var failureJson: String?
+    var lastAttemptAt: String?
+    var retryCount: Int?
+    var ownerUserId: String?
+    var baseObservationId: String?
+    var conflictCurrentJson: String?
+    var portal: String?
+    var mayHaveReachedServer: Bool = false
 }
 
 /// A prepared basemap package on disk (Android `offline_package`).

@@ -96,6 +96,49 @@ final class FieldDatabase {
                 t.primaryKey(["collectionId", "areaId"])
             }
         }
+        m.registerMigration("v3-queue-and-drafts") { db in
+            // A queued edit. Mirrors Android's `queue` table and the web's `QueueRecord` field for field, because
+            // the engine's `queue.*` functions take a row as JSON. `id` is the operation's id, not the feature's.
+            try db.create(table: "queue") { t in
+                t.column("id", .text).notNull()
+                t.column("collectionId", .text).notNull()
+                t.column("op", .text).notNull()
+                t.column("dataLayerId", .text).notNull()
+                t.column("layerKey", .text).notNull()
+                t.column("globalId", .text).notNull()
+                t.column("geometryJson", .text)
+                t.column("propertiesJson", .text)
+                t.column("queuedAt", .text).notNull()
+                t.column("schemaHash", .text).notNull()
+                t.column("syncStatus", .text).notNull()
+                t.column("failureJson", .text)
+                t.column("lastAttemptAt", .text)
+                t.column("retryCount", .integer)
+                t.column("ownerUserId", .text)
+                t.column("baseObservationId", .text)
+                t.column("conflictCurrentJson", .text)
+                t.column("portal", .text)
+                t.column("mayHaveReachedServer", .boolean).notNull().defaults(to: false)
+                t.primaryKey(["collectionId", "id"])
+            }
+            try db.create(index: "index_queue_collectionId", on: "queue", columns: ["collectionId"])
+            try db.create(index: "index_queue_collectionId_syncStatus", on: "queue", columns: ["collectionId", "syncStatus"])
+            // An in-progress form response, kept on the device until it is submitted into the queue.
+            try db.create(table: "draft") { t in
+                t.column("id", .text).primaryKey()
+                t.column("collectionId", .text).notNull()
+                t.column("formId", .text).notNull()
+                t.column("layerKey", .text)
+                t.column("dataLayerId", .text)
+                t.column("responseJson", .text).notNull()
+                t.column("updatedAt", .text).notNull()
+                t.column("ownerUserId", .text)
+                t.column("portal", .text)
+                t.column("geometryJson", .text)
+                t.column("gpsFixJson", .text)
+            }
+            try db.create(index: "index_draft_collectionId", on: "draft", columns: ["collectionId"])
+        }
         return m
     }
 
@@ -256,6 +299,39 @@ final class FieldDatabase {
     func tableNames() async throws -> [String] {
         try await queue.read { db in
             try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'grdb_%' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        }
+    }
+
+    // MARK: drafts and the queue
+
+    func draft(id: String) async throws -> DraftRecord? {
+        try await queue.read { db in try DraftRecord.fetchOne(db, key: id) }
+    }
+
+    func drafts(collectionId: String) async throws -> [DraftRecord] {
+        try await queue.read { db in
+            try DraftRecord.filter(Column("collectionId") == collectionId).order(Column("updatedAt").desc).fetchAll(db)
+        }
+    }
+
+    func saveDraft(_ row: DraftRecord) async throws { try await queue.write { db in try row.save(db) } }
+
+    func deleteDraft(id: String) async throws {
+        try await queue.write { db in _ = try DraftRecord.deleteOne(db, key: id) }
+    }
+
+    func queuedRows(collectionId: String) async throws -> [QueueRecord] {
+        try await queue.read { db in
+            try QueueRecord.filter(Column("collectionId") == collectionId).order(Column("queuedAt")).fetchAll(db)
+        }
+    }
+
+    /// Queue a new feature and drop the draft it came from in one step, so a kill between the two can neither
+    /// lose the record nor leave a draft that would be submitted again.
+    func enqueueInsert(_ row: QueueRecord, deletingDraft draftId: String) async throws {
+        try await queue.write { db in
+            try row.insert(db)
+            _ = try DraftRecord.deleteOne(db, key: draftId)
         }
     }
 }
