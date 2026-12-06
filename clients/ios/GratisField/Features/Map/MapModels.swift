@@ -95,6 +95,19 @@ struct MapLayerSpec: Equatable {
     var visible: Bool
     var color: String
     var look: JSONValue?
+    /// How the web map draws the layer; the plain look of `color` when it does not say.
+    var paint: LayerPaint
+
+    init(dataLayerId: String, layerKey: String, title: String, kind: GeometryKind, visible: Bool, color: String, look: JSONValue?) {
+        self.dataLayerId = dataLayerId
+        self.layerKey = layerKey
+        self.title = title
+        self.kind = kind
+        self.visible = visible
+        self.color = color
+        self.look = look
+        self.paint = look.flatMap(WebMapStyles.parse) ?? .plain(color)
+    }
 
     /// Stable id of the layer on this collection.
     var id: String { "\(dataLayerId)/\(layerKey)" }

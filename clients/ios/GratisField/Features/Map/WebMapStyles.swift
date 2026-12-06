@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// How a web map layer is coloured, from the map item's `layers[].renderer` (`MapLayerRenderer` in
+/// `packages/shared-types/src/map.ts`). Mirrors Android's `LayerRenderer`.
+enum LayerRenderer: Equatable {
+    /// One colour for every feature: the layer's style colour.
+    case simple
+    case uniqueValues(field: String, categories: [(value: String, color: String)])
+    /// `colors` has `stops.count + 1` entries, the first for input below `stops[0]`.
+    case classBreaks(field: String, stops: [Double], colors: [String])
+    case timeBins(field: String, boundaries: [String], binColors: [String], defaultColor: String)
+
+    static func == (a: LayerRenderer, b: LayerRenderer) -> Bool {
+        switch (a, b) {
+        case (.simple, .simple): return true
+        case let (.uniqueValues(f1, c1), .uniqueValues(f2, c2)): return f1 == f2 && c1.map { [$0.value, $0.color] } == c2.map { [$0.value, $0.color] }
+        case let (.classBreaks(f1, s1, c1), .classBreaks(f2, s2, c2)): return f1 == f2 && s1.map(Optional.some) == s2.map(Optional.some) && c1 == c2
+        case let (.timeBins(f1, b1, c1, d1), .timeBins(f2, b2, c2, d2)): return f1 == f2 && b1 == b2 && c1 == c2 && d1 == d2
+        default: return false
+        }
+    }
+}
+
+struct PointPaint: Equatable {
+    var color: String
+    var radius: Double
+    var strokeColor: String
+    var strokeWidth: Double
+}
+
+struct LinePaint: Equatable {
+    var color: String
+    var width: Double
+    var dash: [Double]
+    var cap: String
+    var join: String
+}
+
+struct PolygonPaint: Equatable {
+    var fillColor: String
+    var fillOpacity: Double
+    var strokeColor: String
+    var strokeWidth: Double
+    var strokeDash: [Double]
+    var strokeCap: String
+    var strokeJoin: String
+}
+
+/// What a layer looks like on the map: the web map's own style, renderer, opacity and zoom range, translated.
+/// Nothing here decides anything about a feature (which class it falls in is the MapLibre expression's job,
+/// evaluated by the renderer, the same expression the web builds).
+///
+/// Not drawn yet, so a layer using them looks plainer here than on the web: icon markers (a circle in the
+/// layer's colour stands in), 3D extrusion, per-zoom symbology classes, and the layer's attribute filter.
+struct LayerPaint: Equatable {
+    /// 0 to 1, multiplied into every fill, stroke and circle alpha.
+    var opacity: Double
+    var minZoom: Double?
+    var maxZoom: Double?
+    /// Circle radii grow and shrink with zoom, as the web does by default.
+    var scaleWithZoom: Bool
+    var point: PointPaint
+    var line: LinePaint
+    var polygon: PolygonPaint
+    var renderer: LayerRenderer
+
+    /// The colour a legend swatch or a details header shows for a layer of `kind`.
+    func swatchColor(_ kind: GeometryKind) -> String {
+        switch kind {
+        case .point: return point.color
+        case .line: return line.color
+        case .polygon: return polygon.fillColor
+        }
+    }
+
+    /// The plain look of a layer the web map does not style: one colour, fixed sizes.
+    static func plain(_ color: String) -> LayerPaint {
+        LayerPaint(opacity: 1, minZoom: nil, maxZoom: nil, scaleWithZoom: false,
+                   point: PointPaint(color: color, radius: LayerStyle.pointRadius, strokeColor: LayerStyle.strokeColor, strokeWidth: LayerStyle.pointStroke),
+                   line: LinePaint(color: color, width: LayerStyle.lineWidth, dash: [], cap: "round", join: "round"),
+                   polygon: PolygonPaint(fillColor: color, fillOpacity: LayerStyle.polygonFillOpacity, strokeColor: color,
+                                         strokeWidth: LayerStyle.polygonOutlineWidth, strokeDash: [], strokeCap: "round", strokeJoin: "round"),
+                   renderer: .simple)
+    }
+}
+
+/// Reads a web map layer's look and builds the MapLibre expressions for it. The web draws with MapLibre GL JS,
+/// the apps with MapLibre Native; the expression language is the same, so the colour expressions here are the
+/// ones `rendererColor` and `timeBinsColorExpression` build in portal-web, handed to the renderer as JSON.
+enum WebMapStyles {
+    /// Zoom to size factor for circle radii, `ZOOM_SCALE_STOPS` in map-canvas.tsx.
+    static let zoomScaleStops: [(zoom: Double, factor: Double)] = [(3, 0.3), (8, 0.6), (14, 1.0), (18, 1.3)]
+
+    /// `dashArrayFor` in shared-types: the presets as MapLibre dash arrays.
+    static func dashArray(_ style: String?) -> [Double] {
+        switch style {
+        case "dash": return [4, 2]
+        case "short-dash": return [2, 2]
+        case "long-dash": return [8, 2]
+        case "dot": return [0.5, 2]
+        case "dash-dot": return [4, 2, 0.5, 2]
+        case "dash-dot-dot": return [4, 2, 0.5, 2, 0.5, 2]
+        default: return []
+        }
+    }
+
+    /// The look of one `layers[]` entry of a map item, or nil when it has no style block (the plain look
+    /// applies). A missing or odd field takes the value the web editor starts a layer with.
+    static func parse(_ layer: JSONValue) -> LayerPaint? {
+        guard let style = layer["style"], style.objectValue != nil else { return nil }
+        let point = style["point"], line = style["line"], polygon = style["polygon"], scale = layer["scale"]
+        let fillColor = color(polygon, "fillColor", defaultColor)
+        return LayerPaint(
+            opacity: min(1, max(0, num(layer, "opacity") ?? 1)),
+            minZoom: num(scale, "minZoom"),
+            maxZoom: num(scale, "maxZoom"),
+            scaleWithZoom: scale?["scaleWithZoom"]?.boolValue ?? true,
+            point: PointPaint(color: color(point, "color", defaultColor), radius: num(point, "radius") ?? 6,
+                              strokeColor: color(point, "strokeColor", "#ffffff"), strokeWidth: num(point, "strokeWidth") ?? 1.5),
+            line: LinePaint(color: color(line, "color", defaultColor), width: num(line, "width") ?? 3, dash: dashArray(str(line, "dashStyle")),
+                            cap: orDefault(str(line, "cap"), "round"), join: orDefault(str(line, "join"), "round")),
+            polygon: PolygonPaint(fillColor: fillColor, fillOpacity: min(1, max(0, num(polygon, "fillOpacity") ?? 0.4)),
+                                  strokeColor: color(polygon, "strokeColor", fillColor), strokeWidth: num(polygon, "strokeWidth") ?? 2,
+                                  strokeDash: dashArray(str(polygon, "strokeDashStyle")),
+                                  strokeCap: orDefault(str(polygon, "strokeCap"), "round"), strokeJoin: orDefault(str(polygon, "strokeJoin"), "round")),
+            renderer: parseRenderer(layer["renderer"]))
+    }
+
+    private static func parseRenderer(_ r: JSONValue?) -> LayerRenderer {
+        guard let r, r.objectValue != nil else { return .simple }
+        let field = str(r, "field")
+        switch str(r, "kind") {
+        case "unique-values":
+            let cats: [(value: String, color: String)] = (r["categories"]?.arrayValue ?? []).compactMap { o in
+                guard let v = str(o, "value"), let c = str(o, "color") else { return nil }
+                return (v, c)
+            }
+            guard let field, !field.isEmpty, !cats.isEmpty else { return .simple }
+            return .uniqueValues(field: field, categories: cats)
+        case "class-breaks":
+            let stops = (r["stops"]?.arrayValue ?? []).map { $0.doubleValue ?? .nan }
+            let colors = (r["colors"]?.arrayValue ?? []).compactMap { $0.stringValue }
+            guard let field, !field.isEmpty else { return .simple }
+            return .classBreaks(field: field, stops: stops, colors: colors)
+        case "time-bins":
+            let boundaries = (r["boundaries"]?.arrayValue ?? []).compactMap { $0.stringValue }
+            let bins = (r["bins"]?.arrayValue ?? []).compactMap { str($0, "color") }
+            guard let field, !field.isEmpty, let def = str(r, "defaultColor") else { return .simple }
+            return .timeBins(field: field, boundaries: boundaries, binColors: bins, defaultColor: def)
+        default:
+            return .simple
+        }
+    }
+
+    /// The colour a feature gets: `fallback` for the simple renderer, or the renderer's own expression with
+    /// `fallback` for what it does not cover. `fallback` is a CSS colour string. The result is a MapLibre
+    /// expression as JSON, or just the colour (a string) when nothing is data-driven.
+    static func colorExpression(_ renderer: LayerRenderer, fallback: String) -> JSONValue {
+        let fb = JSONValue.string(fallback)
+        switch renderer {
+        case .simple:
+            return fb
+        case .uniqueValues(let field, let categories):
+            // MapLibre rejects a match with a repeated label: the first one wins.
+            var seen = Set<String>()
+            var out: [JSONValue] = [.string("match"), .array([.string("to-string"), .array([.string("get"), .string(field)])])]
+            for (value, color) in categories where seen.insert(value).inserted {
+                out.append(.string(value))
+                out.append(.string(color))
+            }
+            out.append(fb)
+            return .array(out)
+        case .classBreaks(let field, let stops, let colors):
+            guard let classes = normalizeClassBreaks(stops: stops, colors: colors) else { return fb }
+            var out: [JSONValue] = [.string("step"), .array([.string("to-number"), .array([.string("get"), .string(field)])]), .string(classes.colors[0])]
+            for i in classes.stops.indices {
+                out.append(.number(classes.stops[i]))
+                out.append(.string(classes.colors[i + 1]))
+            }
+            return .array(out)
+        case .timeBins(let field, let boundaries, let binColors, let defaultColor):
+            guard !boundaries.isEmpty, binColors.count == boundaries.count + 1 else { return fb }
+            let prop = JSONValue.array([.string("get"), .string(field)])
+            var out: [JSONValue] = [
+                .string("case"),
+                .array([.string("!"), .array([.string("has"), .string(field)])]), .string(defaultColor),
+                .array([.string("!="), .array([.string("typeof"), prop]), .string("string")]), .string(defaultColor),
+            ]
+            for i in boundaries.indices {
+                out.append(.array([.string("<"), prop, .string(boundaries[i])]))
+                out.append(.string(binColors[i]))
+            }
+            out.append(.string(binColors[boundaries.count]))
+            return .array(out)
+        }
+    }
+
+    /// `normalizeClassBreaks` in portal-web `lib/renderer-classes.ts`: stops sorted and made strictly ascending
+    /// (MapLibre's `step` rejects anything else), each carrying the colour that follows it. Nil when the
+    /// renderer is not fully set up.
+    static func normalizeClassBreaks(stops: [Double], colors: [String]) -> (stops: [Double], colors: [String])? {
+        guard !stops.isEmpty, colors.count == stops.count + 1 else { return nil }
+        let pairs = stops.enumerated().map { (stop: $0.element, color: colors[$0.offset + 1], index: $0.offset) }
+            .filter { $0.stop.isFinite }
+            .sorted { $0.stop != $1.stop ? $0.stop < $1.stop : $0.index < $1.index }
+        var outStops: [Double] = []
+        var outColors = [colors[0]]
+        for p in pairs {
+            if let last = outStops.last, last == p.stop { continue }
+            outStops.append(p.stop)
+            outColors.append(p.color)
+        }
+        return outStops.isEmpty ? nil : (outStops, outColors)
+    }
+
+    /// A circle radius as a zoom-scaled expression, or the plain number, as `zoomScaleNumber` does.
+    static func radiusExpression(base: Double, scaleWithZoom: Bool) -> JSONValue {
+        guard scaleWithZoom else { return .number(base) }
+        var out: [JSONValue] = [.string("interpolate"), .array([.string("linear")]), .array([.string("zoom")])]
+        for (z, k) in zoomScaleStops {
+            out.append(.number(z))
+            out.append(.number(base * k))
+        }
+        return .array(out)
+    }
+
+    private static let defaultColor = "#2563eb"
+
+    private static func str(_ v: JSONValue?, _ key: String) -> String? { v?[key]?.stringValue }
+    private static func num(_ v: JSONValue?, _ key: String) -> Double? { v?[key]?.doubleValue }
+    private static func color(_ v: JSONValue?, _ key: String, _ fallback: String) -> String {
+        guard let s = str(v, key), !s.trimmingCharacters(in: .whitespaces).isEmpty else { return fallback }
+        return s
+    }
+    private static func orDefault(_ s: String?, _ fallback: String) -> String {
+        guard let s, !s.trimmingCharacters(in: .whitespaces).isEmpty else { return fallback }
+        return s
+    }
+}
