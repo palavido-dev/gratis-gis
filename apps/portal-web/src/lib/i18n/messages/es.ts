@@ -1776,8 +1776,6 @@ export const es: Partial<CatalogShape> = {
     generic: 'Algo salió mal',
     unauthorized: 'Inicia sesión para continuar',
     notFound: 'No encontrado',
-    sessionExpired:
-      'Tu sesión ha caducado. Inicia sesión de nuevo para ver todo aquello a lo que tienes acceso.',
     apiUnreachable:
       'No se pudo contactar con el servidor API. Asegúrate de que portal-api esté en el puerto 4000 e inténtalo de nuevo.',
     unexpected: 'Se produjo un error inesperado.',

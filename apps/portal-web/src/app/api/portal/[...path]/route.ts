@@ -436,7 +436,7 @@ async function forwardInner(
     !allowAnonymousDrawingMutation
   ) {
     // `code` lets clients distinguish "never signed in" from "your
-    // sign-in decayed"; the session-expired banner keys off the
+    // sign-in decayed"; the header swaps to Sign in off the
     // session object itself, but API consumers (QGIS plugin, tests)
     // get an honest machine-readable reason too.
     return {

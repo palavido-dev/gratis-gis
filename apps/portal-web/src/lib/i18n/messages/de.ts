@@ -1776,8 +1776,6 @@ export const de: Partial<CatalogShape> = {
     generic: 'Etwas ist schiefgelaufen',
     unauthorized: 'Melden Sie sich an, um fortzufahren',
     notFound: 'Nicht gefunden',
-    sessionExpired:
-      'Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an, um wieder alles zu sehen, worauf Sie Zugriff haben.',
     apiUnreachable:
       'Der API-Server ist nicht erreichbar. Stellen Sie sicher, dass portal-api auf Port 4000 läuft, und versuchen Sie es erneut.',
     unexpected: 'Ein unerwarteter Fehler ist aufgetreten.',
