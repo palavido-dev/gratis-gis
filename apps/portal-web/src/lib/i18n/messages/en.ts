@@ -508,7 +508,7 @@ export const en = {
     attachmentsKept: 'This layer has {count} attachment(s). Turning attachments off keeps them: they stay viewable and downloadable in the portal and the field apps. Only new uploads are blocked, and turning attachments back on restores uploads.',
     downloadAllAttachments: 'Download all attachments (zip)',
     deleteAttachmentsOpen: 'Delete all attachments…',
-    deleteAttachmentsWarning: 'This permanently deletes all {count} attachment(s) on this layer and cannot be undone. Download them first. Turning attachments off did not delete anything; this does.',
+    deleteAttachmentsWarning: 'This permanently deletes all {count} attachment(s) on this layer and cannot be undone. Download them first. Turning attachments off did not delete anything; this does. Photos answered in form questions are part of the records and are not deleted here.',
     deleteAttachmentsType: 'Type the table name "{name}" to confirm',
     deleteAttachmentsConfirm: 'Delete {count} attachment(s)',
     deleteAttachmentsCancel: 'Cancel',
