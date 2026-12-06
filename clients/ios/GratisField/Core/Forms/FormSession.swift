@@ -36,6 +36,8 @@ final class FormSession {
     /// The schema the engine evaluates: the map supplies the geometry, so the form's own location question is
     /// removed, as the web field app does (`withoutMapGeometryQuestion`).
     let engineSchema: JSONObject
+    /// The schema as saved, for the version gate (it walks everything, the location question included).
+    private let fullSchema: JSONObject
     let model: FormModel
     private let engine: FormEngine
 
@@ -54,12 +56,26 @@ final class FormSession {
 
     init(schema: JSONObject, engine: FormEngine) {
         self.engine = engine
+        fullSchema = schema
         let geometryId = schema["geometryQuestionId"]?.stringValue
         engineSchema = FormModelParser.withoutQuestion(schema, id: geometryId)
         model = FormModelParser.parse(schema)
         blobIds = Self.collect(model.questions) { Self.blobKinds.contains($0.kind) }
         photoIds = Self.collect(model.questions) { $0.kind == .photo }
         standInIds = Set(Self.collect(model.questions) { $0.kind == .signature || $0.kind == .audio || $0.kind == .file })
+    }
+
+    /// A form stamped with, or needing, a newer engine than this build carries is not evaluated. The server
+    /// stamps `requiredEngineVersion` on save; the engine's own `form.requirement` covers forms saved before the
+    /// stamp and anything this build does not recognise (an unreadable answer counts as "too new").
+    /// Returns the message to show, or nil when the form can be filled. Mirrors Android's `engineGate`.
+    func engineGate(requiredVersion: Int?) async -> String? {
+        let walked = await engine.requirement(form: fullSchema) ?? Int.max
+        let needed = max(requiredVersion ?? 0, walked)
+        let have = engine.engineVersion
+        guard needed > have else { return nil }
+        let shown = needed == Int.max ? have + 1 : needed
+        return String(format: String(localized: "form_needs_update"), shown, have)
     }
 
     /// Start from `initial` (a restored draft or empty).
@@ -92,7 +108,8 @@ final class FormSession {
         return try await refresh(next)
     }
 
-    private func refresh(_ snap: FormSnapshot) async throws -> FormSnapshot {
+    /// Let the engine recalculate and re-read visibility and, once a submit was tried, the messages.
+    func refresh(_ snap: FormSnapshot) async throws -> FormSnapshot {
         let calculated = try await engine.applyCalculations(form: engineSchema, response: snap.response)
         let states = try await engine.state(form: engineSchema, response: calculated)
         var next = snap
