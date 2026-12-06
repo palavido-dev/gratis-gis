@@ -139,4 +139,5 @@
     <string name="collections_state_on">No dispositivo</string>
     <string name="collections_state_off">Fora do dispositivo</string>
     <string name="location_bar_tap_hint">Toque no mapa ou arraste-o para posicionar</string>
+    <string name="capture_live_unavailable">Não foi possível preparar esta coleção para adicionar itens. Verifique a conexão e escolha-a de novo.</string>
 </resources>
