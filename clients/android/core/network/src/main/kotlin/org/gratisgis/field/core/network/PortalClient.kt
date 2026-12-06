@@ -356,6 +356,27 @@ class PortalClient(
     ) as? kotlinx.serialization.json.JsonArray)?.size ?: 0
 
   /**
+   * `GET .../features/{globalId}/attachments`: the attachments the
+   * feature has on the server, oldest first. Throws on refusal.
+   */
+  suspend fun listAttachments(dataLayerId: String, layerKey: String, globalId: String): List<AttachmentSummary> =
+    http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/attachments").body()
+
+  /**
+   * The bytes at [url]: an attachment's or a form photo's `storageUrl` / `url`, which are the portal's own
+   * addresses (the token goes with them; it never goes to another host, see `ApiHostOnly`). Refuses to read
+   * more than [maxBytes], so a huge file cannot fill memory. Throws [PortalError] on refusal.
+   */
+  suspend fun getBytes(url: String, maxBytes: Long = 30L * 1024 * 1024): ByteArray {
+    val response = http.get(url)
+    val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+    if (declared != null && declared > maxBytes) throw PortalError.Validation(413, "The file is larger than $maxBytes bytes.")
+    val bytes: ByteArray = response.body()
+    if (bytes.size > maxBytes) throw PortalError.Validation(413, "The file is larger than $maxBytes bytes.")
+    return bytes
+  }
+
+  /**
    * `POST /api/field/queue-manifest`: the device's queue, as metadata
    * only (no record payloads), so an admin can see what is waiting.
    * The server answers 204. Throws [PortalError] on refusal; the

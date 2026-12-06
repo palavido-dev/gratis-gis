@@ -166,3 +166,14 @@ data class RegisterAttachmentRequest(
   val storageKey: String,
   val storageUrl: String,
 )
+
+/** One row of `GET .../features/{globalId}/attachments`. */
+@Serializable
+data class AttachmentSummary(
+  val id: String,
+  val fileName: String,
+  val mime: String = "",
+  val sizeBytes: Long = 0,
+  /** The API's own URL for the object; fetching it needs the sign-in token. */
+  val storageUrl: String? = null,
+)

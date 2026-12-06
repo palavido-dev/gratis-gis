@@ -24,6 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,6 +58,7 @@ fun FeatureDetailsSheet(
   modifier: Modifier = Modifier,
 ) {
   val s by viewModel.state.collectAsStateWithLifecycle()
+  var openPhoto by rememberSaveable { mutableStateOf<Int?>(null) }
   Surface(
     modifier = modifier.fillMaxWidth().padding(Spacing.s8).testTag("feature.details"),
     shape = MaterialTheme.shapes.large,
@@ -101,6 +105,10 @@ fun FeatureDetailsSheet(
           Column(
             Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
           ) {
+            if (s.photos.isNotEmpty()) {
+              PhotoStrip(s.photos, onOpen = { openPhoto = it }, modifier = Modifier.padding(vertical = Spacing.s8))
+              HorizontalDivider()
+            }
             s.rows.forEach { row ->
               Row(
                 Modifier.fillMaxWidth().padding(vertical = Spacing.s8).testTag("feature.row.${row.id}"),
@@ -184,6 +192,10 @@ fun FeatureDetailsSheet(
         ) { Text(stringResource(R.string.details_delete)) }
       }
     }
+  }
+
+  openPhoto?.let { index ->
+    if (s.photos.isEmpty()) openPhoto = null else PhotoViewer(s.photos, index, onClose = { openPhoto = null })
   }
 
   if (s.confirmDelete) {
