@@ -16,17 +16,19 @@ final class OfflineAreasViewModel: ObservableObject {
     private let collectionId: String
     private let db: FieldDatabase
     private let supportDir: URL
+    private let locks: CollectionLocks
     private let fetchAreas: () async throws -> OfflineAreasResponse
     /// Downloads one area, under the collection's lock and a background task. Wired by `AppModel`.
     private let downloadArea: (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Void
     private var entries: [String: OfflineAreaWithPackage] = [:]
 
-    init(collectionId: String, db: FieldDatabase, supportDir: URL,
+    init(collectionId: String, db: FieldDatabase, supportDir: URL, locks: CollectionLocks,
          fetchAreas: @escaping () async throws -> OfflineAreasResponse,
          downloadArea: @escaping (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Void) {
         self.collectionId = collectionId
         self.db = db
         self.supportDir = supportDir
+        self.locks = locks
         self.fetchAreas = fetchAreas
         self.downloadArea = downloadArea
     }
@@ -73,10 +75,14 @@ final class OfflineAreasViewModel: ObservableObject {
         failure = nil
         defer { busyAreaId = nil }
         do {
-            let stored = (try await db.packages(collectionId: collectionId)).first { $0.areaId == row.areaId }
-            if let stored {
-                try? FileManager.default.removeItem(at: stored.fileURL(in: supportDir))
-                try await db.deletePackage(collectionId: collectionId, areaId: row.areaId)
+            // Under the collection's lock: a download of the same area must not be writing the file.
+            let supportDir = self.supportDir, db = self.db, collectionId = self.collectionId, areaId = row.areaId
+            try await locks.withLock(collectionId) {
+                let stored = (try await db.packages(collectionId: collectionId)).first { $0.areaId == areaId }
+                if let stored {
+                    try? FileManager.default.removeItem(at: stored.fileURL(in: supportDir))
+                    try await db.deletePackage(collectionId: collectionId, areaId: areaId)
+                }
             }
         } catch {
             failure = AppModel.describe(error)

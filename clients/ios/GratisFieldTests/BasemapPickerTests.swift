@@ -28,15 +28,30 @@ final class BasemapPickerTests: XCTestCase {
     }
 
     @MainActor
-    func testTappingThePickedBasemapAgainGoesBackToTheWebMapsOwn() {
+    func testPickingTheMapsOwnClearsThePickAndItIsMarkedCurrentThen() {
         let model = MapViewModel(collectionId: "c1", repository: MapRepository(
             db: try! FieldDatabase(), supportDir: FileManager.default.temporaryDirectory,
             cacheDir: FileManager.default.temporaryDirectory, scope: { nil }, portal: { nil }))
-        model.pickBasemap("b1")
-        XCTAssertEqual(model.pickedBasemapId, "b1")
-        model.pickBasemap("b2")
-        XCTAssertEqual(model.pickedBasemapId, "b2")
-        model.pickBasemap("b2")
+        let content = MapContent(collectionId: "c1", title: "t", layers: [], geoJson: [:], packages: [],
+                                 onlineBasemap: nil, onlineBasemapId: "own", mapId: "m", basemapOptions: [], bounds: nil)
+        XCTAssertEqual(model.currentBasemapId(content: content), "own")
+        model.pickBasemap("b1", ownId: "own")
+        XCTAssertEqual(model.currentBasemapId(content: content), "b1")
+        model.pickBasemap("b1", ownId: "own")
+        XCTAssertEqual(model.currentBasemapId(content: content), "b1", "picking the same row again keeps it, as a radio does")
+        model.pickBasemap("own", ownId: "own")
         XCTAssertNil(model.pickedBasemapId)
+        XCTAssertEqual(model.currentBasemapId(content: content), "own")
+    }
+
+    func testTileURLMath() {
+        // Charleston, WV at zoom 9, checked against the Web Mercator tile formula.
+        let url = BasemapPreviews.tileURL("https://{s}.t/{z}/{x}/{y}.png?r={r}", lat: 38.35, lon: -81.63, zoom: 9)
+        XCTAssertEqual(url, "https://a.t/9/139/196.png?r=")
+        XCTAssertEqual(BasemapPreviews.tileURL("https://t/{z}/{x}/{-y}.png", lat: 38.35, lon: -81.63, zoom: 9), "https://t/9/139/315.png")
+        XCTAssertEqual(BasemapPreviews.tileURL("https://t/{z}/{x}/{y}.png", lat: 89, lon: 200, zoom: 2), "https://t/2/3/0.png", "clamped to the grid")
+        XCTAssertNil(BasemapPreviews.tileURL("https://t/style.json", lat: 0, lon: 0, zoom: 9))
+        XCTAssertNil(BasemapPreviews.tileURL(nil, lat: 0, lon: 0, zoom: 9))
+        XCTAssertEqual(BasemapPreviews.digest("x").count, 24)
     }
 }

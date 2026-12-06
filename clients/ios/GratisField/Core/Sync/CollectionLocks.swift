@@ -3,7 +3,8 @@ import Foundation
 
 /// One run at a time per collection. A whole-collection download and a single area's package download both
 /// write under the collection's packages folder, so they take this lock; live capture's provisioning will too.
-/// Waiters go in line, in the order they asked.
+/// Waiters go in line, in the order they asked. A waiter cannot be cancelled while it waits (it runs, or not,
+/// once its turn comes); live capture will need that if it ever queues behind a long download.
 actor CollectionLocks {
     private var held: Set<String> = []
     private var waiters: [String: [CheckedContinuation<Void, Never>]] = [:]

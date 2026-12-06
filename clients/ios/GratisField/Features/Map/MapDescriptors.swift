@@ -18,9 +18,6 @@ enum MapDescriptors {
         return (refs, basemap)
     }
 
-    /// The basemap item's `data` as a raster template or a style URL. A keyed basemap draws only from the copy
-    /// the server filled the key into. WMS is not drawn yet: that returns nil, and the map falls back to
-    /// "no basemap here" rather than guessing.
     /// The basemaps the picker lists: each library item the app can draw, labelled by its title.
     static func basemapOptions(items: [ItemSummary]) -> [BasemapOption] {
         items.compactMap { item in
@@ -30,6 +27,9 @@ enum MapDescriptors {
         }
     }
 
+    /// The basemap item's `data` as a raster template or a style URL. A keyed basemap draws only from the copy
+    /// the server filled the key into. WMS is not drawn yet: that returns nil, and the map falls back to
+    /// "no basemap here" rather than guessing.
     static func parseBasemapItem(data: JSONValue?) -> OnlineBasemap? {
         guard let data else { return nil }
         let keyed: Bool = { if let k = data["keyed"], k != .null { return true } else { return false } }()

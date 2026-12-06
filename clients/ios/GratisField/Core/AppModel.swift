@@ -105,7 +105,7 @@ final class AppModel: ObservableObject {
     func makeOfflineAreasModel(collectionId: String) -> OfflineAreasViewModel {
         let supportDir = (try? FieldDatabase.supportDirectory()) ?? FileManager.default.temporaryDirectory
         return OfflineAreasViewModel(
-            collectionId: collectionId, db: database, supportDir: supportDir,
+            collectionId: collectionId, db: database, supportDir: supportDir, locks: collectionLocks,
             fetchAreas: { [weak self] in
                 guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
                 return try await client.listOfflineAreas(collectionId: collectionId)
