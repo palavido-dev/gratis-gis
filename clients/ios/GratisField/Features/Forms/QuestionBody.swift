@@ -2,8 +2,8 @@
 import SwiftUI
 
 /// The control for one question. Which kind to draw is the model's; whether it is required or read-only is the
-/// engine's (`state`). Photos, signatures, audio, files and the barcode scanner arrive with the camera slice;
-/// until then they are shown as web rows, like a type the app cannot capture.
+/// engine's (`state`). Photos are taken here; signatures, audio, files and the barcode scanner arrive in a later
+/// slice and are shown as web rows, like a type the app cannot capture.
 struct QuestionBody: View {
     let question: FormQuestion
     let path: String
@@ -52,6 +52,12 @@ struct QuestionBody: View {
             TextQuestionView(question: q, path: path, label: label, stored: AnswerCodec.toText(value),
                              raw: controller.snapshot.raw[path], enabled: enabled) { text in
                 controller.answer(path, AnswerCodec.fromText(.text, text), raw: text)
+            }
+        case .photo where host.photos != nil && controller.session.blobIds.contains(q.id):
+            if let photos = host.photos {
+                PhotoQuestionView(label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos, questionKey: q.id) { ids, facts in
+                    controller.setBlobs(q.id, ids: ids, facts: facts)
+                }
             }
         default:
             WebOnlyRow(label: label, required: required)

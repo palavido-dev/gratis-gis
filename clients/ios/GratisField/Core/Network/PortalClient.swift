@@ -163,6 +163,28 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
                        query: [URLQueryItem(name: "entity", value: globalId)], headers: ["x-data-collection-id": collectionId]).0
     }
 
+    func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload {
+        let body = JSONValue.object(["kind": .string("feature-attachment"), "contentType": .string(contentType),
+                                     "sizeBytes": .number(Double(sizeBytes))]).jsonString
+        let (data, _) = try await send(path: "storage/presign-upload", query: [], method: "POST", body: Data(body.utf8))
+        do { return try JSONDecoder().decode(PresignedUpload.self, from: data) }
+        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (storage/presign-upload)") }
+    }
+
+    /// The URL is signed, so no Authorization header goes with it: the token must never reach the storage host, and
+    /// it would break the signature. A photo on a poor link can take longer than an API call, so the wait is long.
+    func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws {
+        guard let url = URL(string: uploadUrl), url.scheme == "https" || url.scheme == "http" else {
+            throw PortalError.validation(status: 400, message: "Bad upload address")
+        }
+        var request = URLRequest(url: url, timeoutInterval: 600)
+        request.httpMethod = "PUT"
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        let (body, response) = try await session.upload(for: request, from: data)
+        guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
+        guard http.statusCode < 400 else { throw Self.error(from: body, response: http) }
+    }
+
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         let (data, _) = try await send(path: path, query: query)
         do { return try JSONDecoder().decode(T.self, from: data) }

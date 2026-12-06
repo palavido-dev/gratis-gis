@@ -139,6 +139,33 @@ final class FieldDatabase {
             }
             try db.create(index: "index_draft_collectionId", on: "draft", columns: ["collectionId"])
         }
+        m.registerMigration("v4-blob") { db in
+            // A file captured on the phone and not yet sent (Android `blob`). The bytes live in
+            // Application Support/GratisGIS/blobs/<id>; the row never holds a path, because the app's
+            // folder moves when the app is updated.
+            try db.create(table: "blob") { t in
+                t.column("id", .text).primaryKey()
+                t.column("collectionId", .text).notNull()
+                t.column("dataLayerId", .text).notNull()
+                t.column("layerKey", .text).notNull()
+                t.column("globalId", .text).notNull()
+                t.column("fieldKey", .text)
+                t.column("fileName", .text).notNull()
+                t.column("mimeType", .text).notNull()
+                t.column("sizeBytes", .integer).notNull()
+                t.column("capturedAt", .text).notNull()
+                t.column("ownerUserId", .text)
+                t.column("portal", .text)
+                t.column("state", .text).notNull()
+                t.column("retryCount", .integer).notNull().defaults(to: 0)
+                t.column("lastAttemptAt", .text)
+                t.column("storageKey", .text)
+                t.column("storageUrl", .text)
+                t.column("failureJson", .text)
+                t.column("storedAt", .text)
+            }
+            try db.create(index: "index_blob_feature", on: "blob", columns: ["collectionId", "dataLayerId", "layerKey", "globalId"])
+        }
         return m
     }
 
@@ -385,12 +412,46 @@ final class FieldDatabase {
         }
     }
 
+    // MARK: captured files
+
+    func saveBlob(_ row: BlobRecord) async throws { try await queue.write { db in try row.save(db) } }
+
+    func blob(id: String) async throws -> BlobRecord? { try await queue.read { db in try BlobRecord.fetchOne(db, key: id) } }
+
+    func blobs(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws -> [BlobRecord] {
+        try await queue.read { db in
+            try BlobRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                  && Column("layerKey") == layerKey && Column("globalId") == globalId)
+                .order(Column("capturedAt"), Column("id")).fetchAll(db)
+        }
+    }
+
+    func deleteBlobRow(id: String) async throws {
+        try await queue.write { db in try db.execute(sql: "DELETE FROM blob WHERE id = ?", arguments: [id]) }
+    }
+
+    func setBlobState(id: String, state: String) async throws {
+        try await queue.write { db in try db.execute(sql: "UPDATE blob SET state = ? WHERE id = ?", arguments: [state, id]) }
+    }
+
+    func setBlobStorage(id: String, key: String, url: String, at: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE blob SET storageKey = ?, storageUrl = ?, storedAt = ? WHERE id = ?", arguments: [key, url, at, id])
+        }
+    }
+
     /// Queue a new feature and drop the draft it came from in one step, so a kill between the two can neither
     /// lose the record nor leave a draft that would be submitted again.
+    /// The files held for this feature are released in the same step: they may be sent now, and never before the
+    /// insert is queued (a drain in between would send the record without them).
     func enqueueInsert(_ row: QueueRecord, deletingDraft draftId: String) async throws {
         try await queue.write { db in
             try row.insert(db)
             _ = try DraftRecord.deleteOne(db, key: draftId)
+            try db.execute(sql: """
+                UPDATE blob SET state = 'pending'
+                WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND state = 'held'
+                """, arguments: [row.collectionId, row.dataLayerId, row.layerKey, row.globalId])
         }
     }
 }

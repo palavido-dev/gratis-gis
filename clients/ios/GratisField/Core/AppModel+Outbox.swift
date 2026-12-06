@@ -24,7 +24,7 @@ extension AppModel {
             setSyncing(false)
             bumpSyncGeneration()
         }
-        let drain = QueueDrain(db: database, engine: FieldEngineDrain(engine: engine), api: client,
+        let drain = QueueDrain(db: database, engine: FieldEngineDrain(engine: engine), api: client, blobs: blobStore,
                                sessionMatches: { [weak self] scope in await self?.accountScope() == scope })
         var total = SyncResult()
         var again = false

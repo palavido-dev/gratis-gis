@@ -28,6 +28,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// True once the record is in the queue.
     @Published private(set) var submitted = false
 
+    /// Where this form's photos are made and kept.
+    private(set) var photos: PhotoSupport?
     private(set) var setup: FormCaptureSetup
     private let db: FieldDatabase
     private let engine: FieldEngine
@@ -52,7 +54,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Build the form for `setup` and open it, with the draft's answers when `draft` is the account's own.
     static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
-                        userRequiredM: @escaping () -> Double? = { nil }) async throws -> FormCaptureModel {
+                        userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil) async throws -> FormCaptureModel {
         // The placed shape is kept before anything that can fail (a form not on the device, an engine error, the
         // engine-version gate), so a walked line is never lost to a form that would not open.
         if draft == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
@@ -68,6 +70,16 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let controller = FormController(session: session)
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
+        if let blobs {
+            let support = PhotoSupport(store: blobs, db: db, scope: setup.scope, collectionId: setup.collection.id,
+                                       dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, featureId: setup.featureId)
+            model.photos = support
+            // The engine checks a file's size and type from what the device knows, so a resumed draft's files are read in.
+            for id in session.blobIds {
+                let ids = AnswerCodec.toBlobIds(saved[id])
+                if !ids.isEmpty { for (k, v) in await support.facts(ids) { session.blobFacts[k] = v } }
+            }
+        }
         model.driftWarning = own != nil && SchemaDrift.drifted(captured: hash, current: setup.layer.schemaHash)
         await controller.open(SchemaDrift.strip(saved), requiredEngineVersion: requiredVersion)
         if controller.ready, own == nil, setup.geometry != nil { await model.persist() }
@@ -179,6 +191,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         closed = true
         sub?.cancel()
         await persistTask?.value
+        await photos?.deleteAll()
         try? await db.deleteDraft(id: setup.featureId)
     }
 
@@ -191,8 +204,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         message = nil
         defer { saving = false }
         guard let outcome = await controller.submit() else { return false }
-        guard case .valid(_, let properties, _) = outcome else { return false }
+        guard case .valid(_, let properties, let blobs) = outcome else { return false }
         do {
+            // Files for a question the engine pruned (it was hidden) are not part of the record.
+            await photos?.deleteQuestionFiles(notIn: Set(blobs.values.flatMap { $0 }))
             let stamped = try await stamped(properties)
             let row = QueueRecord(
                 id: UUID().uuidString, collectionId: setup.collection.id, op: "insert", dataLayerId: setup.layer.dataLayerId,

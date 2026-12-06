@@ -53,6 +53,13 @@ final class FormController: ObservableObject {
         recalculate()
     }
 
+    /// A photo question's answer is the ids of the files kept for it. What the device knows about a new file goes in
+    /// first, because the engine checks its size and type when it validates.
+    func setBlobs(_ path: String, ids: [String], facts: [String: BlobFacts]) {
+        for (id, f) in facts { session.blobFacts[id] = f }
+        answer(path, AnswerCodec.fromBlobIds(ids))
+    }
+
     func addEntry(_ groupPath: String) {
         touched = true
         snapshot.response = ResponsePath.addEntry(snapshot.response, groupPath)

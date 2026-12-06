@@ -6,6 +6,8 @@ import SwiftUI
 struct FormHost {
     /// The receiver's latest position as latitude and longitude, or nil with no fix.
     var currentLocation: () -> (lat: Double, lng: Double)? = { nil }
+    /// Where this form's photos are made and kept; nil where the host cannot take them (the question is a web row).
+    var photos: PhotoSupport?
 }
 
 /// The questions of a form, driven only by the engine's results in the controller's snapshot: visible, required
