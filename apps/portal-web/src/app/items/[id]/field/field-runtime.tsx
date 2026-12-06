@@ -3007,6 +3007,9 @@ export function FieldRuntime({
               mode: 'add',
               featureId: newGlobalId(),
               geometry: initialGeometry,
+              // The child is put at the GPS fix on purpose when there is
+              // one, so it keeps the GPS stamp and accuracy warning.
+              placement: gps.position ? 'gps' : 'hand',
               presetAttributes: { [parentFkColumn]: parentFeatureId },
             });
           }}
