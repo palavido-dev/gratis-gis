@@ -17,17 +17,18 @@ final class OfflineAreasViewModel: ObservableObject {
     private let db: FieldDatabase
     private let supportDir: URL
     private let fetchAreas: () async throws -> OfflineAreasResponse
-    private let makeDownloader: () async throws -> OfflineDownloader
+    /// Downloads one area, under the collection's lock and a background task. Wired by `AppModel`.
+    private let downloadArea: (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Void
     private var entries: [String: OfflineAreaWithPackage] = [:]
 
     init(collectionId: String, db: FieldDatabase, supportDir: URL,
          fetchAreas: @escaping () async throws -> OfflineAreasResponse,
-         makeDownloader: @escaping () async throws -> OfflineDownloader) {
+         downloadArea: @escaping (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Void) {
         self.collectionId = collectionId
         self.db = db
         self.supportDir = supportDir
         self.fetchAreas = fetchAreas
-        self.makeDownloader = makeDownloader
+        self.downloadArea = downloadArea
     }
 
     func load() async {
@@ -54,8 +55,7 @@ final class OfflineAreasViewModel: ObservableObject {
         failure = nil
         defer { busyAreaId = nil; percent = nil }
         do {
-            let downloader = try await makeDownloader()
-            try await downloader.downloadPackage(collectionId: collectionId, entry: entry) { [weak self] received, total in
+            try await downloadArea(entry) { [weak self] received, total in
                 Task { @MainActor [weak self] in
                     self?.percent = OfflineAreasModel.percent(received: received, total: total ?? entry.current?.sizeBytes)
                 }

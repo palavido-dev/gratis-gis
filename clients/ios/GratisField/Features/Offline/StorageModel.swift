@@ -74,7 +74,7 @@ enum StorageModel {
         return StorageReport(collections: rows, otherBytes: other)
     }
 
-    /// 1.5 MB, 312 KB, 12 B. Binary units, the way the system's own storage screen counts.
+    /// 1.5 MB, 312 KB, 12 B. Binary units, as Android's storage screen counts (iOS Settings counts decimal, so a figure can differ a little).
     static func formatBytes(_ bytes: Int64, locale: Locale = .current) -> String {
         let b = max(bytes, 0)
         let kb = 1024.0, mb = kb * 1024, gb = mb * 1024

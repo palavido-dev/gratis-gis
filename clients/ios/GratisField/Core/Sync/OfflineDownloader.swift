@@ -260,12 +260,6 @@ final class OfflineDownloader {
                                         downloadedAt: DownloadRules.stamp(clock()), onBytes: onBytes)
     }
 
-    /// Remove one area's package from the device: the file, then its row.
-    func deletePackage(_ pkg: OfflinePackageRecord) async throws {
-        try? FileManager.default.removeItem(at: pkg.fileURL(in: supportDir))
-        try await db.deletePackage(collectionId: pkg.collectionId, areaId: pkg.areaId)
-    }
-
     /// Fetch one area's package into `packageDir` and record it. The file arrives under a temporary name and
     /// replaces the previous one only once whole.
     private func fetchAndRecordPackage(collectionId: String, entry: OfflineAreaWithPackage, current: OfflinePackageSummary,
