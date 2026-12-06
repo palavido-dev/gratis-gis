@@ -35,7 +35,7 @@ The chip shows only when something is waiting. Tap it to open the
 The three main buttons are stacked at the bottom right (as in the
 picture above), under the thumb that holds the phone:
 
-- **Layers** opens the layer list and basemap choice.
+- **Layers** opens the layer list and, with a second tab, the basemap choice.
 - **My location** centres the map on you.
 - **Add feature** starts a new point, line or polygon.
 
@@ -53,10 +53,17 @@ stack at the bottom left.
 ![The Layers sheet](/help/android/map-layers-sheet.png)
 
 The **Layers** sheet lists the collection's layers. Switch each on or
-off with its toggle, or tap a name to zoom to it. **Basemap** at the
-bottom switches the background map, when your organization offers more
-than one. The choice lasts for that visit to the map. A layer that is switched off draws
-nothing, but its features are still on the phone.
+off with its toggle, or tap a name to zoom to it. A layer that is
+switched off draws nothing, but its features are still on the phone.
+
+When your organization offers more than one basemap, the sheet has two
+tabs: **Layers** (the one it opens on) and **Basemaps**. Tap **Basemaps**
+to see each background map as a card with a small picture and its name,
+and tap a card to switch to it. The one in use has a ring and a tick.
+The pictures are kept on the phone after the first time, so the cards
+still show when there is no signal; a basemap that has never been loaded
+shows a plain tile until it is. The choice lasts for that visit to the
+map.
 
 ![A layer switched off](/help/android/map-layer-off.png)
 

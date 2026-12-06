@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
-    <string name="map_basemap">Basemap</string>
+    <string name="map_basemaps">Basemaps</string>
     <string name="map_layers">Layers</string>
     <string name="map_layer_zoom_to">Zoom to %1$s</string>
     <string name="map_zoom_in">Zoom in</string>
