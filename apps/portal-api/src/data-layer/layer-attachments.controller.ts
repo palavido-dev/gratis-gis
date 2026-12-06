@@ -159,18 +159,19 @@ export class DataLayerLayerAttachmentsController {
    * Every attachment on the layer as one zip. Owner or admin.
    *
    * The zip is built on the API server's temp disk before it streams,
-   * so the route is limited: a tight request rate, a few at a time per
+   * so the route is limited: a tight request rate (the `?check=1` preflight the web page makes counts too), a few at a time per
    * process (and per organization), a cap on the total size, and a
    * check that the disk has room. A layer over the cap has to be
    * downloaded in parts.
    */
   @Get('zip')
-  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
   async downloadAll(
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,
     @Param('layerId') layerId: string,
     @Res() res: Response,
+    @Query('check') check?: string,
   ): Promise<void> {
     await this.adminLayer(user, itemId, layerId);
     const total = await this.attachments.layerAttachmentBytes(itemId, layerId);
@@ -187,6 +188,12 @@ export class DataLayerLayerAttachmentsController {
         'Other attachment downloads are running right now. Try again in a minute.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
+    }
+    if (check === '1') {
+      // The web page asks first so a refusal can be shown as a message
+      // instead of a failed browser download. Nothing is built.
+      res.status(HttpStatus.OK).json({ bytes: total });
+      return;
     }
     zipsRunning += 1;
     zipOrgSlots.take(user.orgId);

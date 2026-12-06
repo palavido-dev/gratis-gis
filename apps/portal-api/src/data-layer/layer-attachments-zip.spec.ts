@@ -72,6 +72,20 @@ describe('download every attachment on a layer', () => {
     expect(attachments.zipForLayer).not.toHaveBeenCalled();
   });
 
+  it('answers the web page\'s preflight with the size and builds nothing, or refuses like the download', async () => {
+    const { controller, attachments } = makeController({ bytes: 5 * MIB });
+    const res = fakeRes() as Record<string, unknown>;
+    const json = jest.fn();
+    res.status = jest.fn(() => ({ json }));
+    await controller.downloadAll(user, 'item', 'lyr_1', res as never, '1');
+    expect(json).toHaveBeenCalledWith({ bytes: 5 * MIB });
+    expect(attachments.zipForLayer).not.toHaveBeenCalled();
+
+    process.env.ATTACHMENT_ZIP_MAX_MB = '1';
+    const err = await controller.downloadAll(user, 'item', 'lyr_1', fakeRes() as never, '1').catch((e) => e);
+    expect((err as HttpException).getStatus()).toBe(413);
+  });
+
   it('only the owner or an admin gets as far as the size check', async () => {
     const { controller, attachments } = makeController({ bytes: 1, admin: false });
     await expect(controller.downloadAll(user, 'item', 'lyr_1', fakeRes() as never)).rejects.toThrow(/owner or an admin/);
