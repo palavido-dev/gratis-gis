@@ -352,9 +352,10 @@ private fun MapTab(
             override fun stop() = StreamKeepAliveHost.stop(app)
           },
           // A line or polygon being drawn survives the app being killed.
-          FilePlacementCheckpoints(java.io.File(app.filesDir, "placing-checkpoint.json")) {
-            app.accountScope()?.let { "${it.userId}@${it.portal}" }
-          },
+          FilePlacementCheckpoints(
+            file = java.io.File(app.filesDir, "placing-checkpoint.json"),
+            owner = { app.accountScope()?.let { "${it.userId}@${it.portal}" } },
+          ),
         )
       }
     },
