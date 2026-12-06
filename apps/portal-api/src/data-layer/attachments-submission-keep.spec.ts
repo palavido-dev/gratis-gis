@@ -70,6 +70,18 @@ describe('removing attachments a form submission references', () => {
     expect(prisma.formSubmission.findMany).toHaveBeenCalledTimes(1);
   });
 
+  it('looks the item owner up once for the whole layer, and not at all when every file is kept', async () => {
+    const rows = [1, 2, 3, 4].map((n) => ({ id: `a${n}`, storageKey: `${KEY}${n}`, featureId: SUB }));
+    const many = make({ submissionHit: false, rows });
+    await expect(many.svc.removeAllForLayer('item', 'lyr')).resolves.toBe(4);
+    expect(many.prisma.item.findFirst).toHaveBeenCalledTimes(1);
+    expect(many.storage.deleteObject).toHaveBeenCalledTimes(4);
+
+    const kept = make({ submissionHit: true, rows });
+    await kept.svc.removeAllForLayer('item', 'lyr');
+    expect(kept.prisma.item.findFirst).not.toHaveBeenCalled();
+  });
+
   it('still deletes the file when no submission references it', async () => {
     const { svc, storage } = make({ submissionHit: false });
     await svc.remove('item', 'lyr', SUB, 'att1');
