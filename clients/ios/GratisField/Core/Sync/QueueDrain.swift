@@ -6,6 +6,19 @@ protocol FeatureWriteAPI {
     func insertFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
                        geometry: JSONValue?, properties: JSONValue) async throws
     func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data
+    /// `POST /api/storage/presign-upload` for a feature attachment.
+    func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload
+    /// `PUT` the bytes to the signed URL. The portal's token must never go to the storage host.
+    func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws
+}
+
+/// Where to put a file, and where it will be.
+struct PresignedUpload: Decodable, Equatable {
+    var uploadUrl: String
+    var key: String
+    var publicUrl: String
+    /// The server's cap for this kind, so an over-cap file is refused before it is sent.
+    var maxBytes: Int64?
 }
 
 /// The engine's replay policy: which rows go this pass, whether a refusal is final, whose row it is.
@@ -92,9 +105,11 @@ final class QueueDrain {
     private let api: FeatureWriteAPI
     private let sessionMatches: (AccountScope) async -> Bool
     private let now: () -> Date
+    private let blobs: BlobStore?
 
-    init(db: FieldDatabase, engine: DrainEngine, api: FeatureWriteAPI, now: @escaping () -> Date = Date.init,
+    init(db: FieldDatabase, engine: DrainEngine, api: FeatureWriteAPI, blobs: BlobStore? = nil, now: @escaping () -> Date = Date.init,
          sessionMatches: @escaping (AccountScope) async -> Bool = { _ in true }) {
+        self.blobs = blobs
         self.db = db
         self.engine = engine
         self.api = api
@@ -120,9 +135,11 @@ final class QueueDrain {
             guard try await db.claimQueueRow(collectionId: collectionId, id: record.id, expectedStatus: record.syncStatus,
                                              expectedAttemptAt: record.lastAttemptAt, attemptAt: attemptAt) else { continue }
             result.processed += 1
-            switch await replay(record) {
-            case .done(let sent):
+            switch await replay(record, scope: scope) {
+            case .done(let sent, let photoIds):
                 try await db.deleteQueueRow(collectionId: collectionId, id: record.id)
+                // Only the files this insert sent: they are on the server with the feature now.
+                for id in photoIds { await blobs?.delete(id) }
                 await cacheInserted(record, sent: sent, scope: scope)
                 result.synced += 1
             case .unreachable(let reason):
@@ -155,21 +172,29 @@ final class QueueDrain {
     }
 
     private enum Replay {
-        case done(sent: JSONValue?)
+        case done(sent: JSONValue?, photoIds: [String] = [])
         case unreachable(JSONValue)
         case refused(JSONValue, terminal: Bool)
         case cancelled
     }
 
-    private func replay(_ r: QueueRecord) async -> Replay {
+    private func replay(_ r: QueueRecord, scope: AccountScope) async -> Replay {
         let geometry = r.geometryJson.flatMap { JSONValue.parse($0) }
         let properties = r.propertiesJson.flatMap { JSONValue.parse($0) } ?? .object([:])
         do {
             // An earlier attempt may have created it with only the answer lost: look before sending again.
-            if r.mayHaveReachedServer, try await insertLanded(r) { return .done(sent: properties) }
+            // The files that attempt took with it are on the server with the feature, so they go now.
+            if r.mayHaveReachedServer, try await insertLanded(r) { return .done(sent: properties, photoIds: await insertSentFiles(r, scope: scope).map(\.id)) }
+            // The form's photos go up first, and their descriptors become the question's answer.
+            let uploaded = try await uploadFormFiles(r, scope: scope)
+            var sent = properties
+            if case .object(var o) = properties {
+                for (k, v) in uploaded.answers { o[k] = v }
+                sent = .object(o)
+            }
             try await api.insertFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId,
-                                        globalId: r.globalId, geometry: geometry, properties: properties)
-            return .done(sent: properties)
+                                        globalId: r.globalId, geometry: geometry, properties: sent)
+            return .done(sent: sent, photoIds: uploaded.ids)
         } catch let e as PortalError {
             return await refused(e, op: r.op)
         } catch is CancellationError {
@@ -181,6 +206,69 @@ final class QueueDrain {
             if Task.isCancelled { return .cancelled }
             return .refused(Self.message("sync.unexpected", ["error": error.localizedDescription]), terminal: false)
         }
+    }
+
+    // MARK: a form's files
+
+    /// The files held for this feature that this account may send: the form's questions' files, released by Submit.
+    private func formFiles(_ r: QueueRecord, scope: AccountScope) async -> [BlobRecord] {
+        ((try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [])
+            .filter { $0.fieldKey != nil && $0.ownerUserId == scope.userId && $0.portal == scope.portal && $0.state != BlobStates.held }
+    }
+
+    private func insertSentFiles(_ r: QueueRecord, scope: AccountScope) async -> [BlobRecord] {
+        await formFiles(r, scope: scope).filter { $0.state == BlobStates.insertSent }
+    }
+
+    /// Put each file in object storage and answer each question with the list of what was stored, as the web does:
+    /// `{name, mimeType, sizeBytes, url, key}`. A failure leaves the files and any storage keys already recorded, so
+    /// a retry sends only what is missing; it surfaces as the insert's own failure.
+    private func uploadFormFiles(_ r: QueueRecord, scope: AccountScope) async throws -> (answers: JSONObject, ids: [String]) {
+        let files = await formFiles(r, scope: scope)
+        if files.isEmpty { return ([:], []) }
+        // Marked before anything goes out, so an insert whose answer is lost can name exactly its files.
+        for f in files where f.state != BlobStates.insertSent { try await db.setBlobState(id: f.id, state: BlobStates.insertSent) }
+        var byQuestion: [String: [JSONValue]] = [:]
+        var order: [String] = []
+        for f in files {
+            let stored = try await storeBytes(f)
+            guard let question = f.fieldKey else { continue }
+            if byQuestion[question] == nil { order.append(question) }
+            byQuestion[question, default: []].append(.object([
+                "name": .string(f.fileName), "mimeType": .string(f.mimeType), "sizeBytes": .number(Double(f.sizeBytes)),
+                "url": .string(stored.url), "key": .string(stored.key),
+            ]))
+        }
+        var answers: JSONObject = [:]
+        for q in order { answers[q] = .array(byQuestion[q] ?? []) }
+        return (answers, files.map(\.id))
+    }
+
+    /// The server deletes an upload nothing has claimed after 48 hours; the web reuses a key for a day. Mirrors
+    /// `QUEUED_UPLOAD_REUSE_MS` in apps/portal-web/src/lib/form-attachment-upload.ts: change both together.
+    static let storageReuse: TimeInterval = 24 * 60 * 60
+
+    private func storeBytes(_ f: BlobRecord) async throws -> (key: String, url: String) {
+        if let key = f.storageKey, let url = f.storageUrl, let at = f.storedAt.flatMap({ Self.parse($0) }),
+           now().timeIntervalSince(at) >= 0, now().timeIntervalSince(at) < Self.storageReuse {
+            return (key, url)
+        }
+        guard let data = blobs?.data(f.id) else {
+            throw PortalError.validation(status: 422, message: "The file \(f.fileName) is no longer on the device.")
+        }
+        let presign = try await api.presignUpload(contentType: f.mimeType, sizeBytes: Int64(data.count))
+        if let cap = presign.maxBytes, Int64(data.count) > cap {
+            throw PortalError.validation(status: 422, message: "The file \(f.fileName) is \(data.count) bytes; this portal accepts at most \(cap).")
+        }
+        try await api.putPresigned(uploadUrl: presign.uploadUrl, data: data, contentType: f.mimeType)
+        try await db.setBlobStorage(id: f.id, key: presign.key, url: presign.publicUrl, at: Self.stamp(now()))
+        return (presign.key, presign.publicUrl)
+    }
+
+    static func parse(_ stamp: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
     }
 
     private func refused(_ e: PortalError, op: String) async -> Replay {

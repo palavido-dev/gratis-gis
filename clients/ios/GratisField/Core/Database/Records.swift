@@ -158,3 +158,38 @@ struct OfflinePackageRecord: Codable, Equatable, FetchableRecord, PersistableRec
 
     func fileURL(in supportDir: URL) -> URL { supportDir.appendingPathComponent(filePath) }
 }
+
+/// A file captured on the phone and not yet sent (Android `blob`). `state` is held (the form is still open),
+/// pending, uploading, failed, rejected, or insert-sent (a form photo an insert attempt took with it).
+struct BlobRecord: Codable, Equatable, FetchableRecord, PersistableRecord {
+    static let databaseTableName = "blob"
+    var id: String
+    var collectionId: String
+    var dataLayerId: String
+    var layerKey: String
+    var globalId: String
+    /// The form question it answers, nil for a layer attachment.
+    var fieldKey: String?
+    var fileName: String
+    var mimeType: String
+    var sizeBytes: Int64
+    var capturedAt: String
+    var ownerUserId: String?
+    var portal: String?
+    var state: String = BlobStates.held
+    var retryCount: Int = 0
+    var lastAttemptAt: String?
+    var storageKey: String?
+    var storageUrl: String?
+    var failureJson: String?
+    var storedAt: String?
+}
+
+enum BlobStates {
+    static let held = "held"
+    static let pending = "pending"
+    static let uploading = "uploading"
+    static let failed = "failed"
+    static let rejected = "rejected"
+    static let insertSent = "insert-sent"
+}

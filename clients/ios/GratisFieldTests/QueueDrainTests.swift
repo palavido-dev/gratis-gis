@@ -11,8 +11,23 @@ private final class FakeWriteAPI: FeatureWriteAPI {
     func insertFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
                        geometry: JSONValue?, properties: JSONValue) async throws {
         inserts.append(globalId)
+        sentProperties.append(properties)
         if let insertError { throw insertError }
     }
+
+    var presignError: Error?
+    private(set) var uploads: [Int] = []
+    private(set) var presigns = 0
+
+    func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload {
+        presigns += 1
+        if let presignError { throw presignError }
+        return PresignedUpload(uploadUrl: "https://storage.test/put/\(presigns)", key: "k\(presigns)", publicUrl: "https://storage.test/k\(presigns)", maxBytes: nil)
+    }
+
+    func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws { uploads.append(data.count) }
+
+    var sentProperties: [JSONValue] = []
 
     func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data {
         lookups += 1

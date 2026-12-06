@@ -25,6 +25,10 @@ final class AppModel: ObservableObject {
 
     let auth: AuthSession
     let database: FieldDatabase
+    /// The bytes of captured files, next to the database.
+    /// Nil only when the app's own folder cannot be made, which already stops the app on the storage error screen:
+    /// photos never fall back to a temporary folder the system may empty.
+    private(set) lazy var blobStore: BlobStore? = (try? FieldDatabase.supportDirectory()).map { BlobStore(supportDir: $0, db: database) }
     /// The device position, shared by every screen that places or navigates.
     let location = LocationService()
     /// Set when the on-device database could not be opened. The app then blocks instead of
@@ -117,6 +121,7 @@ final class AppModel: ObservableObject {
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine else { return nil }
         let db = database
+        let blobStore = self.blobStore
         return CaptureSupport(
             location: location,
             setup: { collectionId in
@@ -145,7 +150,7 @@ final class AppModel: ObservableObject {
                       }) else { throw FormEngineError(message: "This layer is no longer on the device.") }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: placed.id,
                                              geometry: placed.geometry, fix: placed.fix)
-                return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM })
+                return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
             },
             drafts: { [weak self] collectionId in
                 guard let self, let scope = await self.accountScope() else { return [] }
@@ -169,9 +174,15 @@ final class AppModel: ObservableObject {
                     collection: collection, layer: layer, scope: scope, featureId: draft.id,
                     geometry: draft.geometryJson.flatMap { JSONValue.parse($0) },
                     fix: draft.gpsFixJson.flatMap { JSONValue.parse($0) }.flatMap { GpsFix(engineJSON: $0) })
-                return try await FormCaptureModel.prepare(setup, db: db, engine: engine, draft: draft, userRequiredM: { settings.gpsRequiredM })
+                return try await FormCaptureModel.prepare(setup, db: db, engine: engine, draft: draft, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
             },
-            discardDraft: { id in try? await db.deleteDraft(id: id) },
+            discardDraft: { id in
+                // The files held for the feature go with it.
+                if let draft = try? await db.draft(id: id), let layerId = draft.dataLayerId, let key = draft.layerKey {
+                    await blobStore?.deleteAll(collectionId: draft.collectionId, dataLayerId: layerId, layerKey: key, globalId: id)
+                }
+                try? await db.deleteDraft(id: id)
+            },
             syncSoon: { [weak self] in self?.syncSoon() },
             userRequiredM: { settings.gpsRequiredM })
     }
