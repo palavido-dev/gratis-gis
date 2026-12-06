@@ -81,6 +81,15 @@ class OnlineOnlyMapTest {
   }
 
   @Test
+  fun theNoticeSitsAboveTheWholeThumbStackIncludingTheCompass() {
+    start(online = true)
+    flow.waitForTag("map.online_only")
+    val notice = compose.onNodeWithTag("map.online_only").fetchSemanticsNode().boundsInRoot
+    val compass = compose.onNodeWithTag("map.compass").fetchSemanticsNode().boundsInRoot
+    assertTrue("the notice is above the compass", notice.bottom <= compass.top)
+  }
+
+  @Test
   fun theNoticeOpensTheCollectionPageToDownloadIt() {
     start(online = true)
     flow.waitForTag("map.online_only")

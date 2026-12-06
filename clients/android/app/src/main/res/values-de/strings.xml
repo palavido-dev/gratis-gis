@@ -32,6 +32,9 @@
     <string name="dialog_cancel">Abbrechen</string>
     <string name="discard_title">Dieses Objekt verwerfen?</string>
     <string name="discard_body_no_photos">Die Antworten werden gelöscht.</string>
+    <string name="edit_discard_title">Änderungen verwerfen?</string>
+    <string name="edit_discard_body">Die Änderungen an diesem Objekt gehen verloren.</string>
+    <string name="edit_discard_keep">Weiter bearbeiten</string>
     <string name="signout_title">Abmelden?</string>
     <string name="signout_body">Für die erneute Anmeldung ist eine Verbindung zum Portal nötig.</string>
     <plurals name="discard_body_photos">

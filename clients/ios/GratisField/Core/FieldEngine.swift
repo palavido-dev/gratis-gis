@@ -132,3 +132,32 @@ final class FieldEngine {
         return .failure(code: err?["code"] as? String ?? "unknown", message: err?["message"] as? String ?? "")
     }
 }
+
+extension FieldEngine {
+    /// `feature.schemaCanonical` hashed the way the web runtime and Android do: SHA-256 of the
+    /// canonical text, first 16 hex characters. The rule lives in the engine, not here.
+    func schemaHash(fields: JSONValue) async throws -> String {
+        let args = JSONValue.object(["fields": fields]).jsonString
+        switch try await call("feature.schemaCanonical", args) {
+        case .ok(let value):
+            guard let text = value as? String else { throw FieldEngineError.badEnvelope("schemaCanonical did not return text") }
+            return SHA256.hash(data: Data(text.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        case .failure(let code, let message):
+            throw FieldEngineError.scriptFailed("feature.schemaCanonical: \(code) \(message)")
+        }
+    }
+}
+
+extension FieldEngine {
+    /// Any surface function with JSON in and JSON out. A failure comes back as an error carrying the engine's code.
+    func callJSON(_ name: String, _ args: JSONValue) async throws -> JSONValue {
+        switch try await call(name, args.jsonString) {
+        case .ok(let value):
+            guard JSONSerialization.isValidJSONObject(["v": value]) else { throw FieldEngineError.badEnvelope("\(name) returned a non-JSON value") }
+            let data = try JSONSerialization.data(withJSONObject: ["v": value])
+            return try JSONDecoder().decode([String: JSONValue].self, from: data)["v"] ?? .null
+        case .failure(let code, let message):
+            throw FieldEngineError.scriptFailed("\(name): \(code) \(message)")
+        }
+    }
+}

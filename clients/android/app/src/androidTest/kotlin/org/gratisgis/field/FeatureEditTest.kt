@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -279,7 +280,49 @@ class FeatureEditTest {
     flow.takePhoto("_attachments")
     assertEquals(1, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
     flow.tap("form.back")
+    // A touched form asks before it throws the work away.
+    flow.waitForTag("edit.discard.dialog")
+    flow.tap("edit.discard.confirm")
     flow.waitFor(what = "the photo dropped") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty() }
+  }
+
+  @Test
+  fun backFromATouchedEditAsksAndKeepEditingKeepsTheWork() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.takePhoto("_attachments")
+    flow.tap("form.back")
+    flow.waitForTag("edit.discard.dialog")
+    flow.tap("edit.discard.cancel")
+    flow.waitForTag("feature.edit.form")
+    assertEquals("the photo is still there", 1, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size)
+  }
+
+  @Test
+  fun backFromAnUntouchedEditLeavesWithoutAsking() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.tap("form.back")
+    flow.waitForTag("feature.details")
+    assertTrue(compose.onAllNodesWithTag("edit.discard.dialog").fetchSemanticsNodes().isEmpty())
+  }
+
+  @Test
+  fun clearingAValueQueuesAnUpdateThatBlanksItAndTheDrainSendsTheNull() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    tapFirstPoint()
+    editName("")
+    flow.waitFor(what = "the queued update") { queue().any { it.op == "update" } }
+    val row = queue().single { it.op == "update" }
+    val props = Json.parseToJsonElement(row.propertiesJson!!).jsonObject
+    assertTrue("name is sent as an explicit null", props["name"] is kotlinx.serialization.json.JsonNull)
+    app.connectivity.setOverride(null)
+    assertEquals(1, drain().synced)
+    assertTrue(portal.requests.last { it.method == "PATCH" }.body!!.contains("\"name\":null"))
   }
 
   @Test

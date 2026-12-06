@@ -179,6 +179,24 @@ class LineFile {
   }
 }
 
+/**
+ * Pass feature batches through unchanged while noting every storage key
+ * found in the features' attributes. Form photos captured on the map
+ * path have no attachment row and live only as descriptors there, so
+ * without this the archive carries the links but not the files.
+ */
+export async function* collectPhotoKeys(
+  batches: AsyncIterable<LayerBatchFeature[]>,
+  keys: Set<string>,
+): AsyncGenerator<LayerBatchFeature[]> {
+  for await (const batch of batches) {
+    for (const f of batch) {
+      if (f.properties) for (const k of keysIn(f.properties)) keys.add(k);
+    }
+    yield batch;
+  }
+}
+
 async function stageItem(
   args: BuildArchiveArgs,
   item: ArchiveItemRow,
@@ -230,7 +248,7 @@ async function stageItem(
         outPath: abs,
         fields,
         hasGeometry: !isTable,
-        batches: source.layerFeatures(item.id, def.id, isTable),
+        batches: collectPhotoKeys(source.layerFeatures(item.id, def.id, isTable), keys),
       });
       const st = statSync(abs);
       const sum = await hashFile(abs);

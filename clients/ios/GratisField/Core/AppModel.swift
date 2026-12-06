@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 import SwiftUI
+import UIKit
 
 /// What the sign-in screen and the root view need: the portal address, whether
 /// someone is signed in, and the one action that does the whole flow. Mirrors
@@ -62,6 +63,46 @@ final class AppModel: ObservableObject {
             db: database,
             scope: { [weak self] in await self?.accountScope() },
             api: { [weak self] in self?.client }))
+    }
+
+    private var downloadModels: [String: DownloadModel] = [:]
+    private var engine: FieldEngine?
+
+    /// The download state for one collection, kept so a run survives leaving its page.
+    func downloadModel(for collectionId: String) -> DownloadModel {
+        if let existing = downloadModels[collectionId] { return existing }
+        let model = DownloadModel(
+            collectionId: collectionId, db: database,
+            scope: { [weak self] in await self?.accountScope() },
+            run: { [weak self] id, onProgress in
+                guard let self else { throw CancellationError() }
+                return try await self.runDownload(collectionId: id, onProgress: onProgress)
+            })
+        downloadModels[collectionId] = model
+        return model
+    }
+
+    private func runDownload(collectionId: String, onProgress: @escaping (DownloadProgress) -> Void) async throws -> DownloadProgress {
+        guard let client, let scope = await accountScope() else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+        if engine == nil { engine = try FieldEngine.load() }
+        guard let engine else { throw CancellationError() }
+        // Ask the system for a little extra time if the app is backgrounded mid-download.
+        // The expiration handler ends the task, or the system kills the app when the time runs out.
+        var task = UIBackgroundTaskIdentifier.invalid
+        let endTask = {
+            if task != .invalid {
+                UIApplication.shared.endBackgroundTask(task)
+                task = .invalid
+            }
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: "collection-download", expirationHandler: endTask)
+        defer { endTask() }
+        let item = try await client.getItem(id: collectionId)
+        let downloader = OfflineDownloader(
+            api: client, db: database, supportDir: try FieldDatabase.supportDirectory(),
+            schemaHash: { try await engine.schemaHash(fields: $0) },
+            deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+        return try await downloader.download(item, scope: scope, onProgress: onProgress)
     }
 
     /// The app's own wiring: the Keychain store, the system sign-in sheet.
@@ -138,6 +179,8 @@ final class AppModel: ObservableObject {
 
     func signOut() async {
         await auth.signOut()
+        // The next person must not see this person's download errors or shortfalls.
+        downloadModels = [:]
         isSignedIn = false
         signedInAs = nil
     }
