@@ -128,6 +128,8 @@ fun MapScreen(
   onMore: (() -> Unit)? = null,
   /** The + and - buttons. Shown only when an accessibility service is on, since everyone else pinches. */
   zoomButtons: Boolean = MapTestHooks.zoomButtons ?: rememberAssistiveTechOn(),
+  /** True while a card is open under the header (Navigate), which the top-right zoom buttons would run into. */
+  hideZoomButtons: Boolean = false,
 ) {
   var collections by remember { mutableStateOf<List<MapCollection>?>(null) }
   var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -196,7 +198,7 @@ fun MapScreen(
         bottomObstruction = bottomObstruction,
         onMore = onMore,
         repository = repository,
-        zoomButtons = zoomButtons,
+        zoomButtons = zoomButtons && !hideZoomButtons,
       )
     }
   }
@@ -458,7 +460,8 @@ private fun MapContentView(
     var layersOpen by remember { mutableStateOf(false) }
     val controlsTop = headerBottom() + Spacing.s8
     val hand = LocalHandedness.current
-    // The thumb stack: Layers and Locate sit just above the Add button, on the hand's side.
+    // The thumb stack: the compass, Layers and Locate sit just above the Add button, on the hand's side.
+    // The compass lives here, not at the top, so it never crowds a card (Navigate) that opens under the header.
     Column(
       Modifier
         .align(hand.stackCorner)
@@ -467,6 +470,12 @@ private fun MapContentView(
         .padding(bottom = maxOf(ThumbStackBottom + Spacing.fab + Spacing.s12, bottomObstruction + Spacing.s8)),
       verticalArrangement = Arrangement.spacedBy(Spacing.s8),
     ) {
+      MapControl(
+        FieldIcons.compass,
+        stringResource(R.string.map_compass),
+        { controller.resetNorth() },
+        Modifier.rotate((-bearing).toFloat()).testTag("map.compass"),
+      )
       MapControl(
         FieldIcons.layers,
         stringResource(R.string.map_layers),
@@ -502,21 +511,14 @@ private fun MapContentView(
     }
 
     // Zoom is by pinch; the + and - buttons are for people using TalkBack or another accessibility service.
-    // The compass is used rarely, so it stays at the top right, out of the thumb's way.
-    Column(
-      Modifier.align(Alignment.TopEnd).padding(top = controlsTop, end = Spacing.s12),
-      verticalArrangement = Arrangement.spacedBy(Spacing.s8),
-    ) {
-      if (zoomButtons) {
+    if (zoomButtons) {
+      Column(
+        Modifier.align(Alignment.TopEnd).padding(top = controlsTop, end = Spacing.s12),
+        verticalArrangement = Arrangement.spacedBy(Spacing.s8),
+      ) {
         MapControl(FieldIcons.plus, stringResource(R.string.map_zoom_in), { controller.zoomIn() }, Modifier.testTag("map.zoom_in"))
         MapControl(FieldIcons.minus, stringResource(R.string.map_zoom_out), { controller.zoomOut() }, Modifier.testTag("map.zoom_out"))
       }
-      MapControl(
-        FieldIcons.compass,
-        stringResource(R.string.map_compass),
-        { controller.resetNorth() },
-        Modifier.rotate((-bearing).toFloat()).testTag("map.compass"),
-      )
     }
 
     if (choice is BasemapChoice.NoBasemapHere) {
