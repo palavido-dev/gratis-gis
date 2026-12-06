@@ -105,6 +105,28 @@ to zoom.
 **Copy** in a feature's details opens a new form the same way, with
 the feature's attributes filled in.
 
+## Related records
+
+When a layer has related tables (sampling visits under a site,
+artifacts under a feature), tap the feature: its details show one card
+per related table with the count and the newest three records, newest
+first. **See all** lists the rest. The chips at the top of the details
+(**Sampling visits 11**, **Attachments 4**) jump straight to each card.
+
+The button under each card is named for what you are adding, such as
+**Add sampling visit**; the data layer owner sets that name in
+**One record is called** on the related table's settings. The form that opens says which
+feature it is for (**For SW-03 Outfall**), and the link is filled in
+for you. After **Submit** you are back on the feature, and the button
+reads **Add another sampling visit** for a run of several.
+
+Related records are only added from their feature, so a related layer
+is not offered under **+**. Records waiting to upload show **unsynced**
+and open once they are sent.
+
+The **Attachments** card shows pictures as thumbnails and other files
+(a PDF, for example) with an icon and their name.
+
 ## GNSS receivers and location details
 
 The field app uses the phone's own location by default. For better

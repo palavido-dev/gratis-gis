@@ -21,6 +21,7 @@ import { listQueue } from '@/lib/offline-store';
 import { newGlobalId, syncQueue } from '@/lib/offline-sync';
 import { type EditableLayer, FormModal } from './field-runtime';
 import type { FormModalState } from './field-surfaces';
+import { formAfterClose, formAfterSubmit, relatedParentOf } from './related-parent';
 import { useGeolocation } from './use-geolocation';
 import { GpsRequirementControl, useGpsRequirement } from './gps-requirement';
 
@@ -390,6 +391,7 @@ export function FormFirstRuntime({
                     }
                   : null,
               presetAttributes: { [parentFkColumn]: parentFeatureId },
+              relatedParent: relatedParentOf(formModal),
             })
           }
           onOpenRelated={(childLayer, feature) =>
@@ -399,9 +401,10 @@ export function FormFirstRuntime({
               featureId: feature.id,
               properties: feature.properties,
               geometry: feature.geometry,
+              relatedParent: relatedParentOf(formModal),
             })
           }
-          onClose={() => setFormModal(null)}
+          onClose={() => setFormModal(formAfterClose(formModal))}
           onSubmitted={() => {
             const done = formModal;
             setSent((rows) => [
@@ -413,7 +416,7 @@ export function FormFirstRuntime({
                 at: Date.now(),
               },
             ]);
-            setFormModal((cur) => (cur && cur.featureId === done.featureId ? null : cur));
+            setFormModal((cur) => formAfterSubmit(cur, done));
             void refreshWaiting();
           }}
           onLocalWriteApplied={() => void refreshWaiting()}

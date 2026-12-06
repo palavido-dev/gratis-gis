@@ -2182,14 +2182,14 @@ export const en = {
   // capable, so most of this copy is about where a file currently is
   // rather than about the file itself.
   fieldAttachments: {
-    heading: 'Photos and files',
-    headingCount: 'Photos and files · {count}',
+    heading: 'Attachments',
+    headingCount: 'Attachments · {count}',
     add: 'Add photo',
     addFromLibrary: 'From library',
     formatError: "This photo format cannot be used here. Set the camera to JPEG or Most Compatible and pick it again.",
     emptyCanCapture:
       'No photos yet. They are kept on this device and uploaded with the record.',
-    emptyReadOnly: 'No photos on this record.',
+    emptyReadOnly: 'No attachments on this record.',
     pendingBadge: 'On device',
     pendingBadgeTitle: 'Waiting to upload',
     discardLabel: 'Discard {name}',
@@ -2334,14 +2334,15 @@ export const en = {
     searchPlaces: 'Places',
     searching: 'Searching...',
     relatedRecordsHeading: 'Related records',
-    relatedAdd: 'Add',
-    relatedAddTitle: 'Add a new {layer} record under this feature',
-    relatedLoadError:
-      "Couldn't load existing {layer} records ({error}). Tap Add to create a new one.",
     relatedLoadErrorShort: "Couldn't load {layer} records ({error}).",
-    relatedEmpty: 'No {layer} records yet.',
     loadingEllipsis: 'Loading...',
-    relatedRowCount: '{count, plural, one {# row} other {# rows}}',
+    relatedNone: 'None yet.',
+    relatedSeeAll: 'See all {count}',
+    relatedSeeFewer: 'Show fewer',
+    relatedAddNamed: 'Add {name}',
+    relatedAddAnother: 'Add another {name}',
+    relatedParentBanner: 'For {title}',
+    relatedJumpTo: 'Jump to {section}',
   },
   // Location permission, surfaced where a thumb can reach it. Every
   // stamped position on a deployment depends on this working, so a

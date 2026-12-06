@@ -11,6 +11,7 @@ import type {
 } from '@gratis-gis/shared-types';
 import {
   collectionRequiredAccuracy,
+  relatedChildLinks,
   resolveCollectionEntry,
 } from '@gratis-gis/shared-types';
 import type { FormSchema } from '@gratis-gis/form-schema';
@@ -18,7 +19,6 @@ import type { CustomBasemap } from '@/lib/custom-basemap';
 import { apiFetch, hasSession, publicApiFetch } from '@/lib/api';
 import { getPortalFeatures } from '@/lib/portal-features';
 import { withListOrgId } from '@/lib/public-org';
-import { childLayersOf } from '@/lib/field-child-layers';
 import { FieldRuntime, type EditableLayer } from './field-runtime';
 import { FormFirstRuntime } from './form-first-runtime';
 
@@ -352,13 +352,23 @@ export default async function FieldRuntimePage(props: Props) {
     // FormModal's "Add related" affordance so a worker editing a
     // tree feature can drop an inspection under it in one tap.
     // Only the children whose parentLayerId is THIS sublayer; see
-    // childLayersOf for the legacy rows that predate that field.
-    const childLayers = childLayersOf(data.layers ?? [], sublayer.id).map((l) => ({
-      layerKey: l.id,
-      layerLabel: l.label ?? l.id,
-      geometryType: l.geometryType,
-      parentFkColumn: l.parentFkColumn as string,
-    }));
+    // relatedLinkOf for the legacy rows that predate that field. Each
+    // carries what one record is called, for "Add sampling visit".
+    const childLayers = relatedChildLinks(data.layers ?? [], sublayer.id).flatMap((link) => {
+      const l = (data.layers ?? []).find((x) => x.id === link.childLayerId);
+      if (!l) return [];
+      return [
+        {
+          layerKey: l.id,
+          layerLabel: link.label,
+          geometryType: l.geometryType,
+          parentFkColumn: link.fkColumn,
+          recordName: link.recordName,
+          ...(link.sortField !== undefined ? { sortField: link.sortField } : {}),
+          ...(link.summaryField !== undefined ? { summaryField: link.summaryField } : {}),
+        },
+      ];
+    });
     editableLayers.push({
       dataLayerId: dlItem.id,
       dataLayerTitle: dlItem.title,

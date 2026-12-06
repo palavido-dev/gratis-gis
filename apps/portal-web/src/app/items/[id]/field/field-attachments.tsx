@@ -103,6 +103,9 @@ interface Props {
    * this way.
    */
   attachmentsEnabled?: boolean;
+  /** Told the number of files shown (uploaded plus waiting), for the
+   *  feature sheet's "Attachments 4" chip. */
+  onCountChange?: (count: number) => void;
 }
 
 export function FieldAttachments({
@@ -115,6 +118,7 @@ export function FieldAttachments({
   isOnline,
   canCapture: canCaptureProp = true,
   attachmentsEnabled = true,
+  onCountChange,
 }: Props) {
   const canCapture = canCaptureProp && attachmentsEnabled;
   const [uploaded, setUploaded] = useState<ServerAttachment[]>([]);
@@ -265,6 +269,9 @@ export function FieldAttachments({
   }
 
   const total = uploaded.length + pending.length;
+  useEffect(() => {
+    onCountChange?.(total);
+  }, [onCountChange, total]);
 
   // Attachments off and nothing to show: no section at all.
   if (!attachmentsEnabled && total === 0) return null;
@@ -387,6 +394,13 @@ export function FieldAttachments({
                   </div>
                 )}
               </a>
+              {/* A file that is not a picture says what it is: a
+                  bare icon over a size told nobody which PDF it was. */}
+              {a.mime.startsWith('image/') ? null : (
+                <p className="truncate px-1.5 pt-1 text-xs text-ink-0" title={a.fileName}>
+                  {a.fileName}
+                </p>
+              )}
               <p className="truncate px-1.5 py-1 text-xs text-muted">
                 {formatBytes(a.sizeBytes)}
               </p>
