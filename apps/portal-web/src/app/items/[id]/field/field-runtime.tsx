@@ -2079,9 +2079,11 @@ export function FieldRuntime({
         .addTo(map);
     }
     const point: GeoJSON.Point = { type: 'Point', coordinates: at };
+    // On purpose at the fix: the map is following it and there is one, so the pin is the fix itself.
+    const placement: 'gps' | 'hand' = gpsFollowRef.current && gpsPositionRef.current ? 'gps' : 'hand';
     setFormModal((prev) =>
       prev && prev.mode === 'add' && prev.featureId === fm.featureId
-        ? { ...prev, geometry: point }
+        ? { ...prev, geometry: point, placement }
         : prev,
     );
   }, [pinCoordinate, pinColor]);
@@ -4323,6 +4325,8 @@ export function FormModal({
         mode: 'add';
         featureId: string;
         geometry: GeoJSON.Geometry | null;
+        /** How the point was put there: at the GPS fix on purpose, or by hand. */
+        placement?: 'gps' | 'hand';
         presetAttributes: Record<string, string>;
       }
     | {
@@ -4425,6 +4429,24 @@ export function FormModal({
     dirtyRef.current = true;
   }, []);
 
+  // Leaving the page (a reload, pull to refresh, a link, closing the tab) with a record in progress asks first:
+  // the field app keeps no draft of a record on the web, so the browser's own prompt is the safety net. A
+  // placed point or shape counts as work too, not only typed answers. Read through refs when the event fires.
+  const placedGeometryRef = useRef(false);
+  const guardAdd = modal.mode === 'add';
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (submittingRef.current) return;
+      const work = dirtyRef.current || (guardAdd && placedGeometryRef.current);
+      if (!work) return;
+      e.preventDefault();
+      // Some browsers only prompt when this is set.
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [guardAdd]);
+
   const requestCancel = useCallback(() => {
     // While a save is in flight, Cancel cannot stop it: the request
     // still lands. Ignore it rather than pretend the entry was dropped.
@@ -4456,16 +4478,21 @@ export function FormModal({
   useEffect(() => {
     setActiveGeometry(modal.geometry);
   }, [modal.geometry]);
+  placedGeometryRef.current = activeGeometry !== null;
   // The fix the point was placed at. The live fix keeps moving while the
   // form is open, so the warning and the stamp judge this one.
   const gpsPositionNow = useRef(gpsPosition);
   gpsPositionNow.current = gpsPosition;
+  // Whether the point was put at the fix on purpose (see capturePoint); read when the geometry changes.
+  const placementNow = useRef<'gps' | 'hand'>('hand');
+  placementNow.current = modal.mode === 'add' ? (modal.placement ?? 'hand') : 'hand';
   const placedFixRef = useRef<PlacedFix<GpsPosition> | null>(null);
   useEffect(() => {
     placedFixRef.current = nextPlacedFix(
       placedFixRef.current,
       activeGeometry as { type: string; coordinates?: unknown } | null,
       gpsPositionNow.current,
+      placementNow.current,
     );
   }, [activeGeometry]);
   // A new point has a position once Add point puts it at the pin

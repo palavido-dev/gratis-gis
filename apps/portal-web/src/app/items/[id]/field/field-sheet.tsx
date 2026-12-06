@@ -271,6 +271,18 @@ export function FieldSheet({
       // app. Callers that need a confirmation own that decision in
       // onClose, where they can re-open.
       onCloseRef.current();
+      // The caller may answer "keep editing" (a confirmation that
+      // resolves later), leaving the sheet open with no history entry:
+      // the next back would then leave the page with the form. Put an
+      // entry back now. If the sheet does close, the cleanup below
+      // drops this one exactly as it drops the first.
+      try {
+        const again = ++sheetSequence;
+        window.history.pushState({ __ggSheet: again }, '');
+        pushedTokenRef.current = again;
+      } catch {
+        // Same as the first push: the sheet still works without it.
+      }
     };
     window.addEventListener('popstate', onPop);
     return () => {

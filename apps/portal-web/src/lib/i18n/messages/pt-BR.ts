@@ -2231,6 +2231,7 @@ export const ptBR: Partial<CatalogShape> = {
     navTitle: 'Navegando até {name}',
     navHeadingTo: 'Rumo a',
     navWaitingForGps: 'Aguardando o GPS',
+    navSignalLost: 'Sinal de GPS perdido. Aguardando uma nova posição.',
     navArrived: 'Você chegou',
     navAccuracy: 'Precisão do GPS ±{value}',
     navStop: 'Parar a navegação',

@@ -2307,6 +2307,7 @@ export const en = {
     navTitle: 'Navigating to {name}',
     navHeadingTo: 'Heading to',
     navWaitingForGps: 'Waiting for GPS',
+    navSignalLost: 'GPS signal lost. Waiting for a new fix.',
     navArrived: "You're here",
     navAccuracy: 'GPS accuracy ±{value}',
     navStop: 'Stop navigating',
