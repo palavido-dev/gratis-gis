@@ -6,28 +6,56 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  HttpException,
+  HttpStatus,
   NotFoundException,
   Param,
   Query,
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, statfs } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { parseIntEnv } from '../common/env.js';
+import { OrgSlots } from '../common/org-slots.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import { assertAttachmentAccess } from './attachments-access.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { AdminAuditService } from '../admin/admin-audit.service.js';
+
+/**
+ * Layer-wide zips building at once in this process. Each one writes a
+ * full copy of the layer's attachments to the temp disk before it
+ * streams, so a few in parallel (or a retrying script) could fill it.
+ * Callers past the limit get a 429 and can retry.
+ */
+const ZIP_SLOTS = parseIntEnv('ATTACHMENT_ZIP_CONCURRENCY', 2, { min: 1 });
+let zipsRunning = 0;
+/** Bytes promised to zips that are building, so two cannot both count the same free space. */
+let zipBytesReserved = 0;
+const zipOrgSlots = new OrgSlots(ZIP_SLOTS);
+
+const MIB = 1024 * 1024;
+/** Most attachment bytes one download-all will zip (default 4 GiB). */
+function zipMaxBytes(): number {
+  return parseIntEnv('ATTACHMENT_ZIP_MAX_MB', 4096, { min: 1 }) * MIB;
+}
+
+function formatBytes(n: number): string {
+  if (n >= 1024 * MIB) return `${(n / (1024 * MIB)).toFixed(1)} GB`;
+  return `${Math.max(1, Math.round(n / MIB))} MB`;
+}
 
 class DeleteLayerAttachmentsDto {
   /** The layer's table name, typed by the person as confirmation. */
@@ -127,24 +155,72 @@ export class DataLayerLayerAttachmentsController {
     return layer;
   }
 
-  /** Every attachment on the layer as one zip. Owner or admin. */
+  /**
+   * Every attachment on the layer as one zip. Owner or admin.
+   *
+   * The zip is built on the API server's temp disk before it streams,
+   * so the route is limited: a tight request rate (the `?check=1` preflight the web page makes counts too), a few at a time per
+   * process (and per organization), a cap on the total size, and a
+   * check that the disk has room. A layer over the cap has to be
+   * downloaded in parts.
+   */
   @Get('zip')
+  @Throttle({ default: { limit: 6, ttl: 60_000 } })
   async downloadAll(
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,
     @Param('layerId') layerId: string,
     @Res() res: Response,
+    @Query('check') check?: string,
   ): Promise<void> {
     await this.adminLayer(user, itemId, layerId);
-    const dir = await mkdtemp(join(tmpdir(), 'layer-attachments-'));
-    const zipPath = join(dir, 'attachments.zip');
-    // Stop reading storage and drop the temp file if the browser goes
-    // away before the zip is finished.
-    const cancel = new AbortController();
-    res.on('close', () => {
-      if (!res.writableFinished) cancel.abort();
-    });
+    const total = await this.attachments.layerAttachmentBytes(itemId, layerId);
+    const max = zipMaxBytes();
+    if (total > max) {
+      throw new HttpException(
+        `This layer's attachments add up to ${formatBytes(total)}, over the ${formatBytes(max)} one download can hold. Download them a feature at a time, or ask the server's operator to raise the limit.`,
+        HttpStatus.PAYLOAD_TOO_LARGE,
+      );
+    }
+    if (zipsRunning >= ZIP_SLOTS || zipOrgSlots.atShare(user.orgId)) {
+      res.setHeader('Retry-After', '30');
+      throw new HttpException(
+        'Other attachment downloads are running right now. Try again in a minute.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    if (check === '1') {
+      // The web page asks first so a refusal can be shown as a message
+      // instead of a failed browser download. Nothing is built.
+      res.status(HttpStatus.OK).json({ bytes: total });
+      return;
+    }
+    zipsRunning += 1;
+    zipOrgSlots.take(user.orgId);
+    let reserved = 0;
+    let dir: string | undefined;
     try {
+      dir = await mkdtemp(join(tmpdir(), 'layer-attachments-'));
+      // Leave room for the zip and a margin; refuse rather than fill the disk.
+      const fs = await statfs(dir).catch(() => null);
+      if (
+        fs &&
+        fs.bavail * fs.bsize - zipBytesReserved < total * 1.1 + 256 * MIB
+      ) {
+        throw new HttpException(
+          'The server does not have room to build this download right now. Try again later.',
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
+      }
+      reserved = total;
+      zipBytesReserved += reserved;
+      const zipPath = join(dir, 'attachments.zip');
+      // Stop reading storage and drop the temp file if the browser goes
+      // away before the zip is finished.
+      const cancel = new AbortController();
+      res.on('close', () => {
+        if (!res.writableFinished) cancel.abort();
+      });
       await this.attachments.zipForLayer(
         itemId,
         layerId,
@@ -159,7 +235,10 @@ export class DataLayerLayerAttachmentsController {
       res.setHeader('X-Content-Type-Options', 'nosniff');
       await pipeline(createReadStream(zipPath), res);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      zipsRunning -= 1;
+      zipBytesReserved -= reserved;
+      zipOrgSlots.release(user.orgId);
+      if (dir) await rm(dir, { recursive: true, force: true });
     }
   }
 

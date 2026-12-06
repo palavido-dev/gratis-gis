@@ -481,6 +481,15 @@ export class DataLayerAttachmentsService {
     }
   }
 
+  /** Total stored bytes of every attachment on a layer. */
+  async layerAttachmentBytes(itemId: string, layerId: string): Promise<number> {
+    const agg = await this.prisma.featureAttachment.aggregate({
+      where: { itemId, layerId },
+      _sum: { sizeBytes: true },
+    });
+    return Number(agg._sum.sizeBytes ?? 0);
+  }
+
   /**
    * Write every attachment on a layer into a zip at `destPath`, as
    * `<featureId>/<attachmentId>-<fileName>`. An object that is gone
