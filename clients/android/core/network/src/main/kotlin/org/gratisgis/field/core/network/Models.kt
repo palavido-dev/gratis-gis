@@ -106,6 +106,21 @@ fun ItemSummary.hasMap(): Boolean {
   return v.isString && v.content.isNotEmpty()
 }
 
+/** One layer a form-first collection collects into (`data.targets[]`): a data_layer item and its sublayer key. */
+data class CollectionTarget(val dataLayerId: String, val layerKey: String?)
+
+/** The layers a form-first collection lists in `data.targets`, in order. Empty when there are none. */
+fun ItemSummary.targets(): List<CollectionTarget> =
+  (data?.get("targets") as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { t ->
+    val o = t as? JsonObject ?: return@mapNotNull null
+    val id = (o["dataLayerId"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+      ?: return@mapNotNull null
+    CollectionTarget(id, (o["layerKey"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() })
+  }
+
+/** True when the app can open this collection: it has a map, or it lists the layers it collects into. */
+fun ItemSummary.isUsable(): Boolean = hasMap() || targets().isNotEmpty()
+
 /**
  * One observation from `GET .../layers/{key}/delta?since=N`
  * (R1-layer-delta-sync / #328). `entity` is the stable feature id

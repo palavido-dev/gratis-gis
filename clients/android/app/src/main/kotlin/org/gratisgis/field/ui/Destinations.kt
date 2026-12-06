@@ -21,6 +21,18 @@ data object Main : NavKey
 data class CollectionDestination(val collectionId: String, val showDrafts: Boolean = false) : NavKey
 
 /**
+ * A form-first collection's form, full screen with no map: a new record on a table, or a draft of one
+ * ([draftId]) being resumed. Submitting queues the record like any other; backing out keeps it as a draft.
+ */
+@Serializable
+data class FormEntryDestination(
+  val collectionId: String,
+  val dataLayerId: String,
+  val layerKey: String,
+  val draftId: String? = null,
+) : NavKey
+
+/**
  * 1j: the camera, for one form question of one feature. Built by A1.
  * The photos come back through the `PhotoResultHolder`, keyed by
  * [questionKey], not through this key.

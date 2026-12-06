@@ -32,11 +32,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.gratisgis.field.R
 import org.gratisgis.field.core.database.DraftEntity
+import org.gratisgis.field.core.database.LayerEntity
+import org.gratisgis.field.feature.outbox.OutboxStatus
+import org.gratisgis.field.feature.outbox.R as OutboxR
+import org.gratisgis.field.feature.sync.CollectionEntry
 import java.time.Instant
 
 /**
  * One collection: take it offline, open it on the map, and carry on with
- * drafts. Adding a feature is on the map, where the place is chosen.
+ * drafts. Adding a feature is on the map, where the place is chosen. A
+ * form-first collection (forms and tables, no place to choose) is the start
+ * screen instead: New survey, then Drafts and what is waiting to send.
  */
 @Composable
 fun CollectionScreen(
@@ -46,6 +52,10 @@ fun CollectionScreen(
   onOpenOfflineAreas: () -> Unit,
   onResumeDraft: (DraftEntity) -> Unit,
   modifier: Modifier = Modifier,
+  /** A form-first collection: start a new record on this table, on its own full screen. */
+  onNewRecord: (LayerEntity) -> Unit = {},
+  /** Opens the Outbox, for the records waiting on this page. */
+  onOpenOutbox: () -> Unit = {},
   /** Opened from the "N drafts" chip: bring the drafts into view. */
   scrollToDrafts: Boolean = false,
 ) {
@@ -99,33 +109,38 @@ fun CollectionScreen(
       p.shortfalls.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 
-    if (downloaded) {
-      Button(onClick = onOpenMap, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.open_map")) {
-        Text(stringResource(R.string.collection_open_map))
-      }
-      OutlinedButton(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
-        Text(stringResource(R.string.collection_update))
-      }
+    if (s.opens == CollectionEntry.Form) {
+      FormStart(s, online, downloaded, onOpenMap, onNewRecord, viewModel)
     } else {
-      Button(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
-        Text(stringResource(R.string.collection_download))
+      if (downloaded) {
+        Button(onClick = onOpenMap, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.open_map")) {
+          Text(stringResource(R.string.collection_open_map))
+        }
+        OutlinedButton(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
+          Text(stringResource(R.string.collection_update))
+        }
+      } else {
+        Button(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
+          Text(stringResource(R.string.collection_download))
+        }
+        // Offline the map could only show a different collection, so say why it is grey instead.
+        OutlinedButton(onClick = onOpenMap, enabled = !s.busy && online, modifier = Modifier.fillMaxWidth().testTag("collection.open_online")) {
+          Text(stringResource(R.string.collection_open_online))
+        }
+        if (!online) {
+          Text(
+            stringResource(R.string.collection_open_online_needs_connection),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("collection.open_online.reason"),
+          )
+        }
+        Text(stringResource(R.string.collection_open_map_needs_download), style = MaterialTheme.typography.bodySmall)
       }
-      // Offline the map could only show a different collection, so say why it is grey instead.
-      OutlinedButton(onClick = onOpenMap, enabled = !s.busy && online, modifier = Modifier.fillMaxWidth().testTag("collection.open_online")) {
-        Text(stringResource(R.string.collection_open_online))
-      }
-      if (!online) {
-        Text(
-          stringResource(R.string.collection_open_online_needs_connection),
-          style = MaterialTheme.typography.bodySmall,
-          modifier = Modifier.testTag("collection.open_online.reason"),
-        )
-      }
-      Text(stringResource(R.string.collection_open_map_needs_download), style = MaterialTheme.typography.bodySmall)
-    }
 
-    OutlinedButton(onClick = onOpenOfflineAreas, modifier = Modifier.fillMaxWidth().testTag("collection.offline_areas")) {
-      Text(stringResource(R.string.collection_offline_areas))
+      OutlinedButton(onClick = onOpenOfflineAreas, modifier = Modifier.fillMaxWidth().testTag("collection.offline_areas")) {
+        Text(stringResource(R.string.collection_offline_areas))
+      }
+
     }
 
     if (s.drafts.isNotEmpty()) {
@@ -148,6 +163,27 @@ fun CollectionScreen(
               Text(stringResource(R.string.collection_draft_discard))
             }
           }
+        }
+      }
+    }
+    if (s.opens == CollectionEntry.Form && s.queued.isNotEmpty()) {
+      Text(stringResource(R.string.collection_waiting_title), style = MaterialTheme.typography.titleMedium)
+      s.queued.forEach { q ->
+        val layerLabel = s.layers.firstOrNull { it.layerKey == q.layerKey }?.label ?: stringResource(R.string.collection_draft_unknown_layer)
+        val status = stringResource(
+          when (q.status) {
+            OutboxStatus.Waiting -> OutboxR.string.outbox_status_waiting
+            OutboxStatus.Sending -> OutboxR.string.outbox_status_sending
+            OutboxStatus.Failed -> OutboxR.string.outbox_status_failed
+            OutboxStatus.Conflict -> OutboxR.string.outbox_status_conflict
+          },
+        )
+        Card(onClick = onOpenOutbox, modifier = Modifier.fillMaxWidth().testTag("collection.queued")) {
+          Text(
+            stringResource(R.string.collection_queued_row, layerLabel, status, stamp(q.queuedAt)),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(12.dp),
+          )
         }
       }
     }
@@ -206,4 +242,51 @@ private fun RemoveDialog(ask: RemoveAsk, onConfirm: () -> Unit, onCancel: () -> 
     },
     modifier = Modifier.testTag("collection.remove.dialog"),
   )
+}
+
+/**
+ * The start screen of a form-first collection: a New survey button for each table that takes records
+ * (one form: one big button), getting the forms ready first when the collection is not on the device,
+ * and the download that makes it work without a signal. The map is one tap away when the collection has one.
+ */
+@Composable
+private fun FormStart(
+  s: CollectionState,
+  online: Boolean,
+  downloaded: Boolean,
+  onOpenMap: () -> Unit,
+  onNewRecord: (LayerEntity) -> Unit,
+  viewModel: CollectionViewModel,
+) {
+  val ready = s.formLayers.isNotEmpty()
+  if (ready) {
+    s.formLayers.forEach { layer ->
+      Button(
+        onClick = { onNewRecord(layer) },
+        enabled = !s.busy,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("collection.new_record"),
+      ) {
+        Text(if (s.formLayers.size == 1) stringResource(R.string.collection_new_survey) else stringResource(R.string.collection_new_named, layer.label))
+      }
+    }
+  } else {
+    // Nothing on the device to fill in yet: fetch the forms (no records, no map) so the person can start now.
+    Button(
+      onClick = { viewModel.prepareOnline { } },
+      enabled = !s.busy && !s.preparing && online,
+      modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("collection.start_online"),
+    ) {
+      Text(stringResource(R.string.collection_start_online))
+    }
+    if (!online) Text(stringResource(R.string.collection_open_online_needs_connection), style = MaterialTheme.typography.bodySmall)
+    if (s.preparing) LinearProgressIndicator(Modifier.fillMaxWidth())
+  }
+  OutlinedButton(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
+    Text(stringResource(if (downloaded) R.string.collection_update else R.string.collection_download))
+  }
+  if (s.hasMap) {
+    OutlinedButton(onClick = onOpenMap, enabled = !s.busy && (downloaded || online), modifier = Modifier.fillMaxWidth().testTag("collection.open_map")) {
+      Text(stringResource(R.string.collection_open_map))
+    }
+  }
 }

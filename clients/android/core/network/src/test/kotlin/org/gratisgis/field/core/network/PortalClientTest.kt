@@ -52,17 +52,18 @@ class PortalClientTest {
   }
 
   @Test
-  fun collectionsWithoutAMapAreLeftOutOfTheList() = runTest {
+  fun collectionsWithNeitherMapNorTargetsAreLeftOutOfTheList() = runTest {
     val engine = MockEngine {
       respond(
         """[{"id":"a","title":"A","type":"data_collection","data":{"mapId":"m1"}},
-           {"id":"b","title":"B","type":"data_collection","data":{"targets":[],"entry":"form"}}]""",
+           {"id":"b","title":"B","type":"data_collection","data":{"targets":[],"entry":"form"}},
+           {"id":"c","title":"C","type":"data_collection","data":{"entry":"form","targets":[{"dataLayerId":"d1","layerKey":"t"}]}}]""",
         HttpStatusCode.OK,
         jsonHeaders,
       )
     }
     PortalClient("https://portal.example/api", FakeTokens("tok"), engine).use { client ->
-      assertEquals(listOf("a"), client.listCollections().map { it.id })
+      assertEquals(listOf("a", "c"), client.listCollections().map { it.id })
     }
   }
 
