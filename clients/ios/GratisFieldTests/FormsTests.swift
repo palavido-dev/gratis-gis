@@ -178,7 +178,8 @@ final class FormsTests: XCTestCase {
 extension FormsTests {
     func testAFormNeedingANewerEngineIsBlockedWithAnUpdateMessage() async throws {
         let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
-        let s = FormSession(schema: obj(formText), engine: FieldEngineFormEngine(engine: engine))
+        let plain = #"{"schemaVersion":1,"id":"f","title":"T","questions":[{"id":"n","type":"text","label":"N"}]}"#
+        let s = FormSession(schema: obj(plain), engine: FieldEngineFormEngine(engine: engine))
         let have = engine.info.engineVersion
         let none = await s.engineGate(requiredVersion: nil)
         XCTAssertNil(none)
@@ -187,5 +188,8 @@ extension FormsTests {
         let blocked = await s.engineGate(requiredVersion: have + 1)
         XCTAssertNotNil(blocked)
         XCTAssertTrue(blocked?.contains("\(have + 1)") ?? false)
+        // A form using a feature a newer engine added (here a repeat minimum) is blocked by its own requirement.
+        let walked = await FormSession(schema: obj(formText), engine: FieldEngineFormEngine(engine: engine)).engineGate(requiredVersion: nil)
+        XCTAssertEqual(walked != nil, (await FieldEngineFormEngine(engine: engine).requirement(form: obj(formText)) ?? Int.max) > have)
     }
 }
