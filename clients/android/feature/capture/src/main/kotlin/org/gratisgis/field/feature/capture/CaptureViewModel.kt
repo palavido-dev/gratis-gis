@@ -91,13 +91,18 @@ class CaptureViewModel(
   val resumable: StateFlow<PlacementCheckpoint?> = _resumable
 
   /** Look for a shape left behind. Call once the signed-in account is known. */
-  fun loadResumable(draftExists: suspend (String) -> Boolean = { false }) {
+  fun loadResumable(openFormFor: String? = null, draftExists: suspend (String) -> Boolean = { false }) {
     viewModelScope.launch {
       if (_state.value.phase != CapturePhase.Idle) return@launch
       val cp = runCatching { checkpoints.load() }.getOrNull()
       // A finished shape whose form already wrote its draft is in the drafts list: nothing to offer.
       val placedId = cp?.placedId
-      if (placedId != null && runCatching { draftExists(placedId) }.getOrDefault(false)) {
+      if (placedId != null && placedId == openFormFor) {
+        // Its form is reopening right now (the app was killed with it open): not an offer. The file stays
+        // until that form has written its draft, and [placementHandedOn] then clears it.
+        handedOnId = placedId
+        _resumable.value = null
+      } else if (placedId != null && runCatching { draftExists(placedId) }.getOrDefault(false)) {
         checkpointLock.withLock { runCatching { checkpoints.save(null) } }
         _resumable.value = null
       } else {

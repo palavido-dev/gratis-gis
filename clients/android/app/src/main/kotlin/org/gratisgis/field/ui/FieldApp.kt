@@ -362,7 +362,9 @@ private fun MapTab(
 
   // An unfinished shape from an earlier run is offered once the account is known.
   LaunchedEffect(state.signedInAs) {
-    if (state.signedInAs != null) captureVm.loadResumable { id -> withContext(Dispatchers.IO) { app.db.drafts().get(id) != null } }
+    if (state.signedInAs != null) captureVm.loadResumable(openFormFor = PendingPlacement.fromJson(pendingText)?.id) { id ->
+      withContext(Dispatchers.IO) { app.db.drafts().get(id) != null }
+    }
   }
 
   // The layers of the collection on screen that can take a new feature.

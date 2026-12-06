@@ -164,6 +164,17 @@ class PlacementCheckpointTest {
   }
 
   @Test
+  fun aShapeWhoseFormIsReopeningIsNotOfferedAndIsClearedOnceItsDraftIsWritten() {
+    store.saved = PlacementCheckpoint("dl/lines", listOf(LatLon(40.0, -75.0), LatLon(40.001, -75.0)), streamed = false, placedId = "feature-1")
+    val v = vm()
+    v.loadResumable(openFormFor = "feature-1") { false }
+    assertNull("no duplicate offer while the form reopens", v.resumable.value)
+    assertNotNull("kept until the draft is written", store.saved)
+    v.placementHandedOn("feature-1")
+    assertNull(store.saved)
+  }
+
+  @Test
   fun aShapeIsNotOfferedWhileAnotherIsBeingPlaced() {
     val a = vm()
     a.start()
