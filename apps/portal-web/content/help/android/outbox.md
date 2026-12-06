@@ -45,6 +45,11 @@ which layer and when.
 - **Conflict**: someone else changed the feature before your edit
   arrived. These are under **Needs you**.
 
+A photo the portal refuses (for example, the layer has attachments
+turned off) is listed under **Photos the portal refused**, with the
+reason. **Retry** puts it back in line. **Discard** deletes it from the
+phone (tap twice to confirm). It counts in the summary until you decide.
+
 **Sync now** sends everything waiting. Sending also happens in the
 background when a connection returns. Photos upload after the record
 they belong to.

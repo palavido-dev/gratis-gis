@@ -15,6 +15,8 @@ data class DrainContext(
   val scope: AccountScope,
   /** The captured photos, uploaded with the feature they belong to. */
   val blobs: BlobStore,
+  /** Whether [scope] is still who is signed in; checked before each row is sent. */
+  val sessionMatches: (AccountScope) -> Boolean = { true },
 )
 
 /**
