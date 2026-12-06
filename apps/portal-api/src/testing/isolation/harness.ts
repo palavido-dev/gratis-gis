@@ -465,7 +465,7 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
   // that sets its own base domain (the operator spec) keeps it.
   if (opts.baseDomain !== undefined) {
     setEnv('CLOUD_BASE_DOMAIN', opts.baseDomain);
-    setEnv('OPERATOR_TENANT_SCHEME', 'http');
+    setEnv('OPERATOR_TENANT_SCHEME', 'https');
   }
   resetTenancyModeForTests();
 
