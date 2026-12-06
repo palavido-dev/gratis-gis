@@ -309,7 +309,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/admin/import-ago/oauth/start': read({
     body: (victim) => ({
       connectionId: victim.jobs.agoConnection,
-      redirectUri: 'https://portal.example.test/admin/migrations/from-ago/callback',
+      redirectUri: `${orgBaseUrl(victim.slug)}/admin/migrations/from-ago/callback`,
     }),
     single: { check: 'skip', reason: 'single mode has no org boundary; rows have no owner' },
   }),

@@ -16,7 +16,7 @@ import { Prisma, type AgoExportJob } from '@prisma/client';
 import { AdminAuditService } from '../admin/admin-audit.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
-import { currentBaseUrl, currentHost } from '../common/tenant-host.js';
+import { expectedRedirectOrigin } from '../common/redirect-origin.js';
 import { LeaderElectionService } from '../cron/leader-election.service.js';
 import { DataLayerEngine } from '../engine/data-layer.js';
 import { AgoConnectionsService } from '../import-ago/connections.service.js';
@@ -671,26 +671,6 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
       where: { encryptedToken: { not: null }, tokenExpiresAt: { lt: new Date() } },
       data: { encryptedToken: null, tokenIv: null },
     });
-  }
-}
-
-/**
- * The origin the sign-in page must send the admin back to: the address
- * of the org the request came in on when requests are routed by
- * address, else the configured portal address. Null when neither is
- * known, so the caller refuses instead of accepting any address.
- */
-export function expectedRedirectOrigin(): string | null {
-  const portalBase = process.env.PORTAL_BASE_URL?.trim();
-  const publicUrl = process.env.PUBLIC_URL?.trim();
-  let base: string;
-  if (currentHost() || portalBase) base = currentBaseUrl();
-  else if (publicUrl) base = publicUrl;
-  else return null;
-  try {
-    return new URL(base).origin;
-  } catch {
-    return null;
   }
 }
 
