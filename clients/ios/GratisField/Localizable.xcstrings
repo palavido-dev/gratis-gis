@@ -707,31 +707,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Photos you take in the app are also copied to your phone's gallery, in a GratisGIS album. The app keeps its own copy either way. Needs Android 10 or newer."
+            "value": "Photos you take in the app are also copied, with their location, to your phone's gallery, in a GratisGIS album. The app keeps its own copy either way. Needs Android 10 or newer."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les photos prises dans l'app sont aussi copiées dans la galerie du téléphone, dans un album GratisGIS. L'app garde de toute façon sa propre copie. Nécessite Android 10 ou plus récent."
+            "value": "Les photos prises dans l'app sont aussi copiées, avec leur position, dans la galerie du téléphone, dans un album GratisGIS. L'app garde de toute façon sa propre copie. Nécessite Android 10 ou plus récent."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las fotos que tomes en la app se copian además a la galería del teléfono, en un álbum GratisGIS. La app conserva su propia copia en cualquier caso. Requiere Android 10 o posterior."
+            "value": "Las fotos que tomes en la app se copian además, con su ubicación, a la galería del teléfono, en un álbum GratisGIS. La app conserva su propia copia en cualquier caso. Requiere Android 10 o posterior."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fotos, die Sie in der App aufnehmen, werden zusätzlich in die Galerie Ihres Telefons kopiert, in ein Album namens GratisGIS. Die App behält in jedem Fall eine eigene Kopie. Erfordert Android 10 oder neuer."
+            "value": "Fotos, die Sie in der App aufnehmen, werden zusätzlich mit ihrem Standort in die Galerie Ihres Telefons kopiert, in ein Album namens GratisGIS. Die App behält in jedem Fall eine eigene Kopie. Erfordert Android 10 oder neuer."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As fotos tiradas no app também são copiadas para a galeria do telefone, em um álbum GratisGIS. O app mantém a própria cópia de qualquer forma. Requer Android 10 ou mais recente."
+            "value": "As fotos tiradas no app também são copiadas, com a localização, para a galeria do telefone, em um álbum GratisGIS. O app mantém a própria cópia de qualquer forma. Requer Android 10 ou mais recente."
           }
         }
       }

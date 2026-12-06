@@ -70,7 +70,7 @@
     <string name="account_keep_awake">Keep the screen on</string>
     <string name="account_keep_awake_hint">The screen stays awake while the app is open. It uses more battery.</string>
     <string name="account_save_gallery">Also save photos to the gallery</string>
-    <string name="account_save_gallery_hint">Photos you take in the app are also copied to your phone\'s gallery, in a GratisGIS album. The app keeps its own copy either way. Needs Android 10 or newer.</string>
+    <string name="account_save_gallery_hint">Photos you take in the app are also copied, with their location, to your phone\'s gallery, in a GratisGIS album. The app keeps its own copy either way. Needs Android 10 or newer.</string>
     <string name="offline_free_space">%1$s free on this device. Check before you download.</string>
     <string name="account_snap">Snap to features</string>
     <string name="account_snap_hint">The pin jumps onto a nearby vertex or edge of another feature, and its ring turns magenta when it will.</string>
