@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+/// One collection's offline areas: the prepared areas the portal lists, whether each is on this device and
+/// current, and download, update or delete for each.
+struct OfflineAreasScreen: View {
+    @StateObject private var model: OfflineAreasViewModel
+    @State private var toDelete: AreaRow?
+
+    init(model: OfflineAreasViewModel) {
+        _model = StateObject(wrappedValue: model)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s12) {
+                if !model.portalReachable {
+                    Banner("offline_no_connection", tone: .warn, systemImage: "wifi.slash")
+                }
+                if let failure = model.failure {
+                    Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),
+                           tone: .danger, systemImage: "exclamationmark.triangle")
+                }
+                if model.loading {
+                    HStack(spacing: Spacing.s12) {
+                        ProgressView()
+                        Text("offline_loading").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                    }
+                } else if model.rows.isEmpty {
+                    Text("offline_empty").font(FieldFont.body).foregroundStyle(Contour.muted)
+                } else {
+                    ForEach(model.rows) { row in card(row) }
+                }
+                if let free = Self.freeSpace() {
+                    Text(String(format: String(localized: "offline_free_space"), StorageModel.formatBytes(free)))
+                        .font(FieldFont.caption).foregroundStyle(Contour.muted)
+                }
+                Text("offline_footer").font(FieldFont.caption).foregroundStyle(Contour.muted)
+            }
+            .padding(Spacing.gutter)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Contour.surface0)
+        .navigationTitle("offline_areas_title")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await model.load() }
+        .confirmationDialog("offline_delete_title", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
+                            titleVisibility: .visible) {
+            Button("offline_delete", role: .destructive) {
+                if let row = toDelete { Task { await model.delete(row) } }
+                toDelete = nil
+            }
+            Button("offline_cancel", role: .cancel) { toDelete = nil }
+        } message: {
+            Text(String(format: String(localized: "offline_delete_body"), toDelete?.name ?? ""))
+        }
+    }
+
+    private func card(_ row: AreaRow) -> some View {
+        let busy = model.busyAreaId == row.areaId
+        return VStack(alignment: .leading, spacing: Spacing.s8) {
+            HStack {
+                Text(verbatim: row.name).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                Spacer()
+                Text(Self.stateTitle(row.state)).font(FieldFont.caption).foregroundStyle(Contour.muted)
+            }
+            if let meta = Self.meta(row) {
+                Text(verbatim: meta).font(FieldFont.caption).foregroundStyle(Contour.muted)
+            }
+            if let why = row.failure, row.state == .failed {
+                Text(verbatim: why).font(FieldFont.caption).foregroundStyle(Contour.danger)
+            }
+            if busy {
+                HStack(spacing: Spacing.s12) {
+                    ProgressView()
+                    Text(model.percent.map { String(format: String(localized: "offline_downloading_percent"), row.name, $0) }
+                         ?? String(format: String(localized: "offline_downloading"), row.name))
+                        .font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                }
+                Text("offline_continues").font(FieldFont.caption).foregroundStyle(Contour.muted)
+            } else {
+                HStack(spacing: Spacing.s12) {
+                    if row.canDownload {
+                        Button("offline_download") { Task { await model.download(row) } }.buttonStyle(.borderedProminent)
+                    }
+                    if row.canUpdate {
+                        Button("offline_update") { Task { await model.download(row) } }.buttonStyle(.borderedProminent)
+                    }
+                    if row.canDelete {
+                        Button("offline_delete", role: .destructive) { toDelete = row }.buttonStyle(.bordered)
+                    }
+                }
+                .disabled(model.busyAreaId != nil)
+            }
+        }
+        .padding(Spacing.s12)
+        .background(Contour.surface1)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.lg))
+    }
+
+    static func stateTitle(_ state: AreaState) -> LocalizedStringKey {
+        switch state {
+        case .ready: return "offline_state_ready"
+        case .updateAvailable: return "offline_state_update"
+        case .notDownloaded: return "offline_state_not_downloaded"
+        case .preparing: return "offline_state_preparing_short"
+        case .failed: return "offline_state_failed_short"
+        case .onDeviceOnly: return "offline_state_device_only"
+        }
+    }
+
+    /// "12.3 MB, zoom 8 to 14, downloaded Dec 5, 2026".
+    static func meta(_ row: AreaRow) -> String? {
+        var parts: [String] = []
+        if let size = row.sizeBytes { parts.append(StorageModel.formatBytes(size)) }
+        if let lo = row.minZoom, let hi = row.maxZoom { parts.append(String(format: String(localized: "offline_meta_zoom"), lo, hi)) }
+        if let when = row.downloadedAt {
+            parts.append(String(format: String(localized: "offline_meta_downloaded"), CollectionScreen.display(when)))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    static func freeSpace() -> Int64? {
+        let url = URL(fileURLWithPath: NSHomeDirectory())
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage
+    }
+}

@@ -12,6 +12,8 @@ struct AccountScreen: View {
     @State private var gpsText = ""
     @State private var gpsInvalid = false
     @State private var engineLines: [String] = []
+    @State private var storage: StorageReport?
+    @State private var storageLoaded = false
     @State private var basemapCheck: String?
     @State private var basemapChecking = false
 
@@ -56,6 +58,32 @@ struct AccountScreen: View {
                     }
                 }
             }
+            Section("account_storage_title") {
+                if !storageLoaded {
+                    Text("account_storage_loading").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                } else if let storage, storage.totalBytes > 0 {
+                    Text(String(format: String(localized: "account_storage_total"), StorageModel.formatBytes(storage.totalBytes)))
+                        .font(FieldFont.rowTitle)
+                    StorageBar(shares: storage.barShares)
+                    ForEach(storage.collections) { c in
+                        HStack {
+                            Text(verbatim: c.title).font(FieldFont.secondary)
+                            Spacer()
+                            Text(verbatim: StorageModel.formatBytes(c.totalBytes)).font(FieldFont.mono).foregroundStyle(Contour.muted)
+                        }
+                    }
+                    if storage.otherBytes > 0 {
+                        HStack {
+                            Text("account_legend_other").font(FieldFont.secondary)
+                            Spacer()
+                            Text(verbatim: StorageModel.formatBytes(storage.otherBytes)).font(FieldFont.mono).foregroundStyle(Contour.muted)
+                        }
+                    }
+                    Text("account_storage_note").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                } else {
+                    Text("account_storage_empty").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                }
+            }
             Section("Engine") {
                 ForEach(Array(engineLines.enumerated()), id: \.offset) { _, line in
                     Text(line).font(FieldFont.mono)
@@ -85,6 +113,8 @@ struct AccountScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             if let v = settings.gpsRequiredM { gpsText = Self.format(v) }
+            storage = await model.storageReport()
+            storageLoaded = true
             engineLines = await Task.detached { Self.loadEngineLines() }.value
         }
     }
@@ -124,5 +154,26 @@ struct AccountScreen: View {
         } catch {
             return ["\(error)"]
         }
+    }
+}
+
+/// The storage bar: maps, data, unsent work, other accounts, as shares of the total.
+private struct StorageBar: View {
+    let shares: [Double]
+    private let colors: [Color] = [Contour.info, Contour.success, Contour.warn, Contour.muted]
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                ForEach(Array(shares.enumerated()), id: \.offset) { i, share in
+                    Rectangle().fill(colors[i % colors.count]).frame(width: geo.size.width * CGFloat(max(0, share)))
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(height: 8)
+        .background(Contour.surface2)
+        .clipShape(Capsule())
+        .accessibilityHidden(true)
     }
 }

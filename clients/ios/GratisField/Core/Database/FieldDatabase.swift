@@ -200,6 +200,44 @@ final class FieldDatabase {
 
     func upsert(_ row: OfflinePackageRecord) async throws { try await queue.write { db in try row.save(db) } }
 
+    /// Forget one area's package row. The caller removes the file.
+    func deletePackage(collectionId: String, areaId: String) async throws {
+        try await queue.write { db in
+            _ = try OfflinePackageRecord.filter(Column("collectionId") == collectionId && Column("areaId") == areaId).deleteAll(db)
+        }
+    }
+
+    /// Bytes held per collection, for the storage screen. Text columns are measured as bytes (cast to a blob
+    /// first, since SQLite's LENGTH counts characters on text), so the sums are close to what the database
+    /// file holds without being exact: the file also carries indexes and free pages.
+    func packageBytes() async throws -> [CollectionBytes] {
+        try await collectionBytes("SELECT collectionId, SUM(sizeBytes) AS bytes FROM offline_package GROUP BY collectionId")
+    }
+
+    func featureBytes() async throws -> [CollectionBytes] {
+        try await collectionBytes("SELECT collectionId, SUM(LENGTH(CAST(featureJson AS BLOB))) AS bytes FROM feature GROUP BY collectionId")
+    }
+
+    /// The collection item and its layer schemas. (Forms are shared by id between collections, so they
+    /// are not counted against any one.)
+    func schemaBytes() async throws -> [CollectionBytes] {
+        try await collectionBytes("""
+            SELECT collectionId, SUM(bytes) AS bytes FROM (
+                SELECT id AS collectionId, LENGTH(CAST(dataJson AS BLOB)) AS bytes FROM collection
+                UNION ALL
+                SELECT collectionId, LENGTH(CAST(fieldsJson AS BLOB)) AS bytes FROM layer
+            ) GROUP BY collectionId
+            """)
+    }
+
+    private func collectionBytes(_ sql: String) async throws -> [CollectionBytes] {
+        try await queue.read { db in
+            try Row.fetchAll(db, sql: sql).map { row in
+                CollectionBytes(collectionId: row["collectionId"], bytes: row["bytes"] ?? 0)
+            }
+        }
+    }
+
     func packages(collectionId: String) async throws -> [OfflinePackageRecord] {
         try await queue.read { db in try OfflinePackageRecord.filter(Column("collectionId") == collectionId).fetchAll(db) }
     }

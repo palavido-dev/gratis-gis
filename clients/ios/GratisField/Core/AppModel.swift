@@ -105,6 +105,37 @@ final class AppModel: ObservableObject {
         return try await downloader.download(item, scope: scope, onProgress: onProgress)
     }
 
+    /// The offline areas screen's model for one collection.
+    func makeOfflineAreasModel(collectionId: String) -> OfflineAreasViewModel {
+        let supportDir = (try? FieldDatabase.supportDirectory()) ?? FileManager.default.temporaryDirectory
+        return OfflineAreasViewModel(
+            collectionId: collectionId, db: database, supportDir: supportDir,
+            fetchAreas: { [weak self] in
+                guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+                return try await client.listOfflineAreas(collectionId: collectionId)
+            },
+            makeDownloader: { [weak self] in
+                guard let self, let client = self.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+                if self.engine == nil { self.engine = try FieldEngine.load() }
+                guard let engine = self.engine else { throw CancellationError() }
+                return OfflineDownloader(
+                    api: client, db: self.database, supportDir: supportDir,
+                    schemaHash: { try await engine.schemaHash(fields: $0) },
+                    deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+            })
+    }
+
+    /// What the account holds on this device, for the Account screen's storage block.
+    func storageReport() async -> StorageReport? {
+        guard let scope = await accountScope() else { return nil }
+        let all = (try? await database.allCollections()) ?? []
+        let owned = all.filter { scope.ownsCollection($0) }
+        let packages = (try? await database.packageBytes()) ?? []
+        let features = (try? await database.featureBytes()) ?? []
+        let schema = (try? await database.schemaBytes()) ?? []
+        return StorageModel.build(owned: owned, packages: packages, features: features, schema: schema)
+    }
+
     func makeMapRepository() -> MapRepository {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         return MapRepository(
