@@ -3237,10 +3237,11 @@ export const en = {
     intro:
       'Collectors who can only edit records they submitted may change or delete them for this long after the portal received them. The clock is the portal\'s, not the phone\'s. Owners, admins and people with edit access to all records are not limited.',
     label: 'Edit window',
+    unlimited: 'No limit (default)',
     never: 'Never (no editing after submitting)',
     d1: '1 day',
     d7: '7 days',
-    d30: '30 days (default)',
+    d30: '30 days',
     d90: '90 days',
     y1: '1 year',
     custom: 'Custom ({value})',

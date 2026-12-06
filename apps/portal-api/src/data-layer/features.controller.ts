@@ -2374,7 +2374,9 @@ export class DataLayerFeaturesController {
       dataCollectionId,
       itemId,
     );
-    return dc ? { window: dc.ownEditWindow } : undefined;
+    // No window set means no limit: nothing to enforce or report.
+    if (!dc || dc.ownEditWindow === undefined) return undefined;
+    return { window: dc.ownEditWindow };
   }
 
   /**

@@ -3093,10 +3093,11 @@ export const fr: Partial<CatalogShape> = {
     intro:
       'Les collecteurs qui ne peuvent modifier que les enregistrements qu\'ils ont soumis peuvent les changer ou les supprimer pendant cette durée après leur réception par le portail. C\'est l\'horloge du portail qui compte, pas celle du téléphone. Les propriétaires, les administrateurs et les personnes autorisées à modifier tous les enregistrements ne sont pas limités.',
     label: 'Fenêtre de modification',
+    unlimited: 'Aucune limite (par défaut)',
     never: 'Jamais (pas de modification après l\'envoi)',
     d1: '1 jour',
     d7: '7 jours',
-    d30: '30 jours (par défaut)',
+    d30: '30 jours',
     d90: '90 jours',
     y1: '1 an',
     custom: 'Personnalisée ({value})',

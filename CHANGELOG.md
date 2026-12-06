@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Data collections: the Editing your own records limit is now off by default. A collector whose edit access covers only their own records can change them at any time, as before 2.1.0. Choose 1, 7, 30 or 90 days, a year, or never on the data collection's page to limit it. A data collection that already has a window set keeps it; one that never set it, including every existing one that got the 30 day default in 2.1.0, has no limit again. The Android field app follows the same default.
 - Android field app: the "Not downloaded" notice on a collection drawn from the portal can now be dismissed, and it says the map is live and needs a connection, with Open collection to go and download it for offline use.
 - Android field app: the map's Layers sheet has two tabs, Layers and Basemaps, so the basemaps are no longer lost below a long layer list. Basemaps show as cards with a small picture of each (a tile or a small render of the style, kept for offline), its name, and a tick on the chosen one.
 - Android field app: the compass (north arrow) button moved from the top right into the bottom thumb stack with Layers and My location (bottom left when left-handed), so it no longer crowds the Navigate card.

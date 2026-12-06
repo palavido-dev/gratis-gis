@@ -3091,10 +3091,11 @@ export const de: Partial<CatalogShape> = {
     intro:
       'Erfasser, die nur selbst eingereichte Datensätze bearbeiten dürfen, können diese so lange ändern oder löschen, nachdem das Portal sie erhalten hat. Maßgeblich ist die Uhr des Portals, nicht die des Telefons. Eigentümer, Administratoren und Personen mit Bearbeitungsrecht für alle Datensätze sind nicht eingeschränkt.',
     label: 'Bearbeitungsfenster',
+    unlimited: 'Keine Begrenzung (Standard)',
     never: 'Nie (keine Bearbeitung nach dem Einreichen)',
     d1: '1 Tag',
     d7: '7 Tage',
-    d30: '30 Tage (Standard)',
+    d30: '30 Tage',
     d90: '90 Tage',
     y1: '1 Jahr',
     custom: 'Benutzerdefiniert ({value})',

@@ -13,11 +13,12 @@ class OwnEditWindowTest {
   private val now = Instant.parse("2026-12-10T00:00:00Z")
 
   @Test
-  fun theWindowIsThirtyDaysUnlessTheCollectionSaysOtherwise() {
-    assertEquals("P30D", OwnEditWindow.windowOf(obj("{}")))
+  fun thereIsNoLimitUnlessTheCollectionSaysOtherwise() {
+    assertEquals(OwnEditWindow.UNLIMITED, OwnEditWindow.windowOf(obj("{}")))
     assertEquals("P7D", OwnEditWindow.windowOf(obj("""{"ownEditWindow":"P7D"}""")))
     assertNull(OwnEditWindow.windowOf(obj("""{"ownEditWindow":null}""")))
-    assertEquals("P30D", OwnEditWindow.windowOf(obj("""{"ownEditWindow":"soon"}""")))
+    assertEquals(OwnEditWindow.UNLIMITED, OwnEditWindow.windowOf(obj("""{"ownEditWindow":"soon"}""")))
+    assertEquals(EditWindow.Unlimited, OwnEditWindow.of(obj("""{"_created_at":"2020-01-01T00:00:00Z"}"""), OwnEditWindow.UNLIMITED, true, now))
   }
 
   @Test

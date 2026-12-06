@@ -4,22 +4,22 @@
 import { useState } from 'react';
 import { Clock } from 'lucide-react';
 import type { DataCollectionData } from '@gratis-gis/shared-types';
-import {
-  DEFAULT_OWN_EDIT_WINDOW,
-  resolveOwnEditWindow,
-} from '@gratis-gis/shared-types';
+import { resolveOwnEditWindow } from '@gratis-gis/shared-types';
 import { toast } from '@/lib/toast';
 import { useT } from '@/lib/i18n/locale-context';
 import { patchCollectionData } from './patch-collection-data';
 
 /** The stored value for "never": a collector cannot edit after submitting. */
 const NEVER = 'none';
+/** No limit, the default: the setting is left out of the stored data. */
+const UNLIMITED = 'unlimited';
 
 const PRESETS: Array<{ value: string; key: string }> = [
+  { value: UNLIMITED, key: 'ownEditWindow.unlimited' },
   { value: NEVER, key: 'ownEditWindow.never' },
   { value: 'P1D', key: 'ownEditWindow.d1' },
   { value: 'P7D', key: 'ownEditWindow.d7' },
-  { value: DEFAULT_OWN_EDIT_WINDOW, key: 'ownEditWindow.d30' },
+  { value: 'P30D', key: 'ownEditWindow.d30' },
   { value: 'P90D', key: 'ownEditWindow.d90' },
   { value: 'P1Y', key: 'ownEditWindow.y1' },
 ];
@@ -40,7 +40,9 @@ export function OwnEditWindowPanel({
 }) {
   const t = useT();
   const stored = resolveOwnEditWindow(data);
-  const [value, setValue] = useState<string>(stored === null ? NEVER : stored);
+  const [value, setValue] = useState<string>(
+    stored === undefined ? UNLIMITED : stored === null ? NEVER : stored,
+  );
   const [saving, setSaving] = useState(false);
   const isPreset = PRESETS.some((p) => p.value === value);
 
@@ -50,7 +52,8 @@ export function OwnEditWindowPanel({
     setSaving(true);
     try {
       const res = await patchCollectionData(itemId, {
-        ownEditWindow: next === NEVER ? null : next,
+        ownEditWindow:
+          next === UNLIMITED ? undefined : next === NEVER ? null : next,
       });
       if (!res.ok) {
         setValue(prev);

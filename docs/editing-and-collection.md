@@ -240,7 +240,7 @@ anonymous public feedback form with no geometry).
         "formId": "uuid"
       }
     ],
-    "ownEditWindow": "P30D",     // ISO 8601 duration; absent = P30D; null = no own-edit
+    "ownEditWindow": "P30D",     // ISO 8601 duration; absent = no limit; null = no own-edit
     "offline": {
       "enabled": true,
       "workAreaPolygon": "<geometry>",   // optional bounding clip for offline pull
@@ -325,9 +325,11 @@ ask an Editor item's audience for the fix. This keeps the conflict
 story bounded.
 
 - **Setting.** `ownEditWindow` on the data collection. Absent means
-  `P30D`. `null` means a collector cannot edit a record after
-  submitting it. The builder offers 1, 7, 30 and 90 days, a year, or
-  never, on the data collection's page.
+  no limit: a collector can change their own records at any time,
+  and the portal reports no time left. Set a duration to
+  limit it. `null` means a collector cannot edit a record after
+  submitting it. The builder offers no limit (the default), 1, 7, 30
+  and 90 days, a year, or never, on the data collection's page.
 - **Clock.** The window runs from the server's transaction time of
   the record's create observation (`_created_at`), never the device
   clock, so a phone with the wrong date cannot extend or cut it.
