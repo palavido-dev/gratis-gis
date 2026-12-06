@@ -18,6 +18,15 @@ enum MapDescriptors {
         return (refs, basemap)
     }
 
+    /// The basemaps the picker lists: each library item the app can draw, labelled by its title.
+    static func basemapOptions(items: [ItemSummary]) -> [BasemapOption] {
+        items.compactMap { item in
+            let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty, let basemap = parseBasemapItem(data: item.data), basemap.usable else { return nil }
+            return BasemapOption(id: item.id, label: title, basemap: basemap)
+        }
+    }
+
     /// The basemap item's `data` as a raster template or a style URL. A keyed basemap draws only from the copy
     /// the server filled the key into. WMS is not drawn yet: that returns nil, and the map falls back to
     /// "no basemap here" rather than guessing.

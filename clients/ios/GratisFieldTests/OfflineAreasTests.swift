@@ -96,3 +96,39 @@ final class OfflineAreasTests: XCTestCase {
         XCTAssertTrue(after.isEmpty)
     }
 }
+
+final class CollectionLocksTests: XCTestCase {
+    private actor Log {
+        var events: [String] = []
+        func add(_ e: String) { events.append(e) }
+    }
+
+    func testRunsOnePerCollectionInOrderAndLetsOthersThrough() async throws {
+        let locks = CollectionLocks()
+        let log = Log()
+        async let first: Void = locks.withLock("c1") {
+            await log.add("a start")
+            try await Task.sleep(nanoseconds: 150_000_000)
+            await log.add("a end")
+        }
+        try await Task.sleep(nanoseconds: 30_000_000)
+        async let second: Void = locks.withLock("c1") {
+            await log.add("b start")
+            await log.add("b end")
+        }
+        try await Task.sleep(nanoseconds: 30_000_000)
+        try await locks.withLock("c2") { await log.add("other collection") }
+        _ = try await (first, second)
+        let events = await log.events
+        XCTAssertEqual(events, ["a start", "other collection", "a end", "b start", "b end"])
+    }
+
+    func testAThrowingRunReleasesTheLock() async throws {
+        struct Boom: Error {}
+        let locks = CollectionLocks()
+        do { try await locks.withLock("c1") { throw Boom() } } catch {}
+        var ran = false
+        try await locks.withLock("c1") { ran = true }
+        XCTAssertTrue(ran)
+    }
+}

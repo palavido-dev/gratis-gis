@@ -66,6 +66,7 @@ final class AppModel: ObservableObject {
     }
 
     private var downloadModels: [String: DownloadModel] = [:]
+    private let collectionLocks = CollectionLocks()
     private var engine: FieldEngine?
 
     /// The download state for one collection, kept so a run survives leaving its page.
@@ -86,43 +87,66 @@ final class AppModel: ObservableObject {
         guard let client, let scope = await accountScope() else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
-        // Ask the system for a little extra time if the app is backgrounded mid-download.
-        // The expiration handler ends the task, or the system kills the app when the time runs out.
-        var task = UIBackgroundTaskIdentifier.invalid
-        let endTask = {
-            if task != .invalid {
-                UIApplication.shared.endBackgroundTask(task)
-                task = .invalid
-            }
+        let supportDir = try FieldDatabase.supportDirectory()
+        // One run at a time per collection: an area's package download writes the same folder.
+        return try await collectionLocks.withLock(collectionId) {
+            let end = self.beginBackgroundWork("collection-download")
+            defer { end() }
+            let item = try await client.getItem(id: collectionId)
+            let downloader = OfflineDownloader(
+                api: client, db: self.database, supportDir: supportDir,
+                schemaHash: { try await engine.schemaHash(fields: $0) },
+                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+            return try await downloader.download(item, scope: scope, onProgress: onProgress)
         }
-        task = UIApplication.shared.beginBackgroundTask(withName: "collection-download", expirationHandler: endTask)
-        defer { endTask() }
-        let item = try await client.getItem(id: collectionId)
-        let downloader = OfflineDownloader(
-            api: client, db: database, supportDir: try FieldDatabase.supportDirectory(),
-            schemaHash: { try await engine.schemaHash(fields: $0) },
-            deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
-        return try await downloader.download(item, scope: scope, onProgress: onProgress)
     }
 
     /// The offline areas screen's model for one collection.
     func makeOfflineAreasModel(collectionId: String) -> OfflineAreasViewModel {
         let supportDir = (try? FieldDatabase.supportDirectory()) ?? FileManager.default.temporaryDirectory
         return OfflineAreasViewModel(
-            collectionId: collectionId, db: database, supportDir: supportDir,
+            collectionId: collectionId, db: database, supportDir: supportDir, locks: collectionLocks,
             fetchAreas: { [weak self] in
                 guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
                 return try await client.listOfflineAreas(collectionId: collectionId)
             },
-            makeDownloader: { [weak self] in
-                guard let self, let client = self.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
-                if self.engine == nil { self.engine = try FieldEngine.load() }
-                guard let engine = self.engine else { throw CancellationError() }
-                return OfflineDownloader(
-                    api: client, db: self.database, supportDir: supportDir,
-                    schemaHash: { try await engine.schemaHash(fields: $0) },
-                    deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+            downloadArea: { [weak self] entry, onBytes in
+                guard let self else { throw CancellationError() }
+                try await self.downloadAreaPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
             })
+    }
+
+    /// One area's package, under the collection's lock (a whole-collection download writes the same folder) and
+    /// a background task with an expiration handler, as `runDownload` has.
+    private func downloadAreaPackage(collectionId: String, entry: OfflineAreaWithPackage,
+                                     onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+        guard let client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+        if engine == nil { engine = try FieldEngine.load() }
+        guard let engine else { throw CancellationError() }
+        let supportDir = try FieldDatabase.supportDirectory()
+        try await collectionLocks.withLock(collectionId) {
+            let task = self.beginBackgroundWork("area-download")
+            defer { task() }
+            let downloader = OfflineDownloader(
+                api: client, db: self.database, supportDir: supportDir,
+                schemaHash: { try await engine.schemaHash(fields: $0) },
+                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+            try await downloader.downloadPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
+        }
+    }
+
+    /// Ask the system for a little extra time if the app is backgrounded mid-download. The expiration handler
+    /// ends the task, or the system kills the app when the time runs out. Call the returned closure to end it.
+    private func beginBackgroundWork(_ name: String) -> () -> Void {
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            if task != .invalid {
+                UIApplication.shared.endBackgroundTask(task)
+                task = .invalid
+            }
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: name, expirationHandler: end)
+        return end
     }
 
     /// What the account holds on this device, for the Account screen's storage block.

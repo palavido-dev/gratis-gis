@@ -64,9 +64,28 @@ final class MapRepository {
                           bounds: GeoBounds.ofFeatures(sampled) ?? packages.first(where: { $0.bbox.count == 4 })?.bbox)
     }
 
+    /// The org's basemap library for the picker, read after the map is already showing so it never delays
+    /// opening it, and saved with the cached map for offline use. Nil when it cannot be read.
+    func refreshBasemapOptions(mapId: String) async -> [BasemapOption]? {
+        guard let api = portal() else { return nil }
+        let items: [ItemSummary]? = await Self.withTimeout(Self.fetchTimeout) { try await api.listBasemaps(limit: 200) }
+        guard let items else { return nil }
+        let options = MapDescriptors.basemapOptions(items: items)
+        let file = cacheDir.appendingPathComponent(Self.descriptorName(mapId))
+        if var current = cachedDescriptor(file) {
+            current.options = options
+            try? MapDescriptors.encode(current).write(to: file, atomically: true, encoding: .utf8)
+        }
+        return options
+    }
+
+    private static func descriptorName(_ mapId: String) -> String {
+        "map-" + mapId.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".json"
+    }
+
     /// The map item and its basemap from the portal (cached), or the cached copy when the portal cannot be reached.
     private func descriptorFor(mapId: String) async -> MapDescriptor {
-        let name = "map-" + mapId.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".json"
+        let name = Self.descriptorName(mapId)
         let file = cacheDir.appendingPathComponent(name)
         if let api = portal() {
             let fresh: MapDescriptor? = await Self.withTimeout(Self.fetchTimeout) {
@@ -79,7 +98,7 @@ final class MapRepository {
                 return MapDescriptor(layers: parsed.layers, basemapItemId: parsed.basemapItemId, basemap: basemap)
             }
             if var fresh {
-                // The picker's list arrives with a later slice; until then the last cached one stands.
+                // The picker's list is refreshed separately; until then the last cached one stands.
                 fresh.options = cachedDescriptor(file)?.options ?? []
                 try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
                 try? MapDescriptors.encode(fresh).write(to: file, atomically: true, encoding: .utf8)

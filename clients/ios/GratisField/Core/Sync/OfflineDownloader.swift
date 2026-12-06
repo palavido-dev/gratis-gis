@@ -12,6 +12,13 @@ protocol DownloadAPI: AnyObject {
     func listOfflineAreas(collectionId: String) async throws -> OfflineAreasResponse
     func downloadOfflinePackage(collectionId: String, packageId: String, to destination: URL,
                                 onProgress: @escaping (_ received: Int64, _ total: Int64?) -> Void) async throws
+    /// `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker.
+    func listBasemaps(limit: Int) async throws -> [ItemSummary]
+}
+
+extension DownloadAPI {
+    /// A portal that cannot list its library offers no picker.
+    func listBasemaps(limit: Int) async throws -> [ItemSummary] { [] }
 }
 
 /// Live status for the screen while the download runs.
@@ -258,12 +265,6 @@ final class OfflineDownloader {
         guard let current = entry.current, current.status == "ready" else { throw DownloadError.noMap }
         try await fetchAndRecordPackage(collectionId: collectionId, entry: entry, current: current,
                                         downloadedAt: DownloadRules.stamp(clock()), onBytes: onBytes)
-    }
-
-    /// Remove one area's package from the device: the file, then its row.
-    func deletePackage(_ pkg: OfflinePackageRecord) async throws {
-        try? FileManager.default.removeItem(at: pkg.fileURL(in: supportDir))
-        try await db.deletePackage(collectionId: pkg.collectionId, areaId: pkg.areaId)
     }
 
     /// Fetch one area's package into `packageDir` and record it. The file arrives under a temporary name and

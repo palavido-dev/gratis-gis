@@ -9,6 +9,9 @@ final class MapViewModel: ObservableObject {
 
     @Published private(set) var state: State = .loading
     @Published private(set) var visible: Set<String> = []
+    /// The org's basemap library, once read, and the one the person picked (nil: the web map's own).
+    @Published private(set) var basemapOptions: [BasemapOption] = []
+    @Published private(set) var pickedBasemapId: String?
     /// Where the view is looking, so a prepared package that covers it can win over the online basemap.
     @Published var center: LatLon?
     /// A request to move the camera to a box; the view acts on each new one once.
@@ -33,7 +36,23 @@ final class MapViewModel: ObservableObject {
             return
         }
         visible = Set(content.layers.filter(\.visible).map(\.id))
+        basemapOptions = content.basemapOptions
         state = .ready(content)
+        if let mapId = content.mapId, let fresh = await repository.refreshBasemapOptions(mapId: mapId) {
+            basemapOptions = fresh
+            if let id = pickedBasemapId, !fresh.contains(where: { $0.id == id }) { pickedBasemapId = nil }
+        }
+    }
+
+    /// Pick a basemap from the library. Picking the web map's own clears the pick: it is what draws when
+    /// nothing is picked, and it is the radio row marked current then.
+    func pickBasemap(_ id: String, ownId: String?) {
+        pickedBasemapId = (id == ownId) ? nil : id
+    }
+
+    /// The row marked current in the Basemaps list: the pick, else the web map's own.
+    func currentBasemapId(content: MapContent) -> String? {
+        pickedBasemapId.flatMap { id in id == content.onlineBasemapId ? nil : id } ?? content.onlineBasemapId
     }
 
     func setVisible(_ id: String, _ on: Bool) {
@@ -49,7 +68,8 @@ final class MapViewModel: ObservableObject {
 
     func choice(online: Bool, content: MapContent) -> BasemapChoice {
         chooseBasemap(online: online, packages: content.packages, center: center ?? content.bounds.map(Self.centre),
-                      onlineBasemap: content.onlineBasemap)
+                      onlineBasemap: content.onlineBasemap,
+                      picked: basemapOptions.first(where: { $0.id == pickedBasemapId && $0.id != content.onlineBasemapId })?.basemap)
     }
 
     static func centre(_ b: [Double]) -> LatLon {
@@ -62,6 +82,7 @@ struct MapScreen: View {
     @StateObject private var model: MapViewModel
     @StateObject private var connectivity = ConnectivityMonitor()
     @State private var showLayers = false
+    private let previews = BasemapPreviews()
 
     init(collectionId: String, repository: MapRepository) {
         _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository))
@@ -105,7 +126,7 @@ struct MapScreen: View {
         }
         .sheet(isPresented: $showLayers) {
             if case .ready(let content) = model.state {
-                LayersSheet(content: content, model: model)
+                LayersSheet(content: content, model: model, online: connectivity.online, previews: previews)
                     .presentationDetents([.medium, .large])
             }
         }
@@ -211,38 +232,133 @@ extension UIColor {
     }
 }
 
-/// The layers of the collection: show or hide each, or move the map to it. Mirrors Android's Layers tab.
+/// The layers of the collection (show or hide each, or move the map to it) and, online with a choice of two
+/// or more, the org's basemaps as cards. Mirrors Android's Layers and Basemaps tabs.
 struct LayersSheet: View {
     let content: MapContent
     @ObservedObject var model: MapViewModel
+    let online: Bool
+    let previews: BasemapPreviews
     @Environment(\.dismiss) private var dismiss
+    @State private var tab = 0
+
+    /// One basemap is not a choice, and offline the downloaded package is the basemap.
+    private var hasBasemaps: Bool { online && model.basemapOptions.count >= 2 }
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(content.layers, id: \.id) { spec in
-                    HStack(spacing: Spacing.s12) {
-                        Circle().fill(Color(UIColor(hex: spec.paint.swatchColor(spec.kind)))).frame(width: 14, height: 14)
-                            .accessibilityHidden(true)
-                        Toggle(isOn: Binding(get: { model.visible.contains(spec.id) }, set: { model.setVisible(spec.id, $0) })) {
-                            Text(verbatim: spec.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-                        }
-                        Button {
-                            model.zoom(to: spec, content: content)
-                            dismiss()
-                        } label: {
-                            Image(systemName: "scope")
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
+            VStack(spacing: 0) {
+                if hasBasemaps {
+                    Picker("", selection: $tab) {
+                        Text("map_layers").tag(0)
+                        Text("map_basemaps").tag(1)
                     }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, Spacing.gutter)
+                    .padding(.vertical, Spacing.s8)
+                }
+                if hasBasemaps && tab == 1 {
+                    BasemapGrid(content: content, model: model, previews: previews)
+                } else {
+                    layerList
                 }
             }
-            .navigationTitle("map_layers")
+            .navigationTitle(hasBasemaps ? Text(verbatim: "") : Text("map_layers"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("offline_dismiss") { dismiss() } }
             }
         }
+    }
+
+    private var layerList: some View {
+        List {
+            ForEach(content.layers, id: \.id) { spec in
+                HStack(spacing: Spacing.s12) {
+                    Circle().fill(Color(UIColor(hex: spec.paint.swatchColor(spec.kind)))).frame(width: 14, height: 14)
+                        .accessibilityHidden(true)
+                    Toggle(isOn: Binding(get: { model.visible.contains(spec.id) }, set: { model.setVisible(spec.id, $0) })) {
+                        Text(verbatim: spec.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                    }
+                    Button {
+                        model.zoom(to: spec, content: content)
+                        dismiss()
+                    } label: {
+                        Image(systemName: "scope")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
+                }
+            }
+        }
+    }
+}
+
+/// The basemaps as cards, two to a row: a picture of each (when it has one), its name, the current one ringed
+/// and ticked. Radio rows: picking the map's own clears the pick.
+private struct BasemapGrid: View {
+    let content: MapContent
+    @ObservedObject var model: MapViewModel
+    let previews: BasemapPreviews
+
+    var body: some View {
+        let current = model.currentBasemapId(content: content)
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s12), GridItem(.flexible(), spacing: Spacing.s12)], spacing: Spacing.s12) {
+                ForEach(model.basemapOptions, id: \.id) { option in
+                    BasemapCard(option: option, selected: option.id == current, center: model.center, previews: previews) {
+                        model.pickBasemap(option.id, ownId: content.onlineBasemapId)
+                    }
+                }
+            }
+            .padding(Spacing.gutter)
+        }
+    }
+}
+
+private struct BasemapCard: View {
+    let option: BasemapOption
+    let selected: Bool
+    let center: LatLon?
+    let previews: BasemapPreviews
+    let onTap: () -> Void
+    @State private var picture: UIImage?
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: Spacing.s8) {
+                ZStack {
+                    Rectangle().fill(Contour.surface2)
+                    if let picture {
+                        Image(uiImage: picture).resizable().scaledToFill()
+                    }
+                }
+                .aspectRatio(320.0 / 176.0, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.lg))
+                HStack {
+                    Text(verbatim: option.label).font(FieldFont.secondary).foregroundStyle(Contour.ink).lineLimit(2)
+                    Spacer(minLength: 0)
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Contour.info).accessibilityHidden(true)
+                    }
+                }
+            }
+            .padding(Spacing.s8)
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).stroke(selected ? Contour.info : Contour.muted.opacity(0.3), lineWidth: selected ? 2 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: option.label))
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        // No place yet means no picture: one made over the open ocean would be kept as that basemap's card.
+        .task(id: PreviewKey(id: option.id, lat: center?.lat, lon: center?.lon)) {
+            guard let center else { return }
+            picture = await previews.load(option.basemap, lat: center.lat, lon: center.lon)
+        }
+    }
+
+    private struct PreviewKey: Equatable {
+        let id: String
+        let lat: Double?
+        let lon: Double?
     }
 }
