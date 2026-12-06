@@ -77,6 +77,15 @@ class DraftLifecycleTest {
   }
 
   @Test
+  fun aPlacedFeatureIsADraftAsSoonAsItsFormOpensWithNoAnswerYet() {
+    openMapWithPhotoForm()
+    flow.placePointAtCrosshair()
+    flow.waitFor(what = "the draft with the placed place") { drafts().singleOrNull()?.geometryJson != null }
+    val draft = drafts().single()
+    assertTrue(draft.geometryJson!!.contains("Point"))
+  }
+
+  @Test
   fun aLeftDraftKeepsItsOwnPhotoWhileAnotherFeatureIsCollected() {
     openMapWithPhotoForm()
 

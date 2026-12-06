@@ -29,6 +29,8 @@ data class PlacedFeature(
   val geometry: JsonObject,
   /** The device fix to stamp into the layer's GPS columns, when one was fresh. The engine decides whether it applies. */
   val fix: GpsFix?,
+  /** The new feature's id: the form's draft id, and what a saved shape is matched with after a kill. */
+  val id: String = java.util.UUID.randomUUID().toString(),
 )
 
 /** A problem the engine's `geometry.validate` found. */

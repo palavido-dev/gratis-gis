@@ -500,6 +500,34 @@ class PhotoCaptureTest {
     assertEquals("the row waits for its owner", 1, runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.size)
   }
 
+  @Test
+  fun aDraftForARecordAlreadyQueuedIsDroppedAtStartup() {
+    FixtureSession.install(signedIn = true)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId)
+    val other = UUID.randomUUID().toString()
+    runBlocking(Dispatchers.IO) {
+      for (id in listOf(globalId, other)) {
+        app.db.drafts().upsert(
+          org.gratisgis.field.core.database.DraftEntity(
+            id = id,
+            collectionId = FixturePortal.Ids.COLLECTION,
+            formId = "points",
+            layerKey = "points",
+            dataLayerId = FixturePortal.Ids.DATA_LAYER,
+            responseJson = "{}",
+            updatedAt = Instant.now().toString(),
+            ownerUserId = FixtureTokens.SUBJECT,
+            portal = scope.portal,
+          ),
+        )
+      }
+      app.reconcileDrafts()
+    }
+    val left = runBlocking(Dispatchers.IO) { app.db.drafts().all() }.map { it.id }
+    assertEquals("only the draft with no queued record stays", listOf(other), left)
+  }
+
   private fun drain(manual: Boolean = true): SyncResult = runBlocking(Dispatchers.IO) {
     PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
       QueueDrain(app.db, app.engine.await(), client, app.blobStore)

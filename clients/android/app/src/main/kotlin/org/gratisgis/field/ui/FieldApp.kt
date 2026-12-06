@@ -93,6 +93,7 @@ import org.gratisgis.field.feature.offline.AccountScreen
 import org.gratisgis.field.feature.offline.OfflineAreasScreen
 import org.gratisgis.field.feature.outbox.OutboxScreen
 import org.gratisgis.field.feature.outbox.observeBadge
+import org.gratisgis.field.feature.capture.FilePlacementCheckpoints
 import org.gratisgis.field.ui.capture.PendingPlacement
 import org.gratisgis.field.ui.details.FeatureHost
 import org.gratisgis.field.ui.details.FeatureMode
@@ -352,10 +353,22 @@ private fun MapTab(
 
             override fun stop() = StreamKeepAliveHost.stop(app)
           },
+          // A line or polygon being drawn survives the app being killed.
+          FilePlacementCheckpoints(
+            file = java.io.File(app.filesDir, "placing-checkpoint.json"),
+            owner = { app.accountScope()?.let { "${it.userId}@${it.portal}" } },
+          ),
         )
       }
     },
   )
+
+  // An unfinished shape from an earlier run is offered once the account is known.
+  LaunchedEffect(state.signedInAs) {
+    if (state.signedInAs != null) captureVm.loadResumable(openFormFor = PendingPlacement.fromJson(pendingText)?.id) { id ->
+      withContext(Dispatchers.IO) { app.db.drafts().get(id) != null }
+    }
+  }
 
   // The layers of the collection on screen that can take a new feature.
   var shownCollection by remember { mutableStateOf<String?>(null) }
@@ -417,6 +430,18 @@ private fun MapTab(
   val pendingLayer by produceState<LayerEntity?>(null, pending?.id) {
     value = pending?.let { p ->
       withContext(Dispatchers.IO) { app.db.layers().get(p.collectionId, p.dataLayerId, p.layerKey) }
+    }
+  }
+
+  // The saved copy of a finished shape is dropped once the form has written its own draft.
+  LaunchedEffect(pending?.id) {
+    val id = pending?.id ?: return@LaunchedEffect
+    repeat(40) {
+      if (withContext(Dispatchers.IO) { app.db.drafts().get(id) } != null) {
+        captureVm.placementHandedOn(id)
+        return@LaunchedEffect
+      }
+      kotlinx.coroutines.delay(250)
     }
   }
 
@@ -525,6 +550,7 @@ private fun MapTab(
     val layer = pendingLayer
     if (pending != null && layer != null) {
       val close = {
+        PendingPlacement.release(pending.id)
         onPending(null)
         controller.refreshLayer(layer.dataLayerId, layer.layerKey)
       }

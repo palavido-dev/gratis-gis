@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import org.gratisgis.field.core.location.FixAverager
 import org.gratisgis.field.core.location.GpsBanners
 import org.gratisgis.field.core.location.GpsFix
@@ -70,6 +71,8 @@ class CaptureViewModel(
   private val location: LocationSource,
   private val engine: PlacementEngine,
   private val keepAlive: StreamKeepAlive = StreamKeepAlive.None,
+  /** Where the line or polygon being drawn is kept, so a kill does not lose it. */
+  private val checkpoints: PlacementCheckpoints = PlacementCheckpoints.None,
 ) : ViewModel() {
 
   private val _state = MutableStateFlow(CaptureUiState())
@@ -82,6 +85,95 @@ class CaptureViewModel(
 
   private var averageJob: Job? = null
 
+  private val _resumable = MutableStateFlow<PlacementCheckpoint?>(null)
+
+  /** An unfinished line or polygon an earlier run left behind: offered once, then resumed or discarded. */
+  val resumable: StateFlow<PlacementCheckpoint?> = _resumable
+
+  /** Look for a shape left behind. Call once the signed-in account is known. */
+  fun loadResumable(openFormFor: String? = null, draftExists: suspend (String) -> Boolean = { false }) {
+    viewModelScope.launch {
+      if (_state.value.phase != CapturePhase.Idle) return@launch
+      val cp = runCatching { checkpoints.load() }.getOrNull()
+      // A finished shape whose form already wrote its draft is in the drafts list: nothing to offer.
+      val placedId = cp?.placedId
+      if (placedId != null && placedId == openFormFor) {
+        // Its form is reopening right now (the app was killed with it open): not an offer. The file stays
+        // until that form has written its draft, and [placementHandedOn] then clears it.
+        handedOnId = placedId
+        _resumable.value = null
+      } else if (placedId != null && runCatching { draftExists(placedId) }.getOrDefault(false)) {
+        checkpointLock.withLock { runCatching { checkpoints.save(null) } }
+        _resumable.value = null
+      } else {
+        _resumable.value = cp
+      }
+    }
+  }
+
+  /** The id of the shape just handed to the form, until its draft is written. */
+  @Volatile private var handedOnId: String? = null
+
+  /** The form for [id] has written its draft: the saved shape has done its job. */
+  fun placementHandedOn(id: String) {
+    if (handedOnId != id) return
+    handedOnId = null
+    syncCheckpoint()
+  }
+
+  /** Carry on with the saved shape: back in placing, every vertex kept, streaming paused. */
+  fun resume() {
+    val cp = _resumable.value ?: return
+    val template = _state.value.templates.firstOrNull { it.id == cp.templateId } ?: return
+    _resumable.value = null
+    stopAveraging()
+    stopStreamJob()
+    _state.update {
+      it.copy(
+        phase = CapturePhase.Placing,
+        template = template,
+        vertices = cp.vertices,
+        // Treated as hand placed: a resumed shape is never thinned.
+        vertexAt = cp.vertices.map { null },
+        stream = if (cp.streamed) StreamMode.Paused else StreamMode.Off,
+        streamSkipped = 0,
+        averaging = null,
+        problems = emptyList(),
+        notice = null,
+      )
+    }
+  }
+
+  /** Throw the saved shape away. */
+  fun discardResumable() {
+    _resumable.value = null
+    syncCheckpoint()
+  }
+
+  private val checkpointLock = kotlinx.coroutines.sync.Mutex()
+  private var streamedSinceSave = 0
+
+  /**
+   * Make the saved shape match the state now: the vertices of a line or polygon being placed, or nothing.
+   * Always the latest state, so writes that overtake each other cannot bring back a shape that was finished.
+   */
+  private fun syncCheckpoint() {
+    viewModelScope.launch {
+      checkpointLock.withLock {
+        // A finished shape stays saved until its form has written the draft; and while an offer is still
+        // open (possibly for a layer not on this screen) the saved shape is not touched at all.
+        if (handedOnId != null || _resumable.value != null) return@withLock
+        val s = _state.value
+        val t = s.template
+        val keep = s.phase == CapturePhase.Placing && t != null && t.kind != GeometryKind.Point && s.vertices.isNotEmpty()
+        runCatching {
+          checkpoints.save(if (keep) PlacementCheckpoint(t!!.id, s.vertices, s.stream != StreamMode.Off) else null)
+        }
+        streamedSinceSave = 0
+      }
+    }
+  }
+
   /** The layers that can be added to on the collection on screen. */
   fun setTemplates(templates: List<CaptureTemplate>) {
     val current = _state.value.template
@@ -90,6 +182,7 @@ class CaptureViewModel(
       stopAveraging()
       stopStreamJob()
       _state.update { CaptureUiState(templates = templates, averageEnabled = it.averageEnabled, streamPolicy = it.streamPolicy) }
+      syncCheckpoint()
     } else {
       _state.update { it.copy(templates = templates) }
     }
@@ -121,12 +214,18 @@ class CaptureViewModel(
         notice = null,
       )
     }
+    // A new shape means the last one reached its form long ago.
+    handedOnId = null
+    // An unanswered offer (possibly for a layer on another collection) is left alone: starting something
+    // else here must never throw an earlier shape away. Nothing is saved for this one until it is answered.
+    syncCheckpoint()
   }
 
   fun cancel() {
     stopAveraging()
     stopStreamJob()
     _state.update { CaptureUiState(templates = it.templates, averageEnabled = it.averageEnabled, streamPolicy = it.streamPolicy) }
+    syncCheckpoint()
   }
 
   fun setAverageEnabled(on: Boolean) = _state.update { it.copy(averageEnabled = on) }
@@ -140,6 +239,7 @@ class CaptureViewModel(
     _state.update {
       it.copy(vertices = it.vertices.dropLast(1), vertexAt = it.vertexAt.dropLast(1), problems = emptyList(), notice = null)
     }
+    syncCheckpoint()
   }
 
   /**
@@ -208,9 +308,18 @@ class CaptureViewModel(
         if (problems.isNotEmpty()) {
           _state.update { it.copy(busy = false, problems = problems) }
         } else {
-          placedChannel.send(PlacedFeature(t, geometry, fix))
+          val placed = PlacedFeature(t, geometry, fix)
+          // Kept, marked as finished, until the form writes its draft (it does when it opens).
+          if (t.kind != GeometryKind.Point && _resumable.value == null) {
+            handedOnId = placed.id
+            checkpointLock.withLock {
+              runCatching { checkpoints.save(PlacementCheckpoint(t.id, s.vertices, s.stream != StreamMode.Off, placed.id)) }
+            }
+          }
+          placedChannel.send(placed)
           stopAveraging()
           _state.update { CaptureUiState(templates = it.templates, averageEnabled = it.averageEnabled, streamPolicy = it.streamPolicy) }
+          syncCheckpoint()
         }
       } catch (e: Throwable) {
         _state.update { it.copy(busy = false, problems = listOf(GeometryProblem("engine-error"))) }
@@ -226,6 +335,12 @@ class CaptureViewModel(
       val next = if (point) listOf(p) else it.vertices + p
       val at = if (point) listOf(streamedAt) else it.vertexAt + streamedAt
       it.copy(vertices = next, vertexAt = at, problems = emptyList(), notice = null)
+    }
+    // A hand placed vertex is saved at once; streamed ones every few, so walking is not a write per second.
+    if (streamedAt == null) {
+      syncCheckpoint()
+    } else if (++streamedSinceSave >= CHECKPOINT_EVERY) {
+      syncCheckpoint()
     }
   }
 
@@ -312,6 +427,7 @@ class CaptureViewModel(
     if (_state.value.stream != StreamMode.Running) return
     stopStreamJob()
     _state.update { it.copy(stream = StreamMode.Paused) }
+    syncCheckpoint()
   }
 
   fun resumeStream() {
@@ -333,6 +449,7 @@ class CaptureViewModel(
     _state.update {
       it.copy(vertices = it.vertices.take(keep), vertexAt = it.vertexAt.take(keep), problems = emptyList(), notice = null)
     }
+    syncCheckpoint()
   }
 
   private fun stopStreamJob() {
@@ -401,6 +518,8 @@ class CaptureViewModel(
     const val AVERAGE_FIXES = FixAverager.DEFAULT_TARGET
     /** "Undo last seconds" removes streamed vertices from this long before the newest. */
     const val UNDO_WINDOW_MS = 10_000L
+    /** A streamed shape is saved after this many new vertices. */
+    const val CHECKPOINT_EVERY = 10
     /** Streamed runs thin to this tolerance on finish. */
     const val THIN_TOLERANCE_M = 0.5
   }

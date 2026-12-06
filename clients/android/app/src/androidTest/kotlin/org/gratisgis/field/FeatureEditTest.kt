@@ -271,6 +271,58 @@ class FeatureEditTest {
     assertTrue("the section does not claim there are none", compose.onAllNodesWithText("No photos yet", substring = true).fetchSemanticsNodes().isEmpty())
   }
 
+  private fun heldAttachment(): String = runBlocking(Dispatchers.IO) {
+    val id = java.util.UUID.randomUUID().toString()
+    val file = app.blobStore.newFile(scope, id).also { it.writeBytes(ByteArray(64)) }
+    app.blobStore.insert(
+      org.gratisgis.field.core.database.BlobEntity(
+        id = id, collectionId = ids.COLLECTION, dataLayerId = ids.DATA_LAYER, layerKey = "points", globalId = "feat-point-1",
+        fieldKey = null, fileName = "held.jpg", mimeType = "image/jpeg", sizeBytes = file.length(), filePath = file.absolutePath,
+        capturedAt = "2026-12-05T10:00:00Z", ownerUserId = FixtureTokens.SUBJECT, portal = scope.portal,
+        state = BlobStates.HELD, retryCount = 0, lastAttemptAt = null, storageKey = null, storageUrl = null, failureJson = null, storedAt = null,
+      ),
+    )
+    id
+  }
+
+  private fun openEditModel(restored: String?): org.gratisgis.field.ui.details.FeatureEditViewModel {
+    lateinit var vm: org.gratisgis.field.ui.details.FeatureEditViewModel
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      vm = org.gratisgis.field.ui.details.FeatureEditViewModel(
+        app,
+        org.gratisgis.field.ui.details.FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1"),
+        restored,
+      )
+    }
+    flow.waitFor(what = "the edit form to load") { !vm.state.value.busy && vm.state.value.model != null }
+    return vm
+  }
+
+  @Test
+  fun anEditRestoredAfterAKillComesBackWithItsAnswersAndKeepsItsPhoto() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val held = heldAttachment()
+    val saved = """{"answers":{"name":"Typed before the kill"},"photos":{},"attachments":["$held"]}"""
+
+    val vm = openEditModel(saved)
+
+    assertEquals("Typed before the kill", vm.state.value.snapshot.response["name"]!!.jsonPrimitive.content)
+    assertTrue("a restored edit counts as touched", vm.isDirty())
+    assertEquals(listOf(held), vm.state.value.attachments)
+    assertTrue("the photo taken in the edit is kept", runBlocking(Dispatchers.IO) { app.db.blobs().get(held) } != null)
+  }
+
+  @Test
+  fun anEditOpenedFreshDropsAPhotoLeftByAnEditThatWasNeverSaved() {
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    val held = heldAttachment()
+
+    val vm = openEditModel(null)
+
+    assertTrue(!vm.isDirty())
+    assertNull(runBlocking(Dispatchers.IO) { app.db.blobs().get(held) })
+  }
+
   @Test
   fun leavingAnEditWithoutSavingDropsTheRecordPhotosTakenInIt() {
     openMap(FieldFlow.NO_PHOTO_FORM)
