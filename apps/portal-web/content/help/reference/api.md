@@ -99,6 +99,37 @@ with `parentId` is exact equality on one field; `timeField` with
 name in either is **ignored**, and you get the unfiltered layer back, so
 check your spelling against the layer's `fields`.
 
+### Related records
+
+A related table is a layer whose records belong to a feature of another
+layer in the same data layer (sampling visits under a site, artifacts
+under a feature). Each record holds its parent's global id in the
+table's key column (`parentFkColumn` on the layer).
+
+- **The key is checked.** Creating a related record without a key
+  answers `422` with `code: "RELATED_PARENT_REQUIRED"`. A key that names
+  no live feature of the parent layer answers `422` with
+  `code: "RELATED_PARENT_MISSING"` and the `parentId`. Editing a record
+  without touching its key is never refused.
+- **Deleting a parent.** When the parent has related records, `DELETE`
+  answers `409` with `code: "RELATED_RECORDS_EXIST"` and `related`, a
+  count per table. Show that to the person, then send the `DELETE` again
+  with `{"deleteRelated": true}` in the body: the feature and its
+  related records are deleted together (history keeps them, and their
+  attachments stay stored). A table set to "do not allow"
+  (`canConfirm: false`) refuses until its records are deleted first.
+  The cascade only reaches records you could delete one by one: if any
+  belong to someone else, lie outside your share's area, or sit in a
+  table you cannot edit, the delete refuses (`canConfirm: false`) and
+  that table's count carries `othersCount`. Related keys are stored
+  lowercase without braces, so `{ABC-...}` and `abc-...` name the same
+  parent. A dry run (`{"checkOnly": true}`) returns the same
+  `related` counts without deleting anything.
+- **`GET /api/items/:id/layers/:layer/features/:fid/related`** lists a
+  feature's related tables: `recordName` (what one record is called),
+  `count`, the `latest` records (3 by default, `?latest=` up to 20,
+  newest first) and `canAdd`.
+
 ### Attachments
 
 Files attach to individual features. There is no multipart upload: the

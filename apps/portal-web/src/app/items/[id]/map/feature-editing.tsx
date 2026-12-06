@@ -51,6 +51,12 @@ import {
 } from 'lucide-react';
 import type { FeatureField, MapLayer, PickListData } from '@gratis-gis/shared-types';
 import { toast } from '@/lib/toast';
+import {
+  deleteFeatureRequest,
+  relatedDeleteList,
+  relatedDeletePreview,
+  relatedDeleteRefusal,
+} from '@/lib/related-delete';
 import { parseApiError } from '@/lib/api-error';
 import { clientUuid } from '@/lib/uuid';
 import { useT } from '@/lib/i18n/locale-context';
@@ -299,19 +305,31 @@ export function useFeatureEditing({
 
       if (tool === 'delete') {
         void (async () => {
+          const url = `/api/portal/items/${src.itemId}/layers/${encodeURIComponent(src.layerKey)}/features/${encodeURIComponent(featureId)}`;
+          // Related records go with the feature; say how many first.
+          const related = await relatedDeletePreview(url);
+          const list = relatedDeleteList(related);
+          const refusal = relatedDeleteRefusal(related);
+          if (refusal) {
+            toast.error(
+              refusal.kind === 'blocked'
+                ? t('relatedDelete.blocked', { list })
+                : t('relatedDelete.notYours', { list, others: refusal.others }),
+            );
+            return;
+          }
+          const base = t('featureEdit.deleteConfirmMessage', { layer: layer.title });
           const ok = await confirm({
             title: t('featureEdit.deleteConfirmTitle'),
-            message: t('featureEdit.deleteConfirmMessage', { layer: layer.title }),
+            message:
+              related.length > 0 ? `${base} ${t('relatedDelete.alsoDeletes', { list })}` : base,
             confirmLabel: t('featureEdit.deleteAction'),
             variant: 'danger',
           });
           if (!ok) return;
           setBusy(true);
           try {
-            const res = await fetch(
-              `/api/portal/items/${src.itemId}/layers/${encodeURIComponent(src.layerKey)}/features/${encodeURIComponent(featureId)}`,
-              { method: 'DELETE' },
-            );
+            const res = await deleteFeatureRequest(url, related);
             if (!res.ok && res.status !== 204) {
               throw new Error(await parseApiError(res, t('featureEdit.deleteFailed')));
             }

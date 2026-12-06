@@ -37,6 +37,7 @@ import { isClosedGeoLimit } from '../common/closed-geo-limit.js';
 import { prepareExpressionData } from '../expressions/expression-data.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
+import { normalizeRelationSettingsInData } from '../data-layer/related-records.js';
 import { readV3Layers } from '../data-layer/read-v3-layers.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
@@ -2045,6 +2046,9 @@ export class ItemsService {
         resolvedData = normalizeTileSettingsInData(
           resolvedData,
         ) as Prisma.InputJsonValue;
+        resolvedData = normalizeRelationSettingsInData(
+          resolvedData,
+        ) as Prisma.InputJsonValue;
       }
       if (opts.clientKeys) {
         await assertKeysAttachable(
@@ -3386,6 +3390,7 @@ export class ItemsService {
     if (item.type === 'data_layer' && nextData !== undefined) {
       assertCurrentDataLayerVersion(item.type, nextData);
       nextData = normalizeTileSettingsInData(nextData) as Prisma.InputJsonValue;
+      nextData = normalizeRelationSettingsInData(nextData) as Prisma.InputJsonValue;
     }
     if (opts.clientKeys && nextData !== undefined) {
       await assertKeysAttachable(

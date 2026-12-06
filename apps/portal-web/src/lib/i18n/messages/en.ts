@@ -2802,6 +2802,27 @@ export const en = {
       'Save schema to load the features from the file you added. Until that finishes, the layer has no rows.',
     dataTitle: 'Layer data',
     dataIntro: 'Browse the rows in each layer, add more data, or download it.',
+    relatedTitle: 'Related tables',
+    relatedIntro:
+      'How each related table shows in the field apps. The buttons there say "Add" and the record name, so name one record, not the table.',
+    relatedBelongsTo: '{child} belongs to {parent}',
+    relatedRecordName: 'One record is called',
+    relatedRecordNameHint: 'Shown as "Add {name}". Leave blank to use the table name.',
+    relatedOnDelete: 'When a {parent} feature is deleted',
+    relatedOnDeleteDelete: 'Delete its records too, after a warning',
+    relatedOnDeleteBlock: 'Do not allow it while it has records',
+    relatedOnDeleteKeep: 'Keep the records, no longer linked',
+    relatedSort: 'Newest first by',
+    relatedSortCreated: 'Time the record was added',
+    relatedSummary: 'Show on the feature as "Last:"',
+    relatedSummaryNone: 'Nothing',
+  },
+  // Deleting a feature that has related records (feature browser, map
+  // editing). {list} is "11 Sampling visits, 1 Bottles".
+  relatedDelete: {
+    alsoDeletes: 'Its related records are deleted with it: {list}. The history keeps them.',
+    blocked: 'It has related records ({list}) that have to be deleted first.',
+    notYours: 'It has related records ({list}), and {others} of them are not yours to delete. Ask the layer owner to delete it.',
   },
   // Client side export of loaded rows (attribute table, feature
   // browser). Format names are catalogued so a locale can pick its

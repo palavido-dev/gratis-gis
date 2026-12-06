@@ -218,6 +218,13 @@ export interface ListFeaturesArgs {
    */
   parentFkFilter?: { column: string; parentId: string };
   /**
+   * Like `parentFkFilter`, for several parents at once: rows whose
+   * `attrs->>{column}` is any of `parentIds`. Used to find the related
+   * records of features about to be deleted. Same caller contract on
+   * the column name.
+   */
+  parentFkAnyFilter?: { column: string; parentIds: string[] };
+  /**
    * Time-attribute window filter (#58). Restricts the result to
    * features whose `attrs->>{field}` falls inside [from, to]. Either
    * bound is optional for open-ended windows. The field is expected
@@ -2666,6 +2673,7 @@ export class DataLayerEngine {
       | 'geoLimit'
       | 'boundaryClip'
       | 'parentFkFilter'
+      | 'parentFkAnyFilter'
       | 'timeFilter'
     >,
   ): {
@@ -2739,6 +2747,19 @@ export class DataLayerEngine {
       const col = sanitizeJsonbKey(args.parentFkFilter.column);
       contentFilters.push(
         Prisma.sql`AND attrs->>${col} = ${args.parentFkFilter.parentId}`,
+      );
+    }
+
+    if (args.parentFkAnyFilter !== undefined) {
+      const col = sanitizeJsonbKey(args.parentFkAnyFilter.column);
+      const ids = args.parentFkAnyFilter.parentIds;
+      // An empty list matches nothing, rather than reaching ANY(ARRAY[])
+      // (which Prisma.join refuses) or being dropped (which would match
+      // everything).
+      contentFilters.push(
+        ids.length === 0
+          ? Prisma.sql`AND FALSE`
+          : Prisma.sql`AND attrs->>${col} = ANY(ARRAY[${Prisma.join(ids)}]::text[])`,
       );
     }
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { GeoJsonGeometry } from '@gratis-gis/engine';
 
 import { assertGeometryFamilies } from '../data-layer/geometry-family.js';
@@ -9,6 +9,7 @@ import {
   type EditBatchResult,
   type EditOutcome,
   type EditPlan,
+  type CascadeScopeResolver,
 } from '../data-layer/features.service.js';
 import { EditError, editList, esriToGeojson, fromEsriAttributes, geometryWkid } from './esri-edit.js';
 import { fromGlobalId, toGlobalId } from './esri-fields.js';
@@ -95,6 +96,29 @@ export class FeatureServerEditService {
     const parsed: Parsed[] = [];
     for (const e of edits) parsed.push(await this.parse(svc, e.layer, e.edits, opts.useGlobalIds));
 
+    // A related record may name a parent added in this same request
+    // (ArcGIS sends a feature and its related rows together, keyed by
+    // the GlobalIDs it made); both land in one transaction.
+    const pendingParentIds = new Set(
+      parsed.flatMap((p) => p.batch.adds.flatMap((a) => (a.globalId ? [a.globalId] : []))),
+    );
+    // A cascading delete retires only related records the caller could
+    // edit through this service: the same share area, own-rows and
+    // editing checks as an edit sent to that layer itself.
+    const cascadeScopeFor: CascadeScopeResolver = async (childLayerId) => {
+      const hit = svc.layers.find((l) => l.layer.id === childLayerId);
+      if (!hit) return { canWrite: false };
+      try {
+        const { query } = await this.access.layer(svc, String(hit.index), 'edit');
+        const scope: FeatureScopeFilter = {};
+        if (query.geoLimit !== undefined) scope.geoLimit = query.geoLimit as NonNullable<FeatureScopeFilter['geoLimit']>;
+        if (query.ownRowsOnly) scope.ownRowsOnly = query.ownRowsOnly;
+        return { canWrite: true, shareScope: scope };
+      } catch (err) {
+        if (err instanceof ForbiddenException || err instanceof NotFoundException) return { canWrite: false };
+        throw err;
+      }
+    };
     const plans: EditPlan[] = [];
     for (const p of parsed) {
       // The layer's write scope, resolved by access.layer(..., 'edit').
@@ -105,6 +129,8 @@ export class FeatureServerEditService {
         await this.features.prepareEditBatch(svc.itemId, p.layerId, user, p.batch, {
           shareScope,
           isTable: p.layer.geometryType === null,
+          pendingParentIds,
+          cascadeScopeFor,
           // Only the layer's owner and admins may change the GPS review
           // fields on a row someone else created.
           ...(svc.item && canEditGpsReviewFields(user, svc.item)

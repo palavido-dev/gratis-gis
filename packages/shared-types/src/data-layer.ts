@@ -220,6 +220,9 @@ export interface DataLayerDataV2 {
  */
 export type LayerGeometryType = 'point' | 'line' | 'polygon' | null;
 
+/** See `DataLayerSublayer.onParentDelete`. */
+export type RelatedParentDeleteRule = 'block' | 'delete' | 'keep';
+
 export interface DataLayerSublayer {
   /** Stable within the item. Used in API paths and observation scopes. */
   id: string;
@@ -260,6 +263,29 @@ export interface DataLayerSublayer {
   parentLayerId?: string;
   /** Column on this layer's table holding the parent's global_id. */
   parentFkColumn?: string;
+  /**
+   * Related tables only: what ONE record of this layer is called,
+   * singular ("Sampling visit", "Lithic raw material"). The field apps
+   * build their action labels from it ("Add sampling visit"), so no
+   * label ever says a fixed word like "visit". Absent means the
+   * layer's label. See related-records.ts.
+   */
+  recordName?: string;
+  /**
+   * Related tables only: what happens to this layer's records when
+   * their parent feature is deleted. 'delete' (the default) retires
+   * them with the parent, once the request confirms it with
+   * `deleteRelated: true` (clients ask the person first, naming the
+   * count); 'block' refuses the delete while any exist; 'keep' leaves
+   * them, no longer linked.
+   */
+  onParentDelete?: RelatedParentDeleteRule;
+  /** Related tables only: field to order the parent's list by, newest
+   *  (largest) first. Absent means each record's created time. */
+  relatedSortField?: string;
+  /** Related tables only: field shown as the parent's "Last: ..." line
+   *  and beside each listed record. Optional. */
+  relatedSummaryField?: string;
   /** Per-layer feature counts / bbox, populated after ingest. */
   featureCount?: number;
   bbox?: [number, number, number, number] | null;
