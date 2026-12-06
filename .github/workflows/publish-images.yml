@@ -1,7 +1,8 @@
 # Publish the images infra/docker-compose.nas.yml pulls.
 #
 # main  -> ghcr.io/palavido-dev/gratis-gis/<name>:edge and :sha-<12>
-# vX.Y.Z (stable tags only) -> that tag, plus :latest
+# vX.Y.Z (stable tags only) -> that tag, plus :latest when it is the
+#   highest stable tag
 #
 # linux/amd64 only. TrueNAS SCALE and the public demo are amd64, and
 # a second architecture doubles an already long build.
@@ -72,6 +73,7 @@ jobs:
       actions: write
     outputs:
       publish: ${{ steps.check.outputs.publish }}
+      latest: ${{ steps.check.outputs.latest }}
       sha: ${{ steps.check.outputs.sha }}
       ref_type: ${{ steps.check.outputs.ref_type }}
       ref_name: ${{ steps.check.outputs.ref_name }}
@@ -147,13 +149,17 @@ jobs:
           SHA: ${{ needs.gate.outputs.sha }}
           REF_TYPE: ${{ needs.gate.outputs.ref_type }}
           REF_NAME: ${{ needs.gate.outputs.ref_name }}
+          LATEST: ${{ needs.gate.outputs.latest }}
         run: |
           set -euo pipefail
           owner_path="ghcr.io/${GITHUB_REPOSITORY_OWNER}/gratis-gis/${{ matrix.name }}"
           short="${SHA::12}"
           tags="${owner_path}:sha-${short}"
           if [ "${REF_TYPE}" = "tag" ]; then
-            tags="${tags},${owner_path}:${REF_NAME},${owner_path}:latest"
+            tags="${tags},${owner_path}:${REF_NAME}"
+            if [ "${LATEST}" = "true" ]; then
+              tags="${tags},${owner_path}:latest"
+            fi
             # edge was built from this commit before the tag existed, so
             # it reports a version like v1.7.0-160-g53e82900. When the tag
             # is the tip of main, move edge onto the tagged build too, so
@@ -235,6 +241,7 @@ jobs:
           SHA: ${{ needs.gate.outputs.sha }}
           REF_TYPE: ${{ needs.gate.outputs.ref_type }}
           REF_NAME: ${{ needs.gate.outputs.ref_name }}
+          LATEST: ${{ needs.gate.outputs.latest }}
         run: |
           set -euo pipefail
           owner_path="ghcr.io/${GITHUB_REPOSITORY_OWNER}/gratis-gis/script-runner"
@@ -242,7 +249,10 @@ jobs:
           base="ghcr.io/${GITHUB_REPOSITORY_OWNER}/gratis-gis/portal-api:sha-${short}"
           tags="${owner_path}:sha-${short}"
           if [ "${REF_TYPE}" = "tag" ]; then
-            tags="${tags},${owner_path}:${REF_NAME},${owner_path}:latest"
+            tags="${tags},${owner_path}:${REF_NAME}"
+            if [ "${LATEST}" = "true" ]; then
+              tags="${tags},${owner_path}:latest"
+            fi
             # edge was built from this commit before the tag existed, so
             # it reports a version like v1.7.0-160-g53e82900. When the tag
             # is the tip of main, move edge onto the tagged build too, so
@@ -298,4 +308,5 @@ jobs:
           SHA: ${{ needs.gate.outputs.sha }}
           REF_TYPE: ${{ needs.gate.outputs.ref_type }}
           REF_NAME: ${{ needs.gate.outputs.ref_name }}
+          LATEST: ${{ needs.gate.outputs.latest }}
         run: bash infra/ensure-ghcr-public.sh

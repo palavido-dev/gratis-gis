@@ -51,6 +51,7 @@ case "$url" in
     [ -z "${FAKE_RERUN_FAILS:-}" ] || exit 1
     echo "${FAKE_CI_AFTER:-0}" > "$HOME/ci-calls"
     ;;
+  */tags*) printf '%s\n' ${FAKE_TAGS:-v1.2.3 v1.2.2 v1.0.0 v1.3.0-rc1} ;;
   *) echo "unexpected gh call: $*" >&2; exit 2 ;;
 esac
 GH
@@ -142,6 +143,23 @@ run "edge skips while an older publish run never finishes" 0 false EVENT=workflo
   GITHUB_RUN_ID=50 FAKE_OLDER=1 PUBLISH_WAIT_SECONDS=0
 run "branch push is refused" 1 false EVENT=push \
   GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_REF_TYPE=branch GITHUB_SHA="$SHA"
+
+# :latest only moves for the highest stable tag.
+latest_of() { sed -n 's/^latest=//p' "$work/out" | tail -1; }
+run "highest stable tag moves latest" 0 true EVENT=push \
+  GITHUB_REF=refs/tags/v1.2.3 GITHUB_REF_NAME=v1.2.3 GITHUB_REF_TYPE=tag GITHUB_SHA="$SHA" \
+  FAKE_TAGS="v1.2.3 v1.10.0-rc1 v1.2.2"
+[ "$(latest_of)" = true ] || { echo "FAIL highest tag did not get latest"; fails=$((fails + 1)); }
+run "older line patch leaves latest alone" 0 true EVENT=push \
+  GITHUB_REF=refs/tags/v2.1.2 GITHUB_REF_NAME=v2.1.2 GITHUB_REF_TYPE=tag GITHUB_SHA="$SHA" \
+  FAKE_TAGS="v2.2.0 v2.1.2 v2.1.1"
+[ "$(latest_of)" = false ] || { echo "FAIL older patch got latest"; fails=$((fails + 1)); }
+run "version order is numeric, not alphabetical" 0 true EVENT=push \
+  GITHUB_REF=refs/tags/v1.10.0 GITHUB_REF_NAME=v1.10.0 GITHUB_REF_TYPE=tag GITHUB_SHA="$SHA" \
+  FAKE_TAGS="v1.9.0 v1.2.0"
+[ "$(latest_of)" = true ] || { echo "FAIL 1.10.0 not above 1.9.0"; fails=$((fails + 1)); }
+run "edge publish writes latest=false" 0 true EVENT=workflow_run
+[ "$(latest_of)" = false ] || { echo "FAIL edge got latest"; fails=$((fails + 1)); }
 
 # The fake gh ignores --jq, so check the run filter on sample data: a
 # push run on main or release/* counts, a feature branch does not.
