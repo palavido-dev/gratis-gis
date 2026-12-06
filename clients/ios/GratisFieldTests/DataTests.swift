@@ -37,7 +37,7 @@ final class DataTests: XCTestCase {
     func testMigrationsCreateTheAndroidTables() async throws {
         let db = try FieldDatabase()
         let names = try await db.tableNames()
-        XCTAssertEqual(names, ["collection", "feature", "form", "layer"])
+        XCTAssertEqual(names, ["collection", "feature", "form", "layer", "offline_package"])
     }
 
     func testCollectionsStoreReadAndDeleteWithTheirRows() async throws {

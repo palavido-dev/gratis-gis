@@ -147,3 +147,17 @@ extension FieldEngine {
         }
     }
 }
+
+extension FieldEngine {
+    /// Any surface function with JSON in and JSON out. A failure comes back as an error carrying the engine's code.
+    func callJSON(_ name: String, _ args: JSONValue) async throws -> JSONValue {
+        switch try await call(name, args.jsonString) {
+        case .ok(let value):
+            guard JSONSerialization.isValidJSONObject(["v": value]) else { throw FieldEngineError.badEnvelope("\(name) returned a non-JSON value") }
+            let data = try JSONSerialization.data(withJSONObject: ["v": value])
+            return try JSONDecoder().decode([String: JSONValue].self, from: data)["v"] ?? .null
+        case .failure(let code, let message):
+            throw FieldEngineError.scriptFailed("\(name): \(code) \(message)")
+        }
+    }
+}

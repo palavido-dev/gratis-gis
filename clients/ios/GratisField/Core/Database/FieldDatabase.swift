@@ -23,6 +23,11 @@ final class FieldDatabase {
     /// The app's database: `Application Support/GratisGIS/field.sqlite`, excluded from iCloud backup
     /// (it holds the work a person has not sent yet, and another person's phone must not receive it).
     static func openDefault() throws -> FieldDatabase {
+        try FieldDatabase(path: supportDirectory().appendingPathComponent("field.sqlite").path)
+    }
+
+    /// `Application Support/GratisGIS`, excluded from iCloud backup along with everything inside it.
+    static func supportDirectory() throws -> URL {
         let fm = FileManager.default
         var dir = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appendingPathComponent("GratisGIS", isDirectory: true)
@@ -30,7 +35,7 @@ final class FieldDatabase {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? dir.setResourceValues(values)
-        return try FieldDatabase(path: dir.appendingPathComponent("field.sqlite").path)
+        return dir
     }
 
     static var migrator: DatabaseMigrator {
@@ -77,6 +82,18 @@ final class FieldDatabase {
                 t.column("schemaJson", .text).notNull()
                 t.column("requiredEngineVersion", .integer)
                 t.column("cachedAt", .text).notNull()
+            }
+        }
+        m.registerMigration("v2-offline-package") { db in
+            try db.create(table: "offline_package") { t in
+                t.column("collectionId", .text).notNull()
+                t.column("areaId", .text).notNull()
+                t.column("packageId", .text).notNull()
+                t.column("areaName", .text).notNull()
+                t.column("filePath", .text).notNull()
+                t.column("sizeBytes", .integer).notNull()
+                t.column("downloadedAt", .text).notNull()
+                t.primaryKey(["collectionId", "areaId"])
             }
         }
         return m
@@ -178,6 +195,23 @@ final class FieldDatabase {
         try await queue.read { db in
             try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
                                      && Column("layerKey") == layerKey).order(Column("globalId")).fetchAll(db)
+        }
+    }
+
+    func upsert(_ row: OfflinePackageRecord) async throws { try await queue.write { db in try row.save(db) } }
+
+    func packages(collectionId: String) async throws -> [OfflinePackageRecord] {
+        try await queue.read { db in try OfflinePackageRecord.filter(Column("collectionId") == collectionId).fetchAll(db) }
+    }
+
+    /// Apply one delta page: upserts and deletes in a single transaction.
+    func applyDelta(upserts: [FeatureRecord], deletes: [String], collectionId: String, dataLayerId: String, layerKey: String) async throws {
+        try await queue.write { db in
+            for row in upserts { try row.save(db) }
+            for chunk in stride(from: 0, to: deletes.count, by: 900).map({ Array(deletes[$0..<min($0 + 900, deletes.count)]) }) {
+                _ = try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                             && Column("layerKey") == layerKey && chunk.contains(Column("globalId"))).deleteAll(db)
+            }
         }
     }
 
