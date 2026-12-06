@@ -417,7 +417,7 @@ const ENV_FOR_BOOT: Record<string, string> = {
   S3_SECRET_KEY: 'test',
   S3_BUCKET: 'gratisgis',
   CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
-  PORTAL_BASE_URL: 'http://127.0.0.1',
+  PORTAL_BASE_URL: 'https://portal.example.test',
   PORTAL_SCRIPTS_ENABLED: 'false',
   UPDATE_CHECK: 'off',
 };

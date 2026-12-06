@@ -188,6 +188,9 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
     }
     const selection = normalizeSelection({ categories: dto.categories as ExportCategory[] }, EXPORT_CATEGORIES);
     if (!isHttps(dto.redirectUri)) throw new BadRequestException('redirectUri must be an https:// URL.');
+    const conn = await this.connections.getById(user, dto.connectionId);
+    const normalized = normalizeAgoUrl(conn.orgUrl);
+    if (!normalized) throw new BadRequestException('The saved ArcGIS address is not usable.');
     const expected = expectedRedirectOrigin();
     if (expected === null) {
       throw new BadRequestException('This portal\'s own address is not configured, so the sign-in cannot start.');
@@ -195,9 +198,6 @@ export class ExportAgoService implements OnApplicationBootstrap, OnModuleDestroy
     if (new URL(dto.redirectUri).origin !== expected) {
       throw new BadRequestException('redirectUri must be on this portal\'s own address.');
     }
-    const conn = await this.connections.getById(user, dto.connectionId);
-    const normalized = normalizeAgoUrl(conn.orgUrl);
-    if (!normalized) throw new BadRequestException('The saved ArcGIS address is not usable.');
     const { verifier, challenge } = newPkce();
     const state = sealState({
       orgId: user.orgId,
