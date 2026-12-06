@@ -20,7 +20,7 @@ import {
   FEATURE_ATTACHMENT_MAX_BYTES,
   StorageService,
 } from '../storage/storage.service.js';
-import { DataLayerEngine } from '../engine/data-layer.js';
+import { DataLayerEngine, dataLayerScope } from '../engine/data-layer.js';
 import {
   isKeyOfKind,
   ObjectKeyRefusedError,
@@ -338,7 +338,7 @@ export class DataLayerAttachmentsService {
       select: { id: true, storageKey: true },
     });
     if (!row) throw new NotFoundException('Attachment not found');
-    const kept = await this.submissionKeptKeys([
+    const kept = await this.keptKeys(itemId, layerId, [
       { featureId, storageKey: row.storageKey },
     ]);
     await this.deleteRowAndObject(itemId, row, kept.has(row.storageKey));
@@ -393,6 +393,36 @@ export class DataLayerAttachmentsService {
   }
 
   /**
+   * Keys that must outlive their registry row: held by a form
+   * submission, or named in the attributes of the feature itself
+   * (map-path form photos keep a descriptor there, and a photo can be
+   * registered as an attachment too). Deleting the object would leave
+   * that descriptor pointing at nothing.
+   */
+  private async keptKeys(
+    itemId: string,
+    layerId: string,
+    rows: ReadonlyArray<{ featureId: string; storageKey: string }>,
+  ): Promise<Set<string>> {
+    const kept = await this.submissionKeptKeys(rows);
+    const uuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const pending = rows.filter((r) => !kept.has(r.storageKey) && uuid.test(r.featureId));
+    if (pending.length === 0) return kept;
+    const found = await this.prisma.$queryRaw<Array<{ entity: string; k: string }>>`
+      SELECT DISTINCT o.entity::text AS entity, w.k AS k
+        FROM observation o
+        JOIN unnest(${pending.map((r) => r.featureId)}::uuid[], ${pending.map((r) => r.storageKey)}::text[]) AS w(f, k)
+          ON o.entity = w.f
+       WHERE o.scope = ${dataLayerScope(itemId, layerId)}
+         AND o.attrs IS NOT NULL
+         AND position(w.k in o.attrs::text) > 0
+    `;
+    for (const f of found) if (typeof f.k === 'string') kept.add(f.k);
+    return kept;
+  }
+
+  /**
    * Of these rows' storage keys, the ones a form submission still
    * references. One query for the whole batch. A submission matches by
    * its id (the mirror row's feature id is the submission id) or by
@@ -443,7 +473,7 @@ export class DataLayerAttachmentsService {
         take: 200,
       });
       if (rows.length === 0) return deleted;
-      const kept = await this.submissionKeptKeys(rows);
+      const kept = await this.keptKeys(itemId, layerId, rows);
       for (const row of rows) {
         await this.deleteRowAndObject(itemId, row, kept.has(row.storageKey));
         deleted += 1;
