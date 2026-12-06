@@ -115,9 +115,17 @@ struct OfflineAreasScreen: View {
         if let size = row.sizeBytes { parts.append(StorageModel.formatBytes(size)) }
         if let lo = row.minZoom, let hi = row.maxZoom { parts.append(String(format: String(localized: "offline_meta_zoom"), lo, hi)) }
         if let when = row.downloadedAt {
-            parts.append(String(format: String(localized: "offline_meta_downloaded"), CollectionScreen.display(when)))
+            parts.append(String(format: String(localized: "offline_meta_downloaded"), displayStamp(when)))
         }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    /// The stored ISO stamp as a short date and time in the person's locale.
+    static func displayStamp(_ stamp: String) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = f.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
+        return date.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? stamp
     }
 
     static func freeSpace() -> Int64? {
