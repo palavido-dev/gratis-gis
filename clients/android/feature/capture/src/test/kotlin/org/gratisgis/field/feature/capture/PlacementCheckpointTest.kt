@@ -238,16 +238,39 @@ class PlacementCheckpointTest {
   }
 
   @Test
-  fun aShapeWhoseLayerCanNoLongerBeAddedToIsDroppedRatherThanOfferedAgain() {
+  fun aStaleListWithoutTheLayerNeverDeletesTheShapeAndALaterListStillResumes() {
     store.saved = PlacementCheckpoint("dl/lines", listOf(LatLon(40.0, -75.0), LatLon(40.001, -75.0)), streamed = false, collectionId = "c1", collectionName = "Trail survey")
     val v = CaptureViewModel(location, Engine(), checkpoints = store)
     v.setTemplates(listOf(other), "c2", "Other collection")
     v.loadResumable()
     v.resume()
+    // The cached rows of a live collection lack the layer; the person is told, nothing is deleted.
     v.setTemplates(listOf(other), "c1", "Trail survey")
-    assertNull(v.resumable.value)
+    assertNotNull(v.resumable.value)
+    assertNotNull(store.saved)
     assertNull(v.openCollection.value)
+    assertTrue(v.layerGone.value)
+
+    // The fresh list arrives with the layer: Resume now carries on.
+    v.setTemplates(listOf(line, other), "c1", "Trail survey")
+    assertTrue(!v.layerGone.value)
+    v.resume()
+    assertEquals(CapturePhase.Placing, v.state.value.phase)
+    assertEquals(2, v.state.value.vertices.size)
+  }
+
+  @Test
+  fun resumingWhereTheLayerIsStillMissingSaysSoAndDiscardLetsItGo() {
+    store.saved = PlacementCheckpoint("dl/lines", listOf(LatLon(40.0, -75.0), LatLon(40.001, -75.0)), streamed = false, collectionId = "c1", collectionName = "Trail survey")
+    val v = CaptureViewModel(location, Engine(), checkpoints = store)
+    v.setTemplates(listOf(other), "c1", "Trail survey")
+    v.loadResumable()
+    v.resume()
+    assertTrue(v.layerGone.value)
+    assertNull(v.openCollection.value)
+    v.discardResumable()
     assertNull(store.saved)
+    assertTrue(!v.layerGone.value)
   }
 
   @Test

@@ -4,6 +4,7 @@
     <string name="capture_resume_title">Pick up where you left off?</string>
     <string name="capture_resume_body">Your unfinished %1$s has %2$d vertices. The app closed before you finished it.</string>
     <string name="capture_resume_body_elsewhere">Your unfinished line or polygon in %1$s has %2$d vertices. The app closed before you finished it. Resume opens that collection.</string>
+    <string name="capture_resume_layer_gone">The layer of your unfinished shape in %1$s does not take new features right now. Resume tries again once the collection has loaded; Discard lets the shape go.</string>
     <string name="capture_resume_yes">Resume</string>
     <string name="capture_resume_no">Discard</string>
     <string name="capture_add">Add feature</string>

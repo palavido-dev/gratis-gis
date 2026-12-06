@@ -140,6 +140,11 @@ class CaptureViewModel(
     }
     // Another collection is on screen: open the shape's own, and carry on when its layers are in.
     val wanted = cp.collectionId ?: return
+    if (wanted == collectionId) {
+      // Already there, and its layer is not among those that take a feature.
+      _layerGone.value = true
+      return
+    }
     _openCollection.value = wanted
     viewModelScope.launch {
       // If that collection never comes (gone, or the person went elsewhere), the offer returns.
@@ -148,9 +153,15 @@ class CaptureViewModel(
     }
   }
 
+  private val _layerGone = MutableStateFlow(false)
+
+  /** The saved shape's collection is open but its layer does not take new features (now): the person decides. */
+  val layerGone: StateFlow<Boolean> = _layerGone
+
   private fun begin(cp: PlacementCheckpoint, template: CaptureTemplate) {
     _resumable.value = null
     _openCollection.value = null
+    _layerGone.value = false
     stopAveraging()
     stopStreamJob()
     _state.update {
@@ -173,6 +184,7 @@ class CaptureViewModel(
   fun discardResumable() {
     _resumable.value = null
     _openCollection.value = null
+    _layerGone.value = false
     syncCheckpoint()
   }
 
@@ -221,13 +233,16 @@ class CaptureViewModel(
     // The collection a Resume asked for has arrived.
     val wanted = _openCollection.value
     val cp = _resumable.value
+    if (_layerGone.value && cp != null && collection == cp.collectionId && templates.any { it.id == cp.templateId }) _layerGone.value = false
     if (wanted != null && cp != null && collection == wanted) {
       val template = templates.firstOrNull { it.id == cp.templateId }
       if (template != null) {
         begin(cp, template)
       } else if (templates.isNotEmpty()) {
-        // Its layer can no longer take a feature: the saved shape goes rather than be offered again and again.
-        discardResumable()
+        // Its layer is not in this list. For a live collection a fresh list can follow, so nothing is deleted:
+        // the offer stays and says so, and the person decides (Resume tries again, Discard lets it go).
+        _openCollection.value = null
+        _layerGone.value = true
       }
     }
   }

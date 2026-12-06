@@ -4,6 +4,7 @@
     <string name="capture_resume_title">Dort weitermachen, wo Sie aufgehört haben?</string>
     <string name="capture_resume_body">Ihr unfertiges Objekt %1$s hat %2$d Stützpunkte. Die App wurde vor dem Abschluss geschlossen.</string>
     <string name="capture_resume_body_elsewhere">Ihre unfertige Linie oder Fläche in %1$s hat %2$d Stützpunkte. Die App wurde vor dem Abschluss geschlossen. Fortsetzen öffnet diese Sammlung.</string>
+    <string name="capture_resume_layer_gone">Die Ebene Ihrer unfertigen Form in %1$s nimmt derzeit keine neuen Objekte an. Fortsetzen versucht es erneut, sobald die Sammlung geladen ist; Verwerfen gibt die Form auf.</string>
     <string name="capture_resume_yes">Fortsetzen</string>
     <string name="capture_resume_no">Verwerfen</string>
     <string name="capture_add">Objekt hinzufügen</string>

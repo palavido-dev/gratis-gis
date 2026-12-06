@@ -140,6 +140,7 @@ fun CaptureOverlay(
   // A line or polygon left unfinished by a closed or killed app: carry on or let it go.
   val resumable by viewModel.resumable.collectAsStateWithLifecycle()
   val opening by viewModel.openCollection.collectAsStateWithLifecycle()
+  val layerGone by viewModel.layerGone.collectAsStateWithLifecycle()
   // Offered on any collection, naming the one it belongs to. A shape saved before collections were
   // recorded is offered only where its layer is.
   val offered = resumable?.let { cp ->
@@ -152,7 +153,9 @@ fun CaptureOverlay(
       onDismissRequest = {},
       title = { Text(stringResource(R.string.capture_resume_title)) },
       text = {
-        if (here != null) {
+        if (layerGone && here == null) {
+          Text(stringResource(R.string.capture_resume_layer_gone, cp.collectionName ?: ""))
+        } else if (here != null) {
           Text(stringResource(R.string.capture_resume_body, here.label, cp.vertices.size))
         } else {
           Text(stringResource(R.string.capture_resume_body_elsewhere, cp.collectionName ?: "", cp.vertices.size))
