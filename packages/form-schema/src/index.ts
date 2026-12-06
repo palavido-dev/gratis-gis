@@ -1739,6 +1739,19 @@ function validateLevel(
         // instance array off the parent instance.
         if (!isVisible(q, seen)) continue;
         const instances = response[q.id];
+        // The owner's minimum number of entries (`repeat.min`). One
+        // message on the group's own path, so every client shows it
+        // beside the group. A missing or non-array answer is no entries.
+        const min = q.repeat.min;
+        if (typeof min === 'number' && Number.isFinite(min) && min > 0) {
+          const count = Array.isArray(instances) ? instances.length : 0;
+          if (count < min) {
+            errors.push({
+              questionId: `${pathPrefix}${q.id}`,
+              message: `Add at least ${Math.ceil(min)}.`,
+            });
+          }
+        }
         if (!Array.isArray(instances)) continue;
         for (let i = 0; i < instances.length; i += 1) {
           const inst = instances[i];

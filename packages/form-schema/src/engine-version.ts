@@ -58,8 +58,11 @@ import type {
  *      repeats until nothing more is hidden (#1002). A v2 evaluator
  *      keeps a child visible and required after its parent is hidden
  *      with a stale answer, and the server then drops the child.
+ *   4: a repeating group's minimum number of entries (`repeat.min`) is
+ *      enforced by `validate`. A v3 evaluator accepts a record with
+ *      fewer entries than the owner asked for.
  */
-export const ENGINE_VERSION = 3;
+export const ENGINE_VERSION = 4;
 
 /**
  * Behaviour changes to features that already existed, keyed by a
@@ -72,6 +75,8 @@ export const BEHAVIOUR_ENGINE_VERSION = {
   'required-signature': 2,
   /** A question's `visibleIf` or `required` reads a question that has its own `visibleIf` or is inside a group that has one. */
   'depends-on-hidden': 3,
+  /** A repeating group with `repeat.min` above zero. */
+  'repeat-minimum': 4,
 } as const;
 
 export type ExpressionOp = Expression['op'];
@@ -322,6 +327,10 @@ export function engineRequirement(form: FormSchema): EngineRequirement {
     );
     if (type === 'signature' && q.required !== undefined && q.required !== false) {
       need(BEHAVIOUR_ENGINE_VERSION['required-signature'], 'behaviour:required-signature');
+    }
+    const repeatMin = (q as { repeat?: { min?: unknown } }).repeat?.min;
+    if (typeof repeatMin === 'number' && repeatMin > 0) {
+      need(BEHAVIOUR_ENGINE_VERSION['repeat-minimum'], 'behaviour:repeat-minimum');
     }
     walkExpression(q.visibleIf);
     if (typeof q.required === 'object') walkExpression(q.required);

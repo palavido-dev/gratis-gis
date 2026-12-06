@@ -1,0 +1,112 @@
+{
+  "name": "repeat-minimum",
+  "description": "A repeating group needs at least repeat.min entries: one message on the group's own path; a missing answer counts as none; a hidden group is not checked.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "trees",
+        "type": "group",
+        "label": "Trees",
+        "repeat": {
+          "min": 2
+        },
+        "children": [
+          {
+            "id": "species",
+            "type": "text",
+            "label": "Species"
+          }
+        ]
+      },
+      {
+        "id": "tools",
+        "type": "group",
+        "label": "Tools",
+        "repeat": {
+          "min": 1
+        },
+        "children": [
+          {
+            "id": "name",
+            "type": "text",
+            "label": "Name"
+          }
+        ]
+      },
+      {
+        "id": "extra",
+        "type": "boolean",
+        "label": "Extra?"
+      },
+      {
+        "id": "notes",
+        "type": "group",
+        "label": "Notes",
+        "visibleIf": {
+          "op": "eq",
+          "left": {
+            "ref": "extra"
+          },
+          "right": {
+            "value": true
+          }
+        },
+        "repeat": {
+          "min": 3
+        },
+        "children": [
+          {
+            "id": "text",
+            "type": "text",
+            "label": "Text"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "trees": [
+      {
+        "species": "Oak"
+      }
+    ],
+    "extra": false
+  },
+  "expected": {
+    "visible": {
+      "trees": true,
+      "trees[0].species": true,
+      "tools": true,
+      "extra": true,
+      "notes": false
+    },
+    "required": {
+      "trees": false,
+      "trees[0].species": false,
+      "tools": false,
+      "extra": false,
+      "notes": false
+    },
+    "calculated": {
+      "trees": [
+        {
+          "species": "Oak"
+        }
+      ],
+      "extra": false
+    },
+    "violations": [
+      {
+        "questionId": "trees",
+        "message": "Add at least 2."
+      },
+      {
+        "questionId": "tools",
+        "message": "Add at least 1."
+      }
+    ]
+  }
+}
