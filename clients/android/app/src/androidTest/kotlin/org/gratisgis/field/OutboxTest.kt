@@ -342,8 +342,13 @@ class OutboxTest {
   @Test
   fun aRefusedPhotoIsListedCountedAndCanBeDiscarded() {
     FixtureSession.install(signedIn = true)
-    val file = java.io.File(app.cacheDir, "refused-${UUID.randomUUID()}.jpg").also { it.writeBytes(ByteArray(64)) }
     val id = UUID.randomUUID().toString()
+    val account = org.gratisgis.field.core.database.AccountScope(
+      org.gratisgis.field.core.testing.FixtureTokens.SUBJECT,
+      org.gratisgis.field.core.database.AccountScope.portalKey("${FixtureSession.portal.baseUrl}/api"),
+    )
+    // Inside the blob folder, as a real one is: the store never follows a path outside it.
+    val file = app.blobStore.newFile(account, id).also { it.writeBytes(ByteArray(64)) }
     runBlocking(Dispatchers.IO) {
       app.db.blobs().upsert(
         org.gratisgis.field.core.database.BlobEntity(
