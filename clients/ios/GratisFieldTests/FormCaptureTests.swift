@@ -78,7 +78,7 @@ final class FormCaptureTests: XCTestCase {
 
     func testAQueuedInsertDrawsOnTheMap() throws {
         let row = QueueRecord(id: "q", collectionId: "c1", op: "insert", dataLayerId: "dl", layerKey: "pts", globalId: "feat-1",
-                              geometryJson: Geometries.geoJSON(.point, [LatLon(lat: 1, lon: 2)]).jsonString, propertiesJson: #"{"name":"A"}"#,
+                              geometryJson: Geometries.geoJSON(.point, [LatLon(lat: 1, lon: 2)])?.jsonString, propertiesJson: #"{"name":"A"}"#,
                               queuedAt: "t", schemaHash: "h", syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil,
                               ownerUserId: "u1", baseObservationId: nil, conflictCurrentJson: nil, portal: "p", mayHaveReachedServer: false)
         let text = try XCTUnwrap(MapRepository.pendingFeature(row))
