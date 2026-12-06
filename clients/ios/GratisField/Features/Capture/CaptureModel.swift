@@ -246,7 +246,8 @@ final class CaptureModel: ObservableObject {
     private func fresh(_ fix: GpsFix) -> Bool { fix.ageMs(GpsFix.nowElapsedMs()) <= Self.staleAfterMs }
 
     private func freshFix() -> GpsFix? {
-        guard source.permission == .granted || source.permission == .approximateOnly, let fix = source.fix, fresh(fix) else { return nil }
+        // Full permission only, as on Android: a coarse fix is never a position to place a feature at.
+        guard source.permission == .granted, let fix = source.fix, fresh(fix) else { return nil }
         return fix
     }
 

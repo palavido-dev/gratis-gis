@@ -8,7 +8,7 @@ struct CaptureOverlay: View {
     @ObservedObject var location: LocationService
     /// Where the map is looking, for the crosshair commit.
     let center: LatLon?
-    @State private var settingsShown = false
+    @State private var fastHold: LocationHold?
 
     var body: some View {
         ZStack {
@@ -26,6 +26,19 @@ struct CaptureOverlay: View {
                 if model.phase == .placing { bottomBar } else if model.phase == .idle && !model.templates.isEmpty { addButton }
             }
         }
+        // Placing, moving and averaging want the receiver at its fastest; the map sitting idle does not.
+        .onChange(of: model.phase) { phase in
+            if phase == .placing {
+                if fastHold == nil { fastHold = location.requestFastUpdates() }
+            } else {
+                fastHold?.release()
+                fastHold = nil
+            }
+        }
+        .onDisappear {
+            fastHold?.release()
+            fastHold = nil
+        }
         .sheet(isPresented: Binding(get: { model.phase == .pickTemplate }, set: { if !$0 { model.cancel() } })) {
             TemplatePicker(model: model).presentationDetents([.medium])
         }
@@ -39,12 +52,17 @@ struct CaptureOverlay: View {
         }
     }
 
-    static func metres(_ m: Double?) -> String { m.map { String(format: "%.1f", $0) } ?? "?" }
+    /// A distance in metres to one decimal, in the person's own number format ("4,5" in German).
+    static func metres(_ m: Double?) -> String { m.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "?" }
 
     private var addButton: some View {
         HStack {
             Spacer()
-            Button { model.start() } label: {
+            Button {
+                // The first tap on Add is when the system asks to read the location, not at launch.
+                location.requestPermission()
+                model.start()
+            } label: {
                 Label(String(localized: "capture_add"), systemImage: "plus")
                     .font(FieldFont.rowTitle)
                     .padding(.horizontal, Spacing.s16).padding(.vertical, Spacing.s12)

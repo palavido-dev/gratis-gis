@@ -131,6 +131,10 @@ final class CaptureModelTests: XCTestCase {
         src.send(fix(3))
         m.placeAtFix()
         XCTAssertEqual(m.notice, .noFix)
+        src.permission = .approximateOnly
+        m.placeAtFix()
+        XCTAssertEqual(m.notice, .noFix, "Precise Off never places a feature")
+        XCTAssertTrue(m.vertices.isEmpty)
         XCTAssertTrue(m.vertices.isEmpty)
     }
 

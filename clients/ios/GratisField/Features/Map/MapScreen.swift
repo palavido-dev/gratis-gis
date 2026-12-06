@@ -84,6 +84,9 @@ struct MapScreen: View {
     @State private var showLayers = false
     @State private var capture: CaptureModel?
     @State private var placedNote: String?
+    @State private var locationHold: LocationHold?
+    @State private var collectionRequiredM: Double?
+    @Environment(\.scenePhase) private var scenePhase
     private let previews = BasemapPreviews()
     private let support: CaptureSupport?
 
@@ -147,6 +150,24 @@ struct MapScreen: View {
             await model.load()
             await startCapture()
         }
+        // The receiver is read only while the map is on screen and the app is in front.
+        .onAppear { takeLocation() }
+        .onDisappear { dropLocation() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { takeLocation() } else { dropLocation() }
+        }
+    }
+
+    private func takeLocation() {
+        guard let support, locationHold == nil else { return }
+        locationHold = support.location.hold()
+        // The device's stricter setting may have changed since the map opened.
+        if let capture { Task { await capture.setRequirement(collectionM: collectionRequiredM, userM: support.userRequiredM()) } }
+    }
+
+    private func dropLocation() {
+        locationHold?.release()
+        locationHold = nil
     }
 
     private var sketchJSON: String {
@@ -160,6 +181,7 @@ struct MapScreen: View {
     private func startCapture() async {
         guard capture == nil, let support, case .ready(let content) = model.state else { return }
         let setup = await support.setup(content.collectionId)
+        collectionRequiredM = setup.requiredM
         let m = support.makeModel { placed in
             // The form flow takes this over in the next slice; until then it says what was placed.
             placedNote = String(format: "%@: %d vertices", placed.template.label, Geometries.vertices(of: placed.geometry).count)
