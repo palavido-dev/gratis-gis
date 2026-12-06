@@ -30,6 +30,9 @@ targets:
     platform: iOS
     sources:
       - path: GratisField
+      # The tiny vector basemap the Account "Check offline basemap" action draws.
+      - path: ../android/core/testing/src/main/resources/fixtures/basemap.pmtiles
+        buildPhase: resources
     dependencies:
       - package: GRDB
       - package: MapLibre
