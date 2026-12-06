@@ -51,6 +51,12 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Android field app: a line or polygon shows its length or area as you place it and in the form's Location bar (in feet, miles and acres for US locales, as the portal does), and Update Point and Use my location in the form can be undone.
 - Android field app: after you place a feature, the form opens in a half-height sheet over the live map, as in the web field app. The pin stays in view above it, and a Location bar in the sheet lets you move the point to the map centre or to your current position.
 
+## [2.1.2] - 2026-12-06
+
+Patch release. Same photo fixes as 2.1.1, plus prebuilt images are now published for the 2.1.x line.
+
+- Release branches now pass the image publish gate, so prebuilt 2.1.x images are published (#1148).
+
 ## [2.1.1] - 2026-12-06
 
 Patch release. Fixes the admin Purge orphaned uploads action deleting field form photos, and makes org archives and exports include those photos. Nothing else changes. Every version before 2.1.1 is affected, so upgrade before using Purge.
