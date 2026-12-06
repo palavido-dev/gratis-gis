@@ -164,7 +164,7 @@ jobs:
           else
             tags="${tags},${owner_path}:edge"
           fi
-          described="$(git describe --tags --always)"
+          described="$(git describe --tags --match 'v[0-9]*' --always)"
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
           echo "described=${described}" >> "$GITHUB_OUTPUT"
           echo "short=${short}" >> "$GITHUB_OUTPUT"
@@ -255,7 +255,7 @@ jobs:
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
           echo "base=${base}" >> "$GITHUB_OUTPUT"
-          echo "described=$(git describe --tags --always)" >> "$GITHUB_OUTPUT"
+          echo "described=$(git describe --tags --match 'v[0-9]*' --always)" >> "$GITHUB_OUTPUT"
 
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
