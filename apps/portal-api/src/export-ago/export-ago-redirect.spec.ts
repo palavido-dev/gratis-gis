@@ -3,7 +3,8 @@ import { randomBytes } from 'node:crypto';
 
 import { resetTenancyModeForTests } from '../common/tenancy.js';
 import { runWithHost } from '../common/tenant-host.js';
-import { ExportAgoService, expectedRedirectOrigin } from './export-ago.service.js';
+import { expectedRedirectOrigin } from '../common/redirect-origin.js';
+import { ExportAgoService } from './export-ago.service.js';
 
 const saved = { ...process.env };
 function env(vars: Record<string, string | undefined>): void {
