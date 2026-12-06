@@ -250,6 +250,10 @@ export interface EditableLayer {
    *  also appears in editableLayers should get a wired Add button --
    *  others are visible as descriptive lines but Add is disabled. */
   childLayers?: RelatedChildLayer[];
+  /** A related table or layer: its records are added from the parent
+   *  feature only, even when the parent is not in this collection
+   *  (then not at all), because the server refuses one with no parent. */
+  isRelatedChild?: boolean;
 }
 
 /** One related table under a layer, as the field app shows it. */
@@ -309,9 +313,6 @@ function useRelatedRowsByChild(args: {
   /** Pending child rows are read from the offline queue, which is
    *  scoped to the account that captured them. */
   currentUserId: string;
-  /** Bumped after a related record is saved, so a list that stayed
-   *  on screen (the feature sheet under the child form) reloads. */
-  refreshKey?: number;
 }): Record<string, RelatedRowsState> {
   const {
     parentDataLayerId,
@@ -320,7 +321,6 @@ function useRelatedRowsByChild(args: {
     dataCollectionId,
     isOnline,
     currentUserId,
-    refreshKey = 0,
   } = args;
   const [state, setState] = useState<Record<string, RelatedRowsState>>({});
 
@@ -441,7 +441,7 @@ function useRelatedRowsByChild(args: {
       ctrl.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parentId, parentDataLayerId, dataCollectionId, isOnline, currentUserId, refreshKey]);
+  }, [parentId, parentDataLayerId, dataCollectionId, isOnline, currentUserId]);
 
   return state;
 }
@@ -637,9 +637,6 @@ export function FieldRuntime({
   const [featureSheet, setFeatureSheet] = useState<FeatureSheetState>(null);
 
   const [formModal, setFormModal] = useState<FormModalState>(null);
-  // Bumped when a related record is saved, so the related lists still
-  // on screen (the feature sheet under the child form) reload.
-  const [relatedRefresh, setRelatedRefresh] = useState(0);
 
   // "Navigate to feature": a live distance and arrow, no routing.
   const [navTarget, setNavTarget] = useState<{
@@ -2893,7 +2890,6 @@ export function FieldRuntime({
             setFeatureSheet(null);
           }}
           onClose={() => setFeatureSheet(null)}
-          relatedRefresh={relatedRefresh}
           onOpenRelated={(childLayer, feature, parentTitle) => {
             // #265: tap a related row in the popup -> jump straight
             // into editing it. The sheet stays set underneath: the
@@ -3075,7 +3071,16 @@ export function FieldRuntime({
             const submitted = formModal;
             const submittedLayer = formModal.layer;
             clearPendingMarker();
-            if (submitted.relatedParent) setRelatedRefresh((n) => n + 1);
+            // Added from the tapped feature's sheet: the sheet comes
+            // back (it unmounts under the form, so its list reloads)
+            // with "Add another" on that table.
+            if (submitted.mode === 'add' && submitted.relatedParent?.returnTo === null) {
+              setFeatureSheet((cur) =>
+                cur && cur.mode === 'detail'
+                  ? { ...cur, justAddedLayerKey: submittedLayer.layerKey }
+                  : cur,
+              );
+            }
             // Close only the form that was submitted; a related record
             // returns to its parent. See formAfterSubmit.
             setFormModal((cur) => formAfterSubmit(cur, submitted));
@@ -3252,11 +3257,6 @@ function buildTemplates(
   mapData: MapData,
 ): FieldTemplate[] {
   const out: FieldTemplate[] = [];
-  const relatedKeys = new Set(
-    editableLayers.flatMap((l) =>
-      (l.childLayers ?? []).map((c) => `${l.dataLayerId}:${c.layerKey}`),
-    ),
-  );
   for (const layer of editableLayers) {
     // #271: skip table sublayers (geometryType === null). They live
     // in editableLayers so the FormModal's Add-related affordance
@@ -3276,7 +3276,7 @@ function buildTemplates(
     if (layer.addable === false) continue;
     // A related layer is added from its parent (the server refuses a
     // record with no parent), even when it has a geometry of its own.
-    if (relatedKeys.has(`${layer.dataLayerId}:${layer.layerKey}`)) continue;
+    if (layer.isRelatedChild === true) continue;
     // Find the corresponding MapLayer so we can read its renderer.
     // Match on dataLayerId + layerKey. Multiple MapLayers could
     // reference the same v3 sublayer (rare but possible if the
@@ -5395,7 +5395,6 @@ function FieldFeaturePopupSheet({
   onNavigate,
   onOpenRelated,
   onAddRelated,
-  relatedRefresh,
   onCoveredHeightChange,
 }: {
   state: NonNullable<FeatureSheetState>;
@@ -5442,8 +5441,6 @@ function FieldFeaturePopupSheet({
     parentGeometry: GeoJSON.Geometry | null,
     parentTitle: string,
   ) => void;
-  /** Bumped after a related record is saved; reloads the lists. */
-  relatedRefresh: number;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -5478,7 +5475,6 @@ function FieldFeaturePopupSheet({
     dataCollectionId,
     isOnline,
     currentUserId,
-    refreshKey: relatedRefresh,
   });
   const parentTitle = detailHit
     ? (pickRowTitle(detailHit.properties) ?? detailHit.layerLabel)
@@ -5800,6 +5796,9 @@ function FieldFeaturePopupSheet({
                       )
                     }
                     onOpen={(child, row) => onOpenRelated(child, row, parentTitle)}
+                    justAddedLayerKey={
+                      concrete.mode === 'detail' ? (concrete.justAddedLayerKey ?? null) : null
+                    }
                   />
                 </div>
               ) : null}

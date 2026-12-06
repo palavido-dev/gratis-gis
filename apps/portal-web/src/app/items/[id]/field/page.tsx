@@ -12,6 +12,7 @@ import type {
 import {
   collectionRequiredAccuracy,
   relatedChildLinks,
+  relatedLinkOf,
   resolveCollectionEntry,
 } from '@gratis-gis/shared-types';
 import type { FormSchema } from '@gratis-gis/form-schema';
@@ -387,6 +388,7 @@ export default async function FieldRuntimePage(props: Props) {
       ...(sublayer.attachmentsEnabled === false ? { attachmentsEnabled: false } : {}),
       ...(binding ? { boundFormItemId: binding.formItemId } : {}),
       ...(childLayers.length > 0 ? { childLayers } : {}),
+      ...(relatedLinkOf(data.layers ?? [], sublayer.id) ? { isRelatedChild: true } : {}),
     });
     seenLayerKey.add(`${dlItem.id}:${sublayer.id}`);
   }
@@ -421,6 +423,7 @@ export default async function FieldRuntimePage(props: Props) {
         addable: sub.editingEnabled !== false && parent.addable !== false,
         ...(sub.attachmentsEnabled === false ? { attachmentsEnabled: false } : {}),
         ...(binding ? { boundFormItemId: binding.formItemId } : {}),
+        isRelatedChild: true,
       });
       seenLayerKey.add(key);
     }

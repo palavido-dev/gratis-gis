@@ -98,7 +98,10 @@ export function FormFirstRuntime({
     ),
   );
   const forms = editableLayers.filter(
-    (l) => l.addable !== false && !childKeys.has(`${l.dataLayerId}:${l.layerKey}`),
+    (l) =>
+      l.addable !== false &&
+      l.isRelatedChild !== true &&
+      !childKeys.has(`${l.dataLayerId}:${l.layerKey}`),
   );
   const canAdd = currentUserId !== '';
 

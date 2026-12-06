@@ -54,6 +54,9 @@ export type FeatureSheetState =
       from: 'list' | 'direct';
       listHits: FeatureSheetHit[];
       expanded: boolean;
+      /** The related table a record was just added to from this
+       *  sheet, whose button then reads "Add another". */
+      justAddedLayerKey?: string;
     };
 
 /**
