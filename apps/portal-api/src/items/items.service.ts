@@ -733,7 +733,7 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
     }
   }
   if (itemType === 'data_collection') {
-    // null means "no own-edit"; absent means the default. Anything
+    // null means "no own-edit"; absent means no limit. Anything
     // else must be a real duration, so a typo cannot silently turn
     // into a different window.
     const win = (data as { ownEditWindow?: unknown }).ownEditWindow;

@@ -54,7 +54,7 @@ describe('x-data-collection-id is honoured only when linked', () => {
       id: DC,
       title: 'Survey',
       ownerId: 'owner',
-      ownEditWindow: 'P30D',
+      ownEditWindow: undefined,
       requiredAccuracyM: null,
     });
   });

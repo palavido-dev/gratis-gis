@@ -12,7 +12,8 @@ import type { DataCollectionData, Item } from '@gratis-gis/shared-types';
  */
 export async function patchCollectionData(
   itemId: string,
-  patch: Partial<DataCollectionData>,
+  // A key given as undefined is removed from the saved data.
+  patch: { [K in keyof DataCollectionData]?: DataCollectionData[K] | undefined },
 ): Promise<{ ok: true } | { ok: false; status: number }> {
   try {
     const cur = await fetch(`/api/portal/items/${itemId}`);

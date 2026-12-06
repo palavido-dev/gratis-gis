@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
-  DEFAULT_OWN_EDIT_WINDOW,
   addIsoDuration,
   isValidOwnEditWindow,
   ownEditRemainingMs,
@@ -51,14 +50,12 @@ describe('own-edit window', () => {
     ).toBe('2027-02-28T00:00:00.000Z');
   });
 
-  it('resolves absent to the default, null to none, junk to the default', () => {
-    expect(resolveOwnEditWindow({})).toBe(DEFAULT_OWN_EDIT_WINDOW);
-    expect(resolveOwnEditWindow(null)).toBe(DEFAULT_OWN_EDIT_WINDOW);
+  it('resolves absent to no limit, null to none, junk to no limit', () => {
+    expect(resolveOwnEditWindow({})).toBeUndefined();
+    expect(resolveOwnEditWindow(null)).toBeUndefined();
     expect(resolveOwnEditWindow({ ownEditWindow: null })).toBeNull();
     expect(resolveOwnEditWindow({ ownEditWindow: 'P7D' })).toBe('P7D');
-    expect(resolveOwnEditWindow({ ownEditWindow: 'nope' })).toBe(
-      DEFAULT_OWN_EDIT_WINDOW,
-    );
+    expect(resolveOwnEditWindow({ ownEditWindow: 'nope' })).toBeUndefined();
   });
 
   it('measures the time left from the server time, clamped at zero', () => {
