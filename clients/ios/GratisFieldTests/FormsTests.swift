@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import XCTest
+@testable import GratisField
+
+final class FormsTests: XCTestCase {
+    private func obj(_ text: String) -> JSONObject {
+        guard case .object(let o)? = JSONValue.parse(text) else { fatalError("not an object: \(text)") }
+        return o
+    }
+
+    private let formText = """
+    {"schemaVersion":1,"id":"f","title":"T","geometryQuestionId":"geo","questions":[
+      {"id":"geo","type":"geopoint","label":"Where"},
+      {"id":"kind","type":"select-one","label":"Kind","required":true,"choices":[{"value":"a","label":"A"},{"value":"b"}]},
+      {"id":"count","type":"integer","label":"Count","visibleIf":{"op":"eq","left":{"ref":"kind"},"right":{"value":"a"}},
+       "constraint":{"op":"gte","left":{"ref":"count"},"right":{"value":0}}},
+      {"id":"double","type":"calculated","label":"Double","calculate":{"op":"mul","left":{"ref":"count"},"right":{"value":2}}},
+      {"id":"insp","type":"group","label":"Inspections","repeat":{"min":1,"addLabel":"Add one"},"children":[
+        {"id":"note","type":"text","label":"Note","required":true},
+        {"id":"pic","type":"photo","label":"Pic"}]},
+      {"id":"pg","type":"page","label":"Second"},
+      {"id":"photos","type":"photo","label":"Photos","maxCount":3},
+      {"id":"pl","type":"select-one","label":"List","pickListId":"L1"},
+      {"id":"odd","type":"mystery","label":"Odd"}
+    ]}
+    """
+
+    // MARK: model
+
+    func testTheModelReadsKindsPagesAndDeclaredLimits() {
+        let model = FormModelParser.parse(obj(formText))
+        XCTAssertEqual(model.title, "T")
+        XCTAssertNil(model.find("geo"), "the map supplies the geometry, so the form's own location question is dropped")
+        XCTAssertEqual(model.find("kind")?.kind, .selectOne)
+        XCTAssertEqual(model.find("kind")?.choices, [FormChoice(value: "a", label: "A"), FormChoice(value: "b", label: "b")])
+        XCTAssertEqual(model.find("insp")?.kind, .repeatGroup)
+        XCTAssertEqual(model.find("insp")?.minEntries, 1)
+        XCTAssertEqual(model.find("insp")?.addLabel, "Add one")
+        XCTAssertEqual(model.find("pic")?.kind, .unsupported, "files inside a repeating group stay web rows")
+        XCTAssertEqual(model.find("photos")?.maxCount, 3)
+        XCTAssertEqual(model.find("pl")?.kind, .unsupported, "a pick list not resolved yet stays a web row")
+        XCTAssertEqual(model.find("odd")?.kind, .unsupported)
+        XCTAssertEqual(model.find("double")?.kind, .calculated)
+        XCTAssertTrue(model.paged)
+        XCTAssertEqual(model.pages.map { $0.title }, ["T", "Second"])
+        XCTAssertEqual(model.pages[0].questions.map { $0.id }, ["kind", "count", "double", "insp"])
+    }
+
+    func testAFormWithoutBreaksIsOnePageEvenWhenEmpty() {
+        XCTAssertEqual(FormModelParser.parse(obj(#"{"title":"E","questions":[]}"#)).pages, [FormPage(title: "E", questions: [])])
+    }
+
+    func testTheEngineSchemaLacksTheGeometryQuestionAndItsDescendants() {
+        let stripped = FormModelParser.withoutQuestion(obj(#"{"questions":[{"id":"g","type":"group","children":[{"id":"geo","type":"geopoint"},{"id":"x","type":"text"}]},{"id":"geo"}]}"#), id: "geo")
+        XCTAssertEqual(JSONValue.object(stripped).jsonString, #"{"questions":[{"children":[{"id":"x","type":"text"}],"id":"g","type":"group"}]}"#)
+    }
+
+    // MARK: answers and paths
+
+    func testAnswerCodecOnlyTranslatesShapes() {
+        XCTAssertNil(AnswerCodec.fromText(.text, "   "))
+        XCTAssertEqual(AnswerCodec.fromText(.integer, " 12 "), .number(12))
+        XCTAssertEqual(AnswerCodec.fromText(.integer, "abc"), .string("abc"), "the engine says it is not a number, not the codec")
+        XCTAssertEqual(AnswerCodec.fromText(.number, "1.5"), .number(1.5))
+        XCTAssertEqual(AnswerCodec.fromText(.text, " keep "), .string(" keep "))
+        XCTAssertEqual(AnswerCodec.fromChoices([]), nil)
+        XCTAssertEqual(AnswerCodec.geopoint(latText: "1.5", lngText: "x"), .object(["lat": .number(1.5), "lng": .string("x")]))
+        XCTAssertNil(AnswerCodec.geopoint(latText: " ", lngText: ""))
+        XCTAssertEqual(AnswerCodec.date(year: 2026, month: 12, day: 6), .string("2026-12-06"))
+        XCTAssertEqual(AnswerCodec.time(hour: 7, minute: 5), .string("07:05"))
+        XCTAssertEqual(AnswerCodec.toText(.number(3)), "3")
+        XCTAssertEqual(AnswerCodec.toText(.array([.string("a"), .number(2.5)])), "a, 2.5")
+        XCTAssertEqual(AnswerCodec.toText(.bool(true)), "true")
+        XCTAssertEqual(AnswerCodec.toChoices(.array([.string("a"), .number(1)])), ["a"])
+    }
+
+    func testResponsePathsWalkAndRebuildRepeatingEntries() {
+        XCTAssertEqual(ResponsePath.parse("a[1].b"), [.init(id: "a", index: 1), .init(id: "b", index: nil)])
+        XCTAssertNil(ResponsePath.parse("a.b"), "a step before the last must name an entry")
+        XCTAssertNil(ResponsePath.parse("a[1]"), "the last step is a bare id")
+        XCTAssertNil(ResponsePath.parse("a[x].b"))
+        XCTAssertNil(ResponsePath.parse(""))
+        var root: JSONObject = [:]
+        root = ResponsePath.addEntry(root, "insp")
+        root = ResponsePath.addEntry(root, "insp")
+        root = ResponsePath.set(root, "insp[1].note", .string("second"))
+        root = ResponsePath.set(root, "insp[0].note", .string("first"))
+        XCTAssertEqual(ResponsePath.entryCount(root, "insp"), 2)
+        XCTAssertEqual(ResponsePath.get(root, "insp[1].note"), .string("second"))
+        root = ResponsePath.removeEntry(root, "insp", 0)
+        XCTAssertEqual(ResponsePath.get(root, "insp[0].note"), .string("second"), "later entries move up")
+        XCTAssertEqual(ResponsePath.set(root, "insp[5].note", .string("x")), root, "a path that leads nowhere changes nothing")
+        XCTAssertNil(ResponsePath.get(ResponsePath.set(root, "insp[0].note", nil), "insp[0].note"))
+        XCTAssertEqual(ResponsePath.entryPrefix(groupPath: "insp", index: 2), "insp[2].")
+    }
+
+    func testPickListsFillOnlyQuestionsWithoutChoices() {
+        let schema = obj(#"{"questions":[{"id":"a","type":"select-one","pickListId":"L1"},{"id":"g","type":"group","children":[{"id":"b","type":"select-many","pickListId":"L1"}]},{"id":"c","type":"select-one","pickListId":"L1","choices":[{"value":"own","label":"Own"}]}]}"#)
+        XCTAssertEqual(PickListResolver.referencedIds(schema), ["L1"])
+        let lists = ["L1": PickListResolver.choicesOf(obj(#"{"entries":[{"code":"x","label":"X"},{"code":"y"},{"label":"no code"}]}"#))]
+        XCTAssertEqual(lists["L1"], [FormChoice(value: "x", label: "X"), FormChoice(value: "y", label: "y")])
+        let model = FormModelParser.parse(PickListResolver.resolve(schema, lists: lists))
+        XCTAssertEqual(model.find("a")?.kind, .selectOne)
+        XCTAssertEqual(model.find("b")?.choices.count, 2)
+        XCTAssertEqual(model.find("c")?.choices, [FormChoice(value: "own", label: "Own")], "the author's own choices win")
+    }
+
+    func testSchemaDriftIsOnlyKnownWhenBothSidesAre() {
+        let saved = SchemaDrift.stamp(["a": .number(1)], hash: "h1")
+        XCTAssertEqual(SchemaDrift.capturedHash(saved), "h1")
+        XCTAssertEqual(SchemaDrift.strip(saved), ["a": .number(1)])
+        XCTAssertEqual(SchemaDrift.stamp(["a": .number(1)], hash: nil), ["a": .number(1)])
+        XCTAssertTrue(SchemaDrift.drifted(captured: "h1", current: "h2"))
+        XCTAssertFalse(SchemaDrift.drifted(captured: "h1", current: "h1"))
+        XCTAssertFalse(SchemaDrift.drifted(captured: nil, current: "h2"))
+        XCTAssertFalse(SchemaDrift.drifted(captured: "h1", current: nil))
+    }
+
+    // MARK: session over the real engine
+
+    private func session() throws -> FormSession {
+        let engine = try FieldEngine.load(from: Bundle(for: FieldEngine.self))
+        return FormSession(schema: obj(formText), engine: FieldEngineFormEngine(engine: engine))
+    }
+
+    func testTheSessionLetsTheEngineDecideVisibilityCalculationsAndValidity() async throws {
+        let s = try session()
+        var snap = try await s.open([:])
+        XCTAssertEqual(snap.states["count"]?.visible, false, "shown only for kind a")
+        XCTAssertEqual(snap.states["kind"]?.required, true)
+
+        snap = try await s.set(snap, path: "kind", value: .string("a"))
+        XCTAssertEqual(snap.states["count"]?.visible, true)
+        snap = try await s.set(snap, path: "count", value: .number(4), rawText: "4")
+        XCTAssertEqual(snap.response["double"], .number(8), "the engine calculated it")
+        XCTAssertEqual(snap.raw["count"], "4")
+
+        // Nothing in the repeating group yet: the minimum is the engine's call.
+        let invalid = try await s.submit(snap)
+        guard case .invalid(let bad) = invalid else { return XCTFail("a form short of its minimum entries must not submit") }
+        XCTAssertTrue(bad.submitAttempted)
+        XCTAssertFalse(bad.errors.isEmpty)
+
+        snap = try await s.addEntry(snap, groupPath: "insp")
+        snap = try await s.set(snap, path: "insp[0].note", value: .string("ok"))
+        let outcome = try await s.submit(snap)
+        guard case .valid(let done, let properties, let blobs) = outcome else { return XCTFail("expected a valid form, got \(outcome)") }
+        XCTAssertTrue(done.errors.isEmpty)
+        XCTAssertEqual(properties["kind"], .string("a"))
+        XCTAssertNil(properties["photos"])
+        XCTAssertTrue(blobs.isEmpty)
+    }
+
+    func testBlobAnswersTravelApartFromTheColumns() async throws {
+        let s = try session()
+        XCTAssertEqual(s.blobIds, ["photos"], "a photo inside a repeating group is not a blob question")
+        var snap = try await s.open([:])
+        snap = try await s.set(snap, path: "kind", value: .string("b"))
+        snap = try await s.addEntry(snap, groupPath: "insp")
+        snap = try await s.set(snap, path: "insp[0].note", value: .string("n"))
+        snap = try await s.set(snap, path: "photos", value: AnswerCodec.fromBlobIds(["b1", "b2"]))
+        guard case .valid(_, let properties, let blobs) = try await s.submit(snap) else { return XCTFail("expected valid") }
+        XCTAssertEqual(blobs, ["photos": ["b1", "b2"]])
+        XCTAssertNil(properties["photos"])
+    }
+
+    func testRemovingAnEntryDropsTheTypedTextOfTheGroup() async throws {
+        let s = try session()
+        var snap = try await s.open([:])
+        snap = try await s.addEntry(snap, groupPath: "insp")
+        snap = try await s.set(snap, path: "insp[0].note", value: .string("a"), rawText: "a")
+        snap = try await s.removeEntry(snap, groupPath: "insp", index: 0)
+        XCTAssertTrue(snap.raw.isEmpty)
+        XCTAssertEqual(ResponsePath.entryCount(snap.response, "insp"), 0)
+    }
+}
