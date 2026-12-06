@@ -42,6 +42,8 @@ data class FeatureDetailsState(
   val hasGeometry: Boolean = false,
   /** The own-edit window: Closed hides edit, move and delete, Open says how long is left. */
   val window: EditWindow = EditWindow.Unlimited,
+  /** The feature's pictures, for the thumbnail strip. Filled in after the rows, so the sheet is not held up. */
+  val photos: List<FeaturePhoto> = emptyList(),
   val confirmDelete: Boolean = false,
   val busy: Boolean = false,
   val message: String? = null,
@@ -116,6 +118,10 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
           message = form.tooNewMessage,
         )
       }
+      // After the sheet is up: reading the portal for attachments can take a while on a poor link.
+      val onPortal = !feature.queued || feature.observationId != null
+      val photos = FeaturePhotos.find(app, ref, feature.layer, feature.properties, feature.account, onPortal)
+      _state.update { it.copy(photos = photos) }
     } catch (t: Throwable) {
       _state.update { it.copy(loading = false, message = t.message ?: t.toString()) }
     }
