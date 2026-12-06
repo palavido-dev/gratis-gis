@@ -18,7 +18,9 @@
   <key>NSLocationWhenInUseUsageDescription</key>
   <string>GratisGIS Field uses your location to place features where you are standing and to show how accurate your position is.</string>
   <key>NSCameraUsageDescription</key>
-  <string>GratisGIS Field uses the camera to take photos for the records you collect.</string>
+  <string>GratisGIS Field uses the camera to take photos and scan barcodes for the records you collect.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>GratisGIS Field uses the microphone to record audio clips for the records you collect.</string>
   <key>UILaunchScreen</key><dict/>
   <key>UIApplicationSceneManifest</key>
   <dict>

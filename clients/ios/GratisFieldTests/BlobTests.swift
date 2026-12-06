@@ -92,6 +92,52 @@ final class BlobTests: XCTestCase {
         XCTAssertFalse(queued[0].propertiesJson?.contains(added.record.id) ?? true, "the answer is the file, not a column")
     }
 
+    func testAFileOverTheQuestionsLimitIsRefusedAndNothingIsKept() async throws {
+        let (db, c, l, store) = try await world()
+        let m = try await FormCaptureModel.prepare(setup(c, l), db: db, engine: try engine(), blobs: store)
+        let support = try XCTUnwrap(m.photos)
+        do {
+            _ = try await support.addFile(questionKey: "pics", data: Data(count: 2048), fileName: "big.pdf", mimeType: "application/pdf", limit: 1024)
+            XCTFail("2 KB is over a 1 KB limit")
+        } catch let e as FileTooLargeError {
+            XCTAssertEqual(e.limitBytes, 1024)
+            XCTAssertTrue(e.localizedDescription.contains("1 KB"))
+        }
+        let kept = try await db.blobs(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1")
+        XCTAssertTrue(kept.isEmpty)
+        let ok = try await support.addFile(questionKey: "pics", data: Data(count: 100), fileName: "a.pdf", mimeType: "application/pdf", limit: nil)
+        XCTAssertEqual(ok.facts.sizeBytes, 100)
+        XCTAssertEqual(ok.facts.mimeType, "application/pdf")
+    }
+
+    func testBarcodeFormatsMapToTheSystemsTypes() {
+        XCTAssertEqual(BarcodeFormats.types(for: ["qr"]), [.qr])
+        XCTAssertEqual(Set(BarcodeFormats.types(for: ["EAN13", "qr", "nonsense"])), [.ean13, .qr])
+        XCTAssertTrue(BarcodeFormats.types(for: []).contains(.code128), "no list reads any of the common ones")
+        XCTAssertEqual(BarcodeFormats.types(for: ["codabar"]), [.codabar])
+        XCTAssertEqual(Set(BarcodeFormats.types(for: ["itf"])), [.interleaved2of5, .itf14])
+        XCTAssertTrue(BarcodeFormats.types(for: []).contains(.codabar))
+        XCTAssertTrue(BarcodeFormats.types(for: []).contains(.interleaved2of5))
+    }
+
+    func testUpcAComesBackAsTwelveDigitsWhenAllowed() {
+        XCTAssertEqual(BarcodeFormats.normalised("0123456789012", type: .ean13, formats: []), "123456789012")
+        XCTAssertEqual(BarcodeFormats.normalised("0123456789012", type: .ean13, formats: ["UPCA"]), "123456789012")
+        XCTAssertEqual(BarcodeFormats.normalised("0123456789012", type: .ean13, formats: ["ean13"]), "0123456789012")
+        XCTAssertEqual(BarcodeFormats.normalised("1234567890128", type: .ean13, formats: []), "1234567890128")
+        XCTAssertEqual(BarcodeFormats.normalised("0123456789012", type: .code128, formats: []), "0123456789012")
+    }
+
+    func testAcceptFilterBecomesPickerTypes() {
+        XCTAssertEqual(FileAcceptFilter.types(nil), [.item])
+        XCTAssertEqual(FileAcceptFilter.types("  "), [.item])
+        XCTAssertEqual(FileAcceptFilter.types(".pdf, image/*"), [.pdf, .image])
+        XCTAssertEqual(FileAcceptFilter.types(".pdf,.notarealext"), [.item])
+        XCTAssertEqual(PhotoSupport.fileLimit(nil), PhotoSupport.maxFileBytes)
+        XCTAssertEqual(PhotoSupport.fileLimit(1024), 1024)
+        XCTAssertEqual(PhotoSupport.fileLimit(PhotoSupport.maxFileBytes * 2), PhotoSupport.maxFileBytes)
+    }
+
     func testDiscardingAFormThrowsItsPhotosAway() async throws {
         let (db, c, l, store) = try await world()
         let m = try await FormCaptureModel.prepare(setup(c, l), db: db, engine: try engine(), blobs: store)
