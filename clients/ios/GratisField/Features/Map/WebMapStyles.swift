@@ -231,9 +231,15 @@ enum WebMapStyles {
     /// renderer is not fully set up.
     static func normalizeClassBreaks(stops: [Double], colors: [String]) -> (stops: [Double], colors: [String])? {
         guard !stops.isEmpty, colors.count == stops.count + 1 else { return nil }
-        let pairs = stops.enumerated().map { (stop: $0.element, color: colors[$0.offset + 1], index: $0.offset) }
-            .filter { $0.stop.isFinite }
-            .sorted { $0.stop != $1.stop ? $0.stop < $1.stop : $0.index < $1.index }
+        struct Pair { let stop: Double; let color: String; let index: Int }
+        var pairs: [Pair] = []
+        for (i, stop) in stops.enumerated() where stop.isFinite {
+            pairs.append(Pair(stop: stop, color: colors[i + 1], index: i))
+        }
+        pairs.sort { (a: Pair, b: Pair) -> Bool in
+            if a.stop != b.stop { return a.stop < b.stop }
+            return a.index < b.index
+        }
         var outStops: [Double] = []
         var outColors = [colors[0]]
         for p in pairs {
