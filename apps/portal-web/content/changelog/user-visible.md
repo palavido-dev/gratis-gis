@@ -21,6 +21,11 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.1.1] - 2026-12-06
+
+## 2026-12-06 - Purge orphaned uploads could delete form photos
+Admin, Housekeeping, Purge orphaned uploads could delete photos that field workers took on the map and saved with a feature. This is fixed. If you are on 2.0.0 to 2.1.0, upgrade before using Purge. Organization archives and exports now include those photos as well.
+
 ## [2.1.0] - 2026-12-03
 
 ## 2026-12-03 - Sign in with your own identity provider

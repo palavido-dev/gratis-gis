@@ -6,6 +6,13 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-06
+
+Patch release. Fixes the admin Purge orphaned uploads action deleting field form photos, and makes org archives and exports include those photos. Nothing else changes. Versions 2.0.0 to 2.1.0 are affected, so upgrade before using Purge.
+
+- Fixed Admin, Housekeeping, Purge orphaned uploads deleting form photos that were taken on the map and saved with a feature. The orphan scan now also reads feature attributes, so those photos are no longer listed or purged (#1128, #1129).
+- Org archives and exports now carry those same form photos, and an import points each photo at its copied file. Before, an archive made from a portal with map-path form photos left them out (#1130, #1132).
+
 ## [2.1.0] - 2026-12-03
 
 Minor release. Upgrading adds a 30 day limit on how long collectors can edit their own records (see Editing your own records below); everything else is additive. The upgrade script now wants about 20 GB free for building (on top of its safety copy) and stops with nothing changed if there is less. The Android field app is still in testing and is not released yet; the Android entries below describe work in progress.
