@@ -11736,31 +11736,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open to download"
+            "value": "Open collection"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aller au téléchargement"
+            "value": "Ouvrir la collection"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ir a descargar"
+            "value": "Abrir colección"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zum Download"
+            "value": "Sammlung öffnen"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ir para o download"
+            "value": "Abrir coleção"
           }
         }
       }

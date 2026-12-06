@@ -14,7 +14,7 @@
     <string name="map_no_basemap_here">Sem mapa base aqui. As camadas continuam aparecendo; vá para uma área offline ou conecte-se.</string>
     <string name="map_online_only_tag">somente online</string>
     <string name="map_online_only_banner">Ao vivo a partir do portal, então precisa de conexão. Baixe para usar offline.</string>
-    <string name="map_online_only_open">Ir para o download</string>
+    <string name="map_online_only_open">Abrir coleção</string>
     <string name="map_online_only_dismiss">Fechar</string>
     <string name="map_online_only_failed">Não foi possível carregar esta coleção do portal. Verifique a conexão e escolha-a de novo.</string>
     <string name="map_more">Mais</string>
