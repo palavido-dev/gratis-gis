@@ -3876,6 +3876,76 @@
         }
       }
     },
+    "capture_resume_body_elsewhere": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your unfinished line or polygon in %1$@ has %2$lld vertices. The app closed before you finished it. Resume opens that collection."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre ligne ou polygone inachevé dans %1$@ compte %2$lld sommets. L'application s'est fermée avant la fin. Reprendre ouvre cette collection."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su línea o polígono sin terminar en %1$@ tiene %2$lld vértices. La aplicación se cerró antes de que lo terminara. Continuar abre esa colección."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre unfertige Linie oder Fläche in %1$@ hat %2$lld Stützpunkte. Die App wurde vor dem Abschluss geschlossen. Fortsetzen öffnet diese Sammlung."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua linha ou polígono inacabado em %1$@ tem %2$lld vértices. O app foi fechado antes de você terminar. Continuar abre essa coleção."
+          }
+        }
+      }
+    },
+    "capture_resume_layer_gone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The layer of your unfinished shape in %1$@ does not take new features right now. Resume tries again once the collection has loaded; Discard lets the shape go."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La couche de votre forme inachevée dans %1$@ n'accepte pas de nouveaux objets pour le moment. Reprendre réessaie une fois la collection chargée ; Supprimer abandonne la forme."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La capa de su forma sin terminar en %1$@ no admite nuevos elementos por ahora. Continuar lo intenta de nuevo cuando la colección cargue; Descartar abandona la forma."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Ebene Ihrer unfertigen Form in %1$@ nimmt derzeit keine neuen Objekte an. Fortsetzen versucht es erneut, sobald die Sammlung geladen ist; Verwerfen gibt die Form auf."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A camada da sua forma inacabada em %1$@ não aceita novos itens no momento. Continuar tenta de novo quando a coleção carregar; Descartar abandona a forma."
+          }
+        }
+      }
+    },
     "capture_resume_no": {
       "extractionState": "manual",
       "localizations": {

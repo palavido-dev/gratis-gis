@@ -30,6 +30,10 @@ data class PlacementCheckpoint(
    * written (the form does that when it opens), so a kill in between still has the shape.
    */
   val placedId: String? = null,
+  /** The collection the layer belongs to, so the shape can be offered, and opened, from any collection. */
+  val collectionId: String? = null,
+  /** That collection's title as it was, for the offer's wording when it is not the one on screen. */
+  val collectionName: String? = null,
 )
 
 /**
@@ -70,6 +74,8 @@ class FilePlacementCheckpoints(
       put("template", checkpoint.templateId)
       put("streamed", checkpoint.streamed)
       checkpoint.placedId?.let { put("placedId", it) }
+      checkpoint.collectionId?.let { put("collection", it) }
+      checkpoint.collectionName?.let { put("collectionName", it) }
       put("vertices", JsonArray(checkpoint.vertices.map { JsonArray(listOf(JsonPrimitive(it.lat), JsonPrimitive(it.lon))) }))
     }.toString()
     // Written beside the file and moved over it, so a kill mid-write leaves the last good one.
@@ -96,6 +102,8 @@ class FilePlacementCheckpoints(
         vertices = vertices,
         streamed = (o["streamed"] as? JsonPrimitive)?.booleanOrNull ?: false,
         placedId = (o["placedId"] as? JsonPrimitive)?.contentOrNull,
+        collectionId = (o["collection"] as? JsonPrimitive)?.contentOrNull,
+        collectionName = (o["collectionName"] as? JsonPrimitive)?.contentOrNull,
       )
     }.getOrNull()
   }

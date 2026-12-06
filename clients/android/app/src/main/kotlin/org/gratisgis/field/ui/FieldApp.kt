@@ -363,6 +363,9 @@ private fun MapTab(
     },
   )
 
+  // A saved shape that belongs to another collection: Resume asks the map to open it.
+  val openCollection by captureVm.openCollection.collectAsStateWithLifecycle()
+
   // An unfinished shape from an earlier run is offered once the account is known.
   LaunchedEffect(state.signedInAs) {
     if (state.signedInAs != null) captureVm.loadResumable(openFormFor = PendingPlacement.fromJson(pendingText)?.id) { id ->
@@ -379,6 +382,7 @@ private fun MapTab(
   LaunchedEffect(shownCollection, online) {
     val id = shownCollection
     var requiredM: Double? = null
+    var title: String? = null
     // The layers of this account's copy of the collection that can take a feature. A downloaded copy offers
     // Add as it is; a collection drawn live from the portal gets its schema and form fetched (no features), so
     // Add works there too, and its edits wait in the Outbox like any other. Another account's copy offers none.
@@ -388,6 +392,7 @@ private fun MapTab(
       if (account != null && row != null && account.ownsCollection(row)) {
         val rows = app.db.layers().forCollection(id)
         if (rows.isNotEmpty()) requiredM = GpsRequirement.requiredM(row.dataJson)
+        title = row.title
         rows
       } else {
         emptyList()
@@ -401,6 +406,8 @@ private fun MapTab(
           val kind = GeometryKind.from(l.geometryType)
           if (l.addable && kind != null) CaptureTemplate(l.dataLayerId, l.layerKey, l.label, kind) else null
         },
+        id,
+        title,
       )
     }
     offer(layers)
@@ -491,6 +498,7 @@ private fun MapTab(
       repository = app.mapRepository,
       online = online,
       preferredCollectionId = state.selected?.id,
+      requestedCollectionId = openCollection,
       controller = controller,
       // A tap on a feature opens its details, unless a form or another feature is already open.
       onIdentify = { hit ->

@@ -3,6 +3,8 @@
 <resources>
     <string name="capture_resume_title">Reprendre là où vous en étiez ?</string>
     <string name="capture_resume_body">Votre %1$s inachevé compte %2$d sommets. L\'application s\'est fermée avant la fin.</string>
+    <string name="capture_resume_body_elsewhere">Votre ligne ou polygone inachevé dans %1$s compte %2$d sommets. L\'application s\'est fermée avant la fin. Reprendre ouvre cette collection.</string>
+    <string name="capture_resume_layer_gone">La couche de votre forme inachevée dans %1$s n\'accepte pas de nouveaux objets pour le moment. Reprendre réessaie une fois la collection chargée ; Supprimer abandonne la forme.</string>
     <string name="capture_resume_yes">Reprendre</string>
     <string name="capture_resume_no">Supprimer</string>
     <string name="capture_add">Ajouter un objet</string>

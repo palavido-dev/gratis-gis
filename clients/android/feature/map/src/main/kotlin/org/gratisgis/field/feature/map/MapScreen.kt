@@ -99,6 +99,7 @@ import org.maplibre.android.maps.MapView
  * @param online whether the device has a network; with a prepared package under
  *   the view the package wins either way, see [chooseBasemap].
  * @param preferredCollectionId opened first when it is downloaded.
+ * @param requestedCollectionId switch to this collection once it is in the list.
  * @param controller handle for the capture flow; see [MapController].
  * @param onIdentify a tap landed on a feature. M3 opens the details screen from it.
  * @param onLocate the locate button was pressed. M2 starts watching the fix.
@@ -113,6 +114,8 @@ fun MapScreen(
   online: Boolean,
   modifier: Modifier = Modifier,
   preferredCollectionId: String? = null,
+  /** Switch to this collection (once it is in the list), as when a saved shape belongs to another one. */
+  requestedCollectionId: String? = null,
   controller: MapController = remember { MapController() },
   onIdentify: (IdentifiedFeature) -> Unit = {},
   onLocate: () -> Unit = {},
@@ -146,6 +149,9 @@ fun MapScreen(
         ?: list.firstOrNull { it.downloaded }?.id
         ?: list.firstOrNull()?.id
     }
+  }
+  LaunchedEffect(list, requestedCollectionId) {
+    if (requestedCollectionId != null && list?.any { it.id == requestedCollectionId } == true) selectedId = requestedCollectionId
   }
   val onCollectionChangedNow by rememberUpdatedState(onCollectionChanged)
   LaunchedEffect(selectedId) { onCollectionChangedNow(selectedId) }
