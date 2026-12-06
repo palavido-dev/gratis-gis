@@ -3088,10 +3088,11 @@ export const es: Partial<CatalogShape> = {
     intro:
       'Los recolectores que solo pueden editar los registros que enviaron pueden modificarlos o eliminarlos durante este tiempo después de que el portal los recibió. Cuenta el reloj del portal, no el del teléfono. Los propietarios, los administradores y quienes pueden editar todos los registros no tienen este límite.',
     label: 'Ventana de edición',
+    unlimited: 'Sin límite (predeterminado)',
     never: 'Nunca (sin edición después de enviar)',
     d1: '1 día',
     d7: '7 días',
-    d30: '30 días (predeterminado)',
+    d30: '30 días',
     d90: '90 días',
     y1: '1 año',
     custom: 'Personalizada ({value})',

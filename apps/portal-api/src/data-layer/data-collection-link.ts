@@ -31,9 +31,10 @@ export async function linkedDataCollection(
   id: string;
   title: string;
   ownerId: string;
-  /** The deployment's own-edit window: an ISO 8601 duration, or
-   *  null when a collector may not edit a record once submitted. */
-  ownEditWindow: string | null;
+  /** The collection's own-edit window: an ISO 8601 duration, null
+   *  when a collector may not edit a record once submitted, or
+   *  undefined when there is no limit (the default). */
+  ownEditWindow: string | null | undefined;
   /** The collection's GPS accuracy requirement in metres, or null. */
   requiredAccuracyM: number | null;
 } | null> {

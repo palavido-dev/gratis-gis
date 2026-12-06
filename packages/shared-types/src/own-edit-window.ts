@@ -10,14 +10,12 @@
  * a phone with a wrong date must neither extend nor cut the window.
  *
  * Stored on `DataCollectionData.ownEditWindow`:
- *   - absent      -> DEFAULT_OWN_EDIT_WINDOW (P30D)
+ *   - absent      -> no limit: a collector may change their own
+ *                    records at any time
  *   - a duration  -> that long
  *   - null        -> no own-edit: a collector cannot change a record
  *                    after it was submitted
  */
-
-/** The window used when a data collection does not set one. */
-export const DEFAULT_OWN_EDIT_WINDOW = 'P30D';
 
 /** The longest window accepted: ten years. */
 const MAX_WINDOW_MS = 10 * 366 * 24 * 60 * 60 * 1000;
@@ -92,17 +90,17 @@ export function isValidOwnEditWindow(value: unknown): value is string {
 }
 
 /**
- * The window a data collection's data sets, as the stored duration or
- * null for "no own-edit". An unreadable stored value falls back to the
- * default rather than opening editing forever.
+ * The window a data collection's data sets: the stored duration, null
+ * for "no own-edit", or undefined for "no limit" (the default when the
+ * setting is absent, or when a stored value cannot be read).
  */
 export function resolveOwnEditWindow(
   data: { ownEditWindow?: unknown } | null | undefined,
-): string | null {
+): string | null | undefined {
   const raw = data?.ownEditWindow;
-  if (raw === undefined) return DEFAULT_OWN_EDIT_WINDOW;
+  if (raw === undefined) return undefined;
   if (raw === null) return null;
-  return isValidOwnEditWindow(raw) ? raw : DEFAULT_OWN_EDIT_WINDOW;
+  return isValidOwnEditWindow(raw) ? raw : undefined;
 }
 
 /**

@@ -38,15 +38,16 @@ sealed interface EditWindow {
  *   window applies only when the layer itself limits to own rows.
  */
 object OwnEditWindow {
-  const val DEFAULT = "P30D"
+  /** No window set: a collector may change their own records at any time. */
+  const val UNLIMITED = "unlimited"
   private const val REMAINING_KEY = "_edit_window_remaining_ms"
 
-  /** The collection's stored duration: absent is the default, null is "never", unreadable is the default. */
+  /** The collection's stored duration: absent is unlimited, null is "never", unreadable is unlimited. */
   fun windowOf(collectionData: JsonObject?): String? {
-    val raw = collectionData?.get("ownEditWindow") ?: return DEFAULT
+    val raw = collectionData?.get("ownEditWindow") ?: return UNLIMITED
     if (raw is JsonNull) return null
-    val text = (raw as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return DEFAULT
-    return if (end(Instant.EPOCH, text) != null) text else DEFAULT
+    val text = (raw as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return UNLIMITED
+    return if (end(Instant.EPOCH, text) != null) text else UNLIMITED
   }
 
   fun of(
@@ -66,6 +67,7 @@ object OwnEditWindow {
       if (userId != null && creator != null && creator != userId) return EditWindow.Closed
     }
     if (window == null) return EditWindow.Closed
+    if (window == UNLIMITED) return EditWindow.Unlimited
     val created = (properties["_created_at"] as? JsonPrimitive)?.contentOrNull?.let(::parse)
       // The server fails closed on a record with no creation time. A marked one has already
       // been judged open by the server, so only an unmarked one is closed here.

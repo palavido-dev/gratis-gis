@@ -3082,10 +3082,11 @@ export const ptBR: Partial<CatalogShape> = {
     intro:
       'Os coletores que só podem editar os registros que enviaram podem alterá-los ou excluí-los durante este período depois que o portal os recebeu. Vale o relógio do portal, não o do celular. Proprietários, administradores e pessoas com permissão para editar todos os registros não têm esse limite.',
     label: 'Janela de edição',
+    unlimited: 'Sem limite (padrão)',
     never: 'Nunca (sem edição após o envio)',
     d1: '1 dia',
     d7: '7 dias',
-    d30: '30 dias (padrão)',
+    d30: '30 dias',
     d90: '90 dias',
     y1: '1 ano',
     custom: 'Personalizada ({value})',

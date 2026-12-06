@@ -116,7 +116,7 @@ export interface DataCollectionData {
    * Applies to collectors whose edit scope is "own rows"; owners,
    * admins and people with an all-rows edit share are not limited.
    * Measured from the create observation's server time, never the
-   * device clock. Absent means `P30D`; `null` means a collector cannot
+   * device clock. Absent means no limit; `null` means a collector cannot
    * edit a record after submitting it. The server refuses an edit
    * outside the window and returns the time left with each feature.
    * See own-edit-window.ts.
