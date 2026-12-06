@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import MapLibre
+import UIKit
+import XCTest
+@testable import GratisField
+
+/// Builds the real MapLibre layers for every renderer and geometry. The 0.0.4 crash was in this step (a
+/// `to-color` call on a constant string aborts inside Foundation), and the JSON-only style tests never reached it.
+@MainActor
+final class MapLayerInstallerTests: XCTestCase {
+    private func renderers() -> [(String, LayerRenderer)] {
+        [("simple", .simple),
+         ("uniqueValues", .uniqueValues(field: "type", categories: [("a", "#ff0000"), ("b", "rgb(0, 128, 0)")])),
+         ("classBreaks", .classBreaks(field: "n", stops: [1, 10], colors: ["#111", "#222222", "#33333380"])),
+         ("timeBins", .timeBins(field: "d", boundaries: ["2020-01-01"], binColors: ["#aaa", "#bbb"], defaultColor: "#cccccc"))]
+    }
+
+    private func spec(_ kind: GeometryKind, _ renderer: LayerRenderer, color: String = "#3b7a57") -> MapLayerSpec {
+        var s = MapLayerSpec(dataLayerId: "d", layerKey: "k", title: "T", kind: kind, visible: true, color: color, look: nil)
+        s.paint.renderer = renderer
+        return s
+    }
+
+    func testEveryRendererAndGeometryBuildsItsLayers() {
+        let source = MLNShapeSource(identifier: "s", features: [], options: nil)
+        for (name, renderer) in renderers() {
+            for kind in [GeometryKind.point, .line, .polygon] {
+                let layers = MapLayerInstaller.makeLayers(for: spec(kind, renderer), source: source)
+                XCTAssertEqual(layers.count, kind == .polygon ? 2 : 1, "\(name) \(kind)")
+            }
+        }
+    }
+
+    func testOddColoursNeverCrashAndFallBack() {
+        let source = MLNShapeSource(identifier: "s", features: [], options: nil)
+        for color in ["", "not a colour", "#12", "#gggggg", "rgb(1,2)", "var(--x)", "hsl(10 20% 30%)", "  #FFF  "] {
+            for kind in [GeometryKind.point, .line, .polygon] {
+                var s = spec(kind, .simple, color: color)
+                s.paint.point.strokeColor = color
+                XCTAssertFalse(MapLayerInstaller.makeLayers(for: s, source: source).isEmpty, "'\(color)'")
+            }
+        }
+    }
+
+    func testTheColourParserReadsWhatThePortalSends() throws {
+        func rgba(_ s: String) throws -> [Int] {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            try XCTUnwrap(CssColor.parse(s), s).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return [r, g, b, a].map { Int(($0 * 255).rounded()) }
+        }
+        XCTAssertEqual(try rgba("#f00"), [255, 0, 0, 255])
+        XCTAssertEqual(try rgba("#f008"), [255, 0, 0, 136])
+        XCTAssertEqual(try rgba("#3b7a57"), [59, 122, 87, 255])
+        XCTAssertEqual(try rgba("#3B7A5780"), [59, 122, 87, 128])
+        XCTAssertEqual(try rgba("rgb(10, 20, 30)"), [10, 20, 30, 255])
+        XCTAssertEqual(try rgba("rgba(10,20,30,0.5)"), [10, 20, 30, 128])
+        XCTAssertEqual(try rgba("rgb(100% 0% 0% / 50%)"), [255, 0, 0, 128])
+        XCTAssertEqual(try rgba("White"), [255, 255, 255, 255])
+        XCTAssertNil(CssColor.parse("#12"))
+        XCTAssertNil(CssColor.parse("#xyz"))
+        XCTAssertNil(CssColor.parse("rgb(a,b,c)"))
+        XCTAssertNil(CssColor.parse("whatever"))
+        XCTAssertEqual(CssColor.colour("whatever"), CssColor.fallback)
+    }
+
+    /// Adds the layers to a real style. Needs the simulator's graphics to load a style, so it is skipped
+    /// where the runner has none; the tests above cover the step that crashed.
+    func testTheLayersGoOntoALoadedStyle() async throws {
+        final class Probe: NSObject, MLNMapViewDelegate {
+            var loaded: XCTestExpectation?
+            func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) { loaded?.fulfill() }
+        }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        let map = MLNMapView(frame: window.bounds)
+        let probe = Probe()
+        probe.loaded = expectation(description: "style")
+        map.delegate = probe
+        window.addSubview(map)
+        window.makeKeyAndVisible()
+        map.styleJSON = #"{"version":8,"sources":{},"layers":[]}"#
+        let waited = await XCTWaiter.fulfillment(of: [probe.loaded!], timeout: 20)
+        try XCTSkipIf(waited != .completed, "no style loaded on this runner (no graphics)")
+        let style = try XCTUnwrap(map.style)
+        var specs: [MapLayerSpec] = []
+        for (i, (_, renderer)) in renderers().enumerated() {
+            for kind in [GeometryKind.point, .line, .polygon] {
+                var s = spec(kind, renderer)
+                s.layerKey = "k\(i)\(kind)"
+                specs.append(s)
+            }
+        }
+        let content = MapContent(collectionId: "c1", title: "t", layers: specs, geoJson: [:], packages: [], onlineBasemap: nil, onlineBasemapId: nil, mapId: nil, basemapOptions: [], bounds: nil)
+        MapLayerInstaller.install(content, on: style)
+        for s in specs { XCTAssertNotNil(style.source(withIdentifier: s.sourceId), s.id) }
+    }
+}
