@@ -51,6 +51,7 @@
     <string name="capture_notice_no_center">La carte n\'est pas encore prête.</string>
     <string name="capture_gps_approximate">La localisation précise est désactivée. Touchez pour ouvrir les réglages.</string>
     <string name="capture_averaging_skipped">%1$d ignorées : moins précises que %2$s m.</string>
+    <string name="capture_averaging_none">Aucun point retenu : tous sont moins précis que %1$s m. Allez à ciel ouvert, ou touchez Accepter maintenant pour utiliser le point actuel (il demandera confirmation s\'il est trop imprécis).</string>
     <string name="capture_settings_title">Autoriser la localisation précise</string>
     <string name="capture_settings_body">La localisation précise est nécessaire pour placer des entités avec le GPS. Ouvrez les réglages pour l’autoriser.</string>
     <string name="capture_settings_open">Ouvrir les réglages</string>
@@ -68,12 +69,14 @@
     <string name="capture_stream_running">Flux en cours</string>
     <string name="capture_stream_paused">En pause</string>
     <string name="capture_stream_status">%1$s : un sommet tous les %2$s de marche. Vous pouvez toujours en ajouter à la main.</string>
+    <string name="capture_stream_no_background">L\'enregistrement continu s\'arrêtera au verrouillage de l\'écran. Autorisez la position précise pour qu\'il continue.</string>
     <plurals name="capture_stream_skipped">
         <item quantity="one">%1$d position ignorée, moins précise que %2$s m.</item>
         <item quantity="other">%1$d positions ignorées, moins précises que %2$s m.</item>
     </plurals>
     <string name="navigate_heading_to">En route vers %1$s</string>
     <string name="navigate_waiting">En attente du GPS</string>
+    <string name="navigate_stale">Signal GPS perdu. En attente d\'un nouveau point.</string>
     <string name="navigate_arrived">Vous y êtes</string>
     <string name="navigate_accuracy">Précision du GPS ±%1$s</string>
     <string name="navigate_stop">Arrêter</string>

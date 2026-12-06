@@ -8,6 +8,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import org.gratisgis.field.core.location.GnssDetails
 import org.gratisgis.field.core.location.GpsFix
 import org.gratisgis.field.core.location.ReceiverInfo
 
@@ -35,9 +36,10 @@ data class ReceiverFix(
   val speedMps: Double?,
   val courseDeg: Double?,
   val fixAtMs: Long,
+  val hRmsM: Double? = null,
 ) {
-  /** The app-wide fix, stamped with the monotonic time it arrived at. */
-  fun toGpsFix(arrivedElapsedMs: Long): GpsFix = GpsFix(
+  /** The app-wide fix, stamped with the monotonic time it arrived at, with this receiver's own figures. */
+  fun toGpsFix(arrivedElapsedMs: Long, receiverName: String = ""): GpsFix = GpsFix(
     lat = lat,
     lon = lon,
     accuracyM = accuracyM,
@@ -48,6 +50,19 @@ data class ReceiverFix(
     fixAtMs = fixAtMs,
     elapsedMs = arrivedElapsedMs,
     satellitesUsed = satellites,
+    gnss = GnssDetails(
+      receiver = receiverName,
+      fixType = fixType,
+      fixTypeLabel = FixTypes.label(fixType) ?: "",
+      satellites = satellites,
+      hdop = hdop,
+      pdop = pdop,
+      vdop = vdop,
+      correctionAgeS = correctionAgeS,
+      stationId = stationId,
+      hRmsM = hRmsM,
+      vRmsM = vRmsM,
+    ),
   )
 
   fun toReceiverInfo(name: String, connection: String) = ReceiverInfo(
@@ -80,6 +95,7 @@ data class ReceiverFix(
         speedMps = d("speedMps"),
         courseDeg = d("courseDeg"),
         fixAtMs = el("fixAt")?.jsonPrimitive?.longOrNull ?: return null,
+        hRmsM = d("hRmsM"),
       )
     }
   }

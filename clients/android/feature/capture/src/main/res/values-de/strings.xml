@@ -51,6 +51,7 @@
     <string name="capture_notice_no_center">Die Karte ist noch nicht bereit.</string>
     <string name="capture_gps_approximate">Genauer Standort ist aus. Zum Öffnen der Einstellungen tippen.</string>
     <string name="capture_averaging_skipped">%1$d übersprungen: schlechter als %2$s m.</string>
+    <string name="capture_averaging_none">Noch nichts gezählt: Jede Position ist schlechter als %1$s m. Gehen Sie unter freien Himmel oder tippen Sie auf Jetzt übernehmen, um die aktuelle Position zu nutzen (bei zu geringer Genauigkeit wird nachgefragt).</string>
     <string name="capture_settings_title">Genauen Standort erlauben</string>
     <string name="capture_settings_body">Der genaue Standort wird benötigt, um Objekte per GPS zu setzen. Öffnen Sie die Einstellungen, um ihn zu erlauben.</string>
     <string name="capture_settings_open">Einstellungen öffnen</string>
@@ -68,12 +69,14 @@
     <string name="capture_stream_running">Streaming läuft</string>
     <string name="capture_stream_paused">Pausiert</string>
     <string name="capture_stream_status">%1$s: ein Stützpunkt alle %2$s Gehstrecke. Sie können weiterhin von Hand setzen.</string>
+    <string name="capture_stream_no_background">Das Streaming endet, sobald der Bildschirm sich sperrt. Erlauben Sie den genauen Standort, damit es weiterläuft.</string>
     <plurals name="capture_stream_skipped">
         <item quantity="one">%1$d Position übersprungen, ungenauer als %2$s m.</item>
         <item quantity="other">%1$d Positionen übersprungen, ungenauer als %2$s m.</item>
     </plurals>
     <string name="navigate_heading_to">Unterwegs zu %1$s</string>
     <string name="navigate_waiting">Warten auf GPS</string>
+    <string name="navigate_stale">GPS-Signal verloren. Warten auf eine neue Position.</string>
     <string name="navigate_arrived">Sie sind da</string>
     <string name="navigate_accuracy">GPS-Genauigkeit ±%1$s</string>
     <string name="navigate_stop">Stopp</string>

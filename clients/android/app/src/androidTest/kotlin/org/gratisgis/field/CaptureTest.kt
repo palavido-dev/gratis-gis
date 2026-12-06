@@ -576,19 +576,19 @@ class CaptureTest {
   }
 
   @Test
-  fun averagingWithEveryFixTooInaccurateSaysSoAndAcceptNowIsOff() {
+  fun averagingWithEveryFixTooInaccurateSaysSoAndAcceptNowTakesTheCurrentFix() {
     val gps = openMap()
     choose("points")
     waitForTag("capture.panel")
     tap("capture.average")
     Thread.sleep(15)
-    gps.emit(38.3581, -81.6349, accuracyM = 9.0)
+    gps.emit(38.3581, -81.6349, accuracyM = 14.0)
     tapWhenEnabled("capture.use_location")
     waitForTag("capture.averaging")
     Thread.sleep(15)
-    gps.emit(38.3582, -81.6349, accuracyM = 9.0)
-    waitForTag("capture.averaging_skipped")
-    assertTrue(!enabled("capture.accept_now"))
+    gps.emit(38.3582, -81.6349, accuracyM = 14.0)
+    waitForTag("capture.averaging_none")
+    assertTrue(enabled("capture.accept_now"))
     compose.waitForIdle()
     Screenshots.captureScreen("1e-averaging-skipped")
   }

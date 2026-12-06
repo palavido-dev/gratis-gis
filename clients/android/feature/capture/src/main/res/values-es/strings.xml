@@ -51,6 +51,7 @@
     <string name="capture_notice_no_center">El mapa aún no está listo.</string>
     <string name="capture_gps_approximate">La ubicación precisa está desactivada. Toque para abrir los ajustes.</string>
     <string name="capture_averaging_skipped">%1$d omitidas: peores que %2$s m.</string>
+    <string name="capture_averaging_none">Todavía no cuenta ninguna: todas las posiciones son peores que %1$s m. Vaya a cielo abierto o toque Aceptar ahora para usar la posición actual (preguntará si es demasiado imprecisa).</string>
     <string name="capture_settings_title">Permitir ubicación precisa</string>
     <string name="capture_settings_body">Se necesita la ubicación precisa para colocar elementos con el GPS. Abra los ajustes para permitirla.</string>
     <string name="capture_settings_open">Abrir ajustes</string>
@@ -68,12 +69,14 @@
     <string name="capture_stream_running">Transmitiendo</string>
     <string name="capture_stream_paused">En pausa</string>
     <string name="capture_stream_status">%1$s: un vértice cada %2$s caminados. Aún puedes añadir vértices a mano.</string>
+    <string name="capture_stream_no_background">La captura continua se detendrá al bloquear la pantalla. Permita la ubicación precisa para que siga.</string>
     <plurals name="capture_stream_skipped">
         <item quantity="one">%1$d posición omitida, menos precisa que %2$s m.</item>
         <item quantity="other">%1$d posiciones omitidas, menos precisas que %2$s m.</item>
     </plurals>
     <string name="navigate_heading_to">Rumbo a %1$s</string>
     <string name="navigate_waiting">Esperando el GPS</string>
+    <string name="navigate_stale">Señal GPS perdida. Esperando una nueva posición.</string>
     <string name="navigate_arrived">Ya está aquí</string>
     <string name="navigate_accuracy">Precisión del GPS ±%1$s</string>
     <string name="navigate_stop">Detener</string>

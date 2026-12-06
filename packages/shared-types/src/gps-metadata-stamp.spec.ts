@@ -40,6 +40,31 @@ describe('stampGpsMetadata (shared)', () => {
     expect(out).toEqual({ num_sats: 9, position_source_type: 'browser-geolocation' });
   });
 
+  it("names the phone's own receiver when the client says so, and an external one over that", () => {
+    const cols = [field('position_source_type', 'string'), field('esrignss_positionsourcetype', 'number')];
+    expect(stampGpsMetadata(cols, {}, { ...fix, sourceType: 'device-gnss' })).toEqual({
+      position_source_type: 'device-gnss',
+      esrignss_positionsourcetype: 2,
+    });
+    const gnss = {
+      receiver: 'R10',
+      fixType: 4,
+      fixTypeLabel: 'RTK fixed',
+      satellites: 18,
+      hdop: 0.6,
+      pdop: 1,
+      vdop: 0.8,
+      correctionAgeS: 1,
+      stationId: '0001',
+      hRmsM: 0.02,
+      vRmsM: 0.03,
+    };
+    expect(stampGpsMetadata(cols, {}, { ...fix, sourceType: 'device-gnss', gnss })).toEqual({
+      position_source_type: 'external-gnss',
+      esrignss_positionsourcetype: 3,
+    });
+  });
+
   it('recognises the aliases', () => {
     expect(classifyGpsField('_GPS_LAT')).toBe('latitude');
     expect(classifyGpsField('colour')).toBeNull();

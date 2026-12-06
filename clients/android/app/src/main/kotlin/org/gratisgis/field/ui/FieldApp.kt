@@ -347,9 +347,7 @@ private fun MapTab(
           app.locationSource,
           FieldEnginePlacement { app.engine.await() },
           object : StreamKeepAlive {
-            override fun start() {
-              StreamKeepAliveHost.start(app)
-            }
+            override fun start(): Boolean = StreamKeepAliveHost.start(app)
 
             override fun stop() = StreamKeepAliveHost.stop(app)
           },

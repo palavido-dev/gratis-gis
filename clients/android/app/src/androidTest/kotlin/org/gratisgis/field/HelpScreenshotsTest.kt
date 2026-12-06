@@ -112,6 +112,9 @@ class HelpScreenshotsTest {
 
   @Test
   fun streamingALine() {
+    // Streaming asks for the notification permission as it starts; granted here so no system dialog covers the app.
+    androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+      .grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
     val source = openMapWithPoints()
     flow.tap("capture.add")
     flow.tap("capture.template.lines")

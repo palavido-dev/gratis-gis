@@ -14,6 +14,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.contentOrNull
+import org.gratisgis.field.core.location.GpsBanners
+import org.gratisgis.field.core.location.GpsFix
 import org.gratisgis.field.feature.map.LatLon
 
 /**
@@ -25,6 +27,13 @@ object Navigation {
 
   /** Walking at least this fast, the GPS course is trusted over the compass. */
   const val COURSE_MIN_SPEED_MPS = 0.8
+
+  /**
+   * The fix to steer by: [fix] unless it is older than [org.gratisgis.field.core.location.GpsBanners.STALE_AFTER_MS]
+   * (signal lost, or a receiver that stopped), when a frozen position would give a confident wrong arrow.
+   */
+  fun liveFix(fix: GpsFix?, nowElapsedMs: Long): GpsFix? =
+    fix?.takeIf { !GpsBanners.isStale(it, nowElapsedMs) }
 
   fun distanceMetres(a: LatLon, b: LatLon): Double {
     val dLat = Math.toRadians(b.lat - a.lat)

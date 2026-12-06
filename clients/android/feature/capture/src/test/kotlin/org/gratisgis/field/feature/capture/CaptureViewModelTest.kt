@@ -244,7 +244,7 @@ class CaptureViewModelTest {
   }
 
   @Test
-  fun averagingSkipsFixesWorseThanFiveMetres() = runTest {
+  fun averagingSkipsFixesWorseThanTheFallbackLimit() = runTest {
     vm.setTemplates(listOf(pointLayer))
     vm.start()
     vm.setAverageEnabled(true)
@@ -252,22 +252,37 @@ class CaptureViewModelTest {
     vm.placeAtFix()
     fixAt(35.0, -118.0, 30.0)
     assertEquals(1, vm.state.value.averaging!!.counted)
+    // A phone fix under trees (6 to 15 m) still counts with no requirement set.
+    fixAt(34.0, -117.0, 9.0)
+    assertEquals(2, vm.state.value.averaging!!.counted)
   }
 
   @Test
-  fun averagingCountsSkippedFixesAndAcceptDoesNothingUntilOneCounted() = runTest {
+  fun averagingUsesTheCollectionsRequirementAsItsLimit() = runTest {
+    vm.setTemplates(listOf(pointLayer))
+    vm.setRequiredAccuracy(3.0)
+    assertEquals(3.0, vm.rejectLimitM, 0.0)
+    vm.start()
+    vm.setAverageEnabled(true)
+    fixAt(34.0, -117.0, 4.0)
+    vm.placeAtFix()
+    assertEquals(0, vm.state.value.averaging!!.counted)
+    fixAt(34.0, -117.0, 2.5)
+    assertEquals(1, vm.state.value.averaging!!.counted)
+  }
+
+  @Test
+  fun acceptNowWithNothingCountedTakesTheCurrentFix() = runTest {
     vm.setTemplates(listOf(pointLayer))
     vm.start()
     vm.setAverageEnabled(true)
-    fixAt(34.0, -117.0, 9.0)
+    fixAt(34.0, -117.0, 14.0)
     vm.placeAtFix()
-    vm.acceptAverage()
     assertEquals(0, vm.state.value.averaging!!.counted)
     assertEquals(1, vm.state.value.averaging!!.rejected)
     assertNull(nextPlaced())
-    fixAt(34.0, -117.0, 4.0)
     vm.acceptAverage()
-    assertNotNull(nextPlaced())
+    assertNotNull("it does something", nextPlaced())
   }
 
   @Test

@@ -34,6 +34,8 @@ data class GpsFix(
   val elapsedMs: Long,
   /** Satellites used in this fix, when the receiver reports it. */
   val satellitesUsed: Int? = null,
+  /** What an external receiver reported alongside the fix; null for the phone's own GPS. */
+  val gnss: GnssDetails? = null,
 ) {
   /** How old the fix is at [nowElapsedMs] on the monotonic clock. */
   fun ageMs(nowElapsedMs: Long): Long = (nowElapsedMs - elapsedMs).coerceAtLeast(0)
@@ -49,6 +51,9 @@ data class GpsFix(
     put("speedMps", speedMps?.let { JsonPrimitive(it) } ?: JsonNull)
     put("fixAt", fixAtMs)
     put("satellites", satellitesUsed?.let { JsonPrimitive(it) } ?: JsonNull)
+    // The shared engine names the source from these: a receiver's details mean an external receiver,
+    // none mean the phone's own GPS. Nothing here decides what gets stamped.
+    if (gnss != null) put("gnss", gnss.toEngineJson()) else put("sourceType", "device-gnss")
   }
 
   companion object {
@@ -70,6 +75,57 @@ data class GpsFix(
         fixAtMs = o["fixAt"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull ?: 0L,
         elapsedMs = 0L,
         satellitesUsed = o["satellites"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull,
+        gnss = (o["gnss"] as? JsonObject)?.let { GnssDetails.fromEngineJson(it) },
+      )
+    }
+  }
+}
+
+/** An external receiver's own figures for one fix: the engine's `GpsGnssDetails`. */
+data class GnssDetails(
+  val receiver: String,
+  /** GGA fix quality code (Esri's esrignss_fixtype). */
+  val fixType: Int,
+  val fixTypeLabel: String,
+  val satellites: Int? = null,
+  val hdop: Double? = null,
+  val pdop: Double? = null,
+  val vdop: Double? = null,
+  val correctionAgeS: Double? = null,
+  val stationId: String? = null,
+  val hRmsM: Double? = null,
+  val vRmsM: Double? = null,
+) {
+  fun toEngineJson(): JsonObject = buildJsonObject {
+    put("receiver", receiver)
+    put("fixType", fixType)
+    put("fixTypeLabel", fixTypeLabel)
+    fun num(k: String, v: Number?) = put(k, v?.let { JsonPrimitive(it) } ?: JsonNull)
+    num("satellites", satellites)
+    num("hdop", hdop)
+    num("pdop", pdop)
+    num("vdop", vdop)
+    num("correctionAgeS", correctionAgeS)
+    put("stationId", stationId?.let { JsonPrimitive(it) } ?: JsonNull)
+    num("hRmsM", hRmsM)
+    num("vRmsM", vRmsM)
+  }
+
+  companion object {
+    fun fromEngineJson(o: JsonObject): GnssDetails? {
+      fun d(k: String) = o[k]?.takeIf { it !is JsonNull }?.jsonPrimitive?.doubleOrNull
+      return GnssDetails(
+        receiver = o["receiver"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: return null,
+        fixType = o["fixType"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull ?: return null,
+        fixTypeLabel = o["fixTypeLabel"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content ?: "",
+        satellites = o["satellites"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull,
+        hdop = d("hdop"),
+        pdop = d("pdop"),
+        vdop = d("vdop"),
+        correctionAgeS = d("correctionAgeS"),
+        stationId = o["stationId"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content,
+        hRmsM = d("hRmsM"),
+        vRmsM = d("vRmsM"),
       )
     }
   }

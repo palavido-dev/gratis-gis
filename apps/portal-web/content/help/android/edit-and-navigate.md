@@ -72,6 +72,9 @@ The screen shows **Heading to** the feature's name, a large arrow, and
 the distance, which updates as you walk. When you are close it says
 **You're here**. **Stop** closes it.
 
+- **If the GPS signal is lost** (no new fix for about ten seconds), the
+  screen says so and shows no arrow, rather than steering you by an old
+  position. It comes back with the next fix.
 - **The arrow** follows the phone's compass when you stand still, and your
   walking direction when you move. A line underneath says which it is
   using. If the compass looks unsteady, move away from vehicles and

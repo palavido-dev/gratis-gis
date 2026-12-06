@@ -175,7 +175,7 @@ class ExternalGnssSource(
         val now = elapsedMs()
         _state.update {
           it.copy(
-            fix = last.toGpsFix(now),
+            fix = last.toGpsFix(now, pick.name),
             satellitesUsed = last.satellites,
             receiver = last.toReceiverInfo(pick.name, pick.kind),
           )
