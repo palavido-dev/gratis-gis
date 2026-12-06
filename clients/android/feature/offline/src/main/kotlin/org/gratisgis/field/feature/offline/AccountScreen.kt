@@ -101,6 +101,8 @@ fun AccountScreen(
   onSnapToFeaturesChange: ((Boolean) -> Unit)? = null,
   gpsRequiredM: Double? = null,
   onGpsRequiredMChange: ((Double?) -> Unit)? = null,
+  saveToGallery: Boolean = false,
+  onSaveToGalleryChange: ((Boolean) -> Unit)? = null,
 ) {
   val scope = rememberCoroutineScope()
   val name = environment.signedInName()
@@ -198,6 +200,15 @@ fun AccountScreen(
           }
           if (onGpsRequiredMChange != null) {
             GpsRequiredField(gpsRequiredM, onGpsRequiredMChange)
+          }
+          if (onSaveToGalleryChange != null) {
+            PreferenceSwitch(
+              stringResource(R.string.account_save_gallery),
+              stringResource(R.string.account_save_gallery_hint),
+              saveToGallery,
+              onSaveToGalleryChange,
+              "account.save_gallery",
+            )
           }
           if (onKeepScreenOnChange != null) {
             PreferenceSwitch(

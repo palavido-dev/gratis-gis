@@ -76,6 +76,6 @@ class GalleryPhotoImporter(private val saver: PhotoSaver) {
         exif.latLong?.let { fix = GeoFix(it[0], it[1]) }
       }
     }
-    saver.save(target, account, bitmap, 0, fix, now, stamp = false, takenAt = takenAt ?: now)
+    saver.save(target, account, bitmap, 0, fix, now, stamp = false, takenAt = takenAt ?: now, copyToGallery = false)
   }
 }
