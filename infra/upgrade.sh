@@ -601,9 +601,9 @@ EOF
     || die "this install is older than v1.6.0, whose deploy script this upgrade cannot work with. Move to v1.7.0 first: GG_REF=v1.7.0 ./infra/deploy.sh, then run this again."
 
   local from_desc from_ref from_commit
-  from_desc="$(git describe --tags --always 2>/dev/null || echo unknown)"
+  from_desc="$(git describe --tags --match 'v[0-9]*' --always 2>/dev/null || echo unknown)"
   from_commit="$(git rev-parse HEAD)"
-  from_ref="$(git describe --tags --exact-match HEAD 2>/dev/null || true)"
+  from_ref="$(git describe --tags --match 'v[0-9]*' --exact-match HEAD 2>/dev/null || true)"
   [[ -n "$from_ref" ]] || from_ref="$from_commit"
   if [[ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
     say "  note: files in $ROOT were edited by hand. The upgrade replaces them with the release's copy."
@@ -865,7 +865,7 @@ $({ grep '^FAIL' "$GG_DIR/doctor-after.txt" || true; } | sed 's/^/        /')"
   rm -f "$GG_MARKER"
   gg_release_reserve "$GG_DIR"
   step 7 "Done"
-  say "  You are now on $(git describe --tags --always 2>/dev/null || echo "$to_ref")."
+  say "  You are now on $(git describe --tags --match 'v[0-9]*' --always 2>/dev/null || echo "$to_ref")."
   say "  The safety copy is kept in $GG_DIR"
   say "  ($(du -sh "$GG_DIR" 2>/dev/null | cut -f1)). Once you are happy with the new version,"
   say "  delete it to get the space back:  rm -rf $GG_DIR"
