@@ -32,8 +32,6 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     @Published private(set) var permission: LocationPermission = .notDetermined
     /// The latest fix since the first hold, nil before it.
     @Published private(set) var fix: GpsFix?
-    /// Whether Location Services is switched on for the device at all.
-    @Published private(set) var servicesEnabled = true
 
     private let manager: CLLocationManager
     private var holds = 0
@@ -45,6 +43,8 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
         super.init()
         manager.delegate = self
         manager.activityType = .other
+        // An average or a track must not stall while the person stands still.
+        manager.pausesLocationUpdatesAutomatically = false
         manager.distanceFilter = kCLDistanceFilterNone
         manager.desiredAccuracy = kCLLocationAccuracyBest
         refreshPermission()
@@ -86,7 +86,6 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     func ingest(_ newFix: GpsFix) { fix = newFix }
 
     private func refreshPermission() {
-        servicesEnabled = true // Reading `CLLocationManager.locationServicesEnabled()` on the main thread stalls; the status says enough.
         switch manager.authorizationStatus {
         case .notDetermined: permission = .notDetermined
         case .restricted: permission = .restricted
@@ -101,7 +100,8 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
     private func update() {
         let wanted = holds > 0 || fastHolds > 0
         manager.desiredAccuracy = fastHolds > 0 ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyBest
-        if wanted, permission == .granted {
+        // Precise Off still yields (coarse) fixes: the rule judges them, so a point is flagged rather than left unjudged.
+        if wanted, permission == .granted || permission == .approximateOnly {
             if !watching {
                 manager.startUpdatingLocation()
                 watching = true

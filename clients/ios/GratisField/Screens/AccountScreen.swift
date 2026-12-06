@@ -190,9 +190,9 @@ private struct GpsDiagnosticsSection: View {
                 Text(verbatim: line).font(FieldFont.mono)
             }
             if location.permission == .notDetermined {
-                Button(action: { location.requestPermission() }) { Text(verbatim: "Allow location") }
+                Button(action: { location.requestPermission() }) { Text("capture_gps_no_permission") }
             } else if location.permission == .denied || location.permission == .approximateOnly {
-                Button(action: openSettings) { Text(verbatim: "Open Settings") }
+                Button(action: openSettings) { Text("capture_settings_open") }
             }
         }
         .onAppear { hold = location.requestFastUpdates() }

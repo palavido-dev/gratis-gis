@@ -45,12 +45,14 @@ struct GpsFix: Equatable {
     /// accuracy means "no position"). A negative accuracy of any other kind reads as unknown, never as zero.
     init?(_ location: CLLocation, nowElapsedMs: Int64 = GpsFix.nowElapsedMs()) {
         guard location.horizontalAccuracy >= 0 else { return nil }
-        let ageMs = Int64(max(0, -location.timestamp.timeIntervalSinceNow) * 1000)
+        let ageMs = Int64((max(0, -location.timestamp.timeIntervalSinceNow) * 1000).rounded())
         self.init(
             lat: location.coordinate.latitude,
             lon: location.coordinate.longitude,
             accuracyM: location.horizontalAccuracy,
-            altitudeM: location.verticalAccuracy >= 0 ? location.altitude : nil,
+            // Ellipsoidal height (WGS84), as Android and the web stamp. `CLLocation.altitude` is above mean sea
+            // level, which differs by tens of metres.
+            altitudeM: location.verticalAccuracy >= 0 ? location.ellipsoidalAltitude : nil,
             altitudeAccuracyM: location.verticalAccuracy >= 0 ? location.verticalAccuracy : nil,
             headingDeg: location.course >= 0 ? location.course : nil,
             speedMps: location.speed >= 0 ? location.speed : nil,

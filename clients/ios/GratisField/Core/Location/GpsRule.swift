@@ -43,7 +43,9 @@ struct FieldEngineGps: GpsRuling {
     func judge(accuracyM: Double?, collectionM: Double?, userM: Double?) async throws -> FixVerdict {
         func num(_ v: Double?) -> JSONValue { v.map { .number($0) } ?? .null }
         let args: JSONValue = .object(["accuracyM": num(accuracyM), "collectionM": num(collectionM), "userM": num(userM)])
-        guard case .object(let o) = try await engine.callJSON("gps.accuracy", args) else { return .noRequirement }
+        guard case .object(let o) = try await engine.callJSON("gps.accuracy", args) else {
+            throw FormEngineError(message: "gps.accuracy returned a non-object")
+        }
         var required: Double?
         if case .number(let n)? = o["requiredM"] { required = n }
         var ok = false

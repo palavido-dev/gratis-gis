@@ -115,4 +115,18 @@ final class LocationTests: XCTestCase {
         let out = try await rules().stampGps(fields: fields, properties: [:], geometry: away, fix: fix(33.5, -117.2, acc: 12, at: 1), requiredAccuracyM: 5)
         XCTAssertNil(out["gps_accuracy_m"])
     }
+
+    func testTheFixNamesThePhonesOwnReceiverAsTheSource() {
+        guard case .object(let o) = fix(1, 2, acc: 3, at: 1).engineJSON else { return XCTFail("not an object") }
+        XCTAssertEqual(o["sourceType"], .string("device-gnss"))
+        XCTAssertNil(o["gnss"])
+    }
+
+    func testStampingNamesTheSourceAsTheDeviceReceiverNotTheBrowser() async throws {
+        let fields = JSONValue.parse(#"[{"name":"position_source_type","type":"text"},{"name":"esrignss_positionsourcetype","type":"integer"}]"#)!
+        let point = JSONValue.parse(#"{"type":"Point","coordinates":[-117.2,33.5]}"#)!
+        let out = try await rules().stampGps(fields: fields, properties: [:], geometry: point, fix: fix(33.5, -117.2, acc: 3, at: 1), requiredAccuracyM: nil)
+        XCTAssertEqual(out["position_source_type"], .string("device-gnss"))
+        XCTAssertEqual(out["esrignss_positionsourcetype"], .number(2))
+    }
 }
