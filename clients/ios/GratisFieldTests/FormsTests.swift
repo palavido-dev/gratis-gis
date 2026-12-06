@@ -190,6 +190,7 @@ extension FormsTests {
         XCTAssertTrue(blocked?.contains("\(have + 1)") ?? false)
         // A form using a feature a newer engine added (here a repeat minimum) is blocked by its own requirement.
         let walked = await FormSession(schema: obj(formText), engine: FieldEngineFormEngine(engine: engine)).engineGate(requiredVersion: nil)
-        XCTAssertEqual(walked != nil, (await FieldEngineFormEngine(engine: engine).requirement(form: obj(formText)) ?? Int.max) > have)
+        let needs = await FieldEngineFormEngine(engine: engine).requirement(form: obj(formText)) ?? Int.max
+        XCTAssertEqual(walked != nil, needs > have)
     }
 }
