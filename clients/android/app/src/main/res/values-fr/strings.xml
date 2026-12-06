@@ -32,6 +32,9 @@
     <string name="dialog_cancel">Annuler</string>
     <string name="discard_title">Supprimer cette entité ?</string>
     <string name="discard_body_no_photos">Ses réponses seront supprimées.</string>
+    <string name="edit_discard_title">Abandonner vos modifications ?</string>
+    <string name="edit_discard_body">Les modifications apportées à cette entité seront perdues.</string>
+    <string name="edit_discard_keep">Continuer</string>
     <string name="signout_title">Se déconnecter ?</string>
     <string name="signout_body">Pour vous reconnecter, il faut une connexion au portail.</string>
     <plurals name="discard_body_photos">

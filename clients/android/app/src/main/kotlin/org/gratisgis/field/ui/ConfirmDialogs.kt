@@ -62,3 +62,24 @@ fun SignOutDialog(unsentEdits: Int, onConfirm: () -> Unit, onCancel: () -> Unit)
     modifier = Modifier.testTag("signout.dialog"),
   )
 }
+
+/** Asks before the changes made to an existing feature in its edit form are thrown away. */
+@Composable
+fun DiscardEditDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
+  AlertDialog(
+    onDismissRequest = onCancel,
+    title = { Text(stringResource(R.string.edit_discard_title)) },
+    text = { Text(stringResource(R.string.edit_discard_body)) },
+    confirmButton = {
+      TextButton(onClick = onConfirm, modifier = Modifier.testTag("edit.discard.confirm")) {
+        Text(stringResource(R.string.collection_draft_discard))
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onCancel, modifier = Modifier.testTag("edit.discard.cancel")) {
+        Text(stringResource(R.string.edit_discard_keep))
+      }
+    },
+    modifier = Modifier.testTag("edit.discard.dialog"),
+  )
+}

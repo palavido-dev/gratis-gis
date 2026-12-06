@@ -35,8 +35,8 @@ val LocalHandedness = compositionLocalOf { Handedness.Right }
 /** Distance of the Add button from the bottom of the map area (above the navigation bar). */
 val ThumbStackBottom: Dp = s24
 
-/** The height of the stack above the Add button: a gap, Locate, a gap and Layers. */
-val ThumbStackAboveAdd: Dp = Spacing.s12 + Spacing.mapControl * 2 + Spacing.s8
+/** The height of the stack above the Add button: a gap, Locate, a gap, Layers, a gap and the compass. */
+val ThumbStackAboveAdd: Dp = Spacing.s12 + Spacing.mapControl * 3 + Spacing.s8 * 2
 
-/** Where the top of the whole stack (Add, Locate, Layers) ends, measured from the bottom of the map area. */
+/** Where the top of the whole stack (Add, Locate, Layers, compass) ends, measured from the bottom of the map area. */
 val ThumbStackTop: Dp = ThumbStackBottom + Spacing.fab + ThumbStackAboveAdd

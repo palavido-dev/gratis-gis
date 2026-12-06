@@ -48,6 +48,8 @@ android {
     versionCode = appVersionCode
     versionName = appVersionName
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    // A test that hangs fails by name after four minutes, instead of stalling the whole job until it is cancelled.
+    testInstrumentationRunnerArguments["timeout_msec"] = "240000"
   }
 
   testOptions {

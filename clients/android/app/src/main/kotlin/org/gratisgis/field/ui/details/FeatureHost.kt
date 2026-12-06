@@ -94,12 +94,27 @@ fun FeatureHost(
       }
 
       FeatureMode.Edit -> {
+        // The edit in progress, kept in saved state so a killed process does not lose it.
+        var heldEdit by androidx.compose.runtime.saveable.rememberSaveable(ref.openId) { mutableStateOf<String?>(null) }
         val vm: FeatureEditViewModel = viewModel(
           key = "feature-edit:${ref.openId}",
-          factory = viewModelFactory { initializer { FeatureEditViewModel(app, ref) } },
+          factory = viewModelFactory { initializer { FeatureEditViewModel(app, ref, heldEdit) { heldEdit = it } } },
         )
         val st by vm.state.collectAsStateWithLifecycle()
-        val back = { vm.leave { onChange(ref.inMode(FeatureMode.Details)) } }
+        var askDiscard by remember { mutableStateOf(false) }
+        val leaveNow = { vm.leave { onChange(ref.inMode(FeatureMode.Details)) } }
+        // Back never throws away work without asking.
+        // While a save is under way Back does nothing: a second way out would delete the photos being sent.
+        val back = { if (vm.isBusy) Unit else if (vm.isDirty()) askDiscard = true else leaveNow() }
+        if (askDiscard) {
+          org.gratisgis.field.ui.DiscardEditDialog(
+            onConfirm = {
+              askDiscard = false
+              leaveNow()
+            },
+            onCancel = { askDiscard = false },
+          )
+        }
         var galleryFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
         val gallery = androidx.activity.compose.rememberLauncherForActivityResult(
           androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),

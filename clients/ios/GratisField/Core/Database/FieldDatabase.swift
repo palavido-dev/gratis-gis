@@ -23,6 +23,11 @@ final class FieldDatabase {
     /// The app's database: `Application Support/GratisGIS/field.sqlite`, excluded from iCloud backup
     /// (it holds the work a person has not sent yet, and another person's phone must not receive it).
     static func openDefault() throws -> FieldDatabase {
+        try FieldDatabase(path: supportDirectory().appendingPathComponent("field.sqlite").path)
+    }
+
+    /// `Application Support/GratisGIS`, excluded from iCloud backup along with everything inside it.
+    static func supportDirectory() throws -> URL {
         let fm = FileManager.default
         var dir = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appendingPathComponent("GratisGIS", isDirectory: true)
@@ -30,7 +35,7 @@ final class FieldDatabase {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? dir.setResourceValues(values)
-        return try FieldDatabase(path: dir.appendingPathComponent("field.sqlite").path)
+        return dir
     }
 
     static var migrator: DatabaseMigrator {
@@ -79,6 +84,18 @@ final class FieldDatabase {
                 t.column("cachedAt", .text).notNull()
             }
         }
+        m.registerMigration("v2-offline-package") { db in
+            try db.create(table: "offline_package") { t in
+                t.column("collectionId", .text).notNull()
+                t.column("areaId", .text).notNull()
+                t.column("packageId", .text).notNull()
+                t.column("areaName", .text).notNull()
+                t.column("filePath", .text).notNull()
+                t.column("sizeBytes", .integer).notNull()
+                t.column("downloadedAt", .text).notNull()
+                t.primaryKey(["collectionId", "areaId"])
+            }
+        }
         return m
     }
 
@@ -105,7 +122,7 @@ final class FieldDatabase {
         }
     }
 
-    // MARK: layers and features (read and write arrive with the download slice; the counts are here for the list)
+    // MARK: layers and features
 
     func layerCount(collectionId: String) async throws -> Int {
         try await queue.read { db in try LayerRecord.filter(Column("collectionId") == collectionId).fetchCount(db) }
@@ -118,6 +135,85 @@ final class FieldDatabase {
     func upsert(_ row: LayerRecord) async throws { try await queue.write { db in try row.save(db) } }
     func upsert(_ row: FeatureRecord) async throws { try await queue.write { db in try row.save(db) } }
     func upsert(_ row: FormRecord) async throws { try await queue.write { db in try row.save(db) } }
+
+    // MARK: the download's reads and writes
+
+    func layers(collectionId: String) async throws -> [LayerRecord] {
+        try await queue.read { db in try LayerRecord.filter(Column("collectionId") == collectionId).order(Column("label")).fetchAll(db) }
+    }
+
+    /// Replace a collection's layer rows in one step, so a failure never leaves it with none.
+    func replaceLayers(collectionId: String, with layers: [LayerRecord]) async throws {
+        try await queue.write { db in
+            _ = try LayerRecord.filter(Column("collectionId") == collectionId).deleteAll(db)
+            for layer in layers { try layer.insert(db) }
+        }
+    }
+
+    func deleteLayers(collectionId: String) async throws {
+        try await queue.write { db in _ = try LayerRecord.filter(Column("collectionId") == collectionId).deleteAll(db) }
+    }
+
+    func insertFeatures(_ rows: [FeatureRecord]) async throws {
+        try await queue.write { db in for row in rows { try row.save(db) } }
+    }
+
+    func deleteFeatures(collectionId: String) async throws {
+        try await queue.write { db in _ = try FeatureRecord.filter(Column("collectionId") == collectionId).deleteAll(db) }
+    }
+
+    func deleteFeatures(collectionId: String, dataLayerId: String, layerKey: String) async throws {
+        try await queue.write { db in
+            _ = try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                         && Column("layerKey") == layerKey).deleteAll(db)
+        }
+    }
+
+    /// After a full pull: remove the layer's rows older than this pull's stamp (the ones that no longer exist on the server).
+    func deleteStaleFeatures(collectionId: String, dataLayerId: String, layerKey: String, stamp: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: """
+                DELETE FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ?
+                AND cachedAt != ? AND julianday(cachedAt) < julianday(?)
+                """, arguments: [collectionId, dataLayerId, layerKey, stamp, stamp])
+        }
+    }
+
+    /// The layers that have cached rows, for pruning layers the map no longer has.
+    func cachedLayers(collectionId: String) async throws -> [LayerRef] {
+        try await queue.read { db in
+            try Row.fetchAll(db, sql: "SELECT DISTINCT dataLayerId, layerKey FROM feature WHERE collectionId = ?", arguments: [collectionId])
+                .map { LayerRef(dataLayerId: $0["dataLayerId"], layerKey: $0["layerKey"]) }
+        }
+    }
+
+    func form(id: String) async throws -> FormRecord? {
+        try await queue.read { db in try FormRecord.fetchOne(db, key: id) }
+    }
+
+    func features(collectionId: String, dataLayerId: String, layerKey: String) async throws -> [FeatureRecord] {
+        try await queue.read { db in
+            try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                     && Column("layerKey") == layerKey).order(Column("globalId")).fetchAll(db)
+        }
+    }
+
+    func upsert(_ row: OfflinePackageRecord) async throws { try await queue.write { db in try row.save(db) } }
+
+    func packages(collectionId: String) async throws -> [OfflinePackageRecord] {
+        try await queue.read { db in try OfflinePackageRecord.filter(Column("collectionId") == collectionId).fetchAll(db) }
+    }
+
+    /// Apply one delta page: upserts and deletes in a single transaction.
+    func applyDelta(upserts: [FeatureRecord], deletes: [String], collectionId: String, dataLayerId: String, layerKey: String) async throws {
+        try await queue.write { db in
+            for row in upserts { try row.save(db) }
+            for chunk in stride(from: 0, to: deletes.count, by: 900).map({ Array(deletes[$0..<min($0 + 900, deletes.count)]) }) {
+                _ = try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                             && Column("layerKey") == layerKey && chunk.contains(Column("globalId"))).deleteAll(db)
+            }
+        }
+    }
 
     func tableNames() async throws -> [String] {
         try await queue.read { db in

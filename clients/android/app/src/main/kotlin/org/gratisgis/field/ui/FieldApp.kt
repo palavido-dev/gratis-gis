@@ -481,6 +481,7 @@ private fun MapTab(
       offlineInActions = true,
       headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
       onMore = { moreOpen = true },
+      hideZoomButtons = featureRef?.mode == FeatureMode.Navigate,
       bottomObstruction = maxOf(panelHeight, sheetCovered),
       modifier = Modifier.fillMaxSize(),
     )
