@@ -301,6 +301,30 @@ class TestFeatures:
         assert result["appended"] == 2500
         assert result["batches"] == 3
 
+    def test_add_features_sends_only_keys_the_portal_accepts(self):
+        # The API refuses unknown keys, so a plain GeoJSON Feature
+        # (type, id) used to fail the whole batch with a 400.
+        sent = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            sent.extend(json.loads(request.content)["features"])
+            return httpx.Response(201, json={"inserted": len(sent)})
+
+        feats = [
+            {
+                "type": "Feature",
+                "id": "src-1",
+                "geometry": {"type": "Point", "coordinates": [1, 2]},
+                "properties": {"a": 1},
+            },
+            {"globalId": "g2", "properties": {"a": 2}},
+        ]
+        make_client(handler).add_features("i", "l", feats)
+        assert sent == [
+            {"geometry": {"type": "Point", "coordinates": [1, 2]}, "properties": {"a": 1}},
+            {"globalId": "g2", "properties": {"a": 2}},
+        ]
+
     def test_add_features_reports_the_portals_counts_not_what_was_sent(self):
         # A re-run with the same globalIds writes nothing; reporting
         # what was sent as "appended" would hide that.

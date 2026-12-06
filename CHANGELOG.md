@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Python client: `add_features` now accepts plain GeoJSON Features. It used to send their `"type": "Feature"` and `id`, which the portal refuses, so the README's own example failed with a 400. The docs now show `geometry`, `properties` and an optional `globalId`, and the help page's example reads `result['appended']`.
 - Import from ArcGIS: the sign-in now checks that it returns to the portal's own address, the same check Send to ArcGIS has, and refuses to start when the portal's own address is not configured.
 - Send to ArcGIS: the sign-in now checks the return address against the address you are using the portal at, and refuses to start when the portal's own address is not configured, instead of accepting any https address.
 - Data collections: the Editing your own records limit is now off by default. A collector whose edit access covers only their own records can change them at any time, as before 2.1.0. Choose 1, 7, 30 or 90 days, a year, or never on the data collection's page to limit it. A data collection that already has a window set keeps it; one that never set it, including every existing one that got the 30 day default in 2.1.0, has no limit again. The Android field app follows the same default.
