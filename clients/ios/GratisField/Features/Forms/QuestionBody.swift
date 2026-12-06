@@ -2,8 +2,8 @@
 import SwiftUI
 
 /// The control for one question. Which kind to draw is the model's; whether it is required or read-only is the
-/// engine's (`state`). Photos are taken here; signatures, audio, files and the barcode scanner arrive in a later
-/// slice and are shown as web rows, like a type the app cannot capture.
+/// engine's (`state`). Photos, signatures, audio clips, files and barcodes are captured here; a type the app
+/// cannot capture (or one inside a repeating group) is a web row.
 struct QuestionBody: View {
     let question: FormQuestion
     let path: String
@@ -48,16 +48,25 @@ struct QuestionBody: View {
             }
             .id(path)
         case .barcode:
-            // The scanner arrives with the camera slice; the code can be typed meanwhile.
-            TextQuestionView(question: q, path: path, label: label, stored: AnswerCodec.toText(value),
-                             raw: controller.snapshot.raw[path], enabled: enabled) { text in
+            // The code can be typed, or scanned with the camera.
+            BarcodeQuestionView(question: q, label: label, stored: AnswerCodec.toText(value),
+                                raw: controller.snapshot.raw[path], enabled: enabled) { text in
                 controller.answer(path, AnswerCodec.fromText(.text, text), raw: text)
             }
+            .id(path)
         case .photo where host.photos != nil && controller.session.blobIds.contains(q.id):
             if let photos = host.photos {
                 PhotoQuestionView(label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos, questionKey: q.id) { ids, facts in
                     controller.setBlobs(q.id, ids: ids, facts: facts)
                 }
+            }
+        case .signature, .audio, .file:
+            if let photos = host.photos, controller.session.blobIds.contains(q.id) {
+                AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos) { ids, facts in
+                    controller.setBlobs(q.id, ids: ids, facts: facts)
+                }
+            } else {
+                WebOnlyRow(label: label, required: required)
             }
         default:
             WebOnlyRow(label: label, required: required)

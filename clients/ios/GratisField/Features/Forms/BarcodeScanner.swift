@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import AVFoundation
+import SwiftUI
+import UIKit
+
+/// The barcode question: the code as text (typed or scanned), and a Scan button that opens the camera.
+struct BarcodeQuestionView: View {
+    let question: FormQuestion
+    let label: String
+    let stored: String
+    let raw: String?
+    let enabled: Bool
+    let onText: (String) -> Void
+    @State private var scanning = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            TextQuestionViewField(label: label, text: raw ?? stored, enabled: enabled, onText: onText)
+            if enabled && AVCaptureDevice.default(for: .video) != nil {
+                Button { scanning = true } label: { Label(String(localized: "form_scan"), systemImage: "barcode.viewfinder") }
+                    .buttonStyle(.bordered)
+            }
+        }
+        .fullScreenCover(isPresented: $scanning) {
+            ScannerScreen(formats: BarcodeFormats.types(for: question.formats)) { text in
+                scanning = false
+                if let text { onText(text) }
+            }
+        }
+    }
+}
+
+private struct TextQuestionViewField: View {
+    let label: String
+    let text: String
+    let enabled: Bool
+    let onText: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
+            TextField("", text: Binding(get: { text }, set: { onText($0) }))
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .disabled(!enabled)
+        }
+    }
+}
+
+/// The form's format names (`qr`, `ean13`, ...) as the system's barcode types. Empty reads any the system knows.
+enum BarcodeFormats {
+    static let names: [String: AVMetadataObject.ObjectType] = [
+        "qr": .qr, "aztec": .aztec, "code128": .code128, "code39": .code39, "code93": .code93, "datamatrix": .dataMatrix,
+        "ean13": .ean13, "ean8": .ean8, "itf": .itf14, "pdf417": .pdf417, "upce": .upce, "upca": .ean13, "codabar": .code39,
+    ]
+
+    static func types(for formats: [String]) -> [AVMetadataObject.ObjectType] {
+        let wanted = formats.compactMap { names[$0.lowercased()] }
+        if !wanted.isEmpty { return Array(Set(wanted)) }
+        return [.qr, .aztec, .code128, .code39, .code93, .dataMatrix, .ean13, .ean8, .itf14, .pdf417, .upce]
+    }
+}
+
+struct ScannerScreen: View {
+    let formats: [AVMetadataObject.ObjectType]
+    let done: (String?) -> Void
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            ScannerView(formats: formats, done: done).ignoresSafeArea()
+            Button { done(nil) } label: { Image(systemName: "xmark.circle.fill").font(.largeTitle).symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.5)) }
+                .padding(Spacing.s16)
+                .accessibilityLabel(Text("camera_done"))
+        }
+    }
+}
+
+struct ScannerView: UIViewControllerRepresentable {
+    let formats: [AVMetadataObject.ObjectType]
+    let done: (String?) -> Void
+
+    func makeUIViewController(context: Context) -> ScannerController { ScannerController(formats: formats, done: done) }
+    func updateUIViewController(_ uiViewController: ScannerController, context: Context) {}
+}
+
+final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    private let session = AVCaptureSession()
+    private let formats: [AVMetadataObject.ObjectType]
+    private let done: (String?) -> Void
+    private var finished = false
+
+    init(formats: [AVMetadataObject.ObjectType], done: @escaping (String?) -> Void) {
+        self.formats = formats
+        self.done = done
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        guard let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device),
+              session.canAddInput(input) else { return }
+        session.addInput(input)
+        let output = AVCaptureMetadataOutput()
+        guard session.canAddOutput(output) else { return }
+        session.addOutput(output)
+        output.setMetadataObjectsDelegate(self, queue: .main)
+        output.metadataObjectTypes = formats.filter { output.availableMetadataObjectTypes.contains($0) }
+        let preview = AVCaptureVideoPreviewLayer(session: session)
+        preview.videoGravity = .resizeAspectFill
+        preview.frame = view.bounds
+        view.layer.addSublayer(preview)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        view.layer.sublayers?.forEach { $0.frame = view.bounds }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        DispatchQueue.global(qos: .userInitiated).async { [session] in session.startRunning() }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        session.stopRunning()
+    }
+
+    func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {
+        guard !finished, let code = objects.compactMap({ $0 as? AVMetadataMachineReadableCodeObject }).first?.stringValue, !code.isEmpty else { return }
+        finished = true
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        done(code)
+    }
+}
