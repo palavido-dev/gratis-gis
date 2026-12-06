@@ -172,7 +172,15 @@ class MapChromeTest {
   @Test
   fun theZoomButtonsStepAsideWhileNavigateIsOpen() {
     org.gratisgis.field.feature.map.MapTestHooks.zoomButtons = true
-    openMap()
+    // As the help-screenshot Navigate run does: a manual position and an offline map, so nothing
+    // here waits on the device's GPS or on tile servers.
+    FixtureSession.install(signedIn = true)
+    flow.useManualLocation()
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.download()
+    flow.app.connectivity.setOverride(false)
+    flow.openOnMap()
     flow.waitForTag("map.zoom_in")
     val spec = "${flow.ids.DATA_LAYER}/points"
     flow.waitFor(what = "the points drawn") { org.gratisgis.field.feature.map.MapTestHooks.controller?.renderedFeatureCount(spec)?.let { it > 0 } == true }
