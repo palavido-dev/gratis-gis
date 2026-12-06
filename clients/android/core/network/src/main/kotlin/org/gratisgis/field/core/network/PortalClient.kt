@@ -368,7 +368,8 @@ class PortalClient(
    * more than [maxBytes], so a huge file cannot fill memory. Throws [PortalError] on refusal.
    */
   suspend fun getBytes(url: String, maxBytes: Long = 30L * 1024 * 1024): ByteArray {
-    val response = http.get(url)
+    val target = portalUrl(apiBaseUrl, url) ?: throw PortalError.Validation(400, "Not an address on this portal.")
+    val response = http.get(target)
     val declared = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
     if (declared != null && declared > maxBytes) throw PortalError.Validation(413, "The file is larger than $maxBytes bytes.")
     val bytes: ByteArray = response.body()
@@ -413,6 +414,32 @@ class PortalClient(
       val basePath = base.encodedPath.trimEnd('/')
       val path = url.encodedPath
       return path == basePath || path.startsWith("$basePath/")
+    }
+
+    /**
+     * The API address for a portal URL kept in a record. The web app's own paths (`/api/portal/<rest>`, which the
+     * web server forwards to the API as `<apiBaseUrl>/<rest>` but only for a browser session, never a bearer
+     * token) become `<apiBaseUrl>/<rest>`; an address already on the API host stays as it is. Anything else,
+     * another host included, is null: the token goes only to the portal's API.
+     */
+    fun portalUrl(apiBaseUrl: String, url: String): String? {
+      val api = apiBaseUrl.trimEnd('/')
+      val base = runCatching { io.ktor.http.Url(api) }.getOrNull() ?: return null
+      val origin = "${base.protocol.name}://${base.hostWithPort}"
+      val web = "/api/portal/"
+      val absolute = url.startsWith("http://") || url.startsWith("https://")
+      val path: String
+      if (absolute) {
+        val u = runCatching { io.ktor.http.Url(url) }.getOrNull() ?: return null
+        if (u.protocol != base.protocol || u.host != base.host || u.port != base.port) return null
+        path = u.fullPath
+      } else {
+        if (!url.startsWith("/")) return null
+        path = url
+      }
+      if (path.startsWith(web)) return "$api/${path.removePrefix(web)}"
+      val resolved = "$origin$path"
+      return if (isApiUrl(apiBaseUrl, io.ktor.http.Url(resolved))) resolved else null
     }
 
     val defaultJson: Json = Json {

@@ -164,6 +164,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   fun signOut() {
     app.auth.signOut()
+    org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(app)
     // Room keeps this account's copies, drafts and queued edits for its
     // next sign-in, but none of them is shown to whoever holds the
     // device next.
