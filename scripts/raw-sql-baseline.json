@@ -76,6 +76,11 @@
       "pg": 3,
       "raw": 0
     },
+    "apps/portal-api/src/data-layer/attachments.service.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/data-layer/features.controller.ts": {
       "prisma": 1,
       "pg": 0,

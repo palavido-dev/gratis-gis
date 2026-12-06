@@ -338,4 +338,52 @@ class OutboxTest {
     compose.waitForIdle()
     Screenshots.captureScreen("outbox-empty")
   }
+
+  @Test
+  fun aRefusedPhotoIsListedCountedAndCanBeDiscarded() {
+    FixtureSession.install(signedIn = true)
+    val id = UUID.randomUUID().toString()
+    val account = org.gratisgis.field.core.database.AccountScope(
+      org.gratisgis.field.core.testing.FixtureTokens.SUBJECT,
+      org.gratisgis.field.core.database.AccountScope.portalKey("${FixtureSession.portal.baseUrl}/api"),
+    )
+    // Inside the blob folder, as a real one is: the store never follows a path outside it.
+    val file = app.blobStore.newFile(account, id).also { it.writeBytes(ByteArray(64)) }
+    runBlocking(Dispatchers.IO) {
+      app.db.blobs().upsert(
+        org.gratisgis.field.core.database.BlobEntity(
+          id = id,
+          collectionId = FixturePortal.Ids.COLLECTION,
+          dataLayerId = FixturePortal.Ids.DATA_LAYER,
+          layerKey = "points",
+          globalId = "feat-point-1",
+          fieldKey = null,
+          fileName = "refused.jpg",
+          mimeType = "image/jpeg",
+          sizeBytes = file.length(),
+          filePath = file.absolutePath,
+          capturedAt = "2026-12-05T10:00:00Z",
+          ownerUserId = org.gratisgis.field.core.testing.FixtureTokens.SUBJECT,
+          portal = org.gratisgis.field.core.database.AccountScope.portalKey("${FixtureSession.portal.baseUrl}/api"),
+          state = org.gratisgis.field.core.database.BlobStates.REJECTED,
+          retryCount = 1,
+          lastAttemptAt = "2026-12-05T10:01:00Z",
+          storageKey = null,
+          storageUrl = null,
+          failureJson = """{"code":"sync.serverRefused","params":{"serverMessage":"Attachments are off."}}""",
+          storedAt = null,
+        ),
+      )
+    }
+    openOutbox()
+
+    waitForTag("outbox.photo.$id")
+    compose.onNodeWithTag("outbox.photo.reason.$id").assertTextContains("Attachments are off.", substring = true)
+    assertTrue("the summary does not say everything was sent", compose.onAllNodesWithText("Everything on this device has been sent.").fetchSemanticsNodes().isEmpty())
+    compose.onNodeWithTag("outbox.photo.discard.$id").performClick()
+    compose.onNodeWithTag("outbox.photo.discard.$id").performClick()
+    waitForNoTag("outbox.photo.$id")
+    assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+    assertTrue(!file.exists())
+  }
 }

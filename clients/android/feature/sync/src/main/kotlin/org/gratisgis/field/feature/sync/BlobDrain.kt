@@ -58,6 +58,7 @@ internal class BlobDrain(
   private val engine: FieldEngine,
   private val portal: PortalClient,
   private val blobs: BlobStore,
+  private val sessionMatches: (AccountScope) -> Boolean = { true },
 ) {
 
   suspend fun drain(collectionId: String, scope: AccountScope, manual: Boolean): BlobDrainResult {
@@ -75,6 +76,8 @@ internal class BlobDrain(
     var rejected = 0
     val errors = mutableListOf<SyncError>()
     for (row in mine) {
+      // The session moved to another account: the token now belongs to someone else.
+      if (!sessionMatches(scope)) break
       if (Triple(row.dataLayerId, row.layerKey, row.globalId) in waitingForInsert) continue
       if (!claimable(row, manual)) continue
       val claimed = db.blobs().claim(row.id, row.state, row.lastAttemptAt, Instant.now().toString()) == 1
@@ -232,6 +235,8 @@ internal class BlobDrain(
   suspend fun uploadFormPhotosTracked(row: QueueEntity, scope: AccountScope): UploadedPhotos {
     val photos = formPhotos(row, scope)
     if (photos.isEmpty()) return UploadedPhotos(JsonObject(emptyMap()), emptyList())
+    // Mark them before anything goes out, so an insert whose answer is lost can name exactly its photos.
+    if (row.op == "insert") for (photo in photos) if (photo.state != BlobStates.INSERT_SENT) db.blobs().upsert(photo.copy(state = BlobStates.INSERT_SENT))
     val byQuestion = linkedMapOf<String, MutableList<JsonObject>>()
     for (photo in photos) {
       val (key, url) = storeBytes(photo)
@@ -254,15 +259,18 @@ internal class BlobDrain(
     for (id in ids) blobs.delete(id)
   }
 
-  /** Remove a feature's form photos once its insert has landed (held ones are not part of it, so they stay). */
-  suspend fun deleteFormPhotos(row: QueueEntity, scope: AccountScope) {
-    for (photo in formPhotos(row, scope)) blobs.delete(photo.id)
-  }
-
+  /** An update never takes a photo an insert already carried; an insert takes it again when it is retried. */
   private suspend fun formPhotos(row: QueueEntity, scope: AccountScope): List<BlobEntity> =
     db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).filter {
-      it.fieldKey != null && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD
+      it.fieldKey != null && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD &&
+        (row.op == "insert" || it.state != BlobStates.INSERT_SENT)
     }
+
+  /** The form photos an earlier attempt of this insert took with it: they went up with the feature that is now on the server. */
+  suspend fun insertSentPhotoIds(row: QueueEntity, scope: AccountScope): List<String> =
+    db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId)
+      .filter { it.fieldKey != null && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state == BlobStates.INSERT_SENT }
+      .map { it.id }
 
   private fun message(code: String, vararg params: Pair<String, JsonPrimitive>): JsonObject = buildJsonObject {
     put("code", JsonPrimitive(code))

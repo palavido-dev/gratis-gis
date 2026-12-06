@@ -7,6 +7,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 - Android field app: the "Not downloaded" notice on a collection drawn from the portal can now be dismissed, and it says the map is live and needs a connection, and points to the download for offline use.
+- Android field app: the map's Layers sheet has two tabs, Layers and Basemaps, so the basemaps are no longer lost below a long layer list. Basemaps show as cards with a small picture of each (a tile or a small render of the style, kept for offline), its name, and a tick on the chosen one.
 - Android field app: the compass (north arrow) button moved from the top right into the bottom thumb stack with Layers and My location (bottom left when left-handed), so it no longer crowds the Navigate card.
 - Android field app: a sign-in refresh that was still in flight when someone signed out (or signed in as another person) can no longer write the previous person's tokens back, so the next launch no longer restores them.
 - Android field app: the streaming panel says "1 fix skipped" (not "1 fixes"), the accuracy warning names the required accuracy instead of blaming the collection, the "no basemap" notice no longer covers the My location button, and Offline areas no longer shows a stray OK after a clean download.

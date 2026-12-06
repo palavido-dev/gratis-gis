@@ -44,6 +44,7 @@
     <string name="outbox_reapply_noop">Das Objekt ist auf dem Server bereits gelöscht. Das entfernt die Zeile.</string>
     <string name="outbox_reapply_confirm">Erneut anwenden</string>
     <string name="outbox_reapply_cancel">Abbrechen</string>
+    <string name="outbox_photos_refused">Vom Portal abgelehnte Fotos</string>
     <string name="outbox_needs_you">Braucht Sie</string>
     <string name="outbox_summary">Auf diesem Gerät wartend: %1$s.</string>
     <string name="outbox_summary_and">%1$s und %2$s</string>

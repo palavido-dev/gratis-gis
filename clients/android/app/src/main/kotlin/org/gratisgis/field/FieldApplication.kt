@@ -5,6 +5,9 @@ import android.app.Application
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -227,6 +230,7 @@ class FieldApplication : Application() {
     override suspend fun onDiscarded(row: QueueEntity) {
       for (hook in discardHooks) hook(row)
     }
+    override suspend fun deletePhoto(blobId: String) = blobStore.delete(blobId)
     override fun observeOnline() = connectivity.online
   }
 
@@ -255,11 +259,24 @@ class FieldApplication : Application() {
         }
       }
     }
+    // A worker that found nobody signed in ended with success, so signing in again (the owner of
+    // edits left in the queue by a sign-out or an expired session) has to start a drain itself.
+    appScope.launch {
+      auth.tokens.map { it?.subject }.distinctUntilChanged().filterNotNull().collect {
+        if (backgroundDrainEnabled) DrainScheduler.restart(this@FieldApplication)
+      }
+    }
     appScope.launch {
       // Queued rows, and layer attachments waiting on their own (a
       // form's photos go with its insert, so its queue row covers them).
+      var last = 0
       kotlinx.coroutines.flow.combine(db.queue().observeSendableCount(), db.blobs().observeSendableCount()) { rows, files -> rows + files }.collect { n ->
-        if (n > 0 && backgroundDrainEnabled) DrainScheduler.enqueue(this@FieldApplication)
+        val more = n > last
+        last = n
+        // New work restarts a drain that is only waiting out a backoff; the same work does not.
+        if (n > 0 && backgroundDrainEnabled) {
+          if (more) DrainScheduler.restart(this@FieldApplication) else DrainScheduler.enqueue(this@FieldApplication)
+        }
       }
     }
   }
@@ -282,7 +299,7 @@ class FieldApplication : Application() {
   suspend fun drainContext(): DrainContext? {
     val client = connectFromCache() ?: return null
     val scope = accountScope() ?: return null
-    return DrainContext(db, engine.await(), client, scope, blobStore)
+    return DrainContext(db, engine.await(), client, scope, blobStore) { accountScope() == it }
   }
 
   @Synchronized

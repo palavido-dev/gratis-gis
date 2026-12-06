@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.map
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.produceState
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Tab
+import androidx.compose.foundation.layout.height
 import android.graphics.PointF
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -487,6 +496,8 @@ private fun MapContentView(
         basemaps = if (online) basemapOptions else emptyList(),
         currentBasemapId = picked?.id ?: content.onlineBasemapId,
         onPickBasemap = { pickedBasemapId = it },
+        previews = repository.basemapPreviews,
+        previewCenter = controller.cameraCenter.value,
         onZoomTo = { spec ->
           layersOpen = false
           zoomScope.launch {
@@ -639,68 +650,154 @@ private fun LayersSheet(
   basemaps: List<BasemapOption>,
   currentBasemapId: String?,
   onPickBasemap: (String) -> Unit,
+  previews: BasemapPreviews,
+  previewCenter: LatLon?,
   onZoomTo: (MapLayerSpec) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  // One basemap is not a choice, so the Basemaps tab shows from two. With 40 layers the basemaps would
+  // be lost at the bottom of one long list, hence a tab of their own.
+  val hasBasemaps = basemaps.size >= 2
+  var tab by rememberSaveable { mutableStateOf(0) }
+  val onBasemaps = hasBasemaps && tab == 1
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = Spacing.s16).testTag("map.layer_list")) {
-      Text(
-        stringResource(R.string.map_layers),
-        style = MaterialTheme.typography.titleLarge,
-        modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
-      )
-      layers.forEach { spec ->
-        val shown = visibility[spec.id] ?: spec.visible
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-          // The name zooms to the layer's extent; the switch alone turns it on and off.
-          val zoomLabel = stringResource(R.string.map_layer_zoom_to, spec.title)
-          Box(
-            Modifier
-              .weight(1f)
-              .heightIn(min = 56.dp)
-              .clickable(onClickLabel = zoomLabel) { onZoomTo(spec) }
-              .padding(start = Spacing.gutter)
-              .testTag("map.layer_zoom.${spec.layerKey}"),
-            contentAlignment = Alignment.CenterStart,
-          ) {
-            Text(spec.title, style = MaterialTheme.typography.bodyLarge)
-          }
-          Box(
-            Modifier
-              .size(width = 72.dp, height = 56.dp)
-              .toggleable(value = shown, role = Role.Switch, onValueChange = { visibility[spec.id] = it })
-              .semantics { contentDescription = spec.title }
-              .testTag("map.layer.${spec.layerKey}"),
-            contentAlignment = Alignment.Center,
-          ) {
-            Switch(checked = shown, onCheckedChange = null)
-          }
+    Column(Modifier.padding(bottom = Spacing.s16)) {
+      if (hasBasemaps) {
+        TabRow(selectedTabIndex = tab, containerColor = Contour.colors.surface1) {
+          Tab(
+            selected = tab == 0,
+            onClick = { tab = 0 },
+            text = { Text(stringResource(R.string.map_layers), style = MaterialTheme.typography.titleMedium) },
+            modifier = Modifier.heightIn(min = 56.dp).testTag("map.tab.layers"),
+          )
+          Tab(
+            selected = tab == 1,
+            onClick = { tab = 1 },
+            text = { Text(stringResource(R.string.map_basemaps), style = MaterialTheme.typography.titleMedium) },
+            modifier = Modifier.heightIn(min = 56.dp).testTag("map.tab.basemaps"),
+          )
         }
-      }
-      // One basemap is not a choice, so the picker shows from two.
-      if (basemaps.size >= 2) {
+      } else {
         Text(
-          stringResource(R.string.map_basemap),
+          stringResource(R.string.map_layers),
           style = MaterialTheme.typography.titleLarge,
-          modifier = Modifier.padding(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.s16, bottom = Spacing.s8),
+          modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
         )
-        Column(Modifier.selectableGroup().testTag("map.basemap_list")) {
-          basemaps.forEach { option ->
-            Row(
-              Modifier
-                .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .selectable(selected = option.id == currentBasemapId, role = Role.RadioButton, onClick = { onPickBasemap(option.id) })
-                .padding(horizontal = Spacing.gutter)
-                .testTag("map.basemap.${option.id}"),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              RadioButton(selected = option.id == currentBasemapId, onClick = null)
-              Text(option.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = Spacing.s16))
+      }
+      if (onBasemaps) {
+        BasemapGrid(basemaps, currentBasemapId, onPickBasemap, previews, previewCenter)
+      } else {
+        Column(Modifier.verticalScroll(rememberScrollState()).testTag("map.layer_list")) {
+          layers.forEach { spec ->
+            val shown = visibility[spec.id] ?: spec.visible
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+              // The name zooms to the layer's extent; the switch alone turns it on and off.
+              val zoomLabel = stringResource(R.string.map_layer_zoom_to, spec.title)
+              Box(
+                Modifier
+                  .weight(1f)
+                  .heightIn(min = 56.dp)
+                  .clickable(onClickLabel = zoomLabel) { onZoomTo(spec) }
+                  .padding(start = Spacing.gutter)
+                  .testTag("map.layer_zoom.${spec.layerKey}"),
+                contentAlignment = Alignment.CenterStart,
+              ) {
+                Text(spec.title, style = MaterialTheme.typography.bodyLarge)
+              }
+              Box(
+                Modifier
+                  .size(width = 72.dp, height = 56.dp)
+                  .toggleable(value = shown, role = Role.Switch, onValueChange = { visibility[spec.id] = it })
+                  .semantics { contentDescription = spec.title }
+                  .testTag("map.layer.${spec.layerKey}"),
+                contentAlignment = Alignment.Center,
+              ) {
+                Switch(checked = shown, onCheckedChange = null)
+              }
             }
           }
         }
       }
+    }
+  }
+}
+
+/** The basemaps as cards, two to a row: a picture of each (when it has one), its name, the chosen one ringed and ticked. */
+@Composable
+private fun BasemapGrid(
+  basemaps: List<BasemapOption>,
+  currentBasemapId: String?,
+  onPick: (String) -> Unit,
+  previews: BasemapPreviews,
+  center: LatLon?,
+) {
+  Column(
+    Modifier.verticalScroll(rememberScrollState()).selectableGroup().padding(horizontal = Spacing.gutter, vertical = Spacing.s8).testTag("map.basemap_list"),
+    verticalArrangement = Arrangement.spacedBy(Spacing.s12),
+  ) {
+    basemaps.chunked(2).forEach { pair ->
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s12)) {
+        pair.forEach { option ->
+          BasemapCard(option, option.id == currentBasemapId, { onPick(option.id) }, previews, center, Modifier.weight(1f))
+        }
+        // An odd one out keeps its column width instead of stretching across.
+        if (pair.size == 1) Spacer(Modifier.weight(1f))
+      }
+    }
+  }
+}
+
+@Composable
+private fun BasemapCard(
+  option: BasemapOption,
+  selected: Boolean,
+  onClick: () -> Unit,
+  previews: BasemapPreviews,
+  center: LatLon?,
+  modifier: Modifier,
+) {
+  val context = LocalContext.current
+  val picture by produceState<ImageBitmap?>(null, option.id, center?.lat, center?.lon) {
+    // No place yet means no picture: one made over the open ocean would be kept as that basemap's card.
+    if (center != null) value = previews.load(context, option.basemap, center.lat, center.lon)
+  }
+  val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+  Surface(
+    modifier
+      .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+      .semantics { contentDescription = option.label }
+      .testTag("map.basemap.${option.id}"),
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(if (selected) 3.dp else 1.dp, ring),
+  ) {
+    Column {
+      Box(Modifier.fillMaxWidth().height(88.dp), contentAlignment = Alignment.Center) {
+        val image = picture
+        if (image != null) {
+          // Decorative: the card's own label already names it.
+          androidx.compose.foundation.Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else {
+          // No picture (a vector style, or never fetched and no signal): a plain tile that still reads as a map.
+          Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            FieldIcon(FieldIcons.layers, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+          }
+        }
+        if (selected) {
+          Box(
+            Modifier.align(Alignment.TopEnd).padding(Spacing.s8).size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+            contentAlignment = Alignment.Center,
+          ) {
+            FieldIcon(FieldIcons.check, null, tint = MaterialTheme.colorScheme.onPrimary, size = 16.dp)
+          }
+        }
+      }
+      Text(
+        option.label,
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = 2,
+        modifier = Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8).heightIn(min = 40.dp),
+      )
     }
   }
 }
