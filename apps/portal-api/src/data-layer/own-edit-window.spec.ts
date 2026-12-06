@@ -130,10 +130,13 @@ describe('own-edit window on the feature routes', () => {
     );
   });
 
-  it('uses the default window when the deployment sets none', async () => {
+  it('enforces nothing when the collection sets no window', async () => {
     const { controller, v3 } = harness({ rowScope: 'own' });
     await controller.update(user, LAYER_ITEM, LAYER, FID, { properties: {} } as never, undefined, DC);
-    expect(v3.updateFeature.mock.calls[0]![5]).toMatchObject({ ownEditWindow: { window: 'P30D' } });
+    expect(v3.updateFeature.mock.calls[0]![5]).not.toHaveProperty('ownEditWindow');
+    const res = { status: jest.fn() } as unknown as Response;
+    await controller.remove(user, LAYER_ITEM, LAYER, FID, res, undefined, undefined, DC);
+    expect(v3.deleteFeature.mock.calls[0]![4]).not.toHaveProperty('ownEditWindow');
   });
 
   it('passes a null window through as "no own-edit"', async () => {

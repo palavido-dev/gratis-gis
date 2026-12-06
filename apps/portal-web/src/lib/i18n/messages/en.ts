@@ -3235,7 +3235,7 @@ export const en = {
   ownEditWindow: {
     title: 'Editing your own records',
     intro:
-      'Collectors who can only edit records they submitted may change or delete them for this long after the portal received them. The clock is the portal\'s, not the phone\'s. Owners, admins and people with edit access to all records are not limited.',
+      'Collectors who can only edit records they submitted may change or delete them for as long as you allow after the portal received them (by default, with no limit). The clock is the portal\'s, not the phone\'s. Owners, admins and people with edit access to all records are not limited.',
     label: 'Edit window',
     unlimited: 'No limit (default)',
     never: 'Never (no editing after submitting)',
