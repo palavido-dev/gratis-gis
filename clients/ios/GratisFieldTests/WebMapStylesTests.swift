@@ -44,7 +44,7 @@ final class WebMapStylesTests: XCTestCase {
 
     func testRenderersParseAndFallBackToSimpleWhenIncomplete() throws {
         func renderer(_ r: String) throws -> LayerRenderer {
-            try XCTUnwrap(WebMapStyles.parse(json(##"{"style":{},"renderer":\#(r)}"##))).renderer
+            try XCTUnwrap(WebMapStyles.parse(json(##"{"style":{},"renderer":\##(r)}"##))).renderer
         }
         XCTAssertEqual(try renderer(##"{"kind":"unique-values","field":"type","categories":[{"value":"a","color":"#111"},{"value":"b"}]}"##),
                        .uniqueValues(field: "type", categories: [("a", "#111")]))
