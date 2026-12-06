@@ -143,6 +143,19 @@ run "edge skips while an older publish run never finishes" 0 false EVENT=workflo
 run "branch push is refused" 1 false EVENT=push \
   GITHUB_REF=refs/heads/main GITHUB_REF_NAME=main GITHUB_REF_TYPE=branch GITHUB_SHA="$SHA"
 
+# The fake gh ignores --jq, so check the run filter on sample data: a
+# push run on main or release/* counts, a feature branch does not.
+if command -v jq > /dev/null; then
+  filter="$(sed -n "s/^    --jq '\(.*\)'\$/\1/p" "$gate" | head -1)"
+  pick() {
+    echo "{\"workflow_runs\":[{\"head_branch\":\"$1\",\"created_at\":\"2026-01-01\",\"status\":\"completed\",\"conclusion\":\"success\",\"id\":7}]}" \
+      | jq -r "$filter"
+  }
+  [ "$(pick release/2.1.x)" = "completed success 7" ] || { echo "FAIL release branch run not accepted"; fails=$((fails + 1)); }
+  [ "$(pick main)" = "completed success 7" ] || { echo "FAIL main run not accepted"; fails=$((fails + 1)); }
+  [ "$(pick feature/x)" = "missing" ] || { echo "FAIL feature branch run accepted"; fails=$((fails + 1)); }
+fi
+
 # The workflow must route every publish through the gate.
 wf="$root/.github/workflows/publish-images.yml"
 if sed -n '/^on:/,/^permissions:/p' "$wf" \

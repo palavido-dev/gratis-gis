@@ -3,7 +3,9 @@
 # Decide whether publish-images.yml may publish, and for which commit.
 #
 # NAS installs pull `edge` on every restart, so images publish only
-# for a commit whose CI and Security push runs on main both passed.
+# for a commit whose CI and Security push runs both passed, on main or
+# on a release/* branch (patch releases are cut from release/X.Y.x).
+# Edge itself still only follows the tip of main.
 # A workflow_run trigger also needs that commit to still be the tip
 # of main, so a slow run on an older commit cannot move edge back.
 # A manual run is refused on any ref but main or a release tag.
@@ -70,8 +72,8 @@ wait_left="${GATE_WAIT_SECONDS:-3600}"
 poll="${GATE_POLL_SECONDS:-30}"
 # Prints "<status> <conclusion> <run id>", or "missing".
 status_of() {
-  gh api "repos/$repo/actions/workflows/$1/runs?head_sha=$sha&event=push&branch=main&per_page=20" \
-    --jq '[.workflow_runs[]] | sort_by(.created_at) | last | if . == null then "missing" else "\(.status) \(.conclusion) \(.id)" end'
+  gh api "repos/$repo/actions/workflows/$1/runs?head_sha=$sha&event=push&per_page=50" \
+    --jq '[.workflow_runs[] | select(.head_branch == "main" or (.head_branch | startswith("release/")))] | sort_by(.created_at) | last | if . == null then "missing" else "\(.status) \(.conclusion) \(.id)" end'
 }
 for wf in ci.yml security.yml; do
   row="$(status_of "$wf")"
