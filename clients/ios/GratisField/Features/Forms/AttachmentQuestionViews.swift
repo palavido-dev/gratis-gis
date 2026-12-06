@@ -160,7 +160,7 @@ enum FileAcceptFilter {
             case _ where p.hasPrefix("."): type = UTType(filenameExtension: String(p.dropFirst()))
             default: type = nil
             }
-            guard let type else {
+            guard let type, !type.isDynamic else {
                 if p.hasPrefix(".") || p.contains("/") { return [.item] }
                 continue
             }
