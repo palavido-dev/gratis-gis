@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Related tables: a related record's link to its feature is now checked. Adding one without a feature, or pointing it at a feature that does not exist, is refused with a message that says so, instead of saving a record no feature shows. Deleting a feature that has related records now asks first: the portal answers with the count per table, and deletes them together once you confirm. On the Structure tab, each related table has a new Related tables card: what one record is called (the field apps will say "Add sampling visit"), what happens to its records when their feature is deleted (delete them too after a warning, don't allow it, or keep them unlinked), and how a feature lists them.
 - Python client: `add_features` now accepts plain GeoJSON Features. It used to send their `"type": "Feature"` and `id`, which the portal refuses, so the README's own example failed with a 400. The docs now show `geometry`, `properties` and an optional `globalId`, and the help page's example reads `result['appended']`.
 - Import from ArcGIS: the sign-in now checks that it returns to the portal's own address, the same check Send to ArcGIS has, and refuses to start when the portal's own address is not configured.
 - Send to ArcGIS: the sign-in now checks the return address against the address you are using the portal at, and refuses to start when the portal's own address is not configured, instead of accepting any https address.

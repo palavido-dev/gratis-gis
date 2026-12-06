@@ -795,6 +795,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/layers/:layerId/features-page': read(),
   'GET /api/items/:id/layers/:layerId/features-search': read({ query: { q: '=open' } }),
   'GET /api/items/:id/layers/:layerId/features/:fid/attachments': read(),
+  'GET /api/items/:id/layers/:layerId/features/:fid/related': read(),
   'GET /api/items/:id/layers/:layerId/features/:fid/attachments/:attId/download': read({
     ...NO_CONTROL('the attachment bytes are not in storage here'),
   }),

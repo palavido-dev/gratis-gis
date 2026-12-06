@@ -36,6 +36,12 @@ import type {
 import { V3FeatureAttachments } from './v3-feature-attachments';
 import { useConfirm } from '@/components/dialog-provider';
 import {
+  deleteFeatureRequest,
+  relatedDeleteList,
+  relatedDeletePreview,
+  relatedDeleteRefusal,
+} from '@/lib/related-delete';
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -241,18 +247,31 @@ export function V3FeatureBrowser({
   }
 
   async function remove(feature: FeatureRecord) {
+    const url = `/api/portal/items/${itemId}/layers/${layer.id}/features/${feature.id}`;
+    // Related records go with the feature; say how many first.
+    const related = await relatedDeletePreview(url);
+    const list = relatedDeleteList(related);
+    const refusal = relatedDeleteRefusal(related);
+    if (refusal) {
+      setError(
+        refusal.kind === 'blocked'
+          ? t('relatedDelete.blocked', { list })
+          : t('relatedDelete.notYours', { list, others: refusal.others }),
+      );
+      return;
+    }
     const ok = await confirm({
       title: t('featureBrowser.deleteTitle'),
-      message: t('featureBrowser.deleteMessage'),
+      message:
+        related.length > 0
+          ? `${t('featureBrowser.deleteMessage')} ${t('relatedDelete.alsoDeletes', { list })}`
+          : t('featureBrowser.deleteMessage'),
       variant: 'danger',
       confirmLabel: t('featureBrowser.deleteConfirm'),
     });
     if (!ok) return;
     setError(null);
-    const res = await fetch(
-      `/api/portal/items/${itemId}/layers/${layer.id}/features/${feature.id}`,
-      { method: 'DELETE' },
-    );
+    const res = await deleteFeatureRequest(url, related);
     if (!res.ok) {
       setError(await parseApiError(res, t('featureBrowser.deleteFailed')));
       return;
