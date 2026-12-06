@@ -1631,8 +1631,11 @@ class GratisGIS:
         ``batches``. A server too old to report counts is assumed to
         have written every feature it accepted.
 
-        Each feature is a GeoJSON Feature: ``{"type": "Feature",
-        "geometry": {...}, "properties": {...}}``.
+        Each feature is a dict with ``geometry`` and ``properties``, and
+        optionally ``globalId``. A GeoJSON Feature works as is: its
+        ``"type": "Feature"`` and its ``id`` are dropped before sending,
+        because the portal refuses keys it does not know. Pass
+        ``globalId`` to keep an id (and make re-runs deduplicate).
         """
         if batch_size < 1 or batch_size > 5000:
             raise ValueError("batch_size must be between 1 and 5000")
@@ -1641,7 +1644,7 @@ class GratisGIS:
         deduplicated = 0
         global_ids: List[str] = []
         batches = 0
-        for batch in _chunks(features, batch_size):
+        for batch in _chunks((_append_body(f) for f in features), batch_size):
             result = self._request(
                 "POST",
                 f"/items/{item_id}/layers/{layer}/features",
@@ -1697,6 +1700,16 @@ class GratisGIS:
         self._request(
             "DELETE", f"/items/{item_id}/layers/{layer}/features/{feature_id}"
         )
+
+
+_APPEND_KEYS = ("globalId", "geometry", "properties")
+
+
+def _append_body(feature: Dict[str, Any]) -> Dict[str, Any]:
+    """The part of a feature the append endpoint accepts. The API
+    refuses unknown keys, so GeoJSON's ``type`` and ``id`` (and
+    anything else) would fail the whole batch."""
+    return {k: feature[k] for k in _APPEND_KEYS if k in feature}
 
 
 def _chunks(items: Iterable[Any], size: int) -> Iterator[List[Any]]:
