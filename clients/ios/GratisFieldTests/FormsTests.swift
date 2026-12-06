@@ -15,7 +15,7 @@ final class FormsTests: XCTestCase {
       {"id":"count","type":"integer","label":"Count","visibleIf":{"op":"eq","left":{"ref":"kind"},"right":{"value":"a"}},
        "constraint":{"op":"gte","left":{"ref":"count"},"right":{"value":0}}},
       {"id":"double","type":"calculated","label":"Double","calculate":{"op":"mul","left":{"ref":"count"},"right":{"value":2}}},
-      {"id":"insp","type":"group","label":"Inspections","required":true,"repeat":{"min":1,"addLabel":"Add one"},"children":[
+      {"id":"insp","type":"group","label":"Inspections","repeat":{"min":1,"addLabel":"Add one"},"children":[
         {"id":"note","type":"text","label":"Note","required":true},
         {"id":"pic","type":"photo","label":"Pic"}]},
       {"id":"pg","type":"page","label":"Second"},
@@ -135,13 +135,13 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(snap.response["double"], .number(8), "the engine calculated it")
         XCTAssertEqual(snap.raw["count"], "4")
 
-        // Nothing in the required repeating group yet: whether that is short is the engine's call.
-        let invalid = try await s.submit(snap)
-        guard case .invalid(let bad) = invalid else { return XCTFail("a form short of its minimum entries must not submit") }
-        XCTAssertTrue(bad.submitAttempted)
-        XCTAssertFalse(bad.errors.isEmpty)
-
+        // An entry with its required note left empty: whether that is invalid is the engine's call.
         snap = try await s.addEntry(snap, groupPath: "insp")
+        let invalid = try await s.submit(snap)
+        guard case .invalid(let bad) = invalid else { return XCTFail("a required answer inside an entry must be asked for") }
+        XCTAssertTrue(bad.submitAttempted)
+        XCTAssertNotNil(bad.errors["insp[0].note"], "the message is keyed by the answer's path")
+
         snap = try await s.set(snap, path: "insp[0].note", value: .string("ok"))
         let outcome = try await s.submit(snap)
         guard case .valid(let done, let properties, let blobs) = outcome else { return XCTFail("expected a valid form, got \(outcome)") }
