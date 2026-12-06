@@ -42,6 +42,8 @@ import { AdminAuditService } from '../admin/admin-audit.service.js';
  */
 const ZIP_SLOTS = parseIntEnv('ATTACHMENT_ZIP_CONCURRENCY', 2, { min: 1 });
 let zipsRunning = 0;
+/** Bytes promised to zips that are building, so two cannot both count the same free space. */
+let zipBytesReserved = 0;
 const zipOrgSlots = new OrgSlots(ZIP_SLOTS);
 
 const MIB = 1024 * 1024;
@@ -188,17 +190,23 @@ export class DataLayerLayerAttachmentsController {
     }
     zipsRunning += 1;
     zipOrgSlots.take(user.orgId);
+    let reserved = 0;
     let dir: string | undefined;
     try {
       dir = await mkdtemp(join(tmpdir(), 'layer-attachments-'));
       // Leave room for the zip and a margin; refuse rather than fill the disk.
       const fs = await statfs(dir).catch(() => null);
-      if (fs && fs.bavail * fs.bsize < total * 1.1 + 256 * MIB) {
+      if (
+        fs &&
+        fs.bavail * fs.bsize - zipBytesReserved < total * 1.1 + 256 * MIB
+      ) {
         throw new HttpException(
           'The server does not have room to build this download right now. Try again later.',
           HttpStatus.SERVICE_UNAVAILABLE,
         );
       }
+      reserved = total;
+      zipBytesReserved += reserved;
       const zipPath = join(dir, 'attachments.zip');
       // Stop reading storage and drop the temp file if the browser goes
       // away before the zip is finished.
@@ -221,6 +229,7 @@ export class DataLayerLayerAttachmentsController {
       await pipeline(createReadStream(zipPath), res);
     } finally {
       zipsRunning -= 1;
+      zipBytesReserved -= reserved;
       zipOrgSlots.release(user.orgId);
       if (dir) await rm(dir, { recursive: true, force: true });
     }
