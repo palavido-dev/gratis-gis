@@ -25,6 +25,11 @@ data class PlacementCheckpoint(
   val vertices: List<LatLon>,
   /** Whether streaming was in use, so a resumed shape comes back paused and ready to carry on. */
   val streamed: Boolean,
+  /**
+   * Set once the shape was finished and handed to the form. It is kept until the form's draft is
+   * written (the form does that when it opens), so a kill in between still has the shape.
+   */
+  val placedId: String? = null,
 )
 
 /**
@@ -64,6 +69,7 @@ class FilePlacementCheckpoints(
       put("owner", who)
       put("template", checkpoint.templateId)
       put("streamed", checkpoint.streamed)
+      checkpoint.placedId?.let { put("placedId", it) }
       put("vertices", JsonArray(checkpoint.vertices.map { JsonArray(listOf(JsonPrimitive(it.lat), JsonPrimitive(it.lon))) }))
     }.toString()
     // Written beside the file and moved over it, so a kill mid-write leaves the last good one.
@@ -89,6 +95,7 @@ class FilePlacementCheckpoints(
         templateId = (o["template"] as JsonPrimitive).content,
         vertices = vertices,
         streamed = (o["streamed"] as? JsonPrimitive)?.booleanOrNull ?: false,
+        placedId = (o["placedId"] as? JsonPrimitive)?.contentOrNull,
       )
     }.getOrNull()
   }

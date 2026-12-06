@@ -91,11 +91,29 @@ class CaptureViewModel(
   val resumable: StateFlow<PlacementCheckpoint?> = _resumable
 
   /** Look for a shape left behind. Call once the signed-in account is known. */
-  fun loadResumable() {
+  fun loadResumable(draftExists: suspend (String) -> Boolean = { false }) {
     viewModelScope.launch {
       if (_state.value.phase != CapturePhase.Idle) return@launch
-      _resumable.value = runCatching { checkpoints.load() }.getOrNull()
+      val cp = runCatching { checkpoints.load() }.getOrNull()
+      // A finished shape whose form already wrote its draft is in the drafts list: nothing to offer.
+      val placedId = cp?.placedId
+      if (placedId != null && runCatching { draftExists(placedId) }.getOrDefault(false)) {
+        checkpointLock.withLock { runCatching { checkpoints.save(null) } }
+        _resumable.value = null
+      } else {
+        _resumable.value = cp
+      }
     }
+  }
+
+  /** The id of the shape just handed to the form, until its draft is written. */
+  @Volatile private var handedOnId: String? = null
+
+  /** The form for [id] has written its draft: the saved shape has done its job. */
+  fun placementHandedOn(id: String) {
+    if (handedOnId != id) return
+    handedOnId = null
+    syncCheckpoint()
   }
 
   /** Carry on with the saved shape: back in placing, every vertex kept, streaming paused. */
@@ -137,11 +155,12 @@ class CaptureViewModel(
   private fun syncCheckpoint() {
     viewModelScope.launch {
       checkpointLock.withLock {
+        // A finished shape stays saved until its form has written the draft; and while an offer is still
+        // open (possibly for a layer not on this screen) the saved shape is not touched at all.
+        if (handedOnId != null || _resumable.value != null) return@withLock
         val s = _state.value
         val t = s.template
-        val keep = s.phase == CapturePhase.Placing && t != null && t.kind != GeometryKind.Point && s.vertices.isNotEmpty() && _resumable.value == null
-        // While an offer is still open the saved shape is the one offered: do not overwrite it with an empty state.
-        if (!keep && _resumable.value != null) return@withLock
+        val keep = s.phase == CapturePhase.Placing && t != null && t.kind != GeometryKind.Point && s.vertices.isNotEmpty()
         runCatching {
           checkpoints.save(if (keep) PlacementCheckpoint(t!!.id, s.vertices, s.stream != StreamMode.Off) else null)
         }
@@ -190,8 +209,10 @@ class CaptureViewModel(
         notice = null,
       )
     }
-    // Starting a new shape is a decision to leave an unfinished one behind.
-    _resumable.value = null
+    // A new shape means the last one reached its form long ago.
+    handedOnId = null
+    // An unanswered offer (possibly for a layer on another collection) is left alone: starting something
+    // else here must never throw an earlier shape away. Nothing is saved for this one until it is answered.
     syncCheckpoint()
   }
 
@@ -282,10 +303,17 @@ class CaptureViewModel(
         if (problems.isNotEmpty()) {
           _state.update { it.copy(busy = false, problems = problems) }
         } else {
-          placedChannel.send(PlacedFeature(t, geometry, fix))
+          val placed = PlacedFeature(t, geometry, fix)
+          // Kept, marked as finished, until the form writes its draft (it does when it opens).
+          if (t.kind != GeometryKind.Point && _resumable.value == null) {
+            handedOnId = placed.id
+            checkpointLock.withLock {
+              runCatching { checkpoints.save(PlacementCheckpoint(t.id, s.vertices, s.stream != StreamMode.Off, placed.id)) }
+            }
+          }
+          placedChannel.send(placed)
           stopAveraging()
           _state.update { CaptureUiState(templates = it.templates, averageEnabled = it.averageEnabled, streamPolicy = it.streamPolicy) }
-          // The shape is on its way to the form (which keeps its own draft): the checkpoint has done its job.
           syncCheckpoint()
         }
       } catch (e: Throwable) {

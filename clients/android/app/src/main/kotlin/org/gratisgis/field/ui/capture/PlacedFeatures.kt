@@ -69,7 +69,7 @@ data class PendingPlacement(
     }
 
     fun of(placed: PlacedFeature, collectionId: String) = PendingPlacement(
-      id = UUID.randomUUID().toString(),
+      id = placed.id,
       collectionId = collectionId,
       dataLayerId = placed.template.dataLayerId,
       layerKey = placed.template.layerKey,

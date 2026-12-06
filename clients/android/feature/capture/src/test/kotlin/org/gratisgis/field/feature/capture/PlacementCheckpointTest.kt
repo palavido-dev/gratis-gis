@@ -84,7 +84,11 @@ class PlacementCheckpointTest {
     a.placeAtReticle(LatLon(40.0, -75.0))
     a.placeAtReticle(LatLon(40.001, -75.0))
     a.finish()
-    assertNull("a finished shape is the form's draft now", store.saved)
+    // Kept, marked as finished, until the form has written its own draft.
+    val placedId = store.saved?.placedId
+    assertNotNull(placedId)
+    a.placementHandedOn(placedId!!)
+    assertNull("the form's draft has it now", store.saved)
 
     a.start()
     a.placeAtReticle(LatLon(41.0, -75.0))
@@ -116,6 +120,47 @@ class PlacementCheckpointTest {
     val streamed = a.state.value.vertices.size
     assertTrue("the walk dropped vertices ($streamed)", streamed >= 20)
     assertEquals(streamed / StreamCheck.EVERY, store.writes - before)
+  }
+
+  @Test
+  fun startingSomethingElseNeverThrowsAwayAnOfferedShapeFromAnotherLayer() {
+    val other = CaptureTemplate("dl2", "trails2", "Other", GeometryKind.Line)
+    store.saved = PlacementCheckpoint("dl/lines", listOf(LatLon(40.0, -75.0), LatLon(40.001, -75.0)), streamed = false)
+    // The app reopened on a collection that has only the other layer: the offer for "dl/lines" is not shown.
+    val v = CaptureViewModel(location, Engine(), checkpoints = store)
+    v.setTemplates(listOf(other))
+    v.loadResumable()
+    assertNotNull(v.resumable.value)
+
+    v.start()
+    v.placeAtReticle(LatLon(10.0, 10.0))
+    v.placeAtReticle(LatLon(10.001, 10.0))
+    v.cancel()
+    v.start()
+    v.placeAtReticle(LatLon(11.0, 11.0))
+    assertEquals("the earlier shape is still saved", "dl/lines", store.saved?.templateId)
+    assertEquals(2, store.saved?.vertices?.size)
+  }
+
+  @Test
+  fun aFinishedShapeIsKeptUntilItsDraftExistsAndNotOfferedOnceItDoes() {
+    val a = vm()
+    a.start()
+    a.placeAtReticle(LatLon(40.0, -75.0))
+    a.placeAtReticle(LatLon(40.001, -75.0))
+    a.finish()
+    val id = store.saved!!.placedId!!
+
+    // Killed before the form wrote its draft: the shape is offered.
+    val b = vm()
+    b.loadResumable { false }
+    assertEquals(2, b.resumable.value?.vertices?.size)
+
+    // Killed after the draft was written: it is in the drafts list, so it is not offered, and the file goes.
+    val c = vm()
+    c.loadResumable { it == id }
+    assertNull(c.resumable.value)
+    assertNull(store.saved)
   }
 
   @Test

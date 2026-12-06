@@ -361,7 +361,9 @@ private fun MapTab(
   )
 
   // An unfinished shape from an earlier run is offered once the account is known.
-  LaunchedEffect(state.signedInAs) { if (state.signedInAs != null) captureVm.loadResumable() }
+  LaunchedEffect(state.signedInAs) {
+    if (state.signedInAs != null) captureVm.loadResumable { id -> withContext(Dispatchers.IO) { app.db.drafts().get(id) != null } }
+  }
 
   // The layers of the collection on screen that can take a new feature.
   var shownCollection by remember { mutableStateOf<String?>(null) }
@@ -398,6 +400,18 @@ private fun MapTab(
   val pendingLayer by produceState<LayerEntity?>(null, pending?.id) {
     value = pending?.let { p ->
       withContext(Dispatchers.IO) { app.db.layers().get(p.collectionId, p.dataLayerId, p.layerKey) }
+    }
+  }
+
+  // The saved copy of a finished shape is dropped once the form has written its own draft.
+  LaunchedEffect(pending?.id) {
+    val id = pending?.id ?: return@LaunchedEffect
+    repeat(40) {
+      if (withContext(Dispatchers.IO) { app.db.drafts().get(id) } != null) {
+        captureVm.placementHandedOn(id)
+        return@LaunchedEffect
+      }
+      kotlinx.coroutines.delay(250)
     }
   }
 
