@@ -35,6 +35,7 @@ import org.gratisgis.field.core.network.OfflineAreaWithPackage
 import org.gratisgis.field.core.network.OfflinePackageSummary
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalError
+import org.gratisgis.field.core.network.targets
 import java.io.File
 import java.time.Instant
 
@@ -113,7 +114,8 @@ class OfflineDownloader(
     fun report(p: DownloadProgress) { progress = p; onProgress(p) }
     val shortfalls = mutableListOf<String>()
     val data = collection.data ?: error("Collection ${collection.id} has no data")
-    val mapId = data["mapId"]?.jsonPrimitive?.contentOrNull ?: error("Collection has no mapId")
+    val mapId = data["mapId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
+    if (mapId == null && collection.targets().isEmpty()) error("Collection has no map and no layers")
 
     val stored = db.collections().get(collection.id)
     if (stored != null && !scope.ownsCollection(stored)) {
@@ -138,7 +140,8 @@ class OfflineDownloader(
     val featureCounts = HashMap<String, Long>()
 
     // Editable layers.
-    val map = portal.getItem(mapId)
+    // A form-first collection has no map: its layers are its targets.
+    val map = mapId?.let { portal.getItem(it) }
     val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts).map { layer ->
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
       if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson) else layer
@@ -148,7 +151,7 @@ class OfflineDownloader(
       CollectionEntity(
         id = collection.id,
         title = collection.title,
-        mapId = mapId,
+        mapId = mapId.orEmpty(),
         dataJson = data.toString(),
         downloadedAt = priorDownloadedAt,
         ownerUserId = scope.userId,
@@ -216,7 +219,7 @@ class OfflineDownloader(
 
     // Prepared basemap packages: every ready area.
     report(progress.copy(phase = "packages"))
-    val areas: List<OfflineAreaWithPackage> = try {
+    val areas: List<OfflineAreaWithPackage> = if (mapId == null) emptyList() else try {
       portal.listOfflineAreas(collection.id).areas
     } catch (t: Throwable) {
       // Same as any other step: a shortfall, not the end of the run.
@@ -255,7 +258,7 @@ class OfflineDownloader(
       CollectionEntity(
         collection.id,
         collection.title,
-        mapId,
+        mapId.orEmpty(),
         data.toString(),
         downloadedAt = downloadedAt,
         ownerUserId = scope.userId,
@@ -293,7 +296,8 @@ class OfflineDownloader(
   private suspend fun provisionLocked(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
     val shortfalls = mutableListOf<String>()
     val data = collection.data ?: error("Collection ${collection.id} has no data")
-    val mapId = data["mapId"]?.jsonPrimitive?.contentOrNull ?: error("Collection has no mapId")
+    val mapId = data["mapId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
+    if (mapId == null && collection.targets().isEmpty()) error("Collection has no map and no layers")
     val stored = db.collections().get(collection.id)
     if (stored != null && !scope.ownsCollection(stored)) {
       db.features().deleteForCollection(collection.id)
@@ -302,7 +306,7 @@ class OfflineDownloader(
     val own = stored != null && scope.ownsCollection(stored)
     val priorLayers = if (own) db.layers().forCollection(collection.id) else emptyList()
     val priorByKey = priorLayers.associateBy { "${it.dataLayerId}:${it.layerKey}" }
-    val map = portal.getItem(mapId)
+    val map = mapId?.let { portal.getItem(it) }
     val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap()).map { layer ->
       // Keep a downloaded copy's cursors: provisioning must not make its next refresh a full pull.
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
@@ -313,7 +317,7 @@ class OfflineDownloader(
       CollectionEntity(
         id = collection.id,
         title = collection.title,
-        mapId = mapId,
+        mapId = mapId.orEmpty(),
         dataJson = data.toString(),
         downloadedAt = if (own) stored?.downloadedAt else null,
         ownerUserId = scope.userId,
@@ -626,16 +630,20 @@ class OfflineDownloader(
    */
   private suspend fun resolveLayers(
     collection: ItemSummary,
-    map: ItemSummary,
+    map: ItemSummary?,
     priorLayers: List<LayerEntity>,
     shortfalls: MutableList<String>,
     featureCounts: MutableMap<String, Long>,
   ): List<LayerEntity> {
-    val mapData = map.data ?: return emptyList()
+    val mapData = if (map == null) null else (map.data ?: return emptyList())
     val formBindings = collection.data?.get("formBindings") as? JsonObject
-    data class Ref(val dataLayerId: String, val layerKey: String?, val mapLayerEditable: Boolean)
+    data class Ref(val dataLayerId: String, val layerKey: String?, val mapLayerEditable: Boolean, val fromTarget: Boolean = false)
     val refs = LinkedHashMap<String, Ref>()
-    for (ml in mapData["layers"]?.jsonArray ?: JsonArray(emptyList())) {
+    // No map: the collection's own targets are its layers, each one editable as far as the layer allows.
+    if (map == null) {
+      for (t in collection.targets()) refs.putIfAbsent("${t.dataLayerId}:${t.layerKey.orEmpty()}", Ref(t.dataLayerId, t.layerKey, true, fromTarget = true))
+    }
+    for (ml in mapData?.get("layers")?.jsonArray ?: JsonArray(emptyList())) {
       val source = ml.jsonObject["source"] as? JsonObject ?: continue
       if (source["kind"]?.jsonPrimitive?.contentOrNull != "data-layer") continue
       val itemId = source["itemId"]?.jsonPrimitive?.contentOrNull ?: continue
@@ -674,6 +682,8 @@ class OfflineDownloader(
       val sub = (
         if (ref.layerKey != null) sublayers.firstOrNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull == ref.layerKey }
         else sublayers.firstOrNull { it.jsonObject["geometryType"]?.jsonPrimitive?.contentOrNull != null }
+          // A target with no key and no spatial sublayer is the data layer's first table.
+          ?: if (ref.fromTarget) sublayers.firstOrNull() else null
         )?.jsonObject ?: continue
       val subId = sub["id"]?.jsonPrimitive?.contentOrNull ?: continue
       if (!seen.add("${item.id}:$subId")) continue

@@ -16,6 +16,8 @@ import kotlinx.serialization.json.jsonObject
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.CollectionEntity
 import org.gratisgis.field.core.network.ItemSummary
+import org.gratisgis.field.feature.sync.CollectionEntry
+import org.gratisgis.field.feature.sync.CollectionEntryRules
 import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalInfo
@@ -146,10 +148,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       try {
         val scope = app.accountScope()
-        val downloaded = scope != null && withContext(Dispatchers.IO) {
-          app.db.collections().get(item.id)?.let { scope.ownsCollection(it) && it.downloadedAt != null } == true
+        val (downloaded, formFirst) = withContext(Dispatchers.IO) {
+          val row = app.db.collections().get(item.id)?.takeIf { scope != null && scope.ownsCollection(it) }
+          val layers = if (row != null) app.db.layers().forCollection(item.id) else emptyList()
+          val data = item.data ?: row?.dataJson?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+          (row?.downloadedAt != null) to (CollectionEntryRules.resolve(data, layers) == CollectionEntry.Form)
         }
-        if (downloaded) onMap() else onPage()
+        // A form-first collection opens on its start screen (its page), downloaded or not.
+        if (downloaded && !formFirst) onMap() else onPage()
       } finally {
         opening = false
       }

@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.FeatureEntity
 import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.core.network.hasMap
 import org.gratisgis.field.core.network.PortalClient
 import java.io.File
 
@@ -74,7 +75,8 @@ class MapRepository(
   suspend fun downloadedCollections(): List<MapCollection> {
     val account = scope() ?: return emptyList()
     return db.collections().all()
-      .filter { it.downloadedAt != null && account.ownsCollection(it) }
+      // A form-first collection (empty mapId) has no map to pick.
+      .filter { it.downloadedAt != null && it.mapId.isNotEmpty() && account.ownsCollection(it) }
       .map { MapCollection(it.id, it.title) }
   }
 
@@ -83,7 +85,7 @@ class MapRepository(
     val account = scope() ?: return emptyList()
     val have = downloaded.map { it.id }.toSet()
     return db.collections().all()
-      .filter { it.id !in have && account.ownsCollection(it) && db.layers().forCollection(it.id).isNotEmpty() }
+      .filter { it.id !in have && it.mapId.isNotEmpty() && account.ownsCollection(it) && db.layers().forCollection(it.id).isNotEmpty() }
       .map { MapCollection(it.id, it.title) }
   }
 
@@ -108,7 +110,7 @@ class MapRepository(
     val others = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
       runCatching { client.listCollections() }.getOrNull()
     }.orEmpty()
-      .filter { it.id !in have }
+      .filter { it.id !in have && it.hasMap() }
       .map { MapCollection(it.id, it.title, downloaded = false) }
     return (downloaded + others).sortedBy { it.title.lowercase() }
   }
@@ -169,6 +171,8 @@ class MapRepository(
     val local = db.layers().forCollection(collectionId).map {
       LocalLayer(it.dataLayerId, it.layerKey, it.label, it.geometryType)
     }
+    // A form-first collection has no map (its row keeps an empty mapId): there is nothing to draw.
+    if (collection.mapId.isEmpty()) return@withContext null
     val descriptor = descriptorFor(collection.mapId)
     val layers = MapDescriptors.orderLayers(descriptor.layers, local)
 

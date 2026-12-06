@@ -18,6 +18,11 @@
     <string name="collection_draft_row">%1$s, aktualisiert %2$s</string>
     <string name="collection_draft_discard">Verwerfen</string>
     <string name="collection_draft_unknown_layer">Objekt</string>
+    <string name="collection_new_survey">Neue Erfassung</string>
+    <string name="collection_new_named">Neu: %1$s</string>
+    <string name="collection_start_online">Ohne Download starten</string>
+    <string name="collection_waiting_title">Wartet auf das Senden</string>
+    <string name="collection_queued_row">%1$s, %2$s, eingereiht %3$s</string>
     <plurals name="collections_drafts">
         <item quantity="one">%1$d Entwurf</item>
         <item quantity="other">%1$d Entwürfe</item>

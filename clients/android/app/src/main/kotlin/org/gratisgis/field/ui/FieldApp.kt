@@ -178,8 +178,14 @@ fun FieldApp(viewModel: HomeViewModel) {
               },
               scrollToDrafts = key.showDrafts,
               onOpenOfflineAreas = { backStack.add(OfflineAreasDestination(item.id)) },
+              onNewRecord = { layer -> backStack.add(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
+              onOpenOutbox = { backStack.add(OutboxDestination) },
               onResumeDraft = { draft: DraftEntity ->
-                PendingPlacement.fromDraft(draft)?.let {
+                val tableKey = draft.dataLayerId?.let { dl -> draft.layerKey?.let { lk -> dl to lk } }
+                if (draft.geometryJson == null && tableKey != null) {
+                  // A record on a table has no place: its form opens full screen, not over the map.
+                  backStack.add(FormEntryDestination(item.id, tableKey.first, tableKey.second, draft.id))
+                } else PendingPlacement.fromDraft(draft)?.let {
                   viewModel.select(item)
                   pendingText = it.toJson()
                   home = HomeSurface.Map
@@ -188,6 +194,15 @@ fun FieldApp(viewModel: HomeViewModel) {
               },
             )
           }
+        }
+      }
+      entry<FormEntryDestination> { key ->
+        val layer by produceState<LayerEntity?>(null, key) {
+          value = withContext(Dispatchers.IO) { app.db.layers().get(key.collectionId, key.dataLayerId, key.layerKey) }
+        }
+        val l = layer
+        PushedScreen("", pop) {
+          if (l != null) FormEntry(app, key, l, pop, open = { backStack.add(it) })
         }
       }
       entry<CameraDestination> { key ->
@@ -746,6 +761,57 @@ private fun PushedScreen(title: String?, onBack: () -> Unit, content: @Composabl
     )
     Box(Modifier.weight(1f).fillMaxWidth().navigationBarsPadding().imePadding()) { content() }
   }
+}
+
+/**
+ * A form-first collection's form on a screen of its own (design 1f without the map). The record has no place:
+ * a table never needs one. Backing out keeps it as a draft, discarding asks first, and the camera and the
+ * photo library work as they do over the map.
+ */
+@Composable
+private fun FormEntry(app: FieldApplication, key: FormEntryDestination, layer: LayerEntity, pop: () -> Unit, open: (NavKey) -> Unit) {
+  val scope = rememberCoroutineScope()
+  val formVm: FormCaptureViewModel = viewModel(
+    key = "form-entry:${key.collectionId}:${key.dataLayerId}:${key.layerKey}:${key.draftId}",
+    factory = viewModelFactory {
+      initializer {
+        FormCaptureViewModel(
+          app,
+          collectionId = key.collectionId,
+          formId = layer.boundFormItemId,
+          layer = layer,
+          existingDraftId = key.draftId,
+          geometry = null,
+        )
+      }
+    },
+  )
+  BackHandler { formVm.leave { pop() } }
+  var confirmDiscard by remember { mutableStateOf(false) }
+  var photosToLose by remember { mutableStateOf(0) }
+  if (confirmDiscard) {
+    DiscardDraftDialog(
+      photoCount = photosToLose,
+      onConfirm = {
+        confirmDiscard = false
+        formVm.discard { pop() }
+      },
+      onCancel = { confirmDiscard = false },
+    )
+  }
+  FormCaptureScreen(
+    formVm,
+    onBack = { formVm.leave { pop() } },
+    onSubmitted = pop,
+    onTakePhoto = { target -> open(CameraDestination.from(target)) },
+    onDiscard = {
+      scope.launch {
+        photosToLose = formVm.photoCount()
+        confirmDiscard = true
+      }
+    },
+    modifier = Modifier.testTag("form_entry.form"),
+  )
 }
 
 /** The capture kind of a GeoJSON geometry type name, or null for any other. */
