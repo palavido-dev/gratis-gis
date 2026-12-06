@@ -78,8 +78,10 @@ final class OutboxViewModel: ObservableObject {
     private let db: FieldDatabase
     private let scope: () async -> AccountScope?
     private let sync: (Bool) async -> SyncResult?
+    private let blobs: BlobStore?
 
-    init(db: FieldDatabase, scope: @escaping () async -> AccountScope?, sync: @escaping (Bool) async -> SyncResult?) {
+    init(db: FieldDatabase, blobs: BlobStore? = nil, scope: @escaping () async -> AccountScope?, sync: @escaping (Bool) async -> SyncResult?) {
+        self.blobs = blobs
         self.db = db
         self.scope = scope
         self.sync = sync
@@ -129,7 +131,12 @@ final class OutboxViewModel: ObservableObject {
             return
         }
         armedDiscard = nil
-        do { _ = try await db.discardRefusedRow(collectionId: row.collectionId, id: row.id) } catch { notice = .problem(error.localizedDescription) }
+        do {
+            if let gone = try await db.discardRefusedRow(collectionId: row.collectionId, id: row.id) {
+                // The files that were waiting to go with the record go too.
+                await blobs?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId)
+            }
+        } catch { notice = .problem(error.localizedDescription) }
         await load()
     }
 }

@@ -399,10 +399,12 @@ final class FieldDatabase {
     }
 
     /// Throw away a refused row. Only one that is still refused goes: never one a drain is sending.
-    func discardRefusedRow(collectionId: String, id: String) async throws -> Bool {
+    /// Returns the row that went, so the caller can delete the files that were waiting to go with it.
+    func discardRefusedRow(collectionId: String, id: String) async throws -> QueueRecord? {
         try await queue.write { db in
+            let row = try QueueRecord.fetchOne(db, key: ["collectionId": collectionId, "id": id])
             try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id = ? AND syncStatus = 'rejected'", arguments: [collectionId, id])
-            return db.changesCount == 1
+            return db.changesCount == 1 ? row : nil
         }
     }
 
@@ -423,6 +425,20 @@ final class FieldDatabase {
             try BlobRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
                                   && Column("layerKey") == layerKey && Column("globalId") == globalId)
                 .order(Column("capturedAt"), Column("id")).fetchAll(db)
+        }
+    }
+
+    func allBlobIds() async throws -> [String] {
+        try await queue.read { db in try String.fetchAll(db, sql: "SELECT id FROM blob") }
+    }
+
+    /// Form files whose feature has neither a draft nor a queued record.
+    func orphanedFormBlobIds() async throws -> [String] {
+        try await queue.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT id FROM blob WHERE fieldKey IS NOT NULL
+                AND globalId NOT IN (SELECT id FROM draft) AND globalId NOT IN (SELECT globalId FROM queue)
+                """)
         }
     }
 

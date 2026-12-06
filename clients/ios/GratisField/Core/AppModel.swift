@@ -26,8 +26,9 @@ final class AppModel: ObservableObject {
     let auth: AuthSession
     let database: FieldDatabase
     /// The bytes of captured files, next to the database.
-    private(set) lazy var blobStore = BlobStore(supportDir: (try? FieldDatabase.supportDirectory()) ?? FileManager.default.temporaryDirectory,
-                                                db: database)
+    /// Nil only when the app's own folder cannot be made, which already stops the app on the storage error screen:
+    /// photos never fall back to a temporary folder the system may empty.
+    private(set) lazy var blobStore: BlobStore? = (try? FieldDatabase.supportDirectory()).map { BlobStore(supportDir: $0, db: database) }
     /// The device position, shared by every screen that places or navigates.
     let location = LocationService()
     /// Set when the on-device database could not be opened. The app then blocks instead of
@@ -175,7 +176,13 @@ final class AppModel: ObservableObject {
                     fix: draft.gpsFixJson.flatMap { JSONValue.parse($0) }.flatMap { GpsFix(engineJSON: $0) })
                 return try await FormCaptureModel.prepare(setup, db: db, engine: engine, draft: draft, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
             },
-            discardDraft: { id in try? await db.deleteDraft(id: id) },
+            discardDraft: { id in
+                // The files held for the feature go with it.
+                if let draft = try? await db.draft(id: id), let layerId = draft.dataLayerId, let key = draft.layerKey {
+                    await blobStore?.deleteAll(collectionId: draft.collectionId, dataLayerId: layerId, layerKey: key, globalId: id)
+                }
+                try? await db.deleteDraft(id: id)
+            },
             syncSoon: { [weak self] in self?.syncSoon() },
             userRequiredM: { settings.gpsRequiredM })
     }

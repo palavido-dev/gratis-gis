@@ -50,7 +50,12 @@ extension AppModel {
 
 extension AppModel {
     func makeOutboxViewModel() -> OutboxViewModel {
-        OutboxViewModel(db: database, scope: { [weak self] in await self?.accountScope() },
+        OutboxViewModel(db: database, blobs: blobStore, scope: { [weak self] in await self?.accountScope() },
                         sync: { [weak self] manual in await self?.syncOutbox(manual: manual) })
     }
+}
+
+extension AppModel {
+    /// Once at launch: files that belong to nothing are removed.
+    func sweepBlobs() async { await blobStore?.sweep() }
 }

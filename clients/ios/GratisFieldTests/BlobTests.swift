@@ -174,3 +174,51 @@ final class BlobTests: XCTestCase {
         XCTAssertEqual(api.uploads, 0)
     }
 }
+
+@MainActor
+final class BlobCleanupTests: XCTestCase {
+    private let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
+
+    private func blob(_ id: String, feature: String) -> BlobRecord {
+        BlobRecord(id: id, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: feature, fieldKey: "pics", fileName: "p.jpg",
+                   mimeType: "image/jpeg", sizeBytes: 1, capturedAt: "t", ownerUserId: "u1", portal: scope.portal, state: "held")
+    }
+
+    func testTheLaunchSweepRemovesFilesThatBelongToNothing() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("sweep-" + UUID().uuidString, isDirectory: true)
+        let db = try FieldDatabase()
+        let store = BlobStore(supportDir: dir, db: db)
+        _ = try await store.save(blob("kept", feature: "f1"), data: Data([1]))
+        _ = try await store.save(blob("orphan", feature: "gone"), data: Data([1]))
+        try await db.saveDraft(DraftRecord(id: "f1", collectionId: "c1", formId: "f", layerKey: "pts", dataLayerId: "dl", responseJson: "{}",
+                                           updatedAt: "t", ownerUserId: "u1", portal: scope.portal, geometryJson: nil, gpsFixJson: nil))
+        try Data([9]).write(to: store.url("stray"))
+        await store.sweep()
+        let keptRow = try await db.blob(id: "kept")
+        let orphanRow = try await db.blob(id: "orphan")
+        XCTAssertNotNil(keptRow)
+        XCTAssertNil(orphanRow)
+        XCTAssertNotNil(store.data("kept"))
+        XCTAssertNil(store.data("orphan"))
+        XCTAssertNil(store.data("stray"), "a file with no row is left over from a crash")
+    }
+
+    func testDiscardingARefusedRecordTakesItsFilesWithIt() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("disc-" + UUID().uuidString, isDirectory: true)
+        let db = try FieldDatabase()
+        let store = BlobStore(supportDir: dir, db: db)
+        _ = try await store.save(blob("b1", feature: "f1"), data: Data([1]))
+        try await db.saveQueueRow(QueueRecord(
+            id: "q1", collectionId: "c1", op: "insert", dataLayerId: "dl", layerKey: "pts", globalId: "f1", geometryJson: nil, propertiesJson: "{}",
+            queuedAt: "t", schemaHash: "h", syncStatus: "rejected", failureJson: nil, lastAttemptAt: nil, retryCount: 1, ownerUserId: "u1",
+            baseObservationId: nil, conflictCurrentJson: nil, portal: scope.portal, mayHaveReachedServer: true))
+        let model = OutboxViewModel(db: db, blobs: store, scope: { self.scope }, sync: { _ in nil })
+        await model.load()
+        let row = try XCTUnwrap(model.rows.first)
+        await model.discardTapped(row)
+        await model.discardTapped(row)
+        let gone = try await db.blob(id: "b1")
+        XCTAssertNil(gone)
+        XCTAssertNil(store.data("b1"))
+    }
+}

@@ -66,7 +66,7 @@ struct RootView: View {
         .onAppear { UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn }
         .onChange(of: settings.keepScreenOn) { UIApplication.shared.isIdleTimerDisabled = $0 }
         // What was captured goes out when the person signs in, comes back to the app, or the network returns.
-        .task { model.syncSoon() }
+        .task { await model.sweepBlobs(); model.syncSoon() }
         .onChange(of: scenePhase) { phase in if phase == .active { model.syncSoon() } }
         .onChange(of: net.online) { online in if online { model.syncSoon() } }
     }

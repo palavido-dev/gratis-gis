@@ -31,6 +31,22 @@ final class BlobStore {
 
     func data(_ id: String) -> Data? { try? Data(contentsOf: url(id)) }
 
+    /// Remove every file kept for one feature (it was discarded, or its record was thrown away).
+    func deleteAll(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async {
+        for b in (try? await db.blobs(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)) ?? [] {
+            await delete(b.id)
+        }
+    }
+
+    /// At launch: a form's file whose draft and queued record are both gone belongs to nothing, and a file with no
+    /// row is left over from a crash between the two writes. Both are removed.
+    func sweep() async {
+        for id in (try? await db.orphanedFormBlobIds()) ?? [] { await delete(id) }
+        let known = Set((try? await db.allBlobIds()) ?? [])
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        for name in names where !known.contains(name) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+    }
+
     /// Remove the row and the file. Never throws: a file already gone is the outcome wanted.
     func delete(_ id: String) async {
         try? await db.deleteBlobRow(id: id)
