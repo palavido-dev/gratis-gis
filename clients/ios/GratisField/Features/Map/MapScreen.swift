@@ -97,6 +97,7 @@ struct MapScreen: View {
     @State private var locationHold: LocationHold?
     @State private var collectionRequiredM: Double?
     @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var app: AppModel
     private let previews = BasemapPreviews()
     private let support: CaptureSupport?
 
@@ -172,7 +173,7 @@ struct MapScreen: View {
                     let queued = form.submitted
                     formModel = nil
                     if queued { showQueuedNote() }
-                    Task { await refreshAfterForm() }
+                    Task { await refreshAfterForm(queued: queued) }
                 }
             }
         }
@@ -210,6 +211,10 @@ struct MapScreen: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active { takeLocation() } else { dropLocation() }
         }
+        // A pass of the outbox finished: sent features are now cached ones, so the map reads again.
+        .onChange(of: app.syncGeneration) { _ in
+            Task { await model.reloadContent() }
+        }
     }
 
     private func loadDrafts() async {
@@ -219,7 +224,8 @@ struct MapScreen: View {
     }
 
     /// After a form closes: the drafts list changed, and a queued insert should now draw on the map.
-    private func refreshAfterForm() async {
+    private func refreshAfterForm(queued: Bool) async {
+        if queued { support?.syncSoon() }
         await loadDrafts()
         await model.reloadContent()
     }
@@ -289,6 +295,8 @@ struct CaptureSupport {
     /// The form for a saved draft, with its answers, shape and fix.
     let resumeDraft: (String) async throws -> FormCaptureModel
     let discardDraft: (String) async -> Void
+    /// Send the outbox in the background (a capture was just queued).
+    let syncSoon: () -> Void
     let userRequiredM: @MainActor () -> Double?
 }
 

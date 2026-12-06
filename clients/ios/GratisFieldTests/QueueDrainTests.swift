@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import XCTest
+@testable import GratisField
+
+private final class FakeWriteAPI: FeatureWriteAPI {
+    var insertError: Error?
+    var landed = false
+    private(set) var inserts: [String] = []
+    private(set) var lookups = 0
+
+    func insertFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
+                       geometry: JSONValue?, properties: JSONValue) async throws {
+        inserts.append(globalId)
+        if let insertError { throw insertError }
+    }
+
+    func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data {
+        lookups += 1
+        if landed {
+            return Data(#"{"features":[{"type":"Feature","id":"\#(globalId)","geometry":null,"properties":{"_observation_id":"o1","_created_by":"u1"}}]}"#.utf8)
+        }
+        throw PortalError.notFound(message: "none")
+    }
+}
+
+final class QueueDrainTests: XCTestCase {
+    private let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
+
+    private func engine() throws -> DrainEngine { FieldEngineDrain(engine: try FieldEngine.load(from: Bundle(for: FieldEngine.self))) }
+
+    private func row(_ id: String, owner: String = "u1", portal: String? = nil, status: String = "pending", marked: Bool = false,
+                     queuedAt: String = "2026-12-06T10:00:00.000Z", lastAttempt: String? = nil, retries: Int? = nil) -> QueueRecord {
+        QueueRecord(id: "q-\(id)", collectionId: "c1", op: "insert", dataLayerId: "dl", layerKey: "pts", globalId: id,
+                    geometryJson: #"{"type":"Point","coordinates":[-117.2,33.5]}"#, propertiesJson: #"{"name":"A"}"#,
+                    queuedAt: queuedAt, schemaHash: "h", syncStatus: status, failureJson: nil, lastAttemptAt: lastAttempt, retryCount: retries,
+                    ownerUserId: owner, baseObservationId: nil, conflictCurrentJson: nil, portal: portal ?? scope.portal, mayHaveReachedServer: marked)
+    }
+
+    private func drain(_ db: FieldDatabase, _ api: FakeWriteAPI, manual: Bool = false, sessionOK: Bool = true) async throws -> SyncResult {
+        let drain = QueueDrain(db: db, engine: try engine(), api: api, sessionMatches: { _ in sessionOK })
+        return try await drain.drain(collectionId: "c1", scope: scope, manual: manual)
+    }
+
+    func testAnInsertIsSentAndLeavesACachedCopyOnThePhone() async throws {
+        let db = try FieldDatabase()
+        try await db.saveQueueRow(row("f1"))
+        let api = FakeWriteAPI()
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertEqual(r.remaining, 0)
+        XCTAssertEqual(api.inserts, ["f1"])
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertTrue(rows.isEmpty)
+        let cached = try await db.feature(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1")
+        let feature = try XCTUnwrap(cached.flatMap { JSONValue.parse($0.featureJson) })
+        XCTAssertEqual(feature["properties"]?["_global_id"]?.stringValue, "f1")
+        XCTAssertEqual(feature["properties"]?["_created_by"]?.stringValue, "u1")
+    }
+
+    func testNoAnswerPutsTheRowBackWithoutCountingAnAttempt() async throws {
+        let db = try FieldDatabase()
+        try await db.saveQueueRow(row("f1"))
+        let api = FakeWriteAPI()
+        api.insertError = URLError(.notConnectedToInternet)
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.synced, 0)
+        XCTAssertEqual(r.remaining, 1)
+        let kept = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(kept[0].syncStatus, "pending")
+        XCTAssertNil(kept[0].retryCount, "an outage does not climb the retry ladder")
+        XCTAssertTrue(kept[0].mayHaveReachedServer, "the request may have landed with only the answer lost")
+        XCTAssertEqual(OutboxReason(json: kept[0].failureJson)?.code, "sync.networkUnavailableDetail")
+    }
+
+    func testARefusalForGoodParksTheRowForAPerson() async throws {
+        let db = try FieldDatabase()
+        try await db.saveQueueRow(row("f1"))
+        let api = FakeWriteAPI()
+        api.insertError = PortalError.validation(status: 422, message: "bad value")
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.rejected, 1)
+        let kept = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(kept[0].syncStatus, "rejected")
+        XCTAssertEqual(kept[0].retryCount, 1)
+        XCTAssertEqual(OutboxReason(json: kept[0].failureJson)?.text, "bad value")
+    }
+
+    func testAServerErrorIsRetriedLaterAndTheBackoffHoldsItBackUntilSyncNow() async throws {
+        let db = try FieldDatabase()
+        try await db.saveQueueRow(row("f1"))
+        let api = FakeWriteAPI()
+        api.insertError = PortalError.server(status: 503, message: "busy")
+        let first = try await drain(db, api)
+        XCTAssertEqual(first.failed, 1)
+        let kept = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(kept[0].syncStatus, "failed")
+        let again = try await drain(db, api)
+        XCTAssertEqual(again.processed, 0, "inside the backoff window nothing is sent")
+        api.insertError = nil
+        let manual = try await drain(db, api, manual: true)
+        XCTAssertEqual(manual.synced, 1, "Sync now ignores the backoff")
+    }
+
+    func testAnInsertThatMayHaveLandedIsLookedUpBeforeItIsSentAgain() async throws {
+        let db = try FieldDatabase()
+        try await db.saveQueueRow(row("f1", marked: true))
+        let api = FakeWriteAPI()
+        api.landed = true
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertTrue(api.inserts.isEmpty, "no second create")
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertTrue(rows.isEmpty)
+    }
+
+    func testAMarkedInsertThatNeverLandedIsSent() async throws {
+        let db = try FieldDatabase()
+        try await db.saveQueueRow(row("f1", marked: true))
+        let api = FakeWriteAPI()
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertEqual(api.inserts, ["f1"])
+    }
+
+    func testAnotherAccountsOrAnotherPortalsRowsAreNeverSent() async throws {
+        let db = try FieldDatabase()
+        try await db.saveQueueRow(row("mine"))
+        try await db.saveQueueRow(row("theirs", owner: "u2"))
+        try await db.saveQueueRow(row("elsewhere", portal: "https://other.test/api"))
+        let api = FakeWriteAPI()
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertEqual(api.inserts, ["mine"])
+        let left = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(Set(left.map(\.globalId)), ["theirs", "elsewhere"])
+    }
+
+    func testTheDrainStopsWhenTheSessionMovedToAnotherAccount() async throws {
+        let db = try FieldDatabase()
+        try await db.saveQueueRow(row("f1"))
+        let api = FakeWriteAPI()
+        let r = try await drain(db, api, sessionOK: false)
+        XCTAssertEqual(r.processed, 0)
+        XCTAssertTrue(api.inserts.isEmpty)
+    }
+
+    func testTwoDrainsCannotBothTakeTheSameRow() async throws {
+        let db = try FieldDatabase()
+        let r = row("f1")
+        try await db.saveQueueRow(r)
+        let first = try await db.claimQueueRow(collectionId: "c1", id: r.id, expectedStatus: "pending", expectedAttemptAt: nil, attemptAt: "t1")
+        let second = try await db.claimQueueRow(collectionId: "c1", id: r.id, expectedStatus: "pending", expectedAttemptAt: nil, attemptAt: "t2")
+        XCTAssertTrue(first)
+        XCTAssertFalse(second)
+    }
+
+    func testRetryAndDiscardOnTheOutbox() async throws {
+        let db = try FieldDatabase()
+        var refused = row("f1", status: "rejected", retries: 2)
+        refused.failureJson = QueueDrain.message("sync.serverRefused", ["serverMessage": "no"]).jsonString
+        try await db.saveQueueRow(refused)
+        var failed = row("f2", status: "failed", retries: 1)
+        failed.failureJson = nil
+        try await db.saveQueueRow(failed)
+        let model = await OutboxViewModel(db: db, scope: { self.scope }, sync: { _ in nil })
+        await model.load()
+        let rows = await model.rows
+        XCTAssertEqual(rows.count, 2)
+        let needs = try XCTUnwrap(rows.first { $0.status == .needsYou })
+        await model.discardTapped(needs)
+        let stillThere = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(stillThere.count, 2, "the first tap only arms it")
+        await model.discardTapped(needs)
+        let afterDiscard = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(afterDiscard.map(\.globalId), ["f2"])
+        let f = try XCTUnwrap(await model.rows.first)
+        await model.retry(f)
+        let back = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(back[0].syncStatus, "pending")
+        XCTAssertNil(back[0].retryCount)
+    }
+
+    func testTheCachedCopyUsesTheServersWhenItHasOne() throws {
+        let server = JSONValue.parse(#"{"type":"Feature","id":"x","geometry":null,"properties":{"_observation_id":"o9"}}"#)
+        let a = QueueDrain.cachedCopy(globalId: "x", geometry: .null, sent: .object([:]), server: server, userId: "u1", now: Date())
+        XCTAssertEqual(a["properties"]?["_observation_id"]?.stringValue, "o9")
+        XCTAssertEqual(a["properties"]?["_global_id"]?.stringValue, "x")
+    }
+}

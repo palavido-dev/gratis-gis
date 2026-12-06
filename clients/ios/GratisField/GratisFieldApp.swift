@@ -33,6 +33,8 @@ struct RootView: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var net = ConnectivityMonitor()
 
     var body: some View {
         if let problem = model.storageError {
@@ -52,7 +54,7 @@ struct RootView: View {
                 .navigationDestination(for: Destination.self) { destination in
                     switch destination {
                     case .account: AccountScreen()
-                    case .outbox: ScreenPlaceholder(titleKey: "screen_outbox", detail: "Slice I9")
+                    case .outbox: OutboxScreen(model: model.makeOutboxViewModel())
                     case .collection(let id, _): CollectionScreen(collectionId: id)
                     case .map(let id): MapScreen(collectionId: id, repository: model.makeMapRepository(), capture: model.makeCaptureSupport(settings: settings))
                     case .offlineAreas(let id): OfflineAreasScreen(model: model.makeOfflineAreasModel(collectionId: id))
@@ -63,5 +65,9 @@ struct RootView: View {
         }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn }
         .onChange(of: settings.keepScreenOn) { UIApplication.shared.isIdleTimerDisabled = $0 }
+        // What was captured goes out when the person signs in, comes back to the app, or the network returns.
+        .task { model.syncSoon() }
+        .onChange(of: scenePhase) { phase in if phase == .active { model.syncSoon() } }
+        .onChange(of: net.online) { online in if online { model.syncSoon() } }
     }
 }
