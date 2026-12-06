@@ -19,6 +19,8 @@ final class AppModel: ObservableObject {
 
     let auth: AuthSession
     let database: FieldDatabase
+    /// The device position, shared by every screen that places or navigates.
+    let location = LocationService()
     /// Set when the on-device database could not be opened. The app then blocks instead of
     /// quietly using memory, because from the download slice on that would lose data.
     let storageError: String?

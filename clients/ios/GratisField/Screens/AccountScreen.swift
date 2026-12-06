@@ -84,6 +84,7 @@ struct AccountScreen: View {
                     Text("account_storage_empty").font(FieldFont.secondary).foregroundStyle(Contour.muted)
                 }
             }
+            GpsDiagnosticsSection(location: model.location)
             Section("Engine") {
                 ForEach(Array(engineLines.enumerated()), id: \.offset) { _, line in
                     Text(line).font(FieldFont.mono)
@@ -175,5 +176,42 @@ private struct StorageBar: View {
         .background(Contour.surface2)
         .clipShape(Capsule())
         .accessibilityHidden(true)
+    }
+}
+
+/// What the receiver says now, as plain diagnostics lines (not translated: for the person checking a phone).
+private struct GpsDiagnosticsSection: View {
+    @ObservedObject var location: LocationService
+    @State private var hold: LocationHold?
+
+    var body: some View {
+        Section("GPS") {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(verbatim: line).font(FieldFont.mono)
+            }
+            if location.permission == .notDetermined {
+                Button(action: { location.requestPermission() }) { Text(verbatim: "Allow location") }
+            } else if location.permission == .denied || location.permission == .approximateOnly {
+                Button(action: openSettings) { Text(verbatim: "Open Settings") }
+            }
+        }
+        .onAppear { hold = location.requestFastUpdates() }
+        .onDisappear {
+            hold?.release()
+            hold = nil
+        }
+    }
+
+    private var lines: [String] {
+        var out = ["permission: \(location.permission)"]
+        guard let fix = location.fix else { return out + ["fix: none yet"] }
+        out.append("accuracy: \(fix.accuracyM.map { String(format: "%.1f", $0) } ?? "unknown") m")
+        out.append(String(format: "position: %.6f, %.6f", fix.lat, fix.lon))
+        out.append("age: \(fix.ageMs(GpsFix.nowElapsedMs()) / 1000) s")
+        return out
+    }
+
+    private func openSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
     }
 }
