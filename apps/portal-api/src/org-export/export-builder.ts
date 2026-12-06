@@ -6,6 +6,7 @@ import type { Readable } from 'node:stream';
 import type { FeatureField, FeatureRecord } from '@gratis-gis/shared-types';
 import { csvCell } from '@gratis-gis/shared-types';
 
+import { photoDescriptors } from './photo-descriptors.js';
 import { deriveExportFields } from '../data-layer/export-fields.js';
 import {
   EXPORT_FORMATS,
@@ -505,6 +506,8 @@ export async function buildExport(args: BuildArgs): Promise<{ report: ExportRepo
       itemStem.set(item.id, `${slug(item.title, 40)}-${item.id.slice(0, 8)}`);
     }
     const layerStem = new Map<string, string>(); // `${itemId}:${layerId}` -> file stem
+    // Map-path form photos: found in feature attributes, not in the registry.
+    const attrPhotos: ExportAttachment[] = [];
 
     for (const item of source.items) {
       const defs = itemLayers.get(item.id);
@@ -549,6 +552,21 @@ export async function buildExport(args: BuildArgs): Promise<{ report: ExportRepo
         let read = 0;
         for await (const batch of source.layerFeatures(item, def.id)) {
           read += batch.length;
+          for (const f of batch) {
+            for (const d of photoDescriptors(f.properties)) {
+              attrPhotos.push({
+                id: d.key,
+                itemId: item.id,
+                layerId: def.id,
+                featureId: f.id,
+                fileName: d.name,
+                mime: d.mime,
+                sizeBytes: d.sizeBytes,
+                storageKey: d.key,
+                createdAt: now,
+              });
+            }
+          }
           for (const [sink, writer] of [...writers]) {
             try {
               await writer.write(batch);
@@ -601,7 +619,21 @@ export async function buildExport(args: BuildArgs): Promise<{ report: ExportRepo
     const attachmentNames = new Map<string, NameRegistry>();
     const itemById = new Map(source.items.map((i) => [i.id, i]));
     let attachmentsWritten = 0;
-    for await (const batch of source.attachments()) {
+    const registryKeys = new Set<string>();
+    const allAttachments = async function* (): AsyncGenerator<ExportAttachment[]> {
+      for await (const batch of source.attachments()) {
+        for (const a of batch) registryKeys.add(a.storageKey);
+        yield batch;
+      }
+      const seen = new Set<string>();
+      const extra = attrPhotos.filter((a) => {
+        const dup = registryKeys.has(a.storageKey) || seen.has(`${a.featureId}:${a.storageKey}`);
+        seen.add(`${a.featureId}:${a.storageKey}`);
+        return !dup;
+      });
+      for (let i = 0; i < extra.length; i += 500) yield extra.slice(i, i + 500);
+    };
+    for await (const batch of allAttachments()) {
       for (const a of batch) {
         const item = itemById.get(a.itemId);
         const stem =

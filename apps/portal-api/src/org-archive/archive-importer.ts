@@ -859,7 +859,7 @@ export class ArchiveImportService {
           report,
           { id: journal.id, state: journalState },
         );
-        const featuresLoaded = await this.loadFeatures(l, maps, orgId, created, say, {
+        const featuresLoaded = await this.loadFeatures(l, maps, orgId, created, say, objects, {
           id: journal.id,
           state: journalState,
         });
@@ -1452,8 +1452,12 @@ export class ArchiveImportService {
     orgId: string,
     created: Created,
     say: (m: string) => void,
+    objects: Rewriter['objects'],
     journal: { id: string; state: Created },
   ): Promise<number> {
+    // Object keys only: bare ids in user data that happen to match a
+    // remapped id must be left alone.
+    const photoRw: Rewriter = { objects, ids: new Map() };
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) throw new Error('DATABASE_URL is not set; features cannot be loaded.');
     let total = 0;
@@ -1498,7 +1502,7 @@ export class ArchiveImportService {
                     layerId: layer.id,
                     principal: { sub: ownerRow.ownerId, displayName: '' },
                     globalId: f.globalId,
-                    properties: f.properties,
+                    properties: rewriteJson(f.properties, photoRw),
                     geometry: f.geometry as never,
                   })),
                   writer,

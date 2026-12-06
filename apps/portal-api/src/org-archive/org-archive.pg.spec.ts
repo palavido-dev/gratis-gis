@@ -79,9 +79,20 @@ const ORPHAN_KEY = `item-file/o/${ORG_A}/99999999-9999-4999-8999-999999999999`; 
 const ATT_OK = `feature-attachment/o/${ORG_A}/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
 const ATT_MISSING = `feature-attachment/o/${ORG_A}/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb`;
 const ATT_B = `feature-attachment/o/${ORG_B}/dddddddd-dddd-4ddd-8ddd-dddddddddddd`;
+const ATT_ATTR = `feature-attachment/o/${ORG_A}/ffffffff-ffff-4fff-8fff-ffffffffffff`; // named only in a feature's attributes
 const THUMB_KEY = `item-thumb/o/${ORG_A}/12121212-1212-4212-8212-121212121212`;
 const ICON_KEY = `map-icon/o/${ORG_A}/34343434-3434-4434-8434-343434343434.png`;
 const FEATURE_ID = '55000000-0000-4000-8000-000000000001';
+
+const PHOTO_ATTRS = JSON.stringify([
+  {
+    name: 'field photo.jpg',
+    mimeType: 'image/jpeg',
+    sizeBytes: 10,
+    key: ATT_ATTR,
+    url: `/api/portal/storage/${ATT_ATTR}`,
+  },
+]);
 
 const PNG = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -193,7 +204,16 @@ d('org archive', () => {
         globalId: i === 0 && layerId === 'parcels' ? FEATURE_ID : undefined,
         properties:
           layerId === 'parcels'
-            ? { owner_name: `${tag} owner ${i}`, acres: i + 0.25, taxable: i % 2 === 0 }
+            ? {
+                // The first alpha parcel holds a map-path form photo: a descriptor in its
+                // attributes with no attachment row of its own (ATT_ATTR is in no registry or ledger).
+                owner_name:
+                  tag === 'alpha' && i === 0
+                    ? PHOTO_ATTRS
+                    : `${tag} owner ${i}`,
+                acres: i + 0.25,
+                taxable: i % 2 === 0,
+              }
             : layerId === 'visits'
               ? { note: `${tag} visit ${i}` }
               : { kind: `${tag} poi ${i}`, tags: ['a', `b,${i}`] },
@@ -406,6 +426,7 @@ d('org archive', () => {
     objects.set(OLD_FILE_KEY, Buffer.from('older key file'));
     objects.set(ORPHAN_KEY, Buffer.from('in the ledger only'));
     objects.set(ATT_OK, Buffer.from('photo bytes'));
+    objects.set(ATT_ATTR, Buffer.from('attr photo'));
     objects.set(ATT_B, Buffer.from('SECRET-BETA photo'));
     objects.set(THUMB_KEY, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'));
     objects.set(ICON_KEY, PNG);
@@ -521,7 +542,7 @@ d('org archive', () => {
     expect(c.mapIcons).toBe(1);
     // Files: referenced by item data (new and older keys), attachment, thumbnail, icon, and the ledger-only one.
     const keys = r.manifest.objects.map((o) => o.key).sort();
-    expect(keys).toEqual([ATT_OK, FILE_KEY, ICON_KEY, OLD_FILE_KEY, ORPHAN_KEY, THUMB_KEY].sort());
+    expect(keys).toEqual([ATT_ATTR, ATT_OK, FILE_KEY, ICON_KEY, OLD_FILE_KEY, ORPHAN_KEY, THUMB_KEY].sort());
     expect(r.manifest.warnings.join('\n')).toMatch(/lost|could not be read/i);
     expect(r.manifest.externalReferences).toEqual([PUBLIC_B]);
 
@@ -614,7 +635,17 @@ d('org archive', () => {
       const b = await allFeatures(engineDst, LAYERS_A, layer, table);
       expect(b.size).toBe(counts[layer]);
       expect(new Set(b.keys())).toEqual(new Set(a.keys()));
-      for (const [id, f] of a) expect(b.get(id)).toEqual(f);
+      for (const [id, f] of a) {
+        if (layer === 'parcels' && id === FEATURE_ID) {
+          // The photo descriptor is rewritten to the copied file; checked below.
+          const { owner_name: _o1, ...rest } = f.properties;
+          const { owner_name: _o2, ...restB } = b.get(id)!.properties;
+          expect(restB).toEqual(rest);
+          expect(b.get(id)!.geometry).toEqual(f.geometry);
+        } else {
+          expect(b.get(id)).toEqual(f);
+        }
+      }
     }
     expect((await allFeatures(engineDst, LAYERS_A, 'parcels')).has(FEATURE_ID)).toBe(true);
 
@@ -666,6 +697,7 @@ d('org archive', () => {
         'older key file',
         'in the ledger only',
         'photo bytes',
+        'attr photo',
         '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
         PNG.toString('latin1'),
       ].sort(),
@@ -678,6 +710,16 @@ d('org archive', () => {
     ).rows;
     expect(att).toHaveLength(1);
     expect(dstObjects.get(att[0].storage_key)!.toString()).toBe('photo bytes');
+    // The feature's own photo descriptor names the copied file, not the old key.
+    const photoFeature = (await allFeatures(engineDst, LAYERS_A, 'parcels')).get(FEATURE_ID)!;
+    const photo = (JSON.parse(String(photoFeature.properties.owner_name)) as Array<{
+      key: string;
+      url: string;
+    }>)[0]!;
+    expect(photo.key).not.toBe(ATT_ATTR);
+    expect(photo.key.includes(`/o/${ORG_DST}/`)).toBe(true);
+    expect(photo.url).toContain(photo.key);
+    expect(dstObjects.get(photo.key)!.toString()).toBe('attr photo');
     expect(att[0].storage_url).toBe(
       StorageService.privateApiUrl('feature-attachment', att[0].storage_key),
     );
