@@ -13,8 +13,9 @@
  *
  * The bug this file exists to prevent: `!!session` is true in that
  * state, so every surface that gated on it kept claiming the user
- * was signed in while the expired-session banner sat directly above
- * saying the opposite, and their private content was gone. Gate on
+ * was signed in while their private content was gone. There is no
+ * separate expired-session banner: the header shows the regular Sign
+ * in button in this state. Gate on
  * hasUsableSession instead, so the whole UI agrees with what the BFF
  * is actually doing.
  *

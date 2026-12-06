@@ -1776,8 +1776,6 @@ export const fr: Partial<CatalogShape> = {
     generic: 'Une erreur est survenue',
     unauthorized: 'Connectez-vous pour continuer',
     notFound: 'Introuvable',
-    sessionExpired:
-      'Votre session a expiré. Reconnectez-vous pour retrouver tout ce à quoi vous avez accès.',
     apiUnreachable:
       'Impossible de joindre le serveur API. Vérifiez que portal-api tourne sur le port 4000, puis réessayez.',
     unexpected: 'Une erreur inattendue est survenue.',

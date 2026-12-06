@@ -1773,8 +1773,6 @@ export const ptBR: Partial<CatalogShape> = {
     generic: 'Algo deu errado',
     unauthorized: 'Entre para continuar',
     notFound: 'Não encontrado',
-    sessionExpired:
-      'Seu login expirou. Entre novamente para ver tudo a que você tem acesso.',
     apiUnreachable:
       'Não foi possível alcançar o servidor da API. Confirme que o portal-api está na porta 4000 e tente de novo.',
     unexpected: 'Ocorreu um erro inesperado.',

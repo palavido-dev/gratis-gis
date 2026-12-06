@@ -1830,8 +1830,6 @@ export const en = {
     generic: 'Something went wrong',
     unauthorized: 'Sign in to continue',
     notFound: 'Not found',
-    sessionExpired:
-      'Your sign-in expired. Sign in again to see everything you have access to.',
     apiUnreachable:
       'Could not reach the API server. Make sure portal-api is running on port 4000, then retry.',
     unexpected: 'An unexpected error occurred.',
