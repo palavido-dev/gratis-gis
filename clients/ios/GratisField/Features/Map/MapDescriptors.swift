@@ -61,7 +61,8 @@ enum MapDescriptors {
             guard let kind = GeometryKind(entry.layer.geometryType) else { continue }
             let color = LayerStyle.color(for: colorIndex)
             colorIndex += 1
-            let title = (entry.title?.isEmpty == false) ? entry.title! : entry.layer.label
+            // A blank title (spaces only) falls back to the layer's label, as on Android.
+            let title = entry.title.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? entry.layer.label
             out.append(MapLayerSpec(dataLayerId: entry.layer.dataLayerId, layerKey: entry.layer.layerKey, title: title,
                                     kind: kind, visible: entry.visible, color: color, look: entry.look))
         }
