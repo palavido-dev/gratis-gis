@@ -266,6 +266,9 @@ class FieldApplication : Application() {
         if (backgroundDrainEnabled) DrainScheduler.restart(this@FieldApplication)
       }
     }
+    // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
+    // a record that is already queued, which would be sent a second time if it were resumed and submitted.
+    appScope.launch { runCatching { reconcileDrafts() } }
     appScope.launch {
       // Queued rows, and layer attachments waiting on their own (a
       // form's photos go with its insert, so its queue row covers them).
@@ -278,6 +281,15 @@ class FieldApplication : Application() {
           if (more) DrainScheduler.restart(this@FieldApplication) else DrainScheduler.enqueue(this@FieldApplication)
         }
       }
+    }
+  }
+
+  /** Delete drafts whose record is already queued as an insert (the app was killed between the two steps of a submit). */
+  suspend fun reconcileDrafts() {
+    for (d in db.drafts().all()) {
+      val dataLayerId = d.dataLayerId ?: continue
+      val layerKey = d.layerKey ?: continue
+      if (db.queue().forFeature(d.collectionId, dataLayerId, layerKey, d.id).any { it.op == "insert" }) db.drafts().delete(d.id)
     }
   }
 

@@ -143,6 +143,13 @@ unit, chosen by your phone's region.)
 
 Length or area and the vertex count update as vertices arrive.
 
+If the app is closed or killed while you are drawing a line or polygon,
+the next time you open the map it asks whether to **Resume** the unfinished
+shape (every vertex so far is kept; streaming comes back paused) or
+**Discard** it. Hand placed vertices are saved at once, streamed ones every
+few vertices. Once the form opens, the feature is kept as a draft from that
+moment, before you answer anything.
+
 ## Snapping
 
 While you place with the crosshair, the pin jumps onto a nearby vertex

@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.capture
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import org.gratisgis.field.core.location.GpsFix
+import org.gratisgis.field.core.location.ManualLocationSource
+import org.gratisgis.field.feature.map.GeometryKind
+import org.gratisgis.field.feature.map.LatLon
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PlacementCheckpointTest {
+
+  private class Engine : PlacementEngine {
+    override suspend fun validate(geometry: JsonObject, kind: GeometryKind) = emptyList<GeometryProblem>()
+    override suspend fun stampGps(fieldsJson: String, properties: JsonObject, geometry: JsonElement?, fix: GpsFix?, requiredAccuracyM: Double?) = properties
+  }
+
+  private class Memory : PlacementCheckpoints {
+    var saved: PlacementCheckpoint? = null
+    var writes = 0
+    override suspend fun save(checkpoint: PlacementCheckpoint?) {
+      saved = checkpoint
+      writes++
+    }
+    override suspend fun load() = saved
+  }
+
+  private val line = CaptureTemplate("dl", "lines", "Trails", GeometryKind.Line)
+  private var now = 1_000_000L
+  private lateinit var location: ManualLocationSource
+  private val store = Memory()
+
+  private fun vm(s: PlacementCheckpoints = store) = CaptureViewModel(location, Engine(), checkpoints = s).also {
+    it.setTemplates(listOf(line))
+  }
+
+  @Before
+  fun setUp() {
+    Dispatchers.setMain(UnconfinedTestDispatcher())
+    location = ManualLocationSource(permissionGranted = true, clock = { now })
+  }
+
+  @After
+  fun tearDown() = Dispatchers.resetMain()
+
+  @Test
+  fun aHandPlacedVertexIsSavedAtOnceAndComesBackInANewViewModel() {
+    val a = vm()
+    a.start()
+    a.placeAtReticle(LatLon(40.0, -75.0))
+    a.placeAtReticle(LatLon(40.001, -75.0))
+    assertEquals(2, store.saved?.vertices?.size)
+
+    // The app was killed: a fresh view model finds the shape and offers it.
+    val b = vm()
+    b.loadResumable()
+    assertEquals(2, b.resumable.value?.vertices?.size)
+    b.resume()
+    assertEquals(CapturePhase.Placing, b.state.value.phase)
+    assertEquals(listOf(LatLon(40.0, -75.0), LatLon(40.001, -75.0)), b.state.value.vertices)
+    assertNull(b.resumable.value)
+  }
+
+  @Test
+  fun finishingCancellingOrDiscardingForgetsTheShape() {
+    val a = vm()
+    a.start()
+    a.placeAtReticle(LatLon(40.0, -75.0))
+    a.placeAtReticle(LatLon(40.001, -75.0))
+    a.finish()
+    assertNull("a finished shape is the form's draft now", store.saved)
+
+    a.start()
+    a.placeAtReticle(LatLon(41.0, -75.0))
+    assertNotNull(store.saved)
+    a.cancel()
+    assertNull(store.saved)
+
+    val b = vm()
+    b.start()
+    b.placeAtReticle(LatLon(42.0, -75.0))
+    val c = vm()
+    c.loadResumable()
+    c.discardResumable()
+    assertNull(store.saved)
+  }
+
+  @Test
+  fun streamedVerticesAreSavedEveryTenthNotEveryOne() {
+    val a = vm()
+    a.start()
+    a.startStream()
+    val before = store.writes
+    var lat = 40.0
+    repeat(25) {
+      now += 1_000
+      lat += 5.0 / 111_195.0
+      location.emit(lat, 0.0, accuracyM = 3.0)
+    }
+    val streamed = a.state.value.vertices.size
+    assertTrue("the walk dropped vertices ($streamed)", streamed >= 20)
+    assertEquals(streamed / StreamCheck.EVERY, store.writes - before)
+  }
+
+  @Test
+  fun aShapeIsNotOfferedWhileAnotherIsBeingPlaced() {
+    val a = vm()
+    a.start()
+    a.placeAtReticle(LatLon(40.0, -75.0))
+    a.loadResumable()
+    assertNull(a.resumable.value)
+  }
+
+  @Test
+  fun theFileStoreRoundTripsAndKeepsToItsOwner() = runBlocking {
+    val dir = Files.createTempDirectory("cp").toFile()
+    val file = File(dir, "placing.json")
+    var who: String? = "u1@portal"
+    val files = FilePlacementCheckpoints(file, { who })
+    val cp = PlacementCheckpoint("dl/lines", listOf(LatLon(40.0, -75.0), LatLon(40.5, -75.5)), streamed = true)
+    files.save(cp)
+    assertEquals(cp, files.load())
+    who = "someone-else@portal"
+    assertNull("another account's shape is never offered", files.load())
+    who = null
+    assertNull(files.load())
+    files.save(null)
+    assertTrue(!file.exists())
+  }
+
+  private object StreamCheck {
+    const val EVERY = CaptureViewModel.CHECKPOINT_EVERY
+  }
+}

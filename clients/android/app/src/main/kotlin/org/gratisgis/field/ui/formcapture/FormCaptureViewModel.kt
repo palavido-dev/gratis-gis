@@ -103,10 +103,11 @@ class FormCaptureViewModel(
   gpsFix: GpsFix? = null,
 ) : AndroidViewModel(application) {
 
-  private var geometry: JsonElement? = geometry
+  // An empty object stands for "the draft holds it": a large shape is not carried in saved state (see PendingPlacement).
+  private var geometry: JsonElement? = geometry?.takeIf { !(it is JsonObject && it.isEmpty()) }
   private var gpsFix: GpsFix? = gpsFix
 
-  private val _placed = MutableStateFlow(geometry)
+  private val _placed = MutableStateFlow(this.geometry)
 
   /** Where the record is now, for the map to draw and the Location bar to say. Changes when it is moved or a draft loads. */
   val placed: StateFlow<JsonElement?> get() = _placed
@@ -263,6 +264,9 @@ class FormCaptureViewModel(
       val drifted = draft != null && SchemaDrift.drifted(capturedHash, layer.schemaHash)
       val snap = s.open(SchemaDrift.strip(saved))
       _state.update { it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap, driftWarning = drifted) }
+      // A placed shape is the work, so it is kept the moment the form opens, not at the first answer:
+      // the app being killed before then must not lose a line or polygon that took a long walk.
+      if (draft == null && geometry != null) runCatching { persist() }
       // The camera's result holder is the one place a photo question's
       // blob ids live while the form is open: seed it from the restored
       // draft, then follow it (a photo taken or deleted in the camera

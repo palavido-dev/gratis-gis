@@ -136,6 +136,28 @@ fun CaptureOverlay(
   }
 
   LaunchedEffect(viewModel) { viewModel.placed.collect { onPlacedNow(it) } }
+
+  // A line or polygon left unfinished by a closed or killed app: carry on or let it go.
+  val resumable by viewModel.resumable.collectAsStateWithLifecycle()
+  val offered = resumable?.let { cp -> ui.templates.firstOrNull { it.id == cp.templateId }?.let { cp to it } }
+  if (offered != null && ui.phase == CapturePhase.Idle) {
+    AlertDialog(
+      onDismissRequest = {},
+      title = { Text(stringResource(R.string.capture_resume_title)) },
+      text = { Text(stringResource(R.string.capture_resume_body, offered.second.label, offered.first.vertices.size)) },
+      confirmButton = {
+        TextButton(onClick = viewModel::resume, modifier = Modifier.testTag("capture.resume.yes")) {
+          Text(stringResource(R.string.capture_resume_yes))
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = viewModel::discardResumable, modifier = Modifier.testTag("capture.resume.no")) {
+          Text(stringResource(R.string.capture_resume_no))
+        }
+      },
+      modifier = Modifier.testTag("capture.resume"),
+    )
+  }
   LaunchedEffect(ui.sketch) { ui.sketch?.let(controller::setSketch) ?: controller.clearSketch() }
   LaunchedEffect(loc.fix, loc.permissionGranted) {
     controller.setDeviceLocation(if (loc.permissionGranted) loc.fix?.let { LatLon(it.lat, it.lon) } else null)

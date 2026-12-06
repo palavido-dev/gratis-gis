@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
+    <string name="capture_resume_title">¿Continuar donde lo dejó?</string>
+    <string name="capture_resume_body">Su %1$s sin terminar tiene %2$d vértices. La aplicación se cerró antes de que lo terminara.</string>
+    <string name="capture_resume_yes">Continuar</string>
+    <string name="capture_resume_no">Descartar</string>
     <string name="capture_add">Agregar elemento</string>
     <string name="capture_pick_title">¿Qué va a agregar?</string>
     <string name="capture_kind_point">Punto</string>
