@@ -251,6 +251,21 @@ final class OfflineDownloader {
         return progress
     }
 
+    /// Download or update one area's package. Throws `DownloadError.noMap` when the portal has no ready
+    /// build to fetch.
+    func downloadPackage(collectionId: String, entry: OfflineAreaWithPackage,
+                         onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+        guard let current = entry.current, current.status == "ready" else { throw DownloadError.noMap }
+        try await fetchAndRecordPackage(collectionId: collectionId, entry: entry, current: current,
+                                        downloadedAt: DownloadRules.stamp(clock()), onBytes: onBytes)
+    }
+
+    /// Remove one area's package from the device: the file, then its row.
+    func deletePackage(_ pkg: OfflinePackageRecord) async throws {
+        try? FileManager.default.removeItem(at: pkg.fileURL(in: supportDir))
+        try await db.deletePackage(collectionId: pkg.collectionId, areaId: pkg.areaId)
+    }
+
     /// Fetch one area's package into `packageDir` and record it. The file arrives under a temporary name and
     /// replaces the previous one only once whole.
     private func fetchAndRecordPackage(collectionId: String, entry: OfflineAreaWithPackage, current: OfflinePackageSummary,

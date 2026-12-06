@@ -17,6 +17,7 @@ private struct CollectionContent: View {
     let collectionId: String
     @ObservedObject var download: DownloadModel
     @EnvironmentObject private var list: CollectionsViewModel
+    @EnvironmentObject private var router: AppRouter
 
     var body: some View {
         let item = list.collection(id: collectionId)
@@ -47,6 +48,10 @@ private struct CollectionContent: View {
                         Text("offline_data_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
                     }
                 }
+                Button { router.push(.offlineAreas(collectionId: collectionId)) } label: {
+                    Label { Text("offline_areas_title") } icon: { Image(systemName: "square.and.arrow.down") }
+                }
+                .buttonStyle(.bordered)
                 if let failure = download.failure {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),
                            tone: .danger, systemImage: "exclamationmark.triangle")
