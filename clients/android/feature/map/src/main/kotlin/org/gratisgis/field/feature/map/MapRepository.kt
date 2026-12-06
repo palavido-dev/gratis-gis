@@ -78,6 +78,15 @@ class MapRepository(
       .map { MapCollection(it.id, it.title) }
   }
 
+  /** Collections with layers on the device but never downloaded: made ready to capture on while drawn live. */
+  private suspend fun provisionedCollections(downloaded: List<MapCollection>): List<MapCollection> {
+    val account = scope() ?: return emptyList()
+    val have = downloaded.map { it.id }.toSet()
+    return db.collections().all()
+      .filter { it.id !in have && account.ownsCollection(it) && db.layers().forCollection(it.id).isNotEmpty() }
+      .map { MapCollection(it.id, it.title) }
+  }
+
   /** Sign the portal's tile requests with the current session. Before the first map is made. */
   fun useTileAuth() {
     MapTileAuth.use({ portal()?.apiBaseUrl }) { portal()?.accessToken() }
@@ -92,7 +101,9 @@ class MapRepository(
   suspend fun pickerCollections(online: Boolean): List<MapCollection> {
     val downloaded = downloadedCollections()
     val client = portal()
-    if (!online || client == null) return downloaded
+    // Offline, a collection this phone was made ready to capture on (a live one the person added to)
+    // still opens from Room, so a lost connection does not pull the map out from under a capture.
+    if (!online || client == null) return (downloaded + provisionedCollections(downloaded)).sortedBy { it.title.lowercase() }
     val have = downloaded.map { it.id }.toSet()
     val others = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
       runCatching { client.listCollections() }.getOrNull()
@@ -122,6 +133,11 @@ class MapRepository(
           OnlineLayers.sublayers(ref.dataLayerId, layerItems[ref.dataLayerId]).firstOrNull { it.layerKey == ref.layerKey }
         }
         val layers = MapDescriptors.orderLayers(descriptor.layers, local)
+        // What this phone captured and has not seen in the tiles: its unsent features.
+        val account = scope()
+        val overlay = layers.associate { spec ->
+          spec.id to featureCollection(queuedInserts(account, collectionId, spec, emptySet()))
+        }
         val bounds = OnlineLayers.union(
           layers.mapNotNull { OnlineLayers.sublayerBounds(layerItems[it.dataLayerId], it.layerKey) },
         ) ?: offlineAreas(item.data?.toString().orEmpty()).values.firstOrNull { it.bbox.size == 4 }?.bbox
@@ -129,7 +145,7 @@ class MapRepository(
           collectionId = collectionId,
           title = item.title,
           layers = layers,
-          geoJson = emptyMap(),
+          geoJson = overlay,
           packages = emptyList(),
           onlineBasemap = descriptor.basemap,
           onlineBasemapId = descriptor.basemapItemId,
@@ -207,6 +223,19 @@ class MapRepository(
       withQueued(scope(), collectionId, spec, rows).mapNotNull { runCatching { json.parseToJsonElement(it) }.getOrNull() },
     )
   }
+
+  /**
+   * The overlay of a tiled layer: this account's unsent features, and the ones cached since [since] (a
+   * feature this phone sent live lands in Room), which the tiles may not show yet. Older cached rows are
+   * left out, since the tiles are current by then, and nothing is deleted.
+   */
+  suspend fun liveOverlayGeoJson(collectionId: String, spec: MapLayerSpec, since: java.time.Instant): String =
+    withContext(Dispatchers.IO) {
+      val recent = db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey).filter {
+        runCatching { !java.time.Instant.parse(it.cachedAt).isBefore(since) }.getOrDefault(false)
+      }
+      featureCollection(withQueued(scope(), collectionId, spec, recent))
+    }
 
   /** One layer's current cached features, for a refresh after an edit. */
   suspend fun layerGeoJson(collectionId: String, spec: MapLayerSpec): String = withContext(Dispatchers.IO) {

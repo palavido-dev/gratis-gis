@@ -4,6 +4,8 @@ package org.gratisgis.field.feature.sync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -88,6 +90,10 @@ class OfflineDownloader(
   private val json = Json { ignoreUnknownKeys = true }
 
   private companion object {
+    /** One lock per collection, shared by every downloader in the process. */
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    fun lockFor(collectionId: String): Mutex = locks.getOrPut(collectionId) { Mutex() }
+
     /** Page size for the keyset-paged full GeoJSON pull. */
     const val FULL_PAGE_LIMIT = 5_000
   }
@@ -97,7 +103,12 @@ class OfflineDownloader(
    *  shortfall. */
   private suspend fun rethrowIfCancelled() = currentCoroutineContext().ensureActive()
 
+  /** Takes the collection's lock: a download and a [provision] of the same collection never overlap. */
   suspend fun download(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
+    lockFor(collection.id).withLock { downloadLocked(collection, scope, onProgress) }
+  }
+
+  private suspend fun downloadLocked(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
     var progress = DownloadProgress(phase = "resolving")
     fun report(p: DownloadProgress) { progress = p; onProgress(p) }
     val shortfalls = mutableListOf<String>()
@@ -200,50 +211,8 @@ class OfflineDownloader(
       }
     }
 
-    // Bound forms.
-    report(progress.copy(phase = "forms"))
-    var formCount = 0
-    // The pick lists the forms need, from the layers' fields and from hand-built forms.
-    val pickListIds = linkedSetOf<String>()
-    for (layer in layersAfter) pickListIds += PickListRefs.fromFields(layer.fieldsJson)
-    for (formId in layersAfter.mapNotNull { it.boundFormItemId }.distinct()) {
-      try {
-        val form = portal.getItem(formId)
-        val schema = form.data ?: error("form has no schema")
-        db.forms().upsert(
-          FormEntity(
-            id = formId,
-            schemaJson = schema.toString(),
-            requiredEngineVersion = schema["requiredEngineVersion"]?.jsonPrimitive?.intOrNull,
-            cachedAt = now,
-          ),
-        )
-        pickListIds += PickListRefs.fromQuestions(schema["questions"])
-        formCount += 1
-        report(progress.copy(forms = formCount))
-      } catch (t: Throwable) {
-        rethrowIfCancelled()
-        shortfalls += "form ${formId.take(8)}: ${t.message}"
-        report(progress.copy(shortfalls = shortfalls.toList()))
-      }
-    }
-
-    // Pick lists, kept in the same table as forms under a prefixed key:
-    // a select question's choices come from them at fill-in time.
-    report(progress.copy(phase = "picklists"))
-    for (listId in pickListIds) {
-      try {
-        val list = portal.getItem(listId)
-        val listData = list.data ?: error("pick list has no data")
-        db.forms().upsert(
-          FormEntity(id = PickListRefs.key(listId), schemaJson = listData.toString(), requiredEngineVersion = null, cachedAt = now),
-        )
-      } catch (t: Throwable) {
-        rethrowIfCancelled()
-        shortfalls += "pick list ${listId.take(8)}: ${t.message}"
-        report(progress.copy(shortfalls = shortfalls.toList()))
-      }
-    }
+    // Bound forms and the pick lists they use.
+    fetchFormsAndPickLists(layersAfter, now, shortfalls, progress, ::report)
 
     // Prepared basemap packages: every ready area.
     report(progress.copy(phase = "packages"))
@@ -304,6 +273,116 @@ class OfflineDownloader(
       }
     }
     report(progress.copy(phase = "done", detail = ""))
+  }
+
+  /**
+   * Make a collection ready to capture on without taking its features:
+   * its layers' schemas, bound forms and pick lists, no features and no
+   * basemap packages. For a collection drawn live from the portal, so a
+   * person can add to it online; the edits queue and sync like any other.
+   * The row keeps its downloaded stamp (null when it never was), so the
+   * collection still reads as not downloaded. Another account's copy is
+   * wiped first, as in [download]. Throws when the collection or its map
+   * cannot be read, or when no layer can be resolved at all.
+   */
+  suspend fun provision(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit = {}) {
+    // Under the collection's lock, so the stamp and cursors it keeps are the ones a running download has left.
+    lockFor(collection.id).withLock { provisionLocked(collection, scope, onProgress) }
+  }
+
+  private suspend fun provisionLocked(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
+    val shortfalls = mutableListOf<String>()
+    val data = collection.data ?: error("Collection ${collection.id} has no data")
+    val mapId = data["mapId"]?.jsonPrimitive?.contentOrNull ?: error("Collection has no mapId")
+    val stored = db.collections().get(collection.id)
+    if (stored != null && !scope.ownsCollection(stored)) {
+      db.features().deleteForCollection(collection.id)
+      db.layers().deleteForCollection(collection.id)
+    }
+    val own = stored != null && scope.ownsCollection(stored)
+    val priorLayers = if (own) db.layers().forCollection(collection.id) else emptyList()
+    val priorByKey = priorLayers.associateBy { "${it.dataLayerId}:${it.layerKey}" }
+    val map = portal.getItem(mapId)
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap()).map { layer ->
+      // Keep a downloaded copy's cursors: provisioning must not make its next refresh a full pull.
+      val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
+      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson) else layer
+    }
+    if (layers.isEmpty() && shortfalls.isNotEmpty()) error(shortfalls.first())
+    db.collections().upsert(
+      CollectionEntity(
+        id = collection.id,
+        title = collection.title,
+        mapId = mapId,
+        dataJson = data.toString(),
+        downloadedAt = if (own) stored?.downloadedAt else null,
+        ownerUserId = scope.userId,
+        portal = scope.portal,
+      ),
+    )
+    db.layers().deleteForCollection(collection.id)
+    db.layers().upsertAll(layers)
+    val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())
+    onProgress(start)
+    fetchFormsAndPickLists(layers, Instant.now().toString(), shortfalls, start, onProgress)
+  }
+
+  /**
+   * Fetch the forms bound to [layers] and the pick lists their fields and
+   * questions name, into Room. A failure is a shortfall, not the end of the run.
+   */
+  private suspend fun fetchFormsAndPickLists(
+    layersAfter: List<LayerEntity>,
+    now: String,
+    shortfalls: MutableList<String>,
+    start: DownloadProgress,
+    emit: (DownloadProgress) -> Unit,
+  ) {
+    var progress = start
+    fun report(p: DownloadProgress) { progress = p; emit(p) }
+    report(progress.copy(phase = "forms"))
+    var formCount = 0
+    // The pick lists the forms need, from the layers' fields and from hand-built forms.
+    val pickListIds = linkedSetOf<String>()
+    for (layer in layersAfter) pickListIds += PickListRefs.fromFields(layer.fieldsJson)
+    for (formId in layersAfter.mapNotNull { it.boundFormItemId }.distinct()) {
+      try {
+        val form = portal.getItem(formId)
+        val schema = form.data ?: error("form has no schema")
+        db.forms().upsert(
+          FormEntity(
+            id = formId,
+            schemaJson = schema.toString(),
+            requiredEngineVersion = schema["requiredEngineVersion"]?.jsonPrimitive?.intOrNull,
+            cachedAt = now,
+          ),
+        )
+        pickListIds += PickListRefs.fromQuestions(schema["questions"])
+        formCount += 1
+        report(progress.copy(forms = formCount))
+      } catch (t: Throwable) {
+        rethrowIfCancelled()
+        shortfalls += "form ${formId.take(8)}: ${t.message}"
+        report(progress.copy(shortfalls = shortfalls.toList()))
+      }
+    }
+
+    // Pick lists, kept in the same table as forms under a prefixed key:
+    // a select question's choices come from them at fill-in time.
+    report(progress.copy(phase = "picklists"))
+    for (listId in pickListIds) {
+      try {
+        val list = portal.getItem(listId)
+        val listData = list.data ?: error("pick list has no data")
+        db.forms().upsert(
+          FormEntity(id = PickListRefs.key(listId), schemaJson = listData.toString(), requiredEngineVersion = null, cachedAt = now),
+        )
+      } catch (t: Throwable) {
+        rethrowIfCancelled()
+        shortfalls += "pick list ${listId.take(8)}: ${t.message}"
+        report(progress.copy(shortfalls = shortfalls.toList()))
+      }
+    }
   }
 
   /**

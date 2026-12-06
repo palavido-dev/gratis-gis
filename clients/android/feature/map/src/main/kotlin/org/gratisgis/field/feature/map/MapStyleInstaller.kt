@@ -48,65 +48,75 @@ internal object MapStyleInstaller {
         source.setGeoJson(content.geoJson[spec.id] ?: MapController.EMPTY)
         builder.withSource(source)
       }
-      val visibility = PropertyFactory.visibility(if (spec.id in visible) Property.VISIBLE else Property.NONE)
-      val paint = spec.paint
-      val op = paint.opacity.toFloat()
-      val renderer = paint.renderer
-      fun styled(layer: org.maplibre.android.style.layers.Layer) {
-        paint.minZoom?.let { layer.setMinZoom(it.toFloat()) }
-        paint.maxZoom?.let { layer.setMaxZoom(it.toFloat()) }
+      fun addLayers(sourceId: String, vector: Boolean, suffix: String) {
+        val visibility = PropertyFactory.visibility(if (spec.id in visible) Property.VISIBLE else Property.NONE)
+        val paint = spec.paint
+        val op = paint.opacity.toFloat()
+        val renderer = paint.renderer
+        fun styled(layer: org.maplibre.android.style.layers.Layer) {
+          paint.minZoom?.let { layer.setMinZoom(it.toFloat()) }
+          paint.maxZoom?.let { layer.setMaxZoom(it.toFloat()) }
+        }
+        when (spec.kind) {
+          GeometryKind.Polygon -> {
+            val fill = FillLayer((spec.fillId + suffix), sourceId).fromTiles(vector).withProperties(
+              PropertyFactory.fillColor(colorOf(renderer, paint.polygon.fillColor)),
+              PropertyFactory.fillOpacity((paint.polygon.fillOpacity * paint.opacity).toFloat()),
+              visibility,
+            )
+            styled(fill)
+            builder.withLayer(fill)
+            val outline = LineLayer((spec.outlineId + suffix), sourceId).fromTiles(vector).withProperties(
+              PropertyFactory.lineColor(colorOf(renderer, paint.polygon.strokeColor)),
+              PropertyFactory.lineWidth(paint.polygon.strokeWidth.toFloat()),
+              PropertyFactory.lineOpacity(op),
+              PropertyFactory.lineCap(capOf(paint.polygon.strokeCap)),
+              PropertyFactory.lineJoin(joinOf(paint.polygon.strokeJoin)),
+              visibility,
+            )
+            if (paint.polygon.strokeDash.isNotEmpty()) {
+              outline.setProperties(PropertyFactory.lineDasharray(paint.polygon.strokeDash.map { it.toFloat() }.toTypedArray()))
+            }
+            styled(outline)
+            builder.withLayer(outline)
+          }
+          GeometryKind.Line -> {
+            val line = LineLayer((spec.lineId + suffix), sourceId).fromTiles(vector).withProperties(
+              PropertyFactory.lineColor(colorOf(renderer, paint.line.color)),
+              PropertyFactory.lineWidth(paint.line.width.toFloat()),
+              PropertyFactory.lineOpacity(op),
+              PropertyFactory.lineCap(capOf(paint.line.cap)),
+              PropertyFactory.lineJoin(joinOf(paint.line.join)),
+              visibility,
+            )
+            if (paint.line.dash.isNotEmpty()) {
+              line.setProperties(PropertyFactory.lineDasharray(paint.line.dash.map { it.toFloat() }.toTypedArray()))
+            }
+            styled(line)
+            builder.withLayer(line)
+          }
+          GeometryKind.Point -> {
+            val circle = CircleLayer((spec.circleId + suffix), sourceId).fromTiles(vector).withProperties(
+              PropertyFactory.circleColor(colorOf(renderer, paint.point.color)),
+              radiusOf(paint),
+              PropertyFactory.circleStrokeColor(paint.point.strokeColor),
+              PropertyFactory.circleStrokeWidth(paint.point.strokeWidth.toFloat()),
+              PropertyFactory.circleOpacity(op),
+              PropertyFactory.circleStrokeOpacity(op),
+              visibility,
+            )
+            styled(circle)
+            builder.withLayer(circle)
+          }
+        }
       }
-      when (spec.kind) {
-        GeometryKind.Polygon -> {
-          val fill = FillLayer(spec.fillId, spec.sourceId).fromTiles(tiles != null).withProperties(
-            PropertyFactory.fillColor(colorOf(renderer, paint.polygon.fillColor)),
-            PropertyFactory.fillOpacity((paint.polygon.fillOpacity * paint.opacity).toFloat()),
-            visibility,
-          )
-          styled(fill)
-          builder.withLayer(fill)
-          val outline = LineLayer(spec.outlineId, spec.sourceId).fromTiles(tiles != null).withProperties(
-            PropertyFactory.lineColor(colorOf(renderer, paint.polygon.strokeColor)),
-            PropertyFactory.lineWidth(paint.polygon.strokeWidth.toFloat()),
-            PropertyFactory.lineOpacity(op),
-            PropertyFactory.lineCap(capOf(paint.polygon.strokeCap)),
-            PropertyFactory.lineJoin(joinOf(paint.polygon.strokeJoin)),
-            visibility,
-          )
-          if (paint.polygon.strokeDash.isNotEmpty()) {
-            outline.setProperties(PropertyFactory.lineDasharray(paint.polygon.strokeDash.map { it.toFloat() }.toTypedArray()))
-          }
-          styled(outline)
-          builder.withLayer(outline)
-        }
-        GeometryKind.Line -> {
-          val line = LineLayer(spec.lineId, spec.sourceId).fromTiles(tiles != null).withProperties(
-            PropertyFactory.lineColor(colorOf(renderer, paint.line.color)),
-            PropertyFactory.lineWidth(paint.line.width.toFloat()),
-            PropertyFactory.lineOpacity(op),
-            PropertyFactory.lineCap(capOf(paint.line.cap)),
-            PropertyFactory.lineJoin(joinOf(paint.line.join)),
-            visibility,
-          )
-          if (paint.line.dash.isNotEmpty()) {
-            line.setProperties(PropertyFactory.lineDasharray(paint.line.dash.map { it.toFloat() }.toTypedArray()))
-          }
-          styled(line)
-          builder.withLayer(line)
-        }
-        GeometryKind.Point -> {
-          val circle = CircleLayer(spec.circleId, spec.sourceId).fromTiles(tiles != null).withProperties(
-            PropertyFactory.circleColor(colorOf(renderer, paint.point.color)),
-            radiusOf(paint),
-            PropertyFactory.circleStrokeColor(paint.point.strokeColor),
-            PropertyFactory.circleStrokeWidth(paint.point.strokeWidth.toFloat()),
-            PropertyFactory.circleOpacity(op),
-            PropertyFactory.circleStrokeOpacity(op),
-            visibility,
-          )
-          styled(circle)
-          builder.withLayer(circle)
-        }
+      addLayers(spec.sourceId, tiles != null, "")
+      if (tiles != null) {
+        // What this phone sent that the tiles do not show yet, drawn the same way over them.
+        val overlay = GeoJsonSource(spec.overlaySourceId)
+        overlay.setGeoJson(content.geoJson[spec.id] ?: MapController.EMPTY)
+        builder.withSource(overlay)
+        addLayers(spec.overlaySourceId, false, OVERLAY_SUFFIX)
       }
     }
     addSketch(builder, sketchJson)

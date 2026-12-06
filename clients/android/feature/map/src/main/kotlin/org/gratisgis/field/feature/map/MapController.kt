@@ -222,7 +222,8 @@ class MapController {
     val rect = RectF(screen.x - radiusPx, screen.y - radiusPx, screen.x + radiusPx, screen.y + radiusPx)
     for (spec in layers) {
       if (spec.id !in visible) continue
-      val hit = m.queryRenderedFeatures(rect, *spec.hitLayerIds.toTypedArray()).firstOrNull() ?: continue
+      val hitIds = if (vectorTiles[spec.id] != null) spec.tiledStyleLayerIds else spec.hitLayerIds
+      val hit = m.queryRenderedFeatures(rect, *hitIds.toTypedArray()).firstOrNull() ?: continue
       val gid = runCatching { hit.getStringProperty("_global_id") }.getOrNull() ?: hit.id() ?: continue
       return IdentifiedFeature(spec.dataLayerId, spec.layerKey, gid, spec.paint.swatchColor(spec.kind))
     }
@@ -236,7 +237,8 @@ class MapController {
     val m = map ?: return 0
     val spec = layers.firstOrNull { it.id == specId } ?: return 0
     val rect = RectF(0f, 0f, (view?.width ?: 0).toFloat(), (view?.height ?: 0).toFloat())
-    return m.queryRenderedFeatures(rect, *spec.styleLayerIds.toTypedArray()).size
+    val ids = if (vectorTiles[spec.id] != null) spec.tiledStyleLayerIds else spec.styleLayerIds
+    return m.queryRenderedFeatures(rect, *ids.toTypedArray()).size
   }
 
   /** Where [position] is on screen, in pixels of the map view (for tests). */

@@ -139,4 +139,5 @@
     <string name="collections_state_on">Sur l\'appareil</string>
     <string name="collections_state_off">Pas sur l\'appareil</string>
     <string name="location_bar_tap_hint">Touchez la carte ou faites-la glisser pour placer</string>
+    <string name="capture_live_unavailable">Impossible de préparer cette collection pour l\'ajout. Vérifiez la connexion et sélectionnez-la à nouveau.</string>
 </resources>

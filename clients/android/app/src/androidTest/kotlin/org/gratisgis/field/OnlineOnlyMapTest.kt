@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.Dispatchers
@@ -89,14 +90,67 @@ class OnlineOnlyMapTest {
     flow.waitForTag("collection.download")
   }
 
+  private fun submitForm() {
+    // The fixture form asks for a name, as FieldLoopTest fills in.
+    flow.waitForTag("form.input.name")
+    compose.onNodeWithTag("form.input.name").performTextInput("Oak")
+    flow.waitForTag("form.submit")
+    compose.onNodeWithTag("form.submit").performClick()
+    compose.waitForIdle()
+    flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
+  }
+
+  private fun queued() = runBlocking(Dispatchers.IO) { flow.app.db.queue().forCollection(ids.COLLECTION) }
+
+  /** Back on the Collections list, into the Outbox, and send now. */
+  private fun sendFromOutbox() {
+    flow.tap("map.back")
+    flow.tap("collections.outbox")
+    flow.waitForTag("outbox.list")
+    flow.tap("outbox.syncNow")
+    flow.waitFor(what = "the point to reach the portal") { postsToPoints().isNotEmpty() }
+  }
+
+  private fun postsToPoints() =
+    FixtureSession.portal.requests.filter { it.method == "POST" && it.path.endsWith("/layers/points/features") }
+
   @Test
-  fun aCollectionDrawnOnlineOnlyOffersNoAddEvenWithCachedLayers() {
+  fun aLiveCollectionOffersAddWithoutBeingDownloaded() {
+    flow.useManualLocation()
+    start(online = true)
+    flow.waitForTag("map.online_only")
+    // Its layers and form are fetched on the spot; no features are pulled.
+    flow.waitForTag("capture.add")
+    assertFalse(flow.isDownloaded())
+    assertTrue(FixtureSession.portal.requestsTo("/geojson").isEmpty())
+    assertTrue(runBlocking(Dispatchers.IO) { flow.app.db.layers().forCollection(ids.COLLECTION) }.isNotEmpty())
+    assertTrue(runBlocking(Dispatchers.IO) { flow.app.db.features().cachedLayers(ids.COLLECTION) }.isEmpty())
+  }
+
+  @Test
+  fun aPointAddedOnALiveCollectionIsSentWithoutADownload() {
+    flow.useManualLocation()
+    start(online = true)
+    flow.waitForTag("capture.add")
+    flow.placePointAtCrosshair("points")
+    submitForm()
+    // The tiles do not have it yet: it is drawn from this phone's own copy until they do.
+    flow.waitFor(what = "the new point on the map") {
+      (MapTestHooks.controller?.renderedFeatureCount("${ids.DATA_LAYER}/points") ?: 0) > 0
+    }
+    sendFromOutbox()
+    assertFalse(flow.isDownloaded())
+  }
+
+  @Test
+  fun openingTheLiveMapKeepsTheFeaturesOfACopyThatIsStillBeingDownloaded() {
     FixtureSession.install(signedIn = true)
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.openCollectionPage()
     flow.download()
-    // The copy on the device is no longer a downloaded one (as another account's would not be ours),
-    // but its layer rows are still in Room.
+    val before = runBlocking(Dispatchers.IO) { flow.app.db.features().countForCollection(ids.COLLECTION) }
+    assertTrue(before > 0)
+    // A first download that has not finished reads as not downloaded: its features must survive the map opening.
     runBlocking(Dispatchers.IO) {
       val row = checkNotNull(flow.app.db.collections().get(ids.COLLECTION))
       flow.app.db.collections().upsert(row.copy(downloadedAt = null))
@@ -106,7 +160,45 @@ class OnlineOnlyMapTest {
     flow.tap("collection.open_online")
     flow.waitForTag("map.online_only")
     flow.waitFor(what = "the layers") { MapTestHooks.controller?.layerIds()?.size == 3 }
-    assertFalse(flow.hasTag("capture.add"))
+    assertEquals(before, runBlocking(Dispatchers.IO) { flow.app.db.features().countForCollection(ids.COLLECTION) })
+  }
+
+  @Test
+  fun aFeatureOfALiveCollectionIsReadFromThePortalToViewAndEdit() {
+    flow.useManualLocation()
+    start(online = true)
+    flow.waitForTag("capture.add")
+    FixtureSession.portal.setLiveFeature(
+      "live-1",
+      """{"type":"Feature","id":"live-1","geometry":{"type":"Point","coordinates":[-81.635,38.358]},""" +
+        """"properties":{"_global_id":"live-1","_observation_id":"obs-9","name":"Maple"}}""",
+    )
+    val loader = org.gratisgis.field.ui.details.FeatureLoader(flow.app)
+    val ref = org.gratisgis.field.ui.details.FeatureRef(ids.COLLECTION, ids.DATA_LAYER, "points", "live-1")
+    val loaded = checkNotNull(runBlocking(Dispatchers.IO) { loader.load(ref) })
+    assertEquals("obs-9", loaded.observationId)
+    assertFalse(loaded.queued)
+    // Nothing was kept on the phone for it.
+    assertTrue(runBlocking(Dispatchers.IO) { flow.app.db.features().cachedLayers(ids.COLLECTION) }.isEmpty())
+    // With no connection it cannot be read.
+    flow.goOffline()
+    assertNull(runBlocking(Dispatchers.IO) { loader.load(ref) })
+  }
+
+  @Test
+  fun aPointAddedOnALiveCollectionWaitsInTheOutboxWhenTheConnectionIsLost() {
+    flow.useManualLocation()
+    start(online = true)
+    flow.waitForTag("capture.add")
+    flow.placePointAtCrosshair("points")
+    // The signal goes while the form is open: the record still saves, and is sent when it returns.
+    flow.goOffline()
+    submitForm()
+    flow.waitFor(what = "a queued row") { queued().isNotEmpty() }
+    assertTrue(queued().all { it.op == "insert" && it.layerKey == "points" })
+    assertTrue(postsToPoints().isEmpty())
+    flow.goOnline()
+    sendFromOutbox()
   }
 
   @Test

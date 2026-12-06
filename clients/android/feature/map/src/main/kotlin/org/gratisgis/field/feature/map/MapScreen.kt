@@ -409,7 +409,7 @@ private fun MapContentView(
     val style = controller.style ?: return@LaunchedEffect
     content.layers.forEach { spec ->
       val shown = visibility[spec.id] ?: spec.visible
-      spec.styleLayerIds.forEach { id ->
+      spec.tiledStyleLayerIds.forEach { id ->
         style.getLayer(id)?.setProperties(
           org.maplibre.android.style.layers.PropertyFactory.visibility(
             if (shown) org.maplibre.android.style.layers.Property.VISIBLE else org.maplibre.android.style.layers.Property.NONE,
@@ -419,13 +419,17 @@ private fun MapContentView(
     }
   }
 
+  val openedAt = remember(content) { java.time.Instant.now() }
   LaunchedEffect(content.collectionId, controller) {
     controller.refreshRequests.collect { (dataLayerId, layerKey) ->
       val spec = content.layers.firstOrNull { it.dataLayerId == dataLayerId && it.layerKey == layerKey }
         ?: return@collect
-      val geoJson = repository.layerGeoJson(content.collectionId, spec)
+      val tiled = content.vectorTiles[spec.id] != null
+      val geoJson = if (tiled) repository.liveOverlayGeoJson(content.collectionId, spec, openedAt) else repository.layerGeoJson(content.collectionId, spec)
       kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-        (controller.style?.getSource(spec.sourceId) as? org.maplibre.android.style.sources.GeoJsonSource)
+        // A tiled layer's own source is the portal's tiles; what this phone sent goes in the overlay over them.
+        val sourceId = if (tiled) spec.overlaySourceId else spec.sourceId
+        (controller.style?.getSource(sourceId) as? org.maplibre.android.style.sources.GeoJsonSource)
           ?.setGeoJson(geoJson)
       }
     }
