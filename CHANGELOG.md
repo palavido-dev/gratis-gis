@@ -8,7 +8,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [2.1.1] - 2026-12-06
 
-Patch release. Fixes the admin Purge orphaned uploads action deleting field form photos, and makes org archives and exports include those photos. Nothing else changes. Versions 2.0.0 to 2.1.0 are affected, so upgrade before using Purge.
+Patch release. Fixes the admin Purge orphaned uploads action deleting field form photos, and makes org archives and exports include those photos. Nothing else changes. Every version before 2.1.1 is affected, so upgrade before using Purge.
 
 - Fixed Admin, Housekeeping, Purge orphaned uploads deleting form photos that were taken on the map and saved with a feature. The orphan scan now also reads feature attributes, so those photos are no longer listed or purged (#1128, #1129).
 - Org archives and exports now carry those same form photos, and an import points each photo at its copied file. Before, an archive made from a portal with map-path form photos left them out (#1130, #1132).
