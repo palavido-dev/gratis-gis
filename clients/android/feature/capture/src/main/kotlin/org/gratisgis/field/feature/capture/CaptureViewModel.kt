@@ -4,6 +4,7 @@ package org.gratisgis.field.feature.capture
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -121,11 +122,35 @@ class CaptureViewModel(
     syncCheckpoint()
   }
 
+  private val _openCollection = MutableStateFlow<String?>(null)
+
+  /**
+   * The collection the screen should switch to so a saved shape can carry on: set when the person
+   * taps Resume while another collection is shown, and cleared once its layers have arrived.
+   */
+  val openCollection: StateFlow<String?> = _openCollection
+
   /** Carry on with the saved shape: back in placing, every vertex kept, streaming paused. */
   fun resume() {
     val cp = _resumable.value ?: return
-    val template = _state.value.templates.firstOrNull { it.id == cp.templateId } ?: return
+    val template = _state.value.templates.firstOrNull { it.id == cp.templateId }
+    if (template != null) {
+      begin(cp, template)
+      return
+    }
+    // Another collection is on screen: open the shape's own, and carry on when its layers are in.
+    val wanted = cp.collectionId ?: return
+    _openCollection.value = wanted
+    viewModelScope.launch {
+      // If that collection never comes (gone, or the person went elsewhere), the offer returns.
+      delay(OPEN_WAIT_MS)
+      if (_openCollection.value == wanted) _openCollection.value = null
+    }
+  }
+
+  private fun begin(cp: PlacementCheckpoint, template: CaptureTemplate) {
     _resumable.value = null
+    _openCollection.value = null
     stopAveraging()
     stopStreamJob()
     _state.update {
@@ -147,6 +172,7 @@ class CaptureViewModel(
   /** Throw the saved shape away. */
   fun discardResumable() {
     _resumable.value = null
+    _openCollection.value = null
     syncCheckpoint()
   }
 
@@ -167,15 +193,21 @@ class CaptureViewModel(
         val t = s.template
         val keep = s.phase == CapturePhase.Placing && t != null && t.kind != GeometryKind.Point && s.vertices.isNotEmpty()
         runCatching {
-          checkpoints.save(if (keep) PlacementCheckpoint(t!!.id, s.vertices, s.stream != StreamMode.Off) else null)
+          checkpoints.save(if (keep) PlacementCheckpoint(t!!.id, s.vertices, s.stream != StreamMode.Off, null, collectionId, collectionName) else null)
         }
         streamedSinceSave = 0
       }
     }
   }
 
+  /** The collection on screen, which a new shape is saved under. */
+  @Volatile private var collectionId: String? = null
+  @Volatile private var collectionName: String? = null
+
   /** The layers that can be added to on the collection on screen. */
-  fun setTemplates(templates: List<CaptureTemplate>) {
+  fun setTemplates(templates: List<CaptureTemplate>, collection: String? = null, name: String? = null) {
+    collectionId = collection
+    collectionName = name
     val current = _state.value.template
     if (current != null && templates.none { it.id == current.id }) {
       // The collection changed under a half-placed feature: start over.
@@ -185,6 +217,18 @@ class CaptureViewModel(
       syncCheckpoint()
     } else {
       _state.update { it.copy(templates = templates) }
+    }
+    // The collection a Resume asked for has arrived.
+    val wanted = _openCollection.value
+    val cp = _resumable.value
+    if (wanted != null && cp != null && collection == wanted) {
+      val template = templates.firstOrNull { it.id == cp.templateId }
+      if (template != null) {
+        begin(cp, template)
+      } else if (templates.isNotEmpty()) {
+        // Its layer can no longer take a feature: the saved shape goes rather than be offered again and again.
+        discardResumable()
+      }
     }
   }
 
@@ -313,7 +357,7 @@ class CaptureViewModel(
           if (t.kind != GeometryKind.Point && _resumable.value == null) {
             handedOnId = placed.id
             checkpointLock.withLock {
-              runCatching { checkpoints.save(PlacementCheckpoint(t.id, s.vertices, s.stream != StreamMode.Off, placed.id)) }
+              runCatching { checkpoints.save(PlacementCheckpoint(t.id, s.vertices, s.stream != StreamMode.Off, placed.id, collectionId, collectionName)) }
             }
           }
           placedChannel.send(placed)
@@ -520,6 +564,9 @@ class CaptureViewModel(
     const val UNDO_WINDOW_MS = 10_000L
     /** A streamed shape is saved after this many new vertices. */
     const val CHECKPOINT_EVERY = 10
+
+    /** How long a Resume waits for its collection to open before the offer comes back. */
+    const val OPEN_WAIT_MS = 15_000L
     /** Streamed runs thin to this tolerance on finish. */
     const val THIN_TOLERANCE_M = 0.5
   }

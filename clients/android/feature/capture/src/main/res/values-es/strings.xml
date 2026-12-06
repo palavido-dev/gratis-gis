@@ -3,6 +3,7 @@
 <resources>
     <string name="capture_resume_title">¿Continuar donde lo dejó?</string>
     <string name="capture_resume_body">Su %1$s sin terminar tiene %2$d vértices. La aplicación se cerró antes de que lo terminara.</string>
+    <string name="capture_resume_body_elsewhere">Su línea o polígono sin terminar en %1$s tiene %2$d vértices. La aplicación se cerró antes de que lo terminara. Continuar abre esa colección.</string>
     <string name="capture_resume_yes">Continuar</string>
     <string name="capture_resume_no">Descartar</string>
     <string name="capture_add">Agregar elemento</string>

@@ -189,7 +189,10 @@ class PlacementCheckpointTest {
     val file = File(dir, "placing.json")
     var who: String? = "u1@portal"
     val files = FilePlacementCheckpoints(file, { who })
-    val cp = PlacementCheckpoint("dl/lines", listOf(LatLon(40.0, -75.0), LatLon(40.5, -75.5)), streamed = true)
+    val cp = PlacementCheckpoint(
+      "dl/lines", listOf(LatLon(40.0, -75.0), LatLon(40.5, -75.5)), streamed = true,
+      collectionId = "c1", collectionName = "Trail survey",
+    )
     files.save(cp)
     assertEquals(cp, files.load())
     who = "someone-else@portal"
@@ -198,6 +201,66 @@ class PlacementCheckpointTest {
     assertNull(files.load())
     files.save(null)
     assertTrue(!file.exists())
+  }
+
+  private val other = CaptureTemplate("dl2", "trails2", "Other", GeometryKind.Line)
+
+  @Test
+  fun aShapeIsSavedWithTheCollectionItWasDrawnIn() {
+    val a = CaptureViewModel(location, Engine(), checkpoints = store)
+    a.setTemplates(listOf(line), "c1", "Trail survey")
+    a.start()
+    a.placeAtReticle(LatLon(40.0, -75.0))
+    assertEquals("c1", store.saved?.collectionId)
+    assertEquals("Trail survey", store.saved?.collectionName)
+  }
+
+  @Test
+  fun resumingFromAnotherCollectionAsksForItAndCarriesOnOnceItsLayersArrive() {
+    store.saved = PlacementCheckpoint("dl/lines", listOf(LatLon(40.0, -75.0), LatLon(40.001, -75.0)), streamed = false, collectionId = "c1", collectionName = "Trail survey")
+    val v = CaptureViewModel(location, Engine(), checkpoints = store)
+    v.setTemplates(listOf(other), "c2", "Other collection")
+    v.loadResumable()
+    assertNotNull(v.resumable.value)
+
+    v.resume()
+    assertEquals("c1", v.openCollection.value)
+    assertEquals(CapturePhase.Idle, v.state.value.phase)
+    // The screen is still on the first collection: nothing starts.
+    v.setTemplates(listOf(other), "c2", "Other collection")
+    assertEquals(CapturePhase.Idle, v.state.value.phase)
+
+    v.setTemplates(listOf(line), "c1", "Trail survey")
+    assertEquals(CapturePhase.Placing, v.state.value.phase)
+    assertEquals(2, v.state.value.vertices.size)
+    assertNull(v.openCollection.value)
+    assertNull(v.resumable.value)
+  }
+
+  @Test
+  fun aShapeWhoseLayerCanNoLongerBeAddedToIsDroppedRatherThanOfferedAgain() {
+    store.saved = PlacementCheckpoint("dl/lines", listOf(LatLon(40.0, -75.0), LatLon(40.001, -75.0)), streamed = false, collectionId = "c1", collectionName = "Trail survey")
+    val v = CaptureViewModel(location, Engine(), checkpoints = store)
+    v.setTemplates(listOf(other), "c2", "Other collection")
+    v.loadResumable()
+    v.resume()
+    v.setTemplates(listOf(other), "c1", "Trail survey")
+    assertNull(v.resumable.value)
+    assertNull(v.openCollection.value)
+    assertNull(store.saved)
+  }
+
+  @Test
+  fun discardingFromAnotherCollectionFreesNewShapesToBeSaved() {
+    store.saved = PlacementCheckpoint("dl/lines", listOf(LatLon(40.0, -75.0), LatLon(40.001, -75.0)), streamed = false, collectionId = "c1", collectionName = "Trail survey")
+    val v = CaptureViewModel(location, Engine(), checkpoints = store)
+    v.setTemplates(listOf(other), "c2", "Other collection")
+    v.loadResumable()
+    v.discardResumable()
+    v.start()
+    v.placeAtReticle(LatLon(10.0, 10.0))
+    assertEquals("dl2/trails2", store.saved?.templateId)
+    assertEquals("c2", store.saved?.collectionId)
   }
 
   private object StreamCheck {

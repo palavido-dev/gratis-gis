@@ -3,6 +3,7 @@
 <resources>
     <string name="capture_resume_title">Continuar de onde parou?</string>
     <string name="capture_resume_body">Seu %1$s inacabado tem %2$d vértices. O app foi fechado antes de você terminar.</string>
+    <string name="capture_resume_body_elsewhere">Sua linha ou polígono inacabado em %1$s tem %2$d vértices. O app foi fechado antes de você terminar. Continuar abre essa coleção.</string>
     <string name="capture_resume_yes">Continuar</string>
     <string name="capture_resume_no">Descartar</string>
     <string name="capture_add">Adicionar feição</string>
