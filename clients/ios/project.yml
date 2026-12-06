@@ -53,6 +53,9 @@ targets:
         buildPhase: resources
       - path: ../../packages/form-schema/conformance/cases.lock.json
         buildPhase: resources
+      # The tiny vector basemap Android's tests use, to check an offline package draws.
+      - path: ../android/core/testing/src/main/resources/fixtures/basemap.pmtiles
+        buildPhase: resources
     dependencies:
       - target: GratisField
     settings:
