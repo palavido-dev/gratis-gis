@@ -72,6 +72,7 @@ import org.gratisgis.field.core.design.FieldSheet
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.device.gnss.LocationInstrumentsScreen
 import org.gratisgis.field.feature.camera.CameraScreen
+import org.gratisgis.field.feature.camera.MediaStoreGalleryCopy
 import androidx.compose.ui.graphics.Color
 import org.gratisgis.field.feature.camera.GeoFix
 import org.gratisgis.field.feature.camera.FixProvider
@@ -213,6 +214,7 @@ fun FieldApp(viewModel: HomeViewModel) {
               results = app.photoResults,
               onDone = pop,
               fixes = fixes,
+              gallery = { if (app.settings.saveToGallery) MediaStoreGalleryCopy(app.contentResolver) else null },
             )
           } else {
             // Not reachable while signed in; keeps the destination's tag either way.
@@ -247,6 +249,7 @@ fun FieldApp(viewModel: HomeViewModel) {
         val keepScreenOn by app.settings.keepScreenOnFlow.collectAsStateWithLifecycle()
         val snapToFeatures by app.settings.snapToFeaturesFlow.collectAsStateWithLifecycle()
         val gpsRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
+        val saveToGallery by app.settings.saveToGalleryFlow.collectAsStateWithLifecycle()
         PushedScreen("", pop) {
           AccountScreen(
             app.offlineEnvironment,
@@ -261,6 +264,8 @@ fun FieldApp(viewModel: HomeViewModel) {
             onSnapToFeaturesChange = { app.settings.snapToFeatures = it },
             gpsRequiredM = gpsRequiredM,
             onGpsRequiredMChange = { app.settings.gpsRequiredM = it },
+            saveToGallery = saveToGallery,
+            onSaveToGalleryChange = { app.settings.saveToGallery = it },
           )
         }
       }

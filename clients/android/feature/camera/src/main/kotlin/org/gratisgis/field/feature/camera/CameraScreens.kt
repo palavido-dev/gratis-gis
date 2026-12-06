@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,11 +96,14 @@ fun CameraScreen(
   onDone: () -> Unit,
   modifier: Modifier = Modifier,
   fixes: FixProvider = FixProvider { null },
+  /** The gallery copier while "also save photos to the gallery" is on, else null. Asked at each shot. */
+  gallery: () -> GalleryCopy? = { null },
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
   val scope = rememberCoroutineScope()
-  val saver = remember(store) { PhotoSaver(store) }
+  val currentGallery by rememberUpdatedState(gallery)
+  val saver = remember(store) { PhotoSaver(store) { currentGallery() } }
 
   var granted by remember {
     mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)

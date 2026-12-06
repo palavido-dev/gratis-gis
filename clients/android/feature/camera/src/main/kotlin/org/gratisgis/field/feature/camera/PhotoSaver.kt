@@ -22,10 +22,10 @@ import java.util.UUID
 /**
  * Turns a camera frame into a stored photo: upright, at most
  * [PhotoSizing.MAX_EDGE] on its longest side, JPEG in app-private
- * storage (never the gallery), with the position in EXIF when there is
+ * storage (the gallery too when [gallery] gives a copier, see [GalleryCopy]), with the position in EXIF when there is
  * a fix, and a `blob` row so the drain can upload it later.
  */
-class PhotoSaver(private val store: BlobStore) {
+class PhotoSaver(private val store: BlobStore, private val gallery: () -> GalleryCopy? = { null }) {
 
   suspend fun save(
     target: PhotoTarget,
@@ -38,6 +38,8 @@ class PhotoSaver(private val store: BlobStore) {
     stamp: Boolean = target.stamp,
     /** When the picture was taken, for its EXIF time. A gallery photo has its own. */
     takenAt: Instant = now,
+    /** False for a photo imported from the gallery: it is already there. */
+    copyToGallery: Boolean = true,
   ): BlobEntity = withContext(Dispatchers.IO) {
     val id = UUID.randomUUID().toString()
     val upright = upright(frame, rotationDegrees)
@@ -83,6 +85,10 @@ class PhotoSaver(private val store: BlobStore) {
     } catch (t: Throwable) {
       file.delete()
       throw t
+    }
+    // After the app's own copy is safe. The gallery copy is a courtesy: no failure of it loses or blocks the photo.
+    if (copyToGallery) {
+      runCatching { gallery()?.copy(file, row.fileName, takenAt.toEpochMilli()) }
     }
     row
   }
