@@ -169,18 +169,21 @@ final class MapTests: XCTestCase {
         var online: DownloadAPI? = portal
         let repo = MapRepository(db: db, supportDir: support, cacheDir: cache, scope: { scope }, portal: { online })
 
-        let first = try XCTUnwrap(await repo.load(collectionId: "c1"))
+        let firstLoad = await repo.load(collectionId: "c1")
+        let first = try XCTUnwrap(firstLoad)
         XCTAssertEqual(first.layers.map(\.title), ["Hydrants"], "the table is not drawn")
         XCTAssertEqual(first.onlineBasemap?.tileUrl, "https://t/{z}/{x}/{y}.png")
         XCTAssertEqual(first.packages.map(\.areaId), ["a1"], "a package whose file is gone is left out")
         XCTAssertEqual(first.packages[0].bbox, [-118, 32, -116, 34])
         XCTAssertEqual(first.packages[0].filePath, support.appendingPathComponent("packages/c1/a1.pmtiles").path)
         XCTAssertEqual(first.bounds, [-117, 33, -117, 33])
-        XCTAssertTrue(try XCTUnwrap(first.geoJson["dl1/pts"]).contains("\"g1\"") == false, "the stored feature text is passed through as is")
-        XCTAssertTrue(try XCTUnwrap(first.geoJson["dl1/pts"]).hasPrefix(#"{"type":"FeatureCollection""#))
+        let text = try XCTUnwrap(first.geoJson["dl1/pts"])
+        XCTAssertTrue(text.hasPrefix(#"{"type":"FeatureCollection""#))
+        XCTAssertTrue(text.contains(#""coordinates":[-117,33]"#), "the stored feature text is passed through as is")
 
         online = nil // the signal drops: the cached map item and basemap stand
-        let second = try XCTUnwrap(await repo.load(collectionId: "c1"))
+        let secondLoad = await repo.load(collectionId: "c1")
+        let second = try XCTUnwrap(secondLoad)
         XCTAssertEqual(second.layers.map(\.title), ["Hydrants"])
         XCTAssertEqual(second.onlineBasemap?.tileUrl, "https://t/{z}/{x}/{y}.png")
 
