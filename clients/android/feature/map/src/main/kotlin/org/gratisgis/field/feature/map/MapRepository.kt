@@ -67,6 +67,9 @@ class MapRepository(
 ) {
   private val json = Json { ignoreUnknownKeys = true }
 
+  /** The pictures on the basemap cards in the layers sheet, kept under the cache directory. */
+  val basemapPreviews: BasemapPreviews by lazy { BasemapPreviews(File(cacheDir, "basemap-previews")) }
+
   /** The collections this account has downloaded on this portal. */
   suspend fun downloadedCollections(): List<MapCollection> {
     val account = scope() ?: return emptyList()

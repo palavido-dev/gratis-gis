@@ -10979,37 +10979,37 @@
         }
       }
     },
-    "map_basemap": {
+    "map_basemaps": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Basemap"
+            "value": "Basemaps"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fond de carte"
+            "value": "Fonds de carte"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mapa base"
+            "value": "Mapas base"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hintergrundkarte"
+            "value": "Basiskarten"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mapa base"
+            "value": "Mapas base"
           }
         }
       }

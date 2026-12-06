@@ -171,7 +171,13 @@ class MapChromeTest {
     openMap()
     flow.waitForTag("capture.add")
     flow.tap("map.layers")
+    // Layers is the tab it opens on; the basemaps are one tap away, not at the foot of a long layer list.
+    flow.waitForTag("map.tab.basemaps")
+    flow.waitForTag("map.layer_list")
+    assertFalse(flow.hasTag("map.basemap_list"))
+    flow.tap("map.tab.basemaps")
     flow.waitForTag("map.basemap_list")
+    assertFalse(flow.hasTag("map.layer_list"))
     val streets = "map.basemap.00000000-0000-4000-8000-0000000000b1"
     val satellite = "map.basemap.00000000-0000-4000-8000-0000000000b2"
     flow.waitForTag(streets)
