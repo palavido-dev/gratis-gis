@@ -105,7 +105,7 @@ struct FormScreen: View {
                 Button(String(localized: "form_next")) { controller.pageKey = pages[pageIndex + 1].position }
                     .buttonStyle(.borderedProminent)
             } else {
-                Button(String(localized: "form_submit")) { submit() }
+                Button(String(localized: "form_submit")) { runSubmit() }
                     .buttonStyle(.borderedProminent)
                     .disabled(controller.submitting)
             }
@@ -117,7 +117,7 @@ struct FormScreen: View {
         if onDiscard == nil && controller.touched { confirmingDiscard = true } else { onClose() }
     }
 
-    private func submit() {
+    private func runSubmit() {
         Task {
             if await submit() { onClose() }
         }
