@@ -565,6 +565,7 @@ function QuestionField({
 function GroupField({
   q,
   response,
+  error,
   readOnly,
   onChange,
   setValue,
@@ -646,7 +647,10 @@ function GroupField({
   }
   if (keys.length > instances.length) keys.length = instances.length;
   return (
-    <fieldset className="rounded-md border border-border bg-surface-2/30 p-3">
+    <fieldset
+      className="rounded-md border border-border bg-surface-2/30 p-3"
+      data-question-id={`${path}${q.id}`}
+    >
       <legend className="px-2 text-sm font-medium text-ink-0">{q.label}</legend>
       <div className="space-y-3">
         {instances.map((inst, idx) => {
@@ -706,6 +710,11 @@ function GroupField({
             <Plus className="h-4 w-4" />
             {q.repeat.addLabel ?? `Add another ${q.label}`}
           </button>
+        ) : null}
+        {error ? (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
         ) : null}
       </div>
     </fieldset>
