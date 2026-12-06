@@ -94,6 +94,25 @@ class PortalClientTest {
   }
 
   @Test
+  fun aPresignedUrlThatAnswers401NeverGetsTheToken() = runTest {
+    val seen = mutableListOf<String?>()
+    val engine = MockEngine { request ->
+      seen += request.headers[HttpHeaders.Authorization]
+      respond(
+        "denied",
+        HttpStatusCode.Unauthorized,
+        headersOf(HttpHeaders.WWWAuthenticate to listOf("Bearer")),
+      )
+    }
+    val tokens = FakeTokens(access = "secret", refreshed = "fresher")
+    PortalClient("https://portal.example/api", tokens, engine).use { client ->
+      runCatching { client.putPresigned("https://storage.example/bucket/key?sig=1", byteArrayOf(1, 2), "image/jpeg") }
+    }
+    assertEquals("one try, no retry with a token", listOf<String?>(null), seen)
+    assertEquals(0, tokens.refreshCalls)
+  }
+
+  @Test
   fun mapsStatusesToTheSharedTaxonomy() = runTest {
     val cases = listOf(
       HttpStatusCode.Forbidden to PortalError.Auth::class,

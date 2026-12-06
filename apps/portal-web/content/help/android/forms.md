@@ -79,8 +79,9 @@ On a photo question tap **Add photo**, allow the camera when asked, and
 take as many pictures as you like. The shutter is the round button. The
 screen shows how many you have taken and has a flash control.
 **Retake** and **Delete** are on each picture, and **Done** returns to
-the form. Photos are stamped with your position when there is a fix,
-otherwise the stamp says "No location yet".
+the form. Your position is shown on the camera screen
+(it says "No location yet" without a fix) and saved in the picture's
+EXIF data. Nothing is drawn on the picture itself.
 
 **From gallery** adds a picture already on the phone instead. Removing
 a photo asks first.

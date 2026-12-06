@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Auto-backup rules. The auth prefs hold the encrypted session and
-  the PKCE verifier. They stay on the device. Other app data can
-  still be backed up.
+  the PKCE verifier. They stay on the device. So do the database and the files
+  (photos and packages): allowBackup is off for the beta, and these rules
+  keep them out should it ever be turned on.
   https://developer.android.com/guide/topics/data/autobackup
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="gratisgis.field.auth.xml" />
+    <exclude domain="database" path="." />
+    <exclude domain="file" path="." />
 </full-backup-content>

@@ -123,6 +123,26 @@ class LocationLogicTest {
   }
 
   @Test
+  fun thePhonesOwnFixSaysSoAndNamesNoReceiver() {
+    val j = fix(34.5, -117.5, 3.0, at = 10).toEngineJson()
+    assertEquals("\"device-gnss\"", j["sourceType"].toString())
+    assertNull(j["gnss"])
+  }
+
+  @Test
+  fun aReceiversFixCarriesItsDetailsAndTheyComeBack() {
+    val g = GnssDetails(
+      receiver = "R10", fixType = 4, fixTypeLabel = "RTK fixed", satellites = 18, hdop = 0.6, pdop = 1.0,
+      vdop = 0.8, correctionAgeS = 1.5, stationId = "0001", hRmsM = 0.02, vRmsM = 0.03,
+    )
+    val f = GpsFix(34.5, -117.5, 0.02, null, 0.03, null, null, 1_700_000_000_000, 55, 18, g)
+    val j = f.toEngineJson()
+    assertNull("a receiver fix is not the phone's", j["sourceType"])
+    assertEquals("\"RTK fixed\"", (j["gnss"] as kotlinx.serialization.json.JsonObject)["fixTypeLabel"].toString())
+    assertEquals(f.copy(elapsedMs = 0), GpsFix.fromEngineJson(j))
+  }
+
+  @Test
   fun aFixWithNoAccuracyIsSkippedWhenThereIsALimit() {
     val a = FixAverager(target = 2, rejectOverM = 5.0)
     assertFalse(a.add(fix(34.0, -117.0, null, 0)))

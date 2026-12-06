@@ -50,6 +50,8 @@ data class CaptureUiState(
   val stream: StreamMode = StreamMode.Off,
   /** Fixes skipped for being looser than the accuracy limit, since streaming started. */
   val streamSkipped: Int = 0,
+  /** False when the keep-alive could not start: streaming will stop when the screen locks. */
+  val streamKeptAlive: Boolean = true,
   val streamPolicy: StreamPolicy = StreamPolicy(),
   /** Set while a point placed at a too-loose fix waits for "Wait for a better fix" or "Capture anyway". */
   val accuracyWarning: AccuracyWarning? = null,
@@ -334,14 +336,25 @@ class CaptureViewModel(
     if (t.kind == GeometryKind.Point) finish(fix)
   }
 
-  /** Take the average as it stands, before the target count is reached. Nothing to take until one fix has counted. */
+  /**
+   * Take the average as it stands, before the target count is reached. With no fix counted yet (every one was
+   * worse than the limit) it takes the current fix instead, and the accuracy check below still asks about it.
+   */
   fun acceptAverage() {
-    if (averageResult == null) return
+    if (averageResult == null) {
+      val fix = freshFix()
+      if (fix == null) {
+        _state.update { it.copy(notice = CaptureNotice.NoFix) }
+        return
+      }
+      averageResult = fix
+    }
     commitAverage()
   }
 
-  /** The average's rejection limit in metres, for the "skipped" line. */
-  val rejectLimitM: Double get() = FixAverager.DEFAULT_REJECT_OVER_M
+  /** Fixes worse than this are left out of an average: the collection's requirement, else [AVERAGE_FALLBACK_REJECT_M]. */
+  var rejectLimitM: Double = AVERAGE_FALLBACK_REJECT_M
+    private set
 
   /** Check the geometry with the engine and, when it passes, hand it on. */
   fun finish(fix: GpsFix? = freshFix(), skipAccuracyGate: Boolean = false) {
@@ -444,6 +457,7 @@ class CaptureViewModel(
 
   /** The collection's required accuracy (already made stricter by the device setting), or null for the fallback limit. */
   fun setRequiredAccuracy(requiredM: Double?) {
+    rejectLimitM = requiredM ?: AVERAGE_FALLBACK_REJECT_M
     _state.update {
       it.copy(streamPolicy = it.streamPolicy.copy(maxAccuracyM = requiredM ?: StreamPolicy.FALLBACK_MAX_ACCURACY_M))
     }
@@ -463,7 +477,8 @@ class CaptureViewModel(
     recorder = StreamRecorder(s.streamPolicy)
     lastSeenFix = Long.MIN_VALUE
     _state.update { it.copy(stream = StreamMode.Running, streamSkipped = if (s.stream == StreamMode.Off) 0 else it.streamSkipped, notice = null) }
-    keepAlive.start()
+    val kept = keepAlive.start()
+    _state.update { it.copy(streamKeptAlive = kept) }
     streamJob?.cancel()
     streamJob = viewModelScope.launch {
       location.state.collect { st2 ->
@@ -532,7 +547,7 @@ class CaptureViewModel(
 
   private fun startAveraging() {
     stopAveraging()
-    val averager = FixAverager()
+    val averager = FixAverager(rejectOverM = rejectLimitM)
     _state.update { it.copy(averaging = Averaging(0, averager.target, null, 0), problems = emptyList(), notice = null) }
     averageJob = viewModelScope.launch {
       location.state.collect { st ->
@@ -575,6 +590,9 @@ class CaptureViewModel(
 
   companion object {
     const val AVERAGE_FIXES = FixAverager.DEFAULT_TARGET
+
+    /** Under trees a phone gives 6 to 15 m: with no requirement set, an average keeps fixes up to this. */
+    const val AVERAGE_FALLBACK_REJECT_M = 10.0
     /** "Undo last seconds" removes streamed vertices from this long before the newest. */
     const val UNDO_WINDOW_MS = 10_000L
     /** A streamed shape is saved after this many new vertices. */

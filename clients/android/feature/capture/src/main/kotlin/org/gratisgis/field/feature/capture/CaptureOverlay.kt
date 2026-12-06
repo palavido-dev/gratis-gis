@@ -512,7 +512,15 @@ private fun PlacementPanel(
           stringResource(R.string.capture_averaging_waiting, a.counted, a.target)
         }
         Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("capture.averaging"))
-        if (a.rejected > 0) {
+        if (a.counted == 0 && a.rejected > 0) {
+          // Nothing counts: say why and how to carry on, rather than leave the person waiting.
+          Text(
+            stringResource(R.string.capture_averaging_none, formatMetres(viewModel.rejectLimitM)),
+            style = MaterialTheme.typography.bodySmall,
+            color = Contour.colors.warn,
+            modifier = Modifier.testTag("capture.averaging_none"),
+          )
+        } else if (a.rejected > 0) {
           Text(
             stringResource(R.string.capture_averaging_skipped, a.rejected, formatMetres(viewModel.rejectLimitM)),
             style = MaterialTheme.typography.bodySmall,
@@ -558,7 +566,6 @@ private fun PointCommits(ui: CaptureUiState, gpsReady: Boolean, metres: String?,
     if (ui.averaging != null) {
       Button(
         onClick = vm::acceptAverage,
-        enabled = ui.averaging.counted > 0,
         modifier = Modifier.weight(1f).heightIn(min = Spacing.commitButton).testTag("capture.accept_now"),
       ) { Text(stringResource(R.string.capture_accept_now)) }
     } else {
@@ -667,6 +674,14 @@ private fun StreamControls(ui: CaptureUiState, gpsReady: Boolean, vm: CaptureVie
       style = MaterialTheme.typography.bodySmall,
       modifier = Modifier.testTag("capture.stream_status"),
     )
+    if (streaming && !ui.streamKeptAlive) {
+      Text(
+        stringResource(R.string.capture_stream_no_background),
+        style = MaterialTheme.typography.bodySmall,
+        color = Contour.colors.warn,
+        modifier = Modifier.testTag("capture.stream_no_background"),
+      )
+    }
     if (ui.streamSkipped > 0) {
       Text(
         pluralStringResource(R.plurals.capture_stream_skipped, ui.streamSkipped, ui.streamSkipped, formatMetres(ui.streamPolicy.maxAccuracyM ?: StreamPolicy.FALLBACK_MAX_ACCURACY_M)),
@@ -676,10 +691,28 @@ private fun StreamControls(ui: CaptureUiState, gpsReady: Boolean, vm: CaptureVie
       )
     }
   }
+  // The notification that keeps streaming going with the screen off needs its permission (Android 13 and up):
+  // asked as streaming starts, and streaming starts whatever the answer.
+  val context = LocalContext.current
+  var afterAsk by remember { mutableStateOf<(() -> Unit)?>(null) }
+  val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    afterAsk?.invoke()
+    afterAsk = null
+  }
+  fun begin(go: () -> Unit) {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+      context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+    ) {
+      afterAsk = go
+      notificationLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    } else {
+      go()
+    }
+  }
   Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.fillMaxWidth()) {
     when (ui.stream) {
       StreamMode.Off -> FilledTonalButton(
-        onClick = vm::startStream,
+        onClick = { begin(vm::startStream) },
         enabled = gpsReady && !ui.busy,
         modifier = Modifier.weight(1f).testTag("capture.stream_start"),
       ) { Text(stringResource(R.string.capture_stream_start)) }
@@ -688,7 +721,7 @@ private fun StreamControls(ui: CaptureUiState, gpsReady: Boolean, vm: CaptureVie
         modifier = Modifier.weight(1f).testTag("capture.stream_pause"),
       ) { Text(stringResource(R.string.capture_stream_pause)) }
       StreamMode.Paused -> FilledTonalButton(
-        onClick = vm::resumeStream,
+        onClick = { begin(vm::resumeStream) },
         enabled = gpsReady && !ui.busy,
         modifier = Modifier.weight(1f).testTag("capture.stream_resume"),
       ) { Text(stringResource(R.string.capture_stream_resume)) }

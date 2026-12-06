@@ -2581,6 +2581,41 @@
         }
       }
     },
+    "capture_averaging_none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing has counted yet: every fix is worse than %1$@ m. Move to open sky, or tap Accept now to use the current fix (it will ask if it is too loose)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun point retenu : tous sont moins précis que %1$@ m. Allez à ciel ouvert, ou touchez Accepter maintenant pour utiliser le point actuel (il demandera confirmation s'il est trop imprécis)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todavía no cuenta ninguna: todas las posiciones son peores que %1$@ m. Vaya a cielo abierto o toque Aceptar ahora para usar la posición actual (preguntará si es demasiado imprecisa)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nichts gezählt: Jede Position ist schlechter als %1$@ m. Gehen Sie unter freien Himmel oder tippen Sie auf Jetzt übernehmen, um die aktuelle Position zu nutzen (bei zu geringer Genauigkeit wird nachgefragt)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada contou ainda: todas as posições são piores que %1$@ m. Vá para céu aberto ou toque em Aceitar agora para usar a posição atual (ele perguntará se estiver imprecisa demais)."
+          }
+        }
+      }
+    },
     "capture_averaging_skipped": {
       "extractionState": "manual",
       "localizations": {
@@ -4187,6 +4222,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Permitir localização precisa"
+          }
+        }
+      }
+    },
+    "capture_stream_no_background": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Streaming will stop when the screen locks. Allow precise location for the app to keep it going."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'enregistrement continu s'arrêtera au verrouillage de l'écran. Autorisez la position précise pour qu'il continue."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La captura continua se detendrá al bloquear la pantalla. Permita la ubicación precisa para que siga."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Streaming endet, sobald der Bildschirm sich sperrt. Erlauben Sie den genauen Standort, damit es weiterläuft."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A captura contínua vai parar quando a tela bloquear. Permita a localização precisa para que ela continue."
           }
         }
       }
@@ -12671,6 +12741,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Este aparelho não tem bússola. Ande alguns passos e a seta seguirá sua direção."
+          }
+        }
+      }
+    },
+    "navigate_stale": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPS signal lost. Waiting for a new fix."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signal GPS perdu. En attente d'un nouveau point."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Señal GPS perdida. Esperando una nueva posición."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPS-Signal verloren. Warten auf eine neue Position."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sinal de GPS perdido. Aguardando uma nova posição."
           }
         }
       }

@@ -15,6 +15,14 @@ class NavigationTest {
   private fun geo(text: String) = Json.parseToJsonElement(text).jsonObject
 
   @Test
+  fun aFixOlderThanTheStaleLimitIsNotSteeredBy() {
+    val fix = org.gratisgis.field.core.location.GpsFix(lat = 1.0, lon = 2.0, accuracyM = 4.0, fixAtMs = 0, elapsedMs = 100_000)
+    assertNotNull(Navigation.liveFix(fix, 100_000 + 9_000))
+    assertNull(Navigation.liveFix(fix, 100_000 + 11_000))
+    assertNull(Navigation.liveFix(null, 5))
+  }
+
+  @Test
   fun aDegreeOfLatitudeIsAbout111Km() {
     assertEquals(111_195.0, Navigation.distanceMetres(LatLon(0.0, 0.0), LatLon(1.0, 0.0)), 300.0)
   }

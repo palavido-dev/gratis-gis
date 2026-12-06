@@ -7,11 +7,12 @@ package org.gratisgis.field.feature.capture
  * [start] is only called from a tap in the visible app, which is what lets a location service start.
  */
 interface StreamKeepAlive {
-  fun start()
+  /** Returns false when it could not start (no precise location), so streaming will stop with the screen lock. */
+  fun start(): Boolean
   fun stop()
 
   object None : StreamKeepAlive {
-    override fun start() = Unit
+    override fun start() = true
     override fun stop() = Unit
   }
 }

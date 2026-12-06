@@ -47,7 +47,7 @@ A Bluetooth or USB GNSS receiver can replace the phone's position.
 ## Track log
 
 **Track log** records your route, and keeps recording with the screen off.
-While it runs a notification shows the point count and elapsed time,
+While it runs a notification shows the point count and the distance so far,
 with a **Stop** button. Allow location first.
 
 Finished tracks appear under **Recent tracks**, each with **Share GPX**

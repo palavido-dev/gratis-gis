@@ -66,7 +66,17 @@ fun NavigateOverlay(
     val fast = location.requestFastUpdates()
     onDispose { fast.close() }
   }
-  val fix = loc.fix?.takeIf { loc.permissionGranted }
+  // The age of a fix is read against a clock that ticks, so a signal that drops shows within a second or two.
+  var nowMs by remember { mutableStateOf(location.nowElapsedMs()) }
+  androidx.compose.runtime.LaunchedEffect(location) {
+    while (true) {
+      nowMs = location.nowElapsedMs()
+      kotlinx.coroutines.delay(1_000)
+    }
+  }
+  val heldFix = loc.fix?.takeIf { loc.permissionGranted }
+  val fix = Navigation.liveFix(heldFix, nowMs)
+  val stale = heldFix != null && fix == null
   val here = fix?.let { LatLon(it.lat, it.lon) }
   val compass = rememberCompass(here)
   val samples = remember { ArrayList<Double>() }
@@ -88,6 +98,7 @@ fun NavigateOverlay(
   val roughGps = accuracy != null && distance != null && accuracy > maxOf(10.0, distance / 2)
 
   val distanceText = when {
+    stale -> stringResource(R.string.navigate_stale)
     here == null -> stringResource(R.string.navigate_waiting)
     arrived -> stringResource(R.string.navigate_arrived)
     else -> Measure.formatLength(distance ?: 0.0)

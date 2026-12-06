@@ -65,6 +65,9 @@ desk:
   public origin plus `/items/<id>/field`).
 - Or **copy the link** and send it.
 
+**iPhone:** the browser field app does not keep drafts yet. Finish a
+record before you leave the page or reload it, or what you typed is lost.
+
 Collectors must be able to sign in (or already have a session) on
 that phone. Sharing the data collection item controls who can open
 the deployment; editing still follows each data layer's permissions.

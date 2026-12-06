@@ -56,7 +56,8 @@ class StreamCaptureTest {
   private class CountingKeepAlive : StreamKeepAlive {
     var starts = 0
     var stops = 0
-    override fun start() { starts++ }
+    var canStart = true
+    override fun start(): Boolean { starts++; return canStart }
     override fun stop() { stops++ }
   }
 
@@ -71,6 +72,23 @@ class StreamCaptureTest {
     val stopsBefore = k.stops
     v.pauseStream()
     assertEquals(stopsBefore + 1, k.stops)
+  }
+
+  @Test
+  fun aKeepAliveThatCouldNotStartIsReportedSoTheScreenCanWarn() {
+    val k = CountingKeepAlive().also { it.canStart = false }
+    val v = CaptureViewModel(location, Engine(), k)
+    v.setTemplates(listOf(line))
+    v.start()
+    assertTrue(v.state.value.streamKeptAlive)
+    v.startStream()
+    assertTrue("streaming still runs, but the person is told", v.state.value.stream == StreamMode.Running)
+    assertTrue(!v.state.value.streamKeptAlive)
+    // A later start that works clears the warning.
+    v.pauseStream()
+    k.canStart = true
+    v.resumeStream()
+    assertTrue(v.state.value.streamKeptAlive)
   }
 
   @Test

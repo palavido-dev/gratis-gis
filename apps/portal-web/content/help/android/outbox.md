@@ -51,8 +51,9 @@ reason. **Retry** puts it back in line. **Discard** deletes it from the
 phone (tap twice to confirm). It counts in the summary until you decide.
 
 **Sync now** sends everything waiting. Sending also happens in the
-background when a connection returns. Photos upload after the record
-they belong to.
+background when a connection returns. Photos taken inside a form's photo
+question go up before the record, in the same send. Photos added to the
+record itself (its attachments) follow the record.
 
 ## Resolving a conflict
 

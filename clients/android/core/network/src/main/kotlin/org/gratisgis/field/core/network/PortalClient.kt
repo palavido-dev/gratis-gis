@@ -8,7 +8,9 @@ import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.auth.Auth
+import io.ktor.client.plugins.auth.AuthCircuitBreaker
 import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -65,13 +67,22 @@ class PortalClient(
       requestTimeoutMillis = 60_000
       socketTimeoutMillis = 60_000
     }
+    // Auth also answers a 401 challenge by adding the token and retrying, whatever the host. A request to
+    // anything but the API (a presigned storage URL) is marked so Auth leaves it alone, challenge or not.
+    install(
+      createClientPlugin("ApiHostOnly") {
+        onRequest { request, _ ->
+          if (!isApiUrl(apiBaseUrl, request.url.build())) request.attributes.put(AuthCircuitBreaker, Unit)
+        }
+      },
+    )
     install(Auth) {
       bearer {
         loadTokens { tokens.accessToken()?.let { BearerTokens(it, "") } }
         refreshTokens { tokens.refreshAccessToken()?.let { BearerTokens(it, "") } }
         // Presigned PUTs to the storage host must not carry the
         // header (it invalidates the signature); only the api host
-        // gets it.
+        // gets it, up front or after a 401 (see ApiHostOnly above).
         sendWithoutRequest { request -> isApiUrl(apiBaseUrl, request.url.build()) }
       }
     }
@@ -304,8 +315,8 @@ class PortalClient(
    *
    * The URL is signed (SigV4), so an Authorization header would break
    * it, and the portal's token must not go to the storage host anyway.
-   * The client only sends the bearer token to the API host
-   * (`sendWithoutRequest` above) and this URL is not under it; the
+   * The client sends the bearer token only to the API host, and a 401
+   * from this URL does not change that (`ApiHostOnly` above); the
    * Content-Type must be the one that was presigned.
    */
   suspend fun putPresigned(uploadUrl: String, bytes: ByteArray, contentType: String) {

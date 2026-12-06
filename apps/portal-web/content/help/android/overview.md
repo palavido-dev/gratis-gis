@@ -52,7 +52,8 @@ a downloaded collection stays on the phone until you remove it.
 ## What it does not do yet
 
 - It is **Android only**. There is no iPhone or Windows version. iPhone
-  users can use the browser-based field app.
+  users can use the browser-based field app. It does not keep drafts yet,
+  so finish a record before leaving the page or reloading it.
 - It is **not on Google Play**. You install a signed file from the
   GitHub releases page. See [Install the Android field app](/help/items/field-app-android).
 - A collection that has **no map** (a form on its own) is left out of

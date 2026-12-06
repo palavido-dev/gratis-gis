@@ -100,6 +100,11 @@ export interface GpsPosition {
   /** Satellites used by the device's own receiver. An external receiver's count is in `gnss`. */
   satellites?: number | null;
   gnss?: GpsGnssDetails;
+  /**
+   * Where a position without `gnss` came from. The web client leaves it out (the browser's geolocation);
+   * the Android app sends 'device-gnss' for the phone's own receiver. An external receiver is `gnss`.
+   */
+  sourceType?: 'browser-geolocation' | 'device-gnss';
 }
 
 type GpsSlot =
@@ -230,7 +235,7 @@ function valueForSlot(
     case 'fix_at':
       return new Date(pos.fixAt).toISOString();
     case 'src_type':
-      return g ? 'external-gnss' : 'browser-geolocation';
+      return g ? 'external-gnss' : (pos.sourceType ?? 'browser-geolocation');
     case 'src_type_code':
       return g ? 3 : 2;
     case 'capture':

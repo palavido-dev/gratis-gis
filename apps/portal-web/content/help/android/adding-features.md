@@ -70,8 +70,12 @@ settings so you can turn on precise location.
 **My location** collects ten GPS fixes and uses their average, which
 smooths out jitter. Hold still while it counts. It shows how many it has
 and the current accuracy. **Accept now** uses what it has so far.
-Fixes whose accuracy is worse than a limit (shown on screen) are
-skipped, and the panel tells you how many.
+Fixes whose accuracy is worse than a limit are skipped, and the panel
+tells you how many. The limit is the collection's GPS accuracy
+requirement, or 10 m when it has none. If every fix is worse than the
+limit, the panel says nothing has counted yet. Move to open sky, or tap
+**Accept now** to use the current fix: it asks before keeping one that
+is looser than the requirement.
 
 ![Averaging, with skipped fixes counted](/help/android/1e-averaging-skipped.png)
 
@@ -137,9 +141,13 @@ unit, chosen by your phone's region.)
 - When you tap **Finish**, runs of streamed vertices are thinned to
   about 0.5 m, so a straight stretch is not hundreds of points. Both ends
   and every vertex you placed by hand are kept.
-- Streaming keeps going with the screen off or another app in front. While
-  it runs, a **Streaming a line** notification says so. Open the app from it
-  to pause or finish. It stops when you pause, finish or cancel.
+- Streaming keeps going with the screen off or another app in front, but
+  only with **precise location** allowed for the app (an external receiver
+  alone is not enough, and neither is "Approximate"). If it cannot, the panel
+  says streaming will stop when the screen locks. Android 13 and later also
+  asks to allow notifications as streaming starts; while it runs, a
+  **Streaming a line** notification says so. Open the app from it to pause or
+  finish. It stops when you pause, finish or cancel.
 
 Length or area and the vertex count update as vertices arrive.
 
