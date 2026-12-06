@@ -2234,6 +2234,7 @@ export const de: Partial<CatalogShape> = {
     navTitle: 'Navigieren zu {name}',
     navHeadingTo: 'Unterwegs zu',
     navWaitingForGps: 'Warten auf GPS',
+    navSignalLost: 'GPS-Signal verloren. Warten auf eine neue Position.',
     navArrived: 'Sie sind da',
     navAccuracy: 'GPS-Genauigkeit ±{value}',
     navStop: 'Navigation beenden',

@@ -7,11 +7,17 @@ import {
   compassFromEvent,
   formatNavDistance,
   haversineM,
+  isStaleFix,
   navigationTarget,
   signedTurn,
 } from './navigate-math';
 
 describe('navigate math', () => {
+  it('calls a fix stale after fifteen seconds, not before', () => {
+    expect(isStaleFix(1_000, 1_000 + 14_000)).toBe(false);
+    expect(isStaleFix(1_000, 1_000 + 16_000)).toBe(true);
+    expect(isStaleFix(1_000, 1_000 + 3_000, 2_000)).toBe(true);
+  });
   it('measures about 111 km per degree of latitude', () => {
     expect(haversineM([0, 0], [0, 1])).toBeGreaterThan(111000);
     expect(haversineM([0, 0], [0, 1])).toBeLessThan(111400);

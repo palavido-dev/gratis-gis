@@ -82,6 +82,8 @@ export type FormModalState =
       featureId: string;
       geometry: GeoJSON.Geometry | null;
       presetAttributes: Record<string, string>;
+      /** Whether the point was placed at the GPS fix or by hand. */
+      placement?: 'gps' | 'hand';
     }
   | {
       layer: EditableLayer;
