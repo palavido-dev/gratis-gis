@@ -24,7 +24,18 @@ import {
   type FieldRef,
   type MapLayerFilter,
   type ResolvedPickLists,
+  relatedChildLinks,
+  relatedLinkOf,
+  type RelatedLink,
 } from '@gratis-gis/shared-types';
+import {
+  isBlankKey,
+  isParentKey,
+  parentMissingError,
+  parentRequiredError,
+  recordsExistError,
+  type RelatedCount,
+} from './related-records.js';
 
 import {
   assertInsideOwnEditWindow,
@@ -173,7 +184,21 @@ const MAX_SYNC_CONFLICTS = 50;
 export interface LayerSchema {
   fields: FeatureField[];
   pickLists: ResolvedPickLists;
+  /**
+   * The layer's related-records links: its parent (when it is a
+   * related table) and its related tables (when it is a parent).
+   * Absent when the item could not be read.
+   */
+  relations?: LayerRelations;
 }
+
+export interface LayerRelations {
+  parent: RelatedLink | null;
+  children: RelatedLink[];
+}
+
+/** Most related records one parent delete will cascade over. */
+const MAX_CASCADE_ROWS = 50_000;
 
 /** One `loadLayerSchema` answer plus what it must be checked against. */
 interface LayerSchemaMemo {
@@ -395,20 +420,30 @@ export class DataLayerFeaturesService {
     const d = data as { version?: unknown; layers?: unknown };
     if (d.version !== 3 || !Array.isArray(d.layers)) return empty;
 
-    const layer = (d.layers as Array<Record<string, unknown>>).find(
-      (l) => l && typeof l === 'object' && l.id === layerId,
+    const allLayers = (d.layers as Array<Record<string, unknown>>).filter(
+      (l): l is Record<string, unknown> & { id: string } =>
+        !!l && typeof l === 'object' && typeof l.id === 'string',
     );
-    const rawFields = layer?.fields;
-    if (!Array.isArray(rawFields) || rawFields.length === 0) return empty;
-    const fields = rawFields.filter(
-      (f): f is FeatureField =>
-        !!f &&
-        typeof f === 'object' &&
-        typeof (f as FeatureField).name === 'string' &&
-        (f as FeatureField).name.length > 0,
-    );
-    if (fields.length === 0) return empty;
+    const layer = allLayers.find((l) => l.id === layerId);
+    const relations: LayerRelations = {
+      parent: relatedLinkOf(allLayers, layerId),
+      children: relatedChildLinks(allLayers, layerId),
+    };
     const stamps: Record<string, number> = { [itemId]: item.updatedAt.getTime() };
+    const rawFields = layer?.fields;
+    const fields = Array.isArray(rawFields)
+      ? rawFields.filter(
+          (f): f is FeatureField =>
+            !!f &&
+            typeof f === 'object' &&
+            typeof (f as FeatureField).name === 'string' &&
+            (f as FeatureField).name.length > 0,
+        )
+      : [];
+    // A layer with no fields still answers its relations (a related
+    // table may declare only its key); like any empty schema it is one
+    // read, so not memoized.
+    if (fields.length === 0) return { schema: { fields: [], pickLists: {}, relations }, stamps: null };
 
     const refDomains = fields
       .map((f) => f.domain)
@@ -429,7 +464,7 @@ export class DataLayerFeaturesService {
     const refIds = [
       ...new Set(refDomains.map((d) => d.pickListItemId).filter((id) => isUuid(id))),
     ];
-    if (refIds.length === 0) return { schema: { fields, pickLists: {} }, stamps };
+    if (refIds.length === 0) return { schema: { fields, pickLists: {}, relations }, stamps };
 
     // Resolve the referenced lists AS THE LAYER'S OWNER would see them.
     //
@@ -486,7 +521,7 @@ export class DataLayerFeaturesService {
         .filter((e) => e && (typeof e.code === 'string' || typeof e.code === 'number'))
         .map((e) => ({ code: e.code as string | number }));
     }
-    return { schema: { fields, pickLists }, stamps };
+    return { schema: { fields, pickLists, relations }, stamps };
   }
 
   /**
@@ -560,9 +595,11 @@ export class DataLayerFeaturesService {
     opts: { schema?: LayerSchema; context?: string } = {},
   ): Promise<Array<Record<string, unknown> | undefined>> {
     const originals = inputs.map((f) => f.properties);
-    const { fields, pickLists } =
+    const { fields, pickLists, relations } =
       opts.schema ?? (await this.loadLayerSchema(itemId, layerId));
     if (fields.length === 0) return originals;
+    // The parent key is not a declared field; it is the relationship.
+    const keyColumn = relations?.parent?.fkColumn;
 
     const declaresSubmittedBy = fields.some((f) => f.name === 'submitted_by');
     const declaresSubmittedAt = fields.some((f) => f.name === 'submitted_at');
@@ -607,18 +644,168 @@ export class DataLayerFeaturesService {
           rowLabel(i) + describeViolations(result.violations),
         );
       }
-      if (result.unknownFields.length > 0) {
-        const key = `${itemId}:${layerId}:${[...result.unknownFields].sort().join(',')}`;
+      const unknownFields = result.unknownFields.filter((k) => k !== keyColumn);
+      if (unknownFields.length > 0) {
+        const key = `${itemId}:${layerId}:${[...unknownFields].sort().join(',')}`;
         if (!this.reportedUnknownKeys.has(key)) {
           if (this.reportedUnknownKeys.size > 5000) this.reportedUnknownKeys.clear();
           this.reportedUnknownKeys.add(key);
           this.log.warn(
-            `data_layer:${itemId}:${layerId} received keys its schema does not declare: ${result.unknownFields.join(', ')} (preserved, not enforced)`,
+            `data_layer:${itemId}:${layerId} received keys its schema does not declare: ${unknownFields.join(', ')} (preserved, not enforced)`,
           );
         }
       }
       return result.value;
     });
+  }
+
+  /**
+   * Related tables: every record must carry its parent's global id,
+   * and that id must name a live feature of the parent layer. One
+   * lookup per batch of keys. Throws 422 with a code the clients
+   * branch on (see RELATED_ERROR_CODES), naming the row in a batch.
+   *
+   * `keys` is positional: one entry per record being created (its key
+   * value, possibly absent). `pending` holds ids of parents being
+   * created in the same request (FeatureServer applyEdits), which do
+   * not exist yet but will in the same transaction.
+   *
+   * The parent is looked up without the caller's share scope on
+   * purpose: whether a site exists does not depend on who is looking,
+   * and a collector limited to their own rows still adds visits to a
+   * site somebody else mapped.
+   */
+  private async assertParentKeys(
+    itemId: string,
+    schema: LayerSchema,
+    keys: readonly unknown[],
+    opts: { pending?: ReadonlySet<string>; context?: string } = {},
+  ): Promise<void> {
+    const problem = await this.findParentKeyProblem(itemId, schema, keys, opts.pending);
+    if (!problem) return;
+    const prefix = opts.context
+      ? `${opts.context}: `
+      : keys.length > 1
+        ? `Row ${problem.index + 1}: `
+        : '';
+    const link = schema.relations!.parent!;
+    throw problem.kind === 'required'
+      ? parentRequiredError(prefix, link.recordName)
+      : parentMissingError(prefix, keys[problem.index]);
+  }
+
+  /** The first bad key in `keys`, or null. See `assertParentKeys`. */
+  private async findParentKeyProblem(
+    itemId: string,
+    schema: LayerSchema,
+    keys: readonly unknown[],
+    pending?: ReadonlySet<string>,
+  ): Promise<{ index: number; kind: 'required' | 'missing' } | null> {
+    const link = schema.relations?.parent;
+    if (!link) return null;
+    const live = await this.liveParentIds(
+      itemId,
+      link,
+      keys.filter((k): k is string => isParentKey(k) && !(pending?.has(k) ?? false)),
+    );
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (isBlankKey(k)) return { index: i, kind: 'required' };
+      if (!isParentKey(k)) return { index: i, kind: 'missing' };
+      if (pending?.has(k)) continue;
+      if (!live.has(k.toLowerCase())) return { index: i, kind: 'missing' };
+    }
+    return null;
+  }
+
+  /** Which of `ids` are live features of the link's parent layer (lowercased). */
+  private async liveParentIds(
+    itemId: string,
+    link: RelatedLink,
+    ids: readonly string[],
+  ): Promise<Set<string>> {
+    const unique = [...new Set(ids.map((id) => id.toLowerCase()))];
+    const out = new Set<string>();
+    for (let i = 0; i < unique.length; i += 1000) {
+      const chunk = unique.slice(i, i + 1000);
+      const page = await this.dataLayer.listFeatures({
+        itemId,
+        layerId: link.parentLayerId,
+        entityIds: chunk,
+        limit: chunk.length,
+      });
+      for (const f of page.features) out.add(String(f.id).toLowerCase());
+    }
+    return out;
+  }
+
+  /**
+   * What deleting `ids` from `layerId` does to related records: the
+   * live related records per table (all rows, whoever created them),
+   * and the records a cascade retires, following related tables of
+   * related tables by their own rules. A 'keep' table is left alone
+   * and its own related tables with it.
+   */
+  async planRelatedDelete(
+    itemId: string,
+    layerId: string,
+    ids: readonly string[],
+    schema?: LayerSchema,
+  ): Promise<{
+    counts: RelatedCount[];
+    cascade: Array<{ layerId: string; ids: string[]; geometries: unknown[]; isTable: boolean }>;
+  }> {
+    const counts: RelatedCount[] = [];
+    const cascade: Array<{ layerId: string; ids: string[]; geometries: unknown[]; isTable: boolean }> = [];
+    let total = 0;
+    const visit = async (lid: string, parentIds: readonly string[], s: LayerSchema | undefined) => {
+      if (parentIds.length === 0) return;
+      const sch = s ?? (await this.loadLayerSchema(itemId, lid));
+      for (const link of sch.relations?.children ?? []) {
+        if (link.onParentDelete === 'keep') continue;
+        const found: Array<{ id: string; geometry: unknown }> = [];
+        for (let i = 0; i < parentIds.length; i += 1000) {
+          const page = await this.dataLayer.listFeatures({
+            itemId,
+            layerId: link.childLayerId,
+            parentFkAnyFilter: { column: link.fkColumn, parentIds: parentIds.slice(i, i + 1000) },
+            limit: MAX_CASCADE_ROWS + 1,
+            ...(link.isTable ? { isTable: true } : {}),
+          });
+          for (const f of page.features) found.push({ id: String(f.id), geometry: f.geometry });
+        }
+        if (found.length === 0) continue;
+        total += found.length;
+        if (total > MAX_CASCADE_ROWS) {
+          throw new BadRequestException(
+            `This feature has more than ${MAX_CASCADE_ROWS.toLocaleString('en-US')} related records. Delete them in smaller groups first.`,
+          );
+        }
+        const existing = counts.find((c) => c.layerId === link.childLayerId);
+        if (existing) existing.count += found.length;
+        else {
+          counts.push({
+            layerId: link.childLayerId,
+            label: link.label,
+            recordName: link.recordName,
+            count: found.length,
+            onParentDelete: link.onParentDelete === 'block' ? 'block' : 'delete',
+          });
+        }
+        if (link.onParentDelete === 'delete') {
+          const ids2 = found.map((f) => f.id);
+          cascade.push({
+            layerId: link.childLayerId,
+            ids: ids2,
+            geometries: found.map((f) => f.geometry),
+            isTable: link.isTable,
+          });
+          await visit(link.childLayerId, ids2, undefined);
+        }
+      }
+    };
+    await visit(layerId, ids, schema);
+    return { counts, cascade };
   }
 
   /** Current-state feature collection for a layer. Supports bbox
@@ -835,7 +1022,12 @@ export class DataLayerFeaturesService {
     // Schema check before anything is written, in 'create' mode so a
     // required field the caller omitted entirely is caught here rather
     // than surfacing later as an empty column nobody can explain.
-    const validated = await this.validateAll(itemId, layerId, inputs, 'create', user);
+    const schema = await this.loadLayerSchema(itemId, layerId);
+    const validated = await this.validateAll(itemId, layerId, inputs, 'create', user, { schema });
+    const fk = schema.relations?.parent?.fkColumn;
+    if (fk !== undefined) {
+      await this.assertParentKeys(itemId, schema, validated.map((p) => p?.[fk]));
+    }
     const committed = await this.dataLayer.commitLayerSync(
       itemId,
       layerId,
@@ -1039,9 +1231,14 @@ export class DataLayerFeaturesService {
     // importer is exactly where bad data has historically entered (the
     // numeric osm_id in a text-declared column came in this way), so
     // exempting it would leave the hole open at the widest point.
+    const layerSchema = schema ?? (await this.loadLayerSchema(itemId, layerId));
     const validated = await this.validateAll(itemId, layerId, inputs, 'create', user, {
-      ...(schema ? { schema } : {}),
+      schema: layerSchema,
     });
+    const fk = layerSchema.relations?.parent?.fkColumn;
+    if (fk !== undefined) {
+      await this.assertParentKeys(itemId, layerSchema, validated.map((p) => p?.[fk]));
+    }
     const args: CreateFeatureArgs[] = inputs.map((f, i) => ({
       itemId,
       layerId,
@@ -1543,6 +1740,17 @@ export class DataLayerFeaturesService {
               ),
             }
           : base;
+      // Changing a related record's parent key (or clearing it) is
+      // checked like a create. An edit that leaves the key alone is
+      // never refused, so a record saved before keys were checked
+      // stays editable.
+      if (patchProps !== undefined) {
+        const schema = await this.loadLayerSchema(itemId, layerId);
+        const fk = schema.relations?.parent?.fkColumn;
+        if (fk !== undefined && fk in patchProps && patchProps[fk] !== base[fk]) {
+          await this.assertParentKeys(itemId, schema, [nextProps[fk]]);
+        }
+      }
 
       const nextGeometry: GeoJsonGeometry | null = isTable
         ? null
@@ -1673,7 +1881,14 @@ export class DataLayerFeaturesService {
     layerId: string,
     user: AuthUser,
     batch: EditBatch,
-    opts: { shareScope?: FeatureScopeFilter; isTable?: boolean; ownRowOnlyFields?: ReadonlySet<string> },
+    opts: {
+      shareScope?: FeatureScopeFilter;
+      isTable?: boolean;
+      ownRowOnlyFields?: ReadonlySet<string>;
+      /** Global ids of features every layer of the request adds, so a
+       *  related record may name a parent added in the same call. */
+      pendingParentIds?: ReadonlySet<string>;
+    },
   ): Promise<EditPlan> {
     const isTable = opts.isTable === true;
     const adds: EditOutcome[] = batch.adds.map(() => ({ ok: true }));
@@ -1702,6 +1917,26 @@ export class DataLayerFeaturesService {
       } catch (err) {
         failEdit(adds, i, 1000, messageOf(err));
         addProps.push(undefined);
+      }
+    }
+    const parentLink = schema.relations?.parent;
+    const pending = opts.pendingParentIds
+      ? new Set([...opts.pendingParentIds].map((id) => id.toLowerCase()))
+      : undefined;
+    const keyFailure = async (key: unknown): Promise<string | null> => {
+      const problem = await this.findParentKeyProblem(itemId, schema, [
+        typeof key === 'string' ? key.toLowerCase() : key,
+      ], pending);
+      if (!problem) return null;
+      return problem.kind === 'required'
+        ? `A ${parentLink!.recordName.toLowerCase()} record has to belong to a feature.`
+        : 'The feature this record belongs to does not exist, or was deleted.';
+    };
+    if (parentLink) {
+      for (let i = 0; i < batch.adds.length; i++) {
+        if (!adds[i]!.ok) continue;
+        const msg = await keyFailure(addProps[i]?.[parentLink.fkColumn]);
+        if (msg) failEdit(adds, i, 1000, msg);
       }
     }
 
@@ -1743,6 +1978,17 @@ export class DataLayerFeaturesService {
           given !== undefined
             ? ((await this.validateAll(itemId, layerId, [{ properties: given }], 'patch', user, { schema }))[0] ?? given)
             : {};
+        if (parentLink && parentLink.fkColumn in patch) {
+          const before = cur.properties[parentLink.fkColumn];
+          const after = (patch as Record<string, unknown>)[parentLink.fkColumn];
+          if (after !== before) {
+            const msg = await keyFailure(after);
+            if (msg) {
+              failEdit(updates, i, 1000, msg);
+              continue;
+            }
+          }
+        }
         const head = cur.properties._observation_id;
         updateWrites.push({
           i,
@@ -1769,8 +2015,30 @@ export class DataLayerFeaturesService {
         continue;
       }
       touched.add(id);
+      // ArcGIS Pro and QGIS warn on their own, so a 'delete' table
+      // cascades here like an Esri composite relationship; a 'block'
+      // table refuses the delete.
+      let cascade: EditPlan['deleteWrites'][number]['cascade'];
+      if ((schema.relations?.children.length ?? 0) > 0) {
+        try {
+          const plan = await this.planRelatedDelete(itemId, layerId, [id], schema);
+          if (plan.counts.some((c) => c.onParentDelete === 'block')) {
+            failEdit(deletes, i, 1000, String((recordsExistError(plan.counts).getResponse() as { message: string }).message));
+            continue;
+          }
+          if (plan.cascade.length > 0) cascade = plan.cascade;
+        } catch (err) {
+          failEdit(deletes, i, 1000, messageOf(err));
+          continue;
+        }
+      }
       const head = cur.properties._observation_id;
-      deleteWrites.push({ i, before: cur.geometry, ...(typeof head === 'string' ? { head } : {}) });
+      deleteWrites.push({
+        i,
+        before: cur.geometry,
+        ...(typeof head === 'string' ? { head } : {}),
+        ...(cascade ? { cascade } : {}),
+      });
     }
 
     return { layerId, isTable, batch, addProps, updateWrites, deleteWrites, adds, updates, deletes };
@@ -1816,7 +2084,12 @@ export class DataLayerFeaturesService {
 
     const principal = { sub: user.id, displayName: user.username ?? '' };
     const conflict = new Error('applyEdits conflict');
-    const layerIds = [...new Set(plans.map((p) => p.layerId))];
+    const layerIds = [
+      ...new Set([
+        ...plans.map((p) => p.layerId),
+        ...plans.flatMap((p) => p.deleteWrites.flatMap((d) => (d.cascade ?? []).map((c) => c.layerId))),
+      ]),
+    ];
     try {
       await this.dataLayer.commitLayersSync(itemId, layerIds, async ({ tx, sourceFor }) => {
         const wroteLayers = new Set<string>();
@@ -1883,6 +2156,13 @@ export class DataLayerFeaturesService {
               failEdit(p.deletes, d.i, 1000, 'Someone else changed this feature since it was read. Refresh and try again.');
             } else {
               wroteLayers.add(layerId);
+              for (const c of d.cascade ?? []) {
+                await this.dataLayer.writeFeaturesDelete(
+                  c.ids.map((id) => ({ itemId, layerId: c.layerId, globalId: id, principal, source: sourceFor(c.layerId) })),
+                  tx,
+                );
+                wroteLayers.add(c.layerId);
+              }
             }
           }
         }
@@ -1922,7 +2202,13 @@ export class DataLayerFeaturesService {
         });
       }
       if (writtenDeletes.length > 0) {
-        this.scheduleBboxRefresh(itemId, { kind: 'delete', geometries: writtenDeletes.map((d) => d.before) });
+        this.scheduleBboxRefresh(itemId, {
+          kind: 'delete',
+          geometries: [
+            ...writtenDeletes.map((d) => d.before),
+            ...writtenDeletes.flatMap((d) => this.cascadeGeometries(d.cascade ?? [])),
+          ],
+        });
       }
     }
     return plans.map((p) => result(p, true));
@@ -1946,8 +2232,23 @@ export class DataLayerFeaturesService {
       checkOnly?: boolean;
       /** Same contract as updateFeature's `ownEditWindow`. */
       ownEditWindow?: OwnEditWindow;
+      /**
+       * The caller confirmed that related records go with this feature
+       * (the person saw the count). Without it a delete that would
+       * cascade answers 409 RELATED_RECORDS_EXIST with the counts.
+       */
+      deleteRelated?: boolean;
     } = {},
-  ): Promise<void | { ok: true; headObservationId: string | null; syncVersion: number }> {
+  ): Promise<
+    | void
+    | {
+        ok: true;
+        headObservationId: string | null;
+        syncVersion: number;
+        /** Related records the delete would take with it, when any. */
+        related?: RelatedCount[];
+      }
+  > {
     const current = await this.dataLayer.listFeatures({
       itemId,
       layerId,
@@ -1977,6 +2278,10 @@ export class DataLayerFeaturesService {
       });
     }
 
+    // Related records. A dry run reports them so the client can warn
+    // before the real delete; a 'block' table, or a cascade nobody
+    // confirmed, refuses the delete with the counts.
+    const plan = await this.planRelatedDelete(itemId, layerId, [featureId]);
     if (opts.checkOnly === true) {
       const syncVersion = await this.readLayerSyncVersion(itemId, layerId);
       const head = existing.properties._observation_id;
@@ -1984,30 +2289,62 @@ export class DataLayerFeaturesService {
         ok: true,
         headObservationId: typeof head === 'string' ? head : null,
         syncVersion,
+        ...(plan.counts.length > 0 ? { related: plan.counts } : {}),
       };
+    }
+    if (
+      plan.counts.some((c) => c.onParentDelete === 'block') ||
+      (plan.cascade.length > 0 && opts.deleteRelated !== true)
+    ) {
+      throw recordsExistError(plan.counts);
     }
 
     const principal = { sub: user.id, displayName: user.username ?? '' };
-    const committed = await this.dataLayer.commitLayerSync(
-      itemId,
-      layerId,
-      async ({ tx, source }) => {
-        const written = await this.dataLayer.writeFeatureDelete(
-          {
-            itemId,
-            layerId,
-            globalId: featureId,
-            principal,
-            source,
-            ...(opts.baseObservationId !== undefined
-              ? { expectedHeadObservationId: opts.baseObservationId }
-              : {}),
-          },
-          tx,
-        );
-        return { wrote: !('conflict' in written), value: written };
-      },
-    );
+    const deleteParent = (
+      tx: Parameters<Parameters<DataLayerEngine['commitLayerSync']>[2]>[0]['tx'],
+      source: Parameters<Parameters<DataLayerEngine['commitLayerSync']>[2]>[0]['source'],
+    ) =>
+      this.dataLayer.writeFeatureDelete(
+        {
+          itemId,
+          layerId,
+          globalId: featureId,
+          principal,
+          source,
+          ...(opts.baseObservationId !== undefined
+            ? { expectedHeadObservationId: opts.baseObservationId }
+            : {}),
+        },
+        tx,
+      );
+    const cascadeLayers = [...new Set(plan.cascade.map((c) => c.layerId))];
+    const committed =
+      cascadeLayers.length === 0
+        ? await this.dataLayer.commitLayerSync(itemId, layerId, async ({ tx, source }) => {
+            const written = await deleteParent(tx, source);
+            return { wrote: !('conflict' in written), value: written };
+          })
+        : // The parent and every cascaded record go in one transaction,
+          // each layer's cursor bumped once.
+          await this.dataLayer.commitLayersSync<
+            Awaited<ReturnType<DataLayerEngine['writeFeatureDelete']>>
+          >(itemId, [layerId, ...cascadeLayers], async ({ tx, sourceFor }) => {
+            const written = await deleteParent(tx, sourceFor(layerId));
+            if ('conflict' in written) return { wroteLayers: new Set<string>(), value: written };
+            for (const c of plan.cascade) {
+              await this.dataLayer.writeFeaturesDelete(
+                c.ids.map((id) => ({
+                  itemId,
+                  layerId: c.layerId,
+                  globalId: id,
+                  principal,
+                  source: sourceFor(c.layerId),
+                })),
+                tx,
+              );
+            }
+            return { wroteLayers: new Set([layerId, ...cascadeLayers]), value: written };
+          });
     const written = committed.value;
     if ('conflict' in written) {
       const now = await this.dataLayer.listFeatures({
@@ -2031,8 +2368,15 @@ export class DataLayerFeaturesService {
     }
     this.scheduleBboxRefresh(itemId, {
       kind: 'delete',
-      geometries: [current.features[0]!.geometry],
+      geometries: [current.features[0]!.geometry, ...this.cascadeGeometries(plan.cascade)],
     });
+  }
+
+  /** Geometries of cascaded spatial records, for the extent refresh. */
+  private cascadeGeometries(
+    cascade: ReadonlyArray<{ geometries: unknown[]; isTable: boolean }>,
+  ): unknown[] {
+    return cascade.filter((c) => !c.isTable).flatMap((c) => c.geometries);
   }
 
   /**
@@ -2673,7 +3017,13 @@ export interface EditPlan {
     before: unknown;
     head?: string;
   }>;
-  deleteWrites: Array<{ i: number; before: unknown; head?: string }>;
+  deleteWrites: Array<{
+    i: number;
+    before: unknown;
+    head?: string;
+    /** Related records retired with this delete (rule 'delete'). */
+    cascade?: Array<{ layerId: string; ids: string[]; geometries: unknown[]; isTable: boolean }>;
+  }>;
   adds: EditOutcome[];
   updates: EditOutcome[];
   deletes: EditOutcome[];

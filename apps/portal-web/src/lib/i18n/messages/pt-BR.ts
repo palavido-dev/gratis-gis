@@ -2653,6 +2653,23 @@ export const ptBR: Partial<CatalogShape> = {
       'Salve o esquema para carregar as feições do arquivo. Até isso terminar, a camada não tem linhas.',
     dataTitle: 'Dados da camada',
     dataIntro: 'Explore as linhas de cada camada, adicione mais dados ou baixe-os.',
+    relatedTitle: "Tabelas relacionadas",
+    relatedIntro: "Como cada tabela relacionada aparece nos aplicativos de campo. Os botões mostram \"Adicionar\" e o nome do registro, então nomeie um registro, não a tabela.",
+    relatedBelongsTo: "{child} pertence a {parent}",
+    relatedRecordName: "Um registro se chama",
+    relatedRecordNameHint: "Aparece como \"Adicionar {name}\". Deixe em branco para usar o nome da tabela.",
+    relatedOnDelete: "Quando uma feição de {parent} é excluída",
+    relatedOnDeleteDelete: "Excluir também seus registros, após um aviso",
+    relatedOnDeleteBlock: "Não permitir enquanto houver registros",
+    relatedOnDeleteKeep: "Manter os registros, sem vínculo",
+    relatedSort: "Mais recentes primeiro por",
+    relatedSortCreated: "Hora em que o registro foi adicionado",
+    relatedSummary: "Mostrar na feição como \"Último:\"",
+    relatedSummaryNone: "Nada",
+  },
+  relatedDelete: {
+    alsoDeletes: "Seus registros relacionados são excluídos junto: {list}. O histórico os mantém.",
+    blocked: "Ela tem registros relacionados ({list}) que precisam ser excluídos primeiro.",
   },
   layerExport: {
     format: {

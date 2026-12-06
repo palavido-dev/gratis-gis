@@ -66,6 +66,8 @@ import {
   type FeatureField,
   type FeatureRecord,
   type MapLayerFilter,
+  relatedChildLinks,
+  type RelatableLayer,
 } from '@gratis-gis/shared-types';
 import type { GeoJsonGeometry } from '@gratis-gis/engine';
 
@@ -184,8 +186,38 @@ class UpdateFeatureBodyDto {
 /** DELETE takes the same guard; an empty or absent body is fine. */
 class DeleteFeatureBodyDto {
   @IsOptional() @IsUUID() baseObservationId?: string;
-  /** Dry run; see UpdateFeatureBodyDto.checkOnly. */
+  /** Dry run; see UpdateFeatureBodyDto.checkOnly. Also reports the
+   *  related records the delete would take with it (`related`). */
   @IsOptional() @IsBoolean() checkOnly?: boolean;
+  /**
+   * Confirms that the feature's related records are deleted with it
+   * (the person was shown the count). Without it, a delete that would
+   * take related records answers 409 RELATED_RECORDS_EXIST.
+   */
+  @IsOptional() @IsBoolean() deleteRelated?: boolean;
+}
+
+/** Most related records one summary counts before saying "more". */
+const RELATED_SUMMARY_MAX = 5000;
+
+/** Order related records newest first: by `field` when set, then by
+ *  created time. Numbers compare as numbers, everything else as text
+ *  (ISO dates sort correctly as text); blanks go last. */
+export function compareRelatedNewestFirst(
+  field: string | undefined,
+): (a: { properties: Record<string, unknown> }, b: { properties: Record<string, unknown> }) => number {
+  const cmp = (x: unknown, y: unknown): number => {
+    const blankX = x === undefined || x === null || x === '';
+    const blankY = y === undefined || y === null || y === '';
+    if (blankX || blankY) return blankX === blankY ? 0 : blankX ? 1 : -1;
+    if (typeof x === 'number' && typeof y === 'number') return y - x;
+    const sx = String(x);
+    const sy = String(y);
+    return sx < sy ? 1 : sx > sy ? -1 : 0;
+  };
+  return (a, b) =>
+    (field !== undefined ? cmp(a.properties[field], b.properties[field]) : 0) ||
+    cmp(a.properties._created_at, b.properties._created_at);
 }
 
 /**
@@ -2266,8 +2298,88 @@ export class DataLayerFeaturesController {
       ...(body?.baseObservationId !== undefined
         ? { baseObservationId: body.baseObservationId }
         : {}),
+      ...(body?.deleteRelated === true ? { deleteRelated: true } : {}),
     });
     res.status(204);
+  }
+
+  /**
+   * The related records of one feature, for its details sheet: per
+   * related table, what one record is called, how many the caller can
+   * see, the latest few (newest first by the table's sort field, else
+   * created time), and whether the caller may add one. One request
+   * instead of one per table.
+   *
+   * Each table is read under the caller's own scope on that table
+   * (own rows only, area limit), exactly as `features?parentFk=` is,
+   * so the count never includes rows the caller could not open.
+   */
+  @Get('features/:fid/related')
+  async related(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('fid') featureId: string,
+    @Query('latest') latestRaw?: string,
+  ) {
+    assertFeatureIdShape(featureId);
+    const none = {
+      bbox: undefined,
+      clip: undefined,
+      timeField: undefined,
+      timeFrom: undefined,
+      timeTo: undefined,
+    };
+    const { opts, item } = await this.buildScopedReadOpts(user, itemId, layerId, {
+      ...none,
+      parentFk: undefined,
+      parentId: undefined,
+    });
+    const parent = await this.v3.listFeatures(itemId, layerId, { ...opts, entity: featureId });
+    if (parent.features.length === 0) throw new NotFoundException('Feature not found');
+    const n = latestRaw === undefined ? 3 : Number.parseInt(latestRaw, 10);
+    const latestN = Number.isFinite(n) ? Math.min(Math.max(n, 0), 20) : 3;
+    const layers = ((item.data as { layers?: RelatableLayer[] } | null)?.layers ?? []).filter(
+      (l) => l && typeof l.id === 'string',
+    );
+    const related = [];
+    for (const link of relatedChildLinks(layers, layerId)) {
+      const { opts: childOpts } = await this.buildScopedReadOpts(user, itemId, link.childLayerId, {
+        ...none,
+        parentFk: link.fkColumn,
+        parentId: featureId,
+      });
+      const rows = await this.v3.listFeatures(itemId, link.childLayerId, {
+        ...childOpts,
+        limit: RELATED_SUMMARY_MAX + 1,
+      });
+      const capped = rows.features.length > RELATED_SUMMARY_MAX;
+      const sorted = rows.features
+        .slice(0, RELATED_SUMMARY_MAX)
+        .sort(compareRelatedNewestFirst(link.sortField));
+      let canAdd = true;
+      try {
+        await this.assertV3Layer(user, itemId, link.childLayerId, 'write');
+      } catch (err) {
+        if (!(err instanceof ForbiddenException)) throw err;
+        canAdd = false;
+      }
+      related.push({
+        layerId: link.childLayerId,
+        label: link.label,
+        recordName: link.recordName,
+        fkColumn: link.fkColumn,
+        isTable: link.isTable,
+        onParentDelete: link.onParentDelete,
+        ...(link.sortField !== undefined ? { sortField: link.sortField } : {}),
+        ...(link.summaryField !== undefined ? { summaryField: link.summaryField } : {}),
+        count: sorted.length,
+        countCapped: capped,
+        latest: sorted.slice(0, latestN).map((f) => ({ id: f.id, properties: f.properties })),
+        canAdd,
+      });
+    }
+    return { parentId: featureId, related };
   }
 
   /**

@@ -2664,6 +2664,23 @@ export const de: Partial<CatalogShape> = {
     dataTitle: 'Layer-Daten',
     dataIntro:
       'Durchsuchen Sie die Zeilen jedes Layers, fügen Sie Daten hinzu oder laden Sie sie herunter.',
+    relatedTitle: "Verknüpfte Tabellen",
+    relatedIntro: "So erscheint jede verknüpfte Tabelle in den Feld-Apps. Die Schaltflächen dort lauten „Hinzufügen“ und der Datensatzname, benennen Sie also einen einzelnen Datensatz, nicht die Tabelle.",
+    relatedBelongsTo: "{child} gehört zu {parent}",
+    relatedRecordName: "Ein Datensatz heißt",
+    relatedRecordNameHint: "Wird als „{name} hinzufügen“ angezeigt. Leer lassen, um den Tabellennamen zu verwenden.",
+    relatedOnDelete: "Wenn ein Objekt aus {parent} gelöscht wird",
+    relatedOnDeleteDelete: "Seine Datensätze nach einer Warnung ebenfalls löschen",
+    relatedOnDeleteBlock: "Nicht zulassen, solange es Datensätze hat",
+    relatedOnDeleteKeep: "Datensätze behalten, ohne Verknüpfung",
+    relatedSort: "Neueste zuerst nach",
+    relatedSortCreated: "Zeitpunkt, zu dem der Datensatz hinzugefügt wurde",
+    relatedSummary: "Am Objekt als „Zuletzt:“ anzeigen",
+    relatedSummaryNone: "Nichts",
+  },
+  relatedDelete: {
+    alsoDeletes: "Seine verknüpften Datensätze werden mit gelöscht: {list}. Der Verlauf behält sie.",
+    blocked: "Es hat verknüpfte Datensätze ({list}), die zuerst gelöscht werden müssen.",
   },
   layerExport: {
     format: {

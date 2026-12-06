@@ -2659,6 +2659,23 @@ export const es: Partial<CatalogShape> = {
       'Guarda el esquema para cargar las entidades del archivo. Hasta que termine, la capa no tiene filas.',
     dataTitle: 'Datos de la capa',
     dataIntro: 'Explora las filas de cada capa, añade más datos o descárgalos.',
+    relatedTitle: "Tablas relacionadas",
+    relatedIntro: "Cómo aparece cada tabla relacionada en las aplicaciones de campo. Los botones dicen \"Añadir\" y el nombre del registro, así que nombre un registro, no la tabla.",
+    relatedBelongsTo: "{child} pertenece a {parent}",
+    relatedRecordName: "Un registro se llama",
+    relatedRecordNameHint: "Se muestra como \"Añadir {name}\". Déjelo en blanco para usar el nombre de la tabla.",
+    relatedOnDelete: "Cuando se elimina una entidad de {parent}",
+    relatedOnDeleteDelete: "Eliminar también sus registros, tras un aviso",
+    relatedOnDeleteBlock: "No permitirlo mientras tenga registros",
+    relatedOnDeleteKeep: "Conservar los registros, sin vínculo",
+    relatedSort: "Más recientes primero por",
+    relatedSortCreated: "Hora en que se añadió el registro",
+    relatedSummary: "Mostrar en la entidad como \"Último:\"",
+    relatedSummaryNone: "Nada",
+  },
+  relatedDelete: {
+    alsoDeletes: "Sus registros relacionados se eliminan con ella: {list}. El historial los conserva.",
+    blocked: "Tiene registros relacionados ({list}) que deben eliminarse primero.",
   },
   layerExport: {
     format: {

@@ -2665,6 +2665,23 @@ export const fr: Partial<CatalogShape> = {
     dataTitle: 'Données de la couche',
     dataIntro:
       'Parcourez les lignes de chaque couche, ajoutez des données ou téléchargez-les.',
+    relatedTitle: "Tables liées",
+    relatedIntro: "Comment chaque table liée apparaît dans les applications de terrain. Les boutons y affichent « Ajouter » et le nom de l'enregistrement : nommez donc un enregistrement, pas la table.",
+    relatedBelongsTo: "{child} appartient à {parent}",
+    relatedRecordName: "Un enregistrement s'appelle",
+    relatedRecordNameHint: "Affiché sous la forme « Ajouter {name} ». Laissez vide pour utiliser le nom de la table.",
+    relatedOnDelete: "Quand une entité de {parent} est supprimée",
+    relatedOnDeleteDelete: "Supprimer aussi ses enregistrements, après un avertissement",
+    relatedOnDeleteBlock: "Ne pas l'autoriser tant qu'elle a des enregistrements",
+    relatedOnDeleteKeep: "Conserver les enregistrements, sans lien",
+    relatedSort: "Plus récents d'abord selon",
+    relatedSortCreated: "Heure d'ajout de l'enregistrement",
+    relatedSummary: "Afficher sur l'entité comme « Dernier : »",
+    relatedSummaryNone: "Rien",
+  },
+  relatedDelete: {
+    alsoDeletes: "Ses enregistrements liés sont supprimés avec elle : {list}. L'historique les conserve.",
+    blocked: "Elle a des enregistrements liés ({list}) qui doivent d'abord être supprimés.",
   },
   layerExport: {
     format: {

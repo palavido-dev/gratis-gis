@@ -95,6 +95,12 @@ export class FeatureServerEditService {
     const parsed: Parsed[] = [];
     for (const e of edits) parsed.push(await this.parse(svc, e.layer, e.edits, opts.useGlobalIds));
 
+    // A related record may name a parent added in this same request
+    // (ArcGIS sends a feature and its related rows together, keyed by
+    // the GlobalIDs it made); both land in one transaction.
+    const pendingParentIds = new Set(
+      parsed.flatMap((p) => p.batch.adds.flatMap((a) => (a.globalId ? [a.globalId] : []))),
+    );
     const plans: EditPlan[] = [];
     for (const p of parsed) {
       // The layer's write scope, resolved by access.layer(..., 'edit').
@@ -105,6 +111,7 @@ export class FeatureServerEditService {
         await this.features.prepareEditBatch(svc.itemId, p.layerId, user, p.batch, {
           shareScope,
           isTable: p.layer.geometryType === null,
+          pendingParentIds,
           // Only the layer's owner and admins may change the GPS review
           // fields on a row someone else created.
           ...(svc.item && canEditGpsReviewFields(user, svc.item)
