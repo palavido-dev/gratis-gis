@@ -341,7 +341,21 @@ export class DataLayerAttachmentsService {
     const kept = await this.keptKeys(itemId, layerId, [
       { featureId, storageKey: row.storageKey },
     ]);
-    await this.deleteRowAndObject(itemId, row, kept.has(row.storageKey));
+    await this.deleteRowAndObject(
+      this.ownerOnce(itemId),
+      row,
+      kept.has(row.storageKey),
+    );
+  }
+
+  /**
+   * The item's owner, looked up the first time it is asked for and
+   * never again, so a loop over many rows does one lookup, and none
+   * when nothing needs it.
+   */
+  private ownerOnce(itemId: string): () => Promise<{ orgId: string }> {
+    let owner: Promise<{ orgId: string }> | undefined;
+    return () => (owner ??= this.itemOwner(itemId));
   }
 
   /**
@@ -350,7 +364,7 @@ export class DataLayerAttachmentsService {
    * delete.
    */
   private async deleteRowAndObject(
-    itemId: string,
+    getOwner: () => Promise<{ orgId: string }>,
     row: { id: string; storageKey: string },
     keepObject: boolean,
   ): Promise<void> {
@@ -377,7 +391,7 @@ export class DataLayerAttachmentsService {
           this.prisma,
           this.storage,
           row.storageKey,
-          await this.itemOwner(itemId),
+          await getOwner(),
           { attachmentId: row.id },
         );
       } catch (err) {
@@ -465,6 +479,7 @@ export class DataLayerAttachmentsService {
    */
   async removeAllForLayer(itemId: string, layerId: string): Promise<number> {
     let deleted = 0;
+    const getOwner = this.ownerOnce(itemId);
     for (;;) {
       const rows = await this.prisma.featureAttachment.findMany({
         where: { itemId, layerId },
@@ -475,7 +490,7 @@ export class DataLayerAttachmentsService {
       if (rows.length === 0) return deleted;
       const kept = await this.keptKeys(itemId, layerId, rows);
       for (const row of rows) {
-        await this.deleteRowAndObject(itemId, row, kept.has(row.storageKey));
+        await this.deleteRowAndObject(getOwner, row, kept.has(row.storageKey));
         deleted += 1;
       }
     }
