@@ -3092,7 +3092,7 @@ export const fr: Partial<CatalogShape> = {
   ownEditWindow: {
     title: 'Modifier ses propres enregistrements',
     intro:
-      'Les collecteurs qui ne peuvent modifier que les enregistrements qu\'ils ont soumis peuvent les changer ou les supprimer pendant cette durée après leur réception par le portail. C\'est l\'horloge du portail qui compte, pas celle du téléphone. Les propriétaires, les administrateurs et les personnes autorisées à modifier tous les enregistrements ne sont pas limités.',
+      'Les collecteurs qui ne peuvent modifier que les enregistrements qu\'ils ont soumis peuvent les changer ou les supprimer pendant la durée que vous autorisez après leur réception par le portail (par défaut, sans limite). C\'est l\'horloge du portail qui compte, pas celle du téléphone. Les propriétaires, les administrateurs et les personnes autorisées à modifier tous les enregistrements ne sont pas limités.',
     label: 'Fenêtre de modification',
     unlimited: 'Aucune limite (par défaut)',
     never: 'Jamais (pas de modification après l\'envoi)',
