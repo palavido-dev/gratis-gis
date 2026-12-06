@@ -63,6 +63,15 @@ final class PortalClient: CollectionsAPI, DownloadAPI {
         return items.filter(\.hasMap)
     }
 
+    /// `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker.
+    func listBasemaps(limit: Int = 200) async throws -> [ItemSummary] {
+        try await get("items", query: [
+            URLQueryItem(name: "type", value: "basemap"),
+            URLQueryItem(name: "full", value: "1"),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+    }
+
     /// `GET /api/items/{id}`.
     func getItem(id: String) async throws -> ItemSummary {
         try await get("items/\(Self.pathSegment(id))")

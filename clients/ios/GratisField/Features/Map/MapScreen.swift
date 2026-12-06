@@ -9,6 +9,9 @@ final class MapViewModel: ObservableObject {
 
     @Published private(set) var state: State = .loading
     @Published private(set) var visible: Set<String> = []
+    /// The org's basemap library, once read, and the one the person picked (nil: the web map's own).
+    @Published private(set) var basemapOptions: [BasemapOption] = []
+    @Published private(set) var pickedBasemapId: String?
     /// Where the view is looking, so a prepared package that covers it can win over the online basemap.
     @Published var center: LatLon?
     /// A request to move the camera to a box; the view acts on each new one once.
@@ -33,7 +36,17 @@ final class MapViewModel: ObservableObject {
             return
         }
         visible = Set(content.layers.filter(\.visible).map(\.id))
+        basemapOptions = content.basemapOptions
         state = .ready(content)
+        if let mapId = content.mapId, let fresh = await repository.refreshBasemapOptions(mapId: mapId) {
+            basemapOptions = fresh
+            if let id = pickedBasemapId, !fresh.contains(where: { $0.id == id }) { pickedBasemapId = nil }
+        }
+    }
+
+    /// Pick a basemap from the library, or tap the picked one again to go back to the web map's own.
+    func pickBasemap(_ id: String) {
+        pickedBasemapId = pickedBasemapId == id ? nil : id
     }
 
     func setVisible(_ id: String, _ on: Bool) {
@@ -49,7 +62,8 @@ final class MapViewModel: ObservableObject {
 
     func choice(online: Bool, content: MapContent) -> BasemapChoice {
         chooseBasemap(online: online, packages: content.packages, center: center ?? content.bounds.map(Self.centre),
-                      onlineBasemap: content.onlineBasemap)
+                      onlineBasemap: content.onlineBasemap,
+                      picked: basemapOptions.first(where: { $0.id == pickedBasemapId })?.basemap)
     }
 
     static func centre(_ b: [Double]) -> LatLon {
@@ -235,6 +249,24 @@ struct LayersSheet: View {
                         }
                         .buttonStyle(.borderless)
                         .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
+                    }
+                }
+                if !model.basemapOptions.isEmpty {
+                    Section("map_basemaps") {
+                        ForEach(model.basemapOptions, id: \.id) { option in
+                            Button {
+                                model.pickBasemap(option.id)
+                            } label: {
+                                HStack {
+                                    Text(verbatim: option.label).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                                    Spacer()
+                                    if model.pickedBasemapId == option.id {
+                                        Image(systemName: "checkmark").foregroundStyle(Contour.info).accessibilityHidden(true)
+                                    }
+                                }
+                            }
+                            .accessibilityAddTraits(model.pickedBasemapId == option.id ? .isSelected : [])
+                        }
                     }
                 }
             }
