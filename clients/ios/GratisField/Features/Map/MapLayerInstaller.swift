@@ -72,7 +72,7 @@ enum MapLayerInstaller {
             let circle = MLNCircleStyleLayer(identifier: spec.circleId, source: source)
             circle.circleColor = colour(paint.renderer, paint.point.color)
             circle.circleRadius = expression(WebMapStyles.radiusExpression(base: paint.point.radius, scaleWithZoom: paint.scaleWithZoom))
-            circle.circleStrokeColor = NSExpression(mlnJSONObject: ["to-color", paint.point.strokeColor])
+            circle.circleStrokeColor = NSExpression(mglJSONObject: ["to-color", paint.point.strokeColor])
             circle.circleStrokeWidth = NSExpression(forConstantValue: paint.point.strokeWidth)
             circle.circleOpacity = opacity
             circle.circleStrokeOpacity = opacity
@@ -84,13 +84,13 @@ enum MapLayerInstaller {
     /// A colour (or colour expression) for a paint property: a to-color call when nothing is data-driven.
     private static func colour(_ renderer: LayerRenderer, _ fallback: String) -> NSExpression {
         let e = WebMapStyles.colorExpression(renderer, fallback: fallback)
-        if case .string(let s) = e { return NSExpression(mlnJSONObject: ["to-color", s]) }
-        return NSExpression(mlnJSONObject: e.foundationObject)
+        if case .string(let s) = e { return NSExpression(mglJSONObject: ["to-color", s]) }
+        return NSExpression(mglJSONObject: e.foundationObject)
     }
 
     private static func expression(_ e: JSONValue) -> NSExpression {
         if case .number(let n) = e { return NSExpression(forConstantValue: n) }
-        return NSExpression(mlnJSONObject: e.foundationObject)
+        return NSExpression(mglJSONObject: e.foundationObject)
     }
 
     private static func cap(_ s: String) -> MLNLineCap {
