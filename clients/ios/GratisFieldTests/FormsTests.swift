@@ -15,7 +15,7 @@ final class FormsTests: XCTestCase {
       {"id":"count","type":"integer","label":"Count","visibleIf":{"op":"eq","left":{"ref":"kind"},"right":{"value":"a"}},
        "constraint":{"op":"gte","left":{"ref":"count"},"right":{"value":0}}},
       {"id":"double","type":"calculated","label":"Double","calculate":{"op":"mul","left":{"ref":"count"},"right":{"value":2}}},
-      {"id":"insp","type":"group","label":"Inspections","repeat":{"min":1,"addLabel":"Add one"},"children":[
+      {"id":"insp","type":"group","label":"Inspections","required":true,"repeat":{"min":1,"addLabel":"Add one"},"children":[
         {"id":"note","type":"text","label":"Note","required":true},
         {"id":"pic","type":"photo","label":"Pic"}]},
       {"id":"pg","type":"page","label":"Second"},
@@ -135,7 +135,7 @@ final class FormsTests: XCTestCase {
         XCTAssertEqual(snap.response["double"], .number(8), "the engine calculated it")
         XCTAssertEqual(snap.raw["count"], "4")
 
-        // Nothing in the repeating group yet: the minimum is the engine's call.
+        // Nothing in the required repeating group yet: whether that is short is the engine's call.
         let invalid = try await s.submit(snap)
         guard case .invalid(let bad) = invalid else { return XCTFail("a form short of its minimum entries must not submit") }
         XCTAssertTrue(bad.submitAttempted)
