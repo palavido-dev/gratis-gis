@@ -53,6 +53,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Build the form for `setup` and open it, with the draft's answers when `draft` is the account's own.
     static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
                         userRequiredM: @escaping () -> Double? = { nil }) async throws -> FormCaptureModel {
+        // The placed shape is kept before anything that can fail (a form not on the device, an engine error, the
+        // engine-version gate), so a walked line is never lost to a form that would not open.
+        if draft == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
         let (rawSchema, requiredVersion) = try await schema(for: setup.layer, db: db, engine: engine)
         let schema = try await resolvePickLists(rawSchema, db: db)
         let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine))
@@ -67,10 +70,28 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                                      userRequiredM: userRequiredM, capturedHash: hash)
         model.driftWarning = own != nil && SchemaDrift.drifted(captured: hash, current: setup.layer.schemaHash)
         await controller.open(SchemaDrift.strip(saved), requiredEngineVersion: requiredVersion)
-        // A placed shape is the work, so it is kept the moment the form opens, not at the first answer.
         if controller.ready, own == nil, setup.geometry != nil { await model.persist() }
         model.watch()
         return model
+    }
+
+    /// Write a draft row holding only the placed geometry and fix, with no answers. Best effort: nothing here
+    /// may stop the form from opening.
+    static func checkpoint(_ setup: FormCaptureSetup, schemaHash: String?, db: FieldDatabase) async {
+        await checkpoint(featureId: setup.featureId, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                         layerKey: setup.layer.layerKey, formId: setup.layer.boundFormItemId ?? setup.layer.layerKey,
+                         geometry: setup.geometry, fix: setup.fix, scope: setup.scope, schemaHash: schemaHash, db: db)
+    }
+
+    static func checkpoint(featureId: String, collectionId: String, dataLayerId: String, layerKey: String, formId: String,
+                           geometry: JSONValue?, fix: GpsFix?, scope: AccountScope, schemaHash: String?, db: FieldDatabase) async {
+        guard geometry != nil else { return }
+        let row = DraftRecord(
+            id: featureId, collectionId: collectionId, formId: formId, layerKey: layerKey, dataLayerId: dataLayerId,
+            responseJson: JSONValue.object(SchemaDrift.stamp([:], hash: schemaHash)).jsonString,
+            updatedAt: now(), ownerUserId: scope.userId, portal: scope.portal,
+            geometryJson: geometry?.jsonString, gpsFixJson: fix?.engineJSON.jsonString)
+        try? await db.saveDraft(row)
     }
 
     // MARK: the form's schema
@@ -135,7 +156,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             responseJson: JSONValue.object(SchemaDrift.stamp(snap.response, hash: capturedHash)).jsonString,
             updatedAt: Self.now(), ownerUserId: account.userId, portal: account.portal,
             geometryJson: setup.geometry?.jsonString, gpsFixJson: setup.fix?.engineJSON.jsonString)
-        do { try await db.saveDraft(row) } catch { message = "\(error)" }
+        do { try await db.saveDraft(row) } catch { message = error.localizedDescription }
     }
 
     /// The person has read the form change warning: the record now counts as started on this schema.
@@ -188,7 +209,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         } catch {
             closed = false
             watch()
-            message = "\(error)"
+            message = error.localizedDescription
             return false
         }
     }
@@ -207,5 +228,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         return try await gps.stampGps(fields: fields, properties: submission, geometry: setup.geometry, fix: setup.fix, requiredAccuracyM: required)
     }
 
-    private static func now() -> String { ISO8601DateFormatter().string(from: Date()) }
+    /// Fractional seconds, so rows queued in the same second still sort in the order they were made.
+    static func now() -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: Date())
+    }
 }

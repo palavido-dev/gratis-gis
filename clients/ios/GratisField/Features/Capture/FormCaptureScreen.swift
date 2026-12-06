@@ -8,6 +8,7 @@ struct FormCaptureScreen: View {
     let title: String
     let location: LocationService
     let onDone: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -40,5 +41,9 @@ struct FormCaptureScreen: View {
         .interactiveDismissDisabled()
         // Leaving any other way than Submit or Discard keeps the draft.
         .onDisappear { Task { await model.leave() } }
+        // Going to the background may end in the app being killed: write what is typed now.
+        .onChange(of: scenePhase) { phase in
+            if phase != .active { Task { await model.persist() } }
+        }
     }
 }

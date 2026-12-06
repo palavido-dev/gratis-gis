@@ -44,6 +44,12 @@ final class MapViewModel: ObservableObject {
         }
     }
 
+    /// Read the collection again (a queued insert now draws) without touching which layers are on.
+    func reloadContent() async {
+        guard let content = await repository.load(collectionId: collectionId) else { return }
+        state = .ready(content)
+    }
+
     /// Pick a basemap from the library. Picking the web map's own clears the pick: it is what draws when
     /// nothing is picked, and it is the radio row marked current then.
     func pickBasemap(_ id: String, ownId: String?) {
@@ -86,6 +92,8 @@ struct MapScreen: View {
     @State private var formModel: FormCaptureModel?
     @State private var captureError: String?
     @State private var savedNote = false
+    @State private var drafts: [DraftSummary] = []
+    @State private var showDrafts = false
     @State private var locationHold: LocationHold?
     @State private var collectionRequiredM: Double?
     @Environment(\.scenePhase) private var scenePhase
@@ -148,6 +156,14 @@ struct MapScreen: View {
                     Button { showLayers = true } label: { Image(systemName: "square.3.layers.3d") }
                         .accessibilityLabel(Text("map_layers"))
                 }
+                if !drafts.isEmpty {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button { showDrafts = true } label: {
+                            Label(String(drafts.count), systemImage: "tray.full")
+                        }
+                        .accessibilityLabel(Text("collection_drafts_title"))
+                    }
+                }
             }
         }
         .fullScreenCover(item: $formModel) { form in
@@ -156,7 +172,25 @@ struct MapScreen: View {
                     let queued = form.submitted
                     formModel = nil
                     if queued { showQueuedNote() }
+                    Task { await refreshAfterForm() }
                 }
+            }
+        }
+        .sheet(isPresented: $showDrafts) {
+            if let support {
+                DraftsSheet(drafts: drafts,
+                            open: { id in
+                                showDrafts = false
+                                Task {
+                                    captureError = nil
+                                    do { formModel = try await support.resumeDraft(id) } catch { captureError = error.localizedDescription }
+                                    await loadDrafts()
+                                }
+                            },
+                            discard: { id in
+                                Task { await support.discardDraft(id); await loadDrafts() }
+                            })
+                    .presentationDetents([.medium, .large])
             }
         }
         .sheet(isPresented: $showLayers) {
@@ -168,6 +202,7 @@ struct MapScreen: View {
         .task {
             await model.load()
             await startCapture()
+            await loadDrafts()
         }
         // The receiver is read only while the map is on screen and the app is in front.
         .onAppear { takeLocation() }
@@ -175,6 +210,18 @@ struct MapScreen: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active { takeLocation() } else { dropLocation() }
         }
+    }
+
+    private func loadDrafts() async {
+        guard let support, case .ready(let content) = model.state else { return }
+        drafts = await support.drafts(content.collectionId)
+        if drafts.isEmpty { showDrafts = false }
+    }
+
+    /// After a form closes: the drafts list changed, and a queued insert should now draw on the map.
+    private func refreshAfterForm() async {
+        await loadDrafts()
+        await model.reloadContent()
     }
 
     private func showQueuedNote() {
@@ -214,7 +261,8 @@ struct MapScreen: View {
             // A placed feature opens its form, with its draft already written.
             Task {
                 captureError = nil
-                do { formModel = try await support.makeForm(placed, collectionId) } catch { captureError = "\(error)" }
+                do { formModel = try await support.makeForm(placed, collectionId) } catch { captureError = error.localizedDescription }
+                await loadDrafts()
             }
         }
         m.setTemplates(setup.templates)
@@ -236,7 +284,20 @@ struct CaptureSupport {
     let makeModel: @MainActor (@escaping (PlacedFeature) -> Void) -> CaptureModel
     /// The form for a placed feature on this collection.
     let makeForm: (PlacedFeature, String) async throws -> FormCaptureModel
+    /// This account's unfinished features on the collection, newest first.
+    let drafts: (String) async -> [DraftSummary]
+    /// The form for a saved draft, with its answers, shape and fix.
+    let resumeDraft: (String) async throws -> FormCaptureModel
+    let discardDraft: (String) async -> Void
     let userRequiredM: @MainActor () -> Double?
+}
+
+/// One row of the Drafts list.
+struct DraftSummary: Identifiable, Equatable {
+    let id: String
+    /// The layer's label, nil when the layer is no longer on the device.
+    let layerLabel: String?
+    let updatedAt: String
 }
 
 /// MapLibre Native in SwiftUI. The style (basemap) is replaced when the choice changes; the collection's layers
@@ -266,6 +327,7 @@ struct MapLibreView: UIViewRepresentable {
         c.parent = self
         if c.appliedChoiceKey != choice.key { c.apply(choice: choice, to: view) }
         c.applyVisibility(on: view)
+        if c.drawnData != content.geoJson, let style = view.style { c.refreshData(on: style) }
         if c.drawnSketch != sketchJSON, let style = view.style {
             c.drawnSketch = sketchJSON
             CaptureSketchLayers.update(on: style, json: sketchJSON)
@@ -284,6 +346,8 @@ struct MapLibreView: UIViewRepresentable {
         var appliedChoiceKey: String?
         var handledZoomId: UUID?
         var drawnSketch = CaptureSketch.empty
+        /// The GeoJSON now on the map's sources, to see when the collection's features change.
+        var drawnData: [String: String] = [:]
         private var fitted = false
 
         init(_ parent: MapLibreView) { self.parent = parent }
@@ -306,6 +370,7 @@ struct MapLibreView: UIViewRepresentable {
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             MapLayerInstaller.install(parent.content, on: style)
+            drawnData = parent.content.geoJson
             drawnSketch = parent.sketchJSON
             CaptureSketchLayers.install(on: style, json: parent.sketchJSON)
             applyVisibility(on: mapView)
@@ -314,6 +379,16 @@ struct MapLibreView: UIViewRepresentable {
                 let bounds = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: b[1], longitude: b[0]),
                                                  ne: CLLocationCoordinate2D(latitude: b[3], longitude: b[2]))
                 mapView.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 40, right: 40), animated: false)
+            }
+        }
+
+        /// Swap the features in the existing sources (a record just queued), keeping the layers as they are.
+        func refreshData(on style: MLNStyle) {
+            drawnData = parent.content.geoJson
+            for spec in parent.content.layers {
+                guard let text = parent.content.geoJson[spec.id], let source = style.source(withIdentifier: spec.sourceId) as? MLNShapeSource,
+                      let shape = try? MLNShape(data: Data(text.utf8), encoding: String.Encoding.utf8.rawValue) else { continue }
+                source.shape = shape
             }
         }
 
@@ -469,5 +544,43 @@ private struct BasemapCard: View {
         let id: String
         let lat: Double?
         let lon: Double?
+    }
+}
+
+/// The unfinished features on a collection: tap one to carry on, swipe or press Discard to throw it away.
+struct DraftsSheet: View {
+    let drafts: [DraftSummary]
+    let open: (String) -> Void
+    let discard: (String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List(drafts) { d in
+                HStack {
+                    Button { open(d.id) } label: {
+                        VStack(alignment: .leading, spacing: Spacing.s4) {
+                            Text(verbatim: d.layerLabel ?? String(localized: "collection_draft_unknown_layer")).font(FieldFont.rowTitle)
+                            Text(verbatim: DraftSummary.when(d.updatedAt)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                    Button(String(localized: "collection_draft_discard"), role: .destructive) { discard(d.id) }
+                        .buttonStyle(.borderless)
+                }
+            }
+            .navigationTitle(Text("collection_drafts_title"))
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+extension DraftSummary {
+    static func when(_ stamp: String) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = f.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
+        guard let date else { return stamp }
+        return date.formatted(date: .abbreviated, time: .shortened)
     }
 }

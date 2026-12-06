@@ -37,11 +37,17 @@ final class MapRepository {
         let descriptor = await descriptorFor(mapId: collection.mapId)
         let layers = MapDescriptors.orderLayers(refs: descriptor.layers, local: local)
 
+        // Inserts queued on this phone and not yet sent draw with the downloaded features, so a capture is seen at once
+        // (Android's `withQueued`).
+        let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter {
+            $0.op == "insert" && $0.ownerUserId == account.userId && $0.portal == account.portal
+        }
         var geoJson: [String: String] = [:]
         var sampled: [JSONValue] = []
         for spec in layers {
             let rows = (try? await db.features(collectionId: collectionId, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey)) ?? []
-            geoJson[spec.id] = Self.featureCollection(rows.map(\.featureJson))
+            let pending = queued.filter { $0.dataLayerId == spec.dataLayerId && $0.layerKey == spec.layerKey }
+            geoJson[spec.id] = Self.featureCollection(rows.map(\.featureJson) + pending.compactMap(Self.pendingFeature))
             if sampled.count < Self.boundsSample {
                 for row in rows.prefix(Self.boundsSample - sampled.count) {
                     if let f = JSONValue.parse(row.featureJson) { sampled.append(f) }
@@ -132,6 +138,14 @@ final class MapRepository {
     }
 
     /// Joins stored Feature texts into one FeatureCollection without re-parsing them.
+    /// A queued insert as a GeoJSON Feature, or nil when it carries no shape.
+    static func pendingFeature(_ row: QueueRecord) -> String? {
+        guard let geometry = row.geometryJson.flatMap({ JSONValue.parse($0) }) else { return nil }
+        let properties = row.propertiesJson.flatMap { JSONValue.parse($0) } ?? .object([:])
+        return JSONValue.object(["type": .string("Feature"), "id": .string(row.globalId), "geometry": geometry,
+                                 "properties": properties]).jsonString
+    }
+
     static func featureCollection(_ featureJson: [String]) -> String {
         "{\"type\":\"FeatureCollection\",\"features\":[" + featureJson.joined(separator: ",") + "]}"
     }

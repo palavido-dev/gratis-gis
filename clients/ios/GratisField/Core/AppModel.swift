@@ -126,6 +126,11 @@ final class AppModel: ObservableObject {
             },
             makeForm: { [weak self] placed, collectionId in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }
+                // Kept first: a missing form or layer below must not lose a placed shape (it shows under Drafts).
+                await FormCaptureModel.checkpoint(
+                    featureId: placed.id, collectionId: collectionId, dataLayerId: placed.template.dataLayerId,
+                    layerKey: placed.template.layerKey, formId: placed.template.layerKey, geometry: placed.geometry,
+                    fix: placed.fix, scope: scope, schemaHash: nil, db: db)
                 guard let collection = try await db.collection(id: collectionId),
                       let layer = try await db.layers(collectionId: collectionId).first(where: {
                           $0.dataLayerId == placed.template.dataLayerId && $0.layerKey == placed.template.layerKey
@@ -134,6 +139,31 @@ final class AppModel: ObservableObject {
                                              geometry: placed.geometry, fix: placed.fix)
                 return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM })
             },
+            drafts: { [weak self] collectionId in
+                guard let self, let scope = await self.accountScope() else { return [] }
+                let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+                let rows = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }
+                return rows.map { row in
+                    let label = layers.first(where: { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey })?.label
+                    return DraftSummary(id: row.id, layerLabel: label, updatedAt: row.updatedAt)
+                }
+            },
+            resumeDraft: { [weak self] id in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }
+                guard let draft = try await db.draft(id: id), scope.ownsDraft(draft) else {
+                    throw FormEngineError(message: "This draft is no longer on the device.")
+                }
+                guard let collection = try await db.collection(id: draft.collectionId),
+                      let layer = try await db.layers(collectionId: draft.collectionId).first(where: {
+                          $0.dataLayerId == draft.dataLayerId && $0.layerKey == draft.layerKey
+                      }) else { throw FormEngineError(message: "This layer is no longer on the device.") }
+                let setup = FormCaptureSetup(
+                    collection: collection, layer: layer, scope: scope, featureId: draft.id,
+                    geometry: draft.geometryJson.flatMap { JSONValue.parse($0) },
+                    fix: draft.gpsFixJson.flatMap { JSONValue.parse($0) }.flatMap { GpsFix(engineJSON: $0) })
+                return try await FormCaptureModel.prepare(setup, db: db, engine: engine, draft: draft, userRequiredM: { settings.gpsRequiredM })
+            },
+            discardDraft: { id in try? await db.deleteDraft(id: id) },
             userRequiredM: { settings.gpsRequiredM })
     }
 

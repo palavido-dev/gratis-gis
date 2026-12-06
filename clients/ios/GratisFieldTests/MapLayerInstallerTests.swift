@@ -33,13 +33,54 @@ final class MapLayerInstallerTests: XCTestCase {
 
     func testOddColoursNeverCrashAndFallBack() {
         let source = MLNShapeSource(identifier: "s", features: [], options: nil)
-        for color in ["", "not a colour", "#12", "#gggggg", "rgb(1,2)", "var(--x)", "hsl(10 20% 30%)", "  #FFF  "] {
-            for kind in [GeometryKind.point, .line, .polygon] {
-                var s = spec(kind, .simple, color: color)
-                s.paint.point.strokeColor = color
-                XCTAssertFalse(MapLayerInstaller.makeLayers(for: s, source: source).isEmpty, "'\(color)'")
+        for color in ["", "not a colour", "#12", "#gggggg", "rgb(1,2)", "var(--x)", "hsl(10 20% 30%)", "hsl(x)", "  #FFF  ", "#ff00ff00ff", "rgb(999,-5,abc)"] {
+            // The odd string goes everywhere a colour can: the layer's own colours and every renderer's.
+            let odd: [(String, LayerRenderer)] = [
+                ("simple", .simple),
+                ("uniqueValues", .uniqueValues(field: "t", categories: [("a", color), ("b", "#00ff00")])),
+                ("classBreaks", .classBreaks(field: "n", stops: [1, 2], colors: [color, "#222", color])),
+                ("timeBins", .timeBins(field: "d", boundaries: ["2020"], binColors: [color, color], defaultColor: color))]
+            for (name, renderer) in odd {
+                for kind in [GeometryKind.point, .line, .polygon] {
+                    var s = spec(kind, renderer, color: color)
+                    s.paint.point.strokeColor = color
+                    s.paint.polygon.strokeColor = color
+                    XCTAssertFalse(MapLayerInstaller.makeLayers(for: s, source: source).isEmpty, "'\(color)' \(name) \(kind)")
+                }
             }
         }
+    }
+
+    func testEveryColourInADataDrivenExpressionIsRewrittenAsRgba() throws {
+        func outputs(_ e: JSONValue) -> [String] {
+            guard case .array(let a) = e else { return [] }
+            var out: [String] = []
+            for i in a.indices { if case .string(let s) = a[i], s.hasPrefix("rgba(") { out.append(s) } }
+            return out
+        }
+        let m = WebMapStyles.colorExpression(.uniqueValues(field: "t", categories: [("a", "red"), ("rgba", "#0f08")]), fallback: "nonsense")
+        // A category value that looks like a colour stays a label.
+        XCTAssertEqual(outputs(MapLayerInstaller.normalisingColours(m)),
+                       ["rgba(255, 0, 0, 1.0)", "rgba(0, 255, 0, 0.533)", "rgba(37, 99, 235, 1.0)"])
+        let step = MapLayerInstaller.normalisingColours(WebMapStyles.colorExpression(.classBreaks(field: "n", stops: [1], colors: ["#fff", "bad"]), fallback: "#000"))
+        XCTAssertEqual(outputs(step), ["rgba(255, 255, 255, 1.0)", "rgba(37, 99, 235, 1.0)"])
+        let cases = MapLayerInstaller.normalisingColours(WebMapStyles.colorExpression(
+            .timeBins(field: "d", boundaries: ["2020"], binColors: ["#111", "#222"], defaultColor: "#333"), fallback: "#000"))
+        XCTAssertEqual(outputs(cases).count, 4, "the two defaults, the first bin and the last bin")
+    }
+
+    func testNamedColoursAndHslMatchTheWeb() throws {
+        func rgb(_ s: String) throws -> [Int] {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            try XCTUnwrap(CssColor.parse(s), s).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return [r, g, b].map { Int(($0 * 255).rounded()) }
+        }
+        XCTAssertEqual(CssColor.names.count, 148)
+        XCTAssertEqual(try rgb("darkgreen"), [0, 100, 0])
+        XCTAssertEqual(try rgb("RebeccaPurple"), [102, 51, 153])
+        XCTAssertEqual(try rgb("hsl(120 50% 30%)"), [38, 115, 38])
+        XCTAssertEqual(try rgb("hsla(0, 100%, 50%, 0.5)"), [255, 0, 0])
+        XCTAssertEqual(try rgb("hsl(240deg, 100%, 50%)"), [0, 0, 255])
     }
 
     func testTheColourParserReadsWhatThePortalSends() throws {

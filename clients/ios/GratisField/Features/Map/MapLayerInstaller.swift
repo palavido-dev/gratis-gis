@@ -94,7 +94,25 @@ enum MapLayerInstaller {
     static func colour(_ renderer: LayerRenderer, _ fallback: String) -> NSExpression {
         let e = WebMapStyles.colorExpression(renderer, fallback: fallback)
         if case .string(let s) = e { return constantColour(s) }
-        return NSExpression(mglJSONObject: e.foundationObject)
+        return NSExpression(mglJSONObject: normalisingColours(e).foundationObject)
+    }
+
+    /// Every colour literal in a data-driven colour expression (`match`, `step`, `case` outputs and their
+    /// fallback) rewritten as `rgba(r, g, b, a)`, or the fallback blue when unreadable. MapLibre core parses
+    /// those literals as colours and the iOS setter raises on one it cannot read, which ends the app.
+    static func normalisingColours(_ e: JSONValue) -> JSONValue {
+        guard case .array(var items) = e, case .string(let op)? = items.first else { return e }
+        let outputs: [Int]
+        switch op {
+        case "match": outputs = Array(stride(from: 3, to: items.count - 1, by: 2)) + [items.count - 1]
+        case "step": outputs = [2] + Array(stride(from: 4, to: items.count, by: 2))
+        case "case": outputs = Array(stride(from: 2, to: items.count - 1, by: 2)) + [items.count - 1]
+        default: return e
+        }
+        for i in outputs where items.indices.contains(i) {
+            if case .string(let s) = items[i] { items[i] = .string(CssColor.canonical(s)) }
+        }
+        return .array(items)
     }
 
     private static func expression(_ e: JSONValue) -> NSExpression {

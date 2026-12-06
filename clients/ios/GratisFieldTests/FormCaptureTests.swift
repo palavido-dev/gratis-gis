@@ -54,6 +54,43 @@ final class FormCaptureTests: XCTestCase {
         XCTAssertNil(draftAfter)
     }
 
+    func testAPlacedShapeSurvivesAFormThatCannotOpen() async throws {
+        let (db, c, l) = try await world()
+        var unbound = l
+        unbound.boundFormItemId = "gone"
+        do {
+            _ = try await FormCaptureModel.prepare(setup(c, unbound), db: db, engine: try engine())
+            XCTFail("the form is not on the device")
+        } catch {}
+        let kept = try await db.draft(id: "feat-1")
+        XCTAssertNotNil(kept?.geometryJson, "the walked shape is still there to resume")
+        XCTAssertEqual(kept?.ownerUserId, "u1")
+    }
+
+    func testAFixSurvivesBeingSavedWithADraft() throws {
+        let fix = GpsFix(lat: 33.5, lon: -117.2, accuracyM: 4, altitudeM: 10, fixAtMs: 1_700_000_000_000, elapsedMs: 5)
+        let back = try XCTUnwrap(GpsFix(engineJSON: fix.engineJSON))
+        XCTAssertEqual(back.lat, 33.5)
+        XCTAssertEqual(back.accuracyM, 4)
+        XCTAssertEqual(back.altitudeM, 10)
+        XCTAssertEqual(back.fixAtMs, 1_700_000_000_000)
+    }
+
+    func testAQueuedInsertDrawsOnTheMap() throws {
+        let row = QueueRecord(id: "q", collectionId: "c1", op: "insert", dataLayerId: "dl", layerKey: "pts", globalId: "feat-1",
+                              geometryJson: Geometries.geoJSON(.point, [LatLon(lat: 1, lon: 2)]).jsonString, propertiesJson: #"{"name":"A"}"#,
+                              queuedAt: "t", schemaHash: "h", syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil,
+                              ownerUserId: "u1", baseObservationId: nil, conflictCurrentJson: nil, portal: "p", mayHaveReachedServer: false)
+        let text = try XCTUnwrap(MapRepository.pendingFeature(row))
+        let feature = try XCTUnwrap(JSONValue.parse(text))
+        XCTAssertEqual(feature["type"]?.stringValue, "Feature")
+        XCTAssertEqual(feature["id"]?.stringValue, "feat-1")
+        XCTAssertEqual(feature["properties"]?["name"]?.stringValue, "A")
+        var noShape = row
+        noShape.geometryJson = nil
+        XCTAssertNil(MapRepository.pendingFeature(noShape))
+    }
+
     func testAnInvalidFormQueuesNothingAndKeepsTheDraft() async throws {
         let (db, c, l) = try await world()
         let m = try await FormCaptureModel.prepare(setup(c, l), db: db, engine: try engine())
