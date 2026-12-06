@@ -295,8 +295,8 @@ class PortalClientTest {
     // The web app's path is forwarded to the API by the web server, which only a browser session can use.
     assertEquals("https://portal.example/api/storage/private/feature-attachment/abc.jpg", to("/api/portal/storage/private/feature-attachment/abc.jpg"))
     assertEquals("https://portal.example/api/storage/private/feature-attachment/o/org1/abc.jpg", to("https://portal.example/api/portal/storage/private/feature-attachment/o/org1/abc.jpg"))
-    assertEquals("https://portal.example/api/storage/private/x/1", to("/api/storage/private/x/1"))
-    assertEquals("https://portal.example/api/storage/private/x/1", to("https://portal.example/api/storage/private/x/1"))
+    assertEquals("https://portal.example:443/api/storage/private/x/1", to("/api/storage/private/x/1"))
+    assertEquals("https://portal.example:443/api/storage/private/x/1", to("https://portal.example/api/storage/private/x/1"))
     // The token goes only to this portal's API.
     assertEquals(null, to("https://other.example/api/portal/storage/private/x/1"))
     assertEquals(null, to("/assets/logo.png"))

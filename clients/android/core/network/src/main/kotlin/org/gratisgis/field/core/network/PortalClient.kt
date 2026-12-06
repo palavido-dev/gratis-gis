@@ -425,14 +425,14 @@ class PortalClient(
     fun portalUrl(apiBaseUrl: String, url: String): String? {
       val api = apiBaseUrl.trimEnd('/')
       val base = runCatching { io.ktor.http.Url(api) }.getOrNull() ?: return null
-      val origin = "${base.protocol.name}://${base.hostWithPort}"
+      val origin = "${base.protocol.name}://${base.host}:${base.port}"
       val web = "/api/portal/"
       val absolute = url.startsWith("http://") || url.startsWith("https://")
       val path: String
       if (absolute) {
         val u = runCatching { io.ktor.http.Url(url) }.getOrNull() ?: return null
         if (u.protocol != base.protocol || u.host != base.host || u.port != base.port) return null
-        path = u.fullPath
+        path = u.encodedPathAndQuery
       } else {
         if (!url.startsWith("/")) return null
         path = url
