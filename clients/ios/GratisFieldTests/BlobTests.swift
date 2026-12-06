@@ -114,6 +114,28 @@ final class BlobTests: XCTestCase {
         XCTAssertEqual(BarcodeFormats.types(for: ["qr"]), [.qr])
         XCTAssertEqual(Set(BarcodeFormats.types(for: ["EAN13", "qr", "nonsense"])), [.ean13, .qr])
         XCTAssertTrue(BarcodeFormats.types(for: []).contains(.code128), "no list reads any of the common ones")
+        XCTAssertEqual(BarcodeFormats.types(for: ["codabar"]), [.codabar])
+        XCTAssertEqual(Set(BarcodeFormats.types(for: ["itf"])), [.interleaved2of5, .itf14])
+        XCTAssertTrue(BarcodeFormats.types(for: []).contains(.codabar))
+        XCTAssertTrue(BarcodeFormats.types(for: []).contains(.interleaved2of5))
+    }
+
+    func testUpcAComesBackAsTwelveDigitsWhenAllowed() {
+        XCTAssertEqual(BarcodeFormats.normalised("0123456789012", type: .ean13, formats: []), "123456789012")
+        XCTAssertEqual(BarcodeFormats.normalised("0123456789012", type: .ean13, formats: ["UPCA"]), "123456789012")
+        XCTAssertEqual(BarcodeFormats.normalised("0123456789012", type: .ean13, formats: ["ean13"]), "0123456789012")
+        XCTAssertEqual(BarcodeFormats.normalised("1234567890128", type: .ean13, formats: []), "1234567890128")
+        XCTAssertEqual(BarcodeFormats.normalised("0123456789012", type: .code128, formats: []), "0123456789012")
+    }
+
+    func testAcceptFilterBecomesPickerTypes() {
+        XCTAssertEqual(FileAcceptFilter.types(nil), [.item])
+        XCTAssertEqual(FileAcceptFilter.types("  "), [.item])
+        XCTAssertEqual(FileAcceptFilter.types(".pdf, image/*"), [.pdf, .image])
+        XCTAssertEqual(FileAcceptFilter.types(".pdf,.notarealext"), [.item])
+        XCTAssertEqual(PhotoSupport.fileLimit(nil), PhotoSupport.maxFileBytes)
+        XCTAssertEqual(PhotoSupport.fileLimit(1024), 1024)
+        XCTAssertEqual(PhotoSupport.fileLimit(PhotoSupport.maxFileBytes * 2), PhotoSupport.maxFileBytes)
     }
 
     func testDiscardingAFormThrowsItsPhotosAway() async throws {

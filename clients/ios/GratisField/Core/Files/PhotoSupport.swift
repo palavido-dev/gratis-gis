@@ -54,9 +54,12 @@ final class PhotoSupport {
     /// The most a file may weigh, whatever the question says: the portal's own cap (Android `MAX_ATTACHMENT_BYTES`).
     static let maxFileBytes: Int64 = 25 * 1024 * 1024
 
+    /// The cap for one file: the question's own, never above the portal's.
+    static func fileLimit(_ limit: Int64?) -> Int64 { min(limit.flatMap { $0 > 0 ? $0 : nil } ?? maxFileBytes, maxFileBytes) }
+
     /// Keep bytes as they are for a signature, audio or file question. Held until the form is submitted.
     func addFile(questionKey: String, data: Data, fileName: String, mimeType: String, limit: Int64? = nil) async throws -> (record: BlobRecord, facts: BlobFacts) {
-        let cap = min(limit.flatMap { $0 > 0 ? $0 : nil } ?? Self.maxFileBytes, Self.maxFileBytes)
+        let cap = Self.fileLimit(limit)
         if Int64(data.count) > cap { throw FileTooLargeError(limitBytes: cap) }
         let id = UUID().uuidString
         let row = BlobRecord(id: id, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId,

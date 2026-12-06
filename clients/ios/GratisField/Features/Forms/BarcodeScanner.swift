@@ -22,7 +22,7 @@ struct BarcodeQuestionView: View {
             }
         }
         .fullScreenCover(isPresented: $scanning) {
-            ScannerScreen(formats: BarcodeFormats.types(for: question.formats)) { text in
+            ScannerScreen(formats: BarcodeFormats.types(for: question.formats), names: question.formats) { text in
                 scanning = false
                 if let text { onText(text) }
             }
@@ -50,48 +50,72 @@ private struct TextQuestionViewField: View {
 
 /// The form's format names (`qr`, `ean13`, ...) as the system's barcode types. Empty reads any the system knows.
 enum BarcodeFormats {
-    static let names: [String: AVMetadataObject.ObjectType] = [
-        "qr": .qr, "aztec": .aztec, "code128": .code128, "code39": .code39, "code93": .code93, "datamatrix": .dataMatrix,
-        "ean13": .ean13, "ean8": .ean8, "itf": .itf14, "pdf417": .pdf417, "upce": .upce, "upca": .ean13, "codabar": .code39,
+    static let names: [String: [AVMetadataObject.ObjectType]] = [
+        "qr": [.qr], "aztec": [.aztec], "code128": [.code128], "code39": [.code39], "code93": [.code93], "datamatrix": [.dataMatrix],
+        "ean13": [.ean13], "ean8": [.ean8], "itf": [.interleaved2of5, .itf14], "pdf417": [.pdf417], "upce": [.upce],
+        "upca": [.ean13], "codabar": [.codabar],
     ]
 
     static func types(for formats: [String]) -> [AVMetadataObject.ObjectType] {
-        let wanted = formats.compactMap { names[$0.lowercased()] }
+        let wanted = formats.compactMap { names[$0.lowercased()] }.flatMap { $0 }
         if !wanted.isEmpty { return Array(Set(wanted)) }
-        return [.qr, .aztec, .code128, .code39, .code93, .dataMatrix, .ean13, .ean8, .itf14, .pdf417, .upce]
+        return [.qr, .aztec, .code128, .code39, .code93, .codabar, .dataMatrix, .ean13, .ean8, .interleaved2of5, .itf14, .pdf417, .upce]
+    }
+
+    /// iOS reads a UPC-A as a 13 digit EAN-13 with a leading 0; Android gives the 12 digits when UPC-A is allowed.
+    static func normalised(_ code: String, type: AVMetadataObject.ObjectType, formats: [String]) -> String {
+        let lower = formats.map { $0.lowercased() }
+        guard type == .ean13, code.count == 13, code.hasPrefix("0"), lower.isEmpty || lower.contains("upca") else { return code }
+        return String(code.dropFirst())
     }
 }
 
 struct ScannerScreen: View {
     let formats: [AVMetadataObject.ObjectType]
+    var names: [String] = []
     let done: (String?) -> Void
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            ScannerView(formats: formats, done: done).ignoresSafeArea()
+            if AVCaptureDevice.authorizationStatus(for: .video) == .denied || AVCaptureDevice.authorizationStatus(for: .video) == .restricted {
+                VStack(spacing: Spacing.s16) {
+                    Text("camera_permission_body").foregroundStyle(.white).multilineTextAlignment(.center)
+                    Button(String(localized: "capture_settings_open")) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }.buttonStyle(.borderedProminent)
+                }
+                .padding(Spacing.s16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.ignoresSafeArea())
+            } else {
+                ScannerView(formats: formats, names: names, done: done).ignoresSafeArea()
+            }
             Button { done(nil) } label: { Image(systemName: "xmark.circle.fill").font(.largeTitle).symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.5)) }
                 .padding(Spacing.s16)
-                .accessibilityLabel(Text("camera_done"))
+                .accessibilityLabel(Text("barcode_cancel"))
         }
     }
 }
 
 struct ScannerView: UIViewControllerRepresentable {
     let formats: [AVMetadataObject.ObjectType]
+    let names: [String]
     let done: (String?) -> Void
 
-    func makeUIViewController(context: Context) -> ScannerController { ScannerController(formats: formats, done: done) }
+    func makeUIViewController(context: Context) -> ScannerController { ScannerController(formats: formats, names: names, done: done) }
     func updateUIViewController(_ uiViewController: ScannerController, context: Context) {}
 }
 
 final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     private let session = AVCaptureSession()
     private let formats: [AVMetadataObject.ObjectType]
+    private let names: [String]
     private let done: (String?) -> Void
     private var finished = false
 
-    init(formats: [AVMetadataObject.ObjectType], done: @escaping (String?) -> Void) {
+    init(formats: [AVMetadataObject.ObjectType], names: [String], done: @escaping (String?) -> Void) {
         self.formats = formats
+        self.names = names
         self.done = done
         super.init(nibName: nil, bundle: nil)
     }
@@ -131,9 +155,10 @@ final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsD
     }
 
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {
-        guard !finished, let code = objects.compactMap({ $0 as? AVMetadataMachineReadableCodeObject }).first?.stringValue, !code.isEmpty else { return }
+        guard !finished, let hit = objects.compactMap({ $0 as? AVMetadataMachineReadableCodeObject }).first,
+              let code = hit.stringValue, !code.isEmpty else { return }
         finished = true
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        done(code)
+        done(BarcodeFormats.normalised(code, type: hit.type, formats: names))
     }
 }

@@ -37,7 +37,7 @@ struct AttachmentQuestionView: View {
         }
         .task(id: ids) { facts = await photos.facts(ids) }
         .sheet(isPresented: $showPicker) {
-            DocumentPicker { urls in
+            DocumentPicker(types: FileAcceptFilter.types(question.accept)) { urls in
                 showPicker = false
                 Task { await addPicked(urls) }
             }
@@ -111,6 +111,12 @@ struct AttachmentQuestionView: View {
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            defer { try? FileManager.default.removeItem(at: url) }
+            let cap = PhotoSupport.fileLimit(question.maxBytes)
+            if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, Int64(size) > cap {
+                message = FileTooLargeError(limitBytes: cap).localizedDescription
+                continue
+            }
             guard let data = try? Data(contentsOf: url) else { message = String(localized: "form_photo_unreadable"); continue }
             let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
             await add(data, url.lastPathComponent, mime)
@@ -137,14 +143,42 @@ struct AttachmentQuestionView: View {
     }
 }
 
+/// A file question's `accept` filter (extensions and MIME types, as on the web) as the picker's types. Empty, or
+/// anything the system does not know, lets any file through (Android `AcceptFilter`).
+enum FileAcceptFilter {
+    static func types(_ accept: String?) -> [UTType] {
+        let parts = (accept ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        var out: [UTType] = []
+        for p in parts {
+            let type: UTType?
+            switch p {
+            case "image/*": type = .image
+            case "audio/*": type = .audio
+            case "video/*": type = .movie
+            case "text/*": type = .text
+            case _ where p.contains("/"): type = UTType(mimeType: p)
+            case _ where p.hasPrefix("."): type = UTType(filenameExtension: String(p.dropFirst()))
+            default: type = nil
+            }
+            guard let type else {
+                if p.hasPrefix(".") || p.contains("/") { return [.item] }
+                continue
+            }
+            if !out.contains(type) { out.append(type) }
+        }
+        return out.isEmpty ? [.item] : out
+    }
+}
+
 /// The system's file picker. The files are copied out so they can be read after the picker closes.
 struct DocumentPicker: UIViewControllerRepresentable {
+    let types: [UTType]
     let done: ([URL]) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(done) }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         picker.allowsMultipleSelection = true
         picker.delegate = context.coordinator
         return picker
@@ -193,7 +227,8 @@ struct SignaturePadSheet: View {
                 Spacer()
             }
             .padding(Spacing.s16)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "camera_done")) { done(nil) } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "capture_cancel")) { done(nil) } } }
+            .interactiveDismissDisabled()
         }
     }
 
@@ -234,6 +269,9 @@ struct AudioRecorderSheet: View {
             VStack(spacing: Spacing.s16) {
                 if denied {
                     Text("audio_permission_body")
+                    Button(String(localized: "capture_settings_open")) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }.buttonStyle(.bordered)
                 } else {
                     Text(verbatim: recorder != nil ? String(format: String(localized: "audio_recording"), seconds) : String(localized: "audio_ready"))
                         .font(FieldFont.rowTitle)
@@ -244,8 +282,10 @@ struct AudioRecorderSheet: View {
                 Spacer()
             }
             .padding(Spacing.s16)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "camera_done")) { cancel() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "camera_done")) { if recorder != nil { finish() } else { cancel() } } } }
+            .interactiveDismissDisabled(recorder != nil)
         }
+        .onDisappear { if recorder != nil { finish() } else { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) } }
         .onReceive(tick) { _ in
             guard recorder != nil else { return }
             seconds += 1
@@ -289,14 +329,17 @@ struct AudioRecorderSheet: View {
         }
         try? FileManager.default.removeItem(at: url)
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
         f.dateFormat = "yyyyMMdd-HHmmss"
-        done(data, "audio-\(f.string(from: Date())).m4a")
+        done(data, "audio-\(f.string(from: Date()))-\(UUID().uuidString.prefix(4).lowercased()).m4a")
     }
 
     private func cancel() {
         recorder?.stop()
         recorder = nil
         if let url = file { try? FileManager.default.removeItem(at: url) }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         done(nil, nil)
     }
 }
