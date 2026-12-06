@@ -154,6 +154,7 @@ final class QueueDrainTests: XCTestCase {
         XCTAssertFalse(second)
     }
 
+    @MainActor
     func testRetryAndDiscardOnTheOutbox() async throws {
         let db = try FieldDatabase()
         var refused = row("f1", status: "rejected", retries: 2)
@@ -162,9 +163,9 @@ final class QueueDrainTests: XCTestCase {
         var failed = row("f2", status: "failed", retries: 1)
         failed.failureJson = nil
         try await db.saveQueueRow(failed)
-        let model = await OutboxViewModel(db: db, scope: { self.scope }, sync: { _ in nil })
+        let model = OutboxViewModel(db: db, scope: { self.scope }, sync: { _ in nil })
         await model.load()
-        let rows = await model.rows
+        let rows = model.rows
         XCTAssertEqual(rows.count, 2)
         let needs = try XCTUnwrap(rows.first { $0.status == .needsYou })
         await model.discardTapped(needs)
@@ -173,7 +174,7 @@ final class QueueDrainTests: XCTestCase {
         await model.discardTapped(needs)
         let afterDiscard = try await db.queuedRows(collectionId: "c1")
         XCTAssertEqual(afterDiscard.map(\.globalId), ["f2"])
-        let f = try XCTUnwrap(await model.rows.first)
+        let f = try XCTUnwrap(model.rows.first)
         await model.retry(f)
         let back = try await db.queuedRows(collectionId: "c1")
         XCTAssertEqual(back[0].syncStatus, "pending")
