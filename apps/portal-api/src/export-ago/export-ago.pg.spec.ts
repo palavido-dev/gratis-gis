@@ -76,6 +76,7 @@ d('export to ArcGIS', () => {
   };
 
   beforeAll(async () => {
+    process.env.PORTAL_BASE_URL = 'https://portal.example';
     process.env.CREDENTIAL_ENCRYPTION_KEY = randomBytes(32).toString('base64');
     const admin = new Pool({ connectionString: TEST_URL, max: 1 });
     await admin.query(`DROP DATABASE IF EXISTS ${dbName}`);

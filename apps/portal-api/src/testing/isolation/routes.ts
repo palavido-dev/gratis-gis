@@ -42,6 +42,7 @@
 // - none:   B's admin gets an answer that holds none of A's data.
 // - skip:   classified but not probed over HTTP (reason given).
 
+import { orgBaseUrl } from '../../common/tenant-host.js';
 import type { OrgFixture } from './seed.js';
 
 export type RouteClass = 'org-private' | 'public-by-design' | 'operator-only' | 'no-tenant-data';
@@ -324,7 +325,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/admin/export-ago/oauth/start': read({
     body: (victim) => ({
       connectionId: victim.jobs.agoConnection,
-      redirectUri: 'https://portal.example.test/admin/migrations/to-ago/callback',
+      // The sign-in must return to the address of the org it starts on.
+      redirectUri: `${orgBaseUrl(victim.slug)}/admin/migrations/to-ago/callback`,
       categories: ['files'],
       acknowledge: true,
     }),

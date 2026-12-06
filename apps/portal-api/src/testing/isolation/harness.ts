@@ -417,7 +417,7 @@ const ENV_FOR_BOOT: Record<string, string> = {
   S3_SECRET_KEY: 'test',
   S3_BUCKET: 'gratisgis',
   CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
-  PORTAL_BASE_URL: 'http://127.0.0.1',
+  PORTAL_BASE_URL: 'https://portal.example.test',
   PORTAL_SCRIPTS_ENABLED: 'false',
   UPDATE_CHECK: 'off',
 };
@@ -465,7 +465,7 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
   // that sets its own base domain (the operator spec) keeps it.
   if (opts.baseDomain !== undefined) {
     setEnv('CLOUD_BASE_DOMAIN', opts.baseDomain);
-    setEnv('OPERATOR_TENANT_SCHEME', 'http');
+    setEnv('OPERATOR_TENANT_SCHEME', 'https');
   }
   resetTenancyModeForTests();
 

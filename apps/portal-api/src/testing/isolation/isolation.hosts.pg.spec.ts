@@ -115,7 +115,7 @@ d(
         const body = r.body as { hostOrg?: string; signedInOrg?: string; signedInOrgUrl?: string };
         expect(body.hostOrg).toBe(state.fx.A.slug);
         expect(body.signedInOrg).toBe(state.fx.B.slug);
-        expect(body.signedInOrgUrl).toBe(`http://${hostOf(state.fx.B.slug)}`);
+        expect(body.signedInOrgUrl).toBe(`https://${hostOf(state.fx.B.slug)}`);
       });
 
       it('still works at the credential own address', async () => {
@@ -262,7 +262,7 @@ d(
           'x-forwarded-host': hostAddr,
         });
         expect(r.status).toBe(200);
-        expect(r.text).toContain(`http://${hostAddr}/api/public/ogc`);
+        expect(r.text).toContain(`https://${hostAddr}/api/public/ogc`);
         expect(r.text).not.toContain(hostOf(state.fx.B.slug));
         expect(r.text).not.toContain('127.0.0.1');
       });
