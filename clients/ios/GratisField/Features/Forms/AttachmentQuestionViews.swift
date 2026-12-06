@@ -28,7 +28,7 @@ struct AttachmentQuestionView: View {
                 Text(emptyKey).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             } else {
                 if question.kind != .signature {
-                    Text(verbatim: String(format: String(localized: countKey), ids.count)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                    Text(verbatim: String(format: question.kind == .audio ? String(localized: "form_audio_count") : String(localized: "form_file_count"), ids.count)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
                 }
                 ForEach(ids, id: \.self) { id in row(id) }
             }
@@ -67,8 +67,6 @@ struct AttachmentQuestionView: View {
         default: return "form_no_files"
         }
     }
-
-    private var countKey: String { question.kind == .audio ? "form_audio_count" : "form_file_count" }
 
     @ViewBuilder private var controls: some View {
         switch question.kind {
