@@ -136,7 +136,7 @@ fi
 latest=false
 if [ "$ref_type" = tag ]; then
   top="$(gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name' \
-    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
+    | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -1)"
   [ -n "$top" ] || top="$ref_name"
   # This tag counts even if the tags API has not listed it yet.
   top="$(printf '%s\n%s\n' "$top" "$ref_name" | sort -V | tail -1)"
