@@ -111,20 +111,48 @@ enum WebMapStyles {
         guard let style = layer["style"], style.objectValue != nil else { return nil }
         let point = style["point"], line = style["line"], polygon = style["polygon"], scale = layer["scale"]
         let fillColor = color(polygon, "fillColor", defaultColor)
+        let pointPaint = parsePoint(point)
+        let linePaint = parseLine(line)
+        let polygonPaint = parsePolygon(polygon, fillColor: fillColor)
+        let opacity: Double = min(1, max(0, num(layer, "opacity") ?? 1))
+        let scaleWithZoom: Bool = scale?["scaleWithZoom"]?.boolValue ?? true
         return LayerPaint(
-            opacity: min(1, max(0, num(layer, "opacity") ?? 1)),
+            opacity: opacity,
             minZoom: num(scale, "minZoom"),
             maxZoom: num(scale, "maxZoom"),
-            scaleWithZoom: scale?["scaleWithZoom"]?.boolValue ?? true,
-            point: PointPaint(color: color(point, "color", defaultColor), radius: num(point, "radius") ?? 6,
-                              strokeColor: color(point, "strokeColor", "#ffffff"), strokeWidth: num(point, "strokeWidth") ?? 1.5),
-            line: LinePaint(color: color(line, "color", defaultColor), width: num(line, "width") ?? 3, dash: dashArray(str(line, "dashStyle")),
-                            cap: orDefault(str(line, "cap"), "round"), join: orDefault(str(line, "join"), "round")),
-            polygon: PolygonPaint(fillColor: fillColor, fillOpacity: min(1, max(0, num(polygon, "fillOpacity") ?? 0.4)),
-                                  strokeColor: color(polygon, "strokeColor", fillColor), strokeWidth: num(polygon, "strokeWidth") ?? 2,
-                                  strokeDash: dashArray(str(polygon, "strokeDashStyle")),
-                                  strokeCap: orDefault(str(polygon, "strokeCap"), "round"), strokeJoin: orDefault(str(polygon, "strokeJoin"), "round")),
+            scaleWithZoom: scaleWithZoom,
+            point: pointPaint,
+            line: linePaint,
+            polygon: polygonPaint,
             renderer: parseRenderer(layer["renderer"]))
+    }
+
+    private static func parsePoint(_ v: JSONValue?) -> PointPaint {
+        let c: String = color(v, "color", defaultColor)
+        let r: Double = num(v, "radius") ?? 6
+        let sc: String = color(v, "strokeColor", "#ffffff")
+        let sw: Double = num(v, "strokeWidth") ?? 1.5
+        return PointPaint(color: c, radius: r, strokeColor: sc, strokeWidth: sw)
+    }
+
+    private static func parseLine(_ v: JSONValue?) -> LinePaint {
+        let c: String = color(v, "color", defaultColor)
+        let w: Double = num(v, "width") ?? 3
+        let dash: [Double] = dashArray(str(v, "dashStyle"))
+        let cap: String = orDefault(str(v, "cap"), "round")
+        let join: String = orDefault(str(v, "join"), "round")
+        return LinePaint(color: c, width: w, dash: dash, cap: cap, join: join)
+    }
+
+    private static func parsePolygon(_ v: JSONValue?, fillColor: String) -> PolygonPaint {
+        let opacity: Double = min(1, max(0, num(v, "fillOpacity") ?? 0.4))
+        let sc: String = color(v, "strokeColor", fillColor)
+        let sw: Double = num(v, "strokeWidth") ?? 2
+        let dash: [Double] = dashArray(str(v, "strokeDashStyle"))
+        let cap: String = orDefault(str(v, "strokeCap"), "round")
+        let join: String = orDefault(str(v, "strokeJoin"), "round")
+        return PolygonPaint(fillColor: fillColor, fillOpacity: opacity, strokeColor: sc, strokeWidth: sw,
+                            strokeDash: dash, strokeCap: cap, strokeJoin: join)
     }
 
     private static func parseRenderer(_ r: JSONValue?) -> LayerRenderer {
@@ -182,11 +210,13 @@ enum WebMapStyles {
         case .timeBins(let field, let boundaries, let binColors, let defaultColor):
             guard !boundaries.isEmpty, binColors.count == boundaries.count + 1 else { return fb }
             let prop = JSONValue.array([.string("get"), .string(field)])
-            var out: [JSONValue] = [
-                .string("case"),
-                .array([.string("!"), .array([.string("has"), .string(field)])]), .string(defaultColor),
-                .array([.string("!="), .array([.string("typeof"), prop]), .string("string")]), .string(defaultColor),
-            ]
+            let notHas: JSONValue = .array([.string("!"), .array([.string("has"), .string(field)])])
+            let notString: JSONValue = .array([.string("!="), .array([.string("typeof"), prop]), .string("string")])
+            var out: [JSONValue] = [.string("case")]
+            out.append(notHas)
+            out.append(.string(defaultColor))
+            out.append(notString)
+            out.append(.string(defaultColor))
             for i in boundaries.indices {
                 out.append(.array([.string("<"), prop, .string(boundaries[i])]))
                 out.append(.string(binColors[i]))
