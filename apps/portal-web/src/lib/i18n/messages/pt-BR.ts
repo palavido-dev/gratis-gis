@@ -2670,6 +2670,7 @@ export const ptBR: Partial<CatalogShape> = {
   relatedDelete: {
     alsoDeletes: "Seus registros relacionados são excluídos junto: {list}. O histórico os mantém.",
     blocked: "Ela tem registros relacionados ({list}) que precisam ser excluídos primeiro.",
+    notYours: "Ela tem registros relacionados ({list}), e {others} deles você não pode excluir. Peça ao proprietário da camada que a exclua.",
   },
   layerExport: {
     format: {

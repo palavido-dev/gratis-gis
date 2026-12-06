@@ -27,6 +27,17 @@ export function isParentKey(v: unknown): v is string {
   return typeof v === 'string' && UUID_RE.test(v);
 }
 
+/**
+ * One spelling for a parent key: trimmed, braces dropped and lowercase
+ * when it is a GUID (ArcGIS sends `{ABC-...}`). Anything else is
+ * returned as is, and the key check refuses it.
+ */
+export function normalizeParentKey(v: unknown): unknown {
+  if (typeof v !== 'string') return v;
+  const bare = v.trim().replace(/^\{(.*)\}$/, '$1');
+  return UUID_RE.test(bare) ? bare.toLowerCase() : v;
+}
+
 /** Blank as a parent key: absent, null, or an empty / whitespace string. */
 export function isBlankKey(v: unknown): boolean {
   return v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
@@ -60,21 +71,30 @@ export interface RelatedCount {
   count: number;
   /** The table's rule. 'block' cannot be confirmed past. */
   onParentDelete: 'block' | 'delete';
+  /**
+   * Of `count`, how many the caller could not delete one by one
+   * (another person's, outside their area or edit window, or a table
+   * they cannot edit). Any refuses the delete. No ids are given.
+   */
+  othersCount?: number;
 }
 
 export function recordsExistError(counts: RelatedCount[]): ConflictException {
   const blocked = counts.filter((c) => c.onParentDelete === 'block');
+  const others = counts.reduce((n, c) => n + (c.othersCount ?? 0), 0);
   const total = counts.reduce((n, c) => n + c.count, 0);
   const parts = counts.map((c) => `${c.count} ${c.label}`).join(', ');
   const message =
     blocked.length > 0
       ? `This feature has related records (${parts}). Delete them first.`
-      : `Deleting this feature also deletes its ${total} related record${total === 1 ? '' : 's'} (${parts}). Confirm to delete them together.`;
+      : others > 0
+        ? `This feature has related records (${parts}), and ${others} of them ${others === 1 ? 'is' : 'are'} not yours to delete. Ask the layer's owner to delete it.`
+        : `Deleting this feature also deletes its ${total} related record${total === 1 ? '' : 's'} (${parts}). Confirm to delete them together.`;
   return new ConflictException({
     statusCode: 409,
     code: RELATED_ERROR_CODES.recordsExist,
     message,
-    canConfirm: blocked.length === 0,
+    canConfirm: blocked.length === 0 && others === 0,
     related: counts,
   });
 }

@@ -16,6 +16,20 @@ export interface RelatedDeleteCount {
   recordName: string;
   count: number;
   onParentDelete: 'block' | 'delete';
+  /** Records the caller may not delete (someone else's, outside their area, or on a table they cannot edit). */
+  othersCount?: number;
+}
+
+/**
+ * Why a delete cannot go ahead, or null when it can: a table set to
+ * block, or related records that are not the caller's to delete.
+ */
+export function relatedDeleteRefusal(
+  counts: readonly RelatedDeleteCount[],
+): { kind: 'blocked' } | { kind: 'notYours'; others: number } | null {
+  if (counts.some((c) => c.onParentDelete === 'block')) return { kind: 'blocked' };
+  const others = counts.reduce((n, c) => n + (c.othersCount ?? 0), 0);
+  return others > 0 ? { kind: 'notYours', others } : null;
 }
 
 /**
@@ -52,7 +66,7 @@ export function deleteFeatureRequest(
   related: readonly RelatedDeleteCount[],
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
-  const confirmable = related.length > 0 && related.every((c) => c.onParentDelete !== 'block');
+  const confirmable = related.length > 0 && relatedDeleteRefusal(related) === null;
   return confirmable
     ? fetchImpl(url, {
         method: 'DELETE',

@@ -2682,6 +2682,7 @@ export const fr: Partial<CatalogShape> = {
   relatedDelete: {
     alsoDeletes: "Ses enregistrements liés sont supprimés avec elle : {list}. L'historique les conserve.",
     blocked: "Elle a des enregistrements liés ({list}) qui doivent d'abord être supprimés.",
+    notYours: "Elle a des enregistrements liés ({list}), dont {others} que vous ne pouvez pas supprimer. Demandez au propriétaire de la couche de la supprimer.",
   },
   layerExport: {
     format: {

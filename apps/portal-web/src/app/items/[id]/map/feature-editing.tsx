@@ -55,6 +55,7 @@ import {
   deleteFeatureRequest,
   relatedDeleteList,
   relatedDeletePreview,
+  relatedDeleteRefusal,
 } from '@/lib/related-delete';
 import { parseApiError } from '@/lib/api-error';
 import { clientUuid } from '@/lib/uuid';
@@ -308,8 +309,13 @@ export function useFeatureEditing({
           // Related records go with the feature; say how many first.
           const related = await relatedDeletePreview(url);
           const list = relatedDeleteList(related);
-          if (related.some((c) => c.onParentDelete === 'block')) {
-            toast.error(t('relatedDelete.blocked', { list }));
+          const refusal = relatedDeleteRefusal(related);
+          if (refusal) {
+            toast.error(
+              refusal.kind === 'blocked'
+                ? t('relatedDelete.blocked', { list })
+                : t('relatedDelete.notYours', { list, others: refusal.others }),
+            );
             return;
           }
           const base = t('featureEdit.deleteConfirmMessage', { layer: layer.title });

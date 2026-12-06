@@ -2822,6 +2822,7 @@ export const en = {
   relatedDelete: {
     alsoDeletes: 'Its related records are deleted with it: {list}. The history keeps them.',
     blocked: 'It has related records ({list}) that have to be deleted first.',
+    notYours: 'It has related records ({list}), and {others} of them are not yours to delete. Ask the layer owner to delete it.',
   },
   // Client side export of loaded rows (attribute table, feature
   // browser). Format names are catalogued so a locale can pick its

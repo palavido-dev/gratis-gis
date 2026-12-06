@@ -89,6 +89,7 @@ import { resolveClipBoundaryGeometry } from '../items/clip-boundary.js';
 import {
   DataLayerFeaturesService,
   type EngineVia,
+  type CascadeScopeResolver,
 } from './features.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { AreaOfInterestService } from '../area-of-interest/area-of-interest.service.js';
@@ -2279,6 +2280,12 @@ export class DataLayerFeaturesController {
       scope,
       dataCollectionId,
     );
+    const cascadeScopeFor = this.cascadeScopeResolver(
+      user,
+      itemId,
+      scope.rowScope === 'own' && shareScope.rowScope !== 'own',
+      dataCollectionId,
+    );
     if (body?.checkOnly === true) {
       // Dry run returns a JSON body (200); a real delete stays 204.
       return this.v3.deleteFeature(itemId, layerId, featureId, user, {
@@ -2286,6 +2293,7 @@ export class DataLayerFeaturesController {
         isTable,
         ...(ownEditWindow ? { ownEditWindow } : {}),
         checkOnly: true,
+        cascadeScopeFor,
         ...(body.baseObservationId !== undefined
           ? { baseObservationId: body.baseObservationId }
           : {}),
@@ -2299,8 +2307,41 @@ export class DataLayerFeaturesController {
         ? { baseObservationId: body.baseObservationId }
         : {}),
       ...(body?.deleteRelated === true ? { deleteRelated: true } : {}),
+      cascadeScopeFor,
     });
     res.status(204);
+  }
+
+  /**
+   * The caller's write reach on each related table a parent delete
+   * would cascade into: the same checks a one-by-one delete of a child
+   * record runs (edit right, share area, own rows, the editor's
+   * own-rows rule on the parent, the own-edit window). A table the caller cannot
+   * edit reaches nothing, so its records count as someone else's.
+   */
+  private cascadeScopeResolver(
+    user: AuthUser,
+    itemId: string,
+    policyOwnRows: boolean,
+    dataCollectionId: string | undefined,
+  ): CascadeScopeResolver {
+    return async (childLayerId) => {
+      try {
+        const { scope } = await this.assertV3Layer(user, itemId, childLayerId, 'write');
+        // An Editor's "only rows they authored" rule on the parent
+        // carries down to its related records.
+        const s = policyOwnRows ? { ...scope, rowScope: 'own' as const } : scope;
+        const ownEditWindow = await this.ownEditWindowFor(user, itemId, s, dataCollectionId);
+        return {
+          canWrite: true,
+          shareScope: featureScopeFilter(s),
+          ...(ownEditWindow ? { ownEditWindow } : {}),
+        };
+      } catch (err) {
+        if (err instanceof ForbiddenException) return { canWrite: false };
+        throw err;
+      }
+    };
   }
 
   /**
@@ -2344,15 +2385,25 @@ export class DataLayerFeaturesController {
     );
     const related = [];
     for (const link of relatedChildLinks(layers, layerId)) {
-      const { opts: childOpts } = await this.buildScopedReadOpts(user, itemId, link.childLayerId, {
-        ...none,
-        parentFk: link.fkColumn,
-        parentId: featureId,
-      });
+      // A related table the caller may not read is left out, not an
+      // error: the parent's other tables still show.
+      let childOpts;
+      try {
+        ({ opts: childOpts } = await this.buildScopedReadOpts(user, itemId, link.childLayerId, {
+          ...none,
+          parentFk: link.fkColumn,
+          parentId: featureId,
+        }));
+      } catch (err) {
+        if (err instanceof ForbiddenException || err instanceof NotFoundException) continue;
+        throw err;
+      }
       const rows = await this.v3.listFeatures(itemId, link.childLayerId, {
         ...childOpts,
         limit: RELATED_SUMMARY_MAX + 1,
       });
+      // Past the cap the newest few are picked from the first
+      // RELATED_SUMMARY_MAX rows only; `countCapped` tells the client.
       const capped = rows.features.length > RELATED_SUMMARY_MAX;
       const sorted = rows.features
         .slice(0, RELATED_SUMMARY_MAX)

@@ -39,6 +39,7 @@ import {
   deleteFeatureRequest,
   relatedDeleteList,
   relatedDeletePreview,
+  relatedDeleteRefusal,
 } from '@/lib/related-delete';
 import {
   Dialog,
@@ -250,9 +251,13 @@ export function V3FeatureBrowser({
     // Related records go with the feature; say how many first.
     const related = await relatedDeletePreview(url);
     const list = relatedDeleteList(related);
-    const blocked = related.some((c) => c.onParentDelete === 'block');
-    if (blocked) {
-      setError(t('relatedDelete.blocked', { list }));
+    const refusal = relatedDeleteRefusal(related);
+    if (refusal) {
+      setError(
+        refusal.kind === 'blocked'
+          ? t('relatedDelete.blocked', { list })
+          : t('relatedDelete.notYours', { list, others: refusal.others }),
+      );
       return;
     }
     const ok = await confirm({

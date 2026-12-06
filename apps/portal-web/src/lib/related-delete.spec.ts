@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { deleteFeatureRequest, relatedDeleteList, relatedDeletePreview } from './related-delete';
+import { deleteFeatureRequest, relatedDeleteList, relatedDeletePreview, relatedDeleteRefusal } from './related-delete';
 
 const visits = { layerId: 'v', label: 'Sampling visits', recordName: 'Sampling visit', count: 11, onParentDelete: 'delete' as const };
 
@@ -34,6 +34,15 @@ describe('related delete', () => {
     const c = fakeFetch(new Response(null, { status: 409 }));
     await deleteFeatureRequest('/f/1', [{ ...visits, onParentDelete: 'block' }], c.fn);
     expect(c.calls[0]!.init!.body).toBeUndefined();
+  });
+
+  it('refuses on a block table or on records that are not the caller\'s', async () => {
+    expect(relatedDeleteRefusal([visits])).toBeNull();
+    expect(relatedDeleteRefusal([{ ...visits, onParentDelete: 'block' }])).toEqual({ kind: 'blocked' });
+    expect(relatedDeleteRefusal([{ ...visits, othersCount: 3 }])).toEqual({ kind: 'notYours', others: 3 });
+    const d = fakeFetch(new Response(null, { status: 409 }));
+    await deleteFeatureRequest('/f/1', [{ ...visits, othersCount: 3 }], d.fn);
+    expect(d.calls[0]!.init!.body).toBeUndefined();
   });
 
   it('lists the counts by table', () => {

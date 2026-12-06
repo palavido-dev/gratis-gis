@@ -2,7 +2,7 @@
 import { BadRequestException, ConflictException, UnprocessableEntityException } from '@nestjs/common';
 
 import { DataLayerFeaturesService } from './features.service.js';
-import { normalizeRelationSettingsInData } from './related-records.js';
+import { normalizeParentKey, normalizeRelationSettingsInData, recordsExistError } from './related-records.js';
 import { compareRelatedNewestFirst } from './features.controller.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { DataLayerEngine } from '../engine/data-layer.js';
@@ -416,5 +416,27 @@ describe('compareRelatedNewestFirst', () => {
   it('falls back to created time with no sort field, and compares numbers as numbers', () => {
     expect([row({ _created_at: 'a' }), row({ _created_at: 'b' })].sort(compareRelatedNewestFirst(undefined))[0]!.properties._created_at).toBe('b');
     expect([row({ n: 9 }), row({ n: 10 })].sort(compareRelatedNewestFirst('n'))[0]!.properties.n).toBe(10);
+  });
+});
+
+describe('normalizeParentKey', () => {
+  it('lowercases a GUID and strips the braces ArcGIS writes', () => {
+    expect(normalizeParentKey('{0B6E69AA-1111-4222-8333-444455556666}')).toBe('0b6e69aa-1111-4222-8333-444455556666');
+    expect(normalizeParentKey(' 0B6E69AA-1111-4222-8333-444455556666 ')).toBe('0b6e69aa-1111-4222-8333-444455556666');
+  });
+  it('leaves anything that is not a GUID as sent, so the key check can name it', () => {
+    expect(normalizeParentKey('SW-03')).toBe('SW-03');
+    expect(normalizeParentKey(null)).toBeNull();
+    expect(normalizeParentKey(42)).toBe(42);
+  });
+});
+
+describe('recordsExistError', () => {
+  it('cannot be confirmed when some related records are not the caller\'s', () => {
+    const body = recordsExistError([
+      { layerId: 'v', label: 'Sampling visits', recordName: 'Sampling visit', count: 3, onParentDelete: 'delete', othersCount: 1 },
+    ]).getResponse() as { canConfirm: boolean; message: string };
+    expect(body.canConfirm).toBe(false);
+    expect(body.message).toContain('1 of them is not yours');
   });
 });

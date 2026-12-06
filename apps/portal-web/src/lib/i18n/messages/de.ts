@@ -2681,6 +2681,7 @@ export const de: Partial<CatalogShape> = {
   relatedDelete: {
     alsoDeletes: "Seine verknüpften Datensätze werden mit gelöscht: {list}. Der Verlauf behält sie.",
     blocked: "Es hat verknüpfte Datensätze ({list}), die zuerst gelöscht werden müssen.",
+    notYours: "Es hat verknüpfte Datensätze ({list}), und {others} davon dürfen Sie nicht löschen. Bitten Sie den Besitzer der Ebene, es zu löschen.",
   },
   layerExport: {
     format: {

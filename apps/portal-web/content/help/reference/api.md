@@ -115,9 +115,15 @@ table's key column (`parentFkColumn` on the layer).
   answers `409` with `code: "RELATED_RECORDS_EXIST"` and `related`, a
   count per table. Show that to the person, then send the `DELETE` again
   with `{"deleteRelated": true}` in the body: the feature and its
-  related records are deleted together (history keeps them). A table
-  set to "do not allow" (`canConfirm: false`) refuses until its records
-  are deleted first. A dry run (`{"checkOnly": true}`) returns the same
+  related records are deleted together (history keeps them, and their
+  attachments stay stored). A table set to "do not allow"
+  (`canConfirm: false`) refuses until its records are deleted first.
+  The cascade only reaches records you could delete one by one: if any
+  belong to someone else, lie outside your share's area, or sit in a
+  table you cannot edit, the delete refuses (`canConfirm: false`) and
+  that table's count carries `othersCount`. Related keys are stored
+  lowercase without braces, so `{ABC-...}` and `abc-...` name the same
+  parent. A dry run (`{"checkOnly": true}`) returns the same
   `related` counts without deleting anything.
 - **`GET /api/items/:id/layers/:layer/features/:fid/related`** lists a
   feature's related tables: `recordName` (what one record is called),
