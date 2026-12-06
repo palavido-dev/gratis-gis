@@ -17,6 +17,12 @@ final class AppModel: ObservableObject {
     /// True until the stored session has been read, so the sign-in screen does not flash for a returning user.
     @Published private(set) var isRestoring = true
 
+    /// True while the outbox is sending, and a counter that moves each time a pass finished, so a screen can read again.
+    @Published private(set) var syncing = false
+    @Published private(set) var syncGeneration = 0
+    var drainRunning = false
+    var drainAgain = false
+
     let auth: AuthSession
     let database: FieldDatabase
     /// The device position, shared by every screen that places or navigates.
@@ -26,6 +32,8 @@ final class AppModel: ObservableObject {
     let storageError: String?
     /// Nil until a portal is known. Rebuilt when the portal changes.
     private(set) var client: PortalClient?
+    func setSyncing(_ on: Bool) { syncing = on }
+    func bumpSyncGeneration() { syncGeneration += 1 }
     private let web: WebAuthenticating
     private let defaults: UserDefaults
     private let session: URLSession
@@ -69,7 +77,7 @@ final class AppModel: ObservableObject {
 
     private var downloadModels: [String: DownloadModel] = [:]
     private let collectionLocks = CollectionLocks()
-    private var engine: FieldEngine?
+    var engine: FieldEngine?
 
     /// The download state for one collection, kept so a run survives leaving its page.
     func downloadModel(for collectionId: String) -> DownloadModel {
@@ -164,6 +172,7 @@ final class AppModel: ObservableObject {
                 return try await FormCaptureModel.prepare(setup, db: db, engine: engine, draft: draft, userRequiredM: { settings.gpsRequiredM })
             },
             discardDraft: { id in try? await db.deleteDraft(id: id) },
+            syncSoon: { [weak self] in self?.syncSoon() },
             userRequiredM: { settings.gpsRequiredM })
     }
 
@@ -203,7 +212,7 @@ final class AppModel: ObservableObject {
 
     /// Ask the system for a little extra time if the app is backgrounded mid-download. The expiration handler
     /// ends the task, or the system kills the app when the time runs out. Call the returned closure to end it.
-    private func beginBackgroundWork(_ name: String) -> () -> Void {
+    func beginBackgroundWork(_ name: String) -> () -> Void {
         var task = UIBackgroundTaskIdentifier.invalid
         let end = {
             if task != .invalid {

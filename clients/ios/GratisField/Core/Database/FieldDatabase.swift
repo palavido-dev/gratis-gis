@@ -326,6 +326,65 @@ final class FieldDatabase {
         }
     }
 
+    /// Every queued row of this account on this portal, across collections, oldest first.
+    func queuedRows(scope: AccountScope) async throws -> [QueueRecord] {
+        try await queue.read { db in
+            try QueueRecord.filter(Column("ownerUserId") == scope.userId && Column("portal") == scope.portal)
+                .order(Column("queuedAt")).fetchAll(db)
+        }
+    }
+
+    func queuedCollectionIds() async throws -> [String] {
+        try await queue.read { db in try String.fetchAll(db, sql: "SELECT DISTINCT collectionId FROM queue") }
+    }
+
+    func queuedRow(collectionId: String, id: String) async throws -> QueueRecord? {
+        try await queue.read { db in try QueueRecord.fetchOne(db, key: ["collectionId": collectionId, "id": id]) }
+    }
+
+    func saveQueueRow(_ row: QueueRecord) async throws { try await queue.write { db in try row.save(db) } }
+
+    /// Take a row for sending only if it is still as it was read, so two drains cannot both send it. From the claim
+    /// on the request may reach the server, so the row is marked and stays marked on every write back.
+    func claimQueueRow(collectionId: String, id: String, expectedStatus: String, expectedAttemptAt: String?, attemptAt: String) async throws -> Bool {
+        try await queue.write { db in
+            try db.execute(sql: """
+                UPDATE queue SET syncStatus = 'syncing', lastAttemptAt = ?, mayHaveReachedServer = 1
+                WHERE collectionId = ? AND id = ? AND syncStatus = ? AND lastAttemptAt IS ?
+                """, arguments: [attemptAt, collectionId, id, expectedStatus, expectedAttemptAt])
+            return db.changesCount == 1
+        }
+    }
+
+    func deleteQueueRow(collectionId: String, id: String) async throws {
+        try await queue.write { db in try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id = ?", arguments: [collectionId, id]) }
+    }
+
+    /// Put a failed or refused row back in line, refusal and attempt history cleared. Leaves a row a drain claimed alone.
+    func requeueRow(collectionId: String, id: String) async throws -> Bool {
+        try await queue.write { db in
+            try db.execute(sql: """
+                UPDATE queue SET syncStatus = 'pending', failureJson = NULL, conflictCurrentJson = NULL, retryCount = NULL, lastAttemptAt = NULL
+                WHERE collectionId = ? AND id = ? AND syncStatus IN ('failed', 'rejected')
+                """, arguments: [collectionId, id])
+            return db.changesCount == 1
+        }
+    }
+
+    /// Throw away a refused row. Only one that is still refused goes: never one a drain is sending.
+    func discardRefusedRow(collectionId: String, id: String) async throws -> Bool {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id = ? AND syncStatus = 'rejected'", arguments: [collectionId, id])
+            return db.changesCount == 1
+        }
+    }
+
+    func feature(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws -> FeatureRecord? {
+        try await queue.read { db in
+            try FeatureRecord.fetchOne(db, key: ["collectionId": collectionId, "dataLayerId": dataLayerId, "layerKey": layerKey, "globalId": globalId])
+        }
+    }
+
     /// Queue a new feature and drop the draft it came from in one step, so a kill between the two can neither
     /// lose the record nor leave a draft that would be submitted again.
     func enqueueInsert(_ row: QueueRecord, deletingDraft draftId: String) async throws {
