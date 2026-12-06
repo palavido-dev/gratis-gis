@@ -16,17 +16,17 @@ builds on it.
 
 ## Totals
 
-**312 sites** in 70 files. The guard counts the same 312.
+**313 sites** in 71 files. The guard counts the same 313.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 245 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 246 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 44 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 145 |
+| item-scoped | 146 |
 | system | 125 |
 | external | 9 |
 | org-scoped | 26 |
@@ -271,7 +271,7 @@ the statement they set up.
 | 6 | `admin/housekeeping.service.ts:855` | prisma | `largestDataLayers` | observation (L845); pg_inherits, pg_stat_user_tables (L860) | none in SQL; rows filtered by `item.orgId === orgId` in code | **system** | Install-wide top 50 scopes, then filtered to the caller org in code. `OperatorOrgGuard`. In multi mode a small org can see an empty list (correctness, not a leak). |
 | 7 | `admin/housekeeping.service.ts:968` | prisma | `queryDatabaseSize` | none (pg_database_size) | none | **system** | Storage metrics, `OperatorOrgGuard`. |
 | 8 | `admin/housekeeping.service.ts:1033` | prisma | `expiringShares` | item_share, item, user, group | `user.orgId` | **org-scoped** | `WHERE i.org_id = ${orgId}`. HousekeepingController `expiring-shares`. |
-| 9 | `admin/housekeeping.service.ts:1387` | prisma | `referencedStorageKeys` | item, item_data_snapshot, analysis_job, others | none | **system** | Orphan object sweep, install-wide on purpose. Returns a key set, never rows to a user. |
+| 9 | `admin/housekeeping.service.ts:1394` | prisma | `referencedStorageKeys` | item, item_data_snapshot, analysis_job, others | none | **system** | Orphan object sweep, install-wide on purpose. Returns a key set, never rows to a user. |
 | 10 | `admin/readiness.service.ts:92` | prisma | `pingDatabase` | none (SELECT 1) | none | **system** | Readiness probe. |
 | 11 | `admin/resource-quota.service.ts:43` | prisma | `reserve` | none (advisory lock, L38); storage_reservation, import_job (L42) | none: deletes stale holds of every org | **system** | Cross-org cleanup on purpose, but it runs inside a user request (upload or import reservation). Returns nothing to the user. Needs `runAsSystem` under RB-06. |
 | 12 | `admin/resource-quota.service.ts:47` | prisma | `reserve` | none (advisory lock, L38); storage_reservation, import_job (L42) | none: deletes stale holds of every org | **system** | Cross-org cleanup on purpose, but it runs inside a user request (upload or import reservation). Returns nothing to the user. Needs `runAsSystem` under RB-06. |
@@ -308,6 +308,7 @@ the statement they set up.
 | 33 | `data-layer/tables.service.ts:92` | prisma | `aggregateBbox` | observation | scope `data_layer:<itemId>:<layerId>` | **item-scoped** | CH-IMP (ingest, import worker), plus housekeeping recompute and ItemBboxRefreshService (system callers). Result is stored on the same item, not returned. |
 | 34 | `data-layer/tables.service.ts:150` | prisma | `lastDataActivityAt` | observation | scope from item id | **system** | Housekeeping stale-items report; items come from an org-filtered list. |
 | 35 | `data-layer/tables.service.ts:217` | prisma | `stampFeatureCounts` | item (FOR UPDATE) | `itemId` from caller | **item-scoped** | CH-IMP (ingest, import worker); housekeeping recompute (system). |
+| 35a | `data-layer/attachments.service.ts:412` | prisma | `keptKeys` | observation | scope `data_layer:<itemId>:<layerId>` plus the feature ids of the rows being deleted | **item-scoped** | Attachment remove and delete-all, item editors. Read only: finds storage keys still named in a feature's attributes so the object is kept. |
 | 36 | `data-layer/tables.service.ts:261` | prisma | `readLiveCount` | observation | scope from `itemId` | **item-scoped** | Via stampFeatureCounts (above) and countLiveEntities (IngestController import route, CH-IMP). |
 | 37 | `derived-layers/derived-layers.service.ts:435` | prisma | `enrichContext` | observation (through composed CTEs) | derived recipe source ids | **item-scoped** | Save path: ItemsService.enrichDerivedLayerData runs assertReadableDerivedLayerChain on the source and assertReadableDerivedLayerInput on every dependency before validateAndEnrich. |
 | 38 | `derived-layers/derived-layers.service.ts:607` | prisma | `getGeoJson` | observation (through composed CTEs), item (boundary geometry) | recipe source ids; `boundaryClipId` from `?clip=` | item-scoped | Fixed in #800: the clip boundary is resolved through `resolveClipBoundaryGeometry` (caller can read it, or same organization as the layer) before this query runs. |

@@ -10,7 +10,7 @@ import { DataLayerAttachmentsService } from './attachments.service.js';
 const SUB = '00000000-0000-4000-8000-0000000000aa';
 const KEY = 'feature-attachment/o/0a1b2c3d-0000-4000-8000-0000000000bb/f1';
 
-function make(opts: { submissionHit: boolean; rows?: unknown[] }) {
+function make(opts: { submissionHit: boolean; rows?: unknown[]; attrKeys?: string[] }) {
   const rows = opts.rows ?? [];
   let served = false;
   const prisma = {
@@ -27,7 +27,9 @@ function make(opts: { submissionHit: boolean; rows?: unknown[] }) {
     formSubmission: {
       findMany: jest.fn(async () => (opts.submissionHit ? [{ id: SUB, verifiedAttachmentKeys: [] }] : [])),
     },
-    $queryRaw: jest.fn(async () => [{ found: false }]),
+    $queryRaw: jest.fn(async () =>
+      opts.attrKeys ? opts.attrKeys.map((k) => ({ entity: SUB, k })) : [{ found: false }],
+    ),
   };
   const storage = { deleteObject: jest.fn(async () => undefined) };
   const svc = new DataLayerAttachmentsService(
@@ -72,5 +74,26 @@ describe('removing attachments a form submission references', () => {
     const { svc, storage } = make({ submissionHit: false });
     await svc.remove('item', 'lyr', SUB, 'att1');
     expect(storage.deleteObject).toHaveBeenCalledWith(KEY, { orgId: 'o' });
+  });
+
+  it('keeps the file when the feature own attributes still name it', async () => {
+    const one = make({ submissionHit: false, attrKeys: [KEY] });
+    await one.svc.remove('item', 'lyr', SUB, 'att1');
+    expect(one.prisma.featureAttachment.delete).toHaveBeenCalled();
+    expect(one.storage.deleteObject).not.toHaveBeenCalled();
+
+    const all = make({
+      submissionHit: false,
+      attrKeys: [KEY],
+      rows: [{ id: 'att1', storageKey: KEY, featureId: SUB }],
+    });
+    await expect(all.svc.removeAllForLayer('item', 'lyr')).resolves.toBe(1);
+    expect(all.storage.deleteObject).not.toHaveBeenCalled();
+  });
+
+  it('still deletes the file when nothing else names it', async () => {
+    const { svc, storage } = make({ submissionHit: false });
+    await svc.remove('item', 'lyr', SUB, 'att1');
+    expect(storage.deleteObject).toHaveBeenCalled();
   });
 });
