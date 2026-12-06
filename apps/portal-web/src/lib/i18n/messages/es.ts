@@ -3086,7 +3086,7 @@ export const es: Partial<CatalogShape> = {
   ownEditWindow: {
     title: 'Editar los propios registros',
     intro:
-      'Los recolectores que solo pueden editar los registros que enviaron pueden modificarlos o eliminarlos durante este tiempo después de que el portal los recibió. Cuenta el reloj del portal, no el del teléfono. Los propietarios, los administradores y quienes pueden editar todos los registros no tienen este límite.',
+      'Los recolectores que solo pueden editar los registros que enviaron pueden modificarlos o eliminarlos durante el tiempo que usted permita después de que el portal los recibió (de forma predeterminada, sin límite). Cuenta el reloj del portal, no el del teléfono. Los propietarios, los administradores y quienes pueden editar todos los registros no tienen este límite.',
     label: 'Ventana de edición',
     unlimited: 'Sin límite (predeterminado)',
     never: 'Nunca (sin edición después de enviar)',

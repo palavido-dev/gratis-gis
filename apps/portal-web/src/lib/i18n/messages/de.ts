@@ -3090,7 +3090,7 @@ export const de: Partial<CatalogShape> = {
   ownEditWindow: {
     title: 'Eigene Datensätze bearbeiten',
     intro:
-      'Erfasser, die nur selbst eingereichte Datensätze bearbeiten dürfen, können diese so lange ändern oder löschen, nachdem das Portal sie erhalten hat. Maßgeblich ist die Uhr des Portals, nicht die des Telefons. Eigentümer, Administratoren und Personen mit Bearbeitungsrecht für alle Datensätze sind nicht eingeschränkt.',
+      'Erfasser, die nur selbst eingereichte Datensätze bearbeiten dürfen, können diese so lange ändern oder löschen, wie Sie es erlauben, nachdem das Portal sie erhalten hat (standardmäßig ohne Begrenzung). Maßgeblich ist die Uhr des Portals, nicht die des Telefons. Eigentümer, Administratoren und Personen mit Bearbeitungsrecht für alle Datensätze sind nicht eingeschränkt.',
     label: 'Bearbeitungsfenster',
     unlimited: 'Keine Begrenzung (Standard)',
     never: 'Nie (keine Bearbeitung nach dem Einreichen)',
