@@ -439,6 +439,18 @@ class PortalSettings(context: Context) {
       _keepScreenOn.value = value
     }
 
+  private val _saveToGallery = kotlinx.coroutines.flow.MutableStateFlow(prefs.getBoolean("saveToGallery", false))
+
+  /** A photo taken in the app is also copied to the phone's gallery. Off unless switched on; the app keeps its own copy either way. */
+  val saveToGalleryFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _saveToGallery
+
+  var saveToGallery: Boolean
+    get() = _saveToGallery.value
+    set(value) {
+      prefs.edit().putBoolean("saveToGallery", value).apply()
+      _saveToGallery.value = value
+    }
+
   private val _gpsRequiredM = kotlinx.coroutines.flow.MutableStateFlow(
     prefs.getFloat("gpsRequiredM", -1f).takeIf { it > 0f }?.toDouble(),
   )

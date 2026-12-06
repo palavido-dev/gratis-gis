@@ -228,3 +228,17 @@ export function declinationDeg(lat: number, lon: number, when: Date = new Date()
     return 0;
   }
 }
+
+/**
+ * A fix older than this while Navigate is open means the signal is gone. Longer than the Android app's ten
+ * seconds: a browser may send no new fix while the phone stands still, and that is not a lost signal.
+ */
+export const NAV_STALE_AFTER_MS = 15_000;
+
+/**
+ * Whether a fix is too old to steer by. A browser stops delivering fixes when the signal drops and
+ * keeps the last one, so without this the arrow and distance would carry on from a frozen position.
+ */
+export function isStaleFix(fixAtMs: number, nowMs: number, staleAfterMs: number = NAV_STALE_AFTER_MS): boolean {
+  return nowMs - fixAtMs > staleAfterMs;
+}

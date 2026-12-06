@@ -13,6 +13,7 @@ import {
   declinationDeg,
   formatNavDistance,
   haversineM,
+  isStaleFix,
   navigationTarget,
   signedTurn,
 } from '@/lib/navigate/navigate-math';
@@ -115,7 +116,14 @@ export function NavigatePanel({
   const system = useMemo(() => profileUnitSystem(), []);
   const [poorCompass, setPoorCompass] = useState(false);
 
-  const here: [number, number] | null = position ? [position.lon, position.lat] : null;
+  // The age of the fix is read against a clock that ticks, so a signal that drops shows within a second.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const stale = position !== null && isStaleFix(position.fixAt, nowMs);
+  const here: [number, number] | null = position && !stale ? [position.lon, position.lat] : null;
   const target = here ? navigationTarget(geometry, here) : null;
   const distance = here && target ? haversineM(here, target) : null;
   const bearing = here && target && distance !== null && distance > 0.5 ? bearingDeg(here, target) : null;
@@ -127,12 +135,12 @@ export function NavigatePanel({
     [here ? Math.round(here[1] * 10) : null, here ? Math.round(here[0] * 10) : null],
   );
   const heading = chooseHeading({
-    speedMps: position?.speedMps ?? null,
-    courseDeg: position?.headingDeg ?? null,
+    speedMps: stale ? null : (position?.speedMps ?? null),
+    courseDeg: stale ? null : (position?.headingDeg ?? null),
     compassDeg: compass === null ? null : (compass + declination + 360) % 360,
   });
   const arrived =
-    distance !== null && distance <= arrivalRadiusM(position?.accuracyM ?? null);
+    distance !== null && distance <= arrivalRadiusM(position && !stale ? position.accuracyM : null);
   const turn = bearing !== null && heading.deg !== null ? signedTurn(heading.deg, bearing) : null;
 
   // A compass that swings wildly while we stand still is near metal.
@@ -149,7 +157,7 @@ export function NavigatePanel({
     }
   }, [heading.deg, heading.source]);
 
-  const accuracy = position?.accuracyM ?? null;
+  const accuracy = position && !stale ? position.accuracyM : null;
   const accuracyBad = accuracy !== null && distance !== null && accuracy > Math.max(10, distance / 2);
 
   return (
@@ -183,7 +191,9 @@ export function NavigatePanel({
             aria-atomic="true"
           >
             {here === null
-              ? t('fieldRuntime.navWaitingForGps')
+              ? stale
+                ? t('fieldRuntime.navSignalLost')
+                : t('fieldRuntime.navWaitingForGps')
               : arrived
                 ? t('fieldRuntime.navArrived')
                 : formatNavDistance(distance ?? 0, system)}
