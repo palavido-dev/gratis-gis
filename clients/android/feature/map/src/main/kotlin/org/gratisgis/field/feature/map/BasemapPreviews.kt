@@ -71,11 +71,18 @@ class BasemapPreviews(
           .withStyleBuilder(Style.Builder().fromUri(styleUrl))
           .withCameraPosition(CameraPosition.Builder().target(LatLng(lat, lon)).zoom(ZOOM.toDouble()).build())
           .withPixelRatio(1f)
+          .withLogo(false)
         val snapshotter = MapSnapshotter(context, options)
         cont.invokeOnCancellation { snapshotter.cancel() }
         snapshotter.start(
-          { snap -> if (cont.isActive) cont.resume(snap.bitmap) },
-          { _ -> if (cont.isActive) cont.resume(null) },
+          { snap ->
+            if (cont.isActive) cont.resume(snap.bitmap)
+            snapshotter.cancel()
+          },
+          { _ ->
+            if (cont.isActive) cont.resume(null)
+            snapshotter.cancel()
+          },
         )
       }
     }
