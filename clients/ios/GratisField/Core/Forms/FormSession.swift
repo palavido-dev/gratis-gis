@@ -92,7 +92,8 @@ final class FormSession {
         return try await refresh(next)
     }
 
-    private func refresh(_ snap: FormSnapshot) async throws -> FormSnapshot {
+    /// Let the engine recalculate and re-read visibility and, once a submit was tried, the messages.
+    func refresh(_ snap: FormSnapshot) async throws -> FormSnapshot {
         let calculated = try await engine.applyCalculations(form: engineSchema, response: snap.response)
         let states = try await engine.state(form: engineSchema, response: calculated)
         var next = snap

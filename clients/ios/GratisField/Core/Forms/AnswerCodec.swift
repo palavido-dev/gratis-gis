@@ -22,7 +22,8 @@ enum AnswerCodec {
     }
 
     private static func numberOrNil(_ t: String) -> Double? {
-        guard let d = Double(t), d.isFinite else { return nil }
+        // Swift's Double() also reads hex ("0x10") and "inf"; the Java parse the Android app uses does not.
+        guard !t.lowercased().contains("x"), let d = Double(t), d.isFinite else { return nil }
         return d
     }
 
@@ -44,7 +45,7 @@ enum AnswerCodec {
         let lng = lngText.trimmingCharacters(in: .whitespacesAndNewlines)
         if lat.isEmpty && lng.isEmpty { return nil }
         func part(_ t: String) -> JSONValue {
-            if let d = Double(t), d.isFinite { return .number(d) }
+            if let d = numberOrNil(t) { return .number(d) }
             return .string(t)
         }
         return .object(["lat": part(lat), "lng": part(lng)])
@@ -86,8 +87,10 @@ enum AnswerCodec {
         return String(n)
     }
 
+    /// A boolean, or the text "true" / "false" (a saved answer can come back as text).
     static func toBoolean(_ value: JSONValue?) -> Bool? {
         if case .bool(let b)? = value { return b }
+        if case .string(let s)? = value { return s == "true" ? true : (s == "false" ? false : nil) }
         return nil
     }
 
