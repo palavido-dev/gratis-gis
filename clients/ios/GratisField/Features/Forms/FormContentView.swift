@@ -72,8 +72,8 @@ private struct QuestionRow: View {
     }
 }
 
-/// A repeating group: a card with a count, numbered entries, and "Add an entry". The engine does not enforce
-/// an entry minimum (web and Android do not either); only the maximum hides the Add button.
+/// A repeating group: a card with a count, numbered entries, and "Add an entry". The engine checks the entry
+/// minimum (`form.validate`, engine v4) and the message shows on the group; only the maximum hides Add.
 private struct RepeatGroupView: View {
     let question: FormQuestion
     let path: String

@@ -36,6 +36,8 @@ final class FormSession {
     /// The schema the engine evaluates: the map supplies the geometry, so the form's own location question is
     /// removed, as the web field app does (`withoutMapGeometryQuestion`).
     let engineSchema: JSONObject
+    /// The schema as saved, for the version gate (it walks everything, the location question included).
+    private let fullSchema: JSONObject
     let model: FormModel
     private let engine: FormEngine
 
@@ -54,6 +56,7 @@ final class FormSession {
 
     init(schema: JSONObject, engine: FormEngine) {
         self.engine = engine
+        fullSchema = schema
         let geometryId = schema["geometryQuestionId"]?.stringValue
         engineSchema = FormModelParser.withoutQuestion(schema, id: geometryId)
         model = FormModelParser.parse(schema)
@@ -67,7 +70,7 @@ final class FormSession {
     /// stamp and anything this build does not recognise (an unreadable answer counts as "too new").
     /// Returns the message to show, or nil when the form can be filled. Mirrors Android's `engineGate`.
     func engineGate(requiredVersion: Int?) async -> String? {
-        let walked = await engine.requirement(form: engineSchema) ?? Int.max
+        let walked = await engine.requirement(form: fullSchema) ?? Int.max
         let needed = max(requiredVersion ?? 0, walked)
         let have = engine.engineVersion
         guard needed > have else { return nil }

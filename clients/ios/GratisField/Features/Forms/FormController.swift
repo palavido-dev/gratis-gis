@@ -14,7 +14,9 @@ final class FormController: ObservableObject {
     @Published private(set) var submitting = false
     /// True once the person changed anything, for the Back confirmation.
     @Published private(set) var touched = false
-    @Published var pageIndex = 0
+    /// The current page as its place among all the form's pages, hidden ones included, so a page that hides or
+    /// shows ahead of it does not move the person to another page.
+    @Published var pageKey = 0
 
     let session: FormSession
     /// What the engine said about each question when the form opened (for `EditDiff.nullable`).
@@ -104,11 +106,31 @@ final class FormController: ObservableObject {
         }
     }
 
+    /// The pages worth showing now: one whose questions the engine hid all of is skipped. A form with a single
+    /// page is one scroll and has no page changes.
+    var shownPages: [(position: Int, page: FormPage)] {
+        let all = Array(model.pages.enumerated()).map { (position: $0.offset, page: $0.element) }
+        if all.count <= 1 { return all }
+        let shown = all.filter { entry in
+            entry.page.questions.contains { $0.kind != .skipped && snapshot.states[$0.id]?.visible != false }
+        }
+        return shown.isEmpty ? all : shown
+    }
+
+    /// Where the current page is among the shown ones; if it is hidden now, the next shown one, else the last.
+    var currentIndex: Int {
+        let pages = shownPages
+        if pages.isEmpty { return 0 }
+        return pages.firstIndex { $0.position >= pageKey } ?? pages.count - 1
+    }
+
+    /// After a refused submit, show the first page that has a message, unless the current page already has one.
     private func goToFirstPageWithAMessage() {
-        let pages = model.pages
-        for (i, page) in pages.enumerated() where page.questions.contains(where: { hasMessage($0, prefix: "") }) {
-            pageIndex = i
-            return
+        let pages = shownPages
+        guard pages.indices.contains(currentIndex) else { return }
+        if pages[currentIndex].page.questions.contains(where: { hasMessage($0, prefix: "") }) { return }
+        if let first = pages.first(where: { $0.page.questions.contains(where: { hasMessage($0, prefix: "") }) }) {
+            pageKey = first.position
         }
     }
 

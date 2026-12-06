@@ -17,6 +17,10 @@ struct FormScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             if controller.ready {
+                if let failure = controller.failure {
+                    Text(verbatim: failure).font(FieldFont.caption).foregroundStyle(Contour.danger)
+                        .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s8)
+                }
                 content
                 Divider()
                 footer
@@ -52,18 +56,19 @@ struct FormScreen: View {
         }
     }
 
-    private var pages: [FormPage] { controller.model.pages }
-    private var pageIndex: Int { min(max(controller.pageIndex, 0), max(pages.count - 1, 0)) }
+    private var pages: [(position: Int, page: FormPage)] { controller.shownPages }
+    private var paged: Bool { pages.count > 1 }
+    private var pageIndex: Int { controller.currentIndex }
     private var isLastPage: Bool { pageIndex >= pages.count - 1 }
 
     private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s16) {
-                if controller.model.paged, pages.indices.contains(pageIndex) {
+                if paged, pages.indices.contains(pageIndex) {
                     Text(String(format: String(localized: "form_page_of"), pageIndex + 1, pages.count))
                         .font(FieldFont.caption)
                         .foregroundStyle(Contour.muted)
-                    Text(verbatim: pages[pageIndex].title)
+                    Text(verbatim: pages[pageIndex].page.title)
                         .font(FieldFont.title)
                         .foregroundStyle(Contour.ink)
                 }
@@ -75,19 +80,19 @@ struct FormScreen: View {
     }
 
     private var visibleQuestions: [FormQuestion] {
-        if controller.model.paged, pages.indices.contains(pageIndex) { return pages[pageIndex].questions }
+        if paged, pages.indices.contains(pageIndex) { return pages[pageIndex].page.questions }
         return controller.model.questions
     }
 
     private var footer: some View {
         HStack(spacing: Spacing.s12) {
-            if controller.model.paged, pageIndex > 0 {
-                Button(String(localized: "form_back")) { controller.pageIndex = pageIndex - 1 }
+            if paged, pageIndex > 0 {
+                Button(String(localized: "form_back")) { controller.pageKey = pages[pageIndex - 1].position }
                     .buttonStyle(.bordered)
             }
             Spacer()
-            if controller.model.paged, !isLastPage {
-                Button(String(localized: "form_next")) { controller.pageIndex = pageIndex + 1 }
+            if paged, !isLastPage {
+                Button(String(localized: "form_next")) { controller.pageKey = pages[pageIndex + 1].position }
                     .buttonStyle(.borderedProminent)
             } else {
                 Button(String(localized: "form_submit")) { submit() }

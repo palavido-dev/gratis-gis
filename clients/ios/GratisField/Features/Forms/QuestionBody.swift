@@ -46,6 +46,7 @@ struct QuestionBody: View {
             GeopointView(label: label, value: value, enabled: enabled, currentLocation: host.currentLocation) {
                 controller.answer(path, $0)
             }
+            .id(path)
         case .barcode:
             // The scanner arrives with the camera slice; the code can be typed meanwhile.
             TextQuestionView(question: q, path: path, label: label, stored: AnswerCodec.toText(value),
@@ -124,8 +125,8 @@ struct TextQuestionView: View {
         case .email: return .emailAddress
         case .url: return .URL
         case .phone: return .phonePad
-        case .integer: return .numberPad
-        case .number: return .decimalPad
+        // numberPad and decimalPad have no minus key, and decimalPad offers only a comma in some languages.
+        case .integer, .number: return .numbersAndPunctuation
         default: return .default
         }
     }
@@ -332,19 +333,26 @@ struct GeopointView: View {
             .disabled(!enabled)
             if noFix { Text("form_no_fix").font(FieldFont.caption).foregroundStyle(Contour.muted) }
         }
-        .onAppear {
-            let t = AnswerCodec.geopointText(value)
-            latText = t.lat
-            lngText = t.lng
-        }
+        .onAppear { follow(value) }
+        // An answer changed from outside (a calculation, a removed entry shifting the rows): show it.
+        .onChange(of: value) { follow($0) }
     }
 
+    /// Show `value` unless the boxes already hold it, so typing "1." is not rewritten under the cursor.
+    private func follow(_ value: JSONValue?) {
+        if AnswerCodec.geopoint(latText: latText, lngText: lngText) == value { return }
+        let t = AnswerCodec.geopointText(value)
+        latText = t.lat
+        lngText = t.lng
+    }
+
+    /// The answer is written only from the person's own edits, never from the boxes appearing.
     private func field(_ title: LocalizedStringKey, _ text: Binding<String>) -> some View {
-        TextField(title, text: text)
+        let edited = Binding<String>(get: { text.wrappedValue }, set: { text.wrappedValue = $0; commit() })
+        return TextField(title, text: edited)
             .textFieldStyle(.roundedBorder)
             .keyboardType(.numbersAndPunctuation)
             .disabled(!enabled)
-            .onChange(of: text.wrappedValue) { _ in commit() }
     }
 
     private func commit() {
