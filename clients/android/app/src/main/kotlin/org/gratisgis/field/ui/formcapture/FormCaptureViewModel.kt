@@ -625,7 +625,8 @@ class FormCaptureViewModel(
       runCatching {
         scope?.let { app.blobStore.deleteForFeature(it, collectionId, layer.dataLayerId, layer.layerKey, id) }
       }
-      runCatching { app.db.drafts().delete(id) }
+      // Under the persist lock, so a write already under way cannot put the draft back after it is deleted.
+      runCatching { persistLock.withLock { app.db.drafts().delete(id) } }
       clearHolder()
       onDone()
     }
