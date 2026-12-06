@@ -148,10 +148,11 @@ run "branch push is refused" 1 false EVENT=push \
 if command -v jq > /dev/null; then
   filter="$(sed -n "s/^    --jq '\(.*\)'\$/\1/p" "$gate" | head -1)"
   pick() {
-    echo "{\"workflow_runs\":[{\"head_branch\":\"$1\",\"created_at\":\"2026-01-01\",\"status\":\"completed\",\"conclusion\":\"success\",\"id\":7}]}" \
+    echo "{\"workflow_runs\":[{\"head_branch\":\"$1\",\"event\":\"push\",\"created_at\":\"2026-01-01\",\"status\":\"completed\",\"conclusion\":\"success\",\"id\":7}]}" \
       | jq -r "$filter"
   }
   [ "$(pick release/2.1.x)" = "completed success 7" ] || { echo "FAIL release branch run not accepted"; fails=$((fails + 1)); }
+  [ "$(pick release/v2.2.0)" = "missing" ] || { echo "FAIL release PR branch accepted"; fails=$((fails + 1)); }
   [ "$(pick main)" = "completed success 7" ] || { echo "FAIL main run not accepted"; fails=$((fails + 1)); }
   [ "$(pick feature/x)" = "missing" ] || { echo "FAIL feature branch run accepted"; fails=$((fails + 1)); }
 fi
