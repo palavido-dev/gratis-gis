@@ -85,3 +85,16 @@ data object OutboxDestination : NavKey
  * arrow (and the system Back) return to the list.
  */
 enum class HomeSurface { Collections, Map }
+
+/** A form-only collection's list of what this phone submitted in the last two weeks, newest first, grouped by day. */
+@Serializable
+data class SubmissionsDestination(val collectionId: String) : NavKey
+
+/** One submitted record of a form-only collection, opened to view (or edit, within the collection's rules). */
+@Serializable
+data class SubmissionDestination(
+  val collectionId: String,
+  val dataLayerId: String,
+  val layerKey: String,
+  val globalId: String,
+) : NavKey

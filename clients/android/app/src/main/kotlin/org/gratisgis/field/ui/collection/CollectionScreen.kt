@@ -56,6 +56,8 @@ fun CollectionScreen(
   onNewRecord: (LayerEntity) -> Unit = {},
   /** Opens the Outbox, for the records waiting on this page. */
   onOpenOutbox: () -> Unit = {},
+  /** A form-only collection: the list of what this phone submitted. */
+  onOpenSubmissions: () -> Unit = {},
   /** Opened from the "N drafts" chip: bring the drafts into view. */
   scrollToDrafts: Boolean = false,
 ) {
@@ -110,7 +112,7 @@ fun CollectionScreen(
     }
 
     if (s.opens == CollectionEntry.Form) {
-      FormStart(s, online, downloaded, onOpenMap, onNewRecord, viewModel)
+      FormStart(s, online, downloaded, onOpenMap, onNewRecord, onOpenSubmissions, viewModel)
     } else {
       if (downloaded) {
         Button(onClick = onOpenMap, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.open_map")) {
@@ -256,6 +258,7 @@ private fun FormStart(
   downloaded: Boolean,
   onOpenMap: () -> Unit,
   onNewRecord: (LayerEntity) -> Unit,
+  onOpenSubmissions: () -> Unit,
   viewModel: CollectionViewModel,
 ) {
   val ready = s.formLayers.isNotEmpty()
@@ -280,6 +283,9 @@ private fun FormStart(
     }
     if (!online) Text(stringResource(R.string.collection_open_online_needs_connection), style = MaterialTheme.typography.bodySmall)
     if (s.preparing) LinearProgressIndicator(Modifier.fillMaxWidth())
+  }
+  OutlinedButton(onClick = onOpenSubmissions, modifier = Modifier.fillMaxWidth().testTag("collection.submissions")) {
+    Text(stringResource(R.string.submissions_title))
   }
   OutlinedButton(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
     Text(stringResource(if (downloaded) R.string.collection_update else R.string.collection_download))
