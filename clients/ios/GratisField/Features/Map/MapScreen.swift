@@ -320,9 +320,9 @@ struct MapScreen: View {
         capture = m
     }
 
-    private var title: Text {
-        if case .ready(let content) = model.state { return Text(verbatim: content.title) }
-        return Text("screen_map")
+    private var title: String {
+        if case .ready(let content) = model.state { return content.title }
+        return String(localized: "screen_map")
     }
 }
 
