@@ -22,6 +22,7 @@ import org.gratisgis.field.feature.forms.ReadoutWords
 import org.gratisgis.field.feature.forms.R as FormsR
 import org.gratisgis.field.feature.map.GeometryKind
 import org.gratisgis.field.feature.sync.RelatedLinks
+import org.gratisgis.field.feature.sync.RelatedRow
 import org.gratisgis.field.feature.sync.RelatedRows
 import java.util.Locale
 
@@ -50,6 +51,12 @@ data class FeatureDetailsState(
   val related: List<RelatedSection> = emptyList(),
   /** What a related record's form says it is for ("For Outfall 12"): the feature's own title, else its layer's name. */
   val title: String = "",
+  /** What the feature is called under the big title: the layer's name, or a related record's own record name ("Sampling visit"). */
+  val subtitle: String = "",
+  /** For a related record: the parent's title, for the back link at the top ("SW-03 Outfall at Mill Creek"). */
+  val parentTitle: String? = null,
+  /** "Last edited Dec 3, 2026, 3:45 PM", from the feature's own edit time; null when it carries none. */
+  val lastEdited: String? = null,
   val confirmDelete: Boolean = false,
   /** What the delete confirmation says about the feature's related records. */
   val deleteWarning: DeleteWarning = DeleteWarning.Plain,
@@ -123,11 +130,22 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         userId = feature.account.userId,
       )
       val open = feature.layer.addable && window != EditWindow.Closed
+      // A related record (a visit) is named by its date, as its row in the parent's list is; a feature by its own name.
+      val link = RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, ref.collectionId), ref.dataLayerId, ref.layerKey)
+      val title = if (link != null) {
+        RelatedRows.rowTitle(RelatedRow(ref.globalId, feature.properties), link.sortField, link.recordName, ::formatDateTime)
+      } else {
+        RelatedRows.title(feature.properties) ?: feature.layer.label
+      }
+      val parentTitle = ref.parentRef()?.let { p -> runCatching { parentTitleOf(p) }.getOrNull() }
       _state.update {
         it.copy(
           loading = false,
           layerLabel = feature.layer.label,
-          title = RelatedRows.title(feature.properties) ?: feature.layer.label,
+          title = title,
+          subtitle = link?.recordName ?: feature.layer.label,
+          parentTitle = parentTitle,
+          lastEdited = lastEditedText(feature.properties),
           rows = rows,
           place = placeText(feature.geometry),
           kind = GeometryKind.from(feature.layer.geometryType),
@@ -163,14 +181,39 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
     viewModelScope.launch { loadRelated(feature) }
   }
 
-  /** A date and time from a related record, in this device's zone and format; null when it is not one. */
+  /**
+   * A date, or a date and time, from a record as this device writes it: "Dec 2, 2026" for a day,
+   * "Nov 30, 2026, 2:40 PM" for a moment (shown in the device's own zone). Null when it is neither.
+   */
   fun formatDateTime(text: String): String? = runCatching {
-    val instant = runCatching { java.time.OffsetDateTime.parse(text).toInstant() }.getOrNull()
-      ?: java.time.LocalDateTime.parse(text).atZone(java.time.ZoneId.systemDefault()).toInstant()
-    java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
-      .withZone(java.time.ZoneId.systemDefault())
-      .format(instant)
+    val t = text.replace(' ', 'T')
+    val zone = java.time.ZoneId.systemDefault()
+    val medium = java.time.format.FormatStyle.MEDIUM
+    val short = java.time.format.FormatStyle.SHORT
+    if (t.length == 10) {
+      java.time.format.DateTimeFormatter.ofLocalizedDate(medium).format(java.time.LocalDate.parse(t))
+    } else {
+      val instant = runCatching { java.time.OffsetDateTime.parse(t).toInstant() }.getOrNull()
+        ?: java.time.LocalDateTime.parse(t).atZone(zone).toInstant()
+      java.time.format.DateTimeFormatter.ofLocalizedDateTime(medium, short).withZone(zone).format(instant)
+    }
   }.getOrNull()
+
+  /** "Last edited ... on ..." from `_edited_*`, else `_created_*`; the person is named only when the feature carries a name, not an id. */
+  private fun lastEditedText(p: JsonObject): String? {
+    fun str(k: String) = (p[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+    val at = (str("_edited_at") ?: str("_created_at"))?.let(::formatDateTime) ?: return null
+    val by = (str("_edited_by") ?: str("_created_by"))?.takeIf { !Regex("^[0-9a-fA-F-]{32,36}$").matches(it) }
+    return if (by != null) app.getString(R.string.details_last_edited_by, by, at) else app.getString(R.string.details_last_edited, at)
+  }
+
+  /** The title the parent's own details show, for the back link. */
+  private suspend fun parentTitleOf(parent: FeatureRef): String? {
+    val f = loader.load(parent) ?: return null
+    val link = RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, parent.collectionId), parent.dataLayerId, parent.layerKey)
+    return if (link != null) RelatedRows.rowTitle(RelatedRow(parent.globalId, f.properties), link.sortField, link.recordName, ::formatDateTime)
+    else RelatedRows.title(f.properties) ?: f.layer.label
+  }
 
   /** The language the record name is written into "Add …" with. */
   val language: String get() = app.resources.configuration.locales[0].language

@@ -62,6 +62,8 @@ object FieldIcons {
   val switchCamera = R.drawable.ic_lucide_switch_camera
   val clipboardList = R.drawable.ic_lucide_clipboard_list
   val loader = R.drawable.ic_lucide_loader
+  val navigation = R.drawable.ic_lucide_navigation
+  val move = R.drawable.ic_lucide_move
 }
 
 /**

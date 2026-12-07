@@ -57,6 +57,13 @@
     <string name="details_close">Schließen</string>
     <string name="details_loading">Wird geladen</string>
     <string name="details_missing">Dieses Objekt ist nicht mehr auf diesem Gerät.</string>
+    <string name="details_last_edited">Zuletzt bearbeitet %1$s</string>
+    <string name="details_last_edited_by">Zuletzt bearbeitet von %1$s am %2$s</string>
+    <string name="details_back_to">Zurück zu %1$s</string>
+    <string name="details_sheet_handle">Details in der Größe ändern</string>
+    <string name="details_fields">Felder</string>
+    <string name="details_collapse">Einklappen</string>
+    <string name="details_expand">Ausklappen</string>
     <string name="details_coordinates">Koordinaten</string>
     <string name="details_queued_note">Noch nicht gesendet. Es wird hochgeladen, sobald Empfang besteht.</string>
     <string name="details_edit">Bearbeiten</string>
