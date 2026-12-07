@@ -7,7 +7,8 @@ export type OperatorAuditAction =
   | 'operator.org.create'
   | 'operator.org.update'
   | 'operator.org.owner_invite'
-  | 'operator.org.entitlement';
+  | 'operator.org.entitlement'
+  | 'operator.login.deactivate';
 
 /**
  * One audit row per operator call that targets an org, naming the

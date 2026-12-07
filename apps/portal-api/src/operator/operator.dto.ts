@@ -77,3 +77,8 @@ export class UpdateOrgDto {
   /** A short note on why the state changes, kept on the org. */
   @IsOptional() @IsString() @MaxLength(500) stateReason?: string;
 }
+
+/** The Keycloak subject of a login. */
+export class LoginSubjectDto {
+  @Transform(trim) @IsString() @Matches(/^[A-Za-z0-9-]{8,128}$/) subject!: string;
+}
