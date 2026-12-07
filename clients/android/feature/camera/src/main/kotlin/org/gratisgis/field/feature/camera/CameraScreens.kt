@@ -294,7 +294,7 @@ fun CameraScreen(
       val shown = problem ?: if (full) R.string.camera_limit_reached else null
       shown?.let {
         Text(
-          if (it == R.string.camera_limit_reached) stringResource(it, target.maxPhotos ?: 0) else stringResource(it),
+          stringResource(it),
           color = Color.White,
           modifier = Modifier.align(Alignment.TopCenter).padding(16.dp).background(Color.Black.copy(alpha = 0.6f)).padding(8.dp).testTag("camera.problem"),
         )

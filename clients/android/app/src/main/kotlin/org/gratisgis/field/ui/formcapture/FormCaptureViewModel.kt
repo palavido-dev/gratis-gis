@@ -482,7 +482,7 @@ class FormCaptureViewModel(
         val room = cap?.let { (it - app.photoResults.photos.value[questionKey].orEmpty().size).coerceAtLeast(0) }
         val take = if (room == null) uris.take(GalleryPhotoImporter.MAX_PICK) else uris.take(room)
         if (room != null && uris.size > room) {
-          _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_photo_limit, room)) }
+          _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_photo_limit)) }
         }
         // One unreadable picture does not stop the rest of a multi-pick.
         for (uri in take) {

@@ -27,5 +27,5 @@
     <string name="camera_photo_count">Photos : %1$d</string>
     <string name="camera_saved">Enregistrée</string>
     <string name="camera_stamp_no_fix">Pas encore de position</string>
-    <string name="camera_limit_reached">Cette question accepte au plus %1$d photos.</string>
+    <string name="camera_limit_reached">Cette question est pleine. Supprimez une photo pour en prendre une autre.</string>
 </resources>

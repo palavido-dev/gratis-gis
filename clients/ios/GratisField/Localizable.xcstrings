@@ -1951,6 +1951,41 @@
         }
       }
     },
+    "camera_limit_reached": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This question is full. Delete a photo to take another."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette question est pleine. Supprimez une photo pour en prendre une autre."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pregunta está llena. Elimina una foto para tomar otra."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Frage ist voll. Lösche ein Foto, um ein weiteres aufzunehmen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pergunta está cheia. Exclua uma foto para tirar outra."
+          }
+        }
+      }
+    },
     "camera_permission_allow": {
       "extractionState": "manual",
       "localizations": {
@@ -8517,6 +8552,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fotos: %1$lld"
+          }
+        }
+      }
+    },
+    "form_photo_limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some photos were not added: this question reached its photo limit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certaines photos n’ont pas été ajoutées : cette question a atteint sa limite."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunas fotos no se añadieron: esta pregunta alcanzó su límite de fotos."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Fotos wurden nicht hinzugefügt: Diese Frage hat ihr Fotolimit erreicht."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algumas fotos não foram adicionadas: esta pergunta atingiu o limite de fotos."
           }
         }
       }
