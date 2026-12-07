@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { unstable_rethrow } from 'next/navigation';
+import { redirect, unstable_rethrow } from 'next/navigation';
 import Link from 'next/link';
 import { Plus, Layers, ChevronRight, Folder as FolderIcon, Map as MapIcon } from 'lucide-react';
 import type { CapabilityKey, ItemWithShares } from '@gratis-gis/shared-types';
@@ -60,6 +60,8 @@ export default async function ItemsPage(props: Props) {
     orgRole: string;
     capabilities: CapabilityKey[];
   }>('/api/users/me');
+  // A guest has no lists of the organization; their home is what was shared with them.
+  if (meEarly.orgRole === 'guest') redirect('/shared-with-me');
   // Pull every folder the caller can see in this org so the rail
   // tree can render top-level eagerly. Failure is non-fatal -- the
   // rail simply renders empty. full=1: the tree shape comes from

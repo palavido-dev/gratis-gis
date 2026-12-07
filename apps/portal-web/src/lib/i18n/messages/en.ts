@@ -180,6 +180,12 @@ export const en = {
       support: { title: 'Support bundle', desc: 'A file of versions and counts to share when asking for help. Secrets are removed.' },
     },
   },
+  sharedWithMe: {
+    nav: 'Shared with me',
+    title: 'Shared with me',
+    emptyTitle: 'Nothing is shared with you yet',
+    emptyBody: 'When someone shares a map, layer or app with you, it shows up here.',
+  },
   nav: {
     items: 'Items',
     home: 'Home',
@@ -4451,6 +4457,8 @@ export const en = {
     roleContributor: 'Contributor',
     roleAdmin: 'Admin',
     roleGuest: 'Guest (sees only what is shared with them)',
+    guestUnavailable: 'Guests are not available on this install yet.',
+    guestLimit: 'This organization has reached its limit of guests.',
     send: 'Send invitation',
     sending: 'Sending...',
     sent: 'Invitation sent, unless that person is already a member.',

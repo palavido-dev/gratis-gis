@@ -319,6 +319,10 @@ d(
           // A fresh request: the person's cached view may hold for a moment.
           const shared = await get(guest, `/api/items/${priv}`);
           expect(shared.status).toBe(200);
+          const home = await get(guest, '/api/items/shared-with-me');
+          expect(home.status).toBe(200);
+          const ids = (home.body as Array<{ id: string }>).map((i) => i.id);
+          expect(ids).toEqual([priv]);
         } finally {
           await state.pool.query(`DELETE FROM item_share WHERE item_id = $1 AND principal_id = $2`, [priv, guest.rowId]);
         }

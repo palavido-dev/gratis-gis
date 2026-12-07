@@ -168,6 +168,12 @@ export const es: Partial<CatalogShape> = {
       support: { title: 'Paquete de soporte', desc: 'Un archivo con versiones y recuentos para pedir ayuda. Se quitan los secretos.' },
     },
   },
+  sharedWithMe: {
+    nav: 'Compartido conmigo',
+    title: 'Compartido conmigo',
+    emptyTitle: 'Todavía no hay nada compartido con usted',
+    emptyBody: 'Cuando alguien comparta un mapa, una capa o una aplicación con usted, aparecerá aquí.',
+  },
   nav: {
     items: 'Elementos',
     home: 'Inicio',
@@ -4292,6 +4298,8 @@ export const es: Partial<CatalogShape> = {
     roleContributor: 'Colaborador',
     roleAdmin: 'Administrador',
     roleGuest: 'Invitado (ve solo lo que se comparte con él)',
+    guestUnavailable: 'Los invitados aún no están disponibles en esta instalación.',
+    guestLimit: 'Esta organización ha alcanzado su límite de invitados.',
     send: 'Enviar invitación',
     sending: 'Enviando...',
     sent: 'Invitación enviada, salvo que esa persona ya sea miembro.',

@@ -1709,6 +1709,36 @@ export class ItemsService {
     return rows.map((r) => this.redactRow(user, r));
   }
 
+  /**
+   * Items shared to this person or to a group they are in, in their own
+   * organization, newest first. Only the fields a list needs.
+   */
+  async sharedWithMe(user: AuthUser) {
+    const principals: Prisma.ItemShareWhereInput[] = [
+      { principalType: 'user', principalId: user.id },
+    ];
+    if (user.groupIds.length > 0) {
+      principals.push({ principalType: 'group', principalId: { in: user.groupIds } });
+    }
+    return this.prisma.item.findMany({
+      where: {
+        orgId: user.orgId,
+        deletedAt: null,
+        shares: {
+          some: {
+            AND: [
+              { OR: principals },
+              { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+            ],
+          },
+        },
+      },
+      select: { id: true, type: true, title: true, description: true, updatedAt: true },
+      orderBy: { updatedAt: 'desc' },
+      take: 200,
+    });
+  }
+
   async get(user: AuthUser, id: string, opts: { includeTrashed?: boolean } = {}) {
     const found = await this.prisma.item.findFirst({
       where: { id },

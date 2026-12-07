@@ -166,6 +166,12 @@ export const de: Partial<CatalogShape> = {
       support: { title: 'Support-Paket', desc: 'Eine Datei mit Versionen und Zahlen für Hilfeanfragen. Geheimnisse werden entfernt.' },
     },
   },
+  sharedWithMe: {
+    nav: 'Mit mir geteilt',
+    title: 'Mit mir geteilt',
+    emptyTitle: 'Noch nichts mit Ihnen geteilt',
+    emptyBody: 'Wenn jemand eine Karte, Ebene oder App mit Ihnen teilt, erscheint sie hier.',
+  },
   nav: {
     items: 'Elemente',
     home: 'Startseite',
@@ -4310,6 +4316,8 @@ export const de: Partial<CatalogShape> = {
     roleContributor: 'Mitwirkende',
     roleAdmin: 'Administrator',
     roleGuest: 'Gast (sieht nur, was mit ihnen geteilt wird)',
+    guestUnavailable: 'Gäste sind auf dieser Installation noch nicht verfügbar.',
+    guestLimit: 'Diese Organisation hat ihre Grenze für Gäste erreicht.',
     send: 'Einladung senden',
     sending: 'Wird gesendet ...',
     sent: 'Einladung gesendet, sofern die Person nicht bereits Mitglied ist.',
