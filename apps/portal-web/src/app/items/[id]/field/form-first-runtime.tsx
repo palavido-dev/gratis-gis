@@ -19,6 +19,7 @@ import { useT } from '@/lib/i18n/locale-context';
 import { useIsOnline } from '@/lib/use-is-online';
 import { listQueue } from '@/lib/offline-store';
 import { newGlobalId, syncQueue } from '@/lib/offline-sync';
+import { addToLog, groupByDay, readLog, writeLog } from '@/lib/submission-log';
 import { type EditableLayer, FormModal } from './field-runtime';
 import type { FormModalState } from './field-surfaces';
 import { formAfterClose, formAfterSubmit, relatedParentOf } from './related-parent';
@@ -82,6 +83,10 @@ export function FormFirstRuntime({
   const [locating, setLocating] = useState<EditableLayer | null>(null);
   const [sent, setSent] = useState<SentRow[]>([]);
   const [waiting, setWaiting] = useState(0);
+  // Records of this person still in the queue, so the list can say which ones are not sent yet.
+  const [waitingIds, setWaitingIds] = useState<Set<string>>(new Set());
+  const [opening, setOpening] = useState<string | null>(null);
+  const [openError, setOpenError] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -109,7 +114,9 @@ export function FormFirstRuntime({
     try {
       const rows = await listQueue(dataCollectionId, currentUserId);
       if (mounted.current) {
-        setWaiting(rows.filter((r) => r.syncStatus !== 'synced').length);
+        const unsent = rows.filter((r) => r.syncStatus !== 'synced');
+        setWaiting(unsent.length);
+        setWaitingIds(new Set(unsent.map((r) => r.globalId)));
       }
     } catch {
       /* IndexedDB unavailable: show no badge rather than a wrong one */
@@ -119,6 +126,40 @@ export function FormFirstRuntime({
   useEffect(() => {
     void refreshWaiting();
   }, [refreshWaiting]);
+
+  // What this person submitted in the last two weeks, kept on this device across visits.
+  useEffect(() => {
+    if (currentUserId) setSent(readLog(currentUserId, dataCollectionId, Date.now()));
+  }, [currentUserId, dataCollectionId]);
+
+  // A sent record opens in its form to view, or to edit where the collection allows it.
+  async function openSubmission(row: SentRow) {
+    const layer = forms.find((l) => l.dataLayerId === row.dataLayerId && l.layerKey === row.layerKey);
+    if (!layer || opening) return;
+    setOpening(row.featureId);
+    setOpenError(false);
+    try {
+      const res = await fetch(
+        `/api/portal/items/${encodeURIComponent(row.dataLayerId)}/layers/${encodeURIComponent(row.layerKey)}/features?entity=${encodeURIComponent(row.featureId)}`,
+        { headers: { 'x-data-collection-id': dataCollectionId } },
+      );
+      if (!res.ok) throw new Error(String(res.status));
+      const fc = (await res.json()) as GeoJSON.FeatureCollection;
+      const f = fc.features?.[0];
+      if (!f) throw new Error('missing');
+      setFormModal({
+        layer,
+        mode: 'edit',
+        featureId: row.featureId,
+        properties: (f.properties ?? {}) as Record<string, unknown>,
+        geometry: f.geometry ?? null,
+      });
+    } catch {
+      if (mounted.current) setOpenError(true);
+    } finally {
+      if (mounted.current) setOpening(null);
+    }
+  }
 
   const sync = useCallback(
     async (manual: boolean) => {
@@ -319,32 +360,57 @@ export function FormFirstRuntime({
 
         <section>
           <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
-            {t('formFirst.sent')}
+            {t('formFirst.sentRecent')}
           </h2>
+          {openError ? (
+            <p role="alert" className="mb-2 text-sm text-danger">
+              {t('formFirst.openFailed')}
+            </p>
+          ) : null}
           {sent.length === 0 ? (
             <p className="text-sm text-muted">{t('formFirst.sentNone')}</p>
           ) : (
-            <ul className="divide-y divide-border rounded-md border border-border bg-surface-1">
-              {sent
-                .slice()
-                .reverse()
-                .map((row) => {
-                  const layer = forms.find(
-                    (l) => l.dataLayerId === row.dataLayerId && l.layerKey === row.layerKey,
-                  );
-                  return (
-                    <li
-                      key={row.featureId}
-                      className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
-                    >
-                      <span className="truncate">{layer?.layerLabel ?? row.layerKey}</span>
-                      <span className="shrink-0 text-xs text-muted">
-                        {new Date(row.at).toLocaleTimeString()}
-                      </span>
-                    </li>
-                  );
-                })}
-            </ul>
+            <div className="space-y-3" data-testid="form-first-submissions">
+              {groupByDay(sent, Date.now()).map((day) => (
+                <div key={day.date}>
+                  <h3 className="mb-1 text-sm font-medium text-ink-0">
+                    {day.kind === 'today'
+                      ? t('formFirst.sentToday')
+                      : day.kind === 'yesterday'
+                        ? t('formFirst.sentYesterday')
+                        : new Date(`${day.date}T12:00:00`).toLocaleDateString()}
+                  </h3>
+                  <ul className="divide-y divide-border rounded-md border border-border bg-surface-1">
+                    {day.entries.map((row) => {
+                      const layer = forms.find(
+                        (l) => l.dataLayerId === row.dataLayerId && l.layerKey === row.layerKey,
+                      );
+                      const unsent = waitingIds.has(row.featureId);
+                      return (
+                        <li key={row.featureId}>
+                          <button
+                            type="button"
+                            disabled={unsent || opening !== null}
+                            onClick={() => void openSubmission(row)}
+                            aria-label={`${layer?.layerLabel ?? row.layerKey}, ${t('formFirst.openSubmission')}`}
+                            className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-surface-2 disabled:cursor-default disabled:hover:bg-transparent"
+                          >
+                            <span className="truncate">{layer?.layerLabel ?? row.layerKey}</span>
+                            <span className="flex shrink-0 items-center gap-2 text-xs text-muted">
+                              {opening === row.featureId ? (
+                                <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                              ) : null}
+                              <span>{unsent ? t('formFirst.stateWaiting') : t('formFirst.stateSent')}</span>
+                              <span>{new Date(row.at).toLocaleTimeString()}</span>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </div>
           )}
         </section>
 
@@ -410,15 +476,18 @@ export function FormFirstRuntime({
           onClose={() => setFormModal(formAfterClose(formModal))}
           onSubmitted={() => {
             const done = formModal;
-            setSent((rows) => [
-              ...rows,
-              {
-                featureId: done.featureId,
-                dataLayerId: done.layer.dataLayerId,
-                layerKey: done.layer.layerKey,
-                at: Date.now(),
-              },
-            ]);
+            // A submitted edit of an earlier record moves it to the top; a new one is added.
+            const entry = {
+              featureId: done.featureId,
+              dataLayerId: done.layer.dataLayerId,
+              layerKey: done.layer.layerKey,
+              at: Date.now(),
+            };
+            setSent((rows) => {
+              const next = addToLog(rows, entry, entry.at);
+              if (currentUserId) writeLog(currentUserId, dataCollectionId, next);
+              return next;
+            });
             setFormModal((cur) => formAfterSubmit(cur, done));
             void refreshWaiting();
           }}
