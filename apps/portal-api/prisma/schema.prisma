@@ -623,7 +623,16 @@ model BackupRestoreTest {
 model User {
   id            String    @id @db.Uuid // matches Keycloak sub
   orgId         String    @map("org_id") @db.Uuid
-  username      String    @unique
+  /// Unique per organization, not per install. A person who belongs
+  /// to two organizations has one row in each. Single-organization
+  /// installs still keep one row per username: sign-in looks a row up
+  /// by username alone before it creates one.
+  username      String
+  /// The Keycloak `sub` of the login this member row belongs to. Empty
+  /// until the person next signs in. Together with the organization it
+  /// picks the member row when `id` is not the Keycloak id. Installs
+  /// with one organization keep `id = sub`.
+  subject       String?
   email         String
   fullName      String    @map("full_name")
   orgRole       OrgRole   @default(viewer) @map("org_role")
@@ -687,6 +696,8 @@ model User {
   feedbackHandled     Feedback[]               @relation("FeedbackHandler")
   formSubmissions     FormSubmission[]
 
+  @@unique([orgId, username])
+  @@unique([orgId, subject])
   @@index([orgId])
   @@index([deletedAt])
   @@map("user")
