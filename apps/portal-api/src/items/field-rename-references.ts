@@ -36,6 +36,12 @@ export interface FieldRenameOutcome {
   changes: string[];
   /** True when `data` differs from the input. */
   changed: boolean;
+  /**
+   * For a derived layer built on the renamed layer: its output still has
+   * the field, under the new name, so what reads the derived layer must
+   * follow too. Absent for every other item.
+   */
+  passesThrough?: boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -485,6 +491,88 @@ function rewriteGeocoder(data: Json, t: FieldRenameTarget, tally: Tally): void {
 }
 
 // ---------------------------------------------------------------------------
+// Derived layers and report templates
+// ---------------------------------------------------------------------------
+
+/**
+ * Walks a derived layer's steps in order. Until a step defines the old
+ * name afresh (a calculated or aggregated column that reuses it), the
+ * name in a step means the source column and follows the rename. Returns
+ * whether the output still carries the field.
+ */
+function rewriteDerivedLayer(data: Json, t: FieldRenameTarget, tally: Tally): boolean {
+  const source = data.source;
+  const pipeline = Array.isArray(data.pipeline) ? data.pipeline : [];
+  let live = isRecord(source) && pointsAtLayer(source.itemId, source.layerKey, t);
+  const expr = (params: Json, label: string) => {
+    if (typeof params.expression !== 'string') return;
+    const next = renameInExpression(params.expression, t.from, t.to);
+    if (next !== params.expression) {
+      params.expression = next;
+      tally.add(label);
+    }
+  };
+  for (const step of pipeline) {
+    if (!isRecord(step) || !isRecord(step.params)) continue;
+    const params = step.params;
+    // A join keeps columns of ANOTHER layer; those follow only when that
+    // layer is the renamed one.
+    if (step.tool === 'spatial-join' && isRecord(params.otherSource) &&
+        pointsAtLayer(params.otherSource.itemId, params.otherSource.layerKey, t)) {
+      renameStringList(params, 'attrsToKeep', t, tally, 'derived layer steps');
+    }
+    if (!live) continue;
+    switch (step.tool) {
+      case 'buffer':
+      case 'top-n':
+      case 'contour':
+        renameString(params, 'field', t, tally, 'derived layer steps');
+        break;
+      case 'filter':
+        expr(params, 'derived layer steps');
+        break;
+      case 'calculate-field':
+        expr(params, 'derived layer steps');
+        if (params.outputName === t.to) live = false;
+        break;
+      case 'calculate-geometry':
+        if (params.fieldName === t.to) live = false;
+        break;
+      case 'aggregate': {
+        const groupBy = Array.isArray(params.groupBy) ? params.groupBy : [];
+        const keeps = groupBy.includes(t.from);
+        renameStringList(params, 'groupBy', t, tally, 'derived layer steps');
+        if (Array.isArray(params.aggs)) {
+          for (const a of params.aggs) {
+            if (isRecord(a)) renameString(a, 'field', t, tally, 'derived layer steps');
+          }
+        }
+        // An aggregate keeps only its group-by columns and its outputs.
+        const outputs = Array.isArray(params.aggs)
+          ? params.aggs.map((a) => (isRecord(a) ? a.outputName : undefined))
+          : [];
+        live = keeps && !outputs.includes(t.to);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return live;
+}
+
+function rewriteReportTemplate(data: Json, t: FieldRenameTarget, tally: Tally): void {
+  const sources = Array.isArray(data.sources) ? data.sources : [];
+  if (!sources.some((s) => isRecord(s) && pointsAtLayer(s.itemId, s.layerKey, t))) return;
+  if (typeof data.body !== 'string') return;
+  const next = renameInExpression(data.body, t.from, t.to);
+  if (next !== data.body) {
+    data.body = next;
+    tally.add('report text');
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Entry points
 // ---------------------------------------------------------------------------
 
@@ -496,6 +584,8 @@ export const REWRITTEN_TYPES: ReadonlySet<string> = new Set([
   'web_app',
   'dashboard',
   'geocoding_service',
+  'derived_layer',
+  'report_template',
 ]);
 
 /**
@@ -512,7 +602,14 @@ export function rewriteFieldReferences(
   }
   const data = clone(item.data);
   const tally = new Tally();
+  let passesThrough: boolean | undefined;
   switch (item.type) {
+    case 'derived_layer':
+      passesThrough = rewriteDerivedLayer(data, target, tally);
+      break;
+    case 'report_template':
+      rewriteReportTemplate(data, target, tally);
+      break;
     case 'map':
       rewriteMap(data, target, tally);
       break;
@@ -534,8 +631,9 @@ export function rewriteFieldReferences(
       break;
     }
   }
-  if (tally.total === 0) return { data: item.data, changes: [], changed: false };
-  return { data, changes: tally.notes(), changed: true };
+  const through = passesThrough === undefined ? {} : { passesThrough };
+  if (tally.total === 0) return { data: item.data, changes: [], changed: false, ...through };
+  return { data, changes: tally.notes(), changed: true, ...through };
 }
 
 /**

@@ -132,7 +132,6 @@ const FIELD_REFERENCE_ITEM_TYPES = [
   'dashboard',
   'derived_layer',
   'report_template',
-  'print_template',
   'geocoding_service',
   'tool',
   'script',
@@ -5770,71 +5769,95 @@ export class ItemsService {
       },
       select,
     });
-    const wanted = args.itemId.toLowerCase();
-    const referencing = rows.filter((r) => referencedItemIds(r).includes(wanted));
-    // Titles of items the caller cannot see stay out of the answer.
-    const visibleIds = new Set(
-      referencing.length === 0
-        ? []
-        : (
-            await this.prisma.item.findMany({
-              where: { id: { in: referencing.map((r) => r.id) }, ...this.sharing.visibleWhere(user) },
-              select: { id: true },
-            })
-          ).map((r) => r.id),
-    );
     const updated: Array<{ id: string; title: string; type: string; changes: string[] }> = [];
     const skipped: Array<{ id: string; title: string; type: string; reason: string }> = [];
     const review: Array<{ id: string; title: string; type: string }> = [];
-    let hidden = 0;
-    for (const first of referencing) {
-      if (!visibleIds.has(first.id)) {
-        hidden += 1;
-        continue;
-      }
-      const brief = { id: first.id, title: first.title, type: String(first.type) };
-      if (!REWRITTEN_TYPES.has(String(first.type))) {
-        if (mentionsOldName(first.data, args.from)) review.push(brief);
-        continue;
-      }
-      let row = first;
-      let done = false;
-      for (let attempt = 0; attempt < 2 && !done; attempt += 1) {
-        const out = rewriteFieldReferences({ type: String(row.type), data: row.data }, args);
-        if (!out.changed) break;
-        try {
-          await this.update(
-            user,
-            row.id,
-            { data: out.data as Prisma.InputJsonValue, expectedUpdatedAt: row.updatedAt.toISOString() },
-            { snapshotNote: `before field "${args.from}" was renamed to "${args.to}"` },
-          );
-          updated.push({ ...brief, changes: out.changes });
-          done = true;
-        } catch (err) {
-          if (err instanceof ConflictException && attempt === 0) {
-            // Saved by someone else since it was read: read it again once.
-            const fresh = await this.prisma.item.findFirst({ where: { id: row.id, deletedAt: null }, select });
-            if (fresh) {
-              row = fresh;
-              continue;
-            }
+    const hiddenIds = new Set<string>();
+    const handled = new Set<string>();
+    // A derived layer that passes the field through has it under the new
+    // name too, so what reads the derived layer is carried the same way.
+    const queue: Array<{ itemId: string; layerId: string; onlyLayer: boolean }> = [
+      { itemId: args.itemId, layerId: args.layerId, onlyLayer: args.onlyLayer },
+    ];
+    for (let q = 0; q < queue.length && q < 20; q += 1) {
+      const target = { ...queue[q]!, from: args.from, to: args.to };
+      const wanted = target.itemId.toLowerCase();
+      const referencing = rows.filter(
+        (r) => r.id !== target.itemId && referencedItemIds(r).includes(wanted),
+      );
+      // Titles of items the caller cannot see stay out of the answer.
+      const visibleIds = new Set(
+        referencing.length === 0
+          ? []
+          : (
+              await this.prisma.item.findMany({
+                where: { id: { in: referencing.map((r) => r.id) }, ...this.sharing.visibleWhere(user) },
+                select: { id: true },
+              })
+            ).map((r) => r.id),
+      );
+      for (const first of referencing) {
+        if (!visibleIds.has(first.id)) {
+          hiddenIds.add(first.id);
+          continue;
+        }
+        // One item can read two renamed layers (a map of a layer and of its
+        // derived layer); each pass rewrites what is left in the latest copy.
+        const brief = { id: first.id, title: first.title, type: String(first.type) };
+        if (!REWRITTEN_TYPES.has(String(first.type))) {
+          if (!handled.has(first.id) && mentionsOldName(first.data, args.from)) review.push(brief);
+          handled.add(first.id);
+          continue;
+        }
+        let row = first;
+        const prior = updated.find((u) => u.id === first.id);
+        if (prior) {
+          const fresh = await this.prisma.item.findFirst({ where: { id: first.id, deletedAt: null }, select });
+          if (fresh) row = fresh;
+        }
+        let done = false;
+        for (let attempt = 0; attempt < 2 && !done; attempt += 1) {
+          const out = rewriteFieldReferences({ type: String(row.type), data: row.data }, target);
+          if (out.passesThrough && !queue.some((x) => x.itemId === row.id)) {
+            queue.push({ itemId: row.id, layerId: '', onlyLayer: true });
           }
-          skipped.push({
-            ...brief,
-            reason:
-              err instanceof ForbiddenException
-                ? 'You cannot edit it.'
-                : err instanceof ConflictException
-                  ? 'It changed while the field was being renamed.'
-                  : err instanceof Error
-                    ? err.message
-                    : 'It could not be saved.',
-          });
-          done = true;
+          if (!out.changed) break;
+          try {
+            await this.update(
+              user,
+              row.id,
+              { data: out.data as Prisma.InputJsonValue, expectedUpdatedAt: row.updatedAt.toISOString() },
+              { snapshotNote: `before field "${args.from}" was renamed to "${args.to}"` },
+            );
+            if (prior) prior.changes.push(...out.changes);
+            else updated.push({ ...brief, changes: out.changes });
+            done = true;
+          } catch (err) {
+            if (err instanceof ConflictException && attempt === 0) {
+              // Saved by someone else since it was read: read it again once.
+              const fresh = await this.prisma.item.findFirst({ where: { id: row.id, deletedAt: null }, select });
+              if (fresh) {
+                row = fresh;
+                continue;
+              }
+            }
+            skipped.push({
+              ...brief,
+              reason:
+                err instanceof ForbiddenException
+                  ? 'You cannot edit it.'
+                  : err instanceof ConflictException
+                    ? 'It changed while the field was being renamed.'
+                    : err instanceof Error
+                      ? err.message
+                      : 'It could not be saved.',
+            });
+            done = true;
+          }
         }
       }
     }
+    const hidden = hiddenIds.size;
     return { updated, skipped, review, hidden };
   }
 

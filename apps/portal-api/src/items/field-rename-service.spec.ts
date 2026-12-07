@@ -112,4 +112,39 @@ describe('renameFieldInReferences', () => {
     expect(out.review.map((r) => r.id)).toEqual([FORM]);
     expect(update).not.toHaveBeenCalled();
   });
+
+  it('carries the rename on to what reads a derived layer that passes the field through', async () => {
+    const D1 = '00000000-0000-4000-8000-0000000000d1';
+    const derived = row(D1, 'derived_layer', {
+      version: 1,
+      source: { kind: 'data_layer', itemId: LAYER, layerKey: 'L1' },
+      pipeline: [{ tool: 'top-n', params: { field: 'status', n: 2, direction: 'asc' } }],
+    });
+    const onDerived = row(MAP_A, 'map', {
+      layers: [
+        {
+          id: 'a',
+          source: { kind: 'data-layer', itemId: D1 },
+          renderer: { kind: 'unique-values', field: 'status', categories: [] },
+        },
+      ],
+    });
+    const prisma = {
+      item: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([derived, onDerived])
+          .mockResolvedValueOnce([{ id: D1 }])
+          .mockResolvedValueOnce([{ id: MAP_A }]),
+        findFirst: jest.fn(async () => null),
+      },
+    };
+    const sharing = new SharingService(prisma as never, new PolicyService());
+    jest.spyOn(sharing, 'visibleWhere').mockReturnValue({} as never);
+    const svc = new ItemsService(prisma as never, sharing, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+    const update = jest.spyOn(svc, 'update').mockResolvedValue({} as never);
+    const out = await svc.renameFieldInReferences(user, args);
+    expect(out.updated.map((u) => u.id)).toEqual([D1, MAP_A]);
+    expect(((update.mock.calls[1]![2] as any).data.layers[0].renderer.field)).toBe('condition');
+  });
 });
