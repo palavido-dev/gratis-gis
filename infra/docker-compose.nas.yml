@@ -1231,8 +1231,37 @@ services:
         """
 
 
-        def caddy_lan(port: str, tls: str, hosts: list[str] | None = None) -> str:
+        def caddy_forwarded_https(origins: list[str]) -> str:
+            """Keycloak header lines for sign-in addresses that are all https.
+
+            Behind an external HTTPS proxy this Caddy sees plain HTTP and would
+            tell Keycloak the request was http, so Keycloak would drop the
+            Secure flag from its cookies. Return tab-indented header_up lines
+            that restore the scheme (and port when every origin agrees), or an
+            empty string when any address is plain http.
+            """
+            if not origins or not all(o.startswith("https://") for o in origins):
+                return ""
+            ports = {urllib.parse.urlparse(o).port or 443 for o in origins}
+            lines = "\t\t\theader_up X-Forwarded-Proto https\n"
+            if len(ports) == 1:
+                lines += f"\t\t\theader_up X-Forwarded-Port {ports.pop()}\n"
+            return lines
+
+
+        def caddy_lan(
+            port: str,
+            tls: str,
+            hosts: list[str] | None = None,
+            origins: list[str] | None = None,
+        ) -> str:
             tls_line = "\ttls internal\n" if tls == "internal" else ""
+            fwd = caddy_forwarded_https(origins or [])
+            kc_proxy = (
+                "reverse_proxy keycloak:8080 {\n" + fwd + "\t\t}"
+                if fwd
+                else "reverse_proxy keycloak:8080"
+            )
             site = f":{port}"
             host_line = " ".join(hosts or [])
             return f"""{{
@@ -1270,7 +1299,7 @@ services:
         		respond "Sign-in is not configured for this address. Set GRATIS_BASE_URL to the address you open, then restart. Keep the volumes." 403
         	}}
         	handle /auth/* {{
-        		reverse_proxy keycloak:8080
+        		{kc_proxy}
         	}}
 
         	# portal-api's /metrics is scraped on the docker network only.
@@ -2086,6 +2115,7 @@ services:
                     "8080",
                     values.get("GRATIS_TLS") or "",
                     caddy_auth_hosts(sign_in_origins(values)),
+                    sign_in_origins(values),
                 )
             caddy_path = boot / "Caddyfile"
             caddy_path.write_text(caddy, encoding="utf-8")

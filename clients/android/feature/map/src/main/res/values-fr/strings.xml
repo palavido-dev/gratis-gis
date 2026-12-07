@@ -13,9 +13,14 @@
     <string name="map_no_collection">Téléchargez une collection pour voir sa carte.</string>
     <string name="map_no_basemap_here">Pas de fond de carte ici. Les couches s\'affichent quand même; allez dans une zone hors ligne ou connectez-vous.</string>
     <string name="map_online_only_tag">en ligne seulement</string>
-    <string name="map_online_only_banner">En direct depuis le portail, elle nécessite donc une connexion. Téléchargez-la pour l\'utiliser hors ligne.</string>
-    <string name="map_online_only_open">Ouvrir la collection</string>
-    <string name="map_online_only_dismiss">Fermer</string>
+    <string name="map_pill_live">En direct</string>
+    <string name="map_pill_live_to_download">En direct depuis le portail. Touchez pour la télécharger.</string>
+    <string name="map_pill_live_to_copy">En direct depuis le portail. Touchez pour utiliser la copie sur ce téléphone.</string>
+    <string name="map_pill_copy">Copie hors ligne</string>
+    <string name="map_pill_copy_to_live">Copie sur ce téléphone. Touchez pour la voir en direct.</string>
+    <string name="map_pill_back_online">De nouveau en ligne</string>
+    <string name="map_pill_back_online_hint">De nouveau en ligne. Touchez pour la voir en direct.</string>
+    <string name="map_pill_copy_lost">Connexion perdue. Copie de ce téléphone utilisée.</string>
     <string name="map_online_only_failed">Impossible de charger cette collection depuis le portail. Vérifiez la connexion et sélectionnez-la à nouveau.</string>
     <string name="map_more">Plus</string>
 </resources>

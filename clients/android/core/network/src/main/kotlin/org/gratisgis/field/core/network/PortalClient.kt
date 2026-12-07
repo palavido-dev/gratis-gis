@@ -124,6 +124,18 @@ class PortalClient(
   /** `GET /api/items/{id}`. */
   suspend fun getItem(id: String): ItemSummary = http.get("items/$id").body()
 
+  /**
+   * `GET /api/items/{id}/layers/{layerKey}/tilejson.json`: the `bounds` it carries, `[west, south, east, north]`,
+   * for a layer whose item records no extent of its own. Null when the portal leaves bounds out (a viewer
+   * narrowed to part of the layer) or the layer is empty.
+   */
+  suspend fun getLayerBounds(dataLayerId: String, layerKey: String): List<Double>? {
+    val doc: JsonObject = http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/tilejson.json").body()
+    val box = (doc["bounds"] as? kotlinx.serialization.json.JsonArray)
+      ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() }
+    return box?.takeIf { it.size == 4 }
+  }
+
   /** `GET /api/items/{id}/offline-areas`. */
   suspend fun listOfflineAreas(itemId: String): OfflineAreasResponse =
     http.get("items/$itemId/offline-areas").body()

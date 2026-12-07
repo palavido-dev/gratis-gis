@@ -312,8 +312,14 @@ private fun MainTabs(
       viewModel = viewModel,
       onOpen = { item ->
         viewModel.select(item)
-        // A copy on the device opens straight on its map; anything else goes to its page to be downloaded.
-        viewModel.openTarget(item, onMap = { onHome(HomeSurface.Map) }, onPage = { open(CollectionDestination(item.id)) })
+        // Straight in: the map (live by default) or a new survey. The page is for choosing between several forms,
+        // and for a collection that can be reached neither live nor from a copy on the phone.
+        viewModel.openTarget(
+          item,
+          onMap = { onHome(HomeSurface.Map) },
+          onForm = { layer -> open(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
+          onPage = { open(CollectionDestination(item.id)) },
+        )
       },
       onManage = { item ->
         viewModel.select(item)
