@@ -139,8 +139,18 @@ fun MapScreen(
   var content by remember { mutableStateOf<MapContent?>(null) }
   // The selected collection is one the portal draws, and it could not be loaded.
   var onlineLoadFailed by remember { mutableStateOf(false) }
-  // A downloaded collection can be looked at live for this visit (the pill at the top toggles it).
+  // A collection that is not on the phone is live. A downloaded one opens on its copy (it shows unsent edits and
+  // opens at once); the pill at the top flips it to live and back.
   var viewLive by rememberSaveable(selectedId) { mutableStateOf(false) }
+  // The connection was lost on this visit and the map moved to the copy on the phone. When it returns the map
+  // stays on the copy (never jumps mid-edit) and the pill offers to go back live.
+  var lostConnection by rememberSaveable(selectedId) { mutableStateOf(false) }
+  LaunchedEffect(online, selectedId) {
+    if (!online) {
+      viewLive = false
+      lostConnection = true
+    }
+  }
 
   // The downloaded collections, and while online the others, drawn from the portal.
   LaunchedEffect(repository, online) { collections = repository.pickerCollections(online) }
@@ -211,7 +221,8 @@ fun MapScreen(
         onLocate = onLocate,
         onOpenCollection = onOpenCollection,
         viewingLive = viewLive,
-        onViewLive = { viewLive = it },
+        lostConnection = lostConnection,
+        onViewLive = { viewLive = it; if (it) lostConnection = false },
         onBack = onBack,
         headerActions = headerActions,
         offlineInActions = offlineInActions,
@@ -235,6 +246,7 @@ private fun MapContentView(
   onLocate: () -> Unit,
   onOpenCollection: (String) -> Unit,
   viewingLive: Boolean,
+  lostConnection: Boolean,
   onViewLive: (Boolean) -> Unit,
   onBack: (() -> Unit)?,
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit,
@@ -478,11 +490,22 @@ private fun MapContentView(
     // Live or offline copy, under the location pill. Tapping a live collection that is not on this phone
     // opens its page, where the download (and its progress) lives; a downloaded one flips between the two views.
     val downloadedHere = collections.firstOrNull { it.id == content.collectionId }?.downloaded == true
-    if (content.onlineOnly || (online && downloadedHere)) {
+    // Offline with a copy on the phone: the map moved to the copy by itself, and the pill says so.
+    val onCopyOffline = !online && downloadedHere && !content.onlineOnly
+    if (content.onlineOnly || (downloadedHere && (online || onCopyOffline))) {
       val live = content.onlineOnly
-      val label = stringResource(if (live) R.string.map_pill_live else R.string.map_pill_copy)
+      val backOnline = online && !live && lostConnection
+      val label = stringResource(
+        when {
+          live -> R.string.map_pill_live
+          backOnline -> R.string.map_pill_back_online
+          else -> R.string.map_pill_copy
+        },
+      )
       val hint = stringResource(
         when {
+          onCopyOffline -> R.string.map_pill_copy_lost
+          backOnline -> R.string.map_pill_back_online_hint
           live && downloadedHere -> R.string.map_pill_live_to_copy
           live -> R.string.map_pill_live_to_download
           else -> R.string.map_pill_copy_to_live
@@ -490,20 +513,25 @@ private fun MapContentView(
       )
       StatusChip(
         label = label,
-        tone = if (live) FieldTone.Info else FieldTone.Success,
+        tone = when {
+          live || backOnline -> FieldTone.Info
+          onCopyOffline -> FieldTone.Warn
+          else -> FieldTone.Success
+        },
         icon = if (live) FieldIcons.cloudDownload else FieldIcons.cloudOff,
         modifier = Modifier
           .align(Alignment.TopCenter)
           // One row under the location pill (its 48dp tap box), clear of the zoom column.
           .padding(top = headerBottom() + Spacing.s8 + 48.dp)
           .testTag("map.online_only"),
-        onClick = {
+        // Nothing to switch to while offline.
+        onClick = if (onCopyOffline) null else ({
           when {
             live && downloadedHere -> onViewLive(false)
             live -> onOpenCollection(content.collectionId)
             else -> onViewLive(true)
           }
-        },
+        }),
         description = "$label. $hint",
       )
     }

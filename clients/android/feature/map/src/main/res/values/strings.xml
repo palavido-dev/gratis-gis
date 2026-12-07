@@ -18,6 +18,9 @@
     <string name="map_pill_live_to_copy">Live from the portal. Tap to use the copy on this phone.</string>
     <string name="map_pill_copy">Offline copy</string>
     <string name="map_pill_copy_to_live">Using the copy on this phone. Tap to see it live.</string>
+    <string name="map_pill_back_online">Back online</string>
+    <string name="map_pill_back_online_hint">Back online. Tap to see it live.</string>
+    <string name="map_pill_copy_lost">Connection lost. Using the copy on this phone.</string>
     <string name="map_online_only_failed">Could not load this collection from the portal. Check the connection and pick it again.</string>
     <string name="map_more">More</string>
 </resources>

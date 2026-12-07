@@ -18,6 +18,9 @@
     <string name="map_pill_live_to_copy">En vivo desde el portal. Toque para usar la copia de este teléfono.</string>
     <string name="map_pill_copy">Copia sin conexión</string>
     <string name="map_pill_copy_to_live">Copia de este teléfono. Toque para verla en vivo.</string>
+    <string name="map_pill_back_online">De nuevo en línea</string>
+    <string name="map_pill_back_online_hint">De nuevo en línea. Toque para verla en vivo.</string>
+    <string name="map_pill_copy_lost">Conexión perdida. Se usa la copia de este teléfono.</string>
     <string name="map_online_only_failed">No se pudo cargar esta colección desde el portal. Revisa la conexión y elígela de nuevo.</string>
     <string name="map_more">Más</string>
 </resources>

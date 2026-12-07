@@ -18,6 +18,9 @@
     <string name="map_pill_live_to_copy">Live vom Portal. Tippen, um die Kopie auf diesem Telefon zu nutzen.</string>
     <string name="map_pill_copy">Offline-Kopie</string>
     <string name="map_pill_copy_to_live">Kopie auf diesem Telefon. Tippen, um live zu sehen.</string>
+    <string name="map_pill_back_online">Wieder online</string>
+    <string name="map_pill_back_online_hint">Wieder online. Tippen, um live zu sehen.</string>
+    <string name="map_pill_copy_lost">Verbindung verloren. Kopie auf diesem Telefon wird genutzt.</string>
     <string name="map_online_only_failed">Diese Sammlung konnte nicht vom Portal geladen werden. Prüfe die Verbindung und wähle sie erneut.</string>
     <string name="map_more">Mehr</string>
 </resources>
