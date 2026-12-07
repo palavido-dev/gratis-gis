@@ -2801,6 +2801,8 @@ export const en = {
     structureTitle: 'Layer structure',
     structureIntro:
       'Edit layers, fields, domains and constraints here. Saving stores the schema and starts a file import you just added. Browsing rows stays on the Data tab.',
+    renameNote:
+      "Saving renames {names}. The values move to the new name. Maps, popups, filters and forms that mention the old name need to be updated.",
     pendingImportNote:
       'Save schema to load the features from the file you added. Until that finishes, the layer has no rows.',
     dataTitle: 'Layer data',

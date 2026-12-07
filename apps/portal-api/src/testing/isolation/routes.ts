@@ -817,6 +817,9 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/items/:id/layers/:layerId/features/calculate-field': write({
     body: () => ({ expression: "'b'", outputName: 'status', outputType: 'string', scope: 'all' }),
   }),
+  'POST /api/items/:id/layers/:layerId/features/rename-field': write({
+    body: () => ({ from: 'status', to: 'status_renamed' }),
+  }),
   'POST /api/items/:id/layers/:layerId/features/:fid/attachments': write({
     body: (v) => ({
       fileName: 'b.txt',

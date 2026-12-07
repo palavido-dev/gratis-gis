@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { FeatureField } from '@gratis-gis/shared-types';
+
+interface LayerLike {
+  id?: string;
+  fields?: FeatureField[];
+  [key: string]: unknown;
+}
+
+const NAME_RE = /^[a-z_][a-z0-9_]*$/i;
+
+/** Why a rename cannot go ahead, or null when it can. */
+export function renameProblem(
+  fields: ReadonlyArray<{ name: string }>,
+  from: string,
+  to: string,
+): string | null {
+  if (!NAME_RE.test(to) || to.startsWith('_')) {
+    return 'The new name uses letters, digits and underscores, starts with a letter, and cannot start with an underscore.';
+  }
+  if (!fields.some((f) => f.name === from)) {
+    return `This layer has no field called "${from}".`;
+  }
+  if (from === to) return 'The new name is the same as the old one.';
+  if (fields.some((f) => f.name.toLowerCase() === to.toLowerCase())) {
+    return `This layer already has a field called "${to}".`;
+  }
+  return null;
+}
+
+/** A copy of the item data with one layer's field renamed in place. */
+export function withFieldRenamed(data: unknown, layerId: string, from: string, to: string): unknown {
+  const d = data as { layers?: LayerLike[] };
+  return {
+    ...d,
+    layers: (d.layers ?? []).map((l) =>
+      l.id === layerId
+        ? { ...l, fields: (l.fields ?? []).map((f) => (f.name === from ? { ...f, name: to } : f)) }
+        : l,
+    ),
+  };
+}

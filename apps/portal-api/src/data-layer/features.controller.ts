@@ -59,7 +59,7 @@ import {
   type ParsedVia,
 } from './aggregate-params.js';
 
-import type { ItemShare } from '@prisma/client';
+import type { ItemShare, Prisma } from '@prisma/client';
 import {
   decodeTileExpressions,
   isEditorItem,
@@ -78,6 +78,7 @@ import type { ItemWithShares } from '../expressions/expression-data.js';
 import type { TileComputed } from '../engine/data-layer.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { renameProblem, withFieldRenamed } from './field-rename.js';
 import { ItemsService } from '../items/items.service.js';
 import {
   SharingService,
@@ -151,6 +152,11 @@ export class CalculateFieldDto {
   @IsIn(['all', 'selection']) scope!: 'all' | 'selection';
   @IsOptional() @IsArray() @IsString({ each: true }) selectedIds?: string[];
   @IsOptional() dryRun?: boolean;
+}
+
+export class RenameFieldDto {
+  @IsString() from!: string;
+  @IsString() to!: string;
 }
 
 class AppendFeaturesBodyDto {
@@ -2147,6 +2153,49 @@ export class DataLayerFeaturesController {
       shareScope: featureScopeFilter(scope),
       isTable,
     });
+  }
+
+  /**
+   * Rename a field: the layer's schema and every stored value move to
+   * the new name together, so nothing is left under a name the layer
+   * no longer declares. The schema change goes through the item update
+   * (which decides who may change structure) before any row is
+   * touched, and is put back if the rows cannot be rewritten.
+   */
+  @Post('features/rename-field')
+  async renameField(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: RenameFieldDto,
+  ) {
+    const { isTable, item, layer } = await this.assertV3Layer(user, itemId, layerId, 'write');
+    const problem = renameProblem(layer.fields ?? [], body.from, body.to);
+    if (problem) throw new BadRequestException(problem);
+    if (gpsReviewFieldNames((layer.fields ?? []) as FeatureField[]).has(body.from)) {
+      throw new BadRequestException('The GPS accuracy columns cannot be renamed.');
+    }
+    await this.items.update(user, itemId, {
+      data: withFieldRenamed(item.data, layerId, body.from, body.to) as Prisma.InputJsonValue,
+    });
+    try {
+      return await this.v3.renameFieldValues({
+        itemId,
+        layerId,
+        from: body.from,
+        to: body.to,
+        user,
+        isTable,
+      });
+    } catch (err) {
+      const fresh = await this.items.get(user, itemId);
+      await this.items
+        .update(user, itemId, {
+          data: withFieldRenamed(fresh.data, layerId, body.to, body.from) as Prisma.InputJsonValue,
+        })
+        .catch(() => undefined);
+      throw err;
+    }
   }
 
   @Patch('features/:fid')
