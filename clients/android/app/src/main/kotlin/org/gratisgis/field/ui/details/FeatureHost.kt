@@ -62,6 +62,8 @@ fun FeatureHost(
   onPanelHeightChange: (androidx.compose.ui.unit.Dp) -> Unit = {},
   /** Open the form for a new related record of [ref]'s feature (a table's form is a screen of its own). */
   onAddRelated: (org.gratisgis.field.ui.FormEntryDestination) -> Unit = {},
+  /** Place a new related point on the map with its form open, as a feature placed with + is. */
+  onPlaceRelated: (org.gratisgis.field.ui.capture.PendingPlacement) -> Unit = {},
 ) {
   val app = LocalContext.current.applicationContext as FieldApplication
   val refreshMap = { controller.refreshLayer(ref.dataLayerId, ref.layerKey) }
@@ -106,15 +108,21 @@ fun FeatureHost(
             )
           },
           onAddRelated = { link ->
-            onAddRelated(
-              org.gratisgis.field.ui.FormEntryDestination(
-                collectionId = ref.collectionId,
-                dataLayerId = link.dataLayerId,
-                layerKey = link.childLayerKey,
-                parentId = ref.globalId,
-                parentTitle = st.title,
-              ),
-            )
+            if (!link.isTable) {
+              val placed = RelatedPlacement.point(app, ref, link, vm.geometry, st.title)
+              if (placed != null) onPlaceRelated(placed)
+              else android.widget.Toast.makeText(app, app.getString(R.string.related_need_place), android.widget.Toast.LENGTH_LONG).show()
+            } else {
+              onAddRelated(
+                org.gratisgis.field.ui.FormEntryDestination(
+                  collectionId = ref.collectionId,
+                  dataLayerId = link.dataLayerId,
+                  layerKey = link.childLayerKey,
+                  parentId = ref.globalId,
+                  parentTitle = st.title,
+                ),
+              )
+            }
           },
         )
       }

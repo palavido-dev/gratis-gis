@@ -27,6 +27,19 @@ class RelatedRowsTest {
   }
 
   @Test
+  fun datesWithMixedOffsetsSortAsMoments() {
+    // 19:40Z is 14:40 at -05:00, so the 15:00 local visit is the newer one, though it sorts first as text.
+    val rows = listOf(
+      row("utc", """{"at":"2026-12-06T19:40:00Z"}"""),
+      row("local", """{"at":"2026-12-06T15:00:00-05:00"}"""),
+      row("day", """{"at":"2026-12-05"}"""),
+    )
+    assertEquals(listOf("local", "utc", "day"), RelatedRows.order(rows, "at").map { it.globalId })
+    assertEquals(RelatedRows.moment("2026-12-06T19:40:00Z"), RelatedRows.moment("2026-12-06T14:40:00-05:00"))
+    assertEquals(null, RelatedRows.moment("Outfall 12"))
+  }
+
+  @Test
   fun numbersSortAsNumbers() {
     val rows = listOf(row("9", """{"n":9}"""), row("10", """{"n":10}"""), row("2", """{"n":2}"""))
     assertEquals(listOf("10", "9", "2"), RelatedRows.order(rows, "n").map { it.globalId })

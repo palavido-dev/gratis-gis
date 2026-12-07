@@ -289,7 +289,9 @@ class PortalClient(
   }
 
   /** `DELETE .../features/{globalId}`, with the same optional guard
-   *  and optional `checkOnly` dry run. */
+   *  and optional `checkOnly` dry run. `deleteRelated` says the person
+   *  confirmed that the feature's related records go with it; without
+   *  it a delete that would take any answers 409 RELATED_RECORDS_EXIST. */
   suspend fun deleteFeature(
     dataLayerId: String,
     layerKey: String,
@@ -297,15 +299,17 @@ class PortalClient(
     baseObservationId: String? = null,
     checkOnly: Boolean = false,
     dataCollectionId: String? = null,
+    deleteRelated: Boolean = false,
   ) {
     http.delete("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId") {
       if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
-      if (baseObservationId != null || checkOnly) {
+      if (baseObservationId != null || checkOnly || deleteRelated) {
         contentType(ContentType.Application.Json)
         setBody(
           buildJsonObject {
             if (baseObservationId != null) put("baseObservationId", baseObservationId)
             if (checkOnly) put("checkOnly", true)
+            if (deleteRelated) put("deleteRelated", true)
           },
         )
       }

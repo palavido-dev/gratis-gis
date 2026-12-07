@@ -139,6 +139,8 @@ class QueueDrain(
           if (record.op == "update") rebaseAfterUpdate(record, outcome.head, outcome.sent)
           if (record.op == "delete") runCatching {
             db.features().deleteByGlobalIds(record.collectionId, record.dataLayerId, record.layerKey, listOf(record.globalId))
+            // The portal deleted its related records with it: drop the cached copies now, not at the next pull.
+            removeCascadedChildren(record)
           }
         }
         is Replay.Unreachable -> {
@@ -232,6 +234,29 @@ class QueueDrain(
       Replay.Refused(message("sync.unexpected", "error" to JsonPrimitive(t.message ?: t.toString())), terminal = false)
     }
 
+  /** The cached related records of a deleted feature, down every `delete` link (a `keep` table keeps its records). */
+  private suspend fun removeCascadedChildren(record: QueueEntity) {
+    val links = RelatedLinks.load(db, record.collectionId)
+    var parents = listOf(Triple(record.dataLayerId, record.layerKey, record.globalId))
+    var depth = 0
+    while (parents.isNotEmpty() && depth < 8) {
+      val next = mutableListOf<Triple<String, String, String>>()
+      for ((dl, key, id) in parents) {
+        for (link in RelatedLinks.childrenOf(links, dl, key).filter { it.onParentDelete == "delete" }) {
+          val gone = db.features().forLayerMentioning(record.collectionId, link.dataLayerId, link.childLayerKey, RelatedLinks.likeText(id)).filter { row ->
+            val props = runCatching { (json.parseToJsonElement(row.featureJson) as? JsonObject)?.get("properties") as? JsonObject }.getOrNull()
+            props != null && RelatedLinks.belongsTo(props, link, id)
+          }.map { it.globalId }
+          if (gone.isEmpty()) continue
+          db.features().deleteByGlobalIds(record.collectionId, link.dataLayerId, link.childLayerKey, gone)
+          gone.forEach { next += Triple(link.dataLayerId, link.childLayerKey, it) }
+        }
+      }
+      parents = next
+      depth += 1
+    }
+  }
+
   private suspend fun replayOnce(r: QueueEntity, scope: AccountScope): Replay {
     val geometry = r.geometryJson?.let(json::parseToJsonElement)
     val properties = r.propertiesJson?.let { json.parseToJsonElement(it) as? JsonObject } ?: JsonObject(emptyMap())
@@ -283,6 +308,9 @@ class QueueDrain(
           head = FeatureHeadRebase.headFromResponse(written)
         }
         "delete" -> {
+          // A feature with related tables is only deleted on this phone after the details sheet warned
+          // that its related records go with it, so the confirmation is sent with the delete.
+          val cascade = RelatedLinks.cascadesFrom(RelatedLinks.load(db, r.collectionId), r.dataLayerId, r.layerKey).isNotEmpty()
           portal.deleteFeature(
             r.dataLayerId, r.layerKey, r.globalId,
             baseObservationId = r.baseObservationId,
@@ -293,6 +321,7 @@ class QueueDrain(
             r.dataLayerId, r.layerKey, r.globalId,
             baseObservationId = r.baseObservationId,
             dataCollectionId = r.collectionId,
+            deleteRelated = cascade,
           )
         }
         else -> return Replay.Refused(message("sync.unknownOp", "op" to JsonPrimitive(r.op)), terminal = true)

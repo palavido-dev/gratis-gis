@@ -156,4 +156,10 @@
     <string name="related_add">Ajouter : %1$s</string>
     <string name="related_parent_banner">Pour %1$s</string>
     <string name="related_link_gone">Cette table n\'est plus liée à l\'enregistrement sous lequel elle a été ajoutée. Actualisez la collection et réessayez.</string>
+    <string name="details_delete_related">Ces enregistrements liés sont supprimés avec lui : %1$s.</string>
+    <string name="details_delete_related_unknown">Ses enregistrements liés sont supprimés avec lui, y compris ceux que ce téléphone ne voit pas maintenant.</string>
+    <string name="details_delete_all">Tout supprimer</string>
+    <string name="details_delete_blocked_title">Impossible de supprimer cet élément pour l\'instant</string>
+    <string name="details_delete_blocked_body">Il a %2$d enregistrements dans %1$s, et cette table n\'autorise pas la suppression d\'un élément qui en a encore. Supprimez-les d\'abord.</string>
+    <string name="related_need_place">En attente d\'une position GPS pour le placer. Réessayez dans un instant.</string>
 </resources>

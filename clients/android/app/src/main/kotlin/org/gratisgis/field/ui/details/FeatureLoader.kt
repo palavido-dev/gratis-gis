@@ -99,6 +99,32 @@ class FeatureLoader(private val app: FieldApplication) {
     )
   }
 
+  /**
+   * Take back a related record this phone added under a feature that is being deleted and has not sent: its
+   * queued insert and the delete cancel out, and its photos go with it.
+   */
+  suspend fun dropUnsentChild(collectionId: String, link: org.gratisgis.field.feature.sync.RelatedLink, globalId: String, account: AccountScope) {
+    val layer = app.db.layers().get(collectionId, link.dataLayerId, link.childLayerKey) ?: return
+    val result = FeatureQueue(app.db, app.engine.await()).enqueue(
+      FeatureEdit(
+        collectionId = collectionId,
+        op = "delete",
+        dataLayerId = link.dataLayerId,
+        layerKey = link.childLayerKey,
+        globalId = globalId,
+        geometry = null,
+        properties = null,
+        schemaHash = layer.schemaHash,
+        ownerUserId = account.userId,
+        baseObservationId = null,
+        portal = account.portal,
+      ),
+    )
+    if (result is org.gratisgis.field.feature.sync.EnqueueResult.Annihilated) {
+      runCatching { app.blobStore.deleteForFeature(account, collectionId, link.dataLayerId, link.childLayerKey, globalId) }
+    }
+  }
+
   suspend fun queueDelete(ref: FeatureRef, loaded: LoadedFeature) {
     FeatureQueue(app.db, app.engine.await()).enqueue(
       FeatureEdit(

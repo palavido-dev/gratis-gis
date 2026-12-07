@@ -6681,6 +6681,111 @@
         }
       }
     },
+    "details_delete_all": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete all"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout supprimer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar todo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle löschen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir tudo"
+          }
+        }
+      }
+    },
+    "details_delete_blocked_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It has %2$lld records in %1$@, and that table does not let a feature go while it has records. Delete them first."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il a %2$lld enregistrements dans %1$@, et cette table n'autorise pas la suppression d'un élément qui en a encore. Supprimez-les d'abord."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiene %2$lld registros en %1$@, y esa tabla no permite eliminar un elemento que aún los tenga. Elimínelos primero."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es hat %2$lld Datensätze in %1$@, und diese Tabelle lässt kein Objekt mit Datensätzen löschen. Löschen Sie diese zuerst."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ela tem %2$lld registros em %1$@, e essa tabela não permite excluir uma feição que ainda os tenha. Exclua-os primeiro."
+          }
+        }
+      }
+    },
+    "details_delete_blocked_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't delete this feature yet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de supprimer cet élément pour l'instant"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no se puede eliminar este elemento"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Objekt kann noch nicht gelöscht werden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não é possível excluir esta feição"
+          }
+        }
+      }
+    },
     "details_delete_body": {
       "extractionState": "manual",
       "localizations": {
@@ -6712,6 +6817,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ela sai do mapa agora e é excluída no portal quando for enviada."
+          }
+        }
+      }
+    },
+    "details_delete_related": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These related records are deleted with it: %1$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces enregistrements liés sont supprimés avec lui : %1$@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos registros relacionados se eliminan con él: %1$@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese verknüpften Datensätze werden mitgelöscht: %1$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estes registros relacionados são excluídos junto: %1$@."
+          }
+        }
+      }
+    },
+    "details_delete_related_unknown": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its related records are deleted with it, including any this phone cannot see now."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ses enregistrements liés sont supprimés avec lui, y compris ceux que ce téléphone ne voit pas maintenant."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sus registros relacionados se eliminan con él, incluidos los que este teléfono no puede ver ahora."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seine verknüpften Datensätze werden mitgelöscht, auch solche, die dieses Telefon gerade nicht sieht."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os registros relacionados são excluídos junto, inclusive os que este telefone não consegue ver agora."
           }
         }
       }
@@ -16921,6 +17096,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esta tabela não está mais vinculada ao registro em que foi adicionada. Atualize a coleção e tente novamente."
+          }
+        }
+      }
+    },
+    "related_need_place": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for a GPS fix to place it. Try again in a moment."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente d'une position GPS pour le placer. Réessayez dans un instant."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando una posición GPS para colocarlo. Inténtelo de nuevo en un momento."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für die Platzierung wird auf eine GPS-Position gewartet. Versuchen Sie es gleich noch einmal."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando uma posição de GPS para posicioná-lo. Tente novamente em instantes."
           }
         }
       }

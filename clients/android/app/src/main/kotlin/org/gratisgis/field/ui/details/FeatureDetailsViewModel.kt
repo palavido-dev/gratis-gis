@@ -21,6 +21,7 @@ import org.gratisgis.field.feature.forms.ReadoutRow
 import org.gratisgis.field.feature.forms.ReadoutWords
 import org.gratisgis.field.feature.forms.R as FormsR
 import org.gratisgis.field.feature.map.GeometryKind
+import org.gratisgis.field.feature.sync.RelatedLinks
 import org.gratisgis.field.feature.sync.RelatedRows
 import java.util.Locale
 
@@ -50,9 +51,23 @@ data class FeatureDetailsState(
   /** What a related record's form says it is for ("For Outfall 12"): the feature's own title, else its layer's name. */
   val title: String = "",
   val confirmDelete: Boolean = false,
+  /** What the delete confirmation says about the feature's related records. */
+  val deleteWarning: DeleteWarning = DeleteWarning.Plain,
   val busy: Boolean = false,
   val message: String? = null,
 )
+
+/** What deleting a feature does to its related records, for the confirmation. */
+sealed interface DeleteWarning {
+  /** No related records go with it. */
+  data object Plain : DeleteWarning
+
+  /** These go with it, per related table: its label and count. [unknown] when a table could not be counted (offline, live). */
+  data class Related(val tables: List<Pair<String, Int>>, val unknown: Boolean) : DeleteWarning
+
+  /** A related table refuses the delete while it has records: they have to go first. */
+  data class Blocked(val label: String, val count: Int) : DeleteWarning
+}
 
 /**
  * The details sheet's model (design `1h`): the feature the person
@@ -174,7 +189,32 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
     }
   }
 
-  fun askDelete() = _state.update { it.copy(confirmDelete = true) }
+  /**
+   * Open the delete confirmation. A feature with related tables is counted afresh first, so the warning names
+   * what goes with it (the portal is sent that confirmation with the delete, see QueueDrain).
+   */
+  fun askDelete() {
+    val feature = loaded ?: return
+    _state.update { it.copy(busy = true) }
+    viewModelScope.launch {
+      val warning = runCatching { deleteWarning(feature) }.getOrDefault(DeleteWarning.Related(emptyList(), unknown = true))
+      _state.update { it.copy(busy = false, confirmDelete = true, deleteWarning = warning) }
+    }
+  }
+
+  private suspend fun deleteWarning(feature: LoadedFeature): DeleteWarning {
+    val cascades = RelatedLinks.cascadesFrom(RelatedLinks.load(app.db, ref.collectionId), ref.dataLayerId, ref.layerKey)
+    if (cascades.isEmpty()) return DeleteWarning.Plain
+    val sections = RelatedSectionsLoader(app).load(ref, feature.account)
+    _state.update { it.copy(related = sections) }
+    val counted = cascades.map { link -> link to sections.firstOrNull { it.link == link } }
+    counted.firstOrNull { (link, section) -> link.onParentDelete == "block" && (section?.count ?: 0) > 0 }?.let { (link, section) ->
+      return DeleteWarning.Blocked(link.label, section?.count ?: 0)
+    }
+    val tables = counted.mapNotNull { (link, section) -> section?.takeIf { it.count > 0 }?.let { link.label to it.count } }
+    val unknown = counted.any { (_, section) -> section == null || section.unavailable }
+    return if (tables.isEmpty() && !unknown) DeleteWarning.Plain else DeleteWarning.Related(tables, unknown)
+  }
 
   fun cancelDelete() = _state.update { it.copy(confirmDelete = false) }
 
@@ -185,6 +225,14 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
     viewModelScope.launch {
       try {
         loader.queueDelete(ref, feature)
+        // Records added under it on this phone and not sent yet are dropped with it, so they never reach
+        // the portal pointing at a feature that is gone. Sent ones go with it on the portal.
+        val cascades = RelatedLinks.cascadesFrom(RelatedLinks.load(app.db, ref.collectionId), ref.dataLayerId, ref.layerKey)
+        for (section in _state.value.related.filter { it.link in cascades }) {
+          for (row in section.rows.filter { it.pending }) {
+            runCatching { loader.dropUnsentChild(ref.collectionId, section.link, row.globalId, feature.account) }
+          }
+        }
         onDone()
       } catch (t: Throwable) {
         _state.update { it.copy(message = t.message ?: t.toString()) }

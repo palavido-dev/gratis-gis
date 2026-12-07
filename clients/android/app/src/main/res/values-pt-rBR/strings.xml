@@ -156,4 +156,10 @@
     <string name="related_add">Adicionar: %1$s</string>
     <string name="related_parent_banner">Para %1$s</string>
     <string name="related_link_gone">Esta tabela não está mais vinculada ao registro em que foi adicionada. Atualize a coleção e tente novamente.</string>
+    <string name="details_delete_related">Estes registros relacionados são excluídos junto: %1$s.</string>
+    <string name="details_delete_related_unknown">Os registros relacionados são excluídos junto, inclusive os que este telefone não consegue ver agora.</string>
+    <string name="details_delete_all">Excluir tudo</string>
+    <string name="details_delete_blocked_title">Ainda não é possível excluir esta feição</string>
+    <string name="details_delete_blocked_body">Ela tem %2$d registros em %1$s, e essa tabela não permite excluir uma feição que ainda os tenha. Exclua-os primeiro.</string>
+    <string name="related_need_place">Aguardando uma posição de GPS para posicioná-lo. Tente novamente em instantes.</string>
 </resources>

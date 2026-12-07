@@ -154,4 +154,10 @@
     <string name="related_add">Add %1$s</string>
     <string name="related_parent_banner">For %1$s</string>
     <string name="related_link_gone">This table is no longer linked to the record it was added under. Refresh the collection and try again.</string>
+    <string name="details_delete_related">These related records are deleted with it: %1$s.</string>
+    <string name="details_delete_related_unknown">Its related records are deleted with it, including any this phone cannot see now.</string>
+    <string name="details_delete_all">Delete all</string>
+    <string name="details_delete_blocked_title">Can\'t delete this feature yet</string>
+    <string name="details_delete_blocked_body">It has %2$d records in %1$s, and that table does not let a feature go while it has records. Delete them first.</string>
+    <string name="related_need_place">Waiting for a GPS fix to place it. Try again in a moment.</string>
 </resources>

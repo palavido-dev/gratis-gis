@@ -115,6 +115,13 @@ object RelatedLinks {
     return if (UUID.matches(bare)) bare.lowercase() else value
   }
 
+  /**
+   * [parentId] as the text a LIKE search for its records looks for: the server's spelling with braces
+   * gone (a stored `{ABC...}` still contains it; LIKE ignores ASCII case), and `%`, `_` and `\` escaped.
+   */
+  fun likeText(parentId: String): String =
+    normalizeKey(parentId).trim().removeSurrounding("{", "}").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
   /** True when [properties] point at [parentId] through [link]. */
   fun belongsTo(properties: JsonObject, link: RelatedLink, parentId: String): Boolean {
     val v = (properties[link.fkColumn] as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.contentOrNull ?: return false
@@ -128,6 +135,13 @@ object RelatedLinks {
   /** [layers] without the related tables: the layers a person adds to on their own. */
   fun withoutChildren(layers: List<LayerEntity>, links: List<RelatedLink>): List<LayerEntity> =
     if (links.isEmpty()) layers else layers.filterNot { isChild(links, it) }
+
+  /**
+   * The related tables whose records go with a deleted feature of [layerKey]: every rule but `keep`. A
+   * `block` table is included too, so its records are counted and the delete is refused with the reason.
+   */
+  fun cascadesFrom(links: List<RelatedLink>, dataLayerId: String, layerKey: String): List<RelatedLink> =
+    childrenOf(links, dataLayerId, layerKey).filter { it.onParentDelete != "keep" }
 
   /** The links stored for [collectionId] by the last download or provision; none when it was never taken. */
   suspend fun load(db: FieldDatabase, collectionId: String): List<RelatedLink> =

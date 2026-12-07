@@ -717,7 +717,10 @@ class OfflineDownloader(
           added = true
           if (!seen.add("$itemId:${link.childLayerKey}")) continue
           val sub = sublayers.firstOrNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull == link.childLayerKey } as? JsonObject ?: continue
-          out += layerEntity(collection.id, itemId, sub, link.childLayerKey, true, formBindings, featureCounts)
+          // A related table can be added to only where its parent can (as the web app reads it): a parent
+          // the map shows for reference only offers no Add on its records either.
+          val parentAddable = out.firstOrNull { it.dataLayerId == itemId && it.layerKey == link.parentLayerKey }?.addable ?: false
+          out += layerEntity(collection.id, itemId, sub, link.childLayerKey, parentAddable, formBindings, featureCounts)
         }
       }
       links += kept

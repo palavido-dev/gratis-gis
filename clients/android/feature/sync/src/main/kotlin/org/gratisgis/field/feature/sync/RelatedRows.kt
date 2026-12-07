@@ -38,7 +38,11 @@ object RelatedRows {
     return rows.filter { it.pending } + rows.filterNot { it.pending }.sortedWith(byNewest)
   }
 
-  /** Blanks last; numbers as numbers, largest first; anything else as text, last first (ISO dates sort as text). */
+  /**
+   * Blanks last; numbers as numbers, largest first; two date-shaped values as moments, latest first (a `Z`
+   * value and a `-05:00` one, or two sides of a daylight change, do not sort as text); anything else, or two
+   * equal moments, as text, last first.
+   */
   private fun compareNewest(x: Any?, y: Any?): Int {
     val px = (x as? JsonPrimitive)?.takeIf { it !is JsonNull && it.content.isNotEmpty() }
     val py = (y as? JsonPrimitive)?.takeIf { it !is JsonNull && it.content.isNotEmpty() }
@@ -46,7 +50,26 @@ object RelatedRows {
     val nx = if (!px.isString) px.doubleOrNull else null
     val ny = if (!py.isString) py.doubleOrNull else null
     if (nx != null && ny != null) return ny.compareTo(nx)
+    val mx = moment(px.content)
+    val my = moment(py.content)
+    if (mx != null && my != null && mx != my) return my.compareTo(mx)
     return py.content.compareTo(px.content)
+  }
+
+  private val DATE_SHAPED = Regex("^\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}.*)?$")
+
+  /**
+   * The moment a date-shaped value names, in epoch milliseconds, the way `compareRelatedNewestFirst` reads
+   * it with `Date.parse`: with an offset or `Z` as written, a bare day as midnight UTC, and a time with no
+   * offset (an older answer) in this device's zone. Null when it is not a date.
+   */
+  internal fun moment(text: String): Long? {
+    if (!DATE_SHAPED.matches(text)) return null
+    val t = text.replace(' ', 'T')
+    return runCatching { java.time.OffsetDateTime.parse(t).toInstant().toEpochMilli() }.getOrNull()
+      ?: runCatching { java.time.Instant.parse(t).toEpochMilli() }.getOrNull()
+      ?: runCatching { java.time.LocalDateTime.parse(t).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
+      ?: runCatching { java.time.LocalDate.parse(t).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
   }
 
   /**

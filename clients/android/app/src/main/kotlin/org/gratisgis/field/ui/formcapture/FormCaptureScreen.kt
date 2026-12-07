@@ -136,7 +136,17 @@ fun FormCaptureScreen(
       onDismissDrift = viewModel::dismissDrift,
       embedded = embedded,
       // A related record says which feature it is for, where the map form shows its place.
-      locationBar = locationBar ?: s.parentTitle?.let { title -> { RelatedParentBanner(title) } },
+      locationBar = s.parentTitle.let { title ->
+        if (title == null) {
+          locationBar
+        } else {
+          val withBanner: @Composable () -> Unit = {
+            RelatedParentBanner(title)
+            if (locationBar != null) locationBar()
+          }
+          withBanner
+        }
+      },
       attachments = FormAttachments(s.attachments, s.canAttach),
     )
     val open = overlay

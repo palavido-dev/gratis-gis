@@ -33,6 +33,17 @@ interface FeatureDao {
   /** Every cached feature of one sublayer, for the map to draw. */
   @Query("SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
   suspend fun forLayer(collectionId: String, dataLayerId: String, layerKey: String): List<FeatureEntity>
+  /**
+   * The cached features of one sublayer whose JSON mentions [text] anywhere (SQLite LIKE, case-insensitive
+   * for ASCII). A first cut for a related table's records under one parent: the parent's GUID is in the
+   * key column, so this leaves a handful of rows for the caller to check exactly, without reading every
+   * row of a large table into memory on each tap.
+   */
+  @Query(
+    "SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey " +
+      "AND featureJson LIKE '%' || :text || '%' ESCAPE '\\'",
+  )
+  suspend fun forLayerMentioning(collectionId: String, dataLayerId: String, layerKey: String, text: String): List<FeatureEntity>
   @Query("SELECT COUNT(*) FROM feature WHERE collectionId = :collectionId") suspend fun countForCollection(collectionId: String): Int
   @Query("SELECT * FROM feature WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId")
   suspend fun get(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): FeatureEntity?
