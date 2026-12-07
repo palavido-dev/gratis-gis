@@ -4221,16 +4221,22 @@ export class DataLayerEngine {
       if (fields.length === 0 || variants.length === 0) {
         return { results: [], truncated: false };
       }
-      // Cheap prefilter on the shortest variant, which both forms contain.
+      // Candidate discovery on the shortest variant, which both forms contain,
+      // as one ILIKE per field: the same `(attrs->>'field')` arm the per-field
+      // trigram indexes serve (see the note above). `->>` returns unescaped
+      // text, so a quote or backslash in a code needs no special case. The
+      // exact check below decides.
       const shortest = variants.reduce((a, b) => (b.length < a.length ? b : a));
       const prefilter = `%${shortest
         .replace(/\\/g, '\\\\')
         .replace(/%/g, '\\%')
         .replace(/_/g, '\\_')}%`;
-      // jsonb text writes a quote or backslash escaped, so such a code skips it.
-      if (!/["\\]/.test(shortest)) {
-        filters.push(Prisma.sql`AND attrs::text ILIKE ${prefilter}`);
-      }
+      filters.push(
+        Prisma.sql`AND (${Prisma.join(
+          fields.map((f) => Prisma.sql`(attrs->>${f}) ILIKE ${prefilter}`),
+          ' OR ',
+        )})`,
+      );
       const perField = fields.map(
         (f) =>
           Prisma.sql`lower(btrim(attrs->>${f})) = ANY(${variants}::text[])`,
