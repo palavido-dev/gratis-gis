@@ -616,6 +616,11 @@ export function itemDataStorageKeys(data: unknown): string[] {
     const v = d[field];
     if (typeof v === 'string' && v.length > 0) keys.push(v);
   }
+  // A hand-placed image keeps its original picture for later adjustment.
+  const georef = d.georef as { sourceKey?: unknown } | null | undefined;
+  if (georef && typeof georef.sourceKey === 'string' && georef.sourceKey.length > 0) {
+    keys.push(georef.sourceKey);
+  }
   if (Array.isArray(d.sources)) {
     for (const src of d.sources) {
       const v = (src as { storageKey?: unknown } | null)?.storageKey;

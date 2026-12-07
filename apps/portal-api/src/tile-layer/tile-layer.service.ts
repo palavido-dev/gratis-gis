@@ -45,6 +45,14 @@ import {
   mosaicCostModel,
   validateMosaicSources,
 } from './mosaic-sources.js';
+import { mkdtemp, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  MAX_GEOREF_PINS,
+  pinsProblem,
+  type GeorefPin,
+} from '@gratis-gis/shared-types';
+import { georeferencePicture } from './georeference.js';
 import {
   cleanupConversion,
   convertUpload,
@@ -1093,6 +1101,101 @@ export class TileLayerService {
         ? 'pmtiles'
         : 'cog') as 'pmtiles' | 'cog');
     return servedFormat === 'pmtiles' ? `${stem}.pmtiles` : `${stem}.tif`;
+  }
+
+  /**
+   * "Place an image on the map": build a georeferenced GeoTIFF from an
+   * uploaded picture and the user's pins, then run it through the normal
+   * finalize path (COG, then pyramid). The original picture stays in
+   * storage and is named in `data.georef`, so the placement can be
+   * adjusted later. The placement is solved here from the pins.
+   */
+  async georeference(
+    user: AuthUser,
+    itemId: string,
+    input: {
+      storageKey: string;
+      fileName: string;
+      points: GeorefPin[];
+    },
+  ): Promise<TileLayerData> {
+    const item = await this.items.get(user, itemId);
+    if (item.type !== 'tile_layer') {
+      throw new BadRequestException(`Item ${itemId} is not a tile_layer.`);
+    }
+    if (!this.sharing.canAdmin(user, item)) {
+      throw new ForbiddenException(
+        'Only the owner or an org admin can place an image on this item.',
+      );
+    }
+    if (typeof input.storageKey !== 'string' || !isKeyOfKind(input.storageKey, TILE_LAYER_KIND)) {
+      throw new BadRequestException('storageKey is not a tile-layer upload');
+    }
+    if (typeof input.fileName !== 'string' || input.fileName.length === 0 || input.fileName.length > 255) {
+      throw new BadRequestException('fileName is required');
+    }
+    if (!Array.isArray(input.points) || input.points.length > MAX_GEOREF_PINS) {
+      throw new BadRequestException('points must be a list of pins');
+    }
+    const points: GeorefPin[] = input.points.map((p) => ({
+      px: Number(p?.px),
+      py: Number(p?.py),
+      lng: Number(p?.lng),
+      lat: Number(p?.lat),
+    }));
+    const problem = pinsProblem(points);
+    if (problem) throw new BadRequestException(problem);
+    await assertKeysAttachable(
+      this.prisma,
+      user,
+      [input.storageKey],
+      itemDataStorageKeys(item.data),
+    );
+    const owner = { orgId: item.orgId };
+
+    const workDir = await mkdtemp(join(tmpdir(), 'georef-'));
+    try {
+      const sourcePath = join(workDir, 'source.bin');
+      await this.storage.streamObjectToDisk(input.storageKey, owner, sourcePath);
+      let placed;
+      try {
+        placed = await georeferencePicture(sourcePath, points, workDir);
+      } catch (err) {
+        throw new BadRequestException(err instanceof Error ? err.message : String(err));
+      }
+      const bytes = (await stat(placed.outputPath)).size;
+      const uploaded = await this.storage.uploadLocalFile(
+        'item-tile-layer',
+        owner,
+        placed.outputPath,
+        'image/tiff',
+        { itemId },
+      );
+      const base = input.fileName.replace(/\.[^.]+$/, '') || 'image';
+      const data = await this.finalizeUpload(user, itemId, {
+        storageKey: uploaded.key,
+        storageUrl: uploaded.publicUrl,
+        fileName: `${base}.tif`,
+        sizeBytes: bytes,
+      });
+      const withGeoref = {
+        ...data,
+        georef: {
+          sourceKey: input.storageKey,
+          sourceFileName: input.fileName,
+          width: placed.width,
+          height: placed.height,
+          points,
+          solvedAt: new Date().toISOString(),
+        },
+      } as unknown as TileLayerData;
+      await this.items.update(user, itemId, {
+        data: withGeoref as unknown as Prisma.JsonObject,
+      });
+      return withGeoref;
+    } finally {
+      await cleanupConversion(workDir);
+    }
   }
 
   /**
