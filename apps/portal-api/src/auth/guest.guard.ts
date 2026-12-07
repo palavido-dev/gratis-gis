@@ -10,6 +10,9 @@ import { IS_PUBLIC_KEY } from './public.decorator.js';
  * not marked, the guest is treated as signed out, so such a route can
  * never hand an organization-wide answer to a guest. On any other route
  * the answer is 404, the same as for something that is not there.
+ *
+ * The realtime gateways need a ticket minted over HTTP, and the ticket
+ * routes are not marked, so a guest cannot open a socket.
  */
 @Injectable()
 export class GuestGuard implements CanActivate {

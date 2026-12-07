@@ -95,6 +95,16 @@ export function isScopeLimited(scope: FeatureScope): boolean {
  * See `docs/architecture/cedar-policy-integration.md` and
  * `/docs/data-model.md` for the higher-level model.
  */
+/**
+ * True when what is shared "with the organization" reaches this person.
+ * A guest is a member row of the host, but the organization-wide tier is
+ * for the organization's own members: a guest sees an item only through
+ * a share to them or to a group they are in, or because it is public.
+ */
+export function reachesOrgTier(user: AuthUser, item: { access: string; orgId: string }): boolean {
+  return item.access === 'org' && item.orgId === user.orgId && user.orgRole !== 'guest';
+}
+
 @Injectable()
 export class SharingService {
   constructor(
@@ -240,7 +250,7 @@ export class SharingService {
       tierBoundaryId =
         (item as Item & { publicGeoBoundaryId?: string | null })
           .publicGeoBoundaryId ?? null;
-    } else if (item.access === 'org' && item.orgId === user.orgId) {
+    } else if (reachesOrgTier(user, item)) {
       reachedViaTier = true;
       tierBoundaryId =
         (item as Item & { orgGeoBoundaryId?: string | null })
@@ -396,11 +406,7 @@ export class SharingService {
       orgGeoBoundaryId?: string | null;
     };
     if (item.access === 'public' && !withTiers.publicGeoBoundaryId) return true;
-    if (
-      item.access === 'org' &&
-      item.orgId === user.orgId &&
-      !withTiers.orgGeoBoundaryId
-    ) {
+    if (reachesOrgTier(user, item) && !withTiers.orgGeoBoundaryId) {
       return true;
     }
     return this.matchingShares(user, shares, 'read').some((s) => {
@@ -479,7 +485,7 @@ export class SharingService {
     // editRowScope still apply on org and public layers.
     if (action === 'read') {
       if (item.access === 'public') return 'all';
-      if (item.access === 'org' && item.orgId === user.orgId) return 'all';
+      if (reachesOrgTier(user, item)) return 'all';
     }
 
     // Layer-level baseline (#41). 'own-rows-only' tightens every
@@ -554,7 +560,7 @@ export class SharingService {
         ...(user.orgRole === 'admin' ? [{ orgId: user.orgId }] : []),
         { ownerId: user.id },
         { access: 'public' },
-        { access: 'org', orgId: user.orgId },
+        ...(user.orgRole === 'guest' ? [] : [{ access: 'org' as const, orgId: user.orgId }]),
         {
           shares: {
             some: { AND: [{ OR: principalConditions }, notExpired] },

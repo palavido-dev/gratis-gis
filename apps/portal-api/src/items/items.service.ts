@@ -54,6 +54,7 @@ import { credentialTarget } from './credential-target.js';
 import { AdminAuditService, type AuditOutcome } from '../admin/admin-audit.service.js';
 import {
   SharingService,
+  reachesOrgTier,
   isScopeLimited,
   legacyTableScopeConditions,
   type FeatureScope,
@@ -1621,7 +1622,7 @@ export class ItemsService {
         // shared to the group by a share that has not expired.
         row[`group:${gid}`] =
           item.access === 'public' ||
-          (item.access === 'org' && item.orgId === user.orgId) ||
+          reachesOrgTier(user, item) ||
           shares.some(
             (s) =>
               s.principalType === 'group' &&
