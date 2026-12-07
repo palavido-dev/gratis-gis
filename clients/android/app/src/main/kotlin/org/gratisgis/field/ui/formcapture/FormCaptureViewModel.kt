@@ -471,15 +471,20 @@ class FormCaptureViewModel(
   }
 
   /** A picture chosen from the gallery for a photo question: shrunk and stored like a camera photo. */
-  fun addGalleryPhoto(questionKey: String, uri: Uri) {
+  fun addGalleryPhotos(questionKey: String, uris: List<Uri>) {
     viewModelScope.launch {
       try {
         val owner = scope ?: error("Signed out")
-        val row = GalleryPhotoImporter(PhotoSaver(app.blobStore))
-          .import(getApplication<Application>().contentResolver, photoTarget(questionKey), owner, uri)
-        app.photoResults.add(questionKey, row.id)
-      } catch (_: UnreadablePhotoException) {
-        _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_photo_unreadable)) }
+        val importer = GalleryPhotoImporter(PhotoSaver(app.blobStore))
+        // One unreadable picture does not stop the rest of a multi-pick.
+        for (uri in uris.take(GalleryPhotoImporter.MAX_PICK)) {
+          try {
+            val row = importer.import(getApplication<Application>().contentResolver, photoTarget(questionKey), owner, uri)
+            app.photoResults.add(questionKey, row.id)
+          } catch (_: UnreadablePhotoException) {
+            _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_photo_unreadable)) }
+          }
+        }
       } catch (t: Throwable) {
         _state.update { it.copy(message = t.message ?: t.toString()) }
       }

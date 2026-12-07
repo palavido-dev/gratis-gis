@@ -182,15 +182,20 @@ class FeatureEditViewModel(application: Application, private val ref: FeatureRef
   }
 
   /** A picture chosen from the gallery for a photo question: shrunk and stored like a camera photo. */
-  fun addGalleryPhoto(questionKey: String, uri: android.net.Uri) {
+  fun addGalleryPhotos(questionKey: String, uris: List<android.net.Uri>) {
     val feature = loaded ?: return
     viewModelScope.launch {
       try {
-        val row = GalleryPhotoImporter(PhotoSaver(app.blobStore))
-          .import(app.contentResolver, photoTarget(questionKey), feature.account, uri)
-        app.photoResults.add(questionKey, row.id)
-      } catch (_: UnreadablePhotoException) {
-        _state.update { it.copy(message = app.getString(org.gratisgis.field.feature.forms.R.string.form_photo_unreadable)) }
+        val importer = GalleryPhotoImporter(PhotoSaver(app.blobStore))
+        // One unreadable picture does not stop the rest of a multi-pick.
+        for (uri in uris.take(org.gratisgis.field.feature.camera.GalleryPhotoImporter.MAX_PICK)) {
+          try {
+            val row = importer.import(app.contentResolver, photoTarget(questionKey), feature.account, uri)
+            app.photoResults.add(questionKey, row.id)
+          } catch (_: UnreadablePhotoException) {
+            _state.update { it.copy(message = app.getString(org.gratisgis.field.feature.forms.R.string.form_photo_unreadable)) }
+          }
+        }
       } catch (t: Throwable) {
         _state.update { it.copy(message = t.message ?: t.toString()) }
       }
