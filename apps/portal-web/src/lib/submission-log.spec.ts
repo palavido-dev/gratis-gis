@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  mergeLogs,
   addToLog,
   groupByDay,
   parseLog,
@@ -51,5 +52,14 @@ describe('submission log', () => {
     expect(parseLog('not json')).toEqual([]);
     expect(parseLog(null)).toEqual([]);
     expect(parseLog(JSON.stringify([entry('ok', 1), { featureId: 3 }]))).toHaveLength(1);
+  });
+});
+
+describe('mergeLogs', () => {
+  it('keeps the newer entry per feature and entries from both', () => {
+    const e = (featureId: string, at: number) => ({ featureId, dataLayerId: 'd', layerKey: 'k', at });
+    const now = 1_000_000_000_000;
+    const out = mergeLogs([e('a', now - 5), e('b', now - 9)], [e('a', now - 1), e('c', now - 3)], now);
+    expect(out.map((x) => [x.featureId, x.at])).toEqual([['a', now - 1], ['c', now - 3], ['b', now - 9]]);
   });
 });
