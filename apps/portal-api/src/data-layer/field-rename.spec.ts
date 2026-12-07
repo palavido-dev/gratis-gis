@@ -25,4 +25,10 @@ describe('field rename', () => {
     expect(out.layers[0]!.fields[0]).toHaveProperty('domain');
     expect(out.layers[1]!.fields[0]!.name).toBe('old_name');
   });
+  it('moves a related table sort and summary field along with the rename', () => {
+    const data = { layers: [{ id: 'a', relatedSortField: 'old_name', relatedSummaryField: 'other', fields: [{ name: 'old_name' }] }] };
+    const out = withFieldRenamed(data, 'a', 'old_name', 'new_name') as { layers: Array<Record<string, unknown>> };
+    expect(out.layers[0]!.relatedSortField).toBe('new_name');
+    expect(out.layers[0]!.relatedSummaryField).toBe('other');
+  });
 });

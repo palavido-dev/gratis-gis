@@ -31,12 +31,20 @@ export function renameProblem(
 /** A copy of the item data with one layer's field renamed in place. */
 export function withFieldRenamed(data: unknown, layerId: string, from: string, to: string): unknown {
   const d = data as { layers?: LayerLike[] };
+  const follow = (v: unknown) => (v === from ? to : v);
   return {
     ...d,
-    layers: (d.layers ?? []).map((l) =>
-      l.id === layerId
-        ? { ...l, fields: (l.fields ?? []).map((f) => (f.name === from ? { ...f, name: to } : f)) }
-        : l,
-    ),
+    layers: (d.layers ?? []).map((l) => {
+      if (l.id !== layerId) return l;
+      const next: LayerLike = {
+        ...l,
+        fields: (l.fields ?? []).map((f) => (f.name === from ? { ...f, name: to } : f)),
+      };
+      // A related table's sort and summary fields follow the rename.
+      for (const k of ['relatedSortField', 'relatedSummaryField']) {
+        if (k in next) next[k] = follow(next[k]);
+      }
+      return next;
+    }),
   };
 }

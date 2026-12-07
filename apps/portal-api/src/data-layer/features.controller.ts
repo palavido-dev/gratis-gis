@@ -90,6 +90,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { resolveClipBoundaryGeometry } from '../items/clip-boundary.js';
 import {
   DataLayerFeaturesService,
+  PartialRenameException,
   type EngineVia,
   type CascadeScopeResolver,
 } from './features.service.js';
@@ -2170,14 +2171,24 @@ export class DataLayerFeaturesController {
     @Body() body: RenameFieldDto,
   ) {
     const { isTable, item, layer } = await this.assertV3Layer(user, itemId, layerId, 'write');
-    const problem = renameProblem(layer.fields ?? [], body.from, body.to);
-    if (problem) throw new BadRequestException(problem);
-    if (gpsReviewFieldNames((layer.fields ?? []) as FeatureField[]).has(body.from)) {
-      throw new BadRequestException('The GPS accuracy columns cannot be renamed.');
+    const layerFields = layer.fields ?? [];
+    // A save that stopped partway leaves the new name in the schema and
+    // some rows under the old one; the same request then finishes the job.
+    const resuming =
+      layerFields.some((f) => f.name === body.to) && !layerFields.some((f) => f.name === body.from);
+    if (!resuming) {
+      const problem = renameProblem(layerFields, body.from, body.to);
+      if (problem) throw new BadRequestException(problem);
+      if (gpsReviewFieldNames(layerFields as FeatureField[]).has(body.from)) {
+        throw new BadRequestException('The GPS accuracy columns cannot be renamed.');
+      }
+      if (layer.parentFkColumn === body.from) {
+        throw new BadRequestException('This field links the table to its parent and cannot be renamed.');
+      }
+      await this.items.update(user, itemId, {
+        data: withFieldRenamed(item.data, layerId, body.from, body.to) as Prisma.InputJsonValue,
+      });
     }
-    await this.items.update(user, itemId, {
-      data: withFieldRenamed(item.data, layerId, body.from, body.to) as Prisma.InputJsonValue,
-    });
     try {
       return await this.v3.renameFieldValues({
         itemId,
@@ -2188,12 +2199,16 @@ export class DataLayerFeaturesController {
         isTable,
       });
     } catch (err) {
-      const fresh = await this.items.get(user, itemId);
-      await this.items
-        .update(user, itemId, {
-          data: withFieldRenamed(fresh.data, layerId, body.to, body.from) as Prisma.InputJsonValue,
-        })
-        .catch(() => undefined);
+      // Once any row has moved the new name has to stay: putting the
+      // old schema back would hide the values already moved.
+      if (!resuming && !(err instanceof PartialRenameException)) {
+        const fresh = await this.items.get(user, itemId);
+        await this.items
+          .update(user, itemId, {
+            data: withFieldRenamed(fresh.data, layerId, body.to, body.from) as Prisma.InputJsonValue,
+          })
+          .catch(() => undefined);
+      }
       throw err;
     }
   }

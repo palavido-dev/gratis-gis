@@ -2967,6 +2967,26 @@ export class DataLayerFeaturesService {
     user: AuthUser;
     isTable?: boolean;
   }): Promise<{ rewritten: number }> {
+    let moved = 0;
+    try {
+      return await this.renameFieldValuesOnce(args, (n) => { moved = n; });
+    } catch (err) {
+      if (moved > 0) throw new PartialRenameException(moved, err);
+      throw err;
+    }
+  }
+
+  private async renameFieldValuesOnce(
+    args: {
+      itemId: string;
+      layerId: string;
+      from: string;
+      to: string;
+      user: AuthUser;
+      isTable?: boolean;
+    },
+    progress: (rewritten: number) => void,
+  ): Promise<{ rewritten: number }> {
     if (!FIELD_NAME_RE.test(args.to) || !FIELD_NAME_RE.test(args.from)) {
       throw new BadRequestException(
         'Field names use letters, digits and underscores, and do not start with a digit.',
@@ -3023,7 +3043,15 @@ export class DataLayerFeaturesService {
           },
         );
         rewritten += committed.value.applied.length;
+        progress(rewritten);
         conflicts += committed.value.conflicts.length;
+        if (committed.value.applied.length > 0) {
+          void this.cacheRefresh.notifySourceWrite(
+            args.itemId,
+            args.layerId,
+            rows.map((r) => r.properties),
+          );
+        }
       }
       if (conflicts === 0) return { rewritten };
     }
@@ -3107,6 +3135,18 @@ export class DataLayerFeaturesService {
 }
 
 const FIELD_NAME_RE = /^[a-z_][a-z0-9_]*$/i;
+/** A rename moved some rows and then stopped; the new schema stays so a second save can finish. */
+export class PartialRenameException extends ConflictException {
+  constructor(
+    readonly rewritten: number,
+    cause: unknown,
+  ) {
+    super(
+      `The rename moved ${rewritten} feature(s) and then stopped (${cause instanceof Error ? cause.message : 'unknown error'}). The new name is kept; save again to finish moving the rest.`,
+    );
+  }
+}
+
 const MAX_CALC_FIELD_ROWS = 10_000;
 const RENAME_FIELD_MAX_ROWS = 100_000;
 const RENAME_FIELD_BATCH = 2_000;
