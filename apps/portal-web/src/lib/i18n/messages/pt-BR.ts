@@ -4291,6 +4291,7 @@ export const ptBR: Partial<CatalogShape> = {
     roleViewer: 'Leitor',
     roleContributor: 'Colaborador',
     roleAdmin: 'Administrador',
+    roleGuest: 'Convidado (vê apenas o que é compartilhado com ele)',
     send: 'Enviar convite',
     sending: 'Enviando...',
     sent: 'Convite enviado, a menos que a pessoa já seja membro.',

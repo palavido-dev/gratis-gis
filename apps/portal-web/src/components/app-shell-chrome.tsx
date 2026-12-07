@@ -64,7 +64,7 @@ export interface AppShellMe {
   fullName: string;
   avatarUrl: string | null;
   orgName: string | null;
-  orgRole: 'viewer' | 'contributor' | 'admin';
+  orgRole: 'viewer' | 'contributor' | 'admin' | 'guest';
 }
 
 export function AppShellChrome({

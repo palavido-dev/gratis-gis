@@ -51,7 +51,7 @@ import { inviteConflictKey } from '@/lib/invite-conflict';
  * invitee establishes their password via that link: we never
  * handle raw passwords.
  */
-type OrgRole = 'viewer' | 'contributor' | 'admin';
+type OrgRole = 'viewer' | 'contributor' | 'admin' | 'guest';
 
 interface Props {
   initialUsers: AdminUserRow[];
@@ -586,6 +586,7 @@ export function AdminUsersView({ initialUsers, currentUserId }: Props) {
                         <option value="viewer">viewer</option>
                         <option value="contributor">contributor</option>
                         <option value="admin">admin</option>
+                        {role === 'guest' ? <option value="guest">guest</option> : null}
                       </select>
                     </td>
                     <td className="px-3 py-2 text-xs text-muted">
@@ -1097,6 +1098,7 @@ function EditUserDialog({ user, onClose, onSaved }: EditDialogProps) {
             <option value="viewer">viewer</option>
             <option value="contributor">contributor</option>
             <option value="admin">admin</option>
+            {orgRole === 'guest' ? <option value="guest">guest</option> : null}
           </select>
         </label>
 
@@ -1423,6 +1425,7 @@ function CapabilitiesSection({
  * docs/handoff/per-user-capability-overrides.md.)
  */
 const ROLE_BASELINES_LOCAL: Record<OrgRole, Set<string>> = {
+  guest: new Set(['can_view_public_items']),
   viewer: new Set(['can_view_public_items']),
   contributor: new Set([
     'can_view_public_items',

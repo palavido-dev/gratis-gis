@@ -4450,6 +4450,7 @@ export const en = {
     roleViewer: 'Viewer',
     roleContributor: 'Contributor',
     roleAdmin: 'Admin',
+    roleGuest: 'Guest (sees only what is shared with them)',
     send: 'Send invitation',
     sending: 'Sending...',
     sent: 'Invitation sent, unless that person is already a member.',
