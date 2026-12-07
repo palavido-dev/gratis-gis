@@ -145,11 +145,14 @@ fun MapScreen(
   // The connection was lost on this visit and the map moved to the copy on the phone. When it returns the map
   // stays on the copy (never jumps mid-edit) and the pill offers to go back live.
   var lostConnection by rememberSaveable(selectedId) { mutableStateOf(false) }
+  // Only a true to false change is a loss; a visit that starts offline is not one.
+  var wasOnline by remember(selectedId) { mutableStateOf(online) }
   LaunchedEffect(online, selectedId) {
     if (!online) {
       viewLive = false
-      lostConnection = true
+      if (wasOnline) lostConnection = true
     }
+    wasOnline = online
   }
 
   // The downloaded collections, and while online the others, drawn from the portal.

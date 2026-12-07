@@ -181,7 +181,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
           val client = app.portal
           val downloader = app.offlineEnvironment.downloader()
           if (account != null && client != null && downloader != null) {
-            runCatching { withContext(Dispatchers.IO) { downloader.provision(client.getItem(item.id), account) } }
+            // Refreshing the forms must not hold the tap for long: past a few seconds the copy on the phone is used.
+            try {
+              kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                withContext(Dispatchers.IO) { downloader.provision(client.getItem(item.id), account) }
+              }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+              throw e
+            } catch (_: Throwable) {
+              // The portal did not answer: what is on the phone is used.
+            }
             targets = read().third
           }
         }
