@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { applyPopupCodeLabels, loadPopupCodeLabels, type PopupCodeLabels } from './popup-code-labels';
 import { formatTimedValue } from '@/lib/local-datetime';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
@@ -1846,9 +1847,11 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
           const url = dataSource.layerKey
             ? `/api/portal/items/${pathId(dataSource.itemId)}/layers/${encodeURIComponent(dataSource.layerKey)}/features?entity=${encodeURIComponent(String(featureId))}`
             : `/api/portal/items/${pathId(dataSource.itemId)}/features?entity=${encodeURIComponent(String(featureId))}`;
+          const labelsP = loadPopupCodeLabels(dataSource.itemId, dataSource.layerKey);
           fetch(url, { cache: 'no-store' })
             .then((res) => (res.ok ? res.json() : null))
-            .then((fc: { features?: Array<{ properties?: Record<string, unknown> }> } | null) => {
+            .then(async (fc: { features?: Array<{ properties?: Record<string, unknown> }> } | null) => {
+              const labels = await labelsP;
               if (popupRef.current !== popup) return; // user already closed / moved on
               const fetched = fc?.features?.[0]?.properties ?? fallbackProps;
               // Expression fields come only from the tile; the
@@ -1857,7 +1860,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
               for (const [k, v] of Object.entries(fallbackProps as Record<string, unknown>)) {
                 if (k.startsWith(EXPRESSION_FIELD_PREFIX)) props[k] = v;
               }
-              popup.setHTML(renderPopupHtml(layer, props, localeRef.current));
+              popup.setHTML(renderPopupHtml(layer, props, localeRef.current, labels));
             })
             .catch(() => {
               if (popupRef.current === popup) {
@@ -4474,7 +4477,10 @@ export function renderPopupHtml(
   layer: MapLayer,
   props: Record<string, unknown>,
   locale: SupportedLocale = DEFAULT_LOCALE,
+  codeLabels?: PopupCodeLabels,
 ): string {
+  // Pick-list fields show their label; the stored code is untouched.
+  props = applyPopupCodeLabels(props, codeLabels);
   // renderTemplate already HTML-escapes interpolated values, so the
   // template branch is safe to drop in raw.  The fallback branch uses
   // the layer's display title, which is plain text from the layer
