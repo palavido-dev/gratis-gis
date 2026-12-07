@@ -85,6 +85,14 @@ export const OWNER_RIGHTS_FUNCTIONS: Record<string, string> = {
     'the owner name and org name of public items, for public pages that cross orgs: item ids in, rows only for public items that are not in the trash, named columns only (no email, no role), nothing for an unstamped connection',
   gg_org_by_slug:
     'the one way to read another org\'s public fields (landing page, public catalog): one slug in, at most one row out, named columns only, nothing for an unstamped connection',
+  gg_ddl_unrestricted_caller:
+    'answers one yes or no for the connected login (owner, superuser or BYPASSRLS), reads no org data; helper of the two index functions',
+  gg_ddl_scope_allowed:
+    'answers one yes or no: may this caller change indexes for this layer scope. Reads one item row to compare its org with the stamp, returns nothing else; helper of the two index functions',
+  gg_create_observation_text_index:
+    'builds one trigram index on observation, which the app login cannot do itself. Takes a name, field and scope, builds the statement from checked pieces, and refuses a layer of another org and any unstamped app login. Returns only true or false',
+  gg_drop_observation_index:
+    'drops one such index. Takes a name only, reads the layer scope back from the index and applies the same org check, and refuses an index on any other table. Returns only true or false',
 };
 
 /** Views allowed in the public schema (PostGIS creates two). */

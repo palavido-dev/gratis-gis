@@ -6,8 +6,9 @@ import { isMultiTenant } from '../common/tenancy.js';
 /**
  * The table owner's connection, for the few jobs that change tables or
  * need the owner's rights: partition maintenance, pg_dump and
- * pg_restore, and (until they become owner-rights functions, step 7)
- * run-time DDL. Neither restricted login (app, system) can do these.
+ * pg_restore, and the run-time DDL that has not become an owner-rights
+ * function yet (RB-06 step 7: the index DDL has; the old per-item feature
+ * tables have not). Neither restricted login (app, system) can do these.
  *
  * Self-hosted installs have one login, so `MIGRATE_DATABASE_URL` is
  * optional there and `DATABASE_URL` is used. In `multi` mode

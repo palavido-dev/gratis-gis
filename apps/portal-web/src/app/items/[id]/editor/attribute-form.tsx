@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { fromLocalInputValue, toLocalInputValue } from '@/lib/local-datetime';
 import { useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import {
@@ -513,6 +514,22 @@ function FieldRow({
         </label>
       );
     case 'date':
+      if (field.storage?.withTime === true) {
+        return (
+          <label className="block text-xs">
+            <span className="text-ink-1">
+              {label}
+              {required ? <span className="ml-1 text-danger">*</span> : null}
+            </span>
+            <input
+              type="datetime-local"
+              value={toLocalInputValue(value)}
+              onChange={(e) => onChange(fromLocalInputValue(e.target.value))}
+              className="mt-1 h-9 w-full rounded-md border border-border bg-surface-1 px-2 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
+            />
+          </label>
+        );
+      }
       return (
         <label className="block text-xs">
           <span className="text-ink-1">

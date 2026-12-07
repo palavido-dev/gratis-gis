@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { fromLocalInputValue, toLocalInputValue } from '@/lib/local-datetime';
 import {
   createContext,
   Fragment,
@@ -1149,9 +1150,9 @@ function Input({
         <input
           id={fid}
           type="datetime-local"
-          value={(value as string) ?? ''}
+          value={toLocalInputValue(value)}
           disabled={readOnly}
-          onChange={(e) => onChange(e.target.value || null)}
+          onChange={(e) => onChange(fromLocalInputValue(e.target.value))}
           className={baseClass}
         />
       );

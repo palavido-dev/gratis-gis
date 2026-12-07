@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from 'node:crypto';
 
+import { dropObservationIndex } from '../data-layer/observation-ddl.js';
+
 /**
  * Geocoder search indexes are partial trigram indexes on the shared,
  * partitioned `observation` table, named `idx_geo_<itemIdHex>_<field>`.
@@ -34,7 +36,6 @@ export function geocoderIndexName(itemId: string, scope: string, fieldName: stri
 
 interface RawClient {
   $queryRaw<T>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
-  $executeRawUnsafe(query: string): Promise<unknown>;
 }
 
 /** Drop every index owned by one geocoder item. Returns the names. */
@@ -51,7 +52,7 @@ export async function dropGeocoderIndexes(
   const dropped: string[] = [];
   for (const r of existing) {
     if (!GEOCODER_INDEX_NAME.test(r.indexname)) continue;
-    await prisma.$executeRawUnsafe(`DROP INDEX IF EXISTS "${r.indexname}"`);
+    await dropObservationIndex(prisma, r.indexname);
     dropped.push(r.indexname);
   }
   return dropped;

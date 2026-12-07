@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { formatTimedValue } from './local-datetime';
 import { formatDateTime, formatNumber } from './i18n/format';
 import { DEFAULT_LOCALE, type SupportedLocale } from './i18n/locales';
 
@@ -28,7 +29,7 @@ export function renderLabelTemplate(
       const str = String(raw);
       const fmt = formatter?.toLowerCase();
       const arg = rawArg?.trim();
-      let out = str;
+      let out = formatter ? str : (formatTimedValue(str, locale) ?? str);
       if (fmt === 'upper') out = str.toUpperCase();
       else if (fmt === 'lower') out = str.toLowerCase();
       else if (fmt === 'number') {
@@ -46,6 +47,8 @@ export function renderLabelTemplate(
             out = formatNumber(n, locale);
           }
         }
+      } else if (fmt === 'datetime') {
+        out = formatTimedValue(str, locale) ?? str;
       } else if (fmt === 'date') {
         const d = new Date(str);
         if (!Number.isNaN(d.getTime())) {

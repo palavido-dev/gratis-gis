@@ -95,6 +95,14 @@ export interface FeatureFieldStorage {
   precision?: number;
   /** Digits after the decimal point (NUMERIC scale). */
   scale?: number;
+  /**
+   * Date fields only. When true the field also holds a time of day:
+   * the value is ISO 8601 with a UTC offset ("2026-12-06T14:40:00-05:00"),
+   * and every app shows it in the viewer's own time zone. A date-only
+   * value already stored on the field stays valid and means "that day,
+   * no time". Unset or false keeps the field a plain date.
+   */
+  withTime?: boolean;
 }
 
 export interface FeatureField {

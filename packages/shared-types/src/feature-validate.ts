@@ -281,6 +281,24 @@ function coerceValue(field: FeatureField, raw: unknown): CoerceOk | CoerceFail {
         // Dates persist as ISO-8601 text, which filters and time bins
         // compare as text. An ISO value is kept as written; anything
         // else Date.parse reads ("3/7/2021") is stored in ISO form.
+        if (field.storage?.withTime === true) {
+          // A field with a time must say which zone the time is in, or
+          // 14:40 means a different moment to every reader. A bare day
+          // stays valid (rows written before the switch was turned on).
+          const t = raw.trim();
+          if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return { ok: true, value: t };
+          if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(t)) {
+            return { ok: true, value: t.replace(' ', 'T') };
+          }
+          if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(t)) {
+            return {
+              ok: false,
+              code: 'type',
+              message: `${label} has a time, so it needs a UTC offset (for example 2026-12-06T14:40:00-05:00 or ...Z); "${raw}" has none.`,
+            };
+          }
+          return { ok: true, value: new Date(raw).toISOString() };
+        }
         if (/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(raw.trim())) {
           return { ok: true, value: raw.trim() };
         }

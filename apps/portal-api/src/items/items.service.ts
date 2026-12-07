@@ -4266,7 +4266,12 @@ export class ItemsService {
     if (itemType === 'geocoding_service') {
       // Its search indexes sit on the shared observation table and
       // slow every write there. Nothing else drops them.
-      await dropGeocoderIndexes(this.prisma, itemId).catch(() => []);
+      // Run as system work: the indexes belong to the source layer, which
+      // may already be purged or belong to another org, and the index
+      // function refuses a layer the caller's org cannot be shown to own.
+      await runAsSystem('geocoder-index-teardown', () =>
+        dropGeocoderIndexes(this.prisma, itemId),
+      ).catch(() => []);
     }
     if (itemType === 'data_collection') {
       // #74: delete the offline basemap archives before the item row

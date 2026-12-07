@@ -67,3 +67,14 @@ describe('record name and delete rule', () => {
     expect(parentDeleteRuleOf({ onParentDelete: 'keep' })).toBe('keep');
   });
 });
+
+describe('newest first with mixed offsets', () => {
+  it('orders date and time values as moments, not text', async () => {
+    const { compareRelatedNewestFirst } = await import('./related-records');
+    const rows = [
+      { properties: { at: '2026-12-06T19:40:00Z', id: 'a' } }, // 14:40 in New York
+      { properties: { at: '2026-12-06T15:00:00-05:00', id: 'b' } }, // 15:00 in New York
+    ];
+    expect(rows.sort(compareRelatedNewestFirst('at')).map((r) => r.properties.id)).toEqual(['b', 'a']);
+  });
+});
