@@ -130,11 +130,17 @@ export class StorageController {
     }
   }
 
+  // Open to a guest for photos and files on a feature they may edit,
+  // and for nothing else they could upload.
+  @GuestAllowed()
   @Post('presign-upload')
   async presignUpload(
     @CurrentUser() user: AuthUser,
     @Body() dto: PresignUploadDto,
   ) {
+    if (user.orgRole === 'guest' && dto.kind !== 'feature-attachment') {
+      throw new NotFoundException();
+    }
     if (LARGE_UPLOAD_KINDS.has(dto.kind) && !hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException(
         'Uploading tile layers and point clouds needs a contributor or admin role.',

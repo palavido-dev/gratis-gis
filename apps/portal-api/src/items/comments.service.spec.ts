@@ -5,7 +5,7 @@ import type { Item, ItemShare } from '@prisma/client';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { PolicyService } from '../policy/policy.service.js';
 import { SharingService } from './sharing.service.js';
-import { CommentsService } from './comments.service.js';
+import { CommentsService, authorDisplayName } from './comments.service.js';
 
 /**
  * Phase 1 unit tests for the comments service (#155). Exercises
@@ -612,6 +612,47 @@ describe('CommentsService', () => {
         { body: 'typo fixed' },
       );
       expect(out.authorDisplay).toBe('Alice Author');
+    });
+  });
+
+  describe('what a guest sees of other people', () => {
+    it('shows a full name, and "Member" instead of a login name', () => {
+      const guest = { orgRole: 'guest' };
+      const member = { orgRole: 'viewer' };
+      expect(authorDisplayName({ fullName: 'Alice A', username: 'a@x.org' }, guest)).toBe('Alice A');
+      expect(authorDisplayName({ fullName: ' ', username: 'a@x.org' }, guest)).toBe('Member');
+      expect(authorDisplayName({ fullName: null, username: 'a@x.org' }, guest)).toBe('Member');
+      expect(authorDisplayName({ fullName: null, username: 'a@x.org' }, member)).toBe('a@x.org');
+      expect(authorDisplayName(null, member)).toBe('Reviewer');
+    });
+
+    it('keeps the e-mail out of an edited comment and a resolved thread', async () => {
+      const guest = makeUser({ id: 'guest-1', username: 'g@x.org', orgRole: 'guest' as AuthUser['orgRole'] });
+      const prisma = makePrisma();
+      // The guest holds an edit share, so they may edit and resolve.
+      prisma.item.findFirst.mockResolvedValue(makeItem({ access: 'private', ownerId: 'owner-1' }));
+      prisma.itemShare.findMany.mockResolvedValue([
+        { itemId: 'item-1', principalType: 'user', principalId: 'guest-1', permission: 'edit', rowScope: 'all', expiresAt: null, geoLimit: null, geoBoundaryId: null },
+      ] as unknown as ItemShare[]);
+      prisma.commentThread.findFirst.mockResolvedValue({ id: 'thread-1', itemId: 'item-1', createdBy: 'author-1' });
+      prisma.comment.findFirst.mockResolvedValue({
+        id: 'c-1', threadId: 'thread-1', authorId: 'author-1', createdAt: new Date(0),
+      });
+      prisma.comment.update.mockResolvedValue({
+        id: 'c-1', threadId: 'thread-1', authorId: 'author-1', body: 'x', createdAt: new Date(0), editedAt: new Date(),
+      });
+      prisma.user.findFirst.mockResolvedValue({ fullName: null, username: 'alice@secret.org' });
+      const edited = await makeService(prisma).editComment(guest, 'item-1', 'thread-1', 'c-1', { body: 'x' });
+      expect(edited.authorDisplay).toBe('Member');
+
+      prisma.commentThread.update.mockResolvedValue({
+        id: 'thread-1', itemId: 'item-1', parentKind: 'map', parentId: 'item-1', resolved: true,
+        resolvedBy: 'guest-1', resolvedAt: new Date(), createdBy: 'author-1', createdAt: new Date(), updatedAt: new Date(),
+        comments: [{ id: 'c-1', threadId: 'thread-1', authorId: 'author-1', body: 'x', createdAt: new Date(0), editedAt: null }],
+      });
+      prisma.user.findMany.mockResolvedValue([{ id: 'author-1', fullName: null, username: 'alice@secret.org' }]);
+      const resolved = await makeService(prisma).setThreadResolved(guest, 'item-1', 'thread-1', true);
+      expect(JSON.stringify(resolved)).not.toContain('alice@secret.org');
     });
   });
 

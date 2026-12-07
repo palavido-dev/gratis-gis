@@ -102,6 +102,7 @@ describe('isolation route table', () => {
       'POST /api/items/:id/layers/:layerId/features/:fid/attachments',
       'POST /api/items/:itemId/comments',
       'POST /api/items/:itemId/comments/:threadId/replies',
+      'POST /api/storage/presign-upload',
     ]);
   });
 

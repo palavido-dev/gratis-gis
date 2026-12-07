@@ -70,6 +70,22 @@ export interface CommentDTO {
   editedAt: string | null;
 }
 
+/**
+ * The name shown for a comment author. A guest reads names only: a
+ * login name in the hosted shape is the person's e-mail, so a member
+ * with no full name shows as "Member" to a guest. Every place that
+ * puts an author's name in an answer goes through this.
+ */
+export function authorDisplayName(
+  row: { fullName: string | null; username: string } | null | undefined,
+  viewer: { orgRole?: string } | null | undefined,
+): string {
+  const full = row?.fullName?.trim();
+  if (full) return full;
+  if (viewer?.orgRole === 'guest') return 'Member';
+  return row?.username ?? 'Reviewer';
+}
+
 @Injectable()
 export class CommentsService {
   constructor(
@@ -136,17 +152,8 @@ export class CommentsService {
       where: { id: { in: Array.from(authorIds) } },
       select: { id: true, fullName: true, username: true },
     });
-    // A guest sees names only: a login name here is the person's e-mail.
-    const guestReader = user?.orgRole === 'guest';
     const displayById = new Map(
-      authors.map((a) => [
-        a.id,
-        a.fullName && a.fullName.trim().length > 0
-          ? a.fullName
-          : guestReader
-            ? 'Member'
-            : a.username,
-      ]),
+      authors.map((a) => [a.id, authorDisplayName(a, user)]),
     );
     return {
       threads: threads.map((t) => this.threadToDto(t, displayById)),
@@ -287,7 +294,7 @@ export class CommentsService {
     // it. Naming the caller showed it as the editor's until a reload.
     const display = isAuthor
       ? await this.resolveDisplay(user)
-      : await this.resolveDisplayById(existing.authorId);
+      : await this.resolveDisplayById(existing.authorId, user);
     return this.commentToDto(updated, display);
   }
 
@@ -367,10 +374,7 @@ export class CommentsService {
       select: { id: true, fullName: true, username: true },
     });
     const displayById = new Map(
-      authors.map((a) => [
-        a.id,
-        a.fullName && a.fullName.trim().length > 0 ? a.fullName : a.username,
-      ]),
+      authors.map((a) => [a.id, authorDisplayName(a, user)]),
     );
     return this.threadToDto(updated, displayById);
   }
@@ -511,16 +515,12 @@ export class CommentsService {
     return this.sharing.canEdit(user, item, shares);
   }
 
-  private async resolveDisplayById(userId: string): Promise<string> {
+  private async resolveDisplayById(userId: string, viewer: AuthUser): Promise<string> {
     const row = await this.prisma.user.findFirst({
       where: { id: userId },
       select: { fullName: true, username: true },
     });
-    const display =
-      (row?.fullName && row.fullName.trim().length > 0 ? row.fullName : null) ??
-      row?.username ??
-      'Reviewer';
-    return display.slice(0, 200);
+    return authorDisplayName(row, viewer).slice(0, 200);
   }
 
   private async resolveDisplay(user: AuthUser): Promise<string> {

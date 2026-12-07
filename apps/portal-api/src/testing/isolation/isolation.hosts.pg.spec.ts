@@ -333,6 +333,16 @@ d(
         }
       });
 
+      it('may ask to upload an attachment, and nothing else', async () => {
+        const presign = (kind: string) =>
+          api(state.app.baseUrl, guest, 'POST', '/api/storage/presign-upload',
+            { kind, contentType: 'image/png', sizeBytes: 1000 }, at());
+        expect((await presign('feature-attachment')).status).toBe(201);
+        for (const kind of ['item-file', 'item-thumb', 'user-avatar', 'org-hero', 'item-tile-layer', 'item-point-cloud', 'group-thumb']) {
+          expect((await presign(kind)).status).toBe(404);
+        }
+      });
+
       it('gets 404 on routes that are not marked for guests, and sees no lists', async () => {
         for (const path of ['/api/items', '/api/groups', '/api/admin/users', '/api/users', '/api/users/me/api-keys']) {
           const r = await get(guest, path);
