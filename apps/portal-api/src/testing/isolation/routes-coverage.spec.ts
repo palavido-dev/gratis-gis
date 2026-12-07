@@ -84,6 +84,7 @@ describe('isolation route table', () => {
       'GET /api/items/:id/thumbnail.svg',
       'GET /api/items/:id/web-map.json',
       'GET /api/items/:itemId/comments',
+      'GET /api/items/shared-with-me',
       'GET /api/storage/private/:kind/:key',
       'GET /api/storage/private/:kind/o/:org/:key',
       'GET /api/users/me',

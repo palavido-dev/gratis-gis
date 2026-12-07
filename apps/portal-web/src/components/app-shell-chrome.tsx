@@ -14,6 +14,7 @@ import {
   Settings,
   Trash2,
   Users,
+  Share2,
 } from 'lucide-react';
 
 import { useSession } from 'next-auth/react';
@@ -280,6 +281,16 @@ function NavList({
   // Build is AI: shown only once the organization has a provider
   // connected, and not while that is still being checked.
   const aiConfigured = useAiConfigured();
+  // A guest reaches only what is shared with them.
+  if (orgRole === 'guest') {
+    return (
+      <nav className="mt-4 flex flex-col gap-0.5 text-sm">
+        <NavLink href="/shared-with-me" icon={<Share2 className="h-4 w-4" />} onNavigate={cb}>
+          {t('sharedWithMe.nav')}
+        </NavLink>
+      </nav>
+    );
+  }
   return (
     <nav className="mt-4 flex flex-col gap-0.5 text-sm">
       <NavLink href="/" icon={<LayoutGrid className="h-4 w-4" />} onNavigate={cb}>

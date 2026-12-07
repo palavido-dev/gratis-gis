@@ -590,6 +590,7 @@ export const ROUTES: Record<string, RouteEntry> = {
 
   // ---------------------------------------------------------------- items
   'GET /api/items': list(),
+  'GET /api/items/shared-with-me': list(),
   'GET /api/items/trash': list(),
   'GET /api/items/permissions': list({ query: { ids: 'data_layer:private' } }),
   'GET /api/items/principal-access': list({

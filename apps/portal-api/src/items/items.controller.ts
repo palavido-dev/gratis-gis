@@ -450,6 +450,17 @@ export class ItemsController {
     ) as unknown as Promise<T[]>;
   }
 
+  /**
+   * What other people shared with this person, directly or through a
+   * group: the home page of a guest, who has no lists of the
+   * organization. Titles and types only.
+   */
+  @GuestAllowed()
+  @Get('shared-with-me')
+  sharedWithMe(@CurrentUser() user: AuthUser) {
+    return this.items.sharedWithMe(user);
+  }
+
   // NOTE: /items/trash must be declared before /items/:id so Nest's
   // route matcher doesn't try to treat "trash" as an id parameter.
   @Get('trash')

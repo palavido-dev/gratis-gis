@@ -57,7 +57,18 @@ export function OrgInvitesPanel() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), orgRole: role }),
       });
-      if (!res.ok) throw new Error(String(res.status));
+      if (!res.ok) {
+        // A guest the install does not allow, or one over the limit, has its own answer.
+        if (role === 'guest' && res.status === 400) {
+          setError(t('orgInvites.guestUnavailable'));
+          return;
+        }
+        if (role === 'guest' && res.status === 409) {
+          setError(t('orgInvites.guestLimit'));
+          return;
+        }
+        throw new Error(String(res.status));
+      }
       setNote(t('orgInvites.sent'));
       setEmail('');
       await load();

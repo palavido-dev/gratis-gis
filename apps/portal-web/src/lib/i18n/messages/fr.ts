@@ -166,6 +166,12 @@ export const fr: Partial<CatalogShape> = {
       support: { title: 'Paquet d’assistance', desc: 'Un fichier de versions et de comptages à joindre à une demande d’aide. Les secrets sont retirés.' },
     },
   },
+  sharedWithMe: {
+    nav: 'Partagé avec moi',
+    title: 'Partagé avec moi',
+    emptyTitle: 'Rien n\'est encore partagé avec vous',
+    emptyBody: 'Quand quelqu\'un partage une carte, une couche ou une application avec vous, elle apparaît ici.',
+  },
   nav: {
     items: 'Éléments',
     home: 'Accueil',
@@ -4302,6 +4308,8 @@ export const fr: Partial<CatalogShape> = {
     roleContributor: 'Contributeur',
     roleAdmin: 'Administrateur',
     roleGuest: 'Invité (voit seulement ce qui est partagé avec lui)',
+    guestUnavailable: 'Les invités ne sont pas encore disponibles sur cette installation.',
+    guestLimit: 'Cette organisation a atteint sa limite d\'invités.',
     send: 'Envoyer l\'invitation',
     sending: 'Envoi...',
     sent: 'Invitation envoyée, sauf si cette personne est déjà membre.',
