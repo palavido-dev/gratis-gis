@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { UnauthorizedException } from '@nestjs/common';
 
-import { AuthSyncService, NOT_ATTACHED_MESSAGE, NotAMemberHereException } from './auth-sync.service.js';
+import { AuthSyncService, LoginWithoutAddressException, NOT_ATTACHED_MESSAGE, NotAMemberHereException } from './auth-sync.service.js';
 import { resetTenancyModeForTests } from '../common/tenancy.js';
 import { runWithHost } from '../common/tenant-host.js';
 import type { KeycloakClaims } from './jwt.strategy.js';
@@ -133,6 +133,22 @@ describe('principal by address', () => {
       hostOrg: 'beta',
       message: NOT_ATTACHED_MESSAGE,
     });
+  });
+
+  it('puts the login subject on the principal, and gives a request with no address no principal', async () => {
+    const { svc } = build([row({ orgRole: 'viewer' })]);
+    const u = await runWithHost(HOST_A, () => svc.upsertFromClaims(claims()));
+    expect(u.loginSubject).toBe('sub-pat');
+    const prior = process.env.CLOUD_BASE_DOMAIN;
+    process.env.CLOUD_BASE_DOMAIN = 'example.test';
+    try {
+      const err = await svc.upsertFromClaims(claims({ org: 'acme' })).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(LoginWithoutAddressException);
+      expect((err as LoginWithoutAddressException).claims?.sub).toBe('sub-pat');
+    } finally {
+      if (prior === undefined) delete process.env.CLOUD_BASE_DOMAIN;
+      else process.env.CLOUD_BASE_DOMAIN = prior;
+    }
   });
 
   it('never creates a member row on sign-in', async () => {

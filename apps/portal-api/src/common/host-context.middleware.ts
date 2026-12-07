@@ -142,13 +142,14 @@ export class HostContextMiddleware implements NestMiddleware {
       return;
     }
     const kind = classifyHost(forwardedHost(req));
-    // The one thing the shared address `app.<base>` answers: the
-    // organization finder. It holds no tenant data.
+    // The two things the shared address `app.<base>` answers: the
+    // organization finder, and a signed-in login's own list of
+    // organizations. Neither holds tenant data.
     if (
       kind.kind === 'reserved' &&
       kind.label === 'app' &&
-      req.method === 'POST' &&
-      path === '/api/public/org-finder'
+      ((req.method === 'POST' && path === '/api/public/org-finder') ||
+        (req.method === 'GET' && path === '/api/org-memberships'))
     ) {
       runWithHost(null, next);
       return;

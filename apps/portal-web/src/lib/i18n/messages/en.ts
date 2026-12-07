@@ -4459,6 +4459,7 @@ export const en = {
   },
   /** Addresses that belong to one organization each. */
   orgAddress: {
+    switchTitle: 'Your organizations',
     mismatchTitle:
       'You are signed in to a different organization',
     mismatchBody:

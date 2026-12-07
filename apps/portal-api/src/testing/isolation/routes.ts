@@ -1065,6 +1065,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/admin/org-invites': skip('org-private', 'needs a mail server; see org-invite.service.spec.ts'),
   'DELETE /api/admin/org-invites/:id': write({ params: { id: '=00000000-0000-4000-8000-000000000001' } }),
   'POST /api/org-invites/accept': skip('no-tenant-data', 'answers only at the invited org address, one refusal for every bad case; see isolation.hosts.pg.spec.ts'),
+  'GET /api/org-memberships': skip('no-tenant-data', "answers for the verified token subject only, with slug and name of each of the login's own organizations, at the shared address or any org address; see isolation.hosts.pg.spec.ts"),
   'POST /api/public/org-finder': skip('no-tenant-data', 'answers only on the shared address app.<base>, with one reply whether or not the email matches; see src/org-finder/org-finder.spec.ts'),
   'GET /api/public/landing': pubList(),
   'GET /api/public/catalog.json': pubList(),

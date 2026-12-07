@@ -63,6 +63,12 @@ export interface AuthUser {
   authKind?: 'jwt' | 'api_key' | 'print_read';
   /** Set only when `authKind === 'api_key'`; drives the method gate. */
   apiKeyReadOnly?: boolean;
+  /**
+   * The Keycloak `sub` of the login behind this principal, set for a
+   * request at an organization's own address. It names the person
+   * across organizations; the member row's id does not.
+   */
+  loginSubject?: string;
 }
 
 /**
@@ -166,6 +172,18 @@ export class NotAMemberHereException extends UnauthorizedException {
       ...(hint !== undefined && hostRoutingEnabled() ? { signedInOrgUrl: orgBaseUrl(hint) } : {}),
     });
     this.claims = claims;
+  }
+}
+
+/**
+ * A signed-in login at an address that names no organization (the
+ * shared address, or no address). It has no principal. A route that
+ * accepts a login with no membership gets its verified claims; every
+ * other route refuses it.
+ */
+export class LoginWithoutAddressException extends NotAMemberHereException {
+  constructor(claims: KeycloakClaims) {
+    super('', undefined, claims);
   }
 }
 
@@ -286,6 +304,9 @@ export class AuthSyncService {
     // an address (single mode, or a request outside address routing)
     // the claims decide, as they always have.
     const host = isMultiTenant() ? currentHost() : undefined;
+    // Address routing is on and this address names no organization: the
+    // token's own org claim is not a way to pick one.
+    if (host === undefined && hostRoutingEnabled()) throw new LoginWithoutAddressException(claims);
     const orgSlug = claims.org;
     if (host === undefined && !orgSlug) {
       throw new UnauthorizedException('JWT is missing required "org" claim');
@@ -846,7 +867,7 @@ export class AuthSyncService {
       },
       org.slug,
     );
-    return { user: principal, autoDisableAt: row.autoDisableAt };
+    return { user: { ...principal, loginSubject: claims.sub }, autoDisableAt: row.autoDisableAt };
   }
 
   /**

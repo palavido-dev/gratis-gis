@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { signOut } from 'next-auth/react';
-import { Download, LogOut, UserCircle } from 'lucide-react';
+import { Building2, Download, LogOut, UserCircle } from 'lucide-react';
 import { EntityBadge } from '@gratis-gis/ui';
 import { GG_VERSION, versionReleaseUrl } from '@/lib/version';
 
@@ -234,6 +234,24 @@ export function UserMenu({ seed, displayName, orgName, avatarUrl }: Props) {
   const confirm = useConfirm();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const [orgs, setOrgs] = useState<Array<{ slug: string; name: string; url: string | null }>>([]);
+
+  // The organizations this login belongs to. Answers 404 where
+  // organizations have no addresses of their own, and the list stays
+  // empty; the section shows only for a person in more than one.
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    void fetch('/api/portal/org-memberships')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body: { organizations?: Array<{ slug: string; name: string; url: string | null }> } | null) => {
+        if (alive && body?.organizations) setOrgs(body.organizations);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [open]);
 
   // Close on outside click and Escape so the menu feels native.
   useEffect(() => {
@@ -309,6 +327,32 @@ export function UserMenu({ seed, displayName, orgName, avatarUrl }: Props) {
               <Download className="h-4 w-4 text-muted" />
               {t('orgExport.myTitle')}
             </Link>
+            {orgs.length > 1 ? (
+              <div className="border-t border-border py-1">
+                <div className="px-3 py-1 text-2xs font-medium uppercase tracking-wide text-muted">
+                  {t('orgAddress.switchTitle')}
+                </div>
+                {orgs.map((o) => {
+                  const here = o.url !== null && new URL(o.url).host === window.location.host;
+                  return o.url && !here ? (
+                    <a
+                      key={o.slug}
+                      role="menuitem"
+                      href={o.url}
+                      className="flex items-center gap-2 px-3 py-2 text-sm text-ink-1 hover:bg-surface-2"
+                    >
+                      <Building2 className="h-4 w-4 text-muted" />
+                      <span className="truncate">{o.name}</span>
+                    </a>
+                  ) : (
+                    <div key={o.slug} className="flex items-center gap-2 px-3 py-2 text-sm text-ink-0">
+                      <Building2 className="h-4 w-4 text-muted" />
+                      <span className="truncate font-medium">{o.name}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
             <div className="flex flex-col gap-2 border-t border-border px-3 py-2">
               <LocaleSwitcher />
               <ThemeSwitcher />

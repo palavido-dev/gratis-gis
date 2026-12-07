@@ -63,6 +63,7 @@ import { OperatorModule } from './operator/operator.module.js';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
 import { OrgFinderModule } from './org-finder/org-finder.module.js';
 import { OrgInviteModule } from './org-invite/org-invite.module.js';
+import { OrgMembershipsModule } from './org-memberships/org-memberships.module.js';
 import { HostContextMiddleware, HostOrgResolver } from './common/host-context.middleware.js';
 import { TenantContextInterceptor } from './common/tenant-context.interceptor.js';
 import { PrivateCacheInterceptor } from './common/private-cache.interceptor.js';
@@ -145,6 +146,7 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     // "Find my organization" on the shared address (multi mode only).
     OrgFinderModule,
     OrgInviteModule,
+    OrgMembershipsModule,
   ],
   controllers: [HealthController, PortalInfoController],
   providers: [
