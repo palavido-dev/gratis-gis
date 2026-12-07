@@ -2967,6 +2967,8 @@ export class DataLayerFeaturesService {
     to: string;
     user: AuthUser;
     isTable?: boolean;
+    /** Resuming a stopped rename: a row already holding the new name keeps it. */
+    keepExisting?: boolean;
   }): Promise<{ rewritten: number }> {
     let moved = 0;
     try {
@@ -2985,6 +2987,7 @@ export class DataLayerFeaturesService {
       to: string;
       user: AuthUser;
       isTable?: boolean;
+      keepExisting?: boolean;
     },
     progress: (rewritten: number) => void,
   ): Promise<{ rewritten: number }> {
@@ -3018,7 +3021,7 @@ export class DataLayerFeaturesService {
         const batch = todo.slice(i, i + RENAME_FIELD_BATCH);
         const rows = batch.map((f) => {
           const props = stripUnderscoreKeys(f.properties as Record<string, unknown>);
-          const moved = moveFieldValue(props, args.from, args.to);
+          const moved = moveFieldValue(props, args.from, args.to, args.keepExisting === true);
           return {
             itemId: args.itemId,
             layerId: args.layerId,

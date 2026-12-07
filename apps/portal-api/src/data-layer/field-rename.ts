@@ -50,17 +50,20 @@ export function withFieldRenamed(data: unknown, layerId: string, from: string, t
 }
 
 /**
- * The row's properties after a rename moves `from` to `to`. A row that
- * already holds `to` (written after the schema moved, in a resumed
- * rename) keeps that newer value and only loses the old name.
+ * The row's properties after a rename moves `from` to `to`. On a first
+ * run the value under `from` wins, replacing any stray value left under
+ * `to` by an older field. When resuming a stopped rename
+ * (`keepExisting`), a row that already holds `to` was written after the
+ * schema moved, so it keeps that newer value and only loses the old name.
  */
 export function moveFieldValue(
   props: Record<string, unknown>,
   from: string,
   to: string,
+  keepExisting = false,
 ): Record<string, unknown> {
   const out = { ...props };
-  if (!Object.prototype.hasOwnProperty.call(out, to)) out[to] = props[from];
+  if (!keepExisting || !Object.prototype.hasOwnProperty.call(out, to)) out[to] = props[from];
   delete out[from];
   return out;
 }

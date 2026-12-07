@@ -2204,6 +2204,7 @@ export class DataLayerFeaturesController {
         to: body.to,
         user,
         isTable,
+        keepExisting: resuming,
       });
     } catch (err) {
       // Once any row has moved the new name has to stay: putting the

@@ -33,6 +33,10 @@ describe('field rename', () => {
   });
   it('moves the value, but never overwrites a newer value under the new name', () => {
     expect(moveFieldValue({ a: 1, k: 'x' }, 'a', 'b')).toEqual({ b: 1, k: 'x' });
-    expect(moveFieldValue({ a: 1, b: 2 }, 'a', 'b')).toEqual({ b: 2 });
+    // first run: the current value under the old name wins over a stray
+    expect(moveFieldValue({ a: 1, b: 2 }, 'a', 'b')).toEqual({ b: 1 });
+    // resume: a value already under the new name is newer and is kept
+    expect(moveFieldValue({ a: 1, b: 2 }, 'a', 'b', true)).toEqual({ b: 2 });
+    expect(moveFieldValue({ a: 1 }, 'a', 'b', true)).toEqual({ b: 1 });
   });
 });
