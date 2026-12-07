@@ -218,7 +218,7 @@ export class ImportedInviteService {
           username: p.username,
           email: p.email,
           ...name,
-          orgRole: p.orgRole as 'viewer' | 'contributor' | 'admin',
+          orgRole: p.orgRole as 'guest' | 'viewer' | 'contributor' | 'admin',
           org: org.slug,
           enabled: true,
           // Sent below instead, so a mail failure is told apart from a

@@ -14,6 +14,7 @@ import type { OrgRole } from '@prisma/client';
 import { isAdminTierLocked } from '../admin/admin-tier-lock.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { KeycloakClaims } from '../auth/jwt.strategy.js';
+import { assertMayHaveGuest } from '../common/guest-role.js';
 import { runAsOrg } from '../common/tenant-context.js';
 import { orgBaseUrl, type RequestHost } from '../common/tenant-host.js';
 import { EmailTransport } from '../notifications/email-transport.js';
@@ -58,6 +59,7 @@ export class OrgInviteService {
         'This portal is in public-testing mode; new admin accounts cannot be created.',
       );
     }
+    await assertMayHaveGuest(this.prisma, me.orgId, role);
     // Fails the same way for every address, so it reveals nothing.
     if (!(await this.mail.isAvailable())) {
       throw new ServiceUnavailableException(

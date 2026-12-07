@@ -23,7 +23,7 @@ import { OrgInviteService } from './org-invite.service.js';
 
 class InviteDto {
   @IsEmail() @MaxLength(254) email!: string;
-  @IsOptional() @IsIn(['viewer', 'contributor', 'admin']) orgRole?: 'viewer' | 'contributor' | 'admin';
+  @IsOptional() @IsIn(['guest', 'viewer', 'contributor', 'admin']) orgRole?: 'guest' | 'viewer' | 'contributor' | 'admin';
 }
 
 function onlyWhenHosting(): void {

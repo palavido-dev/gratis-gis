@@ -100,5 +100,5 @@ export interface KeycloakClaims {
   email_verified?: boolean;
   name: string;
   org?: string;
-  org_role?: 'viewer' | 'contributor' | 'admin';
+  org_role?: 'guest' | 'viewer' | 'contributor' | 'admin';
 }
