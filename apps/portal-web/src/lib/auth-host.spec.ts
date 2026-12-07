@@ -6,14 +6,10 @@ const multi = {
   CLOUD_BASE_DOMAIN: 'cloud.test',
 } as unknown as NodeJS.ProcessEnv;
 
-function token(org: string): string {
-  return `h.${Buffer.from(JSON.stringify({ org })).toString('base64url')}.s`;
-}
-
 describe('sign-in when routed by address', () => {
-  it('lets an org address start sign-in and nothing else', () => {
+  it('lets an org address and the shared address start sign-in and nothing else', () => {
     expect(decideSignInOrigin('acme.cloud.test', multi).allowed).toBe(true);
-    expect(decideSignInOrigin('app.cloud.test', multi).allowed).toBe(false);
+    expect(decideSignInOrigin('app.cloud.test', multi).allowed).toBe(true);
     expect(decideSignInOrigin('auth.cloud.test', multi).allowed).toBe(false);
     expect(decideSignInOrigin('cloud.test', multi).allowed).toBe(false);
     expect(decideSignInOrigin('evil.example', multi).allowed).toBe(false);
@@ -33,7 +29,7 @@ describe('the session cookie and the address', () => {
     jest.resetModules();
   });
 
-  it('refuses a token of another org and accepts the right one', async () => {
+  it('has no org check at sign-in, pins no address, and keeps cookies host-only', async () => {
     process.env.GRATIS_TENANCY = 'multi';
     process.env.CLOUD_BASE_DOMAIN = 'cloud.test';
     process.env.NEXTAUTH_URL = 'https://pinned.example';
@@ -41,13 +37,10 @@ describe('the session cookie and the address', () => {
     // A pinned URL would stop each org having its own address.
     expect(process.env.NEXTAUTH_URL).toBeUndefined();
     expect(process.env.AUTH_TRUST_HOST).toBe('true');
-    const signIn = authOptionsForHost('acme').callbacks!.signIn!;
-    const ok = await signIn({ account: { access_token: token('acme') } } as never);
-    expect(ok).toBe(true);
-    const other = await signIn({ account: { access_token: token('globex') } } as never);
-    expect(other).toBe('/org-mismatch?org=globex');
-    const none = await signIn({ account: { access_token: 'junk' } } as never);
-    expect(none).toBe('/org-mismatch');
+    // Any login may sign in at any address: membership is the API's
+    // answer on each request, not a claim in the token.
+    expect(authOptionsForHost('acme')).toBe(authOptions);
+    expect(authOptions.callbacks!.signIn).toBeUndefined();
     // Cookies: host-only. None sets a Domain, so a session at one org
     // address is never sent to another.
     const c = authOptions.cookies!;

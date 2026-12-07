@@ -63,6 +63,11 @@ export function OrgFinder() {
             </button>
           </form>
         )}
+        <p className="mt-4 text-sm text-ink-1">
+          <a href="/signin" className="font-medium underline hover:text-ink-0">
+            {t('orgAddress.findSignIn')}
+          </a>
+        </p>
       </div>
     </div>
   );

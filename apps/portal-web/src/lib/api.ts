@@ -43,6 +43,16 @@ export async function forwardedForHeader(): Promise<Record<string, string>> {
   }
 }
 
+/** True when a 401 says the login has no member row at this address. */
+async function isNotAMemberAnswer(res: Response): Promise<boolean> {
+  try {
+    const body = (await res.clone().json()) as { code?: unknown };
+    return body.code === 'org_mismatch';
+  } catch {
+    return false;
+  }
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   // Per-call timing log behind the API_FETCH_TIMING flag. The slow
   // page-mount path on map items has 7+ sequential apiFetch awaits;
@@ -83,6 +93,11 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     cache: 'no-store',
   });
   const tFetch = trace ? Date.now() : 0;
+  if (res.status === 401 && (await isNotAMemberAnswer(res))) {
+    // Signed in, but not a member of the organization at this address:
+    // show the person the organizations they do belong to.
+    redirect('/org-mismatch');
+  }
   if (!res.ok) {
     // #254 phase 2: structured error so callers can distinguish auth
     // failures (401 / 403) from server errors. The field-catalog page

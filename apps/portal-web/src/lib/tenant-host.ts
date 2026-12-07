@@ -118,31 +118,6 @@ export function currentCookieNaming(env: Env = process.env): AuthCookieNaming {
   return authCookieNaming(env.NEXTAUTH_URL);
 }
 
-/** The `org` claim of an access token, read without verifying it. */
-export function orgClaimOf(accessToken: unknown): string | undefined {
-  if (typeof accessToken !== 'string') return undefined;
-  const part = accessToken.split('.')[1];
-  if (!part) return undefined;
-  try {
-    // atob, not Buffer: this runs in the middleware's edge runtime.
-    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
-    const bytes = Uint8Array.from(atob(b64.padEnd(Math.ceil(b64.length / 4) * 4, '=')), (c) =>
-      c.charCodeAt(0),
-    );
-    const json = JSON.parse(new TextDecoder().decode(bytes)) as { org?: unknown };
-    return typeof json.org === 'string' ? json.org : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Where a signed-in person of `slug` should go: that org's address. */
-export function mismatchUrl(hostOrigin: string, accountSlug: string | undefined): string {
-  const q =
-    accountSlug && isSlugShape(accountSlug) ? `?org=${encodeURIComponent(accountSlug)}` : '';
-  return `${hostOrigin}/org-mismatch${q}`;
-}
-
 /**
  * Headers that tell portal-api which address the browser used, for a
  * call this server makes on the browser's behalf. portal-api decides

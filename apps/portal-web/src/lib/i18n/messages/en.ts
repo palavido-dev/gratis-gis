@@ -4461,7 +4461,7 @@ export const en = {
   orgAddress: {
     switchTitle: 'Your organizations',
     mismatchTitle:
-      'You are signed in to a different organization',
+      'You are not a member of this organization',
     mismatchBody:
       'This address belongs to another organization than your account. Your account is in {org}.',
     mismatchBodyGeneric:
@@ -4484,6 +4484,9 @@ export const en = {
       'Send the link',
     findDone:
       'If that address belongs to an account, a message is on its way.',
+    mismatchPick: 'Your account belongs to these organizations. Open one:',
+    mismatchNone: 'Your account is not a member of any organization yet. Ask an admin of the organization to invite you, then open the link in the invitation.',
+    findSignIn: 'Already have an account? Sign in',
   },
   /** Admin → Sign-in (#162). */
   adminSecurity: {

@@ -11,6 +11,8 @@ import { isSessionStale } from '@/lib/session-state';
 import { loadWhatsNewEntries } from '@/lib/whats-new';
 import { PublicLanding } from './public-landing';
 import { OrgFinder } from './org-finder';
+import { MyOrganizationsPage } from './my-organizations-page';
+import { fetchMyOrganizations } from '@/lib/my-organizations';
 import { classifyHost, hostRoutingOn } from '@/lib/tenant-host';
 import { forwardedForHeader } from '@/lib/api';
 import { GG_VERSION } from '@/lib/version';
@@ -98,6 +100,9 @@ export default async function HomePage(
   if (hostRoutingOn()) {
     const kind = classifyHost((await headers()).get('x-forwarded-host'));
     if (kind.kind === 'base' || (kind.kind === 'reserved' && kind.label === 'app')) {
+      // Signed in at the shared address: the person's own organizations.
+      const mine = kind.kind === 'reserved' ? await fetchMyOrganizations() : [];
+      if (mine.length > 0) return <MyOrganizationsPage orgs={mine} />;
       return <OrgFinder />;
     }
     if (kind.kind !== 'tenant') notFound();

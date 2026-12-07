@@ -4302,7 +4302,7 @@ export const es: Partial<CatalogShape> = {
   orgAddress: {
     switchTitle: 'Sus organizaciones',
     mismatchTitle:
-      'Ha iniciado sesión en otra organización',
+      'No es miembro de esta organización',
     mismatchBody:
       'Esta dirección pertenece a otra organización distinta de la de su cuenta. Su cuenta está en {org}.',
     mismatchBodyGeneric:
@@ -4325,6 +4325,9 @@ export const es: Partial<CatalogShape> = {
       'Enviar el enlace',
     findDone:
       'Si ese correo pertenece a una cuenta, el mensaje está en camino.',
+    mismatchPick: 'Su cuenta pertenece a estas organizaciones. Abra una:',
+    mismatchNone: 'Su cuenta todavía no es miembro de ninguna organización. Pida a un administrador de la organización que le invite y abra después el enlace de la invitación.',
+    findSignIn: '¿Ya tiene una cuenta? Iniciar sesión',
   },
   adminSecurity: {
     embedTitle:
