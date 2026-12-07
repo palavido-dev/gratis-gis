@@ -55,6 +55,9 @@ d('database role split', () => {
     const owner = new Client({ connectionString: ownerUrl });
     await owner.connect();
     await owner.query('CREATE TABLE item (id int PRIMARY KEY)');
+    // The multi-mode boot also checks that the lock is on.
+    await owner.query('ALTER TABLE item ENABLE ROW LEVEL SECURITY');
+    await owner.query('CREATE POLICY item_p ON item USING (false)');
     await owner.end();
     const run = spawnSync(
       'bash',
@@ -197,6 +200,30 @@ d('database role split', () => {
     it('refuses to start in multi mode when the system login is the app login', async () => {
       const appUrl = withLogin(TEST_URL!, db, appRole, appPw);
       await expect(boot(appUrl, 'multi', appUrl)).rejects.toThrow(/SYSTEM_DATABASE_URL/);
+    });
+
+    it('refuses to start in multi mode when the lock is off, and starts again when it is back', async () => {
+      const appUrl = withLogin(TEST_URL!, db, appRole, appPw);
+      const sysUrl = withLogin(TEST_URL!, db, sysRole, sysPw);
+      const owner = new Client({ connectionString: ownerUrl });
+      await owner.connect();
+      try {
+        await owner.query('ALTER TABLE item DISABLE ROW LEVEL SECURITY');
+        await expect(boot(appUrl, 'multi', sysUrl)).rejects.toThrow(/row-level security lock is off/);
+        // Single mode does not care.
+        await expect(boot(ownerUrl, undefined)).resolves.toBeUndefined();
+        // Nothing locked at all, and no policy to point at.
+        await owner.query('DROP POLICY item_p ON item');
+        await expect(boot(appUrl, 'multi', sysUrl)).rejects.toThrow(/no table in the public schema/);
+        await owner.query('CREATE POLICY item_p ON item USING (false)');
+        await owner.query('ALTER TABLE item ENABLE ROW LEVEL SECURITY');
+        await expect(boot(appUrl, 'multi', sysUrl)).resolves.toBeUndefined();
+      } finally {
+        await owner.query('DROP POLICY IF EXISTS item_p ON item');
+        await owner.query('CREATE POLICY item_p ON item USING (false)');
+        await owner.query('ALTER TABLE item ENABLE ROW LEVEL SECURITY');
+        await owner.end();
+      }
     });
 
     it('single mode starts as the owner, as before', async () => {

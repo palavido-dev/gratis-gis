@@ -22,7 +22,17 @@
 # around it).
 #
 # Plain "off" keeps the policies, so "on" restores the lock exactly.
-# --drop-policies cannot be undone here; restore a backup for that.
+# --drop-policies cannot be undone here; restore a backup for that. It
+# also breaks any later migration that ALTERs or DROPs one of those
+# policies (the guest slot work, RB-26, does), so use it only for a full
+# removal, and not on an install that will keep upgrading.
+#
+# "off --yes" refuses while a restricted login (the app login) is
+# connected: stop the stack first. "on" fails when there is no policy
+# left to lock.
+#
+# Multi mode (GRATIS_TENANCY=multi) also refuses to start while the lock
+# is off, so a stack left in multi mode after "off" does not boot.
 set -euo pipefail
 
 mode="${1:-}"
@@ -67,6 +77,23 @@ psql "$conn" -At -v ON_ERROR_STOP=1 -c "
 if [[ "$yes" != 1 ]]; then
   echo "[rls-rollback] dry run. Nothing changed. Add --yes to switch the lock $mode."
   exit 0
+fi
+
+if [[ "$mode" == "off" ]]; then
+  # Stop the stack first. A connected app login would read every org's
+  # rows the moment the lock goes off. The owner, superusers and logins
+  # that bypass the lock anyway (the system login) do not count.
+  live="$(psql "$conn" -At -v ON_ERROR_STOP=1 -c "
+    SELECT a.usename || ' (' || count(*) || ' session(s))'
+      FROM pg_stat_activity a JOIN pg_roles r ON r.rolname = a.usename
+     WHERE a.datname = current_database() AND a.pid <> pg_backend_pid()
+       AND a.usename <> current_user AND NOT r.rolsuper AND NOT r.rolbypassrls
+     GROUP BY a.usename")"
+  if [[ -n "$live" ]]; then
+    echo "FATAL: these logins are connected, so the stack is still running. Stop it first:" >&2
+    echo "$live" | sed 's/^/  /' >&2
+    exit 1
+  fi
 fi
 
 file="$here/rls-$mode.sql"

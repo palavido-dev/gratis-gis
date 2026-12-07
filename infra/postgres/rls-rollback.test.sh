@@ -49,6 +49,22 @@ if OWNER_DATABASE_URL="$APP_DATABASE_URL" bash "$roll" off --yes >/dev/null 2>&1
 fi
 [ "$(locked)" = "$n_locked" ] || fail "a refused rollback left the lock half off"
 
+# A connected app login stops the rollback (the stack is still running).
+psql "$APP_DATABASE_URL" -q -c "SELECT pg_sleep(60)" >/dev/null 2>&1 &
+sleeper=$!
+for _ in $(seq 1 20); do
+  [ "$(q "$OWNER_DATABASE_URL" "SELECT count(*) FROM pg_stat_activity WHERE usename = (SELECT rolname FROM pg_roles WHERE rolname = split_part(split_part('$APP_DATABASE_URL', '//', 2), ':', 1))")" -ge 1 ] && break
+  sleep 0.5
+done
+if OWNER_DATABASE_URL="$OWNER_DATABASE_URL" bash "$roll" off --yes >/dev/null 2>&1; then
+  kill "$sleeper" 2>/dev/null || true
+  fail "the rollback ran while the app login was connected"
+fi
+[ "$(locked)" = "$n_locked" ] || fail "a refused rollback changed the lock"
+kill "$sleeper" 2>/dev/null || true
+wait "$sleeper" 2>/dev/null || true
+q "$OWNER_DATABASE_URL" "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename <> current_user AND pid <> pg_backend_pid() AND datname = current_database()" >/dev/null
+
 # Turn it off. Policies stay, nothing is locked, the app login now
 # reads the row without a stamp, the system login is unchanged.
 OWNER_DATABASE_URL="$OWNER_DATABASE_URL" bash "$roll" off --yes
@@ -74,6 +90,10 @@ OWNER_DATABASE_URL="$OWNER_DATABASE_URL" bash "$roll" off --yes --drop-policies
 [ "$(locked)" = "0" ] || fail "tables locked after drop"
 [ "$(policies)" = "0" ] || fail "policies remain after --drop-policies: $(policies)"
 [ "$(app_rows)" = "$(all_rows)" ] || fail "app login does not see every row after drop"
+if OWNER_DATABASE_URL="$OWNER_DATABASE_URL" bash "$roll" on --yes >/dev/null 2>&1; then
+  fail "on succeeded with no policy left"
+fi
+[ "$(locked)" = "0" ] || fail "a failed restore left tables locked"
 if OWNER_DATABASE_URL="$OWNER_DATABASE_URL" bash "$roll" on --drop-policies --yes >/dev/null 2>&1; then
   fail "on accepted --drop-policies"
 fi
