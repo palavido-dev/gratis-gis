@@ -1434,6 +1434,8 @@ export class AdminUsersController {
           orgId: me.orgId,
           orgRole: 'admin',
           deletedAt: null,
+          // An admin who is turned off cannot run the org.
+          disabledAt: null,
           OR: [{ autoDisableAt: null }, { autoDisableAt: { gt: new Date() } }],
         },
       });

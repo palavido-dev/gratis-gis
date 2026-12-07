@@ -503,16 +503,20 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
         const login = row.subject === null ? undefined : logins.get(row.subject);
         if (!login) continue;
         try {
-          const email = login.email ?? `${login.username}@local.gratisgis`;
+          // A login with no e-mail leaves the row's e-mail as it is.
+          const email = login.email ?? row.email;
           const fullName = combineName(login.firstName, login.lastName, login.username);
+          let changed = false;
           if (email !== row.email || fullName !== row.fullName) {
             await this.prisma.user.update({ where: { id: row.id }, data: { email, fullName } });
             updated++;
+            changed = true;
           }
           if (login.enabled === false && row.disabledAt === null) {
             await disableLocalAccount(this.prisma, row.id);
+            changed = true;
           }
-          this.authSync.invalidate(row.id);
+          if (changed) this.authSync.invalidate(row.id);
         } catch (err) {
           this.log.warn(
             `Keycloak sync skipped member ${row.id}: ${err instanceof Error ? err.message : String(err)}`,

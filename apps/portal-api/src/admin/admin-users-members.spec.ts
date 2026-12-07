@@ -70,8 +70,14 @@ function setup(rows: Row[]) {
       rows.filter((r) => matches(r, a.where)).slice(a.skip ?? 0, (a.skip ?? 0) + (a.take ?? 1000)),
     ),
     findFirst: jest.fn(async (a: { where: Record<string, unknown> }) => rows.find((r) => matches(r, a.where)) ?? null),
-    count: jest.fn(async (a: { where: { orgId: string; orgRole: string } }) =>
-      rows.filter((r) => r.orgId === a.where.orgId && r.orgRole === a.where.orgRole && r.deletedAt === null).length,
+    count: jest.fn(async (a: { where: { orgId: string; orgRole: string; disabledAt?: null } }) =>
+      rows.filter(
+        (r) =>
+          r.orgId === a.where.orgId &&
+          r.orgRole === a.where.orgRole &&
+          r.deletedAt === null &&
+          (a.where.disabledAt === undefined || r.disabledAt === null),
+      ).length,
     ),
     update: jest.fn(async (a: { where: { id: string }; data: Partial<Row> }) => {
       Object.assign(rows.find((r) => r.id === a.where.id)!, a.data);
@@ -193,6 +199,16 @@ describe('the users page on member rows', () => {
     await expect(solo.ctrl.update(me({ id: PAT }), ME, { orgRole: 'viewer' })).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('does not count a turned-off admin when guarding the last admin', async () => {
+    const s = setup([
+      row(ME, A, 'me', { orgRole: 'admin' }),
+      row(ADMIN2, A, 'second', { orgRole: 'admin', disabledAt: new Date() }),
+      row(PAT, A, 'pat'),
+    ]);
+    await expect(s.ctrl.update(me({ id: PAT }), ME, { enabled: false })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(s.ctrl.remove(me({ id: PAT }), ME)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('removes a member row, not the login, and refuses while they own things', async () => {
     const s = setup(fixture());
     s.owned.items = 2;
@@ -228,7 +244,7 @@ describe('the realm mirror on member rows', () => {
       listServiceAccountUsernames: jest.fn(async () => new Set<string>()),
     };
     const svc = new KeycloakSyncService({ ...prisma, user: users } as never, kc as never, authSync as never);
-    return { svc, rows, kc };
+    return { svc, rows, kc, authSync };
   }
 
   it('copies name and e-mail by subject, turns members off with the login, never creates or promotes', async () => {
@@ -255,5 +271,22 @@ describe('the realm mirror on member rows', () => {
     }
     // The login being on does not turn a member the org switched off back on.
     expect(rows.find((r) => r.id === ME)!.disabledAt).not.toBeNull();
+  });
+
+  it('invalidates only rows that changed, and keeps an e-mail the login does not have', async () => {
+    const rows = [
+      row(PAT, A, 'pat', { subject: 'sub-pat', email: 'pat@example.org', fullName: 'Pat Lee' }),
+      row(ME, A, 'me', { subject: 'sub-me', email: 'keep@example.org', fullName: 'me' }),
+    ];
+    const m = mirror(
+      [
+        { id: 'sub-pat', username: 'pat', email: 'pat@example.org', firstName: 'Pat', lastName: 'Lee', enabled: true },
+        { id: 'sub-me', username: 'me', enabled: true },
+      ],
+      rows,
+    );
+    await m.svc.reconcileAll();
+    expect(m.authSync.invalidate).not.toHaveBeenCalled();
+    expect(rows[1]!.email).toBe('keep@example.org');
   });
 });
