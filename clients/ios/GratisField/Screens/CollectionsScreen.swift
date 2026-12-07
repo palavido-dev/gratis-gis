@@ -8,6 +8,8 @@ import SwiftUI
 struct CollectionsScreen: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var list: CollectionsViewModel
+    @EnvironmentObject private var app: AppModel
+    @State private var unsent = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,16 +18,16 @@ struct CollectionsScreen: View {
                 .accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s4)
+            if list.catalogue.offline {
+                Banner("collections_offline_catalogue", tone: .warn, icon: FieldIcons.cloudOff)
+                    .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
+            }
+            if let error = list.catalogue.error {
+                Banner(verbatim: error, tone: .danger, icon: FieldIcons.alertTriangle)
+                    .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if list.catalogue.offline {
-                        Banner("collections_offline_catalogue", tone: .warn, systemImage: FieldIcons.cloudOff)
-                            .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
-                    }
-                    if let error = list.catalogue.error {
-                        Banner(verbatim: error, tone: .danger, systemImage: FieldIcons.alertTriangle)
-                            .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
-                    }
                     if list.catalogue.collections.isEmpty && !list.busy {
                         Text("collections_empty").font(FieldFont.body).foregroundStyle(Contour.muted)
                             .padding(Spacing.gutter)
@@ -43,6 +45,7 @@ struct CollectionsScreen: View {
         .background(Contour.surface0)
         .toolbar(.hidden, for: .navigationBar)
         .task { await list.reload() }
+        .task(id: app.syncGeneration) { unsent = await app.outboxBadgeCount() }
     }
 
     /// The account button at the left and the Outbox at the right, as on Android (28 pt icons in 48 pt targets).
@@ -57,8 +60,18 @@ struct CollectionsScreen: View {
             Button { router.push(.outbox) } label: {
                 FieldIcon(FieldIcons.cloudUpload, size: 28).foregroundStyle(Contour.accent)
                     .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+                    .overlay(alignment: .topTrailing) {
+                        if unsent > 0 {
+                            Text(verbatim: String(unsent)).font(FieldFont.caption.weight(.bold)).foregroundStyle(.white)
+                                .padding(.horizontal, 6).frame(minWidth: 18, minHeight: 18)
+                                .background(Contour.danger, in: Capsule())
+                                .offset(x: -2, y: 4)
+                                .accessibilityHidden(true)
+                        }
+                    }
             }
             .accessibilityLabel(Text("screen_outbox"))
+            .accessibilityValue(Text(verbatim: unsent > 0 ? String(unsent) : ""))
         }
         .padding(.horizontal, Spacing.s4)
     }

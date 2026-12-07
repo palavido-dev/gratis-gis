@@ -24,7 +24,7 @@ struct FormCaptureScreen: View {
                     .background(FieldTone.warn.fill)
                 }
                 if let message = model.message {
-                    Banner(verbatim: message, tone: .danger, systemImage: FieldIcons.alertTriangle).padding(Spacing.s12)
+                    Banner(verbatim: message, tone: .danger, icon: FieldIcons.alertTriangle).padding(Spacing.s12)
                 }
                 FormScreen(
                     controller: model.controller,
@@ -38,6 +38,7 @@ struct FormCaptureScreen: View {
                     onDiscard: { Task { await model.discard(); onDone() } })
             }
         }
+        .background(Contour.surface0.ignoresSafeArea())
         .interactiveDismissDisabled()
         // Leaving any other way than Submit or Discard keeps the draft.
         .onDisappear { Task { await model.leave() } }
