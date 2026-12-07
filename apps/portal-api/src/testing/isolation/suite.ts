@@ -181,7 +181,12 @@ async function call(
 
 export async function runCheck(state: SuiteState, key: string, base: RouteEntry): Promise<Verdict> {
   const { fx, mode } = state;
-  const entry: RouteEntry = mode === 'single' && base.single ? { ...base, ...base.single } : base;
+  const entry: RouteEntry =
+    mode === 'single' && base.single
+      ? { ...base, ...base.single }
+      : state.hosts && base.hosts
+        ? { ...base, ...base.hosts }
+        : base;
   const A = fx.A;
   const B = fx.B;
   const problems: string[] = [];

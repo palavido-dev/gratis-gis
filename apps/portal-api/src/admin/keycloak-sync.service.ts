@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { KeycloakAdminService, type KeycloakUserRep } from './keycloak-admin.service.js';
 import { disableLocalAccount, enableLocalAccount } from '../auth/account-disable.js';
 import { isMultiTenant } from '../common/tenancy.js';
+import { hostRoutingEnabled } from '../common/tenant-host.js';
 import { runAsSystem } from '../common/tenant-context.js';
 
 /**
@@ -140,6 +141,10 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
         ...(multi ? { skippedOrgMismatch: 0 } : {}),
       };
     }
+
+    // Organizations with their own addresses: a realm user is a login,
+    // not a member of any organization. See mirrorLoginFields.
+    if (hostRoutingEnabled()) return this.mirrorLoginFields();
 
     const tStart = Date.now();
     let pagesScanned = 0;
@@ -447,6 +452,93 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
       skippedNoOrgAttr,
       skippedUnknownOrg,
       ...(multi ? { skippedOrgMismatch } : {}),
+    };
+  }
+
+  /**
+   * Organizations with their own addresses. Membership lives in the
+   * member rows, so nothing here reads the realm's `org` or `org_role`
+   * attributes, creates a row, moves one or tombstones one. It only
+   * copies a login's own fields (e-mail, name) to the member rows
+   * that carry its subject, and turns those rows off when the login is
+   * turned off. A login turned back on does not turn a member row on:
+   * an organization may have switched that member off itself.
+   */
+  private async mirrorLoginFields(): Promise<{
+    skipped: boolean;
+    pagesScanned: number;
+    realmUsersSeen: number;
+    inserted: number;
+    updated: number;
+    softDeleted: number;
+    skippedNoOrgAttr: number;
+    skippedUnknownOrg: number;
+    skippedOrgMismatch?: number;
+  }> {
+    let pagesScanned = 0;
+    let realmUsersSeen = 0;
+    let updated = 0;
+    let first = 0;
+    while (realmUsersSeen < KeycloakSyncService.MAX_USERS_PER_RUN) {
+      let page: KeycloakUserRep[];
+      try {
+        page = await this.kc.listUsers({ first, max: KeycloakSyncService.PAGE_SIZE });
+      } catch (err) {
+        this.log.warn(
+          `reconcileAll: page ${pagesScanned} fetch failed (${
+            err instanceof Error ? err.message : String(err)
+          }); aborting run`,
+        );
+        return this.mirrorResult(true, pagesScanned, realmUsersSeen, updated);
+      }
+      pagesScanned++;
+      if (page.length === 0) break;
+      realmUsersSeen += page.length;
+      const logins = new Map(page.map((u) => [u.id, u]));
+      const rows = await this.prisma.user.findMany({
+        where: { subject: { in: [...logins.keys()] } },
+        select: { id: true, subject: true, email: true, fullName: true, disabledAt: true },
+      });
+      for (const row of rows) {
+        const login = row.subject === null ? undefined : logins.get(row.subject);
+        if (!login) continue;
+        try {
+          const email = login.email ?? `${login.username}@local.gratisgis`;
+          const fullName = combineName(login.firstName, login.lastName, login.username);
+          if (email !== row.email || fullName !== row.fullName) {
+            await this.prisma.user.update({ where: { id: row.id }, data: { email, fullName } });
+            updated++;
+          }
+          if (login.enabled === false && row.disabledAt === null) {
+            await disableLocalAccount(this.prisma, row.id);
+          }
+          this.authSync.invalidate(row.id);
+        } catch (err) {
+          this.log.warn(
+            `Keycloak sync skipped member ${row.id}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+      if (page.length < KeycloakSyncService.PAGE_SIZE) break;
+      first += KeycloakSyncService.PAGE_SIZE;
+    }
+    this.log.log(
+      `reconcileAll (member rows) pages=${pagesScanned} realmUsers=${realmUsersSeen} updated=${updated}`,
+    );
+    return this.mirrorResult(false, pagesScanned, realmUsersSeen, updated);
+  }
+
+  private mirrorResult(skipped: boolean, pagesScanned: number, realmUsersSeen: number, updated: number) {
+    return {
+      skipped,
+      pagesScanned,
+      realmUsersSeen,
+      inserted: 0,
+      updated,
+      softDeleted: 0,
+      skippedNoOrgAttr: 0,
+      skippedUnknownOrg: 0,
+      skippedOrgMismatch: 0,
     };
   }
 
