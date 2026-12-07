@@ -749,13 +749,16 @@ export class AuthSyncService {
       where: { orgId: org.id, subject: claims.sub },
     });
     if (!member) {
-      member = await this.prisma.user.findFirst({
-        where: {
-          orgId: org.id,
-          subject: null,
-          OR: [{ id: claims.sub }, { username: claims.preferred_username }],
-        },
-      });
+      // By id first. By username only when Keycloak says the e-mail is
+      // verified (an absent claim is not a refusal: older tokens omit it).
+      const where = { orgId: org.id, subject: null };
+      member =
+        (await this.prisma.user.findFirst({ where: { ...where, id: claims.sub } })) ??
+        (claims.email_verified === false
+          ? null
+          : await this.prisma.user.findFirst({
+              where: { ...where, username: claims.preferred_username },
+            }));
     }
     if (!member) throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
 
@@ -780,15 +783,25 @@ export class AuthSyncService {
       (claims.name !== undefined && member.fullName !== claims.name);
     let row = member;
     if (changed || writeLastSeen) {
-      row = await this.prisma.user.update({
-        where: { id: member.id },
-        data: {
-          subject: claims.sub,
-          email,
-          ...(claims.name !== undefined ? { fullName: claims.name } : {}),
-          ...(writeLastSeen ? { lastSeenAt: new Date() } : {}),
-        },
-      });
+      // Taking over a row that has no subject yet must lose to a request
+      // that took it first, so the write only matches while it is empty.
+      const taking = member.subject === null;
+      const data = {
+        subject: claims.sub,
+        email,
+        ...(claims.name !== undefined ? { fullName: claims.name } : {}),
+        ...(writeLastSeen ? { lastSeenAt: new Date() } : {}),
+      };
+      if (taking) {
+        const done = await this.prisma.user.updateMany({
+          where: { id: member.id, subject: null },
+          data,
+        });
+        if (done.count !== 1) throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+        row = { ...member, ...data };
+      } else {
+        row = await this.prisma.user.update({ where: { id: member.id }, data });
+      }
       if (writeLastSeen) this.lastSeenWrittenAt.set(key, now);
     }
     if (row.deletedAt !== null || (row.disabledAt ?? null) !== null || row.orgId !== org.id) {

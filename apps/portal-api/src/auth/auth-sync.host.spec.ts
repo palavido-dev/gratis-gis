@@ -55,14 +55,21 @@ function build(rows: Row[]) {
     organization: { findFirst: jest.fn(async (a: { where: { id: string } }) => orgs.find((o) => o.id === a.where.id) ?? null) },
     user: {
       findFirst: jest.fn(
-        async (a: { where: { orgId: string; subject?: string | null; OR?: Array<{ id?: string; username?: string }> } }) =>
+        async (a: { where: { orgId: string; subject?: string | null; id?: string; username?: string } }) =>
           rows.find(
             (r) =>
               r.orgId === a.where.orgId &&
               (a.where.subject === undefined || r.subject === a.where.subject) &&
-              (a.where.OR === undefined || a.where.OR.some((o) => o.id === r.id || o.username === r.username)),
+              (a.where.id === undefined || r.id === a.where.id) &&
+              (a.where.username === undefined || r.username === a.where.username),
           ) ?? null,
       ),
+      updateMany: jest.fn(async (a: { where: { id: string; subject: null }; data: Partial<Row> }) => {
+        const r = rows.find((x) => x.id === a.where.id && x.subject === a.where.subject);
+        if (!r) return { count: 0 };
+        Object.assign(r, a.data);
+        return { count: 1 };
+      }),
       update: jest.fn(async (a: { where: { id: string }; data: Partial<Row> }) => {
         const r = rows.find((x) => x.id === a.where.id)!;
         Object.assign(r, a.data);
@@ -134,6 +141,27 @@ describe('principal by address', () => {
     const byId = build([row({ id: 'sub-pat', username: 'other', subject: null })]);
     await runWithHost(HOST_A, () => byId.svc.upsertFromClaims(claims()));
     expect(byId.rows[0]!.subject).toBe('sub-pat');
+  });
+
+  it('does not take over by username when the e-mail is not verified, but still by id', async () => {
+    const byName = build([row({ id: 'seed-1', subject: null })]);
+    await expect(
+      runWithHost(HOST_A, () => byName.svc.upsertFromClaims(claims({ email_verified: false }))),
+    ).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+    const byId = build([row({ id: 'sub-pat', username: 'other', subject: null })]);
+    await expect(
+      runWithHost(HOST_A, () => byId.svc.upsertFromClaims(claims({ email_verified: false }))),
+    ).resolves.toMatchObject({ id: 'sub-pat' });
+  });
+
+  it('loses a takeover race: the row was taken by another login between the read and the write', async () => {
+    const { svc, rows, prisma } = build([row({ id: 'seed-1', subject: null })]);
+    prisma.user.updateMany.mockImplementationOnce(async () => {
+      rows[0]!.subject = 'sub-other';
+      return { count: 0 };
+    });
+    await expect(runWithHost(HOST_A, () => svc.upsertFromClaims(claims()))).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+    expect(rows[0]!.subject).toBe('sub-other');
   });
 
   it('does not take over a row that already belongs to another login', async () => {
