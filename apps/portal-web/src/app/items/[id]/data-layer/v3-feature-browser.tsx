@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { fromLocalInputValue, toLocalInputValue } from '@/lib/local-datetime';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -1149,6 +1150,17 @@ function FieldEditor({
           onChange(raw === '' ? null : Number(raw));
         }}
         className="h-6 w-24 rounded border border-border bg-surface-1 px-1 text-2xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
+      />
+    );
+  }
+
+  if (kind === 'date' && field?.storage?.withTime === true) {
+    return (
+      <input
+        type="datetime-local"
+        value={toLocalInputValue(value)}
+        onChange={(e) => onChange(fromLocalInputValue(e.target.value))}
+        className="h-6 rounded border border-border bg-surface-1 px-1 text-2xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
       />
     );
   }

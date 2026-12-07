@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { fromLocalInputValue, toLocalInputValue } from './local-datetime';
+
+describe('local-datetime', () => {
+  it('stamps the device offset and reads it back unchanged', () => {
+    const stored = fromLocalInputValue('2026-12-06T14:40');
+    expect(stored).toMatch(/^2026-12-06T14:40:00[+-]\d{2}:\d{2}$/);
+    expect(toLocalInputValue(stored)).toBe('2026-12-06T14:40');
+  });
+
+  it('shows an offset value in the viewer zone', () => {
+    const shown = toLocalInputValue('2026-12-06T19:40:00Z');
+    const d = new Date('2026-12-06T19:40:00Z');
+    const p = (n: number) => String(n).padStart(2, '0');
+    expect(shown).toBe(
+      `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`,
+    );
+  });
+
+  it('shows a value with no offset as written', () => {
+    expect(toLocalInputValue('2026-12-06T14:40')).toBe('2026-12-06T14:40');
+  });
+
+  it('returns blanks for empty and bad input', () => {
+    expect(toLocalInputValue(null)).toBe('');
+    expect(toLocalInputValue('nonsense')).toBe('');
+    expect(fromLocalInputValue('')).toBeNull();
+  });
+});

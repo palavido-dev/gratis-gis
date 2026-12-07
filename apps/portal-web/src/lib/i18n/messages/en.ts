@@ -549,6 +549,8 @@ export const en = {
     maxLengthLabel: 'Max length',
     maxLengthHint: 'characters: leave blank for unlimited',
     placeholderNone: 'none',
+    withTimeLabel: 'Include time',
+    withTimeHint: 'Also records the time of day, shown in each viewer’s own time zone.',
     numberKindLabel: 'Number kind',
     numberKindHint:
       'integer = whole numbers only; decimal keeps fractional precision',

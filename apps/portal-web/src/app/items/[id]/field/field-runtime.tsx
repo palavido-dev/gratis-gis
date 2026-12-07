@@ -3431,6 +3431,7 @@ function layerFieldToGeneratorInput(f: FeatureField): GeneratorFieldInput {
   if (f.label !== undefined) out.label = f.label;
   if (f.nullable !== undefined) out.nullable = f.nullable;
   if (f.domain !== undefined) out.domain = f.domain;
+  if (f.storage?.withTime === true) out.storage = { withTime: true };
   return out;
 }
 

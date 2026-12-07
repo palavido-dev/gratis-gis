@@ -327,7 +327,7 @@ internal fun DateTimeQuestion(q: FormQuestion, path: String, label: String, valu
           modifier = Modifier.weight(1f).heightIn(min = DateButtonHeight).semantics { contentDescription = dateSays }.testTag("form.date.${path}"),
           onClick = {
             pickDate { d ->
-              onChange(if (q.kind == QuestionKind.DATE) AnswerCodec.fromChoice(d) else AnswerCodec.dateTime(d, timePart.ifEmpty { "00:00" }))
+              onChange(if (q.kind == QuestionKind.DATE) AnswerCodec.fromChoice(d) else AnswerCodec.dateTimeWithOffset(d, timePart.ifEmpty { "00:00" }))
             }
           },
         ) { Text(datePart.ifEmpty { stringResource(R.string.form_pick_date) }) }
@@ -338,7 +338,7 @@ internal fun DateTimeQuestion(q: FormQuestion, path: String, label: String, valu
           modifier = Modifier.weight(1f).heightIn(min = DateButtonHeight).semantics { contentDescription = timeSays }.testTag("form.time.${path}"),
           onClick = {
             pickTime { t ->
-              onChange(if (q.kind == QuestionKind.TIME) AnswerCodec.fromChoice(t) else AnswerCodec.dateTime(datePart.ifEmpty { today() }, t))
+              onChange(if (q.kind == QuestionKind.TIME) AnswerCodec.fromChoice(t) else AnswerCodec.dateTimeWithOffset(datePart.ifEmpty { today() }, t))
             }
           },
         ) { Text(timePart.ifEmpty { stringResource(R.string.form_pick_time) }) }
@@ -358,5 +358,5 @@ private fun today(): String {
 internal fun splitDateTime(kind: QuestionKind, value: String): Pair<String, String> = when (kind) {
   QuestionKind.DATE -> value to ""
   QuestionKind.TIME -> "" to value.take(5)
-  else -> value.substringBefore('T', "") to value.substringAfter('T', "").take(5)
+  else -> AnswerCodec.localDateTimeParts(value)
 }

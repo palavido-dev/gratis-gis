@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Date-and-time answers. A `<input type="datetime-local">` speaks naive
+ * wall-clock text ("2026-12-06T14:40"); the stored value carries the
+ * device's UTC offset ("2026-12-06T14:40:00-05:00") so it means one
+ * moment to every reader. These two helpers convert between them.
+ * A stored value with no offset (a form answer from before offsets
+ * were stamped) is shown as written, and stamped on the next edit.
+ */
+
+const HAS_ZONE = /(Z|[+-]\d{2}:?\d{2})$/;
+const NAIVE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/;
+
+function pad(n: number): string {
+  return String(Math.trunc(Math.abs(n))).padStart(2, '0');
+}
+
+/** Stored value to the text a datetime-local input shows, in the viewer's zone. */
+export function toLocalInputValue(stored: unknown): string {
+  if (typeof stored !== 'string' || stored.trim() === '') return '';
+  const raw = stored.trim();
+  if (!HAS_ZONE.test(raw)) {
+    const m = NAIVE.exec(raw);
+    return m ? `${m[1]}T${m[2]}` : '';
+  }
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** What a datetime-local input typed, to the stored value with this device's offset. */
+export function fromLocalInputValue(input: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(input);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), 0);
+  if (Number.isNaN(d.getTime())) return null;
+  // getTimezoneOffset is minutes behind UTC, so UTC-5 gives +300.
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? '+' : '-';
+  return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00${sign}${pad(off / 60)}:${pad(off % 60)}`;
+}
