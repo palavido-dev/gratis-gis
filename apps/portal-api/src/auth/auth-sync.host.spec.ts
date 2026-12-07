@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { UnauthorizedException } from '@nestjs/common';
+
+import { AuthSyncService, NOT_ATTACHED_MESSAGE } from './auth-sync.service.js';
+import { resetTenancyModeForTests } from '../common/tenancy.js';
+import { runWithHost } from '../common/tenant-host.js';
+import type { KeycloakClaims } from './jwt.strategy.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
+
+/**
+ * A request at an organization's own address: the principal is the
+ * login's member row in that organization, the token's org and role
+ * claims are not read, and the cache is per (sub, org).
+ */
+
+const ORG_A = { id: 'org-a', slug: 'acme', name: 'Acme', state: 'active' };
+const ORG_B = { id: 'org-b', slug: 'beta', name: 'Beta', state: 'active' };
+const HOST_A = { slug: 'acme', orgId: 'org-a', host: 'acme.example.test' };
+const HOST_B = { slug: 'beta', orgId: 'org-b', host: 'beta.example.test' };
+
+type Row = {
+  id: string;
+  orgId: string;
+  username: string;
+  subject: string | null;
+  email: string;
+  fullName: string;
+  orgRole: 'admin' | 'viewer';
+  deletedAt: Date | null;
+  disabledAt: Date | null;
+  autoDisableAt: Date | null;
+  lastSeenAt: Date | null;
+};
+
+function row(over: Partial<Row>): Row {
+  return {
+    id: 'm-1',
+    orgId: 'org-a',
+    username: 'pat@example.org',
+    subject: 'sub-pat',
+    email: 'pat@example.org',
+    fullName: 'Pat',
+    orgRole: 'viewer',
+    deletedAt: null,
+    disabledAt: null,
+    autoDisableAt: null,
+    lastSeenAt: null,
+    ...over,
+  };
+}
+
+function build(rows: Row[]) {
+  const orgs = [ORG_A, ORG_B];
+  const prisma = {
+    organization: { findFirst: jest.fn(async (a: { where: { id: string } }) => orgs.find((o) => o.id === a.where.id) ?? null) },
+    user: {
+      findFirst: jest.fn(
+        async (a: { where: { orgId: string; subject?: string | null; OR?: Array<{ id?: string; username?: string }> } }) =>
+          rows.find(
+            (r) =>
+              r.orgId === a.where.orgId &&
+              (a.where.subject === undefined || r.subject === a.where.subject) &&
+              (a.where.OR === undefined || a.where.OR.some((o) => o.id === r.id || o.username === r.username)),
+          ) ?? null,
+      ),
+      update: jest.fn(async (a: { where: { id: string }; data: Partial<Row> }) => {
+        const r = rows.find((x) => x.id === a.where.id)!;
+        Object.assign(r, a.data);
+        return r;
+      }),
+    },
+    groupMember: { findMany: jest.fn(async () => []) },
+    userCapabilityOverride: { findMany: jest.fn(async () => []) },
+  };
+  return { svc: new AuthSyncService(prisma as unknown as PrismaService), prisma, rows };
+}
+
+const claims = (over: Partial<KeycloakClaims> = {}): KeycloakClaims => ({
+  sub: 'sub-pat',
+  preferred_username: 'pat@example.org',
+  email: 'pat@example.org',
+  name: 'Pat',
+  // Deliberately wrong: the address decides, not these.
+  org: 'beta',
+  org_role: 'admin',
+  ...over,
+});
+
+describe('principal by address', () => {
+  const SAVED = process.env.GRATIS_TENANCY;
+  beforeEach(() => {
+    process.env.GRATIS_TENANCY = 'multi';
+    resetTenancyModeForTests();
+  });
+  afterEach(() => {
+    if (SAVED === undefined) delete process.env.GRATIS_TENANCY;
+    else process.env.GRATIS_TENANCY = SAVED;
+    resetTenancyModeForTests();
+  });
+
+  it('uses the member row of the address org and ignores the org and role claims', async () => {
+    const { svc } = build([row({ orgRole: 'viewer' })]);
+    const u = await runWithHost(HOST_A, () => svc.upsertFromClaims(claims()));
+    expect(u).toMatchObject({ id: 'm-1', orgId: 'org-a', orgSlug: 'acme', orgRole: 'viewer' });
+  });
+
+  it('gives one login a different principal at each address, even inside the cache window', async () => {
+    const { svc } = build([
+      row({ id: 'm-a', orgId: 'org-a', orgRole: 'admin' }),
+      row({ id: 'm-b', orgId: 'org-b', orgRole: 'viewer' }),
+    ]);
+    const a1 = await runWithHost(HOST_A, () => svc.upsertFromClaims(claims()));
+    const b1 = await runWithHost(HOST_B, () => svc.upsertFromClaims(claims()));
+    const a2 = await runWithHost(HOST_A, () => svc.upsertFromClaims(claims()));
+    expect([a1.id, b1.id, a2.id]).toEqual(['m-a', 'm-b', 'm-a']);
+    expect([a1.orgRole, b1.orgRole]).toEqual(['admin', 'viewer']);
+  });
+
+  it('refuses a login that has no member row here, with the unknown-org words', async () => {
+    const { svc } = build([row({ orgId: 'org-a' })]);
+    await expect(runWithHost(HOST_B, () => svc.upsertFromClaims(claims()))).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+  });
+
+  it('never creates a member row on sign-in', async () => {
+    const { svc, rows } = build([]);
+    await expect(runWithHost(HOST_A, () => svc.upsertFromClaims(claims()))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('takes over a row made before it had a subject, once, by id or by username', async () => {
+    const byUsername = build([row({ id: 'seed-1', subject: null })]);
+    await runWithHost(HOST_A, () => byUsername.svc.upsertFromClaims(claims()));
+    expect(byUsername.rows[0]!.subject).toBe('sub-pat');
+    const byId = build([row({ id: 'sub-pat', username: 'other', subject: null })]);
+    await runWithHost(HOST_A, () => byId.svc.upsertFromClaims(claims()));
+    expect(byId.rows[0]!.subject).toBe('sub-pat');
+  });
+
+  it('does not take over a row that already belongs to another login', async () => {
+    const { svc } = build([row({ subject: 'sub-someone-else' })]);
+    await expect(runWithHost(HOST_A, () => svc.upsertFromClaims(claims()))).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+  });
+
+  it('refuses a disabled or deleted member', async () => {
+    const d = build([row({ disabledAt: new Date(1) })]);
+    await expect(runWithHost(HOST_A, () => d.svc.upsertFromClaims(claims()))).rejects.toThrow(/disabled/);
+    const x = build([row({ deletedAt: new Date(1) })]);
+    await expect(runWithHost(HOST_A, () => x.svc.upsertFromClaims(claims()))).rejects.toThrow(/deleted/);
+  });
+
+  it('disabling the member at one org leaves the other working after invalidate', async () => {
+    const { svc, rows } = build([row({ id: 'm-a', orgId: 'org-a' }), row({ id: 'm-b', orgId: 'org-b' })]);
+    await runWithHost(HOST_A, () => svc.upsertFromClaims(claims()));
+    await runWithHost(HOST_B, () => svc.upsertFromClaims(claims()));
+    rows[0]!.disabledAt = new Date();
+    svc.invalidate('m-a');
+    await expect(runWithHost(HOST_A, () => svc.upsertFromClaims(claims()))).rejects.toThrow(/disabled/);
+    await expect(runWithHost(HOST_B, () => svc.upsertFromClaims(claims()))).resolves.toMatchObject({ id: 'm-b' });
+  });
+
+  it('copies the login name and e-mail to the row but never the role or username', async () => {
+    const { svc, rows } = build([row({ orgRole: 'viewer' })]);
+    await runWithHost(HOST_A, () => svc.upsertFromClaims(claims({ email: 'new@example.org', name: 'Pat New', org_role: 'admin' })));
+    expect(rows[0]).toMatchObject({ email: 'new@example.org', fullName: 'Pat New', orgRole: 'viewer', username: 'pat@example.org' });
+  });
+
+  it('refuses when the org is not available to sign in to', async () => {
+    const { svc } = build([row({ orgId: 'org-a' })]);
+    (ORG_A as { state: string }).state = 'suspended';
+    try {
+      await expect(runWithHost(HOST_A, () => svc.upsertFromClaims(claims()))).rejects.toBeInstanceOf(UnauthorizedException);
+    } finally {
+      (ORG_A as { state: string }).state = 'active';
+    }
+  });
+
+  it('without an address the claims decide, as before', async () => {
+    const { svc } = build([]);
+    await expect(svc.upsertFromClaims(claims({ org: undefined as unknown as string }))).rejects.toThrow(/org/);
+  });
+});
