@@ -104,6 +104,16 @@ class MapChromeTest {
   }
 
   @Test
+  fun scanToFindOpensTheScannerAndCancelClosesIt() {
+    openMap()
+    flow.tap("map.more")
+    flow.tap("more.scan")
+    flow.waitForTag("screen.barcode")
+    flow.tap("barcode.cancel")
+    flow.waitFor(what = "the scanner to close") { !flow.hasTag("screen.barcode") }
+  }
+
+  @Test
   fun theLayersSheetListsTheLayersAsSwitchRows() {
     openMap()
     flow.tap("map.layers")

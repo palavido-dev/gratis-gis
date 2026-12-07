@@ -107,6 +107,8 @@ class FormCaptureViewModel(
   gpsFix: GpsFix? = null,
   /** A related record added from its parent's details; a resumed draft brings its own. */
   parent: RelatedParent? = null,
+  /** A code scanned to find an asset that was not there: a new record's first empty barcode question starts with it. */
+  private val scannedCode: String? = null,
 ) : AndroidViewModel(application) {
 
   private var parent: RelatedParent? = parent
@@ -281,6 +283,10 @@ class FormCaptureViewModel(
           RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, collectionId), layer.dataLayerId, layer.layerKey)
         } else null
         if (p != null && link != null && s.model.find(link.fkColumn) != null) p.applyTo(answers, link) else answers
+      }.let { answers ->
+        val code = scannedCode
+        val target = if (draft == null) firstBarcodeId(s.model.questions) else null
+        if (code != null && target != null && answers[target] == null) JsonObject(answers + (target to JsonPrimitive(code))) else answers
       }
       val snap = s.open(start)
       _state.update {
@@ -745,5 +751,14 @@ class FormCaptureViewModel(
       CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { persist() } }
     }
     super.onCleared()
+  }
+
+  /** The id of the first barcode question outside a repeating group, or null. */
+  private fun firstBarcodeId(questions: List<org.gratisgis.field.feature.forms.model.FormQuestion>): String? {
+    for (q in questions) {
+      if (q.kind == org.gratisgis.field.feature.forms.model.QuestionKind.BARCODE) return q.id
+      if (!q.repeat) firstBarcodeId(q.children)?.let { return it }
+    }
+    return null
   }
 }

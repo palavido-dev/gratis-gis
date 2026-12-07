@@ -126,6 +126,15 @@
     <string name="more_collection_page">Página da coleção, atualizações e rascunhos</string>
     <string name="more_location">Localização e instrumentos</string>
     <string name="more_recent">Salvo hoje</string>
+    <string name="more_scan">Escanear para encontrar</string>
+    <string name="scan_several">Vários itens têm %1$s</string>
+    <string name="scan_none_title">Nada encontrado</string>
+    <string name="scan_none_body">Nenhum item neste telefone tem o código %1$s. Você pode adicionar um com o código já preenchido.</string>
+    <string name="scan_add_new">Adicionar novo item</string>
+    <string name="scan_again">Escanear de novo</string>
+    <string name="scan_close">Fechar</string>
+    <string name="scan_not_downloaded_title">Não está neste telefone</string>
+    <string name="scan_not_downloaded_body">Escanear para encontrar usa a cópia deste telefone. Baixe esta coleção primeiro e escaneie de novo.</string>
     <string name="recent_title">Salvo hoje</string>
     <string name="recent_empty">Nada foi salvo neste telefone hoje.</string>
     <string name="recent_op_insert">Adicionado</string>

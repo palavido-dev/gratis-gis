@@ -102,6 +102,7 @@ import org.gratisgis.field.feature.sync.RelatedLinks
 import org.gratisgis.field.feature.sync.RelatedParent
 import org.gratisgis.field.ui.details.FeatureMode
 import org.gratisgis.field.ui.details.FeatureRef
+import org.gratisgis.field.ui.scan.ScanToFind
 import org.gratisgis.field.ui.formcapture.FormCaptureScreen
 import org.gratisgis.field.ui.formcapture.FormCaptureViewModel
 import org.gratisgis.field.core.design.R as Design
@@ -515,6 +516,9 @@ private fun MapTab(
   val featureRef = remember(featureText) { FeatureRef.fromJson(featureText) }
   var moreOpen by remember { mutableStateOf(false) }
   var recentOpen by remember { mutableStateOf(false) }
+  var scanOpen by rememberSaveable { mutableStateOf(false) }
+  // A code scanned for an asset that was not found, waiting for the new feature it started to be placed.
+  var scanForNew by remember { mutableStateOf<String?>(null) }
   if (moreOpen) {
     MapMoreSheet(
       onDismiss = { moreOpen = false },
@@ -523,6 +527,7 @@ private fun MapTab(
       onOutbox = { open(OutboxDestination) },
       onLocation = { open(LocationInstrumentsDestination) },
       onRecent = { recentOpen = true },
+      onScan = { scanOpen = true },
     )
   }
   if (recentOpen) {
@@ -545,6 +550,13 @@ private fun MapTab(
   val captureState by captureVm.state.collectAsStateWithLifecycle()
   // The same condition shows the map's back arrow: during a Move, a placement or with a sheet open it is hidden.
   val bareMap = pending == null && featureRef == null && captureState.phase == CapturePhase.Idle
+  // A scanned code only waits for the placement it started: if that is cancelled it is let go.
+  LaunchedEffect(captureState.phase, pending) {
+    if (scanForNew != null && captureState.phase == CapturePhase.Idle && pending == null) {
+      kotlinx.coroutines.delay(1500)
+      scanForNew = null
+    }
+  }
   BackHandler(enabled = bareMap) { onLeave() }
 
   val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
@@ -584,7 +596,8 @@ private fun MapTab(
       controller = controller,
       locateRequest = locate,
       onPlaced = { placed ->
-        shownCollection?.let { onPending(PendingPlacement.of(placed, it).toJson()) }
+        shownCollection?.let { onPending(PendingPlacement.of(placed, it).copy(scanned = scanForNew).toJson()) }
+        scanForNew = null
       },
       onOpenLocation = { open(LocationInstrumentsDestination) },
       showAdd = featureRef == null,
@@ -602,6 +615,23 @@ private fun MapTab(
         onOutbox = { open(OutboxDestination) },
         // Under the GPS pill, and clear of the zoom column on the right.
         modifier = Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = 72.dp),
+      )
+    }
+
+    if (scanOpen) {
+      ScanToFind(
+        app = app,
+        collectionId = shownCollection ?: state.selected?.id,
+        onOpen = { hit ->
+          if (hit.lat != null && hit.lon != null) controller.centerOn(LatLon(hit.lat, hit.lon), controller.focusZoom(18.0))
+          val collection = shownCollection ?: state.selected?.id
+          if (collection != null && pending == null) onFeature(FeatureRef(collection, hit.dataLayerId, hit.layerKey, hit.globalId).toJson())
+        },
+        onAddNew = { code ->
+          scanForNew = code
+          captureVm.start()
+        },
+        onClose = { scanOpen = false },
       )
     }
 
@@ -637,6 +667,7 @@ private fun MapTab(
               geometry = pending.geometry,
               gpsFix = pending.fix,
               parent = pending.parentId?.let { RelatedParent(it, pending.parentTitle.orEmpty()) },
+              scannedCode = pending.scanned,
             )
           }
         },

@@ -123,6 +123,15 @@
     <string name="more_collection_page">Seite der Sammlung, Updates und Entwürfe</string>
     <string name="more_location">Standort und Instrumente</string>
     <string name="more_recent">Heute gespeichert</string>
+    <string name="more_scan">Per Scan suchen</string>
+    <string name="scan_several">Mehrere Objekte tragen %1$s</string>
+    <string name="scan_none_title">Nichts gefunden</string>
+    <string name="scan_none_body">Kein Objekt auf diesem Telefon hat den Code %1$s. Sie können eines mit bereits eingetragenem Code hinzufügen.</string>
+    <string name="scan_add_new">Neues Objekt hinzufügen</string>
+    <string name="scan_again">Erneut scannen</string>
+    <string name="scan_close">Schließen</string>
+    <string name="scan_not_downloaded_title">Nicht auf diesem Telefon</string>
+    <string name="scan_not_downloaded_body">Die Suche per Scan durchsucht die Kopie auf diesem Telefon. Laden Sie zuerst diese Sammlung herunter und scannen Sie dann erneut.</string>
     <string name="recent_title">Heute gespeichert</string>
     <string name="recent_empty">Auf diesem Telefon wurde heute nichts gespeichert.</string>
     <string name="recent_op_insert">Hinzugefügt</string>

@@ -126,6 +126,15 @@
     <string name="more_collection_page">Page de la collection, mises à jour et brouillons</string>
     <string name="more_location">Position et instruments</string>
     <string name="more_recent">Enregistré aujourd\'hui</string>
+    <string name="more_scan">Scanner pour trouver</string>
+    <string name="scan_several">Plusieurs éléments portent %1$s</string>
+    <string name="scan_none_title">Rien trouvé</string>
+    <string name="scan_none_body">Aucun élément sur ce téléphone n\'a le code %1$s. Vous pouvez en ajouter un avec le code déjà rempli.</string>
+    <string name="scan_add_new">Ajouter un nouvel élément</string>
+    <string name="scan_again">Scanner de nouveau</string>
+    <string name="scan_close">Fermer</string>
+    <string name="scan_not_downloaded_title">Pas sur ce téléphone</string>
+    <string name="scan_not_downloaded_body">Scanner pour trouver cherche dans la copie de ce téléphone. Téléchargez d\'abord cette collection, puis scannez de nouveau.</string>
     <string name="recent_title">Enregistré aujourd\'hui</string>
     <string name="recent_empty">Rien n\'a été enregistré sur ce téléphone aujourd\'hui.</string>
     <string name="recent_op_insert">Ajouté</string>

@@ -94,7 +94,7 @@ internal fun HeaderChips(waiting: Int, refused: Int, online: Boolean, compact: B
 
 /**
  * The More menu as a bottom sheet of 56dp rows (a small dropdown is hard to
- * hit with gloves): the collection's page, the Outbox, and Location and instruments.
+ * hit with gloves): the collection's page, Scan to find, Saved today, the Outbox, and Location and instruments.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,10 +104,12 @@ fun MapMoreSheet(
   onOutbox: () -> Unit,
   onLocation: () -> Unit,
   onRecent: () -> Unit = {},
+  onScan: () -> Unit = {},
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
     Column(Modifier.padding(bottom = Spacing.s16).testTag("map.more_sheet")) {
       MoreRow(R.string.more_collection_page, FieldIcons.clipboardList, "more.collection") { onDismiss(); onCollectionPage() }
+      MoreRow(R.string.more_scan, FieldIcons.scanBarcode, "more.scan") { onDismiss(); onScan() }
       MoreRow(R.string.more_recent, FieldIcons.listChecks, "more.recent") { onDismiss(); onRecent() }
       MoreRow(Design.string.screen_outbox, FieldIcons.cloudUpload, "more.outbox") { onDismiss(); onOutbox() }
       MoreRow(R.string.more_location, FieldIcons.satellite, "more.location") { onDismiss(); onLocation() }

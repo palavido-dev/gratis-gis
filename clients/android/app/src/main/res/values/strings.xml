@@ -123,6 +123,15 @@
     <string name="more_collection_page">Collection page, updates and drafts</string>
     <string name="more_location">Location and instruments</string>
     <string name="more_recent">Saved today</string>
+    <string name="more_scan">Scan to find</string>
+    <string name="scan_several">Several features carry %1$s</string>
+    <string name="scan_none_title">Nothing found</string>
+    <string name="scan_none_body">No feature on this phone has the code %1$s. You can add one with the code already filled in.</string>
+    <string name="scan_add_new">Add new feature</string>
+    <string name="scan_again">Scan again</string>
+    <string name="scan_close">Close</string>
+    <string name="scan_not_downloaded_title">Not on this phone</string>
+    <string name="scan_not_downloaded_body">Scan to find looks in the copy on this phone. Download this collection first, then scan again.</string>
     <string name="recent_title">Saved today</string>
     <string name="recent_empty">Nothing saved on this phone today.</string>
     <string name="recent_op_insert">Added</string>
