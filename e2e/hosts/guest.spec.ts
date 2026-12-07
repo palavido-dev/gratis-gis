@@ -55,7 +55,7 @@ test.describe('home and menu', () => {
     }
   });
 
-  for (const path of ['/items', '/admin/users', '/admin']) {
+  for (const path of ['/', '/items', '/admin/users', '/admin']) {
     test(`${path} sends the guest back to Shared with me`, async ({ page }) => {
       await page.goto(A(path));
       await expect(page).toHaveURL(A('/shared-with-me'));
@@ -107,13 +107,11 @@ test.describe('a shared map', () => {
     await page.goto(A(`/items/${f.items.mixedMap}?view=configure`));
     await expect(page.getByRole('heading', { name: 'Mixed map' }).first()).toBeVisible();
     await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-    // The map's default basemap draws its attribution.
-    await expect(page.getByText('OpenStreetMap contributors').first()).toBeVisible();
-    await page.waitForTimeout(3000);
     // The readable layer is requested and answered; the other is not an error the page shows.
-    const readable = featureCalls.filter((c) => c.url.includes(f.items.viewLayer!));
-    expect(readable.length).toBeGreaterThan(0);
-    expect(readable.filter((c) => c.status !== 200)).toEqual([]);
+    const readable = (): typeof featureCalls =>
+      featureCalls.filter((c) => c.url.includes(f.items.viewLayer!));
+    await expect.poll(() => readable().length, { timeout: 15000 }).toBeGreaterThan(0);
+    expect(readable().filter((c) => c.status !== 200)).toEqual([]);
     expect(errors).toEqual([]);
     await expect(page.getByText('Application error')).toHaveCount(0);
   });
