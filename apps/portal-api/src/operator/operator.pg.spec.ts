@@ -374,6 +374,64 @@ d('operator interface, multi mode', () => {
     });
   });
 
+  describe('deactivate a login everywhere', () => {
+    async function twoMemberships() {
+      const a = await call(app, 'POST', '/orgs', { body: newOrg(), key: `la-${randomUUID()}` });
+      const b = await call(app, 'POST', '/orgs', { body: newOrg(), key: `lb-${randomUUID()}` });
+      const subject = randomUUID();
+      const email = `multi-${subject.slice(0, 8)}@example.org`;
+      app.realm.add({ id: subject, username: email, email, org: 'x', orgRole: 'viewer' });
+      for (const o of [a.body.orgId, b.body.orgId]) {
+        await pool.query(
+          `insert into "user" (id, org_id, username, email, full_name, org_role, subject) values ($1, $2, $3, $3, 'M', 'viewer', $4)`,
+          [randomUUID(), o, email, subject],
+        );
+      }
+      return { subject, orgs: [a.body.orgId, b.body.orgId] as string[] };
+    }
+
+    it('turns off every membership and the login, once per key', async () => {
+      const { subject, orgs } = await twoMemberships();
+      const key = `deact-${randomUUID()}`;
+      const first = await call(app, 'POST', '/logins/deactivate', { body: { subject }, key });
+      expect(first.status).toBe(200);
+      expect(first.body).toEqual({ deactivated: true, memberships: 2 });
+      const rows = (
+        await pool.query(`select org_id, disabled_at from "user" where subject = $1`, [subject])
+      ).rows;
+      expect(rows).toHaveLength(2);
+      for (const r of rows) expect(r.disabled_at).not.toBeNull();
+      expect(app.realm.users.get(subject)?.enabled).toBe(false);
+      const audit = (
+        await pool.query(
+          `select org_id from admin_audit_event where action = 'operator.login.deactivate' and org_id = any($1)`,
+          [orgs],
+        )
+      ).rows;
+      expect(audit).toHaveLength(2);
+      const again = await call(app, 'POST', '/logins/deactivate', { body: { subject }, key });
+      expect(again.status).toBe(200);
+      expect(again.body).toEqual(first.body);
+    });
+
+    it('refuses an unknown subject and a missing key', async () => {
+      const unknown = await call(app, 'POST', '/logins/deactivate', {
+        body: { subject: randomUUID() },
+        key: `deact-${randomUUID()}`,
+      });
+      expect(unknown.status).toBe(404);
+      const nokey = await call(app, 'POST', '/logins/deactivate', {
+        body: { subject: randomUUID() },
+      });
+      expect(nokey.status).toBe(400);
+      const bad = await call(app, 'POST', '/logins/deactivate', {
+        body: { subject: 'x' },
+        key: `deact-${randomUUID()}`,
+      });
+      expect(bad.status).toBe(400);
+    });
+  });
+
   describe('a failure part way', () => {
     it('leaves the org in provisioning and unusable, then finishes on the same key', async () => {
       const body = newOrg();
