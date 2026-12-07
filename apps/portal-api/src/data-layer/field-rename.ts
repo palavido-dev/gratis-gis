@@ -9,15 +9,21 @@ interface LayerLike {
 
 const NAME_RE = /^[a-z_][a-z0-9_]*$/i;
 
+export const NEW_NAME_RULE =
+  'The new name uses letters, digits and underscores, starts with a letter, and cannot start with an underscore.';
+
+/** A name a field may be renamed to; also what keeps odd keys such as __proto__ out. */
+export function isValidNewFieldName(name: string): boolean {
+  return NAME_RE.test(name) && !name.startsWith('_');
+}
+
 /** Why a rename cannot go ahead, or null when it can. */
 export function renameProblem(
   fields: ReadonlyArray<{ name: string }>,
   from: string,
   to: string,
 ): string | null {
-  if (!NAME_RE.test(to) || to.startsWith('_')) {
-    return 'The new name uses letters, digits and underscores, starts with a letter, and cannot start with an underscore.';
-  }
+  if (!isValidNewFieldName(to)) return NEW_NAME_RULE;
   if (!fields.some((f) => f.name === from)) {
     return `This layer has no field called "${from}".`;
   }
@@ -62,8 +68,11 @@ export function moveFieldValue(
   to: string,
   keepExisting = false,
 ): Record<string, unknown> {
-  const out = { ...props };
-  if (!keepExisting || !Object.prototype.hasOwnProperty.call(out, to)) out[to] = props[from];
-  delete out[from];
-  return out;
+  // Built with fromEntries, which defines own properties and never
+  // reaches the prototype setter, whatever the key is.
+  const has = Object.prototype.hasOwnProperty.call(props, to);
+  const entries = Object.entries(props).filter(([k]) => k !== from && k !== to);
+  const keep = keepExisting && has;
+  entries.push([to, keep ? props[to] : props[from]]);
+  return Object.fromEntries(entries);
 }

@@ -78,7 +78,7 @@ import type { ItemWithShares } from '../expressions/expression-data.js';
 import type { TileComputed } from '../engine/data-layer.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
-import { renameProblem, withFieldRenamed } from './field-rename.js';
+import { isValidNewFieldName, NEW_NAME_RULE, renameProblem, withFieldRenamed } from './field-rename.js';
 import { ItemsService } from '../items/items.service.js';
 import {
   SharingService,
@@ -2181,6 +2181,9 @@ export class DataLayerFeaturesController {
     const layerFields = layer.fields ?? [];
     // A save that stopped partway leaves the new name in the schema and
     // some rows under the old one; the same request then finishes the job.
+    if (!isValidNewFieldName(body.to) || !isValidNewFieldName(body.from.replace(/^_+/, 'x'))) {
+      throw new BadRequestException(NEW_NAME_RULE);
+    }
     const resuming =
       layerFields.some((f) => f.name === body.to) && !layerFields.some((f) => f.name === body.from);
     if (!resuming) {
