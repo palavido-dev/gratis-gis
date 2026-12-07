@@ -38,7 +38,7 @@ export interface ArchiveUser {
   username: string;
   email: string;
   fullName: string;
-  orgRole: 'viewer' | 'contributor' | 'admin';
+  orgRole: 'guest' | 'viewer' | 'contributor' | 'admin';
   avatarUrl: string | null;
   createdAt: string;
   lastSeenAt: string | null;

@@ -23,6 +23,8 @@ enum OrgRole {
   viewer
   contributor
   admin
+  /// Member of the host with a limited role; see guest-role-design.md.
+  guest
 }
 
 enum GroupAccess {

@@ -128,7 +128,7 @@ export function parseUsers(raw: unknown): ArchiveUser[] {
       username: str(r.username, `${w} username`, 320),
       email: str(r.email, `${w} email`, 320),
       fullName: str(r.fullName ?? '', `${w} fullName`, 500),
-      orgRole: oneOf(r.orgRole, ['viewer', 'contributor', 'admin'] as const, `${w} orgRole`),
+      orgRole: oneOf(r.orgRole, ['guest', 'viewer', 'contributor', 'admin'] as const, `${w} orgRole`),
       avatarUrl: strOrNull(r.avatarUrl, `${w} avatarUrl`),
       createdAt: date(r.createdAt, `${w} createdAt`),
       lastSeenAt: dateOrNull(r.lastSeenAt, `${w} lastSeenAt`),

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { assertMayHaveGuest } from '../common/guest-role.js';
 import {
   BadRequestException,
   Body,
@@ -86,14 +87,14 @@ export type AdminUserRep = KeycloakUserRep & {
   localId?: string | null;
 };
 
-type OrgRole = 'viewer' | 'contributor' | 'admin';
+type OrgRole = 'guest' | 'viewer' | 'contributor' | 'admin';
 
 class InviteUserDto {
   @IsString() @MinLength(2) @MaxLength(60) username!: string;
   @IsEmail() email!: string;
   @IsOptional() @IsString() @MaxLength(60) firstName?: string;
   @IsOptional() @IsString() @MaxLength(60) lastName?: string;
-  @IsOptional() @IsEnum(['viewer', 'contributor', 'admin']) orgRole?: OrgRole;
+  @IsOptional() @IsEnum(['guest', 'viewer', 'contributor', 'admin']) orgRole?: OrgRole;
   /** Defaults to true: the normal invitation flow. */
   @IsOptional() @IsBoolean() sendSetupEmail?: boolean;
 }
@@ -111,7 +112,7 @@ class UpdateUserDto {
   @IsOptional() @IsString() @MaxLength(60) lastName?: string;
   @IsOptional() @IsEmail() email?: string;
   @IsOptional() @IsBoolean() enabled?: boolean;
-  @IsOptional() @IsEnum(['viewer', 'contributor', 'admin']) orgRole?: OrgRole;
+  @IsOptional() @IsEnum(['guest', 'viewer', 'contributor', 'admin']) orgRole?: OrgRole;
   /**
    * Optional auto-disable timestamp (#85). ISO date string sets,
    * null clears, omit to leave untouched. Refused for org admins
@@ -122,7 +123,8 @@ class UpdateUserDto {
 }
 
 /** Role order, used to tell a demotion from a promotion. */
-const ROLE_RANK: Record<'viewer' | 'contributor' | 'admin', number> = {
+const ROLE_RANK: Record<'guest' | 'viewer' | 'contributor' | 'admin', number> = {
+  guest: -1,
   viewer: 0,
   contributor: 1,
   admin: 2,
@@ -1269,7 +1271,7 @@ export class AdminUsersController {
     localUser: {
       id: string;
       orgId: string;
-      orgRole: 'viewer' | 'contributor' | 'admin';
+      orgRole: 'guest' | 'viewer' | 'contributor' | 'admin';
       isProtected: boolean;
       username: string;
     } | null;
@@ -1354,7 +1356,7 @@ export class AdminUsersController {
     me: AuthUser,
     targetId: string,
     intent: {
-      orgRole?: 'viewer' | 'contributor' | 'admin';
+      orgRole?: 'guest' | 'viewer' | 'contributor' | 'admin';
       enabled?: boolean;
       autoDisableAt?: string | null;
       kind?: 'delete';
@@ -1362,6 +1364,7 @@ export class AdminUsersController {
   ): Promise<Awaited<ReturnType<AdminUsersController['loadTarget']>>> {
     const target = await this.loadTarget(me, targetId);
     const { localUser, isSelf } = target;
+    await assertMayHaveGuest(this.prisma, me.orgId, intent.orgRole, localUser?.orgRole);
 
     // (1) Protected master admin: untouchable through any API
     // surface. The error message is intentionally generic so we
@@ -1543,7 +1546,7 @@ export interface UserAccessResponse {
     username: string;
     fullName: string | null;
     email: string;
-    orgRole: 'viewer' | 'contributor' | 'admin';
+    orgRole: 'guest' | 'viewer' | 'contributor' | 'admin';
   };
   /** Items this user owns. Cannot be revoked here: use reassign. */
   owned: Array<UserAccessItemRow>;

@@ -87,7 +87,7 @@ export interface KeycloakUserCreateInput {
   /** Optional initial org role attribute; stored as user attribute
    *  `org_role` since Keycloak doesn't have a first-class role field
    *  mapping here without custom mappers. */
-  orgRole?: 'viewer' | 'contributor' | 'admin';
+  orgRole?: 'guest' | 'viewer' | 'contributor' | 'admin';
   /** Optional org slug; stored on the user attribute `org`. */
   org?: string;
   enabled?: boolean;
@@ -100,7 +100,7 @@ export interface KeycloakUserUpdateInput {
   lastName?: string;
   email?: string;
   enabled?: boolean;
-  orgRole?: 'viewer' | 'contributor' | 'admin';
+  orgRole?: 'guest' | 'viewer' | 'contributor' | 'admin';
 }
 
 /** Longest any one call to Keycloak may take when provisioning, well under the call lease. */
