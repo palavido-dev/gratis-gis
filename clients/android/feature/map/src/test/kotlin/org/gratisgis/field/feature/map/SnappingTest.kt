@@ -73,4 +73,24 @@ class SnappingTest {
     val hit = Snapping.nearest(110f, 0f, listOf(line), 12f, project, unproject)
     assertEquals(Snapping.Kind.Vertex, hit?.kind)
   }
+
+  @Test fun drawingShapeSkipsTheLastVertexAndLastEdge() {
+    val v = listOf(LatLon(0.0, 0.0), LatLon(0.0, 1.0), LatLon(1.0, 1.0), LatLon(1.0, 0.0))
+    val s = Snapping.drawingShape(v)!!
+    assertEquals(v.dropLast(1), s.vertices)
+    assertEquals(listOf(v[0] to v[1], v[1] to v[2]), s.edges)
+    assertNull(Snapping.drawingShape(emptyList()))
+    assertNull(Snapping.drawingShape(listOf(LatLon(0.0, 0.0))))
+    assertEquals(0, Snapping.drawingShape(listOf(LatLon(0.0, 0.0), LatLon(1.0, 1.0)))!!.edges.size)
+  }
+
+  @Test fun aPolygonClosesOnItsFirstVertex() {
+    val v = listOf(LatLon(0.0, 0.0), LatLon(0.0, 1.0), LatLon(1.0, 1.0), LatLon(1.0, 0.0))
+    val hit = Snapping.nearest(1f, -1f, listOf(Snapping.drawingShape(v)!!), 12f, project, unproject)
+    assertEquals(Snapping.Hit(v[0], Snapping.Kind.Vertex), hit)
+  }
+
+  @Test fun roundingIsNineDecimals() {
+    assertEquals(LatLon(1.123456789, -2.987654321), Snapping.round(LatLon(1.1234567891234, -2.9876543209876)))
+  }
 }
