@@ -35,7 +35,8 @@ import {
   Undo2,
 } from 'lucide-react';
 import { NavigatePanel, requestCompassAccess } from './navigate-panel';
-import { MapFeatureSnapper, SNAP_MARKER_COLOR, type SnapMap } from '@/lib/map-snap';
+import { templateColorFor } from '@/lib/field-template-color';
+import { MapFeatureSnapper, SNAP_MARKER_COLOR, roundCoord, type SnapMap } from '@/lib/map-snap';
 import { formatArea, formatLength, lineLengthMeters, ringAreaSquareMeters } from '@/lib/measure';
 import { DRAW_COORD_PRECISION } from '../map/use-terra-draw';
 import * as maplibregl from 'maplibre-gl';
@@ -1990,10 +1991,10 @@ export function FieldRuntime({
 
   /**
    * Start collecting with a template. The form opens straight away for
-   * every geometry, as in ArcGIS Field Maps: the centre pin gives a
-   * point its first position and a line or polygon its first vertex,
-   * and the form moves the point (Update point) or adds the next vertex
-   * (Add vertex). There is no armed template and no Finish footer.
+   * every geometry, as in ArcGIS Field Maps. A new point is "Not set"
+   * and a new line or polygon has no vertex until the form's Add point /
+   * Add vertex puts one at the centre pin; Update point / Update vertex
+   * then moves it. There is no armed template and no Finish footer.
    */
   const startCollect = useCallback(
     (tpl: FieldTemplate) => {
@@ -2027,13 +2028,7 @@ export function FieldRuntime({
   const toggleFollowRef = useRef(gps.toggleFollow);
   toggleFollowRef.current = gps.toggleFollow;
 
-  const pinColor =
-    templates.find(
-      (tpl) =>
-        formModal !== null &&
-        tpl.layer.dataLayerId === formModal.layer.dataLayerId &&
-        tpl.layer.layerKey === formModal.layer.layerKey,
-    )?.color ?? '#0f766e';
+  const pinColor = templateColorFor(templates, formModal) ?? '#0f766e';
   const addFormGeometry =
     formModal !== null && formModal.mode === 'add' ? formModal.layer.geometryType : null;
   const pointFormOpen = addFormGeometry === 'point';
@@ -2052,6 +2047,11 @@ export function FieldRuntime({
       centerSnapperRef.current = null;
     };
   }, [liveMap]);
+  // The line or polygon being drawn, which no map layer draws yet: the
+  // pin snaps onto its vertices and edges too, so a line can end on its
+  // own first vertex.
+  const pendingVerticesRef = useRef(pendingVertices);
+  pendingVerticesRef.current = pendingVertices;
   /** Where a screen point snaps, or null when snapping is off or nothing
    *  is near. Draws the snap marker, or clears it. */
   const snapAt = useCallback((x: number, y: number): [number, number] | null => {
@@ -2061,7 +2061,10 @@ export function FieldRuntime({
       snapper.clearLive();
       return null;
     }
-    return snapper.snap({ containerX: x, containerY: y }) ?? null;
+    const gt = formModalRef.current?.layer.geometryType;
+    const drawing =
+      gt === 'line' || gt === 'polygon' ? drawingSnapTargets(pendingVerticesRef.current) : [];
+    return snapper.snap({ containerX: x, containerY: y }, { extra: drawing }) ?? null;
   }, []);
 
   /** Where the pin puts a point or a vertex: the GPS fix while the map
@@ -2074,7 +2077,9 @@ export function FieldRuntime({
     if (gpsFollowRef.current && fix) return [fix.lon, fix.lat];
     const c = map.getCenter();
     const p = map.project(c);
-    return snapAt(p.x, p.y) ?? [c.lng, c.lat];
+    // Rounded as a snap is, so a vertex snapped back onto this one
+    // later is the same coordinate, not one a few nanodegrees off.
+    return snapAt(p.x, p.y) ?? roundCoord([c.lng, c.lat], DRAW_COORD_PRECISION);
   }, [snapAt]);
 
   /** Update point: the point goes where the pin is, marked on the map. */
@@ -2200,7 +2205,7 @@ export function FieldRuntime({
   }, [pinActive, liveMap, snapAt]);
   useEffect(() => {
     refreshPinSnapRef.current();
-  }, [snapping, gps.follow]);
+  }, [snapping, gps.follow, pendingVertices]);
   useEffect(() => {
     if (!liveMap) return;
     const onDragStart = (e: { originalEvent?: unknown }) => {
@@ -4330,6 +4335,19 @@ interface VertexControl {
 function shapeMeasure(verts: Array<[number, number]>, isPolygon: boolean): string | null {
   if (isPolygon) return verts.length >= 3 ? formatArea(ringAreaSquareMeters(verts)) : null;
   return verts.length >= 2 ? formatLength(lineLengthMeters(verts)) : null;
+}
+
+/**
+ * What the pin can snap to on a shape still being drawn: every vertex
+ * but the last, and every edge but the last one. The pin sits on the
+ * last vertex right after Add vertex, and a repeat vertex adds nothing.
+ */
+function drawingSnapTargets(verts: Array<[number, number]>): GeoJSON.Geometry[] {
+  const earlier = verts.slice(0, -1);
+  const out: GeoJSON.Geometry[] = [];
+  if (earlier.length >= 1) out.push({ type: 'MultiPoint', coordinates: earlier });
+  if (earlier.length >= 2) out.push({ type: 'LineString', coordinates: earlier });
+  return out;
 }
 
 /** A line or polygon from its vertices, or null with too few. A
