@@ -150,6 +150,15 @@ d(
         );
       });
 
+      it('lists only the pending invitations of the caller org', async () => {
+        const r = await api(state.app.baseUrl, state.fx.A.users.admin, 'GET', '/api/admin/org-invites', undefined, {
+          'x-forwarded-host': hostOf(state.fx.A.slug),
+        });
+        expect(r.status).toBe(200);
+        expect(r.text).toContain(`invitee-${state.fx.A.slug}@example.test`);
+        expect(r.text).not.toContain(`invitee-${state.fx.B.slug}@example.test`);
+      });
+
       it('is refused at an address that is not the invited org, and for another e-mail', async () => {
         expect((await accept(login(), state.fx.B.slug)).status).toBe(400);
         expect((await accept(login({ email: 'other@invite.test' }), state.fx.A.slug)).status).toBe(400);

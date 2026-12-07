@@ -1042,7 +1042,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   // Invitations: the lists and revokes are the caller's own org; sending
   // needs working mail, and accepting is covered over HTTP in
   // isolation.hosts.pg.spec.ts and in org-invite.service.spec.ts.
-  'GET /api/admin/org-invites': list(),
+  'GET /api/admin/org-invites': skip('org-private', 'answers only on an install serving many organizations (404 otherwise); the own-org-only list is checked in isolation.hosts.pg.spec.ts'),
   'POST /api/admin/org-invites': skip('org-private', 'needs a mail server; see org-invite.service.spec.ts'),
   'DELETE /api/admin/org-invites/:id': write({ params: { id: '=00000000-0000-4000-8000-000000000001' } }),
   'POST /api/org-invites/accept': skip('no-tenant-data', 'answers only at the invited org address, one refusal for every bad case; see isolation.hosts.pg.spec.ts'),
