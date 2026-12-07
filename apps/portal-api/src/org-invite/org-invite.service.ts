@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import type { OrgRole } from '@prisma/client';
+
+import { isAdminTierLocked } from '../admin/admin-tier-lock.js';
+import type { AuthUser } from '../auth/auth-sync.service.js';
+import type { KeycloakClaims } from '../auth/jwt.strategy.js';
+import { runAsOrg } from '../common/tenant-context.js';
+import { orgBaseUrl, type RequestHost } from '../common/tenant-host.js';
+import { EmailTransport } from '../notifications/email-transport.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+/** How long an invitation can be accepted. */
+export const INVITE_TTL_MS = 14 * 24 * 60 * 60_000;
+
+/** The one refusal for an invitation that cannot be used, whatever the reason. */
+export const INVITE_NOT_VALID = 'This invitation is not valid.';
+
+export function hashInviteToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+export function normalizeInviteEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+/**
+ * Invitations to join an organization.
+ *
+ * Sending one creates nothing in the login system and answers the same
+ * whether or not the address already has a login or is already a
+ * member. The person accepts with their own login, at the organization's
+ * own address; the member row is made only when that login's verified
+ * e-mail equals the invited address. The link carries a random token;
+ * only its hash is stored.
+ */
+@Injectable()
+export class OrgInviteService {
+  private readonly log = new Logger(OrgInviteService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mail: EmailTransport,
+  ) {}
+
+  async invite(me: AuthUser, emailRaw: string, role: OrgRole): Promise<void> {
+    if (role === 'admin' && isAdminTierLocked()) {
+      throw new ForbiddenException(
+        'This portal is in public-testing mode; new admin accounts cannot be created.',
+      );
+    }
+    // Fails the same way for every address, so it reveals nothing.
+    if (!(await this.mail.isAvailable())) {
+      throw new ServiceUnavailableException('E-mail is not set up, so an invitation cannot be sent.');
+    }
+    const email = normalizeInviteEmail(emailRaw);
+    const member = await this.prisma.user.findFirst({
+      where: { orgId: me.orgId, email: { equals: email, mode: 'insensitive' }, deletedAt: null },
+      select: { id: true },
+    });
+    if (member) return; // same answer, nothing sent
+
+    const token = randomBytes(32).toString('base64url');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.orgInvite.updateMany({
+        where: { orgId: me.orgId, email, state: 'pending' },
+        data: { state: 'revoked' },
+      });
+      await tx.orgInvite.create({
+        data: {
+          orgId: me.orgId,
+          email,
+          orgRole: role,
+          tokenHash: hashInviteToken(token),
+          invitedBy: me.id,
+          expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+        },
+      });
+    });
+    const link = `${orgBaseUrl(me.orgSlug)}/invite/accept?token=${encodeURIComponent(token)}`;
+    try {
+      await this.mail.send({
+        to: email,
+        subject: 'You are invited to join an organization',
+        text: [
+          'You have been invited to join an organization.',
+          '',
+          `Open this link and sign in with ${email} to accept:`,
+          link,
+          '',
+          'The link works for 14 days. If you did not expect this, you can ignore this message.',
+        ].join('\n'),
+        html:
+          '<p>You have been invited to join an organization.</p>' +
+          `<p>Open this link and sign in with ${escapeHtml(email)} to accept:</p>` +
+          `<p><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>` +
+          '<p>The link works for 14 days. If you did not expect this, you can ignore this message.</p>',
+      });
+    } catch (err) {
+      this.log.warn(`invitation mail failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  async listPending(me: AuthUser) {
+    return this.prisma.orgInvite.findMany({
+      where: { orgId: me.orgId, state: 'pending', expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, email: true, orgRole: true, createdAt: true, expiresAt: true },
+      take: 500,
+    });
+  }
+
+  async revoke(me: AuthUser, id: string): Promise<void> {
+    const r = await this.prisma.orgInvite.updateMany({
+      where: { id, orgId: me.orgId, state: 'pending' },
+      data: { state: 'revoked' },
+    });
+    if (r.count !== 1) throw new NotFoundException('Invitation not found.');
+  }
+
+  /**
+   * Accept an invitation as a signed-in login. The invitation must be
+   * for the organization at this address, still pending and unexpired,
+   * and the login's e-mail must be verified and equal the invited one.
+   * Every other case gets the one refusal.
+   */
+  async accept(host: RequestHost, login: KeycloakClaims, token: string): Promise<{ orgSlug: string }> {
+    const refuse = (): never => {
+      throw new BadRequestException(INVITE_NOT_VALID);
+    };
+    if (login.email_verified !== true || typeof login.email !== 'string') refuse();
+    const email = normalizeInviteEmail(login.email!);
+    return runAsOrg(host.orgId, async () =>
+      this.prisma.$transaction(async (tx) => {
+        const invite = await tx.orgInvite.findFirst({
+          where: { tokenHash: hashInviteToken(token), orgId: host.orgId, state: 'pending' },
+        });
+        if (!invite || invite.expiresAt.getTime() <= Date.now() || invite.email !== email) return refuse();
+
+        const existing = await tx.user.findFirst({
+          where: { orgId: host.orgId, subject: login.sub },
+          select: { id: true },
+        });
+        const taken = await tx.orgInvite.updateMany({
+          where: { id: invite.id, state: 'pending' },
+          data: { state: 'accepted', acceptedAt: new Date(), acceptedSubject: login.sub },
+        });
+        if (taken.count !== 1) return refuse();
+        if (!existing) {
+          const clash = await tx.user.findFirst({
+            where: { orgId: host.orgId, username: email },
+            select: { id: true },
+          });
+          if (clash) return refuse();
+          await tx.user.create({
+            data: {
+              id: randomUUID(),
+              orgId: host.orgId,
+              username: email,
+              subject: login.sub,
+              email,
+              fullName: login.name || email,
+              orgRole: invite.orgRole,
+            },
+          });
+        }
+        return { orgSlug: host.slug };
+      }),
+    );
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
