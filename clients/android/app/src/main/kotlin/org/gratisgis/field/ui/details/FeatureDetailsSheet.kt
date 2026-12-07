@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -50,6 +53,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
  * layer's swatch, name and a "Queued" pill while an edit waits to be
  * sent; the attribute rows; Edit, Move and Delete in the footer.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun FeatureDetailsSheet(
   viewModel: FeatureDetailsViewModel,
@@ -113,9 +117,27 @@ fun FeatureDetailsSheet(
         s.loading -> Text(stringResource(R.string.details_loading))
         s.missing -> Text(stringResource(R.string.details_missing), modifier = Modifier.testTag("feature.details.missing"))
         else -> {
+          val scope = androidx.compose.runtime.rememberCoroutineScope()
+          val requesters = androidx.compose.runtime.remember { HashMap<String, androidx.compose.foundation.relocation.BringIntoViewRequester>() }
+          val cardRequesters = s.related.associate { it.link.childLayerKey to requesters.getOrPut(it.link.childLayerKey) { androidx.compose.foundation.relocation.BringIntoViewRequester() } }
           Column(
             Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
           ) {
+            if (s.related.isNotEmpty()) {
+              // Chips at the top that jump to each related table's card, as the web field app has them.
+              Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = Spacing.s8).testTag("feature.related.chips"),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
+              ) {
+                s.related.forEach { section ->
+                  androidx.compose.material3.AssistChip(
+                    onClick = { scope.launch { cardRequesters[section.link.childLayerKey]?.bringIntoView() } },
+                    label = { Text(if (section.capped) "${section.link.label} ${section.count}+" else "${section.link.label} ${section.count}") },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("feature.related.chip.${section.link.childLayerKey}"),
+                  )
+                }
+              }
+            }
             if (s.photos.isNotEmpty()) {
               PhotoStrip(s.photos, onOpen = { openPhoto = it }, modifier = Modifier.padding(vertical = Spacing.s8))
               HorizontalDivider()
@@ -143,7 +165,9 @@ fun FeatureDetailsSheet(
                 formatDateTime = viewModel::formatDateTime,
                 onOpen = { row -> onOpenRelated(section.link, row) },
                 onAdd = { onAddRelated(section.link) },
-                modifier = Modifier.padding(top = Spacing.s12),
+                modifier = Modifier.padding(top = Spacing.s12).let { m ->
+                  cardRequesters[section.link.childLayerKey]?.let { m.bringIntoViewRequester(it) } ?: m
+                },
               )
             }
           }
@@ -220,16 +244,38 @@ fun FeatureDetailsSheet(
   }
 
   if (s.confirmDelete) {
+    val warning = s.deleteWarning
     AlertDialog(
       onDismissRequest = viewModel::cancelDelete,
-      title = { Text(stringResource(R.string.details_delete_title)) },
-      text = { Text(stringResource(R.string.details_delete_body)) },
+      title = {
+        Text(stringResource(if (warning is DeleteWarning.Blocked) R.string.details_delete_blocked_title else R.string.details_delete_title))
+      },
+      text = {
+        when (warning) {
+          DeleteWarning.Plain -> Text(stringResource(R.string.details_delete_body))
+          is DeleteWarning.Blocked -> Text(
+            stringResource(R.string.details_delete_blocked_body, warning.label, warning.count),
+            modifier = Modifier.testTag("feature.delete.blocked"),
+          )
+          is DeleteWarning.Related -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.testTag("feature.delete.related")) {
+            Text(stringResource(R.string.details_delete_body))
+            if (warning.tables.isNotEmpty()) {
+              Text(stringResource(R.string.details_delete_related, warning.tables.joinToString(", ") { (label, n) -> "$label ($n)" }))
+            }
+            if (warning.unknown) Text(stringResource(R.string.details_delete_related_unknown))
+          }
+        }
+      },
       confirmButton = {
-        TextButton(
-          onClick = { viewModel.delete(onDeleted) },
-          colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-          modifier = Modifier.heightIn(min = 56.dp).testTag("feature.delete.confirm"),
-        ) { Text(stringResource(R.string.details_delete)) }
+        if (warning !is DeleteWarning.Blocked) {
+          TextButton(
+            onClick = { viewModel.delete(onDeleted) },
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.heightIn(min = 56.dp).testTag("feature.delete.confirm"),
+          ) {
+            Text(stringResource(if (warning is DeleteWarning.Related) R.string.details_delete_all else R.string.details_delete))
+          }
+        }
       },
       dismissButton = {
         TextButton(onClick = viewModel::cancelDelete, modifier = Modifier.heightIn(min = 56.dp).testTag("feature.delete.cancel")) {

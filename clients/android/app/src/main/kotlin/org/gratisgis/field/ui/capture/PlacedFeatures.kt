@@ -35,6 +35,9 @@ data class PendingPlacement(
    * form view model is never one a closed form left behind.
    */
   val openId: String = UUID.randomUUID().toString(),
+  /** A related record placed from its parent's details: the parent's global id and title (see RelatedParent). */
+  val parentId: String? = null,
+  val parentTitle: String? = null,
 ) {
   fun toJson(): String = buildJsonObject {
     put("id", id)
@@ -55,6 +58,8 @@ data class PendingPlacement(
     )
     put("fix", fix?.toEngineJson() ?: JsonNull)
     put("openId", openId)
+    parentId?.let { put("parentId", it) }
+    parentTitle?.let { put("parentTitle", it) }
   }.toString()
 
   companion object {
@@ -101,6 +106,8 @@ data class PendingPlacement(
           ?: JsonObject(emptyMap()),
         fix = (o["fix"] as? JsonObject)?.let(GpsFix::fromEngineJson),
         openId = o["openId"]!!.jsonPrimitive.content,
+        parentId = (o["parentId"] as? kotlinx.serialization.json.JsonPrimitive)?.content,
+        parentTitle = (o["parentTitle"] as? kotlinx.serialization.json.JsonPrimitive)?.content,
       )
     }.getOrNull()
   }

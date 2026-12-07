@@ -575,6 +575,7 @@ private fun MapTab(
         onTakePhoto = { target -> open(CameraDestination.from(target)) },
         onPanelHeightChange = { panelHeight = it },
         onAddRelated = { open(it) },
+        onPlaceRelated = { onPending(it.toJson()) },
       )
     }
 
@@ -597,6 +598,7 @@ private fun MapTab(
               existingDraftId = pending.id,
               geometry = pending.geometry,
               gpsFix = pending.fix,
+              parent = pending.parentId?.let { RelatedParent(it, pending.parentTitle.orEmpty()) },
             )
           }
         },

@@ -52,6 +52,7 @@ When the feature has related tables (sampling visits under a site, for
 example), its details show one card per table with the count and the
 newest three records. **See all** lists the rest. A record you added on
 this phone and has not been sent yet comes first, marked **Not sent**.
+The chips above the details (**Sampling visits 11**) jump to each card.
 
 The button under each card is named for what you add, such as **Add
 sampling visit**. The form that opens says which feature the record is
@@ -59,16 +60,28 @@ for (**For SW-03 Outfall**), and the link to the feature is filled in
 for you, offline too. When you submit you are back on the feature and
 the new record is in its card.
 
+A related layer that has points (photo points around a site, for
+example) opens its form on the map instead. The point starts at your GPS
+fix, or on the feature when there is no fix yet, and you can move it
+before you submit. A related layer of lines or polygons is listed but
+cannot be added from the details yet: use the browser for those.
+
 Tap a related record to open its details; **Back** returns to the
 feature. Related tables are only added from their feature, so they are
-not offered as forms of their own. A related layer that has a shape is
-listed but cannot be added from the details yet: use the browser for
-those.
+not offered as forms of their own.
 
 ## Delete
 
 **Delete** asks first. The feature leaves the map at once and is deleted
 on the portal when the edit uploads.
+
+When the feature has related records, the question says which go with
+it (**Sampling visits (3)**) and the button reads **Delete all**. If the
+phone is offline and the collection is not downloaded, it says that
+related records you cannot see now are deleted too. Related records you
+added on the phone and have not sent are dropped with it. A related
+table can be set to refuse the delete while it still has records: the
+question then says so, and you delete those records first.
 
 ## The edit window
 

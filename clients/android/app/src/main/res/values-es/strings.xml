@@ -156,4 +156,10 @@
     <string name="related_add">Añadir: %1$s</string>
     <string name="related_parent_banner">Para %1$s</string>
     <string name="related_link_gone">Esta tabla ya no está vinculada al registro bajo el que se añadió. Actualice la colección e inténtelo de nuevo.</string>
+    <string name="details_delete_related">Estos registros relacionados se eliminan con él: %1$s.</string>
+    <string name="details_delete_related_unknown">Sus registros relacionados se eliminan con él, incluidos los que este teléfono no puede ver ahora.</string>
+    <string name="details_delete_all">Eliminar todo</string>
+    <string name="details_delete_blocked_title">Aún no se puede eliminar este elemento</string>
+    <string name="details_delete_blocked_body">Tiene %2$d registros en %1$s, y esa tabla no permite eliminar un elemento que aún los tenga. Elimínelos primero.</string>
+    <string name="related_need_place">Esperando una posición GPS para colocarlo. Inténtelo de nuevo en un momento.</string>
 </resources>

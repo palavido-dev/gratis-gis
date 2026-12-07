@@ -51,16 +51,17 @@ class RelatedSectionsLoader(private val app: FieldApplication) {
     val downloaded = row != null && row.downloadedAt != null && account.ownsCollection(row)
     val live = if (downloaded) null else fetchLive(ref)
     links.map { link ->
-      // Adding here opens a form with no map, so it is offered on related tables; a related layer with a
-      // shape needs a place and is added on the map (not yet).
+      // A related table's form opens on its own screen; a related point is placed on the map at the GPS fix,
+      // else on its parent, and can be moved there. A related line or polygon is not added from here yet.
       val childLayer = app.db.layers().get(ref.collectionId, link.dataLayerId, link.childLayerKey)
-        ?.takeIf { it.geometryType == null }
+        ?.takeIf { it.geometryType == null || org.gratisgis.field.feature.map.GeometryKind.from(it.geometryType) == org.gratisgis.field.feature.map.GeometryKind.Point }
       val mine = queue.filter { it.dataLayerId == link.dataLayerId && it.layerKey == link.childLayerKey }
       val pending = unsentInserts(mine, link, ref.globalId)
       val pendingIds = pending.map { it.globalId }.toSet()
       if (downloaded) {
         val edits = mine.filter(QueuedEdits::counts).groupBy { it.globalId }
-        val rows = app.db.features().forLayer(ref.collectionId, link.dataLayerId, link.childLayerKey)
+        // Only the rows that mention the parent's key are read, then checked exactly.
+        val rows = app.db.features().forLayerMentioning(ref.collectionId, link.dataLayerId, link.childLayerKey, RelatedLinks.likeText(ref.globalId))
           .filter { it.globalId !in pendingIds }
           .mapNotNull { f ->
             val text = edits[f.globalId]?.let { e ->

@@ -105,4 +105,25 @@ class RelatedLinksTest {
     assertEquals(CollectionEntry.Map, CollectionEntryRules.resolve(data, readOnly, links))
     assertEquals(CollectionEntry.Form, CollectionEntryRules.resolve(data, readOnly))
   }
+
+  @Test
+  fun aDeleteTakesEveryTableButKeep() {
+    val links = RelatedLinks.fromDataLayer(
+      "dl",
+      layers(
+        """[{"id":"sites","geometryType":"Point"},
+            {"id":"visits","parentLayerId":"sites","parentFkColumn":"k","onParentDelete":"block"},
+            {"id":"notes","parentLayerId":"sites","parentFkColumn":"k"},
+            {"id":"history","parentLayerId":"sites","parentFkColumn":"k","onParentDelete":"keep"}]""",
+      ),
+    )
+    assertEquals(listOf("visits", "notes"), RelatedLinks.cascadesFrom(links, "dl", "sites").map { it.childLayerKey })
+    assertTrue(RelatedLinks.cascadesFrom(links, "dl", "visits").isEmpty())
+  }
+
+  @Test
+  fun theLikeSearchLooksForTheBareKeyEscaped() {
+    assertEquals("6f1c2a7e-0b1d-4c2e-9f3a-1b2c3d4e5f60", RelatedLinks.likeText("{6F1C2A7E-0B1D-4C2E-9F3A-1B2C3D4E5F60}"))
+    assertEquals("a\\%b\\_c\\\\d", RelatedLinks.likeText("a%b_c\\d"))
+  }
 }

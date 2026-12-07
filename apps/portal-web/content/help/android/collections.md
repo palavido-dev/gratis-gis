@@ -49,6 +49,12 @@ Open a card, then:
 Update before you go out and again when you are back, so you work on
 current data. Your own unsent edits are not lost by an update.
 
+A layer with a very large number of features comes only inside the
+collection's offline map areas. A table (a layer with no shape, such as
+a form's records or a feature's related records) always comes whole,
+because an area cannot pick out rows that have no place. A table with
+tens of thousands of rows makes the download that much bigger.
+
 ## Offline map areas
 
 The data works offline once downloaded. Basemap pictures need
