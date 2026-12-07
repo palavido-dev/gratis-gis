@@ -183,7 +183,7 @@ interface Props {
    * case.
    */
   currentUser?: { id: string; displayName: string } | null;
-  /** Join live presence (cursors, avatars). Off for a guest, who cannot reach it. */
+  /** Join live presence and markup rooms. Off for a guest, who cannot reach them. */
   showPresence?: boolean;
   /**
    * #187 scratch mode: the builder runs without a backing map item.
@@ -2105,12 +2105,15 @@ export function MapEditor({
           to, so scratch mode hides them until the user saves. */}
       {!scratch ? (
         <>
-          <ToolbarIconToggle
-            Icon={PencilLine}
-            label={t('mapEditor.markupButton')}
-            active={markupOpen}
-            onClick={() => setMarkupOpen((v) => !v)}
-          />
+          {/* Markup lives on routes a guest cannot reach (and opens a live room). */}
+          {showPresence ? (
+            <ToolbarIconToggle
+              Icon={PencilLine}
+              label={t('mapEditor.markupButton')}
+              active={markupOpen}
+              onClick={() => setMarkupOpen((v) => !v)}
+            />
+          ) : null}
           <ToolbarIconToggle
             Icon={MessageSquare}
             label={t('mapEditor.commentsButton')}
@@ -2527,7 +2530,7 @@ export function MapEditor({
               <MarkupPanel
                 mapId={itemId}
                 map={mapLibre}
-                open={markupOpen}
+                open={markupOpen && showPresence}
                 onClose={() => setMarkupOpen(false)}
                 currentUser={currentUser}
                 allowAnonymousDrawings={map.allowAnonymousDrawings === true}
