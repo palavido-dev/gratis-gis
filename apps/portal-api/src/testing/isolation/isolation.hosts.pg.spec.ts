@@ -323,8 +323,23 @@ d(
           expect(home.status).toBe(200);
           const ids = (home.body as Array<{ id: string }>).map((i) => i.id);
           expect(ids).toEqual([priv]);
+          const perms = await get(guest, `/api/items/${priv}/permissions`);
+          expect(perms.status).toBe(200);
+          expect(perms.body).toMatchObject({ canRead: true, canEdit: false, canAdmin: false });
+          const batch = await get(guest, `/api/items/permissions?ids=${priv},${state.fx.A.items['data_layer:org']!}`);
+          expect(Object.keys(batch.body as object)).toEqual([priv]);
         } finally {
           await state.pool.query(`DELETE FROM item_share WHERE item_id = $1 AND principal_id = $2`, [priv, guest.rowId]);
+        }
+      });
+
+      it('may ask to upload an attachment, and nothing else', async () => {
+        const presign = (kind: string) =>
+          api(state.app.baseUrl, guest, 'POST', '/api/storage/presign-upload',
+            { kind, contentType: 'image/png', sizeBytes: 1000 }, at());
+        expect((await presign('feature-attachment')).status).toBe(201);
+        for (const kind of ['item-file', 'item-thumb', 'user-avatar', 'org-hero', 'item-tile-layer', 'item-point-cloud', 'group-thumb']) {
+          expect((await presign(kind)).status).toBe(404);
         }
       });
 

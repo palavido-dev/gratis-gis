@@ -7,7 +7,9 @@ import { hostRoutingEnabled } from './tenant-host.js';
 export const DEFAULT_GUEST_CAP = 25;
 
 export function guestCap(): number {
-  const n = Number(process.env.GRATIS_GUEST_CAP);
+  const raw = (process.env.GRATIS_GUEST_CAP ?? '').trim();
+  if (raw === '') return DEFAULT_GUEST_CAP;
+  const n = Number(raw);
   return Number.isInteger(n) && n >= 0 ? n : DEFAULT_GUEST_CAP;
 }
 

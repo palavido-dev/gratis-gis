@@ -30,6 +30,7 @@ import {
 import { DataLayerEngine } from '../engine/data-layer.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { contentDisposition } from '../common/content-disposition.js';
+import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
 class RegisterAttachmentDto implements RegisterFeatureAttachmentInput {
@@ -56,6 +57,7 @@ class RegisterAttachmentDto implements RegisterFeatureAttachmentInput {
  */
 @ApiTags('features', 'v3', 'attachments')
 @ApiBearerAuth()
+@GuestAllowed()
 @Controller('items/:id/layers/:layerId/features/:fid/attachments')
 export class DataLayerAttachmentsController {
   constructor(

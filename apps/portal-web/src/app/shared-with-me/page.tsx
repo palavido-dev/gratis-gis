@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from 'next/link';
+import { unstable_rethrow } from 'next/navigation';
 import { Share2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { EmptyState } from '@/components/empty-state';
@@ -23,7 +24,13 @@ interface SharedItem {
  */
 export default async function SharedWithMePage() {
   const locale = await getServerLocale();
-  const items = await apiFetch<SharedItem[]>('/api/items/shared-with-me').catch(() => []);
+  let items: SharedItem[] = [];
+  try {
+    items = await apiFetch<SharedItem[]>('/api/items/shared-with-me');
+  } catch (err) {
+    // A redirect (not a member here, sign-in) must not be swallowed.
+    unstable_rethrow(err);
+  }
   return (
     <div className="mx-auto max-w-3xl px-4 py-6">
       <h1 className="text-lg font-semibold text-ink-0">{t('sharedWithMe.title', undefined, locale)}</h1>
