@@ -64,13 +64,15 @@ export function decideSignInOrigin(
 ): SignInOriginDecision {
   const openedHost = requestHost(hostHeader);
   // Routed by address, there is no one configured origin. Any address
-  // of an organization under the base domain may start sign-in; no
-  // other address may (`app.`, `auth.`, a stranger's name).
+  // of an organization under the base domain may start sign-in, and so
+  // may the shared address `app.` (where a person sees their
+  // organizations); no other address may (`auth.`, a stranger's name).
   if (hostRoutingOn(env)) {
+    const kind = classifyHost(openedHost, cloudBaseDomain(env));
     return {
       canonical: '',
       openedHost,
-      allowed: classifyHost(openedHost, cloudBaseDomain(env)).kind === 'tenant',
+      allowed: kind.kind === 'tenant' || (kind.kind === 'reserved' && kind.label === 'app'),
       suggestedBaseUrl: '',
     };
   }

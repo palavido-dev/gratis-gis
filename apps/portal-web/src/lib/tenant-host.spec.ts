@@ -5,7 +5,6 @@ import {
   forwardAddressHeaders,
   hostRoutingOn,
   hostSlugOf,
-  orgClaimOf,
   requestOrigin,
   tenantOrigin,
 } from './tenant-host';
@@ -81,12 +80,5 @@ describe('routing by address', () => {
       false,
     );
     expect(currentCookieNaming({ NEXTAUTH_URL: 'https://x.example' }).useSecureCookies).toBe(true);
-  });
-
-  it('reads the org claim of a token', () => {
-    const body = Buffer.from(JSON.stringify({ org: 'acme' })).toString('base64url');
-    expect(orgClaimOf(`h.${body}.s`)).toBe('acme');
-    expect(orgClaimOf('nonsense')).toBeUndefined();
-    expect(orgClaimOf(undefined)).toBeUndefined();
   });
 });

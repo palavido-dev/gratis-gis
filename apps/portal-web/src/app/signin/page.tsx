@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { decideSignInOrigin } from '@/lib/auth-origin';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
+import { classifyHost, hostRoutingOn } from '@/lib/tenant-host';
 import { SignInClient } from './sign-in-client';
 
 /**
@@ -44,13 +45,18 @@ export default async function SignInPage() {
       </div>
     );
   }
+  // The shared address has no workspace: signing in there lands on its
+  // list of organizations, which is its home page.
+  const sharedAddress =
+    hostRoutingOn() &&
+    classifyHost(headerList.get('x-forwarded-host') ?? headerList.get('host')).kind === 'reserved';
   return (
     <Suspense
       fallback={
         <p className="p-6 text-sm text-muted">{t('auth.redirecting', undefined, locale)}</p>
       }
     >
-      <SignInClient />
+      <SignInClient fallback={sharedAddress ? '/' : '/items'} />
     </Suspense>
   );
 }

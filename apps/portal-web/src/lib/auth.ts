@@ -2,7 +2,7 @@
 import type { JWT } from 'next-auth/jwt';
 import type { NextAuthOptions } from 'next-auth';
 import KeycloakProvider from 'next-auth/providers/keycloak';
-import { currentCookieNaming, hostRoutingOn, isSlugShape, orgClaimOf } from './tenant-host';
+import { currentCookieNaming, hostRoutingOn } from './tenant-host';
 import { sessionIdleSeconds, sessionMaxAgeSeconds } from './session-duration';
 
 // Routed by address, NextAuth must take the origin of each request from
@@ -406,31 +406,16 @@ export const authOptions: NextAuthOptions = {
 };
 
 /**
- * The options for one request. Same as `authOptions`, except that on
- * an install routed by address the sign-in itself checks that the
- * person belongs to the org of the address they are signing in at.
- *
- * Keycloak's single sign-on session is shared across every address, so
- * a person of org B who opens org A's address is sent straight back
- * with a valid token. The token must not become a session at A: the
- * `org` claim has to name the org of the address, or sign-in ends on
- * the mismatch page (which names the right address). The API checks
- * the same on every request; this keeps the mismatch out of the
- * session in the first place.
+ * The options for one request. Routed by address, the same as
+ * `authOptions`: any login may sign in at any organization's address.
+ * Whether the person belongs to that organization is decided by the API
+ * on every request, from their member row there, and never from a claim
+ * in the token (a person can belong to several organizations, so the
+ * token cannot name one). Someone who is not a member gets the
+ * "your organizations" page, which lists the ones they are.
  */
-export function authOptionsForHost(hostSlug: string | null): NextAuthOptions {
-  if (hostSlug === null) return authOptions;
-  return {
-    ...authOptions,
-    callbacks: {
-      ...authOptions.callbacks,
-      async signIn({ account }) {
-        const org = orgClaimOf(account?.access_token);
-        if (org === hostSlug) return true;
-        return `/org-mismatch${org && isSlugShape(org) ? `?org=${encodeURIComponent(org)}` : ''}`;
-      },
-    },
-  };
+export function authOptionsForHost(_hostSlug: string | null): NextAuthOptions {
+  return authOptions;
 }
 
 /**

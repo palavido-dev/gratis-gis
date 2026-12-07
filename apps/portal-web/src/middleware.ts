@@ -12,13 +12,7 @@ import { NextResponse } from 'next/server';
 
 import { APP_RUNTIME_PATH_RE, appRuntimeCsp } from './lib/app-runtime-csp';
 import { publicOrgSlug, withOrgQuery } from './lib/public-org';
-import {
-  currentCookieNaming,
-  forwardAddressHeaders,
-  hostSlugOf,
-  orgClaimOf,
-  isSlugShape,
-} from './lib/tenant-host';
+import { currentCookieNaming, forwardAddressHeaders } from './lib/tenant-host';
 
 const API_BASE = process.env.PORTAL_API_URL ?? 'http://localhost:4000';
 /** How long this server trusts its copy of the embed allow-list. An
@@ -70,20 +64,10 @@ async function loadEmbedOrigins(
 // 28b-5). next.config skips that path so its header cannot win.
 export default withAuth(
   async function middleware(req: NextRequestWithAuth) {
-    // Routed by address, a session of another org is never served here:
-    // it is sent to the mismatch page, which names the right address.
-    // (Sign-in already refuses it; this covers a cookie that predates
-    // a change of org and anything else that slips through.)
-    const hostSlug = hostSlugOf(req.headers);
-    if (hostSlug !== null && req.nextauth.token) {
-      const tokenOrg = orgClaimOf(req.nextauth.token.accessToken);
-      if (tokenOrg !== undefined && tokenOrg !== hostSlug) {
-        const url = req.nextUrl.clone();
-        url.pathname = '/org-mismatch';
-        url.search = isSlugShape(tokenOrg) ? `?org=${encodeURIComponent(tokenOrg)}` : '';
-        return NextResponse.redirect(url);
-      }
-    }
+    // Routed by address, which organization a person belongs to is the
+    // API's answer on each request, not a claim read here: a person can
+    // belong to several. A person who does not belong to this address
+    // gets a 401 from the API, and the page shows their organizations.
     if (!APP_RUNTIME_PATH_RE.test(req.nextUrl.pathname)) {
       return NextResponse.next();
     }
