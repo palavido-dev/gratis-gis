@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type { OrgRole } from '@prisma/client';
 
 import { isAdminTierLocked } from '../admin/admin-tier-lock.js';
@@ -53,7 +60,9 @@ export class OrgInviteService {
     }
     // Fails the same way for every address, so it reveals nothing.
     if (!(await this.mail.isAvailable())) {
-      throw new ServiceUnavailableException('E-mail is not set up, so an invitation cannot be sent.');
+      throw new ServiceUnavailableException(
+        'E-mail is not set up, so an invitation cannot be sent.',
+      );
     }
     const email = normalizeInviteEmail(emailRaw);
     const member = await this.prisma.user.findFirst({
@@ -63,22 +72,28 @@ export class OrgInviteService {
     if (member) return; // same answer, nothing sent
 
     const token = randomBytes(32).toString('base64url');
-    await this.prisma.$transaction(async (tx) => {
-      await tx.orgInvite.updateMany({
-        where: { orgId: me.orgId, email, state: 'pending' },
-        data: { state: 'revoked' },
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.orgInvite.updateMany({
+          where: { orgId: me.orgId, email, state: 'pending' },
+          data: { state: 'revoked' },
+        });
+        await tx.orgInvite.create({
+          data: {
+            orgId: me.orgId,
+            email,
+            orgRole: role,
+            tokenHash: hashInviteToken(token),
+            invitedBy: me.id,
+            expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+          },
+        });
       });
-      await tx.orgInvite.create({
-        data: {
-          orgId: me.orgId,
-          email,
-          orgRole: role,
-          tokenHash: hashInviteToken(token),
-          invitedBy: me.id,
-          expiresAt: new Date(Date.now() + INVITE_TTL_MS),
-        },
-      });
-    });
+    } catch (err) {
+      // Two sends to one address at once: the other one wins. Same answer.
+      if ((err as { code?: string }).code === 'P2002') return;
+      throw err;
+    }
     const link = `${orgBaseUrl(me.orgSlug)}/invite/accept?token=${encodeURIComponent(token)}`;
     try {
       await this.mail.send({
@@ -126,7 +141,11 @@ export class OrgInviteService {
    * and the login's e-mail must be verified and equal the invited one.
    * Every other case gets the one refusal.
    */
-  async accept(host: RequestHost, login: KeycloakClaims, token: string): Promise<{ orgSlug: string }> {
+  async accept(
+    host: RequestHost,
+    login: KeycloakClaims,
+    token: string,
+  ): Promise<{ orgSlug: string }> {
     const refuse = (): never => {
       throw new BadRequestException(INVITE_NOT_VALID);
     };
@@ -137,7 +156,8 @@ export class OrgInviteService {
         const invite = await tx.orgInvite.findFirst({
           where: { tokenHash: hashInviteToken(token), orgId: host.orgId, state: 'pending' },
         });
-        if (!invite || invite.expiresAt.getTime() <= Date.now() || invite.email !== email) return refuse();
+        if (!invite || invite.expiresAt.getTime() <= Date.now() || invite.email !== email)
+          return refuse();
 
         const existing = await tx.user.findFirst({
           where: { orgId: host.orgId, subject: login.sub },

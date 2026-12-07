@@ -2,7 +2,8 @@
 import { Module } from '@nestjs/common';
 
 import { NotificationsModule } from '../notifications/notifications.module.js';
-import { OrgInviteAcceptController, OrgInviteAdminController } from './org-invite.controller.js';
+import { OrgInviteAcceptController } from './org-invite-accept.controller.js';
+import { OrgInviteAdminController } from './org-invite-admin.controller.js';
 import { OrgInviteService } from './org-invite.service.js';
 
 @Module({
