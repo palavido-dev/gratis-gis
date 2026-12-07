@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Build the iOS icon set from the Android app's Lucide vector drawables, so both apps draw the same icons.
 
 Reads clients/android/core/design/src/main/res/drawable/ic_lucide_*.xml and writes one template SVG image set per
