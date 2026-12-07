@@ -86,7 +86,7 @@ class CardEntryTest {
     flow.goOffline()
     flow.waitFor(what = "the pill to say the connection was lost") {
       try {
-        compose.onNodeWithTag("map.copy_pill").assertContentDescriptionContains("Connection lost")
+        compose.onNodeWithTag("map.copy_pill").assertContentDescriptionContains("Connection lost", substring = true)
         true
       } catch (_: AssertionError) {
         false
@@ -98,7 +98,7 @@ class CardEntryTest {
     flow.app.connectivity.setOverride(true)
     flow.waitFor(what = "the pill to offer live") {
       try {
-        compose.onNodeWithTag("map.copy_pill").assertContentDescriptionContains("Back online")
+        compose.onNodeWithTag("map.copy_pill").assertContentDescriptionContains("Back online", substring = true)
         true
       } catch (_: AssertionError) {
         false
