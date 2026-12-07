@@ -4337,6 +4337,7 @@ export const de: Partial<CatalogShape> = {
       'Diese Adresse gehört zu einer anderen Organisation als Ihr Konto.',
     mismatchGo:
       'Zu Ihrer Organisation',
+    mismatchVisitor: 'Als Besucher ansehen',
     mismatchSignOut:
       'Abmelden',
     notFoundTitle:

@@ -4319,6 +4319,7 @@ export const ptBR: Partial<CatalogShape> = {
       'Este endereço pertence a uma organização diferente da sua conta.',
     mismatchGo:
       'Ir para a sua organização',
+    mismatchVisitor: 'Ver como visitante',
     mismatchSignOut:
       'Sair',
     notFoundTitle:

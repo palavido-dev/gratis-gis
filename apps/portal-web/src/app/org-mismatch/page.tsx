@@ -5,6 +5,7 @@ import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { fetchMyOrganizations } from '@/lib/my-organizations';
 import { MismatchSignOut } from './sign-out';
+import { ViewAsVisitor } from './view-as-visitor';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,8 @@ export default async function OrgMismatchPage() {
             : t('orgAddress.mismatchNone', undefined, locale)}
         </p>
         {orgs.length > 0 ? <MyOrganizationsList orgs={orgs} /> : null}
-        <div className="mt-4 text-sm">
+        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <ViewAsVisitor label={t('orgAddress.mismatchVisitor', undefined, locale)} />
           <MismatchSignOut label={t('orgAddress.mismatchSignOut', undefined, locale)} />
         </div>
       </div>

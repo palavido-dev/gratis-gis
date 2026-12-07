@@ -4319,6 +4319,7 @@ export const es: Partial<CatalogShape> = {
       'Esta dirección pertenece a otra organización distinta de la de su cuenta.',
     mismatchGo:
       'Ir a su organización',
+    mismatchVisitor: 'Ver como visitante',
     mismatchSignOut:
       'Cerrar sesión',
     notFoundTitle:
