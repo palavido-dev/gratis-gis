@@ -78,7 +78,7 @@ class AssetLookupTest {
     assertEquals("012345678905", AssetLookup.searchText("012345678905"))
   }
 
-  @Test fun `a value submitted through a bound form is found: the answer key is the property name`() {
+  @Test fun `a value submitted through a bound form is found because the answer key is the property name`() {
     val schema = obj("""{"questions":[{"id":"asset_tag","type":"barcode"},{"id":"notes","type":"text"}]}""")
     // What a submitted feature looks like in the cache: the form's answers are its properties.
     val feature = obj("""{"type":"Feature","geometry":{"type":"Point","coordinates":[-81.6,38.3]},"properties":{"asset_tag":"MH-0042","notes":"ok","_global_id":"g1"}}""")
