@@ -3,6 +3,7 @@ package org.gratisgis.field.core.database
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -68,6 +69,9 @@ data class LayerEntity(
    * pull, because the old one may not hold the new area's features.
    */
   val syncBboxJson: String? = null,
+  /** False only when the layer's schema says `attachmentsEnabled: false`; the server refuses uploads then. */
+  @ColumnInfo(defaultValue = "1")
+  val attachmentsEnabled: Boolean = true,
 )
 
 /** A cached feature. `featureJson` is the GeoJSON Feature verbatim. */
@@ -194,4 +198,135 @@ data class DraftEntity(
    *  [CollectionEntity.ownerUserId]. Null on drafts from before v5. */
   val ownerUserId: String? = null,
   val portal: String? = null,
+  /** Where the record was placed (a GeoJSON geometry), so a draft
+   *  reopens on the spot it was started at. Null on a draft with no
+   *  place; such a draft cannot be submitted. */
+  val geometryJson: String? = null,
+  /** The device fix the record was placed with (the engine's JSON shape), when it was placed by GPS. */
+  val gpsFixJson: String? = null,
 )
+
+/**
+ * A file captured in the field and not yet on the server (A1). Mirrors
+ * `PendingBlob` in offline-store.ts. The bytes live in app-private
+ * storage at [filePath] (see [BlobPaths]); a row exists only until the
+ * attachment is registered on the server, then both go.
+ *
+ * `state` is one of [BlobStates]. [storageKey] and [storageUrl] are set
+ * once the bytes are in object storage, so a retry after a failed
+ * registration does not upload the file again.
+ */
+@Entity(
+  tableName = "blob",
+  indices = [Index("collectionId"), Index("collectionId", "dataLayerId", "layerKey", "globalId")],
+)
+data class BlobEntity(
+  @PrimaryKey val id: String,
+  val collectionId: String,
+  val dataLayerId: String,
+  val layerKey: String,
+  /** The feature's client-made global id, which resolves before the insert replays. */
+  val globalId: String,
+  /** The attachment field or form question the file belongs to. */
+  val fieldKey: String?,
+  val fileName: String,
+  val mimeType: String,
+  val sizeBytes: Long,
+  /** Absolute path of the file inside app-private storage. */
+  val filePath: String,
+  /** Capture time, not upload time. */
+  val capturedAt: String,
+  val ownerUserId: String?,
+  val portal: String?,
+  val state: String,
+  val retryCount: Int,
+  val lastAttemptAt: String?,
+  val storageKey: String?,
+  val storageUrl: String?,
+  /** The last refusal, as an `OfflineMessageEnvelope` JSON text. */
+  val failureJson: String?,
+  /**
+   * When the bytes went to object storage. The server deletes an
+   * upload nothing has claimed after 48 hours, so [storageKey] is
+   * reused only while this is under [BlobStates.STORAGE_REUSE_MS] old.
+   */
+  val storedAt: String? = null,
+)
+
+/**
+ * A recorded track (G1): one walk with the track log switched on. Kept on
+ * the device; there is no server table for it yet, so it leaves as a GPX
+ * file. [endedAt] is null while it is still recording.
+ */
+@Entity(tableName = "track", indices = [Index(value = ["startedAt"])])
+data class TrackEntity(
+  @PrimaryKey val id: String,
+  val name: String,
+  /** ISO 8601, UTC. */
+  val startedAt: String,
+  val endedAt: String? = null,
+  val pointCount: Int = 0,
+  val distanceM: Double = 0.0,
+  /** Who recorded it and on which portal; see [CollectionEntity.ownerUserId]. */
+  val ownerUserId: String? = null,
+  val portal: String? = null,
+)
+
+/** One position of a [TrackEntity]. [source] is `device` or `external` (a Bluetooth or USB receiver). */
+@Entity(
+  tableName = "track_point",
+  foreignKeys = [
+    ForeignKey(
+      entity = TrackEntity::class,
+      parentColumns = ["id"],
+      childColumns = ["trackId"],
+      onDelete = ForeignKey.CASCADE,
+    ),
+  ],
+  indices = [Index(value = ["trackId", "fixAtMs"])],
+)
+data class TrackPointEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val trackId: String,
+  val lat: Double,
+  val lon: Double,
+  val altitudeM: Double? = null,
+  val accuracyM: Double? = null,
+  val speedMps: Double? = null,
+  /** Wall clock time of the fix, epoch milliseconds. */
+  val fixAtMs: Long,
+  val source: String,
+)
+
+/**
+ * One feature this phone saved, kept after it is sent so the map can list "what I did today"
+ * and zoom back to it. One row per feature: a later save replaces the earlier one, and an
+ * insert stays an insert when it is edited again. [lat] and [lon] are the middle of the
+ * geometry, or null for a feature with none. Rows older than [SubmissionEntity.KEEP_DAYS]
+ * days are dropped.
+ */
+@Entity(tableName = "submission", indices = [Index(value = ["collectionId", "at"])])
+data class SubmissionEntity(
+  /** `collectionId|dataLayerId|layerKey|globalId`. */
+  @PrimaryKey val id: String,
+  val collectionId: String,
+  val dataLayerId: String,
+  val layerKey: String,
+  val globalId: String,
+  /** insert, update or delete: what the person did first today. */
+  val op: String,
+  /** ISO 8601, UTC: when it was last saved. */
+  val at: String,
+  val lat: Double? = null,
+  val lon: Double? = null,
+  /** Who saved it and on which portal; see [CollectionEntity.ownerUserId]. */
+  val ownerUserId: String? = null,
+  val portal: String? = null,
+) {
+  companion object {
+    const val KEEP_DAYS = 30L
+
+    fun idOf(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) =
+      "$collectionId|$dataLayerId|$layerKey|$globalId"
+  }
+}

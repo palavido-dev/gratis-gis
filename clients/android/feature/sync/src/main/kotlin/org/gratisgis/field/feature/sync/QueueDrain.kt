@@ -13,8 +13,10 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.database.QueueEntity
+import org.gratisgis.field.core.database.deleteByGlobalIds
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.FeatureInsert
 import org.gratisgis.field.core.network.InsertFeaturesRequest
@@ -30,6 +32,10 @@ data class SyncResult(
   val rejected: Int = 0,
   val remaining: Int = 0,
   val errors: List<SyncError> = emptyList(),
+  /** Captured files (photos) uploaded after their features landed, and
+   *  how many are still on the device. See [BlobDrain]. */
+  val blobsUploaded: Int = 0,
+  val blobsRemaining: Int = 0,
 )
 
 data class SyncError(val recordId: String, val op: String, val layerKey: String, val reason: JsonObject, val terminal: Boolean)
@@ -58,6 +64,10 @@ data class SyncError(val recordId: String, val op: String, val layerKey: String,
  *  - After an update lands, the same account's later queued rows of
  *    that feature, and its cached copy, move to the head the PATCH
  *    wrote (`FeatureHeadRebase`, web `rebaseFeatureHead`).
+ *  - Once the rows are done, the files captured for this collection
+ *    (photos) are uploaded for features whose insert has landed
+ *    ([BlobDrain]); their failures are reported in `errors` and never
+ *    change a feature row's state.
  *  - Anything else thrown while replaying one row parks that row as
  *    failed with `sync.unexpected` and the drain moves on, so one bad
  *    row cannot stop the rest or sit in 'syncing'.
@@ -66,8 +76,16 @@ class QueueDrain(
   private val db: FieldDatabase,
   private val engine: FieldEngine,
   private val portal: PortalClient,
+  private val blobs: BlobStore,
+  /**
+   * Whether [AccountScope] is still who is signed in. The portal client sends
+   * whatever token is current, so a row of account A must not go out after the
+   * session moved to account B: the drain stops at the next row instead.
+   */
+  private val sessionMatches: (AccountScope) -> Boolean = { true },
 ) {
   private val json = Json { ignoreUnknownKeys = true }
+  private val blobDrain = BlobDrain(db, engine, portal, blobs, sessionMatches)
 
   suspend fun drain(collectionId: String, scope: AccountScope, manual: Boolean): SyncResult {
     val nowMs = System.currentTimeMillis()
@@ -94,18 +112,37 @@ class QueueDrain(
     val errors = mutableListOf<SyncError>()
 
     for (record in heads) {
+      if (!sessionMatches(scope)) break
       val attemptAt = Instant.now().toString()
       val claimed = db.queue().claim(collectionId, record.id, record.syncStatus, record.lastAttemptAt, attemptAt) == 1
       if (!claimed) continue
       // `record` was read before the claim; every write-back below keeps
       // the mark the claim set.
-      val outcome = replay(record)
+      val outcome = replay(record, scope)
       processed += 1
       when (outcome) {
         is Replay.Done -> {
           db.queue().delete(collectionId, record.id)
+          // The photos a form captured went up with the insert or the update.
+          if (record.op == "insert") {
+            // The row is gone, so the feature has to stay on the phone as a cached copy: the map
+            // and the details sheet read it from there until the next pull replaces it.
+            cacheInserted(record, outcome.sent, scope)
+            pruneUndownloaded(record.collectionId)
+            // Only the files this insert sent. A photo released by a later edit of the feature (its
+            // own update row) must survive, and an insert that had already landed sent none now.
+            runCatching { blobDrain.deleteBlobs(outcome.photoIds) }
+          }
+          // An update deletes only the files it sent: a photo released for a second edit that
+          // was saved while this one was in flight belongs to that edit's own row.
+          if (record.op == "update") runCatching { blobDrain.deleteBlobs(outcome.photoIds) }
           synced += 1
-          if (outcome.head != null) rebaseAfterUpdate(record, outcome.head)
+          if (record.op == "update") rebaseAfterUpdate(record, outcome.head, outcome.sent)
+          if (record.op == "delete") runCatching {
+            db.features().deleteByGlobalIds(record.collectionId, record.dataLayerId, record.layerKey, listOf(record.globalId))
+            // The portal deleted its related records with it: drop the cached copies now, not at the next pull.
+            removeCascadedChildren(record)
+          }
         }
         is Replay.Unreachable -> {
           // Not the row's fault: restore the pre-claim status and leave
@@ -150,16 +187,22 @@ class QueueDrain(
       }
     }
 
+    val blobResult = blobDrain.drain(collectionId, scope, manual)
+    errors += blobResult.errors
+
     val pending = db.queue().byStatus(collectionId, "pending").count { mine(it) && ownedBy(it, currentUserId) }
     val stillFailed = db.queue().byStatus(collectionId, "failed").count { mine(it) && ownedBy(it, currentUserId) }
     val allRejected = db.queue().byStatus(collectionId, "rejected").count { mine(it) && ownedBy(it, currentUserId) }
-    return SyncResult(processed, synced, failed, allRejected, pending + stillFailed, errors)
+    return SyncResult(
+      processed, synced, failed, allRejected, pending + stillFailed, errors,
+      blobsUploaded = blobResult.uploaded, blobsRemaining = blobResult.remaining,
+    )
   }
 
   private sealed interface Replay {
     /** `head` is the `_observation_id` an update just wrote, when the
      *  server named it. */
-    data class Done(val head: String? = null) : Replay
+    data class Done(val head: String? = null, val sent: JsonObject? = null, val photoIds: List<String> = emptyList()) : Replay
     data class Unreachable(val reason: JsonObject) : Replay
     data class Refused(val reason: JsonObject, val terminal: Boolean) : Replay
     /** A 409 from the concurrency guard: parked with the server's
@@ -181,9 +224,9 @@ class QueueDrain(
    * would be lost to the server's dedupe), and the stale-claim rule in
    * `queue.chainHeads` hands it to the next drain.
    */
-  private suspend fun replay(r: QueueEntity): Replay =
+  private suspend fun replay(r: QueueEntity, scope: AccountScope): Replay =
     try {
-      replayOnce(r)
+      replayOnce(r, scope)
     } catch (t: Throwable) {
       // Rethrows only when this coroutine was cancelled. A
       // CancellationException from inside a call while we are still
@@ -192,57 +235,106 @@ class QueueDrain(
       Replay.Refused(message("sync.unexpected", "error" to JsonPrimitive(t.message ?: t.toString())), terminal = false)
     }
 
-  private suspend fun replayOnce(r: QueueEntity): Replay {
+  /** The cached related records of a deleted feature, down every `delete` link (a `keep` table keeps its records). */
+  private suspend fun removeCascadedChildren(record: QueueEntity) {
+    val links = RelatedLinks.load(db, record.collectionId)
+    var parents = listOf(Triple(record.dataLayerId, record.layerKey, record.globalId))
+    var depth = 0
+    while (parents.isNotEmpty() && depth < 8) {
+      val next = mutableListOf<Triple<String, String, String>>()
+      for ((dl, key, id) in parents) {
+        for (link in RelatedLinks.childrenOf(links, dl, key).filter { it.onParentDelete == "delete" }) {
+          val gone = db.features().forLayerMentioning(record.collectionId, link.dataLayerId, link.childLayerKey, RelatedLinks.likeText(id)).filter { row ->
+            val props = runCatching { (json.parseToJsonElement(row.featureJson) as? JsonObject)?.get("properties") as? JsonObject }.getOrNull()
+            props != null && RelatedLinks.belongsTo(props, link, id)
+          }.map { it.globalId }
+          if (gone.isEmpty()) continue
+          db.features().deleteByGlobalIds(record.collectionId, link.dataLayerId, link.childLayerKey, gone)
+          gone.forEach { next += Triple(link.dataLayerId, link.childLayerKey, it) }
+        }
+      }
+      parents = next
+      depth += 1
+    }
+  }
+
+  private suspend fun replayOnce(r: QueueEntity, scope: AccountScope): Replay {
     val geometry = r.geometryJson?.let(json::parseToJsonElement)
     val properties = r.propertiesJson?.let { json.parseToJsonElement(it) as? JsonObject } ?: JsonObject(emptyMap())
+    var head: String? = null
+    var sent: JsonObject? = null
+    var photoIds: List<String> = emptyList()
     return try {
-      var head: String? = null
       when (r.op) {
         "insert" -> {
           // An earlier attempt may have created it with only the answer
           // lost. Look first, so a retry does not lean on the server's
           // dedupe to absorb a second create.
-          if (r.mayHaveReachedServer && insertLanded(r)) return Replay.Done()
+          // The photos that attempt took with it are on the server with the feature: they go now.
+          if (r.mayHaveReachedServer && insertLanded(r)) return Replay.Done(photoIds = blobDrain.insertSentPhotoIds(r, scope))
+          // A form's photos go up first, and their descriptors replace
+          // the question's answer, as the web runtime does.
+          val uploaded = blobDrain.uploadFormPhotosTracked(r, scope)
+          photoIds = uploaded.blobIds
+          val withPhotos = JsonObject(properties + uploaded.answers)
           portal.insertFeatures(
             r.dataLayerId, r.layerKey,
-            InsertFeaturesRequest(listOf(FeatureInsert(r.globalId, geometry ?: JsonNull, properties))),
+            InsertFeaturesRequest(listOf(FeatureInsert(r.globalId, geometry ?: JsonNull, withPhotos))),
+            dataCollectionId = r.collectionId,
           )
+          sent = withPhotos
         }
         "update" -> {
+          // Photos taken in the edit form go up first; each question's
+          // answer becomes the descriptors already on the record plus
+          // the new ones, as the web runtime sends it.
+          val uploaded = blobDrain.uploadFormPhotosTracked(r, scope)
+          photoIds = uploaded.blobIds
+          val withPhotos = uploaded.answers
+          val patch = if (withPhotos.isEmpty()) properties else JsonObject(properties + addPhotos(r, properties, withPhotos))
+          sent = patch
           // Dry-run first so a conflict / schema refusal parks the
           // row without applying (mirrors portal-web offline-sync).
           portal.patchFeature(
-            r.dataLayerId, r.layerKey, r.globalId, properties, geometry,
+            r.dataLayerId, r.layerKey, r.globalId, patch, geometry,
             baseObservationId = r.baseObservationId,
             checkOnly = true,
+            dataCollectionId = r.collectionId,
           )
           val written = portal.patchFeature(
-            r.dataLayerId, r.layerKey, r.globalId, properties, geometry,
+            r.dataLayerId, r.layerKey, r.globalId, patch, geometry,
             baseObservationId = r.baseObservationId,
+            dataCollectionId = r.collectionId,
           )
           head = FeatureHeadRebase.headFromResponse(written)
         }
         "delete" -> {
+          // A feature with related tables is only deleted on this phone after the details sheet warned
+          // that its related records go with it, so the confirmation is sent with the delete.
+          val cascade = RelatedLinks.cascadesFrom(RelatedLinks.load(db, r.collectionId), r.dataLayerId, r.layerKey).isNotEmpty()
           portal.deleteFeature(
             r.dataLayerId, r.layerKey, r.globalId,
             baseObservationId = r.baseObservationId,
             checkOnly = true,
+            dataCollectionId = r.collectionId,
           )
           portal.deleteFeature(
             r.dataLayerId, r.layerKey, r.globalId,
             baseObservationId = r.baseObservationId,
+            dataCollectionId = r.collectionId,
+            deleteRelated = cascade,
           )
         }
         else -> return Replay.Refused(message("sync.unknownOp", "op" to JsonPrimitive(r.op)), terminal = true)
       }
-      Replay.Done(head)
+      Replay.Done(head, sent, photoIds)
     } catch (e: PortalError.Conflict) {
-      if (e.code == "feature-conflict" && r.op == "update" && isOwnEcho(geometry, properties, e.current)) {
+      if (e.code == "feature-conflict" && r.op == "update" && isOwnEcho(geometry, sent ?: properties, e.current)) {
         // The PATCH committed earlier and its response was lost (a
         // timeout in poor coverage), so the head is our own write. Pass
         // it on, so this account's later edits of the feature move onto
         // it instead of parking as conflicts against our own write.
-        return Replay.Done(FeatureHeadRebase.headFromResponse(e.current as? JsonObject))
+        return Replay.Done(FeatureHeadRebase.headFromResponse(e.current as? JsonObject), sent ?: properties, photoIds)
       }
       if (e.code == "feature-conflict") {
         // Somebody else's edit landed between our read and this replay.
@@ -277,25 +369,75 @@ class QueueDrain(
   }
 
   /**
+   * Keep a feature this phone just created as a cached copy, the way a pull would hold it, so it
+   * does not vanish from the map and the details sheet the moment its queue row is sent. A copy a
+   * pull already wrote is left alone. Best effort: the feature is on the server either way.
+   */
+  private suspend fun cacheInserted(landed: QueueEntity, sent: JsonObject?, scope: AccountScope) {
+    try {
+      // A record on a table has no geometry; it is kept too, so the form-only start screen can list what was sent.
+      val geometry: kotlinx.serialization.json.JsonElement =
+        if (landed.geometryJson == null) JsonNull else (runCatching { json.parseToJsonElement(landed.geometryJson!!) }.getOrNull() ?: return)
+      if (db.features().get(landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId) != null) return
+      // The server's own copy first: it has the observation id and who created it, which the
+      // next edit and the own-edit window need.
+      val server = runCatching {
+        InsertedCopy.firstFeature(json.parseToJsonElement(portal.getFeaturesByEntity(landed.dataLayerId, landed.layerKey, landed.globalId, landed.collectionId)))
+      }.getOrNull()
+      val props = sent ?: landed.propertiesJson?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: JsonObject(emptyMap())
+      val feature = InsertedCopy.build(landed.globalId, geometry, props, server, scope.userId, Instant.now())
+      db.features().insertAll(
+        listOf(
+          org.gratisgis.field.core.database.FeatureEntity(
+            landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId, feature.toString(), Instant.now().toString(),
+          ),
+        ),
+      )
+    } catch (_: Throwable) {
+      currentCoroutineContext().ensureActive()
+    }
+  }
+
+  /**
+   * A collection that was provisioned for form capture but never downloaded keeps only what this
+   * phone sent, so the copies would pile up. Drop those older than the 30 day submission log.
+   * A downloaded collection is left alone: its copy is the offline data. Best effort.
+   */
+  private suspend fun pruneUndownloaded(collectionId: String) {
+    try {
+      if (db.collections().get(collectionId)?.downloadedAt != null) return
+      db.features().deleteCachedBefore(collectionId, Instant.now().minus(java.time.Duration.ofDays(30)).toString())
+    } catch (_: Throwable) {
+      currentCoroutineContext().ensureActive()
+    }
+  }
+
+  /**
    * Move the guard of what this device queued on top of `landed` to
    * the head it just wrote. Best effort: the row is already done, and
    * if this fails the worst case is a later edit parked as a conflict
    * for review, which is what happened before this step existed.
    */
-  private suspend fun rebaseAfterUpdate(landed: QueueEntity, head: String) {
+  private suspend fun rebaseAfterUpdate(landed: QueueEntity, head: String?, sent: JsonObject?) {
     try {
       val sameFeature = db.queue().forFeature(landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId)
       val before = sameFeature.associateBy { it.id }
-      for (row in FeatureHeadRebase.rowsToRebase(landed, sameFeature, head)) {
+      for (row in head?.let { FeatureHeadRebase.rowsToRebase(landed, sameFeature, it) }.orEmpty()) {
         // A conditional UPDATE of the base column only, so a row that
         // a drain claimed or an edit folded since the read keeps its
         // content; it moves only if it is still pending / failed with
         // the base we read.
-        db.queue().rebase(row.collectionId, row.id, before.getValue(row.id).baseObservationId, head)
+        db.queue().rebase(row.collectionId, row.id, before.getValue(row.id).baseObservationId, checkNotNull(head))
       }
       val cached = db.features().get(landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId)
       if (cached != null) {
-        val next = FeatureHeadRebase.rebasedFeatureJson(cached.featureJson, landed.baseObservationId, head)
+        val next = FeatureHeadRebase.withLandedUpdate(
+          cached.featureJson,
+          landed.baseObservationId,
+          sent ?: landed.propertiesJson?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() },
+          landed.geometryJson?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() },
+          head,
+        )
         // Compare and set: a newer copy that a download wrote in the
         // meantime is left as it is.
         if (next != null) db.features().replaceJsonIf(cached.collectionId, cached.dataLayerId, cached.layerKey, cached.globalId, cached.featureJson, next)
@@ -307,12 +449,27 @@ class QueueDrain(
     }
   }
 
+  /**
+   * For each question that has new photos, the answer to send: the
+   * descriptors the record already has (from the queued row when it
+   * names the question, otherwise from the cached copy) followed by the
+   * new ones. A photo whose storage key is already there is not added
+   * twice, so a retry after a lost answer does not double it.
+   */
+  private suspend fun addPhotos(r: QueueEntity, properties: JsonObject, uploaded: JsonObject): Map<String, kotlinx.serialization.json.JsonElement> {
+    val cached = db.features().get(r.collectionId, r.dataLayerId, r.layerKey, r.globalId)
+      ?.let { runCatching { json.parseToJsonElement(it.featureJson).jsonObject["properties"] as? JsonObject }.getOrNull() }
+    return uploaded.mapValues { (question, added) ->
+      PhotoDescriptors.merge(properties[question] ?: cached?.get(question), added)
+    }
+  }
+
   /** Whether the server already holds the feature this insert creates.
    *  A 404 (the layer or the feature is not there) reads as no; any
    *  other failure propagates and is handled like a failed send. */
   private suspend fun insertLanded(r: QueueEntity): Boolean {
     val text = try {
-      portal.getFeaturesByEntity(r.dataLayerId, r.layerKey, r.globalId)
+      portal.getFeaturesByEntity(r.dataLayerId, r.layerKey, r.globalId, r.collectionId)
     } catch (_: PortalError.NotFound) {
       return false
     }

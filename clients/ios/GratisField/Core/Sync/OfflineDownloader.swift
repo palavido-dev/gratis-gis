@@ -1,0 +1,455 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// What the portal gives the downloader. A protocol so the rules can be tested without a network.
+protocol DownloadAPI: AnyObject {
+    func getItem(id: String) async throws -> ItemSummary
+    func getLayerGeoJson(dataLayerId: String, layerKey: String, bbox: Box?, limit: Int?,
+                         cursor: String?, at: String?, dataCollectionId: String?) async throws -> Data
+    /// The layer's head cursor: `GET .../delta?since=0&limit=1`.
+    func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> Int64
+    func layerDelta(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse
+    func listOfflineAreas(collectionId: String) async throws -> OfflineAreasResponse
+    func downloadOfflinePackage(collectionId: String, packageId: String, to destination: URL,
+                                onProgress: @escaping (_ received: Int64, _ total: Int64?) -> Void) async throws
+    /// `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker.
+    func listBasemaps(limit: Int) async throws -> [ItemSummary]
+}
+
+extension DownloadAPI {
+    /// A portal that cannot list its library offers no picker.
+    func listBasemaps(limit: Int) async throws -> [ItemSummary] { [] }
+}
+
+/// Live status for the screen while the download runs.
+struct DownloadProgress: Equatable {
+    enum Phase: Equatable { case resolving, features, forms, picklists, packages, done }
+    var phase: Phase = .resolving
+    var detail = ""
+    var layers = 0
+    var features = 0
+    var forms = 0
+    var packageBytes: Int64 = 0
+    var packageTotal: Int64?
+    var shortfalls: [String] = []
+    /// Labels of the layers whose features were limited to the offline areas because the layer is large.
+    var limitedLayers: [String] = []
+}
+
+/// Take a data_collection offline: resolve its map's editable layers, cache their
+/// features and schemas, fetch bound forms and the pick lists they use. Mirrors
+/// Android's OfflineDownloader (and `downloadDeployment` in the web client).
+///
+/// A layer with a stored cursor is refreshed with `GET .../delta` (paged, the engine's
+/// `sync.deltaNext` deciding each step); a first pull, an unknown or broken cursor, or a cache
+/// that does not cover what is wanted now is pulled in full. A layer is cached whole, except that
+/// a layer with more than `DownloadRules.limitToAreasAbove` features is pulled only inside the box
+/// around the collection's offline areas. Every ready basemap package is downloaded under `supportDir/packages`.
+///
+/// The cached copy belongs to the account that downloaded it. Downloading a copy
+/// another account (or no recorded account) left on the device first drops its
+/// features, so nothing that account could read is carried over.
+///
+/// A failure in one layer, form or pick list is a shortfall, reported and kept
+/// going past; only a cancelled run stops. A run in which no layer's features
+/// could be fetched does not claim the collection was downloaded.
+final class OfflineDownloader {
+    private let api: DownloadAPI
+    private let db: FieldDatabase
+    private let schemaHash: (JSONValue) async throws -> String
+    private let deltaNext: (JSONValue) async throws -> JSONValue
+    /// `FieldDatabase.supportDirectory()`. Package paths are stored relative to it, because the app container's
+    /// path changes when the app is updated.
+    private let supportDir: URL
+    private let clock: () -> Date
+
+    /// Page size for the keyset-paged full GeoJSON pull.
+    static let fullPageLimit = 5_000
+
+    init(api: DownloadAPI, db: FieldDatabase, supportDir: URL,
+         schemaHash: @escaping (JSONValue) async throws -> String,
+         deltaNext: @escaping (JSONValue) async throws -> JSONValue,
+         clock: @escaping () -> Date = Date.init) {
+        self.api = api
+        self.db = db
+        self.supportDir = supportDir
+        self.deltaNext = deltaNext
+        self.schemaHash = schemaHash
+        self.clock = clock
+    }
+
+    enum DownloadError: Error, LocalizedError {
+        case noData(String)
+        case noMap
+        var errorDescription: String? {
+            switch self {
+            case .noData(let id): return "Collection \(id) has no data"
+            case .noMap: return "Collection has no map"
+            }
+        }
+    }
+
+    @discardableResult
+    func download(_ collection: ItemSummary, scope: AccountScope, onProgress: @escaping (DownloadProgress) -> Void) async throws -> DownloadProgress {
+        var progress = DownloadProgress()
+        func report(_ change: (inout DownloadProgress) -> Void) { change(&progress); onProgress(progress) }
+        var shortfalls: [String] = []
+        func shortfall(_ text: String) { shortfalls.append(text); report { $0.shortfalls = shortfalls } }
+
+        guard let data = collection.data else { throw DownloadError.noData(collection.id) }
+        guard let mapId = data["mapId"]?.stringValue, !mapId.isEmpty else { throw DownloadError.noMap }
+
+        let stored = try await db.collection(id: collection.id)
+        if let stored, !scope.ownsCollection(stored) {
+            // Another account's copy: its rows were read with that account's access. Start from nothing.
+            try await db.deleteFeatures(collectionId: collection.id)
+            try await db.deleteLayers(collectionId: collection.id)
+        }
+        let own = stored.map(scope.ownsCollection) ?? false
+        var priorLayers: [LayerRecord] = []
+        if own { priorLayers = try await db.layers(collectionId: collection.id) }
+        // A refresh keeps the previous stamp until this run finishes: a refresh that fails
+        // part way must not make the data on the device read as never downloaded.
+        let priorDownloadedAt = own ? stored?.downloadedAt : nil
+        let envelope = DownloadRules.offlineAreaEnvelope(data)
+
+        let map = try await api.getItem(id: mapId)
+        var featureCounts: [String: Int64] = [:]
+        // Keep prior syncVersion cursors (and the box each is good for) across the layer replace,
+        // so a refresh can delta instead of pulling every feature again.
+        let priorByKey = Dictionary(priorLayers.map { ("\($0.dataLayerId):\($0.layerKey)", $0) }, uniquingKeysWith: { a, _ in a })
+        let layers: [LayerRecord] = try await resolveLayers(collection: collection, map: map, prior: priorLayers,
+                                                            shortfalls: &shortfalls, featureCounts: &featureCounts).map { layer in
+            guard let p = priorByKey["\(layer.dataLayerId):\(layer.layerKey)"], p.syncVersion != nil else { return layer }
+            var kept = layer
+            kept.syncVersion = p.syncVersion
+            kept.syncBboxJson = p.syncBboxJson
+            return kept
+        }
+        if !shortfalls.isEmpty { report { $0.shortfalls = shortfalls } }
+
+        func record(downloadedAt: String?) -> CollectionRecord {
+            CollectionRecord(id: collection.id, title: collection.title, mapId: mapId, dataJson: data.jsonString,
+                             downloadedAt: downloadedAt, ownerUserId: scope.userId, portal: scope.portal)
+        }
+        try await db.upsert(record(downloadedAt: priorDownloadedAt))
+        try await db.replaceLayers(collectionId: collection.id, with: layers)
+        report { $0.phase = .features; $0.layers = layers.count }
+
+        let runStamp = DownloadRules.stamp(clock())
+        var featureCount = 0
+        var layersPulled = 0
+        var layersAfter = layers
+        var limited: [String] = []
+        for (index, layer) in layers.enumerated() {
+            report { $0.detail = layer.label }
+            do {
+                let count = featureCounts["\(layer.dataLayerId):\(layer.layerKey)"]
+                // What a full pull would fetch now, and what the cache holds. A delta keeps the box the
+                // cache was pulled for; when that box misses part of what is wanted now (the areas moved,
+                // or the layer is no longer limited), pull in full. No count this run (its item could not
+                // be read) keeps the box the cache already has, rather than pulling a large layer whole.
+                let have = DownloadRules.decodeBox(layer.syncBboxJson)
+                let want = (count == nil && have != nil) ? have : DownloadRules.fullPullBox(featureCount: count, envelope: envelope)
+                var pulled: (LayerRecord, Int)
+                if let cursor = layer.syncVersion, DownloadRules.covers(have: have, want: want) {
+                    do {
+                        pulled = try await pullLayerDelta(collectionId: collection.id, layer: layer, sinceStart: cursor, cachedAt: runStamp, bbox: have)
+                    } catch {
+                        // A corrupt or unknown cursor, or an older server: fall back to a full pull once and
+                        // re-seed. A transient failure is not one of those and stays a shortfall.
+                        try Task.checkCancellation()
+                        guard DownloadRules.shouldFallbackToFull(error) else { throw error }
+                        pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want)
+                    }
+                } else {
+                    pulled = try await pullFullAndSeed(collectionId: collection.id, layer: layer, runStamp: runStamp, bbox: want)
+                }
+                let (updated, written) = pulled
+                layersAfter[index] = updated
+                if updated.syncBboxJson != nil {
+                    limited.append(layer.label)
+                    report { $0.limitedLayers = limited }
+                }
+                try await db.upsert(updated)
+                featureCount += written
+                layersPulled += 1
+                report { $0.features = featureCount }
+            } catch {
+                try Task.checkCancellation()
+                shortfall("\(layer.label): \(AppModel.describe(error))")
+            }
+        }
+
+        // Bound forms.
+        report { $0.phase = .forms }
+        var formCount = 0
+        var pickListIds: [String] = []
+        func addPickLists(_ ids: [String]) { for id in ids where !pickListIds.contains(id) { pickListIds.append(id) } }
+        for layer in layersAfter { addPickLists(PickListRefs.fromFields(layer.fieldsJson)) }
+        var formIds: [String] = []
+        for id in layersAfter.compactMap(\.boundFormItemId) where !formIds.contains(id) { formIds.append(id) }
+        let cachedAt = DownloadRules.stamp(clock())
+        for formId in formIds {
+            do {
+                let form = try await api.getItem(id: formId)
+                guard let schema = form.data else { throw DownloadError.noData(formId) }
+                try await db.upsert(FormRecord(id: formId, schemaJson: schema.jsonString,
+                                               requiredEngineVersion: schema["requiredEngineVersion"]?.intValue, cachedAt: cachedAt))
+                addPickLists(PickListRefs.fromQuestions(schema["questions"]))
+                formCount += 1
+                report { $0.forms = formCount }
+            } catch {
+                try Task.checkCancellation()
+                shortfall("form \(formId.prefix(8)): \(AppModel.describe(error))")
+            }
+        }
+
+        // Pick lists, kept in the form table under a prefixed key.
+        report { $0.phase = .picklists }
+        for listId in pickListIds {
+            do {
+                let list = try await api.getItem(id: listId)
+                guard let listData = list.data else { throw DownloadError.noData(listId) }
+                try await db.upsert(FormRecord(id: PickListRefs.key(listId), schemaJson: listData.jsonString,
+                                               requiredEngineVersion: nil, cachedAt: cachedAt))
+            } catch {
+                try Task.checkCancellation()
+                shortfall("pick list \(listId.prefix(8)): \(AppModel.describe(error))")
+            }
+        }
+
+        // Prepared basemap packages: every ready area.
+        report { $0.phase = .packages }
+        var areas: [OfflineAreaWithPackage] = []
+        do {
+            areas = try await api.listOfflineAreas(collectionId: collection.id).areas
+        } catch {
+            // Same as any other step: a shortfall, not the end of the run. Packages already on the device stay.
+            try Task.checkCancellation()
+            shortfall("basemap areas: \(AppModel.describe(error))")
+        }
+        let storedPackages = Dictionary(try await db.packages(collectionId: collection.id).map { ($0.areaId, $0) }, uniquingKeysWith: { a, _ in a })
+        for entry in areas {
+            guard let current = entry.current, current.status == "ready" else { continue }
+            // A package id names one build of the area. The same id with its file in place is the file we
+            // already have, so a feature refresh does not pull hundreds of MB again.
+            if DownloadRules.isPackageCurrent(storedPackages[entry.area.id], packageId: current.id, supportDir: supportDir) { continue }
+            report { $0.detail = entry.area.name; $0.packageBytes = 0; $0.packageTotal = current.sizeBytes }
+            do {
+                try await fetchAndRecordPackage(collectionId: collection.id, entry: entry, current: current, downloadedAt: cachedAt) { received, total in
+                    report { $0.packageBytes = received; $0.packageTotal = total ?? current.sizeBytes }
+                }
+            } catch {
+                try Task.checkCancellation()
+                shortfall("package \(entry.area.name): \(AppModel.describe(error))")
+            }
+        }
+
+        let fetchedAny = layers.isEmpty || layersPulled > 0
+        try await db.upsert(record(downloadedAt: fetchedAny ? runStamp : priorDownloadedAt))
+        // Features of layers the map no longer has cannot be opened from this collection.
+        if fetchedAny {
+            for gone in DownloadRules.layersToPrune(cached: try await db.cachedLayers(collectionId: collection.id), current: layers) {
+                try await db.deleteFeatures(collectionId: collection.id, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey)
+            }
+        }
+        report { $0.phase = .done; $0.detail = "" }
+        return progress
+    }
+
+    /// Download or update one area's package. Throws `DownloadError.noMap` when the portal has no ready
+    /// build to fetch.
+    func downloadPackage(collectionId: String, entry: OfflineAreaWithPackage,
+                         onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+        guard let current = entry.current, current.status == "ready" else { throw DownloadError.noMap }
+        try await fetchAndRecordPackage(collectionId: collectionId, entry: entry, current: current,
+                                        downloadedAt: DownloadRules.stamp(clock()), onBytes: onBytes)
+    }
+
+    /// Fetch one area's package into `packageDir` and record it. The file arrives under a temporary name and
+    /// replaces the previous one only once whole.
+    private func fetchAndRecordPackage(collectionId: String, entry: OfflineAreaWithPackage, current: OfflinePackageSummary,
+                                       downloadedAt: String, onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+        func safe(_ s: String) -> String { s.replacingOccurrences(of: "/", with: "_") }
+        let relativeDir = "packages/" + safe(collectionId)
+        let dir = supportDir.appendingPathComponent(relativeDir, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let target = dir.appendingPathComponent(safe(entry.area.id) + ".pmtiles")
+        let part = dir.appendingPathComponent(safe(entry.area.id) + ".pmtiles.part")
+        try await api.downloadOfflinePackage(collectionId: collectionId, packageId: current.id, to: part, onProgress: onBytes)
+        if FileManager.default.fileExists(atPath: target.path) {
+            _ = try FileManager.default.replaceItemAt(target, withItemAt: part)
+        } else {
+            try FileManager.default.moveItem(at: part, to: target)
+        }
+        let size = (try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int64) ?? 0
+        try await db.upsert(OfflinePackageRecord(collectionId: collectionId, areaId: entry.area.id, packageId: current.id,
+                                                 areaName: entry.area.name, filePath: relativeDir + "/" + target.lastPathComponent, sizeBytes: size, downloadedAt: downloadedAt))
+    }
+
+    /// Walk `GET .../delta` pages until `truncated` clears, applying each page (upserts and deletes in one
+    /// transaction). Each truncated page names its last row in `nextSince` / `nextAfter`; the engine's
+    /// `sync.deltaNext` decides the next request, so a write batch larger than a page arrives whole. Stopping
+    /// early stores the last version applied completely, never a cursor past rows not yet applied.
+    private func pullLayerDelta(collectionId: String, layer: LayerRecord, sinceStart: Int64, cachedAt: String, bbox: Box?) async throws -> (LayerRecord, Int) {
+        var since = sinceStart
+        var after: String?
+        var applied = 0
+        var safeCursor = sinceStart
+        func number(_ v: JSONValue?) throws -> Int64 {
+            guard let d = v?.doubleValue, let n = Int64(exactly: d) else { throw FieldEngineError.badEnvelope("sync.deltaNext: missing cursor") }
+            return n
+        }
+        for _ in 0..<100 {
+            let body = try await api.layerDelta(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, since: since,
+                                                limit: LayerDeltaApply.pageLimit, after: after, bbox: bbox)
+            let result = LayerDeltaApply.apply(body.changes, collectionId: collectionId, dataLayerId: layer.dataLayerId,
+                                               layerKey: layer.layerKey, cachedAt: cachedAt)
+            try await db.applyDelta(upserts: result.upserts, deletes: result.deletes, collectionId: collectionId,
+                                    dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+            applied += result.upserts.count + result.deletes.count
+
+            // The step reads only the page flags and its last row.
+            var page: [String: JSONValue] = ["syncVersion": .number(Double(body.syncVersion)), "truncated": .bool(body.truncated)]
+            if let n = body.nextSince { page["nextSince"] = .number(Double(n)) }
+            if let a = body.nextAfter { page["nextAfter"] = .string(a) }
+            page["changes"] = .array(body.changes.last.map {
+                [.object(["observationId": .string($0.observationId), "entity": .string($0.entity),
+                          "kind": .string($0.kind), "syncVersion": .number(Double($0.syncVersion))])]
+            } ?? [])
+            let step = try await deltaNext(.object(["page": .object(page), "since": .number(Double(since))]))
+            switch step["kind"]?.stringValue {
+            case "done":
+                var updated = layer
+                updated.syncVersion = try number(step["cursor"])
+                return (updated, applied)
+            case "stalled":
+                throw DeltaStalled()
+            default:
+                safeCursor = try number(step["safeCursor"])
+                since = try number(step["since"])
+                after = step["after"]?.stringValue
+            }
+        }
+        var updated = layer
+        updated.syncVersion = safeCursor
+        return (updated, applied)
+    }
+
+    /// Full replace plus seed. The head cursor is read FIRST: a write that commits during the
+    /// download is then newer than the stored cursor and the next delta delivers it again.
+    /// The GeoJSON is walked with keyset paging (`limit`, then `cursor` and `at` pinned to the
+    /// first page's `asOf`). Each page is written as it arrives under a stamp of its own, and
+    /// rows from before this pull are removed only once every page has arrived, so a pull that
+    /// stops part way never leaves the layer empty.
+    private func pullFullAndSeed(collectionId: String, layer: LayerRecord, runStamp: String, bbox: Box?) async throws -> (LayerRecord, Int) {
+        let seeded = try await seedCursor(layer)
+        let stamp = DownloadRules.fullPullStamp(now: clock(), runStamp: runStamp)
+        var written = 0
+        var cursor: String?
+        var at: String?
+        var seen = Set<String>()
+        while true {
+            let data = try await api.getLayerGeoJson(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, bbox: bbox,
+                                                     limit: Self.fullPageLimit, cursor: cursor, at: at, dataCollectionId: collectionId)
+            guard let body = try? JSONDecoder().decode(JSONValue.self, from: data) else {
+                throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (layer features)")
+            }
+            let rows: [FeatureRecord] = (body["features"]?.arrayValue ?? []).map { f in
+                let id = f["properties"]?["_global_id"]?.stringValue ?? f["id"]?.stringValue ?? DownloadRules.stableId(f)
+                return FeatureRecord(collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey,
+                                     globalId: id, featureJson: f.jsonString, cachedAt: stamp)
+            }
+            if !rows.isEmpty { try await db.insertFeatures(rows) }
+            written += rows.count
+            if at == nil { at = body["asOf"]?.stringValue }
+            // A repeated cursor would loop forever; treat it as the end.
+            guard let next = body["nextCursor"]?.stringValue, seen.insert(next).inserted else { break }
+            cursor = next
+        }
+        try await db.deleteStaleFeatures(collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, stamp: stamp)
+        var updated = layer
+        updated.syncVersion = seeded
+        updated.syncBboxJson = DownloadRules.encodeBox(bbox)
+        return (updated, written)
+    }
+
+    /// Nil when the endpoint is unavailable, so the next run pulls in full again.
+    private func seedCursor(_ layer: LayerRecord) async throws -> Int64? {
+        do { return try await api.layerHeadVersion(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) }
+        catch {
+            if Task.isCancelled { throw CancellationError() }
+            return nil
+        }
+    }
+
+    /// The map's editable layers. A data-layer item that could not be fetched this time
+    /// (timeout, 5xx, auth) keeps the layer rows the device already has for it, with a
+    /// shortfall. Only an item the server says is gone (404) is dropped, and that is reported too.
+    private func resolveLayers(collection: ItemSummary, map: ItemSummary, prior: [LayerRecord],
+                               shortfalls: inout [String], featureCounts: inout [String: Int64]) async throws -> [LayerRecord] {
+        guard let mapData = map.data else { return [] }
+        let bindings = collection.data?["formBindings"]
+        struct Ref { let dataLayerId: String; let layerKey: String?; let mapLayerEditable: Bool }
+        var refs: [Ref] = []
+        var refKeys = Set<String>()
+        for ml in mapData["layers"]?.arrayValue ?? [] {
+            guard let source = ml["source"], source["kind"]?.stringValue == "data-layer",
+                  let itemId = source["itemId"]?.stringValue else { continue }
+            let key = source["layerKey"]?.stringValue
+            let editable = ml["interactions"]?["editingEnabled"]?.boolValue != false
+            if refKeys.insert("\(itemId):\(key ?? "")").inserted { refs.append(Ref(dataLayerId: itemId, layerKey: key, mapLayerEditable: editable)) }
+        }
+        var items: [String: ItemSummary] = [:]
+        var unreachable = Set<String>()
+        var fetched = Set<String>()
+        for ref in refs where fetched.insert(ref.dataLayerId).inserted {
+            do {
+                items[ref.dataLayerId] = try await api.getItem(id: ref.dataLayerId)
+            } catch {
+                try Task.checkCancellation()
+                if case PortalError.notFound = error {
+                    shortfalls.append("layer \(ref.dataLayerId.prefix(8)): no longer available")
+                } else {
+                    unreachable.insert(ref.dataLayerId)
+                    shortfalls.append("layer \(ref.dataLayerId.prefix(8)): \(AppModel.describe(error))")
+                }
+            }
+        }
+        var out: [LayerRecord] = []
+        var seen = Set<String>()
+        for ref in refs {
+            if unreachable.contains(ref.dataLayerId) {
+                for p in prior where p.dataLayerId == ref.dataLayerId {
+                    if seen.insert("\(p.dataLayerId):\(p.layerKey)").inserted { out.append(p) }
+                }
+                continue
+            }
+            guard let item = items[ref.dataLayerId], let data = item.data,
+                  data["version"]?.intValue == 3, let sublayers = data["layers"]?.arrayValue else { continue }
+            let sub: JSONValue?
+            if let wanted = ref.layerKey {
+                sub = sublayers.first { $0["id"]?.stringValue == wanted }
+            } else {
+                sub = sublayers.first { $0["geometryType"]?.stringValue != nil }
+            }
+            guard let sub, let subId = sub["id"]?.stringValue, seen.insert("\(item.id):\(subId)").inserted else { continue }
+            let fields = sub["fields"] ?? .array([])
+            if let n = sub["featureCount"]?.doubleValue, n.isFinite, n >= 0 { featureCounts["\(item.id):\(subId)"] = Int64(n) }
+            out.append(LayerRecord(
+                collectionId: collection.id, dataLayerId: item.id, layerKey: subId,
+                label: sub["label"]?.stringValue ?? subId,
+                geometryType: sub["geometryType"]?.stringValue,
+                fieldsJson: fields.jsonString,
+                schemaHash: try await schemaHash(fields),
+                editingPolicy: sub["editingPolicy"]?.stringValue ?? "all-rows",
+                addable: sub["editingEnabled"]?.boolValue != false && ref.mapLayerEditable,
+                boundFormItemId: bindings?[subId]?["formItemId"]?.stringValue,
+                syncVersion: nil, syncBboxJson: nil,
+                // Only an explicit false refuses attachments; a missing flag means on.
+                attachmentsEnabled: sub["attachmentsEnabled"]?.boolValue != false))
+        }
+        return out
+    }
+}

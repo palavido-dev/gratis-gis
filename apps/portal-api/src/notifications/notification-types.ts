@@ -164,6 +164,15 @@ export const NOTIFICATION_TYPES: NotificationTypeMeta[] = [
     channels: ALL_CHANNELS,
     defaultByChannel: ALL_DEFAULT_ON,
   },
+  {
+    type: 'feed_refresh_failing',
+    category: 'account',
+    label: 'Layer feed is failing',
+    description:
+      'A layer you set up to refresh from a web address failed three times in a row. Sent to the person who set it up.',
+    channels: ALL_CHANNELS,
+    defaultByChannel: ALL_DEFAULT_ON,
+  },
 ];
 
 /** Lookup by NotificationType. */

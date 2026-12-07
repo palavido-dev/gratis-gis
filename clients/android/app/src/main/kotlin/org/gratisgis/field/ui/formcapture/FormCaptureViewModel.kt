@@ -1,0 +1,749 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.formcapture
+
+import org.gratisgis.field.ui.GpsRequirement
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import android.net.Uri
+import android.provider.OpenableColumns
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.gratisgis.field.FieldApplication
+import org.gratisgis.field.core.database.DraftEntity
+import org.gratisgis.field.core.database.FormEntity
+import org.gratisgis.field.core.database.LayerEntity
+import org.gratisgis.field.core.engine.CallResult
+import org.gratisgis.field.core.location.GpsBanners
+import org.gratisgis.field.core.location.GpsFix
+import org.gratisgis.field.feature.forms.BlobFacts
+import org.gratisgis.field.core.database.BlobStates
+import org.gratisgis.field.feature.camera.FileTooLargeException
+import org.gratisgis.field.feature.camera.LAYER_ATTACHMENTS_KEY
+import org.gratisgis.field.feature.camera.GalleryPhotoImporter
+import org.gratisgis.field.feature.camera.MediaSaver
+import org.gratisgis.field.feature.camera.PhotoSaver
+import org.gratisgis.field.feature.camera.UnreadablePhotoException
+import org.gratisgis.field.feature.camera.PhotoTarget
+import org.gratisgis.field.feature.capture.FieldEnginePlacement
+import org.gratisgis.field.ui.capture.FeatureStamps
+import org.gratisgis.field.feature.forms.FieldEngineFormEngine
+import org.gratisgis.field.feature.forms.FormSession
+import org.gratisgis.field.feature.forms.FormSnapshot
+import org.gratisgis.field.feature.forms.R as FormsR
+import org.gratisgis.field.feature.forms.SubmitOutcome
+import org.gratisgis.field.feature.forms.model.AnswerCodec
+import org.gratisgis.field.feature.forms.model.FormModel
+import org.gratisgis.field.feature.forms.model.PickListResolver
+import org.gratisgis.field.feature.forms.model.SchemaDrift
+import org.gratisgis.field.feature.forms.ui.BlobInfo
+import org.gratisgis.field.feature.sync.FeatureEdit
+import org.gratisgis.field.feature.sync.FeatureQueue
+import org.gratisgis.field.feature.sync.PickListRefs
+import org.gratisgis.field.feature.sync.RelatedLinks
+import org.gratisgis.field.feature.sync.RelatedParent
+import java.time.Instant
+import java.util.UUID
+
+data class FormCaptureState(
+  val layerLabel: String,
+  val draftId: String,
+  val model: FormModel? = null,
+  val snapshot: FormSnapshot = FormSnapshot(),
+  val busy: Boolean = false,
+  val message: String? = null,
+  /** The form needs a newer engine than this build carries: nothing
+   *  can be filled in, and [message] says to update. */
+  val drainOnly: Boolean = false,
+  /** The layer's schema changed since this record was started (screen `1g`). */
+  val driftWarning: Boolean = false,
+  /** What the device holds for each captured file the form shows, by blob id. */
+  val blobs: Map<String, BlobInfo> = emptyMap(),
+  /** Blob ids of the layer's own photos for this record (not tied to a question). */
+  val attachments: List<String> = emptyList(),
+  /** False when the layer's schema turns attachments off: no photo may be added. */
+  val canAttach: Boolean = true,
+  /** A related record: the title of the feature it is added under, for the "For …" banner. */
+  val parentTitle: String? = null,
+)
+
+/**
+ * One form being filled in for one new record. Every decision about
+ * the answers (visible, required, calculated, valid, pruned) is the
+ * engine's, reached through [FormSession]; this class loads the form,
+ * keeps the draft in Room after every change so a kill loses nothing,
+ * and on submit queues the record through [FeatureQueue].
+ */
+class FormCaptureViewModel(
+  application: Application,
+  private val collectionId: String,
+  /** The layer's bound form, or null to build one from the layer's fields, as the web does. */
+  private val formId: String?,
+  private val layer: LayerEntity,
+  existingDraftId: String?,
+  /** Where the record goes: what the person placed on the map. A resumed
+   *  draft brings its own, which is kept in the draft after every change. */
+  geometry: JsonElement?,
+  /** The device fix the record was placed with; the engine stamps it into the layer's GPS columns when it applies. */
+  gpsFix: GpsFix? = null,
+  /** A related record added from its parent's details; a resumed draft brings its own. */
+  parent: RelatedParent? = null,
+) : AndroidViewModel(application) {
+
+  private var parent: RelatedParent? = parent
+
+  // An empty object stands for "the draft holds it": a large shape is not carried in saved state (see PendingPlacement).
+  private var geometry: JsonElement? = geometry?.takeIf { !(it is JsonObject && it.isEmpty()) }
+  private var gpsFix: GpsFix? = gpsFix
+
+  private val _placed = MutableStateFlow(this.geometry)
+
+  /** Where the record is now, for the map to draw and the Location bar to say. Changes when it is moved or a draft loads. */
+  val placed: StateFlow<JsonElement?> get() = _placed
+
+  private var before: Pair<JsonElement?, GpsFix?>? = null
+  private val _canUndoPlace = MutableStateFlow(false)
+
+  /** True after a move (Update Point, Use my location) that [undoPlace] can still take back. */
+  val canUndoPlace: StateFlow<Boolean> get() = _canUndoPlace
+
+  /** Put the record somewhere else (Update Point, Use my location). The draft keeps the new place. */
+  fun placeAt(newGeometry: JsonElement, fix: GpsFix?) {
+    before = geometry to gpsFix
+    _canUndoPlace.value = true
+    move(newGeometry, fix)
+  }
+
+  private val _accuracyWarning = MutableStateFlow<org.gratisgis.field.feature.capture.AccuracyWarning?>(null)
+
+  /** Set while "Use my location" waits on a fix looser than the requirement: wait, or capture anyway. */
+  val accuracyWarning: StateFlow<org.gratisgis.field.feature.capture.AccuracyWarning?> get() = _accuracyWarning
+
+  private var warnedGeometry: JsonElement? = null
+
+  /**
+   * "Use my location": moves the record to the fix, unless the fix is looser than the accuracy
+   * requirement, in which case [accuracyWarning] is set first and nothing moves until the person decides.
+   */
+  fun useMyLocation(newGeometry: JsonElement, fix: GpsFix) {
+    viewModelScope.launch {
+      val verdict = runCatching {
+        val collectionM = GpsRequirement.requiredM(app.db.collections().get(collectionId)?.dataJson)
+        FieldEnginePlacement { app.engine.await() }.judge(fix.accuracyM, collectionM, app.settings.gpsRequiredM)
+      }.getOrNull()
+      val required = verdict?.requiredM
+      if (verdict != null && verdict.flag && required != null) {
+        warnedGeometry = newGeometry
+        _accuracyWarning.value = org.gratisgis.field.feature.capture.AccuracyWarning(fix, required)
+      } else {
+        placeAt(newGeometry, fix)
+      }
+    }
+  }
+
+  /** Take the loose fix anyway; the record is flagged for review when it is submitted. */
+  fun captureAnyway() {
+    val w = _accuracyWarning.value ?: return
+    val g = warnedGeometry
+    _accuracyWarning.value = null
+    warnedGeometry = null
+    if (g != null) placeAt(g, w.fix)
+  }
+
+  /** Keep the record where it is and wait for a better fix. */
+  fun waitForBetterFix() {
+    _accuracyWarning.value = null
+    warnedGeometry = null
+  }
+
+  /** Take back the last move, so one mis-tap does not lose the place the record was. */
+  fun undoPlace() {
+    val (g, f) = before ?: return
+    before = null
+    _canUndoPlace.value = false
+    if (g != null) move(g, f)
+  }
+
+  private fun move(newGeometry: JsonElement, fix: GpsFix?) {
+    geometry = newGeometry
+    gpsFix = fix
+    _placed.value = newGeometry
+    viewModelScope.launch { runCatching { persist() } }
+  }
+
+  private val app get() = getApplication<Application>() as FieldApplication
+  private val json = Json { ignoreUnknownKeys = true }
+  private val scope = app.accountScope()
+
+  private val _state = MutableStateFlow(
+    FormCaptureState(
+      layerLabel = layer.label,
+      draftId = existingDraftId ?: UUID.randomUUID().toString(),
+      canAttach = layer.attachmentsEnabled,
+      parentTitle = parent?.title,
+    ),
+  )
+  val state: StateFlow<FormCaptureState> = _state
+
+  private var session: FormSession? = null
+  private var submitted = false
+  /**
+   * Set when the form is left. A left form can outlive its screen (the
+   * view model store is the activity's), so from then on it must not
+   * listen to the shared photo holder or write its draft: another form
+   * is using both. Resuming the draft opens a new view model.
+   */
+  @Volatile private var closed = false
+  /** The layer schema hash the record was started against; null for a draft saved before it was kept. */
+  private var capturedHash: String? = layer.schemaHash
+  private var blobWatch: kotlinx.coroutines.Job? = null
+  private var photoWatch: kotlinx.coroutines.Job? = null
+  private val persistLock = Mutex()
+  /** Answers are applied one at a time, each on the result of the last. */
+  private val answerLock = Mutex()
+
+  init {
+    viewModelScope.launch { load(existingDraftId) }
+  }
+
+  private suspend fun load(existingDraftId: String?) {
+    _state.update { it.copy(busy = true, message = null) }
+    try {
+      val account = scope ?: error("Signed out. Sign in to fill in this form.")
+      val rawSchema: JsonObject
+      val requiredVersion: Int?
+      if (formId != null) {
+        val form = app.db.forms().get(formId)
+          ?: error("Form $formId not cached. Download the collection offline first.")
+        rawSchema = json.parseToJsonElement(form.schemaJson).jsonObject
+        requiredVersion = form.requiredEngineVersion
+      } else {
+        rawSchema = generatedSchema()
+        requiredVersion = null
+      }
+      val engine = app.engine.await()
+      // A select question's choices come from its pick list: put them in
+      // before the engine or the renderer sees the form.
+      val schema = resolvePickLists(rawSchema)
+      val tooNew = engineGate(requiredVersion, schema)
+      if (tooNew != null) {
+        _state.update { it.copy(drainOnly = true, message = tooNew) }
+        return
+      }
+      val s = FormSession(schema, FieldEngineFormEngine(engine))
+      session = s
+      // Resume only the draft that was asked for, and only the account's own.
+      val draftId = _state.value.draftId
+      val found = app.db.drafts().get(draftId) ?: existingDraftId?.let { app.db.drafts().get(it) }
+      val draft = found?.takeIf(account::ownsDraft)
+      if (found != null && draft == null) {
+        _state.update { it.copy(draftId = UUID.randomUUID().toString()) }
+      }
+      // A resumed draft is put back where it was placed.
+      if (draft != null) {
+        draft.geometryJson?.let { g -> geometry = runCatching { json.parseToJsonElement(g) }.getOrNull(); _placed.value = geometry }
+        draft.gpsFixJson?.let { f ->
+          gpsFix = runCatching { GpsFix.fromEngineJson(json.parseToJsonElement(f).jsonObject) }.getOrNull()
+        }
+      }
+      val saved = draft?.let { json.parseToJsonElement(it.responseJson).jsonObject } ?: JsonObject(emptyMap())
+      // The hash the draft was started against rides in its saved answers
+      // (see SchemaDrift); the engine never sees it. A draft from before
+      // it was kept cannot be compared, so it is not warned about.
+      if (draft != null) capturedHash = SchemaDrift.capturedHash(saved)
+      // A related record's draft keeps the parent it was started under.
+      if (draft != null) RelatedParent.read(saved)?.let { parent = it }
+      val drifted = draft != null && SchemaDrift.drifted(capturedHash, layer.schemaHash)
+      // A new related record starts with its key filled in, so a form that still asks for the key column
+      // shows the parent's and does not hold the record up as unanswered.
+      val start = RelatedParent.strip(SchemaDrift.strip(saved)).let { answers ->
+        val p = parent
+        val link = if (draft == null && p != null) {
+          RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, collectionId), layer.dataLayerId, layer.layerKey)
+        } else null
+        if (p != null && link != null && s.model.find(link.fkColumn) != null) p.applyTo(answers, link) else answers
+      }
+      val snap = s.open(start)
+      _state.update {
+        it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap, driftWarning = drifted, parentTitle = parent?.title)
+      }
+      // A placed shape is the work, so it is kept the moment the form opens, not at the first answer:
+      // the app being killed before then must not lose a line or polygon that took a long walk.
+      if (draft == null && geometry != null) runCatching { persist() }
+      // The camera's result holder is the one place a photo question's
+      // blob ids live while the form is open: seed it from the restored
+      // draft, then follow it (a photo taken or deleted in the camera
+      // changes the answer here).
+      for (q in s.blobIds) {
+        // Always set, even when empty: a previous form's files must not carry over.
+        app.photoResults.set(q, AnswerCodec.toBlobIds(snap.response[q]))
+      }
+      // The layer's own photos: held rows with no question, kept across a resumed draft.
+      val heldAttachments = if (layer.attachmentsEnabled || draft != null) {
+        app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId)
+          .filter { it.fieldKey == null && it.state == BlobStates.HELD }
+          .map { it.id }
+      } else emptyList()
+      app.photoResults.set(LAYER_ATTACHMENTS_KEY, heldAttachments)
+      _state.update { it.copy(attachments = heldAttachments) }
+      photoWatch = viewModelScope.launch {
+        app.photoResults.photos.collect {
+          if (closed) return@collect
+          val mine = it[LAYER_ATTACHMENTS_KEY].orEmpty()
+          if (mine != _state.value.attachments) {
+            _state.update { st -> st.copy(attachments = mine) }
+            // The draft is what leads back to these held photos, so it follows the list.
+            runCatching { persist() }
+          }
+          applyPhotos(s, it)
+        }
+      }
+      watchBlobs(s)
+    } catch (t: Throwable) {
+      _state.update { it.copy(message = t.message ?: t.toString()) }
+    } finally {
+      _state.update { it.copy(busy = false) }
+    }
+  }
+
+  /** Fill each pick list question's choices from the lists downloaded with the collection. */
+  private suspend fun resolvePickLists(schema: JsonObject): JsonObject {
+    val ids = PickListResolver.referencedIds(schema)
+    if (ids.isEmpty()) return schema
+    val lists = ids.mapNotNull { id ->
+      val row = app.db.forms().get(PickListRefs.key(id)) ?: return@mapNotNull null
+      val data = runCatching { json.parseToJsonElement(row.schemaJson).jsonObject }.getOrNull() ?: return@mapNotNull null
+      id to PickListResolver.choicesOf(data)
+    }.toMap()
+    return PickListResolver.resolve(schema, lists)
+  }
+
+  /** Keep [FormCaptureState.blobs] in step with the files the answers name. */
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  private fun watchBlobs(s: FormSession) {
+    blobWatch = viewModelScope.launch {
+      _state
+        .map { st -> (s.blobIds.flatMap { AnswerCodec.toBlobIds(st.snapshot.response[it]) } + st.attachments).distinct().sorted() }
+        .distinctUntilChanged()
+        .flatMapLatest { ids -> app.blobStore.observe(ids) }
+        .collect { rows ->
+          s.blobFacts = rows.associate { it.id to BlobFacts(it.fileName, it.mimeType, it.sizeBytes) }
+          _state.update { st ->
+            st.copy(blobs = rows.associate { it.id to BlobInfo(it.fileName, it.mimeType, it.sizeBytes, it.filePath) })
+          }
+        }
+    }
+  }
+
+  /**
+   * A form stamped with, or needing, a newer engine than this build
+   * carries is not evaluated. The server stamps `requiredEngineVersion`
+   * on save; the engine's own `form.requirement` covers forms saved
+   * before the stamp and anything this build does not recognise.
+   * Returns the message to show, or null when the form can be filled.
+   */
+  private suspend fun engineGate(requiredVersion: Int?, schema: JsonObject): String? {
+    val engine = app.engine.await()
+    val walked = when (val r = engine.call("form.requirement", buildJsonObject { put("form", schema) })) {
+      is CallResult.Ok -> (r.result as? JsonObject)?.get("version")?.jsonPrimitive?.intOrNull
+      is CallResult.Error -> null
+    } ?: Int.MAX_VALUE
+    val needed = maxOf(requiredVersion ?: 0, walked)
+    val have = engine.info.engineVersion
+    return if (needed > have) {
+      getApplication<Application>().getString(FormsR.string.form_needs_update, needed, have)
+    } else {
+      null
+    }
+  }
+
+  /** The same form the web builds for a layer with none bound: the engine derives it from the layer's fields. */
+  private suspend fun generatedSchema(): JsonObject {
+    val r = app.engine.await().call(
+      "form.fromLayer",
+      buildJsonObject {
+        put(
+          "layer",
+          buildJsonObject {
+            put("key", layer.layerKey)
+            put("label", layer.label)
+            put("fields", json.parseToJsonElement(layer.fieldsJson))
+          },
+        )
+        put(
+          "options",
+          buildJsonObject {
+            put("dataLayerId", layer.dataLayerId)
+            put("formId", layer.layerKey)
+          },
+        )
+      },
+    )
+    return when (r) {
+      is CallResult.Ok -> r.result.jsonObject
+      is CallResult.Error -> error("${r.code}: ${r.message}")
+    }
+  }
+
+  fun setAnswer(id: String, value: JsonElement?, raw: String?) {
+    val s = session ?: return
+    if (closed) return
+    viewModelScope.launch {
+      try {
+        answerLock.withLock {
+          if (closed) return@withLock
+          val next = s.set(_state.value.snapshot, id, value, raw)
+          _state.update { it.copy(snapshot = next, message = null) }
+          persist()
+        }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  /** What the camera needs to take a photo for [questionKey] of this record. */
+  fun photoTarget(questionKey: String) = PhotoTarget(
+    collectionId = collectionId,
+    dataLayerId = layer.dataLayerId,
+    layerKey = layer.layerKey,
+    globalId = _state.value.draftId,
+    questionKey = questionKey,
+  )
+
+  /** Make each photo question's answer the holder's list for it. */
+  private suspend fun applyPhotos(s: FormSession, held: Map<String, List<String>>) {
+    if (closed) return
+    for (q in s.blobIds) {
+      val want = held[q].orEmpty()
+      val have = AnswerCodec.toBlobIds(_state.value.snapshot.response[q])
+      if (want != have) setAnswer(q, AnswerCodec.fromBlobIds(want), null)
+    }
+  }
+
+  private fun clearHolder() {
+    session?.blobIds?.forEach { app.photoResults.clear(it) }
+    app.photoResults.clear(LAYER_ATTACHMENTS_KEY)
+  }
+
+  /** The form's own remove button: the photo goes from the answer and from the device. */
+  fun removePhoto(questionKey: String, blobId: String) {
+    app.photoResults.remove(questionKey, blobId)
+    viewModelScope.launch { runCatching { app.blobStore.delete(blobId) } }
+  }
+
+  fun addEntry(groupPath: String) {
+    val s = session ?: return
+    if (closed) return
+    viewModelScope.launch {
+      try {
+        answerLock.withLock {
+          if (closed) return@withLock
+          _state.update { it.copy(snapshot = s.addEntry(it.snapshot, groupPath), message = null) }
+          persist()
+        }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  fun removeEntry(groupPath: String, index: Int) {
+    val s = session ?: return
+    if (closed) return
+    viewModelScope.launch {
+      try {
+        answerLock.withLock {
+          if (closed) return@withLock
+          _state.update { it.copy(snapshot = s.removeEntry(it.snapshot, groupPath, index), message = null) }
+          persist()
+        }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  /** A signature was drawn: keep the PNG as the question's attachment. */
+  fun saveSignature(questionKey: String, png: ByteArray) {
+    viewModelScope.launch {
+      try {
+        val owner = scope ?: error("Signed out")
+        val row = MediaSaver(app.blobStore).saveBytes(photoTarget(questionKey), owner, png, "png", "image/png", "signature.png")
+        app.photoResults.add(questionKey, row.id)
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  /** A picture chosen from the gallery for a photo question: shrunk and stored like a camera photo. */
+  fun addGalleryPhoto(questionKey: String, uri: Uri) {
+    viewModelScope.launch {
+      try {
+        val owner = scope ?: error("Signed out")
+        val row = GalleryPhotoImporter(PhotoSaver(app.blobStore))
+          .import(getApplication<Application>().contentResolver, photoTarget(questionKey), owner, uri)
+        app.photoResults.add(questionKey, row.id)
+      } catch (_: UnreadablePhotoException) {
+        _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_photo_unreadable)) }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  /** A file the person picked for a file question: copy it into app-private storage. */
+  fun addPickedFile(questionKey: String, uri: Uri) {
+    viewModelScope.launch {
+      try {
+        val owner = scope ?: error("Signed out")
+        val resolver = getApplication<Application>().contentResolver
+        var name: String? = null
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+          if (c.moveToFirst()) name = c.getString(0)
+        }
+        val mime = resolver.getType(uri) ?: "application/octet-stream"
+        // The question's own cap, never above the portal's, as the web does.
+        val cap = question(questionKey)?.maxBytes?.takeIf { it > 0 }?.let { minOf(it, MediaSaver.MAX_ATTACHMENT_BYTES) }
+          ?: MediaSaver.MAX_ATTACHMENT_BYTES
+        val ext = MediaSaver.safeExtension(name, "bin")
+        val input = resolver.openInputStream(uri) ?: error("The file could not be opened.")
+        val row = input.use {
+          MediaSaver(app.blobStore).copyFrom(
+            photoTarget(questionKey), owner, it, ext, mime, name ?: "file.$ext", cap,
+          )
+        }
+        app.photoResults.add(questionKey, row.id)
+      } catch (e: FileTooLargeException) {
+        val text = sizeText(e.limitBytes)
+        _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_file_too_large, text)) }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  private fun sizeText(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> "${(bytes / (1024.0 * 1024.0)).let { if (it == Math.floor(it)) it.toLong().toString() else String.format(java.util.Locale.ROOT, "%.1f", it) }} MB"
+    else -> "${(bytes + 1023) / 1024} KB"
+  }
+
+  /** A barcode was read: it becomes the question's answer, as if typed. */
+  fun scanned(questionKey: String, text: String) {
+    setAnswer(questionKey, JsonPrimitive(text), null)
+  }
+
+  /** The receiver's latest position for a location question, or null with no fix. */
+  fun currentLocation(): Pair<Double, Double>? {
+    val fix = app.locationSource.state.value.fix ?: return null
+    // An old fix is no fix: the form says there is none rather than using where the person was.
+    if (GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) return null
+    return fix.lat to fix.lon
+  }
+
+  /** The question as the form declares it, for the caps a recorder or picker honours. */
+  fun question(id: String) = _state.value.model?.find(id)
+
+  /** A scope that outlives the capture overlays, for saving a clip the overlay is closing on. */
+  val saveScope get() = viewModelScope
+
+  val blobStore get() = app.blobStore
+  val photoResults get() = app.photoResults
+  fun account(): org.gratisgis.field.core.database.AccountScope? = scope
+
+  /** The person has read the form change warning: the record now counts as started on this schema. */
+  fun dismissDrift() {
+    capturedHash = layer.schemaHash
+    _state.update { it.copy(driftWarning = false) }
+    viewModelScope.launch { runCatching { persist() } }
+  }
+
+  /** Write the draft now. */
+  private suspend fun persist() {
+    if (submitted || closed || session == null) return
+    val owner = scope ?: return
+    persistLock.withLock {
+      if (closed) return
+      val snap = _state.value.snapshot
+      val id = _state.value.draftId
+      // A feature placed on the map is worth keeping even with no answers
+      // yet: it carries the place, which is the work. Only a draft with
+      // neither is not. Held photos count too: the draft is how they are found again.
+      if (snap.response.isEmpty() && geometry == null && _state.value.attachments.isEmpty()) {
+        app.db.drafts().delete(id)
+        return
+      }
+      app.db.drafts().upsert(
+        DraftEntity(
+          id = id,
+          collectionId = collectionId,
+          formId = formId ?: layer.layerKey,
+          layerKey = layer.layerKey,
+          dataLayerId = layer.dataLayerId,
+          responseJson = RelatedParent.stamp(SchemaDrift.stamp(snap.response, capturedHash), parent).toString(),
+          updatedAt = Instant.now().toString(),
+          ownerUserId = owner.userId,
+          portal = owner.portal,
+          geometryJson = geometry?.toString(),
+          gpsFixJson = gpsFix?.toEngineJson()?.toString(),
+        ),
+      )
+    }
+  }
+
+  fun saveDraft() {
+    viewModelScope.launch {
+      try {
+        persist()
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  fun leave(onDone: () -> Unit) {
+    viewModelScope.launch {
+      // Under answerLock, like submit(): an answer still in the engine call finishes first, so
+      // the draft written on the way out holds the last thing typed.
+      runCatching { answerLock.withLock { persist() } }
+      // Nothing more from this form: stop following the photo holder and
+      // leave it clean for the next one.
+      closed = true
+      photoWatch?.cancel()
+      blobWatch?.cancel()
+      clearHolder()
+      onDone()
+    }
+  }
+
+  /** Throw the feature away: its draft, its photos and the answers. The caller has confirmed. */
+  fun discard(onDone: () -> Unit) {
+    viewModelScope.launch {
+      // Closed first, so nothing in flight writes the draft back.
+      closed = true
+      photoWatch?.cancel()
+      blobWatch?.cancel()
+      val id = _state.value.draftId
+      runCatching {
+        scope?.let { app.blobStore.deleteForFeature(it, collectionId, layer.dataLayerId, layer.layerKey, id) }
+      }
+      // Under the persist lock, so a write already under way cannot put the draft back after it is deleted.
+      runCatching { persistLock.withLock { app.db.drafts().delete(id) } }
+      clearHolder()
+      onDone()
+    }
+  }
+
+  /** The GPS accuracy requirement in force for this collection on this device, resolved by the shared engine. */
+  private suspend fun gpsRequiredM(engine: org.gratisgis.field.core.engine.FieldEngine): Double? {
+    val collectionM = runCatching { GpsRequirement.requiredM(app.db.collections().get(collectionId)?.dataJson) }.getOrNull()
+    return runCatching {
+      FieldEnginePlacement { engine }.judge(gpsFix?.accuracyM, collectionM, app.settings.gpsRequiredM).requiredM
+    }.getOrNull()
+  }
+
+  /** How many photos are held for this feature, for the confirmation. */
+  suspend fun photoCount(): Int = runCatching {
+    app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId).size
+  }.getOrDefault(0)
+
+  fun submit(onDone: () -> Unit) {
+    val s = session ?: return
+    viewModelScope.launch {
+      _state.update { it.copy(busy = true, message = null) }
+      try {
+        val owner = scope ?: error("Signed out")
+        when (val out = s.submit(answerLock.withLock { _state.value.snapshot })) {
+          is SubmitOutcome.Invalid -> _state.update { it.copy(snapshot = out.snapshot) }
+          is SubmitOutcome.Valid -> {
+            val engine = app.engine.await()
+            val featureId = _state.value.draftId
+            // A related record carries its parent's key, from the link the last download or provision kept.
+            val link = parent?.let {
+              RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, collectionId), layer.dataLayerId, layer.layerKey)
+                ?: error(getApplication<Application>().getString(org.gratisgis.field.R.string.related_link_gone))
+            }
+            val gpsStamped = FieldEnginePlacement { engine }.stampGps(
+              layer.fieldsJson,
+              FeatureStamps.submission(engine, layer, out.properties, owner.userId),
+              geometry,
+              gpsFix,
+              requiredAccuracyM = gpsRequiredM(engine),
+            )
+            val forParent = parent
+            val stamped = if (link != null && forParent != null) forParent.applyTo(gpsStamped, link) else gpsStamped
+            // Files for a question the engine pruned (it was hidden) are not
+            // part of the record: they would otherwise go up with it.
+            val kept = out.blobs.values.flatten().toSet()
+            for (row in app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, featureId)) {
+              if (row.fieldKey != null && row.id !in kept) app.blobStore.delete(row.id)
+            }
+            // The photos may be sent now. This comes before the insert is
+            // queued, never after: a drain between the two would send the
+            // record without them. Released photos with no queued insert
+            // are skipped by the drain, so a failure below loses nothing.
+            app.blobStore.release(owner, collectionId, layer.dataLayerId, layer.layerKey, featureId)
+            FeatureQueue(app.db, engine).enqueue(
+              FeatureEdit(
+                collectionId = collectionId,
+                op = "insert",
+                dataLayerId = layer.dataLayerId,
+                layerKey = layer.layerKey,
+                globalId = featureId,
+                geometry = geometry,
+                properties = stamped,
+                schemaHash = layer.schemaHash,
+                ownerUserId = owner.userId,
+                portal = owner.portal,
+              ),
+            )
+            submitted = true
+            closed = true
+            photoWatch?.cancel()
+            blobWatch?.cancel()
+            clearHolder()
+            app.db.drafts().delete(featureId)
+            _state.update { it.copy(snapshot = out.snapshot) }
+            onDone()
+          }
+        }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      } finally {
+        _state.update { it.copy(busy = false) }
+      }
+    }
+  }
+
+  override fun onCleared() {
+    // The holder is shared: leave nothing of this form for the next.
+    clearHolder()
+    // The answers are written after every change; this only covers a
+    // change still in flight when the screen is torn down.
+    // Off the main thread: a slow disk must never hold the UI.
+    if (!submitted && !closed && session != null) {
+      CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { persist() } }
+    }
+    super.onCleared()
+  }
+}

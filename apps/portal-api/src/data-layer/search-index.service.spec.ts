@@ -8,11 +8,14 @@
 // must run before CREATE INDEX IF NOT EXISTS, and the refusal to
 // drop anything we did not name ourselves.
 
+import { createHash } from 'node:crypto';
+
 import {
   DataLayerSearchIndexService,
   MAX_INDEXED_FIELDS_PER_LAYER,
   MAX_INDEXED_FIELDS_PER_ORG,
 } from './search-index.service.js';
+import { currentTenant, runAsOrg } from '../common/tenant-context.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { DataLayerLayerShape } from './tables.service.js';
 
@@ -44,15 +47,15 @@ function makePrisma(state: {
   failOn?: string;
 }) {
   const executed: string[] = [];
+  const sweepContexts: string[] = [];
   // The interactive transaction's client: the same stub.
   let tx: unknown;
   const prisma = {
     executed,
+    sweepContexts,
     $executeRawUnsafe: jest.fn(async (sql: string) => {
-      if (state.failOn && sql.includes(state.failOn)) {
-        throw new Error('canceling statement due to statement timeout');
-      }
-      // The per-build timeout is not part of the DDL contract.
+      // Only the per-build timeout goes through here now. The DDL
+      // itself goes through the owner-rights functions below.
       if (!sql.startsWith('SET LOCAL')) executed.push(sql);
       return 0;
     }),
@@ -62,6 +65,18 @@ function makePrisma(state: {
     $queryRaw: jest.fn(
       async (strings: TemplateStringsArray, ...values: unknown[]) => {
         const text = strings.join('$');
+        if (text.includes('gg_create_observation_text_index')) {
+          const [name, field, scope] = values.map(String);
+          if (state.failOn && field === state.failOn) {
+            throw new Error('canceling statement due to statement timeout');
+          }
+          executed.push(`create ${name} field=${field} scope=${scope}`);
+          return [{ created: true }];
+        }
+        if (text.includes('gg_drop_observation_index')) {
+          executed.push(`drop ${String(values[0])}`);
+          return [{ dropped: true }];
+        }
         if (text.includes('pg_inherits')) {
           const like = String(values[0] ?? '');
           return (state.invalid ?? [])
@@ -83,7 +98,11 @@ function makePrisma(state: {
       },
     ),
     item: {
-      findMany: jest.fn(async () => state.items ?? []),
+      findMany: jest.fn(async (args?: { where?: { orgId?: string } }) => {
+        // The install-wide orphan sweep reads items with no org filter.
+        if (args?.where?.orgId === undefined) sweepContexts.push(currentTenant()?.kind ?? 'none');
+        return state.items ?? [];
+      }),
     },
   };
   tx = prisma;
@@ -130,44 +149,24 @@ describe('index name generation', () => {
   });
 });
 
-describe('DDL generation (exact SQL: the planner matches this text against searchFeatures)', () => {
-  it('emits the geocoder-shaped partial trigram CREATE INDEX', () => {
-    const name = `idx_ggs_${SCOPE_HASH}_${OWNER_HASH}`;
-    expect(
-      DataLayerSearchIndexService.createIndexSql(name, 'OWNER', SCOPE),
-    ).toBe(
-      `CREATE INDEX IF NOT EXISTS "idx_ggs_${SCOPE_HASH}_${OWNER_HASH}" ON observation ` +
-        `USING gin ((attrs->>'OWNER') gin_trgm_ops) ` +
-        `WHERE scope = 'data_layer:${ITEM_ID}:${LAYER_ID}'`,
-    );
-  });
-
-  it('quote-doubles apostrophes in field names (CSV headers are arbitrary text)', () => {
-    expect(
-      DataLayerSearchIndexService.createIndexSql('idx_x', "Owner's Name", SCOPE),
-    ).toBe(
-      `CREATE INDEX IF NOT EXISTS "idx_x" ON observation ` +
-        `USING gin ((attrs->>'Owner''s Name') gin_trgm_ops) ` +
-        `WHERE scope = '${SCOPE}'`,
-    );
-  });
-
-  it('quote-doubles the scope too, mirroring the geocoder', () => {
-    expect(
-      DataLayerSearchIndexService.createIndexSql(
-        'idx_x',
-        'F',
-        "data_layer:it'em:layer",
-      ),
-    ).toContain(`WHERE scope = 'data_layer:it''em:layer'`);
-  });
-
-  it('emits DROP INDEX IF EXISTS with a quoted identifier', () => {
-    expect(DataLayerSearchIndexService.dropIndexSql('idx_ggs_a_b')).toBe(
-      'DROP INDEX IF EXISTS "idx_ggs_a_b"',
-    );
+describe('DDL goes through the owner-rights functions', () => {
+  it('passes the name, the raw field and the scope as values, never as SQL text', async () => {
+    const prisma = makePrisma({ existing: [] });
+    const svc = new DataLayerSearchIndexService(prisma);
+    await svc.reconcileItem(ITEM_ID, [layer([{ name: "Owner's Name", searchable: true }])]);
+    expect(prisma.executed).toEqual([
+      `create idx_ggs_${SCOPE_HASH}_${createdHash("Owner's Name")} field=Owner's Name scope=${SCOPE}`,
+    ]);
+    // Nothing in the app builds CREATE INDEX or DROP INDEX text any more.
+    expect(prisma.$executeRawUnsafe.mock.calls.map((c: unknown[]) => String(c[0]))).toEqual([
+      expect.stringMatching(/^SET LOCAL statement_timeout = \d+$/),
+    ]);
   });
 });
+
+function createdHash(field: string): string {
+  return createHash('md5').update(field).digest('hex').slice(0, 16);
+}
 
 describe('unsafe field rejection', () => {
   it('rejects what quote-doubling cannot make safe, allows the rest', () => {
@@ -207,16 +206,8 @@ describe('reconcileItem', () => {
       `idx_ggs_${SCOPE_HASH}_${APN_HASH}`,
     ]);
     expect(prisma.executed).toEqual([
-      DataLayerSearchIndexService.createIndexSql(
-        `idx_ggs_${SCOPE_HASH}_${OWNER_HASH}`,
-        'OWNER',
-        SCOPE,
-      ),
-      DataLayerSearchIndexService.createIndexSql(
-        `idx_ggs_${SCOPE_HASH}_${APN_HASH}`,
-        'APN',
-        SCOPE,
-      ),
+      `create idx_ggs_${SCOPE_HASH}_${OWNER_HASH} field=OWNER scope=${SCOPE}`,
+      `create idx_ggs_${SCOPE_HASH}_${APN_HASH} field=APN scope=${SCOPE}`,
     ]);
     expect(res.dropped).toEqual([]);
     expect(res.kept).toEqual([]);
@@ -235,7 +226,7 @@ describe('reconcileItem', () => {
     expect(res.dropped).toEqual([apnIdx]);
     expect(res.created).toEqual([]);
     expect(prisma.executed).toEqual([
-      `DROP INDEX IF EXISTS "${apnIdx}"`,
+      `drop ${apnIdx}`,
     ]);
   });
 
@@ -265,8 +256,8 @@ describe('reconcileItem', () => {
     expect(res.created).toEqual([ownerIdx]);
     expect(res.kept).toEqual([]);
     expect(prisma.executed).toEqual([
-      `DROP INDEX IF EXISTS "${ownerIdx}"`,
-      DataLayerSearchIndexService.createIndexSql(ownerIdx, 'OWNER', SCOPE),
+      `drop ${ownerIdx}`,
+      `create ${ownerIdx} field=OWNER scope=${SCOPE}`,
     ]);
   });
 
@@ -304,7 +295,7 @@ describe('reconcileItem', () => {
 describe('index build failures', () => {
   it('reports a failed build and still builds the other fields', async () => {
     // One build cancelled by the timeout used to abort the whole pass.
-    const prisma = makePrisma({ existing: [], failOn: "'OWNER'" });
+    const prisma = makePrisma({ existing: [], failOn: 'OWNER' });
     const svc = new DataLayerSearchIndexService(prisma);
     const res = await svc.reconcileItem(ITEM_ID, [
       layer([
@@ -357,10 +348,39 @@ describe('buildForOrg orphan sweep', () => {
     expect(res.kept).toEqual([knownIdx]);
     expect(res.orphansDropped).toEqual([orphanIdx]);
     expect(prisma.executed).toEqual([
-      `DROP INDEX IF EXISTS "${orphanIdx}"`,
+      `drop ${orphanIdx}`,
     ]);
     expect(res.scannedItems).toBe(1);
     expect(res.indexedLayers).toBe(1);
+  });
+});
+
+describe('buildForOrg orphan sweep context', () => {
+  it('runs the install-wide sweep as system work, though the build itself runs as the org', async () => {
+    const orphanIdx = 'idx_ggs_0123456789abcdef_fedcba9876543210';
+    const prisma = makePrisma({ existing: [], allGgs: [orphanIdx], items: [] });
+    const svc = new DataLayerSearchIndexService(prisma);
+    const res = await runAsOrg('11111111-1111-4111-8111-111111111111', () =>
+      svc.buildForOrg('11111111-1111-4111-8111-111111111111'),
+    );
+    expect(res.orphansDropped).toEqual([orphanIdx]);
+    expect(prisma.sweepContexts).toEqual(['system']);
+  });
+
+  it('keeps sweeping when one drop is refused', async () => {
+    const a = 'idx_ggs_0123456789abcdef_fedcba9876543210';
+    const b = 'idx_ggs_1123456789abcdef_fedcba9876543210';
+    const prisma = makePrisma({ existing: [], allGgs: [a, b], items: [] });
+    const original = prisma.$queryRaw.getMockImplementation()!;
+    prisma.$queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      if (strings.join('$').includes('gg_drop_observation_index') && values[0] === a) {
+        throw new Error('gg_drop_observation_index: not permitted for this layer');
+      }
+      return original(strings, ...values);
+    });
+    const svc = new DataLayerSearchIndexService(prisma);
+    const res = await svc.buildForOrg('org-1');
+    expect(res.orphansDropped).toEqual([b]);
   });
 });
 

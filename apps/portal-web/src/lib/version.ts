@@ -5,7 +5,7 @@
  * NEXT_PUBLIC_GG_VERSION is inlined at build time (Next only inlines
  * literal process.env.NEXT_PUBLIC_* references, which is why this
  * lives behind one shared constant instead of ad hoc reads). The
- * deploy and install scripts pass `git describe --tags --always`, so
+ * deploy and install scripts pass `git describe --tags --match 'v[0-9]*' --always`, so
  * a release build reads "v0.9.1" and a between-releases build reads
  * something like "v0.9.1-3-gabc1234", which is honest about exactly
  * what is running. Local dev, where no build arg exists, shows "dev".

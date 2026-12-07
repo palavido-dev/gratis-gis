@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { coversUnitedStates, outlinesUnder, parseGeofabrikIndex } from './geocoder-regions.js';
-import { buildArgs, extractFileName, lineSplitter } from './geocoder-runner.js';
+import { buildArgs, buildMemoryMb, extractFileName, lineSplitter } from './geocoder-runner.js';
 import {
   isGeofabrikPbfUrl,
   parseGeocoderSettings,
@@ -171,5 +171,14 @@ describe('managed geocoder resolution', () => {
       f,
     );
     expect(g?.base).toBe('http://og:8080');
+  });
+});
+
+describe('buildMemoryMb', () => {
+  it('defaults to 1024 and honours GEOCODER_BUILD_MEMORY_MB', () => {
+    expect(buildMemoryMb({})).toBe(1024);
+    expect(buildMemoryMb({ GEOCODER_BUILD_MEMORY_MB: '2048' })).toBe(2048);
+    expect(buildMemoryMb({ GEOCODER_BUILD_MEMORY_MB: 'abc' })).toBe(1024);
+    expect(buildMemoryMb({ GEOCODER_BUILD_MEMORY_MB: '10' })).toBe(1024);
   });
 });

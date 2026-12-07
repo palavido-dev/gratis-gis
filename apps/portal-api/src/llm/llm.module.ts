@@ -11,7 +11,9 @@ import { AiController } from './ai.controller.js';
 import { AiBuildService } from './ai-build.service.js';
 import { AiDraftService } from './ai-draft.service.js';
 import { AiFeaturesService } from './ai-features.service.js';
+import { AiLayerStatsService } from './ai-layer-stats.service.js';
 import { AiProviderClient } from './ai-provider.client.js';
+import { AiReviseService } from './ai-revise.service.js';
 import { AiQuotaService } from './ai-quota.service.js';
 
 /**
@@ -29,6 +31,8 @@ import { AiQuotaService } from './ai-quota.service.js';
     AiBootstrapService,
     AiDraftService,
     AiBuildService,
+    AiReviseService,
+    AiLayerStatsService,
     AiFeaturesService,
     AiProviderClient,
   ],

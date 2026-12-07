@@ -18,8 +18,12 @@ import androidx.sqlite.execSQL
     OfflinePackageEntity::class,
     QueueEntity::class,
     DraftEntity::class,
+    BlobEntity::class,
+    TrackEntity::class,
+    TrackPointEntity::class,
+    SubmissionEntity::class,
   ],
-  version = 5,
+  version = 10,
   exportSchema = true,
 )
 abstract class FieldDatabase : RoomDatabase() {
@@ -30,11 +34,15 @@ abstract class FieldDatabase : RoomDatabase() {
   abstract fun offlinePackages(): OfflinePackageDao
   abstract fun queue(): QueueDao
   abstract fun drafts(): DraftDao
+  abstract fun blobs(): BlobDao
+  abstract fun tracks(): TrackDao
+  abstract fun submissions(): SubmissionDao
+  abstract fun storage(): StorageDao
 
   companion object {
     fun open(context: Context): FieldDatabase =
       Room.databaseBuilder(context.applicationContext, FieldDatabase::class.java, "gratisgis-field.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
         // Survive abrupt process death after a draft upsert / package write.
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .build()
@@ -100,6 +108,130 @@ abstract class FieldDatabase : RoomDatabase() {
         connection.execSQL("UPDATE queue SET mayHaveReachedServer = 1 WHERE lastAttemptAt IS NOT NULL")
         connection.execSQL("ALTER TABLE draft ADD COLUMN ownerUserId TEXT")
         connection.execSQL("ALTER TABLE draft ADD COLUMN portal TEXT")
+      }
+    }
+
+    /**
+     * v6: files captured in the field and waiting to be uploaded (A1).
+     * A new table, so nothing existing changes.
+     */
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+      override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+          "CREATE TABLE IF NOT EXISTS `blob` (" +
+            "`id` TEXT NOT NULL, " +
+            "`collectionId` TEXT NOT NULL, " +
+            "`dataLayerId` TEXT NOT NULL, " +
+            "`layerKey` TEXT NOT NULL, " +
+            "`globalId` TEXT NOT NULL, " +
+            "`fieldKey` TEXT, " +
+            "`fileName` TEXT NOT NULL, " +
+            "`mimeType` TEXT NOT NULL, " +
+            "`sizeBytes` INTEGER NOT NULL, " +
+            "`filePath` TEXT NOT NULL, " +
+            "`capturedAt` TEXT NOT NULL, " +
+            "`ownerUserId` TEXT, " +
+            "`portal` TEXT, " +
+            "`state` TEXT NOT NULL, " +
+            "`retryCount` INTEGER NOT NULL, " +
+            "`lastAttemptAt` TEXT, " +
+            "`storageKey` TEXT, " +
+            "`storageUrl` TEXT, " +
+            "`failureJson` TEXT, " +
+            "`storedAt` TEXT, " +
+            "PRIMARY KEY(`id`))",
+        )
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_blob_collectionId` ON `blob` (`collectionId`)")
+        connection.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_blob_collectionId_dataLayerId_layerKey_globalId` " +
+            "ON `blob` (`collectionId`, `dataLayerId`, `layerKey`, `globalId`)",
+        )
+      }
+    }
+
+    /**
+     * v7: a draft keeps where its feature was placed (and the GPS fix it
+     * was placed with), so a form opened from the map can be left and
+     * resumed without moving the feature. Drafts from before this had
+     * no place and could not be completed; no released build ever held
+     * one (the app's first release is this version), so they are dropped
+     * rather than left to fail at submit.
+     */
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+      override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("DELETE FROM draft")
+        // The photos held for those drafts have nothing to go with. (Their files
+        // stay as small orphans; only a debug or dry-run install can have any.)
+        connection.execSQL("DELETE FROM blob WHERE state = 'held'")
+        connection.execSQL("ALTER TABLE draft ADD COLUMN geometryJson TEXT")
+        connection.execSQL("ALTER TABLE draft ADD COLUMN gpsFixJson TEXT")
+      }
+    }
+
+    /**
+     * v8: recorded tracks (G1). Two new tables, so nothing existing
+     * changes. Deleting a track deletes its points.
+     */
+    /** v10: what this phone saved, kept after it is sent (the map's "recent" list). */
+    val MIGRATION_9_10 = object : Migration(9, 10) {
+      override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+          "CREATE TABLE IF NOT EXISTS `submission` (" +
+            "`id` TEXT NOT NULL, " +
+            "`collectionId` TEXT NOT NULL, " +
+            "`dataLayerId` TEXT NOT NULL, " +
+            "`layerKey` TEXT NOT NULL, " +
+            "`globalId` TEXT NOT NULL, " +
+            "`op` TEXT NOT NULL, " +
+            "`at` TEXT NOT NULL, " +
+            "`lat` REAL, " +
+            "`lon` REAL, " +
+            "`ownerUserId` TEXT, " +
+            "`portal` TEXT, " +
+            "PRIMARY KEY(`id`))",
+        )
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_submission_collectionId_at` ON `submission` (`collectionId`, `at`)")
+      }
+    }
+
+    /** v9: whether a layer accepts attachments (layer-level photos). */
+    val MIGRATION_8_9 = object : Migration(8, 9) {
+      override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE layer ADD COLUMN attachmentsEnabled INTEGER NOT NULL DEFAULT 1")
+      }
+    }
+
+    val MIGRATION_7_8 = object : Migration(7, 8) {
+      override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+          "CREATE TABLE IF NOT EXISTS `track` (" +
+            "`id` TEXT NOT NULL, " +
+            "`name` TEXT NOT NULL, " +
+            "`startedAt` TEXT NOT NULL, " +
+            "`endedAt` TEXT, " +
+            "`pointCount` INTEGER NOT NULL, " +
+            "`distanceM` REAL NOT NULL, " +
+            "`ownerUserId` TEXT, " +
+            "`portal` TEXT, " +
+            "PRIMARY KEY(`id`))",
+        )
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_track_startedAt` ON `track` (`startedAt`)")
+        connection.execSQL(
+          "CREATE TABLE IF NOT EXISTS `track_point` (" +
+            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`trackId` TEXT NOT NULL, " +
+            "`lat` REAL NOT NULL, " +
+            "`lon` REAL NOT NULL, " +
+            "`altitudeM` REAL, " +
+            "`accuracyM` REAL, " +
+            "`speedMps` REAL, " +
+            "`fixAtMs` INTEGER NOT NULL, " +
+            "`source` TEXT NOT NULL, " +
+            "FOREIGN KEY(`trackId`) REFERENCES `track`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        )
+        connection.execSQL(
+          "CREATE INDEX IF NOT EXISTS `index_track_point_trackId_fixAtMs` ON `track_point` (`trackId`, `fixAtMs`)",
+        )
       }
     }
   }

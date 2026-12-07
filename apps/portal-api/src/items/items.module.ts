@@ -4,6 +4,7 @@ import { ItemsController } from './items.controller.js';
 import { ItemsService } from './items.service.js';
 import { SharingService } from './sharing.service.js';
 import { DataSnapshotService } from './data-snapshot.service.js';
+import { BasemapKeyResolver } from './basemap-key.js';
 import { CredentialService } from './credential.service.js';
 import { ItemCredentialController } from './credential.controller.js';
 import { ItemProxyController } from './item-proxy.controller.js';
@@ -23,6 +24,8 @@ import { PolicyModule } from '../policy/policy.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { OfflinePackageCoreModule } from '../offline-package/offline-package-core.module.js';
 import { AdminAuditModule } from '../admin/admin-audit.module.js';
+import { AppPackageController } from '../app-package/app-package.controller.js';
+import { AppPackageService } from '../app-package/app-package.service.js';
 
 @Module({
   imports: [
@@ -47,24 +50,28 @@ import { AdminAuditModule } from '../admin/admin-audit.module.js';
     ServiceProbeController,
     DrawingsController,
     CommentsController,
+    AppPackageController,
   ],
   providers: [
     ItemsService,
     SharingService,
     DataSnapshotService,
     CredentialService,
+    BasemapKeyResolver,
     EditorPolicyService,
     WebMapJsonService,
     WebMapJsonImportService,
     ItemBboxRefreshService,
     DrawingsService,
     CommentsService,
+    AppPackageService,
   ],
   exports: [
     ItemsService,
     SharingService,
     DataSnapshotService,
     CredentialService,
+    BasemapKeyResolver,
     EditorPolicyService,
     WebMapJsonService,
     WebMapJsonImportService,

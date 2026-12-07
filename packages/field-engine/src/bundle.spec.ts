@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 
@@ -205,6 +205,39 @@ const cases: Array<[string, unknown]> = [
     },
   ],
   ['feature.isServerStampedField', { name: 'submitted_by' }],
+  [
+    'geometry.validate',
+    { geometry: { type: 'Polygon', coordinates: [[[0, 0], [2, 2], [2, 0], [0, 2], [0, 0]]] }, expected: 'Polygon' },
+  ],
+  ['geometry.validate', { geometry: { type: 'Point', coordinates: [-117, 34] } }],
+  [
+    'feature.stampGps',
+    {
+      fields: [{ name: 'accuracy', label: 'accuracy', type: 'number', nullable: true }],
+      properties: { a: 1 },
+      geometry: { type: 'Point', coordinates: [-117, 34] },
+      fix: {
+        lon: -117,
+        lat: 34,
+        accuracyM: 4,
+        altitudeM: null,
+        altitudeAccuracyM: null,
+        headingDeg: null,
+        speedMps: null,
+        fixAt: 1790000000000,
+      },
+    },
+  ],
+  ['gps.accuracy', { accuracyM: 12.4, collectionM: 5, userM: 8 }],
+  ['gps.accuracy', { accuracyM: null, collectionM: 5, userM: null }],
+  [
+    'gnss.parse',
+    {
+      lines: ['$GPGGA,175959,3355.0,N,11701.0,W,1,7,1.5,100.0,M,,M,,*7C'],
+      state: null,
+      nowMs: Date.UTC(2026, 10, 23, 18, 0, 0),
+    },
+  ],
   ['feature.schemaCanonical', { fields }],
   [
     'filter.matches',
@@ -339,5 +372,57 @@ describe('surface round-trips through the bundle', () => {
         since: 0,
       }),
     ).toEqual({ ok: true, result: { kind: 'next', since: 4, after: 'o', safeCursor: 3 } });
+  });
+});
+
+/**
+ * The shared conformance cases (packages/form-schema/conformance),
+ * through the bundle in the bare vm context. The Android emulator
+ * test runs the same files through QuickJS; this is the fast check
+ * that the bundle, as opposed to the TypeScript, gives the recorded
+ * answers, and it runs in the web CI job.
+ */
+describe('conformance cases through the bundle', () => {
+  const casesDir = join(pkgDir, '..', 'form-schema', 'conformance', 'cases');
+  const files = readdirSync(casesDir)
+    .filter((f) => f.endsWith('.json'))
+    .sort();
+
+  it('finds the cases', () => {
+    expect(files.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it.each(files)('%s', (file) => {
+    const c = JSON.parse(readFileSync(join(casesDir, file), 'utf8')) as {
+      form: unknown;
+      response: unknown;
+      expected: {
+        visible: Record<string, boolean>;
+        required: Record<string, boolean>;
+        calculated: unknown;
+        violations: unknown;
+      };
+    };
+    const args = { form: c.form, response: c.response };
+    const state = viaBundle('form.state', args);
+    const calc = viaBundle('form.applyCalculations', args);
+    const val = viaBundle('form.validate', args);
+    if (!state.ok || !calc.ok || !val.ok) throw new Error(`${file}: the engine returned an error`);
+    const visible: Record<string, boolean> = {};
+    const required: Record<string, boolean> = {};
+    for (const q of (state.result as { questions: Array<{ path: string; visible: boolean; required: boolean }> })
+      .questions) {
+      visible[q.path] = q.visible;
+      required[q.path] = q.required;
+    }
+    expect(visible).toEqual(c.expected.visible);
+    expect(required).toEqual(c.expected.required);
+    expect(calc.result).toEqual(c.expected.calculated);
+    expect(
+      (val.result as { errors: Array<{ questionId: string; message: string }> }).errors.map((e) => ({
+        questionId: e.questionId,
+        message: e.message,
+      })),
+    ).toEqual(c.expected.violations);
   });
 });

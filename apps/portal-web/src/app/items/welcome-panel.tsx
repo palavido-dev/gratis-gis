@@ -27,10 +27,14 @@ const DISMISS_KEY = 'gg.items.welcomeDismissed';
 export function WelcomePanel({
   canPublish,
   onlyDefaults = false,
+  noSampleData = false,
 }: {
   /** "My items" holds only the catalog a new org starts with, so the
    *  panel sits above that list instead of replacing an empty one. */
   onlyDefaults?: boolean;
+  /** PORTAL_DISABLE_SAMPLE_DATA: hide the sample data and showcase
+   *  cards. The API refuses those calls too. */
+  noSampleData?: boolean;
   /** Viewers cannot create items or run the seeder; they keep the
    *  regular empty state instead of dead-end cards. The server
    *  component gates on this too; the prop is belt and braces. */
@@ -121,7 +125,9 @@ export function WelcomePanel({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div
+        className={`grid gap-3 ${noSampleData ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}
+      >
         <Link
           href="/items/new?type=map"
           className="group flex flex-col gap-1.5 rounded-md border border-border bg-surface-0 p-4 transition-colors hover:border-accent hover:bg-accent/5"
@@ -148,6 +154,7 @@ export function WelcomePanel({
           </span>
         </Link>
 
+        {noSampleData ? null : (
         <button
           type="button"
           onClick={loadSample}
@@ -169,7 +176,9 @@ export function WelcomePanel({
             {t('welcome.loadSampleDesc')}
           </span>
         </button>
+        )}
       </div>
+      {noSampleData ? null : (
       <button
         type="button"
         onClick={loadShowcase}
@@ -183,6 +192,7 @@ export function WelcomePanel({
           {t('welcome.loadShowcaseDesc')}
         </span>
       </button>
+      )}
     </section>
   );
 }

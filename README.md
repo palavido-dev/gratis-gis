@@ -12,7 +12,7 @@ field collection, and QGIS. It is not a full ArcGIS Online replacement,
 and it is not a drop-in for Experience Builder, Survey123, Field Maps,
 or enterprise identity depth.
 
-**Status:** [v1.7.0](./CHANGELOG.md). The public surface follows
+**Status:** [v2.1.1](./CHANGELOG.md). The public surface follows
 [semantic versioning](./docs/VERSIONING.md), with a new release on the
 second Tuesday of each month. For what ships today, see
 [docs/walkthrough.md](./docs/walkthrough.md) and the
@@ -120,6 +120,9 @@ Start here:
 - [docs/walkthrough.md](./docs/walkthrough.md) — features today
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — how to contribute
 - [docs/deployment.md](./docs/deployment.md) — install and operate
+- [docs/network-requirements.md](./docs/network-requirements.md): ports to open and hosts the install reaches
+- [docs/sign-in-providers.md](./docs/sign-in-providers.md): sign in with Authentik, Entra, Okta, Google, Authelia or another Keycloak
+- [docs/AI-ASSISTED-DEVELOPMENT.md](./docs/AI-ASSISTED-DEVELOPMENT.md): how AI is used to build GratisGIS
 
 Deeper references live under [`docs/`](./docs/) (architecture, data
 model, sharing, auth, design system, sample data, discoverability).

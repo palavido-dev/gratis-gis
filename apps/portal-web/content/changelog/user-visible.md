@@ -21,6 +21,37 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.1.1] - 2026-12-06
+
+## 2026-12-06 - Purge orphaned uploads could delete form photos
+Admin, Housekeeping, Purge orphaned uploads could delete photos that field workers took on the map and saved with a feature. This is fixed. If you are on any version before 2.1.1, upgrade before using Purge. Organization archives and exports now include those photos as well.
+
+## [2.1.0] - 2026-12-03
+
+## 2026-12-03 - Sign in with your own identity provider
+Admins can add an existing sign-in service, such as Microsoft Entra ID, Okta, Google Workspace or Authentik, from Admin, Security. Paste the provider's address and the form fills in the sign-in addresses, and you choose whether new people start as Viewers or Contributors. A new guide walks through each provider.
+
+## 2026-12-03 - Limit how long collectors can edit their own records
+Data collections have a new Editing your own records setting. When a collector can only change their own records, they can now change or delete them for 30 days after the portal receives them (you can pick 1, 7, 90 days, a year, or no limit). Existing data collections start at 30 days, so raise it if your collectors revise older records.
+
+## 2026-12-03 - Android field app: still in testing
+The Android field app is not released yet, but it is in testing and has come a long way. It now looks and moves like the field web app: Collections is the home screen, the map has a proper header with sync and offline chips, and everything is larger and easier to read in sun. It also supports repeating groups, signatures, barcodes, audio and files in forms, editing and moving features on the map, offline areas, external GPS receivers and a GPX track log.
+
+## 2026-12-03 - Sample data layers open again
+Opening a sample data layer could fail with an error about reading "slice". They open normally now.
+
+## [2.0.2] - 2026-12-02
+
+## 2026-12-02 - Backups restore completely
+Restoring a backup that includes feature edits now loads every row. Before, a restore could stop partway on an install that had edits, and the nightly reset of a demo server could end up with an empty edit history. Backups taken on a portal that began before 2.0 also restore now, even though the newer database no longer includes an old address-lookup add-on.
+
+## [2.0.1] - 2026-12-02
+
+## 2026-12-02 - Every block says what it is in the app builder
+In the app builder, each block on the canvas now shows its type and title all the time, not only when you hover over it or select it. A block that still needs a data source says which kind it is, for example "Indicator: needs a source", so a layout of unfinished blocks is no longer a row of identical boxes.
+
+## [2.0.0] - 2026-12-01
+
 ## 2026-11-25 - Place features with a centre pin, and snap
 In the field app the form opens straight away and a pin sits in the middle of the map. A new point is Not set until Add point puts it under the pin, and Update point moves it there again; a line or polygon gets each vertex with Add vertex, Update vertex moves the last one, and the form shows its length or area. Tap Locate and the pin follows your GPS. New points and vertices snap onto the features already on the map, and you can turn snapping off in the ⋮ menu.
 

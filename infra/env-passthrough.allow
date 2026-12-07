@@ -55,6 +55,10 @@ AGGREGATE_MAX_CONCURRENT both tuning knob with a code default
 AGGREGATE_MAX_QUEUED both tuning knob with a code default
 AUTH_USER_CACHE_TTL_MS both tuning knob with a code default
 JOB_QUEUE_MAX_PER_ORG both tuning knob with a code default (200 waiting jobs per org per queue, many-org mode only)
+FEED_REFRESH_ENABLED both switch with a code default (on); set to false only to stop the layer feed scheduler
+FEED_REFRESH_MAX_BYTES both tuning knob with a code default (64 MiB per feed response)
+FEED_REFRESH_MAX_PER_ORG both tuning knob with a code default (25 feeds per org, many-org mode only)
+FEED_REFRESH_CONCURRENCY both tuning knob with a code default (2 feeds refreshing at once)
 LAYER_SCHEMA_CACHE_TTL_MS both tuning knob with a code default
 TILE_CACHE_COMPUTE_TIMEOUT_MS both tuning knob with a code default
 TILE_CACHE_MAX_BYTES both tuning knob with a code default
@@ -176,6 +180,9 @@ OPERATOR_CONFIRM_HOST nas hosted service only; skips the address check on a loca
 OPERATOR_REQUEST_LEASE_MS nas hosted service only; test hook for the operator interface
 GEOCODER_DIR both managed geocoder data folder; the image default matches the compose volume, override only for local dev
 GEOCODER_PORT both managed geocoder port; MANAGED_GEOCODER_URL in compose assumes the default 8091
+ROUTING_DIR both travel time data folder; the image default matches the compose volume, override only for local dev
+ROUTING_URL nas travel time (#857) runs on the VPS stack for now; the NAS stack has no routing container yet, so the mode stays hidden
+ROUTING_REGIONS nas travel time (#857) runs on the VPS stack for now; the NAS stack has no routing container yet
 OPEN_GEOCODE_BIN both path to the open-geocode binary; the image installs it at the default, override only for local dev
 
 # Key rotation is documented for the VPS stack. nas-init.py rewrites
@@ -186,3 +193,4 @@ CREDENTIAL_ENCRYPTION_KEY_PREVIOUS nas rotation is a VPS procedure; the NAS env 
 ARCHIVE_DUCKDB_MAX_MEMORY both optional cap for the archive layer writer and reader, defaults to 256MB; not an operator setting
 ARCHIVE_DUCKDB_THREADS both optional thread cap for the archive layer writer and reader, defaults to 2; not an operator setting
 PORTAL_VERSION both optional label written into an archive manifest, falls back to the package version
+ROUTING_MAX_EXTRACT_BYTES nas travel time (#857) runs on the VPS stack for now; the NAS stack has no routing container yet

@@ -1,0 +1,594 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import MapLibre
+import SwiftUI
+
+/// What the map screen binds to: the loaded collection, which layers are on, and the basemap in force.
+@MainActor
+final class MapViewModel: ObservableObject {
+    enum State: Equatable { case loading, noCollection, ready(MapContent) }
+
+    @Published private(set) var state: State = .loading
+    @Published private(set) var visible: Set<String> = []
+    /// The org's basemap library, once read, and the one the person picked (nil: the web map's own).
+    @Published private(set) var basemapOptions: [BasemapOption] = []
+    @Published private(set) var pickedBasemapId: String?
+    /// Where the view is looking, so a prepared package that covers it can win over the online basemap.
+    @Published var center: LatLon?
+    /// A request to move the camera to a box; the view acts on each new one once.
+    @Published private(set) var zoomRequest: ZoomRequest?
+
+    struct ZoomRequest: Equatable {
+        let id = UUID()
+        let bounds: [Double]
+    }
+
+    private let collectionId: String
+    private let repository: MapRepository
+
+    init(collectionId: String, repository: MapRepository) {
+        self.collectionId = collectionId
+        self.repository = repository
+    }
+
+    func load() async {
+        guard let content = await repository.load(collectionId: collectionId) else {
+            state = .noCollection
+            return
+        }
+        visible = Set(content.layers.filter(\.visible).map(\.id))
+        basemapOptions = content.basemapOptions
+        state = .ready(content)
+        if let mapId = content.mapId, let fresh = await repository.refreshBasemapOptions(mapId: mapId) {
+            basemapOptions = fresh
+            if let id = pickedBasemapId, !fresh.contains(where: { $0.id == id }) { pickedBasemapId = nil }
+        }
+    }
+
+    /// Read the collection again (a queued insert now draws) without touching which layers are on.
+    func reloadContent() async {
+        guard let content = await repository.load(collectionId: collectionId) else { return }
+        state = .ready(content)
+    }
+
+    /// Pick a basemap from the library. Picking the web map's own clears the pick: it is what draws when
+    /// nothing is picked, and it is the radio row marked current then.
+    func pickBasemap(_ id: String, ownId: String?) {
+        pickedBasemapId = (id == ownId) ? nil : id
+    }
+
+    /// The row marked current in the Basemaps list: the pick, else the web map's own.
+    func currentBasemapId(content: MapContent) -> String? {
+        pickedBasemapId.flatMap { id in id == content.onlineBasemapId ? nil : id } ?? content.onlineBasemapId
+    }
+
+    func setVisible(_ id: String, _ on: Bool) {
+        if on { visible.insert(id) } else { visible.remove(id) }
+    }
+
+    /// Move the camera to a layer's features. Nothing happens for a layer that has none.
+    func zoom(to spec: MapLayerSpec, content: MapContent) {
+        guard let text = content.geoJson[spec.id], let collection = JSONValue.parse(text),
+              let b = GeoBounds.ofFeatures(collection["features"]?.arrayValue ?? []) else { return }
+        zoomRequest = ZoomRequest(bounds: b)
+    }
+
+    func choice(online: Bool, content: MapContent) -> BasemapChoice {
+        chooseBasemap(online: online, packages: content.packages, center: center ?? content.bounds.map(Self.centre),
+                      onlineBasemap: content.onlineBasemap,
+                      picked: basemapOptions.first(where: { $0.id == pickedBasemapId && $0.id != content.onlineBasemapId })?.basemap)
+    }
+
+    static func centre(_ b: [Double]) -> LatLon {
+        LatLon(lat: (b[1] + b[3]) / 2, lon: (b[0] + b[2]) / 2)
+    }
+}
+
+/// One collection's map: its downloaded layers over an offline package or the web map's basemap.
+struct MapScreen: View {
+    @StateObject private var model: MapViewModel
+    @StateObject private var connectivity = ConnectivityMonitor()
+    @State private var showLayers = false
+    @State private var capture: CaptureModel?
+    @State private var formModel: FormCaptureModel?
+    @State private var captureError: String?
+    @State private var savedNote = false
+    @State private var drafts: [DraftSummary] = []
+    @State private var showDrafts = false
+    @State private var locationHold: LocationHold?
+    @State private var collectionRequiredM: Double?
+    @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var app: AppModel
+    private let previews = BasemapPreviews()
+    private let support: CaptureSupport?
+
+    init(collectionId: String, repository: MapRepository, capture support: CaptureSupport? = nil) {
+        _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository))
+        self.support = support
+    }
+
+    var body: some View {
+        Group {
+            switch model.state {
+            case .loading:
+                ZStack { Contour.surface0.ignoresSafeArea(); ProgressView() }
+                    .accessibilityLabel(Text("map_loading"))
+            case .noCollection:
+                VStack { Text("map_no_collection").font(FieldFont.body).foregroundStyle(Contour.muted).padding(Spacing.gutter) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Contour.surface0)
+            case .ready(let content):
+                let choice = model.choice(online: connectivity.online, content: content)
+                ZStack(alignment: .top) {
+                    MapLibreView(content: content, choice: choice, visible: model.visible, zoomRequest: model.zoomRequest,
+                                 sketchJSON: sketchJSON) { model.center = $0 }
+                        .ignoresSafeArea(edges: .bottom)
+                    if let capture, let support {
+                        CaptureOverlay(model: capture, location: support.location, center: model.center)
+                    }
+                    VStack(spacing: Spacing.s8) {
+                        if !connectivity.online {
+                            Banner("map_offline", tone: .warn, systemImage: "icloud.slash")
+                        }
+                        if choice == .noBasemapHere {
+                            Banner("map_no_basemap_here", tone: .info, systemImage: "map")
+                        }
+                    }
+                    .padding(Spacing.s12)
+                    if let captureError {
+                        Banner(verbatim: captureError, tone: .danger, systemImage: "exclamationmark.triangle")
+                            .padding(Spacing.s12).frame(maxHeight: .infinity, alignment: .center)
+                    }
+                    if savedNote {
+                        VStack(spacing: Spacing.s4) {
+                            Text("details_queued").font(FieldFont.rowTitle)
+                            Text("details_queued_note").font(FieldFont.secondary)
+                        }
+                        .padding(Spacing.s12)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.md))
+                            .frame(maxHeight: .infinity, alignment: .center)
+                    }
+                }
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if case .ready = model.state {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { showLayers = true } label: { Image(systemName: "square.3.layers.3d") }
+                        .accessibilityLabel(Text("map_layers"))
+                }
+                if !drafts.isEmpty {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button { showDrafts = true } label: {
+                            Label(String(drafts.count), systemImage: "tray.full")
+                        }
+                        .accessibilityLabel(Text("collection_drafts_title"))
+                    }
+                }
+            }
+        }
+        .fullScreenCover(item: $formModel) { form in
+            if let support {
+                FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location) {
+                    let queued = form.submitted
+                    formModel = nil
+                    if queued { showQueuedNote() }
+                    Task { await refreshAfterForm(queued: queued) }
+                }
+            }
+        }
+        .sheet(isPresented: $showDrafts) {
+            if let support {
+                DraftsSheet(drafts: drafts,
+                            open: { id in
+                                showDrafts = false
+                                Task {
+                                    captureError = nil
+                                    do { formModel = try await support.resumeDraft(id) } catch { captureError = error.localizedDescription }
+                                    await loadDrafts()
+                                }
+                            },
+                            discard: { id in
+                                Task { await support.discardDraft(id); await loadDrafts() }
+                            })
+                    .presentationDetents([.medium, .large])
+            }
+        }
+        .sheet(isPresented: $showLayers) {
+            if case .ready(let content) = model.state {
+                LayersSheet(content: content, model: model, online: connectivity.online, previews: previews)
+                    .presentationDetents([.medium, .large])
+            }
+        }
+        .task {
+            await model.load()
+            await startCapture()
+            await loadDrafts()
+        }
+        // The receiver is read only while the map is on screen and the app is in front.
+        .onAppear { takeLocation() }
+        .onDisappear { dropLocation() }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { takeLocation() } else { dropLocation() }
+        }
+        // A pass of the outbox finished: sent features are now cached ones, so the map reads again.
+        .onChange(of: app.syncGeneration) { _ in
+            Task { await model.reloadContent() }
+        }
+    }
+
+    private func loadDrafts() async {
+        guard let support, case .ready(let content) = model.state else { return }
+        drafts = await support.drafts(content.collectionId)
+        if drafts.isEmpty { showDrafts = false }
+    }
+
+    /// After a form closes: the drafts list changed, and a queued insert should now draw on the map.
+    private func refreshAfterForm(queued: Bool) async {
+        if queued { support?.syncSoon() }
+        await loadDrafts()
+        await model.reloadContent()
+    }
+
+    private func showQueuedNote() {
+        savedNote = true
+        Task {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            savedNote = false
+        }
+    }
+
+    private func takeLocation() {
+        guard let support, locationHold == nil else { return }
+        locationHold = support.location.hold()
+        // The device's stricter setting may have changed since the map opened.
+        if let capture { Task { await capture.setRequirement(collectionM: collectionRequiredM, userM: support.userRequiredM()) } }
+    }
+
+    private func dropLocation() {
+        locationHold?.release()
+        locationHold = nil
+    }
+
+    private var sketchJSON: String {
+        guard let capture, let t = capture.template else { return CaptureSketch.empty }
+        return CaptureSketch.geoJSON(t.kind, capture.vertices)
+    }
+
+    /// Wire capture to this collection once its layers are known: which layers take a new feature, and the
+    /// collection's GPS requirement. Without a support bundle (a preview or a test) the map is view only.
+    @MainActor
+    private func startCapture() async {
+        guard capture == nil, let support, case .ready(let content) = model.state else { return }
+        let setup = await support.setup(content.collectionId)
+        collectionRequiredM = setup.requiredM
+        let collectionId = content.collectionId
+        let m = support.makeModel { placed in
+            // A placed feature opens its form, with its draft already written.
+            Task {
+                captureError = nil
+                do { formModel = try await support.makeForm(placed, collectionId) } catch { captureError = error.localizedDescription }
+                await loadDrafts()
+            }
+        }
+        m.setTemplates(setup.templates)
+        await m.setRequirement(collectionM: setup.requiredM, userM: support.userRequiredM())
+        capture = m
+    }
+
+    private var title: Text {
+        if case .ready(let content) = model.state { return Text(verbatim: content.title) }
+        return Text("screen_map")
+    }
+}
+
+/// What the map needs from the app to let a person add features: the receiver, a way to build the placing model,
+/// and what the collection says about which layers take a feature and how accurate a point must be.
+struct CaptureSupport {
+    let location: LocationService
+    let setup: (String) async -> (templates: [CaptureTemplate], requiredM: Double?)
+    let makeModel: @MainActor (@escaping (PlacedFeature) -> Void) -> CaptureModel
+    /// The form for a placed feature on this collection.
+    let makeForm: (PlacedFeature, String) async throws -> FormCaptureModel
+    /// This account's unfinished features on the collection, newest first.
+    let drafts: (String) async -> [DraftSummary]
+    /// The form for a saved draft, with its answers, shape and fix.
+    let resumeDraft: (String) async throws -> FormCaptureModel
+    let discardDraft: (String) async -> Void
+    /// Send the outbox in the background (a capture was just queued).
+    let syncSoon: () -> Void
+    let userRequiredM: @MainActor () -> Double?
+}
+
+/// One row of the Drafts list.
+struct DraftSummary: Identifiable, Equatable {
+    let id: String
+    /// The layer's label, nil when the layer is no longer on the device.
+    let layerLabel: String?
+    let updatedAt: String
+}
+
+/// MapLibre Native in SwiftUI. The style (basemap) is replaced when the choice changes; the collection's layers
+/// are added again each time a style finishes loading, so a basemap swap never loses them.
+struct MapLibreView: UIViewRepresentable {
+    let content: MapContent
+    let choice: BasemapChoice
+    let visible: Set<String>
+    let zoomRequest: MapViewModel.ZoomRequest?
+    /// What capture is drawing (`CaptureSketch`), or the empty collection.
+    var sketchJSON = CaptureSketch.empty
+    let onCenterChange: (LatLon) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> MLNMapView {
+        let view = MLNMapView(frame: .zero)
+        view.delegate = context.coordinator
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.automaticallyAdjustsContentInset = false
+        context.coordinator.apply(choice: choice, to: view)
+        return view
+    }
+
+    func updateUIView(_ view: MLNMapView, context: Context) {
+        let c = context.coordinator
+        c.parent = self
+        if c.appliedChoiceKey != choice.key { c.apply(choice: choice, to: view) }
+        c.applyVisibility(on: view)
+        if c.drawnData != content.geoJson, let style = view.style { c.refreshData(on: style) }
+        if c.drawnSketch != sketchJSON, let style = view.style {
+            c.drawnSketch = sketchJSON
+            CaptureSketchLayers.update(on: style, json: sketchJSON)
+        }
+        if let request = zoomRequest, request.id != c.handledZoomId, request.bounds.count == 4 {
+            c.handledZoomId = request.id
+            let b = request.bounds
+            let box = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: b[1], longitude: b[0]),
+                                          ne: CLLocationCoordinate2D(latitude: b[3], longitude: b[2]))
+            view.setVisibleCoordinateBounds(box, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 40, right: 40), animated: true)
+        }
+    }
+
+    final class Coordinator: NSObject, MLNMapViewDelegate {
+        var parent: MapLibreView
+        var appliedChoiceKey: String?
+        var handledZoomId: UUID?
+        var drawnSketch = CaptureSketch.empty
+        /// The GeoJSON now on the map's sources, to see when the collection's features change.
+        var drawnData: [String: String] = [:]
+        private var fitted = false
+
+        init(_ parent: MapLibreView) { self.parent = parent }
+
+        func apply(choice: BasemapChoice, to view: MLNMapView) {
+            appliedChoiceKey = choice.key
+            switch choice {
+            case .offline(let pkg):
+                view.styleJSON = BasemapStyles.offline(pkg)
+            case .online(let b):
+                if let url = b.styleUrl, let styleUrl = URL(string: url) {
+                    view.styleURL = styleUrl
+                } else {
+                    view.styleJSON = BasemapStyles.onlineRaster(b)
+                }
+            case .noBasemapHere:
+                view.styleJSON = BasemapStyles.blank()
+            }
+        }
+
+        func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+            MapLayerInstaller.install(parent.content, on: style)
+            drawnData = parent.content.geoJson
+            drawnSketch = parent.sketchJSON
+            CaptureSketchLayers.install(on: style, json: parent.sketchJSON)
+            applyVisibility(on: mapView)
+            if !fitted, let b = parent.content.bounds, b.count == 4 {
+                fitted = true
+                let bounds = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: b[1], longitude: b[0]),
+                                                 ne: CLLocationCoordinate2D(latitude: b[3], longitude: b[2]))
+                mapView.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 40, right: 40), animated: false)
+            }
+        }
+
+        /// Swap the features in the existing sources (a record just queued), keeping the layers as they are.
+        func refreshData(on style: MLNStyle) {
+            drawnData = parent.content.geoJson
+            for spec in parent.content.layers {
+                guard let text = parent.content.geoJson[spec.id], let source = style.source(withIdentifier: spec.sourceId) as? MLNShapeSource,
+                      let shape = try? MLNShape(data: Data(text.utf8), encoding: String.Encoding.utf8.rawValue) else { continue }
+                source.shape = shape
+            }
+        }
+
+        func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
+            let c = mapView.centerCoordinate
+            parent.onCenterChange(LatLon(lat: c.latitude, lon: c.longitude))
+        }
+
+        func applyVisibility(on view: MLNMapView) {
+            guard let style = view.style else { return }
+            for spec in parent.content.layers {
+                let on = parent.visible.contains(spec.id)
+                for id in spec.styleLayerIds { style.layer(withIdentifier: id)?.isVisible = on }
+            }
+        }
+    }
+}
+
+extension UIColor {
+    /// `#rrggbb`.
+    convenience init(hex: String) {
+        let s = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        let v = UInt32(s, radix: 16) ?? 0
+        self.init(red: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1)
+    }
+}
+
+/// The layers of the collection (show or hide each, or move the map to it) and, online with a choice of two
+/// or more, the org's basemaps as cards. Mirrors Android's Layers and Basemaps tabs.
+struct LayersSheet: View {
+    let content: MapContent
+    @ObservedObject var model: MapViewModel
+    let online: Bool
+    let previews: BasemapPreviews
+    @Environment(\.dismiss) private var dismiss
+    @State private var tab = 0
+
+    /// One basemap is not a choice, and offline the downloaded package is the basemap.
+    private var hasBasemaps: Bool { online && model.basemapOptions.count >= 2 }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if hasBasemaps {
+                    Picker("", selection: $tab) {
+                        Text("map_layers").tag(0)
+                        Text("map_basemaps").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, Spacing.gutter)
+                    .padding(.vertical, Spacing.s8)
+                }
+                if hasBasemaps && tab == 1 {
+                    BasemapGrid(content: content, model: model, previews: previews)
+                } else {
+                    layerList
+                }
+            }
+            .navigationTitle(hasBasemaps ? Text(verbatim: "") : Text("map_layers"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("offline_dismiss") { dismiss() } }
+            }
+        }
+    }
+
+    private var layerList: some View {
+        List {
+            ForEach(content.layers, id: \.id) { spec in
+                HStack(spacing: Spacing.s12) {
+                    Circle().fill(Color(UIColor(hex: spec.paint.swatchColor(spec.kind)))).frame(width: 14, height: 14)
+                        .accessibilityHidden(true)
+                    Toggle(isOn: Binding(get: { model.visible.contains(spec.id) }, set: { model.setVisible(spec.id, $0) })) {
+                        Text(verbatim: spec.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                    }
+                    Button {
+                        model.zoom(to: spec, content: content)
+                        dismiss()
+                    } label: {
+                        Image(systemName: "scope")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
+                }
+            }
+        }
+    }
+}
+
+/// The basemaps as cards, two to a row: a picture of each (when it has one), its name, the current one ringed
+/// and ticked. Radio rows: picking the map's own clears the pick.
+private struct BasemapGrid: View {
+    let content: MapContent
+    @ObservedObject var model: MapViewModel
+    let previews: BasemapPreviews
+
+    var body: some View {
+        let current = model.currentBasemapId(content: content)
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s12), GridItem(.flexible(), spacing: Spacing.s12)], spacing: Spacing.s12) {
+                ForEach(model.basemapOptions, id: \.id) { option in
+                    BasemapCard(option: option, selected: option.id == current, center: model.center, previews: previews) {
+                        model.pickBasemap(option.id, ownId: content.onlineBasemapId)
+                    }
+                }
+            }
+            .padding(Spacing.gutter)
+        }
+    }
+}
+
+private struct BasemapCard: View {
+    let option: BasemapOption
+    let selected: Bool
+    let center: LatLon?
+    let previews: BasemapPreviews
+    let onTap: () -> Void
+    @State private var picture: UIImage?
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: Spacing.s8) {
+                ZStack {
+                    Rectangle().fill(Contour.surface2)
+                    if let picture {
+                        Image(uiImage: picture).resizable().scaledToFill()
+                    }
+                }
+                .aspectRatio(320.0 / 176.0, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.lg))
+                HStack {
+                    Text(verbatim: option.label).font(FieldFont.secondary).foregroundStyle(Contour.ink).lineLimit(2)
+                    Spacer(minLength: 0)
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Contour.info).accessibilityHidden(true)
+                    }
+                }
+            }
+            .padding(Spacing.s8)
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg).stroke(selected ? Contour.info : Contour.muted.opacity(0.3), lineWidth: selected ? 2 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: option.label))
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        // No place yet means no picture: one made over the open ocean would be kept as that basemap's card.
+        .task(id: PreviewKey(id: option.id, lat: center?.lat, lon: center?.lon)) {
+            guard let center else { return }
+            picture = await previews.load(option.basemap, lat: center.lat, lon: center.lon)
+        }
+    }
+
+    private struct PreviewKey: Equatable {
+        let id: String
+        let lat: Double?
+        let lon: Double?
+    }
+}
+
+/// The unfinished features on a collection: tap one to carry on, swipe or press Discard to throw it away.
+struct DraftsSheet: View {
+    let drafts: [DraftSummary]
+    let open: (String) -> Void
+    let discard: (String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List(drafts) { d in
+                HStack {
+                    Button { open(d.id) } label: {
+                        VStack(alignment: .leading, spacing: Spacing.s4) {
+                            Text(verbatim: d.layerLabel ?? String(localized: "collection_draft_unknown_layer")).font(FieldFont.rowTitle)
+                            Text(verbatim: DraftSummary.when(d.updatedAt)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                    Button(String(localized: "collection_draft_discard"), role: .destructive) { discard(d.id) }
+                        .buttonStyle(.borderless)
+                }
+            }
+            .navigationTitle(Text("collection_drafts_title"))
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+extension DraftSummary {
+    static func when(_ stamp: String) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = f.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
+        guard let date else { return stamp }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+}

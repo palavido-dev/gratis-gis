@@ -79,6 +79,9 @@ an argument or result shape, needs an `ENGINE_VERSION` bump in
 | `form.fromLayer` | `{ layer, options }` | generated `FormSchema` |
 | `feature.validate` | `{ fields?, properties?, options? }` | `ValidateFeatureResult` (persist `value`, not the input) |
 | `feature.stamp` | `{ fields?, properties, context }` | stamped properties |
+| `geometry.validate` | `{ geometry, expected? }` | `{ ok, problems: [{ code, need?, have? }] }`; codes `not-a-geometry`, `wrong-type`, `bad-coordinate`, `out-of-range`, `too-few-vertices`, `ring-not-closed`, `zero-area`, `self-intersection` |
+| `feature.stampGps` | `{ fields?, properties?, geometry?, fix? }` | the properties, with the layer's GPS metadata columns filled when `geometry` is a point placed at `fix` (a value already there wins) |
+| `gnss.parse` | `{ lines, state?, nowMs }` | `{ fixes, noFix, rejected, state }`: NMEA lines in, GNSS fixes out (GGA closes a fix using the latest GSA, GST and RMC). Pass the returned `state` to the next call. Same parser as the web client (`shared-types/nmea`) |
 | `feature.isServerStampedField` | `{ name }` | boolean |
 | `feature.schemaCanonical` | `{ fields }` | the string a layer schema hashes to; the host SHA-256s it and keeps 16 hex chars |
 | `filter.matches` | `{ properties?, filter? }` | boolean |
@@ -105,7 +108,9 @@ a bare `node:vm` context (ES builtins only: no `console`, timers,
 `call`, comparing against the TypeScript run directly. A function
 that works from TypeScript but not from the bundle is the bug this
 exists to catch. The suite also fails if a surface function is added
-without a case.
+without a case. It also runs the shared form conformance cases
+(`packages/form-schema/conformance`) through the bundle; the Android
+emulator job runs the same files through QuickJS.
 
 ## Engine version
 

@@ -25,7 +25,7 @@ name: Security
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/[0-9]*.[0-9]*.x"]
   pull_request:
   schedule:
     # Weekly re-scan in case advisories drop without a code change.
@@ -81,8 +81,15 @@ jobs:
               console.error('Failing: pnpm audit did not return a report.');
               process.exit(1);
             }
+            // metadata still counts advisories muted by pnpm.auditConfig,
+            // so count the advisories pnpm kept instead.
+            if (!a.advisories || typeof a.advisories !== 'object') {
+              console.error('Failing: pnpm audit report has no advisories map.');
+              process.exit(1);
+            }
+            const adv = Object.values(a.advisories);
             const v = a.metadata.vulnerabilities;
-            const high = (v.high || 0) + (v.critical || 0);
+            const high = adv.filter(x => x.severity === 'high' || x.severity === 'critical').length;
             console.log('Vulns by severity:', JSON.stringify(v));
             if (high > 0) {
               console.error('Failing: ' + high + ' high/critical advisories');
@@ -123,7 +130,7 @@ jobs:
 
       - name: Upload SARIF to code scanning
         if: always()
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-fs
@@ -131,6 +138,9 @@ jobs:
   trivy-images:
     name: Trivy image scan (${{ matrix.image.name }})
     runs-on: ubuntu-latest
+    # No path filter: every job here uploads SARIF, and the required
+    # code-scanning checks (Trivy, CodeQL) wait forever on a PR whose
+    # scans were skipped, which blocked docs-only PRs.
     # pointcloud-worker pulls a conda-forge stack; script-runner
     # rebuilds portal-api as its base. 25m was enough for the two
     # portal images alone (SEC-trivy-workers).
@@ -145,6 +155,8 @@ jobs:
             dockerfile: ./apps/portal-web/Dockerfile
           - name: pointcloud-worker
             dockerfile: ./tools/pointcloud-worker/Dockerfile
+          - name: routing
+            dockerfile: ./infra/routing/Dockerfile
           # script-executor image: FROM portal-api + Python venv.
           # Claimer service reuses portal-api; this Dockerfile is the
           # one that was missing from Trivy (SEC-trivy-workers).
@@ -241,7 +253,7 @@ jobs:
 
       - name: Upload SARIF to code scanning
         if: always() && hashFiles(format('trivy-{0}.sarif', matrix.image.name)) != ''
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy-${{ matrix.image.name }}.sarif
           category: trivy-${{ matrix.image.name }}
@@ -254,16 +266,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: typescript
           queries: security-and-quality
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
 
       - name: CodeQL analyze
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:typescript"
 

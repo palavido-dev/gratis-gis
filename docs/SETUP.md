@@ -376,6 +376,9 @@ those buttons, so treat that role as trusted:
   `GRATIS_OPERATOR_ORG_ID=none` so nobody is the operator, and
   `PORTAL_LOCK_ADMIN_TIER=1` so the shared login cannot create admins
   or add sign-in providers.
+- Set `PORTAL_DISABLE_SAMPLE_DATA=1` as well so testers cannot reload the
+  sample data or showcase dashboards over curated content
+  ([sample data](./sample-data.md)).
 - The test email always goes to the signed-in admin's own account
   address. Error messages say only whether the connection, the login
   or the message failed. The full server reply goes to the API log.

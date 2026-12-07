@@ -33,8 +33,9 @@
  *   - **dvh, not vh.** The two sheets a collector touches most were
  *     the two still sized in `vh`, which on iOS means "as if the URL
  *     bar were hidden" and cuts off the bottom of the sheet.
- *   - **Drag between snap points**, so a long attribute list can be
- *     pulled up without leaving the sheet, and a flick down dismisses.
+ *   - **Drag or tap the handle** to move between snap points, so a long
+ *     attribute list can be pulled up without leaving the sheet.
+ *     The sheet follows the finger while dragging.
  *   - **overscroll-behavior: contain**, so scrolling to the end of the
  *     sheet does not rubber-band the page behind it or trigger
  *     pull-to-refresh in an installed PWA.
@@ -49,9 +50,15 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useT } from '@/lib/i18n/locale-context';
 
 /** Fraction of the visible viewport a snap point occupies. */
 export type SnapPoint = number;
+
+/** Movement under this is a tap on the handle, not a drag. */
+const TAP_SLOP_PX = 6;
+/** Drag distance that moves to the other snap point (16dp on Android). */
+const DRAG_THRESHOLD_PX = 16;
 
 /** Distinguishes each mounted sheet's history entry from any other. */
 let sheetSequence = 0;
@@ -202,6 +209,7 @@ export function FieldSheet({
   onCoveredHeightChange,
   children,
 }: FieldSheetProps) {
+  const t = useT();
   const { height: viewportHeight, keyboardInset } = useViewportInsets();
   const [snapIndex, setSnapIndex] = useState(initialSnap);
   // Live drag offset in px, 0 when not dragging. Kept in state because
@@ -263,6 +271,18 @@ export function FieldSheet({
       // app. Callers that need a confirmation own that decision in
       // onClose, where they can re-open.
       onCloseRef.current();
+      // The caller may answer "keep editing" (a confirmation that
+      // resolves later), leaving the sheet open with no history entry:
+      // the next back would then leave the page with the form. Put an
+      // entry back now. If the sheet does close, the cleanup below
+      // drops this one exactly as it drops the first.
+      try {
+        const again = ++sheetSequence;
+        window.history.pushState({ __ggSheet: again }, '');
+        pushedTokenRef.current = again;
+      } catch {
+        // Same as the first push: the sheet still works without it.
+      }
     };
     window.addEventListener('popstate', onPop);
     return () => {
@@ -307,7 +327,15 @@ export function FieldSheet({
     draggingRef.current = true;
     dragStartYRef.current = e.clientY;
     dragStartTimeRef.current = Date.now();
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    setDragOffset(0);
+    // Capture on the handle itself (currentTarget), not on whichever
+    // child the finger landed on: iOS Safari drops the stream of move
+    // events when the capture target is the small inner bar.
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* Not capturable; moves still arrive while the finger is over the handle. */
+    }
   }, []);
 
   const onHandlePointerMove = useCallback((e: React.PointerEvent) => {
@@ -315,11 +343,23 @@ export function FieldSheet({
     setDragOffset(e.clientY - dragStartYRef.current);
   }, []);
 
+  const toggleSnap = useCallback(() => {
+    const next = snapIndex < snapPoints.length - 1 ? snapIndex + 1 : 0;
+    if (next === snapIndex) return;
+    setSnapIndex(next);
+    onSnapChange?.(next);
+    tapFeedback();
+  }, [onSnapChange, snapIndex, snapPoints.length]);
+
   const onHandlePointerUp = useCallback(
     (e: React.PointerEvent) => {
       if (!draggingRef.current) return;
       draggingRef.current = false;
-      (e.target as Element).releasePointerCapture?.(e.pointerId);
+      try {
+        e.currentTarget.releasePointerCapture?.(e.pointerId);
+      } catch {
+        /* Already released. */
+      }
       const delta = e.clientY - dragStartYRef.current;
       const elapsed = Math.max(1, Date.now() - dragStartTimeRef.current);
       // px/ms. A flick beats distance: the gesture people make to
@@ -327,9 +367,16 @@ export function FieldSheet({
       const velocity = delta / elapsed;
       setDragOffset(0);
 
+      // A tap, not a drag: switch between half and full height, like
+      // the Android sheet's handle.
+      if (e.type === 'pointerup' && Math.abs(delta) < TAP_SLOP_PX) {
+        toggleSnap();
+        return;
+      }
+
       const isFlickDown = velocity > 0.5;
       const isFlickUp = velocity < -0.5;
-      const threshold = viewportHeight * 0.12;
+      const threshold = DRAG_THRESHOLD_PX;
 
       if (isFlickUp || delta < -threshold) {
         if (snapIndex < snapPoints.length - 1) {
@@ -348,7 +395,7 @@ export function FieldSheet({
           tapFeedback();
           return;
         }
-        if (dismissOnDrag) {
+        if (dismissOnDrag && delta > viewportHeight * 0.12) {
           tapFeedback(12);
           requestClose();
         }
@@ -360,8 +407,19 @@ export function FieldSheet({
       requestClose,
       snapIndex,
       snapPoints.length,
+      toggleSnap,
       viewportHeight,
     ],
+  );
+
+  const onHandleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleSnap();
+      }
+    },
+    [toggleSnap],
   );
 
   // Report how much of the viewport the sheet is covering, so the map
@@ -391,12 +449,24 @@ export function FieldSheet({
   // screen shrinks the sheet instead of pushing its content off.
   // Falls back to dvh before the first measurement lands, which is
   // still right on both platforms; vh is the one that is wrong.
+  // While dragging the sheet follows the finger, growing or shrinking
+  // between the lowest and highest snap point.
+  const minFraction = snapPoints[0] ?? fraction;
+  const maxFraction = snapPoints[snapPoints.length - 1] ?? fraction;
+  let liveHeightPx = viewportHeight * fraction;
+  let dragTranslate = 0;
+  if (viewportHeight && dragOffset !== 0) {
+    const wanted = liveHeightPx - dragOffset;
+    const lo = viewportHeight * minFraction;
+    const hi = viewportHeight * maxFraction;
+    liveHeightPx = Math.min(hi, Math.max(lo, wanted));
+    // Past the lowest snap point the sheet slides down instead (only
+    // meaningful when a drag may dismiss); past the highest it stops.
+    if (wanted < lo && dismissOnDrag) dragTranslate = lo - wanted;
+  }
   const height = viewportHeight
-    ? `${Math.round(viewportHeight * fraction)}px`
+    ? `${Math.round(liveHeightPx)}px`
     : `${Math.round(fraction * 100)}dvh`;
-  // Downward drag follows the finger; upward is resisted, so the sheet
-  // does not detach from the bottom edge.
-  const dragTranslate = dragOffset > 0 ? dragOffset : dragOffset / 4;
 
   return (
     <div
@@ -436,8 +506,11 @@ export function FieldSheet({
           onPointerMove={onHandlePointerMove}
           onPointerUp={onHandlePointerUp}
           onPointerCancel={onHandlePointerUp}
-          className="flex h-7 w-full shrink-0 cursor-grab touch-none items-center justify-center active:cursor-grabbing"
-          aria-hidden="true"
+          onKeyDown={onHandleKeyDown}
+          role="button"
+          tabIndex={0}
+          aria-label={t('fieldRuntime.sheetResize')}
+          className="flex h-9 w-full shrink-0 cursor-grab touch-none select-none items-center justify-center active:cursor-grabbing"
         >
           <div className="h-1 w-9 rounded-full bg-border" />
         </div>

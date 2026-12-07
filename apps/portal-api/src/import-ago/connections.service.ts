@@ -26,7 +26,9 @@ export interface AgoConnectionDto {
   displayName: string;
   clientId: string;
   createdAt: string;
-  createdById: string;
+  /** Who registered the connection. Null on a row the caller cannot edit,
+   *  so a shared operator row does not name an operator user to an org. */
+  createdById: string | null;
   /** Multi mode: an operator row other orgs may use. */
   shared: boolean;
   /** Whether the caller may edit or remove this row. */
@@ -283,7 +285,7 @@ function toDto(row: ConnectionRow, view: ConnectionView): AgoConnectionDto {
     displayName: row.displayName,
     clientId: row.clientId,
     createdAt: row.createdAt.toISOString(),
-    createdById: row.createdById,
+    createdById: view.canEdit ? row.createdById : null,
     shared: row.shared,
     canEdit: view.canEdit,
     canShare: view.canShare,

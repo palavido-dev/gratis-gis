@@ -19,6 +19,11 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { de } from './messages/de';
+import { en } from './messages/en';
+import { es } from './messages/es';
+import { fr } from './messages/fr';
+import { ptBR } from './messages/pt-BR';
 
 const APP = join(__dirname, '..', '..', 'app', 'items', '[id]');
 
@@ -43,6 +48,11 @@ export function literalsIn(source: string): string[] {
     if (line.length < 4 || line.startsWith('//')) continue;
     // Text-bearing attributes: aria-label="Close", title="Reset view".
     for (const m of line.matchAll(/\b(?:aria-label|title|placeholder|alt)="([A-Z][^"{}]*[a-z][^"{}]*)"/g)) {
+      out.add(`${m[0]}`);
+    }
+    // The same attributes written as a template literal:
+    // aria-label={`Actions for ${name}`}.
+    for (const m of line.matchAll(/\b(?:aria-label|title|placeholder|alt)=\{`([A-Z][^`]*[a-z][^`]*)`\}/g)) {
       out.add(`${m[0]}`);
     }
     if (CODE_START.test(line)) continue;
@@ -81,6 +91,63 @@ describe('custom app runtime text goes through t() (#861)', () => {
         file,
         baselineEntriesToDelete: [],
       });
+    });
+  }
+});
+
+/**
+ * Words that are spelled the same in English and in the other
+ * languages, so an identical value there is correct, not a missed
+ * translation. Add a word here only when it is genuinely shared.
+ */
+const SAME_IN_EVERY_LANGUAGE = new Set([
+  'CSV',
+  'Excel',
+  'Format',
+  'Lasso',
+  'Natural',
+  'No',
+  'OK',
+  'OSM',
+  'Pause',
+  'Polygon',
+  'Source',
+  'Visible',
+]);
+
+function leaves(node: unknown, prefix: string, out: Map<string, string>): void {
+  if (typeof node === 'string') {
+    out.set(prefix, node);
+    return;
+  }
+  if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) leaves(v, prefix ? `${prefix}.${k}` : k, out);
+  }
+}
+
+describe('custom app runtime catalogs are translated (#861)', () => {
+  const english = new Map<string, string>();
+  leaves(en.customRuntime, 'customRuntime', english);
+  const locales: Array<[string, unknown]> = [
+    ['pt-BR', ptBR],
+    ['es', es],
+    ['fr', fr],
+    ['de', de],
+  ];
+  for (const [name, catalog] of locales) {
+    it(`${name} has no customRuntime value left in English`, () => {
+      const own = new Map<string, string>();
+      leaves((catalog as { customRuntime?: unknown }).customRuntime, 'customRuntime', own);
+      const untranslated = [...english.entries()]
+        .filter(([key, text]) => own.get(key) === text && !SAME_IN_EVERY_LANGUAGE.has(text))
+        .map(([key]) => key);
+      expect({ locale: name, untranslated }).toEqual({ locale: name, untranslated: [] });
+    });
+    it(`${name} defines every customRuntime key`, () => {
+      const own = new Map<string, string>();
+      leaves((catalog as { customRuntime?: unknown }).customRuntime, 'customRuntime', own);
+      const missing = [...english.keys()].filter((key) => !own.has(key));
+      expect({ locale: name, missing }).toEqual({ locale: name, missing: [] });
     });
   }
 });

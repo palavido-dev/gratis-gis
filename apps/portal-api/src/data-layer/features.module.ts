@@ -5,8 +5,12 @@ import { DataLayerFeaturesService } from './features.service.js';
 import { DataLayerFeaturesController } from './features.controller.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { DataLayerAttachmentsController } from './attachments.controller.js';
-import { DataLayerLayerAttachmentsController } from './layer-attachments.controller.js';
+import {
+  DataLayerAttachmentCountsController,
+  DataLayerLayerAttachmentsController,
+} from './layer-attachments.controller.js';
 import { ItemsModule } from '../items/items.module.js';
+import { AdminAuditModule } from '../admin/admin-audit.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { DerivedLayersModule } from '../derived-layers/derived-layers.module.js';
@@ -31,12 +35,14 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     EngineModule,
     ExpressionsModule,
     AreaOfInterestModule,
+    AdminAuditModule,
   ],
   providers: [DataLayerFeaturesService, DataLayerAttachmentsService],
   controllers: [
     DataLayerFeaturesController,
     DataLayerAttachmentsController,
     DataLayerLayerAttachmentsController,
+    DataLayerAttachmentCountsController,
   ],
   exports: [DataLayerFeaturesService, DataLayerAttachmentsService],
 })

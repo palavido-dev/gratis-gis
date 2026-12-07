@@ -61,6 +61,13 @@ import type {
 interface Props {
   value: DataLayerDataV3;
   onChange: (next: DataLayerDataV3) => void;
+  /** Saved attachment count per layer id, for the notice shown when
+   *  attachments are switched off on a layer that already has some.
+   *  Absent on the create wizard. */
+  attachmentCounts?: Record<string, number>;
+  /** Extra controls for a layer whose attachments are off and saved
+   *  as off but still hold some (download all, delete all). */
+  renderAttachmentActions?: (layer: DataLayerSublayer) => React.ReactNode;
   /**
    * When the user imports a server-staged spatial file (one upload
    * via /ingest/stage), the builder collects per-layer mappings of
@@ -114,6 +121,8 @@ function newField(): FeatureField {
 export function DataLayerBuilder({
   value,
   onChange,
+  attachmentCounts,
+  renderAttachmentActions,
   onPendingFileImport,
 }: Props) {
   const t = useT();
@@ -329,6 +338,8 @@ export function DataLayerBuilder({
                 {...(idx >= 0 ? {} : {})}
                 collapseSignal={collapseAllSignal}
                 expandSignal={expandAllSignal}
+                attachmentCount={attachmentCounts?.[layer.id] ?? 0}
+                renderAttachmentActions={renderAttachmentActions}
                 onPatch={(patch) => patchLayer(layer.id, patch)}
                 onReplace={(next) => replaceLayer(layer.id, next)}
                 onRemove={() => removeLayer(layer.id)}
@@ -354,6 +365,9 @@ interface LayerCardProps {
   collapseSignal: number;
   /** Increment to force-expand the card from the parent. */
   expandSignal: number;
+  /** Attachments already stored on this layer. */
+  attachmentCount: number;
+  renderAttachmentActions: Props['renderAttachmentActions'];
   onPatch: (patch: Partial<DataLayerSublayer>) => void;
   onReplace: (next: DataLayerSublayer) => void;
   onRemove: () => void;
@@ -365,6 +379,8 @@ function LayerCard({
   initialOpen,
   collapseSignal,
   expandSignal,
+  attachmentCount,
+  renderAttachmentActions,
   onPatch,
   onReplace,
   onRemove,
@@ -547,7 +563,7 @@ function LayerCard({
             >
               <input
                 type="checkbox"
-                checked={layer.attachmentsEnabled}
+                checked={layer.attachmentsEnabled !== false}
                 onChange={(e) =>
                   onPatch({ attachmentsEnabled: e.target.checked })
                 }
@@ -583,6 +599,20 @@ function LayerCard({
               </select>
             </label>
           </div>
+
+          {layer.attachmentsEnabled === false && attachmentCount > 0 ? (
+            <p
+              role="note"
+              className="rounded-md border border-border bg-surface-1 px-2.5 py-1.5 text-2xs text-ink-1"
+            >
+              {t('layerBuilder.attachmentsKept', {
+                count: attachmentCount.toLocaleString(),
+              })}
+            </p>
+          ) : null}
+          {layer.attachmentsEnabled === false && attachmentCount > 0
+            ? renderAttachmentActions?.(layer)
+            : null}
 
           {layer.geometryType !== null ? (
             <TileSettingsSection
@@ -807,12 +837,14 @@ function FieldRow({
   // "Advanced" constraints apply to strings (maxLength) and numbers
   // (integer/decimal + precision/scale). Boolean, date, and
   // multi_select get nothing to configure at the storage level.
-  const canHaveConstraints = field.type === 'string' || field.type === 'number';
+  const canHaveConstraints =
+    field.type === 'string' || field.type === 'number' || field.type === 'date';
   const hasConstraints = field.storage !== undefined && (
     field.storage.maxLength !== undefined ||
     field.storage.numberKind !== undefined ||
     field.storage.precision !== undefined ||
-    field.storage.scale !== undefined
+    field.storage.scale !== undefined ||
+    field.storage.withTime === true
   );
   const anySettings = canHaveDomain || canHaveConstraints;
 
@@ -1119,6 +1151,19 @@ function ConstraintsEditor({
             className="h-7 w-24 rounded border border-border bg-surface-1 px-1.5 text-right font-mono text-2xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
           />
         </div>
+      ) : null}
+
+      {field.type === 'date' ? (
+        <label className="flex items-center gap-2 text-xs text-ink-1">
+          <input
+            type="checkbox"
+            checked={storage.withTime === true}
+            onChange={(e) => patchStorage({ withTime: e.target.checked ? true : undefined })}
+            className="h-3.5 w-3.5 rounded border-border"
+          />
+          {t('layerBuilder.withTimeLabel')}
+          <span className="text-2xs text-muted">{t('layerBuilder.withTimeHint')}</span>
+        </label>
       ) : null}
 
       {field.type === 'number' ? (

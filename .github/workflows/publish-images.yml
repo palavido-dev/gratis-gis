@@ -117,6 +117,12 @@ jobs:
             file: tools/pointcloud-worker/Dockerfile
             context: .
             web: false
+          # Valhalla plus infra/routing/supervisor.sh, for the NAS stack
+          # (the VPS stack mounts the script into the stock image).
+          - name: routing
+            file: infra/routing/Dockerfile
+            context: .
+            web: false
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -148,10 +154,17 @@ jobs:
           tags="${owner_path}:sha-${short}"
           if [ "${REF_TYPE}" = "tag" ]; then
             tags="${tags},${owner_path}:${REF_NAME},${owner_path}:latest"
+            # edge was built from this commit before the tag existed, so
+            # it reports a version like v1.7.0-160-g53e82900. When the tag
+            # is the tip of main, move edge onto the tagged build too, so
+            # installs on edge show the release (the NAS default channel).
+            if [ "$(git rev-parse origin/main)" = "${SHA}" ]; then
+              tags="${tags},${owner_path}:edge"
+            fi
           else
             tags="${tags},${owner_path}:edge"
           fi
-          described="$(git describe --tags --always)"
+          described="$(git describe --tags --match 'v[0-9]*' --always)"
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
           echo "described=${described}" >> "$GITHUB_OUTPUT"
           echo "short=${short}" >> "$GITHUB_OUTPUT"
@@ -230,12 +243,19 @@ jobs:
           tags="${owner_path}:sha-${short}"
           if [ "${REF_TYPE}" = "tag" ]; then
             tags="${tags},${owner_path}:${REF_NAME},${owner_path}:latest"
+            # edge was built from this commit before the tag existed, so
+            # it reports a version like v1.7.0-160-g53e82900. When the tag
+            # is the tip of main, move edge onto the tagged build too, so
+            # installs on edge show the release (the NAS default channel).
+            if [ "$(git rev-parse origin/main)" = "${SHA}" ]; then
+              tags="${tags},${owner_path}:edge"
+            fi
           else
             tags="${tags},${owner_path}:edge"
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
           echo "base=${base}" >> "$GITHUB_OUTPUT"
-          echo "described=$(git describe --tags --always)" >> "$GITHUB_OUTPUT"
+          echo "described=$(git describe --tags --match 'v[0-9]*' --always)" >> "$GITHUB_OUTPUT"
 
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

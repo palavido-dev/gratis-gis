@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/[0-9]*.[0-9]*.x"]
   pull_request:
 
 # Least privilege: the verify job only reads the checkout. Without
@@ -20,6 +20,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides which slow jobs this change can affect. A job skipped by
+  # its `if:` reports success, so required checks never wait on one.
+  # Pushes to main, tags and any workflow or script change run all.
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      android: ${{ steps.paths.outputs.android }}
+      nas: ${{ steps.paths.outputs.nas }}
+      pointcloud: ${{ steps.paths.outputs.pointcloud }}
+      python: ${{ steps.paths.outputs.python }}
+      images: ${{ steps.paths.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: infra/ci
+          persist-credentials: false
+
+      - name: Classify the changed files
+        id: paths
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: infra/ci/changed-paths.sh
+
   verify:
     name: Lint, typecheck, test, build
     runs-on: ubuntu-latest
@@ -110,6 +141,13 @@ jobs:
             node scripts/check-migration-names.mjs --base FETCH_HEAD
           fi
 
+      # A merge that leaves <<<<<<< / ======= / >>>>>>> lines in a file
+      # still builds when the file is prose (the CHANGELOG once did).
+      - name: Conflict markers
+        run: |
+          node scripts/check-conflict-markers.mjs --self-test
+          node scripts/check-conflict-markers.mjs
+
       - name: Typecheck
         run: pnpm typecheck
 
@@ -181,6 +219,9 @@ jobs:
       - name: Check documented versions
         run: node scripts/check-doc-versions.mjs --self-test
 
+      - name: Change-detection self-test
+        run: bash infra/ci/changed-paths.sh --self-test
+
   dependabot-automerge-gate:
     name: Dependabot auto-merge gate
     runs-on: ubuntu-latest
@@ -199,6 +240,8 @@ jobs:
     name: Point-cloud worker unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    needs: changes
+    if: needs.changes.outputs.pointcloud == 'true'
     # boto3 and psycopg2 are stubbed by the test file. numpy is not:
     # compute_zonal_stats_arrays imports it, and that test runs before
     # the lease assertions. PDAL and GDAL are not required here.
@@ -278,7 +321,10 @@ jobs:
           node infra/field-bundle/read-recovery.test.mjs
           bash infra/publish-gate.test.sh
           bash infra/lib-deploy.test.sh
+          # root is needed for the small tmpfs mounts of the full-disk cases
+          sudo -E GG_REQUIRE_TMPFS=1 bash infra/lib-upgrade.test.sh
           bash infra/lib-env.test.sh
+          bash infra/routing/supervisor.test.sh
           bash infra/install.test.sh
           bash infra/restore-from-offsite.test.sh
 
@@ -519,6 +565,19 @@ jobs:
             fi
           done
 
+      - name: Row-level security rollback on the project image
+        # Switches the lock off and on again, and drops the policies, on
+        # a copy of the migrated database, so the steps after this one
+        # still see the lock. Read from the catalog, so a table locked
+        # by a later migration is covered without editing the script.
+        run: |
+          docker compose -f infra/docker-compose.yml exec -T postgres \
+            createdb -U gratisgis -T gratisgis gratisgis_rls
+          OWNER_DATABASE_URL=postgresql://gratisgis:devpassword@localhost:5432/gratisgis_rls \
+          APP_DATABASE_URL=postgresql://gratisgis_app:app-ci-pw@localhost:5432/gratisgis_rls \
+          SYSTEM_DATABASE_URL=postgresql://gratisgis_system:system-ci-pw@localhost:5432/gratisgis_rls \
+            bash infra/postgres/rls-rollback.test.sh
+
       - name: Prisma schema matches the migrations
         # Migrations are hand-lifted from `prisma migrate diff`, so a
         # schema that drifts from them invites a migration that renames
@@ -617,7 +676,9 @@ jobs:
   android-client:
     name: Android client
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     # clients/android is a Gradle project outside the pnpm workspace,
     # so `pnpm test` never sees it. Its unit tests run the real field
     # engine bundle inside QuickJS on the JVM, which is the host half of
@@ -658,12 +719,229 @@ jobs:
           JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
         run: ./gradlew --no-daemon --console=plain testDebugUnitTest :app:assembleDebug
 
+      - name: Exported Room schema is committed
+        # Room writes schemas/<db>/<version>.json during the build above.
+        # A schema change without its committed JSON would leave the next
+        # migration to be diffed against the wrong file.
+        # Run the Room step again, uncached, so a restored build cache
+        # cannot hide a stale file.
+        working-directory: clients/android
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+        run: |
+          # Room leaves a file that already exists alone, so delete the
+          # newest one and let the build write it from the entities.
+          rm -f "$(ls core/database/schemas/*/*.json | sort -V | tail -n 1)"
+          ./gradlew --no-daemon --console=plain --no-build-cache :core:database:kspDebugKotlin --rerun
+          git diff --exit-code -- core/database/schemas
+
       - name: Upload unit test reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-unit-test-reports
           path: clients/android/**/build/reports/tests/testDebugUnitTest/
+
+      # The APK a reviewer can install to try the change. Every PR run
+      # uploads it; the PR body says what to try.
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gratisgis-field-debug-${{ github.event.pull_request.head.sha || github.sha }}
+          path: clients/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  android-emulator:
+    name: Android emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    # Runs the instrumented tests (clients/android/*/src/androidTest) on an
+    # API 34 x86_64 emulator against the fixture portal from :core:testing,
+    # with no network. Runs in parallel with the other jobs, not after
+    # them. Screenshots and test reports are uploaded even on failure.
+    #
+    # The emulator gets all four vCPUs of the runner and 4 GB. It used to
+    # get two cores and the 2 GB default, and every test draws a MapLibre
+    # map in software (SwiftShader), so the app, the renderer and the
+    # test thread starved each other and a camera shot or a form submit
+    # randomly took longer than a test would wait (#1000). The timeout is
+    # a ceiling for a slow runner, not a target: a normal run is ~12 min.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the field engine bundle
+        run: pnpm --filter @gratis-gis/field-engine build
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Cache the emulator image
+        id: avd-cache
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-api34-x86_64-emulated-camera-4core-v2
+
+      - name: Create the emulator and save its boot snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
+          disable-animations: true
+          cores: 4
+          ram-size: 4096M
+          heap-size: 1024M
+          script: echo "Generated the AVD snapshot"
+
+      - name: Instrumented tests
+        uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
+          disable-animations: true
+          cores: 4
+          ram-size: 4096M
+          heap-size: 1024M
+          script: clients/android/ci/run-emulator-tests.sh
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-emulator-screenshots
+          path: clients/android/build/emulator-screenshots/
+          if-no-files-found: warn
+
+      - name: Upload emulator test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-emulator-test-reports
+          path: |
+            clients/android/**/build/reports/androidTests/
+            clients/android/**/build/outputs/androidTest-results/
+          if-no-files-found: warn
+
+  android-release-smoke:
+    name: Android release smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    # Builds the shrunk (R8) release APK and starts it on an emulator.
+    # The proguard rules in clients/android/app/proguard-rules.pro are
+    # the part of a release nobody sees until a phone crashes; this job
+    # is the check. It signs with the debug key (-PreleaseSmoke) because
+    # an unsigned APK cannot be installed, and publishes nothing: the
+    # real signed build is .github/workflows/android-release.yml.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the field engine bundle
+        run: pnpm --filter @gratis-gis/field-engine build
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Build the shrunk release APK
+        working-directory: clients/android
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+        run: ./gradlew --no-daemon --console=plain -PreleaseSmoke :app:assembleRelease
+
+      - name: Cache the emulator image
+        id: avd-cache
+        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-api34-x86_64-nocamera-v1
+
+      - name: Create the emulator and save its boot snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: echo "Generated the AVD snapshot"
+
+      - name: Install and start the release APK
+        uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: clients/android/ci/release-smoke.sh clients/android/app/build/outputs/apk/release/app-universal-release.apk
+
+      - name: Upload the R8 mapping
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-release-smoke-mapping
+          path: clients/android/app/build/outputs/mapping/release/
+          if-no-files-found: ignore
 
   python-client:
     name: Python client
@@ -673,6 +951,8 @@ jobs:
     # newer interpreter.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -731,8 +1011,9 @@ jobs:
   nas-boot:
     name: NAS compose boot
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    needs: nas-compose
+    timeout-minutes: 15
+    needs: [nas-compose, changes]
+    if: needs.changes.outputs.nas == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

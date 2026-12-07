@@ -1,0 +1,74 @@
+{
+  "name": "stale-answer-hidden-group",
+  "description": "A hidden group's child answer does not make a later question required.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "on",
+        "type": "boolean",
+        "label": "On"
+      },
+      {
+        "id": "g",
+        "type": "group",
+        "label": "G",
+        "visibleIf": {
+          "op": "eq",
+          "left": {
+            "ref": "on"
+          },
+          "right": {
+            "value": true
+          }
+        },
+        "children": [
+          {
+            "id": "a",
+            "type": "text",
+            "label": "A"
+          }
+        ]
+      },
+      {
+        "id": "b",
+        "type": "text",
+        "label": "B",
+        "required": {
+          "op": "eq",
+          "left": {
+            "ref": "a"
+          },
+          "right": {
+            "value": "x"
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "on": false,
+    "a": "x"
+  },
+  "expected": {
+    "visible": {
+      "on": true,
+      "g": false,
+      "a": false,
+      "b": true
+    },
+    "required": {
+      "on": false,
+      "g": false,
+      "a": false,
+      "b": false
+    },
+    "calculated": {
+      "on": false,
+      "a": "x"
+    },
+    "violations": []
+  }
+}

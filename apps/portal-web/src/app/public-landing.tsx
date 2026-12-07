@@ -34,6 +34,7 @@ import {
 import { portalUrl } from '@/lib/portal-url';
 import { serializeJsonLd } from '@/lib/json-ld';
 import { cssUrl } from '@/lib/css-url';
+import { showPublicTestingBanner } from '@/lib/seo';
 
 function GithubMark({ className }: { className?: string }) {
   return (
@@ -172,8 +173,13 @@ export async function PublicLanding({
           in public-testing mode (NEXT_PUBLIC_PUBLIC_TESTING=1) so
           visitors see test credentials + the daily-reset window
           before anything else. Honest about the state of the
-          instance: nothing they do persists past the next reset. */}
-      {process.env.NEXT_PUBLIC_PUBLIC_TESTING === '1' ? (
+          instance: nothing they do persists past the next reset.
+          Not shown once signed in: the test accounts are for people
+          who have not signed in yet. */}
+      {showPublicTestingBanner(
+        process.env.NEXT_PUBLIC_PUBLIC_TESTING === '1',
+        !!usableSession,
+      ) ? (
         <TestingBanner locale={locale} />
       ) : null}
 

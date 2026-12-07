@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ReadinessService } from './readiness.service.js';
+import { ReadinessService, baseUrlOnly } from './readiness.service.js';
 
 function service(counts: { stuck: number; running: number }) {
   const prisma = {
@@ -50,5 +50,49 @@ describe('ReadinessService identity check', () => {
       if (saved.realm !== undefined) process.env.KEYCLOAK_REALM = saved.realm;
     }
     expect(seen.some((u) => u.includes('/realms/gratis-gis/'))).toBe(true);
+  });
+});
+
+describe('baseUrlOnly', () => {
+  it('keeps a base path such as /auth and drops trailing slashes', () => {
+    expect(baseUrlOnly('https://gis.example.org/auth')).toBe('https://gis.example.org/auth');
+    expect(baseUrlOnly('https://gis.example.org/auth/')).toBe('https://gis.example.org/auth');
+  });
+
+  it('returns the bare origin when there is no path', () => {
+    expect(baseUrlOnly('http://keycloak:8080')).toBe('http://keycloak:8080');
+    expect(baseUrlOnly('http://keycloak:8080/')).toBe('http://keycloak:8080');
+  });
+
+  it('rejects credentials and invalid values', () => {
+    expect(baseUrlOnly('http://u:p@keycloak:8080/auth')).toBeNull();
+    expect(baseUrlOnly('nope')).toBeNull();
+    expect(baseUrlOnly(undefined)).toBeNull();
+  });
+
+  it('drops query and fragment', () => {
+    expect(baseUrlOnly('https://h/auth?x=1#y')).toBe('https://h/auth');
+  });
+});
+
+describe('ReadinessService identity check with a base path', () => {
+  it('requests the discovery document under /auth', async () => {
+    const saved = process.env.KEYCLOAK_URL;
+    process.env.KEYCLOAK_URL = 'http://keycloak:8080/auth';
+    const seen: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = jest.fn(async (url: string) => {
+      seen.push(String(url));
+      return new Response('{}', { status: 200 });
+    }) as never;
+    try {
+      const out = await service({ stuck: 0, running: 0 }).check();
+      expect(out.identity).toBe('ok');
+    } finally {
+      globalThis.fetch = realFetch;
+      if (saved === undefined) delete process.env.KEYCLOAK_URL;
+      else process.env.KEYCLOAK_URL = saved;
+    }
+    expect(seen).toContain('http://keycloak:8080/auth/realms/gratis-gis/.well-known/openid-configuration');
   });
 });

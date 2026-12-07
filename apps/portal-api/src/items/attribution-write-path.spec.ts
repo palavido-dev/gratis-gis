@@ -84,9 +84,15 @@ function serviceForUpdate(
   };
   Object.assign(svc, {
     get: async () => row,
-    sharing: { canEdit: () => true },
+    sharing: { canEdit: () => true, canAdmin: () => false },
     prisma: {
       itemShare: { findMany: async () => [] },
+      // A basemap that gains a URL changes its credential target (#854),
+      // which looks for a stored credential and drops a stored key.
+      itemCredential: {
+        findFirst: async () => null,
+        deleteMany: async () => ({ count: 0 }),
+      },
       item: {
         update: async (args: { data: { data?: unknown } }) => {
           captured.data = args.data.data;

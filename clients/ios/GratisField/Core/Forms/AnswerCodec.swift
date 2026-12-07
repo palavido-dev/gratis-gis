@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// Swift values to the JSON the engine expects in a `Response`, and back to text for a control. It only
+/// translates shapes. A text box holding "abc" in a number question is stored as the string "abc" and the
+/// engine's `form.validate` says "Expected a number."; the codec never decides that. Mirrors Android's AnswerCodec.
+enum AnswerCodec {
+    /// Text typed into a single-value control. Blank means no answer (nil).
+    static func fromText(_ kind: QuestionKind, _ text: String) -> JSONValue? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return nil }
+        switch kind {
+        case .integer:
+            if let n = Int64(t) { return .number(Double(n)) }
+            return .string(t)
+        case .number:
+            if let n = numberOrNil(t) { return .number(n) }
+            return .string(t)
+        default:
+            return .string(text)
+        }
+    }
+
+    private static func numberOrNil(_ t: String) -> Double? {
+        // Swift's Double() also reads hex ("0x10") and "inf"; the Java parse the Android app uses does not.
+        guard !t.lowercased().contains("x"), let d = Double(t), d.isFinite else { return nil }
+        return d
+    }
+
+    static func fromBoolean(_ value: Bool?) -> JSONValue? { value.map { .bool($0) } }
+
+    static func fromChoice(_ value: String?) -> JSONValue? { value.map { .string($0) } }
+
+    static func fromChoices(_ values: [String]) -> JSONValue? {
+        values.isEmpty ? nil : .array(values.map { .string($0) })
+    }
+
+    /// Blob ids from the camera lane, in capture order.
+    static func fromBlobIds(_ ids: [String]) -> JSONValue? { fromChoices(ids) }
+
+    /// A location answer, `{ lat, lng }`. Text that is not a number is kept as typed so the engine's
+    /// `form.validate` says "Expected a location." Both boxes empty means no answer (nil).
+    static func geopoint(latText: String, lngText: String) -> JSONValue? {
+        let lat = latText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lng = lngText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if lat.isEmpty && lng.isEmpty { return nil }
+        func part(_ t: String) -> JSONValue {
+            if let d = numberOrNil(t) { return .number(d) }
+            return .string(t)
+        }
+        return .object(["lat": part(lat), "lng": part(lng)])
+    }
+
+    /// A location answer as the text of its two boxes.
+    static func geopointText(_ value: JSONValue?) -> (lat: String, lng: String) {
+        guard case .object(let o)? = value else { return ("", "") }
+        return (toText(o["lat"]), toText(o["lng"]))
+    }
+
+    /// `YYYY-MM-DD`.
+    static func date(year: Int, month: Int, day: Int) -> JSONValue {
+        .string(String(format: "%04d-%02d-%02d", year, month, day))
+    }
+
+    /// `HH:MM`.
+    static func time(hour: Int, minute: Int) -> JSONValue {
+        .string(String(format: "%02d:%02d", hour, minute))
+    }
+
+    /// `YYYY-MM-DDTHH:MM`, local wall-clock, no zone. The date and time picker writes an offset
+    /// instead (`YYYY-MM-DDTHH:MM:00-05:00`); this form is read as local time.
+    static func dateTime(date: String, time: String) -> JSONValue { .string("\(date)T\(time)") }
+
+    static func toText(_ value: JSONValue?) -> String {
+        switch value {
+        case nil, .null?: return ""
+        case .string(let s)?: return s
+        case .bool(let b)?: return b ? "true" : "false"
+        case .number(let n)?: return numberText(n)
+        case .array(let items)?: return items.map { toText($0) }.joined(separator: ", ")
+        case .object?: return value?.jsonString ?? ""
+        }
+    }
+
+    /// 3 not 3.0, so an integer answer reads as typed.
+    private static func numberText(_ n: Double) -> String {
+        if n == n.rounded(), abs(n) < 1e15 { return String(Int64(n)) }
+        return String(n)
+    }
+
+    /// A boolean, or the text "true" / "false" (a saved answer can come back as text).
+    static func toBoolean(_ value: JSONValue?) -> Bool? {
+        if case .bool(let b)? = value { return b }
+        if case .string(let s)? = value { return s == "true" ? true : (s == "false" ? false : nil) }
+        return nil
+    }
+
+    static func toChoices(_ value: JSONValue?) -> [String] {
+        guard case .array(let items)? = value else { return [] }
+        return items.compactMap { $0.stringValue }
+    }
+
+    static func toBlobIds(_ value: JSONValue?) -> [String] { toChoices(value) }
+}

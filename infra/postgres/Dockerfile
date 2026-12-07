@@ -40,7 +40,7 @@
 #
 # Keep the tag exact. Moving it to another Debian release is the same
 # kind of change and needs the same care.
-FROM postgis/postgis:17-3.6
+FROM postgis/postgis:17-3.7
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \

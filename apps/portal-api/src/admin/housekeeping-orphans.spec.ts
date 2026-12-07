@@ -91,7 +91,7 @@ function build(opts: {
     {} as CredentialService,
     storage,
   );
-  return { svc, listObjectsUnder, deleteObject };
+  return { svc, listObjectsUnder, deleteObject, prisma };
 }
 
 const OLD = new Date(Date.now() - 72 * HOURS);
@@ -266,5 +266,33 @@ describe('STORAGE_KEY_REF_PATTERN', () => {
         expect({ key, found: scan(JSON.stringify({ k: key })) }).toEqual({ key, found: [key] });
       }
     }
+  });
+
+  it('counts form photos referenced only in observation.attrs as referenced (#form-photo-purge)', async () => {
+    const key = 'feature-attachment/o/11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222';
+    const { svc, prisma } = build({
+      objectsByPrefix: {
+        'feature-attachment': [{ key, sizeBytes: 50, lastModified: OLD }],
+      },
+      // The fake raw query returns whatever the scan "found"; the real
+      // SQL is pinned below.
+      jsonKeys: [key],
+    });
+    const report = await svc.orphanedUploadsReport();
+    expect(report.orphanCount).toBe(0);
+
+    // The SQL must scan observation.attrs, where map-path form photos
+    // live as [{name,mimeType,sizeBytes,url,key}] descriptors.
+    const call = (prisma.$queryRaw as unknown as jest.Mock).mock.calls[0];
+    const sql = (call[0] as string[]).join('?');
+    expect(sql).toMatch(/FROM "observation"/);
+    expect(sql).toMatch(/o\.attrs::text/);
+
+    // And the pattern must match a descriptor's key and its api url.
+    const descriptor = JSON.stringify([
+      { name: 'p.jpg', mimeType: 'image/jpeg', sizeBytes: 9, key, url: '/api/portal/storage/' + key },
+    ]);
+    const m = descriptor.match(new RegExp(STORAGE_KEY_REF_PATTERN, 'g'));
+    expect(m).toEqual([key, key]);
   });
 });

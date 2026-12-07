@@ -9,7 +9,16 @@ import {
   profileUnitSystem,
   rememberUnits,
   screenCsv,
+  applyLayerSettings,
+  initialSelections,
+  formatTotal,
+  usableBreakdowns,
+  figuresFor,
+  figureValue,
+  figureCount,
+  fetchAggregateBatched,
   screenLayer,
+  screenLayers,
   toMeters,
   type ScreenLayer,
 } from './whats-here';
@@ -169,6 +178,29 @@ describe('screenCsv sums', () => {
     expect(head!.endsWith(',Total Population')).toBe(true);
     expect(row!.endsWith(',1500.5')).toBe(true);
   });
+
+  it('can add one trailing column saying what the area is, such as a travel time', () => {
+    const csv = screenCsv({
+      area: { squareMeters: SQM_PER_ACRE, distanceMeters: 0 },
+      layers: [{ layer: landCover, screen: { total: { value: null, count: 2, measure: 10, sums: {} } } }],
+      areaUnit: 'acres',
+      lengthUnit: 'feet',
+      areaPerUnit: SQM_PER_ACRE,
+      headers: {
+        layer: 'Layer',
+        category: 'Category',
+        count: 'Count',
+        area: 'Area',
+        length: 'Length',
+        percent: 'Percent of area',
+        sum: (label) => `Total ${label}`,
+      },
+      context: { header: 'Area is', value: 'Driving 10 minutes from 1 Main St (estimate)' },
+    });
+    const [head, row] = csv.slice(1).split('\r\n');
+    expect(head!.endsWith(',Area is')).toBe(true);
+    expect(row!.endsWith(',Driving 10 minutes from 1 Main St (estimate)')).toBe(true);
+  });
 });
 
 describe('screenCsv', () => {
@@ -263,5 +295,418 @@ describe('screen units', () => {
 
   it('offers metric distances to metric users', () => {
     expect(DISTANCE_PRESETS.metric.map((p) => p.meters)).toEqual([0, 25, 100, 500, 1000]);
+  });
+});
+
+describe('the author totals (#858)', () => {
+  const layer = (id: string) => ({
+    ...landCover,
+    mapLayerId: id,
+    numberFields: [
+      { name: 'POP', label: 'Population' },
+      { name: 'HH', label: 'Households' },
+    ],
+  });
+  const settings = [
+    {
+      mapLayerId: 'a',
+      fields: [
+        { name: 'POP', label: 'Residents', format: { prefix: 'R$ ', decimals: 1 } },
+        { name: 'HH' },
+      ],
+      detailBy: 'CLASS',
+    },
+    { mapLayerId: 'b', hidden: true },
+  ];
+
+  it('hides layers, renames totals and attaches formats', () => {
+    const out = applyLayerSettings([layer('a'), layer('b'), layer('c')], settings);
+    expect(out.map((l) => l.mapLayerId)).toEqual(['a', 'c']);
+    expect(out[0]!.numberFields[0]!.label).toBe('Residents');
+    expect(out[0]!.numberFields[1]!.label).toBe('Households');
+    expect(out[0]!.numberFormats).toEqual({ POP: { prefix: 'R$ ', decimals: 1 } });
+    expect(out[1]!.numberFormats).toBeUndefined();
+  });
+
+  it('opens on the author totals and detail field', () => {
+    expect(initialSelections(settings)).toEqual({
+      sums: { a: ['POP', 'HH'] },
+      breakdowns: { a: 'CLASS' },
+      parts: {},
+      amounts: {},
+    });
+    expect(initialSelections(undefined)).toEqual({ sums: {}, breakdowns: {}, parts: {}, amounts: {} });
+  });
+
+  it('drops a Detail by field the layer no longer has', () => {
+    const layers = [{ mapLayerId: 'a', categoryFields: [{ name: 'CLASS', label: 'Class' }] }];
+    expect(usableBreakdowns({ a: 'CLASS', b: 'X' }, layers)).toEqual({ a: 'CLASS', b: 'X' });
+    expect(usableBreakdowns({ a: 'GONE' }, layers)).toEqual({});
+  });
+
+  it('prints a formatted total in the panel, and plain numbers with the unit in the header in the spreadsheet', () => {
+    const [l] = applyLayerSettings([layer('a')], settings);
+    const fmt = l!.numberFormats!.POP;
+    expect(formatTotal(1500.25, fmt, 'en-US')).toBe('R$ 1,500.3');
+    expect(formatTotal(null, fmt, 'en-US')).toBe('–');
+    const csv = screenCsv({
+      area: { squareMeters: SQM_PER_ACRE, distanceMeters: 0 },
+      layers: [
+        {
+          layer: l!,
+          screen: { total: { value: null, count: 1, measure: 1, sums: { POP: 1500.25, HH: 3 } }, sumFields: ['POP', 'HH'] },
+        },
+      ],
+      areaUnit: 'acres',
+      lengthUnit: 'feet',
+      areaPerUnit: SQM_PER_ACRE,
+      headers: {
+        layer: 'Layer', category: 'Category', count: 'Count', area: 'Area', length: 'Length',
+        percent: 'Percent', sum: (x) => `Total ${x}`,
+      },
+    });
+    const [head, row] = csv.slice(1).split('\r\n');
+    expect(head!.endsWith(',Total Residents (R$),Total Households')).toBe(true);
+    expect(row!.endsWith(',1500.25,3')).toBe(true);
+  });
+});
+
+describe('screenCsv area headline (#860)', () => {
+  const base = {
+    lengthUnit: 'feet' as const,
+    headers: {
+      layer: 'Layer',
+      category: 'Category',
+      count: 'Count',
+      area: 'Area',
+      length: 'Length',
+      percent: 'Percent',
+      sum: (l: string) => l,
+      areaLabel: 'Area (readable)',
+      areaExact: 'Exact area (m²)',
+    },
+  };
+  const layer = {
+    layer: landCover,
+    screen: { total: { value: null, count: 3, measure: SQM_PER_ACRE } },
+  };
+  it('keeps the header on line 1 and adds the area to each row in pt-BR', () => {
+    const csv = screenCsv({
+      ...base,
+      layers: [layer],
+      area: { squareMeters: 1_840_880.8, distanceMeters: 0 },
+      areaUnit: 'hectares',
+      areaPerUnit: 10_000,
+      headline: { locale: 'pt-BR', system: 'metric' },
+    });
+    const [head, row] = csv.slice(1).split('\r\n');
+    expect(head!.startsWith('Layer,')).toBe(true);
+    expect(head!.endsWith(',Area (readable),Exact area (m²)')).toBe(true);
+    expect(row!.endsWith(',"1,84 km²",1840880.8')).toBe(true);
+  });
+  it('uses square miles for an imperial en-US reader', () => {
+    const csv = screenCsv({
+      ...base,
+      layers: [layer],
+      area: { squareMeters: 1_840_880.8, distanceMeters: 0 },
+      areaUnit: 'acres',
+      areaPerUnit: SQM_PER_ACRE,
+      headline: { locale: 'en-US', system: 'imperial' },
+    });
+    expect(csv.slice(1).split('\r\n')[1]!.endsWith(',0.71 mi²,1840880.8')).toBe(true);
+  });
+});
+
+describe('averages, minimum and maximum (#853)', () => {
+  const layer = {
+    ...landCover,
+    mapLayerId: 'a',
+    numberFields: [
+      { name: 'PRICE', label: 'Price' },
+      { name: 'UNITS', label: 'Units' },
+    ],
+  };
+  const settings = [
+    {
+      mapLayerId: 'a',
+      fields: [{ name: 'PRICE', stats: ['average', 'total', 'max'] as const, weightBy: 'UNITS' }],
+    },
+  ];
+
+  it('lists figures in a fixed order, weighting only the average', () => {
+    const [l] = applyLayerSettings([layer], settings as never);
+    expect(figuresFor(l!, ['PRICE', 'UNITS']).map((f) => f.key)).toEqual([
+      'sum:PRICE',
+      'wavg:PRICE:UNITS',
+      'max:PRICE',
+      'sum:UNITS',
+    ]);
+  });
+
+  it('ignores a weight that is not a number field on the layer', () => {
+    const [l] = applyLayerSettings(
+      [layer],
+      [{ mapLayerId: 'a', fields: [{ name: 'PRICE', stats: ['average'], weightBy: 'NOPE' }] }],
+    );
+    expect(figuresFor(l!, ['PRICE']).map((f) => f.key)).toEqual(['avg:PRICE']);
+  });
+
+  it('leaves a saved app with no stats on its totals alone', () => {
+    const [l] = applyLayerSettings([layer], [{ mapLayerId: 'a', fields: [{ name: 'PRICE' }] }]);
+    expect(figuresFor(l!, ['PRICE']).map((f) => f.key)).toEqual(['sum:PRICE']);
+  });
+
+  it('reads a value and the "n of m" count from a row', () => {
+    const [l] = applyLayerSettings([layer], settings as never);
+    const avg = figuresFor(l!, ['PRICE']).find((f) => f.stat === 'average')!;
+    const row = { value: null, count: 16, measure: null, figures: { [avg.key]: 200, 'n:PRICE': 14 } };
+    expect(figureValue(row, avg)).toBe(200);
+    expect(figureCount(row, avg)).toBe(14);
+    expect(figureCount(row, figuresFor(l!, ['PRICE'])[0]!)).toBeNull();
+  });
+
+  it('writes each figure as its own spreadsheet column with the count behind an average', () => {
+    const [l] = applyLayerSettings([layer], settings as never);
+    const csv = screenCsv({
+      area: { squareMeters: SQM_PER_ACRE, distanceMeters: 0 },
+      layers: [
+        {
+          layer: l!,
+          screen: {
+            total: {
+              value: null,
+              count: 16,
+              measure: 1,
+              sums: { PRICE: 3000 },
+              figures: { 'sum:PRICE': 3000, 'wavg:PRICE:UNITS': 187.5, 'max:PRICE': 400, 'n:PRICE': 14 },
+            },
+            sumFields: ['PRICE'],
+          },
+        },
+      ],
+      areaUnit: 'acres',
+      lengthUnit: 'feet',
+      areaPerUnit: SQM_PER_ACRE,
+      headers: {
+        layer: 'Layer', category: 'Category', count: 'Count', area: 'Area', length: 'Length',
+        percent: 'Percent', sum: (x) => `Total ${x}`,
+        stat: (st, x, w) => `${st} ${x}${w ? ` by ${w}` : ''}`,
+        valuesOf: (x) => `With a value ${x}`,
+      },
+    });
+    const [head, row] = csv.slice(1).split('\r\n');
+    expect(head!.endsWith(',Total Price,average Price by Units,With a value Price,max Price')).toBe(true);
+    expect(row!.endsWith(',3000,187.5,14,400')).toBe(true);
+  });
+});
+
+describe('fetchAggregateBatched (#853)', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it('keeps every request to eight figures and joins the answers by group', async () => {
+    const asked: string[][] = [];
+    global.fetch = jest.fn(async (url: string) => {
+      const aggs = new URL(url, 'http://x').searchParams.getAll('agg');
+      asked.push(aggs);
+      const values = Object.fromEntries(aggs.map((a, i) => [a, i]));
+      return new Response(
+        JSON.stringify({ groups: [{ key: {}, values }, ], truncated: false }),
+        { status: 200 },
+      );
+    }) as never;
+    const aggs = [
+      { op: 'count' as const },
+      ...Array.from({ length: 16 }, (_, i) => ({ op: 'sum' as const, field: `F${i}` })),
+    ];
+    const out = await fetchAggregateBatched({ itemId: 'i', layerId: 'l', aggs });
+    expect(asked.length).toBe(3);
+    for (const a of asked) {
+      expect(a.length).toBeLessThanOrEqual(8);
+      expect(a[0]).toBe('count');
+    }
+    expect(Object.keys(out.groups[0]!.values)).toHaveLength(17);
+  });
+});
+
+describe('count only the part inside (#862)', () => {
+  const poly = {
+    ...landCover,
+    mapLayerId: 'a',
+    geometry: 'polygon' as const,
+    numberFields: [
+      { name: 'POP', label: 'Population' },
+      { name: 'DENS', label: 'Density' },
+    ],
+  };
+
+  it('scales only the fields marked as amounts, and area-weights a rate average', () => {
+    const [l] = applyLayerSettings(
+      [poly],
+      [{ mapLayerId: 'a', fields: [{ name: 'POP' }, { name: 'DENS', stats: ['average'] }] }],
+    );
+    const inside = { part: 'inside' as const, amounts: ['POP'] };
+    expect(figuresFor(l!, ['POP', 'DENS'], inside).map((f) => f.key)).toEqual([
+      'sumInside:POP',
+      'avgInside:DENS',
+    ]);
+    // Counting whole features is today's behaviour.
+    expect(figuresFor(l!, ['POP', 'DENS'], { part: 'whole', amounts: ['POP'] }).map((f) => f.key)).toEqual([
+      'sum:POP',
+      'avg:DENS',
+    ]);
+  });
+
+  it('never scales a rate total, and leaves points and lines alone', () => {
+    const inside = { part: 'inside' as const, amounts: [] };
+    expect(figuresFor(poly, ['DENS'], inside).map((f) => f.key)).toEqual(['sum:DENS']);
+    const point = { ...poly, geometry: 'point' as const };
+    expect(
+      figuresFor(point, ['POP'], { part: 'inside', amounts: ['POP'] }).map((f) => f.key),
+    ).toEqual(['sum:POP']);
+  });
+
+  it('reads the part-inside settings the author chose', () => {
+    expect(
+      initialSelections([
+        { mapLayerId: 'a', countPart: 'inside', fields: [{ name: 'POP', amount: true }, { name: 'DENS' }] },
+      ]),
+    ).toEqual({
+      sums: { a: ['POP', 'DENS'] },
+      breakdowns: {},
+      parts: { a: 'inside' },
+      amounts: { a: ['POP'] },
+    });
+  });
+
+  it('writes how amounts were counted and the share inside to the spreadsheet', () => {
+    const csv = screenCsv({
+      area: { squareMeters: SQM_PER_ACRE, distanceMeters: 0 },
+      layers: [
+        {
+          layer: poly,
+          screen: {
+            part: 'inside',
+            amounts: ['POP'],
+            sumFields: ['POP'],
+            total: {
+              value: null,
+              count: 2,
+              measure: 62,
+              wholeMeasure: 100,
+              figures: { 'sumInside:POP': 620 },
+            },
+          },
+        },
+      ],
+      areaUnit: 'acres',
+      lengthUnit: 'feet',
+      areaPerUnit: 1,
+      headers: {
+        layer: 'Layer', category: 'Category', count: 'Count', area: 'Area', length: 'Length',
+        percent: 'Percent', sum: (x) => `Total ${x}`,
+        method: 'Counted', insideShare: 'Inside %', methodWhole: 'Whole', methodInside: 'Part inside',
+      },
+    });
+    const [head, row] = csv.slice(1).split('\r\n');
+    expect(head!.endsWith(',Total Population,Counted,Inside %')).toBe(true);
+    expect(row!.endsWith(',620,Part inside,62')).toBe(true);
+  });
+});
+
+describe('screenLayers, one combined request for every layer', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+  const layer = (id: string, key: string) => ({
+    ...landCover,
+    mapLayerId: id,
+    layerKey: key,
+    numberFields: [{ name: 'POP', label: 'Population' }],
+  });
+
+  it('sends every layer and breakdown in one POST and reads each answer in order', async () => {
+    const bodies: Array<{ areaId: string; requests: Array<{ layerKey: string; aggs: string[]; groupBy?: string }> }> = [];
+    global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      bodies.push(body);
+      return new Response(
+        JSON.stringify({
+          results: body.requests.map((r: { layerKey: string; groupBy?: string }) =>
+            r.layerKey === 'gone'
+              ? { ok: false, status: 404, message: 'Not found.' }
+              : {
+                  ok: true,
+                  truncated: false,
+                  groups: r.groupBy
+                    ? [{ key: { CLASS: 'Crop' }, values: { count: 2, area: 20 } }]
+                    : [{ key: {}, values: { count: 5, area: 50 } }],
+                },
+          ),
+        }),
+        { status: 200 },
+      );
+    }) as never;
+
+    const out = await screenLayers(
+      [
+        { layer: layer('a', 'one'), breakdownField: 'CLASS' },
+        { layer: layer('b', 'gone') },
+        { layer: layer('c', 'three') },
+      ],
+      'f'.repeat(32),
+    );
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(bodies[0]!.areaId).toBe('f'.repeat(32));
+    expect(bodies[0]!.requests.map((r) => `${r.layerKey}${r.groupBy ? '/' + r.groupBy : ''}`)).toEqual([
+      'one',
+      'one/CLASS',
+      'gone',
+      'three',
+    ]);
+    expect(out[0]).toMatchObject({ total: { count: 5, measure: 50 }, breakdown: { rows: [{ value: 'Crop', count: 2 }] } });
+    // One unreadable layer is its own error and leaves the others alone.
+    expect(out[1]).toBeInstanceOf(Error);
+    expect(out[2]).toMatchObject({ total: { count: 5 } });
+  });
+
+  it('cuts a layer with many figures into entries of at most eight and joins them', async () => {
+    const sizes: number[] = [];
+    global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      sizes.push(...body.requests.map((r: { aggs: string[] }) => r.aggs.length));
+      return new Response(
+        JSON.stringify({
+          results: body.requests.map((r: { aggs: string[] }) => ({
+            ok: true,
+            truncated: false,
+            groups: [{ key: {}, values: Object.fromEntries(r.aggs.map((a) => [a, 1])) }],
+          })),
+        }),
+        { status: 200 },
+      );
+    }) as never;
+    const many = {
+      ...landCover,
+      numberFields: Array.from({ length: 8 }, (_, i) => ({ name: `F${i}`, label: `F${i}` })),
+    };
+    await screenLayers(
+      [{ layer: many, sumFields: many.numberFields.map((f) => f.name) }],
+      'a'.repeat(32),
+    );
+    expect(sizes.every((n) => n <= 8)).toBe(true);
+    expect(sizes.length).toBeGreaterThan(1);
+  });
+
+  it('raises AreaExpiredError when the area has gone, so the panel registers it again', async () => {
+    global.fetch = jest.fn(
+      async () => new Response(JSON.stringify({ message: 'This area has expired.' }), { status: 410 }),
+    ) as never;
+    await expect(screenLayers([{ layer: layer('a', 'one') }], 'a'.repeat(32))).rejects.toBeInstanceOf(
+      AreaExpiredError,
+    );
   });
 });

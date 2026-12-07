@@ -18,7 +18,9 @@ import { plainToInstance } from 'class-transformer';
 
 import { AppModule } from '../app.module.js';
 import { ArchiveError } from '../org-archive/archive-format.js';
+import { ImportedInviteService } from '../admin/imported-invite.service.js';
 import { ArchiveImportService } from '../org-archive/archive-importer.js';
+import { runAsOrg } from '../common/tenant-context.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { createInputFrom } from './create-input.js';
 import { CreateOrgDto } from './operator.dto.js';
@@ -33,6 +35,7 @@ const USAGE = `Usage:
   operator org:list
   operator org:get <org id>
   operator org:import --archive <file.zip> [--into-org <org id>] [--apply] [--again] [--resume] [--json] [--work-dir <dir>]
+                     [--invite [--no-setup-email]]
 
 org:create, org:list and org:get need GRATIS_TENANCY=multi and the same
 environment as the API. org:import works on any install, including a
@@ -41,7 +44,10 @@ writes nothing until you add --apply. Without --into-org it uses the only
 organization of a single-org install. An archive that this organization
 already took in is refused unless you add --again. If an import is killed,
 run the same command again: it removes what the killed run left, then
-imports. A killed import of a different archive is listed in the report;
+imports. With --apply --invite, people the archive created (they start
+disabled, with no sign-in account) get a sign-in account, are enabled, and
+are emailed to set a password; --no-setup-email skips the email, for an org
+that signs in through SSO. A killed import of a different archive is listed in the report;
 add --resume with --apply to remove what it left too.`;
 
 function formatReport(r: import('../org-archive/archive-importer.js').ImportReport): string {
@@ -155,6 +161,8 @@ async function main(): Promise<number> {
           resume: { type: 'boolean' },
           json: { type: 'boolean' },
           'work-dir': { type: 'string' },
+          invite: { type: 'boolean' },
+          'no-setup-email': { type: 'boolean' },
         },
       });
       if (!values.archive) {
@@ -171,6 +179,26 @@ async function main(): Promise<number> {
         log: (m) => console.error(m),
       });
       console.log(values.json ? JSON.stringify(report, null, 2) : formatReport(report));
+      if (values.invite === true && !report.dryRun) {
+        const org = { id: report.target.orgId, slug: report.target.slug };
+        const results = await runAsOrg(org.id, () =>
+          app.get(ImportedInviteService).inviteAllWaiting(org, {
+            sendSetupEmail: values['no-setup-email'] !== true,
+            actorUserId: null,
+          }),
+        );
+        const count = (o: string) => results.filter((r) => r.outcome === o).length;
+        console.error(
+          `Invited ${count('invited')} of ${results.length} people ` +
+            `(${results.filter((r) => r.emailSent === false).length} setup email(s) not sent). ` +
+            `Not invited: ${results.filter((r) => r.outcome !== 'invited').length}.`,
+        );
+        for (const r of results) {
+          if (r.outcome !== 'invited') console.error(`  ${r.username}: ${r.outcome}`);
+        }
+      } else if (values.invite === true) {
+        console.error('Dry run: nobody was invited. Add --apply with --invite to invite.');
+      }
       return 0;
     }
     console.error(`Unknown command: ${command}\n${USAGE}`);

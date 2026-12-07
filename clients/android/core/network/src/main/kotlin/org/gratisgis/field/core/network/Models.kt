@@ -99,6 +99,28 @@ data class ItemSummary(
   val data: JsonObject? = null,
 )
 
+/** False for a collection that is explicitly mapless; unknown data counts as mapped. */
+fun ItemSummary.hasMap(): Boolean {
+  val d = data ?: return true
+  val v = d["mapId"] as? kotlinx.serialization.json.JsonPrimitive ?: return false
+  return v.isString && v.content.isNotEmpty()
+}
+
+/** One layer a form-first collection collects into (`data.targets[]`): a data_layer item and its sublayer key. */
+data class CollectionTarget(val dataLayerId: String, val layerKey: String?)
+
+/** The layers a form-first collection lists in `data.targets`, in order. Empty when there are none. */
+fun ItemSummary.targets(): List<CollectionTarget> =
+  (data?.get("targets") as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { t ->
+    val o = t as? JsonObject ?: return@mapNotNull null
+    val id = (o["dataLayerId"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+      ?: return@mapNotNull null
+    CollectionTarget(id, (o["layerKey"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() })
+  }
+
+/** True when the app can open this collection: it has a map, or it lists the layers it collects into. */
+fun ItemSummary.isUsable(): Boolean = hasMap() || targets().isNotEmpty()
+
 /**
  * One observation from `GET .../layers/{key}/delta?since=N`
  * (R1-layer-delta-sync / #328). `entity` is the stable feature id
@@ -130,4 +152,43 @@ data class LayerDeltaResponse(
   val truncated: Boolean = false,
   val nextSince: Long? = null,
   val nextAfter: String? = null,
+)
+
+/** `POST /api/storage/presign-upload`. */
+@Serializable
+data class PresignUploadRequest(
+  val kind: String,
+  val contentType: String,
+  val sizeBytes: Long,
+)
+
+/** The signed URL to PUT the bytes to, and where the object will be. */
+@Serializable
+data class PresignUploadResponse(
+  val uploadUrl: String,
+  val key: String,
+  val publicUrl: String,
+  /** The server's cap for this kind, echoed so a client can refuse early. */
+  val maxBytes: Long? = null,
+)
+
+/** `POST /api/items/{id}/layers/{key}/features/{globalId}/attachments`. */
+@Serializable
+data class RegisterAttachmentRequest(
+  val fileName: String,
+  val mime: String,
+  val sizeBytes: Long,
+  val storageKey: String,
+  val storageUrl: String,
+)
+
+/** One row of `GET .../features/{globalId}/attachments`. */
+@Serializable
+data class AttachmentSummary(
+  val id: String,
+  val fileName: String,
+  val mime: String = "",
+  val sizeBytes: Long = 0,
+  /** The API's own URL for the object; fetching it needs the sign-in token. */
+  val storageUrl: String? = null,
 )

@@ -15,8 +15,16 @@ import {
   defaultThumbnailDesign,
   findUnsafeMapColors,
   safeNavigationUrl,
+  COLLECTION_ENTRIES,
+  GPS_ACCURACY_MAX_M,
+  GPS_ACCURACY_MIN_M,
+  isValidRequiredAccuracy,
+  isValidOwnEditWindow,
   isShareClipGeometry,
   sanitizeAttributionHtml,
+  stripBasemapServerFields,
+  BASEMAP_KEY_PLACEHOLDER,
+  BASEMAP_KEY_PARAM_PATTERN,
   unsafeAppThemeTokenKeys,
   collectDataRefs,
   parseExpression,
@@ -29,6 +37,7 @@ import { isClosedGeoLimit } from '../common/closed-geo-limit.js';
 import { prepareExpressionData } from '../expressions/expression-data.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
+import { normalizeRelationSettingsInData } from '../data-layer/related-records.js';
 import { readV3Layers } from '../data-layer/read-v3-layers.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
@@ -724,6 +733,78 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
       }
     }
   }
+  if (itemType === 'data_collection') {
+    // null means "no own-edit"; absent means no limit. Anything
+    // else must be a real duration, so a typo cannot silently turn
+    // into a different window.
+    const win = (data as { ownEditWindow?: unknown }).ownEditWindow;
+    if (win !== undefined && win !== null && !isValidOwnEditWindow(win)) {
+      throw new BadRequestException(
+        'ownEditWindow must be an ISO 8601 duration such as P30D, between one second and ten years, or null.',
+      );
+    }
+    const dcd = data as {
+      mapId?: unknown;
+      targets?: unknown;
+      entry?: unknown;
+    };
+    if (
+      dcd.entry !== undefined &&
+      !(COLLECTION_ENTRIES as readonly unknown[]).includes(dcd.entry)
+    ) {
+      throw new BadRequestException(
+        "entry must be 'map', 'form' or 'auto'.",
+      );
+    }
+    if (dcd.targets !== undefined) {
+      const ok =
+        Array.isArray(dcd.targets) &&
+        dcd.targets.length <= 50 &&
+        dcd.targets.every((tg) => {
+          const o = tg as { dataLayerId?: unknown; layerKey?: unknown } | null;
+          return (
+            !!o &&
+            typeof o.dataLayerId === 'string' &&
+            o.dataLayerId.length > 0 &&
+            (o.layerKey === undefined || typeof o.layerKey === 'string')
+          );
+        });
+      if (!ok) {
+        throw new BadRequestException(
+          'targets must be a list of up to 50 { dataLayerId, layerKey? } entries.',
+        );
+      }
+    }
+    const acc = (data as { gpsAccuracy?: unknown }).gpsAccuracy;
+    if (acc !== undefined && acc !== null) {
+      const req =
+        acc && typeof acc === 'object'
+          ? (acc as { requiredM?: unknown }).requiredM
+          : undefined;
+      const ok =
+        !!acc &&
+        typeof acc === 'object' &&
+        !Array.isArray(acc) &&
+        (req === undefined || req === null || isValidRequiredAccuracy(req));
+      if (!ok) {
+        throw new BadRequestException(
+          `gpsAccuracy.requiredM must be a number from ${GPS_ACCURACY_MIN_M} to ${GPS_ACCURACY_MAX_M} metres, or null.`,
+        );
+      }
+    }
+    const hasMap = typeof dcd.mapId === 'string' && dcd.mapId.length > 0;
+    const hasTargets = Array.isArray(dcd.targets) && dcd.targets.length > 0;
+    if (!hasMap && !hasTargets) {
+      throw new BadRequestException(
+        'A data collection needs a map or at least one target layer.',
+      );
+    }
+    if (dcd.entry === 'map' && !hasMap) {
+      throw new BadRequestException(
+        "entry 'map' needs a map; pick a map or use entry 'form'.",
+      );
+    }
+  }
   if (itemType === 'map') {
     const bad = findUnsafeMapColors(data);
     if (bad.length > 0) {
@@ -743,6 +824,37 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
  * rather than refused so a theme that already holds a bad token can
  * still be saved. The appliers skip the same tokens on read.
  */
+/**
+ * Drop the fields only the server sets on a basemap (`keyConfigured`,
+ * `resolvedTileUrl`, `resolvedStyleUrl`, #854). An editor reads a
+ * keyed basemap with the key filled into `resolved*` and saves the
+ * whole data object back; without this the key would be written into
+ * item data in plain text.
+ */
+export function stripServerBasemapFields(itemType: string, data: unknown): unknown {
+  if (itemType !== 'basemap') return data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  const out = stripBasemapServerFields(data as Record<string, unknown>);
+  // `keyed` is only meaningful while a URL still carries `{key}`; an
+  // admin who pastes a plain URL over a preset leaves a basemap that
+  // is no longer keyed, and must not look like one.
+  const keyed = out.keyed;
+  if (keyed !== undefined) {
+    const carries = [out.tileUrl, out.styleUrl].some(
+      (u) => typeof u === 'string' && u.includes(BASEMAP_KEY_PLACEHOLDER),
+    );
+    const param = (keyed as { param?: unknown } | null)?.param;
+    if (
+      !carries ||
+      typeof param !== 'string' ||
+      !BASEMAP_KEY_PARAM_PATTERN.test(param)
+    ) {
+      delete out.keyed;
+    }
+  }
+  return out;
+}
+
 export function stripUnsafeThemeTokens(itemType: string, data: unknown): unknown {
   if (itemType !== 'theme' || !data || typeof data !== 'object') return data;
   const tokens = (data as { tokens?: unknown }).tokens;
@@ -804,19 +916,20 @@ export function sanitizeAttributionInData(data: unknown, depth = 0): unknown {
 
   const source = data as Record<string, unknown>;
   let changed = false;
-  const next: Record<string, unknown> = {};
+  const entries: [string, unknown][] = [];
   for (const [key, value] of Object.entries(source)) {
     if (key === 'attribution' && typeof value === 'string') {
       const cleaned = sanitizeAttributionHtml(value);
       if (cleaned !== value) changed = true;
-      next[key] = cleaned;
+      entries.push([key, cleaned]);
       continue;
     }
     const cleaned = sanitizeAttributionInData(value, depth + 1);
     if (cleaned !== value) changed = true;
-    next[key] = cleaned;
+    entries.push([key, cleaned]);
   }
-  return changed ? next : data;
+  // fromEntries defines own properties, so a `__proto__` key stays plain data.
+  return changed ? Object.fromEntries(entries) : data;
 }
 
 /**
@@ -1933,6 +2046,9 @@ export class ItemsService {
         resolvedData = normalizeTileSettingsInData(
           resolvedData,
         ) as Prisma.InputJsonValue;
+        resolvedData = normalizeRelationSettingsInData(
+          resolvedData,
+        ) as Prisma.InputJsonValue;
       }
       if (opts.clientKeys) {
         await assertKeysAttachable(
@@ -1965,6 +2081,10 @@ export class ItemsService {
         resolvedData,
       ) as Prisma.InputJsonValue;
       resolvedData = stripUnsafeThemeTokens(
+        input.type,
+        resolvedData,
+      ) as Prisma.InputJsonValue;
+      resolvedData = stripServerBasemapFields(
         input.type,
         resolvedData,
       ) as Prisma.InputJsonValue;
@@ -3231,7 +3351,14 @@ export class ItemsService {
     // first so an admin can revert within the retention window.
     // Non-data updates (title / tags / access / thumbnail) skip the
     // snapshot since reverting those is trivially an edit away.
-    if (input.data !== undefined && item.type === 'data_layer') {
+    // A map or an app is snapshotted only when the caller names the save
+    // (an AI change, and the undo of one). Its editor saves often, and each
+    // snapshot would push an older one out of the per-item cap.
+    if (
+      input.data !== undefined &&
+      (item.type === 'data_layer' ||
+        (opts.snapshotNote !== undefined && (item.type === 'map' || item.type === 'web_app')))
+    ) {
       await this.snapshots.snapshot(id, user.id, opts.snapshotNote ?? 'pre-update');
     }
     // For derived_layer updates that touch the recipe, validate +
@@ -3263,6 +3390,7 @@ export class ItemsService {
     if (item.type === 'data_layer' && nextData !== undefined) {
       assertCurrentDataLayerVersion(item.type, nextData);
       nextData = normalizeTileSettingsInData(nextData) as Prisma.InputJsonValue;
+      nextData = normalizeRelationSettingsInData(nextData) as Prisma.InputJsonValue;
     }
     if (opts.clientKeys && nextData !== undefined) {
       await assertKeysAttachable(
@@ -3389,6 +3517,7 @@ export class ItemsService {
     if (nextData !== undefined) {
       nextData = sanitizeAttributionInData(nextData) as Prisma.InputJsonValue;
       nextData = stripUnsafeThemeTokens(item.type, nextData) as Prisma.InputJsonValue;
+      nextData = stripServerBasemapFields(item.type, nextData) as Prisma.InputJsonValue;
     }
     if (item.type === 'service' && nextData !== undefined) {
       await assertPostgisHostOnSave(item.data, nextData);
@@ -3412,6 +3541,19 @@ export class ItemsService {
           'This item has a stored credential. Only its owner or an org admin can change where it connects.',
         );
       }
+    }
+
+    // A basemap's provider key goes to the host its URL names. When that
+    // host changes, the stored key is dropped so it is not sent to a new
+    // host; whoever moved it enters the key again for the new provider.
+    if (
+      item.type === 'basemap' &&
+      nextData !== undefined &&
+      credentialTarget(item.data) !== credentialTarget(nextData)
+    ) {
+      await this.prisma.itemCredential.deleteMany({
+        where: { itemId: id, authKind: 'api_key' },
+      });
     }
 
     // The cached extent is rewritten from the data blob only when the
@@ -4124,7 +4266,12 @@ export class ItemsService {
     if (itemType === 'geocoding_service') {
       // Its search indexes sit on the shared observation table and
       // slow every write there. Nothing else drops them.
-      await dropGeocoderIndexes(this.prisma, itemId).catch(() => []);
+      // Run as system work: the indexes belong to the source layer, which
+      // may already be purged or belong to another org, and the index
+      // function refuses a layer the caller's org cannot be shown to own.
+      await runAsSystem('geocoder-index-teardown', () =>
+        dropGeocoderIndexes(this.prisma, itemId),
+      ).catch(() => []);
     }
     if (itemType === 'data_collection') {
       // #74: delete the offline basemap archives before the item row

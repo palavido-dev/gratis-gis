@@ -8,12 +8,16 @@ import io.ktor.http.Url
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.CollectionEntity
 import org.gratisgis.field.core.network.ItemSummary
+import org.gratisgis.field.feature.sync.CollectionEntry
+import org.gratisgis.field.feature.sync.CollectionEntryRules
 import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalInfo
@@ -93,7 +97,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       _state.update { it.copy(busy = true, error = null) }
       try {
-        val info = PortalClient.discover(url)
+        val info = app.discover(url)
         app.settings.portalUrl = url
         app.settings.portalInfoJson = json.encodeToString(PortalInfo.serializer(), info)
         app.connect(info)
@@ -123,12 +127,90 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  /** Re-read what is on the device (downloads and drafts) without asking the portal. */
+  fun refreshLocal() {
+    viewModelScope.launch {
+      if (app.accountScope() == null) return@launch
+      val meta = loadRoomMeta()
+      _state.update { it.copy(downloadedIds = meta.downloadedIds, draftCounts = meta.draftCounts) }
+    }
+  }
+
+  /**
+   * Where tapping a collection in the list goes: its map when a copy is on
+   * the device (read now, not from the list, which may be a moment old),
+   * otherwise its page, where it is downloaded.
+   */
+  fun openTarget(
+    item: ItemSummary,
+    onMap: () -> Unit,
+    onForm: (org.gratisgis.field.core.database.LayerEntity) -> Unit,
+    onPage: () -> Unit,
+  ) {
+    // A second tap while the first is being worked out would push the page twice.
+    if (opening) return
+    opening = true
+    viewModelScope.launch {
+      try {
+        val online = app.connectivity.online.value
+        suspend fun read(): Triple<Boolean, Boolean, List<org.gratisgis.field.core.database.LayerEntity>> = withContext(Dispatchers.IO) {
+          val scope = app.accountScope()
+          val row = app.db.collections().get(item.id)?.takeIf { scope != null && scope.ownsCollection(it) }
+          val layers = if (row != null) app.db.layers().forCollection(item.id) else emptyList()
+          val data = item.data ?: row?.dataJson?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+          val links = if (row != null) org.gratisgis.field.feature.sync.RelatedLinks.load(app.db, item.id) else emptyList()
+          Triple(
+            row?.downloadedAt != null,
+            CollectionEntryRules.resolve(data, layers, links) == CollectionEntry.Form,
+            CollectionEntryRules.formTargets(layers, links),
+          )
+        }
+        val first = read()
+        val downloaded = first.first
+        val formFirst = first.second
+        var targets = first.third
+        if (!formFirst) {
+          // A map collection opens its map: live while there is a connection, the copy on the phone otherwise.
+          if (downloaded || online) onMap() else onPage()
+          return@launch
+        }
+        // A form-first collection opens a new survey. Online, its forms are refreshed from the portal first
+        // (no records, the downloaded stamp is kept); offline, the copy on the phone is used.
+        if (online) {
+          val account = app.accountScope()
+          val client = app.portal
+          val downloader = app.offlineEnvironment.downloader()
+          if (account != null && client != null && downloader != null) {
+            // Refreshing the forms must not hold the tap for long: past a few seconds the copy on the phone is used.
+            try {
+              kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                withContext(Dispatchers.IO) { downloader.provision(client.getItem(item.id), account) }
+              }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+              throw e
+            } catch (_: Throwable) {
+              // The portal did not answer: what is on the phone is used.
+            }
+            targets = read().third
+          }
+        }
+        // One form goes straight in; several (or none to be had) need the start screen to choose.
+        if (targets.size == 1) onForm(targets.first()) else onPage()
+      } finally {
+        opening = false
+      }
+    }
+  }
+
+  private var opening = false
+
   fun select(item: ItemSummary?) {
     _state.update { it.copy(selected = item) }
   }
 
   fun signOut() {
     app.auth.signOut()
+    org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(app)
     // Room keeps this account's copies, drafts and queued edits for its
     // next sign-in, but none of them is shown to whoever holds the
     // device next.
@@ -231,15 +313,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   private fun CollectionEntity.toSummary(): ItemSummary {
     val data = runCatching { json.parseToJsonElement(dataJson).jsonObject }.getOrNull()
-    val offlineBit = when {
-      downloadedAt != null -> "On device · downloaded $downloadedAt"
-      else -> "On device (partial)"
-    }
     return ItemSummary(
       id = id,
       title = title,
       type = "data_collection",
-      description = offlineBit,
+      description = null,
       data = data,
     )
   }

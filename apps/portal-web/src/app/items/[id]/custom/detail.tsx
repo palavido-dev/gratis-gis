@@ -16,7 +16,9 @@ import {
   removeWidgetDeep,
 } from '@/lib/custom-app-tree';
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -30,6 +32,7 @@ import {
   BarChart3,
   Filter as FilterIcon,
   Gauge,
+  List as ListIcon,
   Bookmark as BookmarkIcon,
   ChartSpline as ChartSplineIcon,
   ScanSearch as ScanSearchIcon,
@@ -81,11 +84,16 @@ import type {
   MapLayer,
   PanelAnchor,
   PanelArrangement,
+  FilterCompareKind,
+  FilterCompareOp,
   ViewerTarget,
   WebAppData,
 } from '@gratis-gis/shared-types';
 import {
   APP_THEMES,
+  compareKindOf,
+  compareNeedsSecond,
+  compareOpsFor,
   customTargetLayerId,
   DEFAULT_LAYER_ACCESS,
   DEFAULT_LAYER_INTERACTIONS,
@@ -108,6 +116,7 @@ import type {
 } from '@gratis-gis/shared-types';
 import { resolveAssetRefSync } from '@gratis-gis/shared-types';
 import { AssetPicker } from '@/components/asset-picker';
+import { AppHeaderBar } from './app-header';
 import type { CustomBasemap } from '@/lib/custom-basemap';
 import { MapCanvas } from '../map/map-canvas';
 import { PickMapDialog } from '../editor/pick-map-dialog';
@@ -153,6 +162,7 @@ interface ResolvedTargetLite {
   mapLayer: MapLayer;
 }
 import { ToolPicker } from './tool-picker';
+import { WhatsHereTotalsEditor } from './whats-here-totals';
 import { MAP_ICONS, MAP_ICON_CATEGORIES, renderIconSvg } from '../map/map-icons';
 
 /**
@@ -884,10 +894,8 @@ export function CustomAppDetail({
         // Select / BasemapGallery dropped alongside it). When there
         // are zero or multiple Map widgets we leave mapWidgetId
         // unset; the user picks via the properties panel.
-        const onlyMap =
-          page.widgets.filter((w) => w.kind === 'map').length === 1
-            ? page.widgets.find((w) => w.kind === 'map')
-            : null;
+        const pageMaps = allWidgetsDeep(page.widgets).filter((w) => w.kind === 'map');
+        const onlyMap = pageMaps.length === 1 ? pageMaps[0] : null;
         const widgetWithBinding =
           onlyMap && WIDGETS_BIND_MAP_ID.has(widget.kind)
             ? autoBindMapWidgetId(widget, onlyMap.id)
@@ -1193,6 +1201,7 @@ export function CustomAppDetail({
               themePresetId={app.themePresetId}
               themeTokens={resolvedThemeTokens}
               itemTitle={itemTitle}
+              header={app.header}
               onSetActiveTabIdx={setActiveTabIdx}
               onSelect={setSelectedWidgetId}
               onCanvasDrop={(kind, col, row, targetParentId, targetLayout) =>
@@ -1278,12 +1287,15 @@ function basemapItemToCustomBasemap(
   switch (d.kind) {
     case 'style-url':
       if (!d.styleUrl) return null;
-      url = d.styleUrl;
+      // A keyed basemap draws only with the key the server filled in (#854).
+      if (d.keyed && !d.resolvedStyleUrl) return null;
+      url = d.resolvedStyleUrl ?? d.styleUrl;
       sourceKind = 'vector-style';
       break;
     case 'tile-url':
       if (!d.tileUrl) return null;
-      url = d.tileUrl;
+      if (d.keyed && !d.resolvedTileUrl) return null;
+      url = d.resolvedTileUrl ?? d.tileUrl;
       sourceKind = 'xyz';
       break;
     case 'wms':
@@ -1589,6 +1601,13 @@ const PALETTE_TILES: Array<{
     label: 'Indicator',
     Icon: Gauge,
     hint: 'One big number from a target layer',
+    category: 'data',
+  },
+  {
+    kind: 'feature-list',
+    label: 'Feature list',
+    Icon: ListIcon,
+    hint: 'Scrolling list of a layer\u2019s features; click to zoom',
     category: 'data',
   },
   {
@@ -2083,6 +2102,7 @@ function Canvas({
   themePresetId,
   themeTokens,
   itemTitle,
+  header,
   onSetActiveTabIdx,
   onSelect,
   onCanvasDrop,
@@ -2124,6 +2144,8 @@ function Canvas({
    * inline themed-containers render.
    */
   itemTitle: string;
+  /** The app's header settings, drawn above the canvas like the runtime. */
+  header: CustomAppData['header'];
   onSetActiveTabIdx: (widgetId: string, idx: number) => void;
   onSelect: (id: string | null) => void;
   onCanvasDrop: (
@@ -2793,8 +2815,13 @@ function Canvas({
       // of the canvas, no way to scroll if it goes off screen."
       // Theme font applied so the designer preview matches the runtime.
       style={{ fontFamily: 'var(--app-font, var(--font-sans))' }}
-      className="relative flex h-full w-full overflow-hidden rounded-lg border border-border bg-[hsl(var(--app-surface-0))]"
+      className="relative flex h-full w-full flex-col overflow-hidden rounded-lg border border-border bg-[hsl(var(--app-surface-0))]"
     >
+      {/* The app's header bar, so the logo, title and theme colors
+          show while designing the way they do in the runtime. */}
+      {header && header.show !== false ? (
+        <AppHeaderBar header={header} itemTitle={itemTitle} />
+      ) : null}
       <div
         ref={canvasRef}
         onDragOver={onDragOver}
@@ -2962,6 +2989,10 @@ function WidgetCard({
   const Icon = tile?.Icon ?? Square;
   const label = tile?.label ?? widget.kind;
   const summary = summarizeWidget(widget);
+  // The author's own name for the widget, when it has one, so a canvas
+  // with several charts or indicators tells them apart without a click.
+  const rawTitle = (widget.config as { title?: unknown }).title;
+  const titleText = typeof rawTitle === 'string' ? rawTitle.trim() : '';
   // #22 WYSIWYG: containers render the actual runtime themed-
   // container component inside the card so the designer matches
   // what the live app will look like.  We branch out before the
@@ -3146,13 +3177,22 @@ function WidgetCard({
               the whole card surface grabbable for the move
               gesture. */}
           <div
-            className={`pointer-events-none absolute left-1 top-1 z-20 flex max-w-[calc(100%-0.5rem)] items-center gap-1.5 rounded border border-border bg-surface-1/95 px-2 py-0.5 text-2xs shadow-xs transition-opacity ${
-              selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+            className={`pointer-events-none absolute left-1 top-1 z-20 flex max-w-[calc(100%-0.5rem)] items-center gap-1.5 rounded border px-2 py-0.5 text-2xs shadow-xs transition-colors ${
+              selected
+                ? 'border-ink-0 bg-surface-1 text-ink-0'
+                : 'border-border bg-surface-1/90 text-muted'
             }`}
           >
             <Icon className="h-3 w-3 shrink-0 text-muted" strokeWidth={1.75} />
-            <span className="font-medium text-ink-0">{label}</span>
-            {summary && (
+            <span className={`shrink-0 ${selected ? 'font-semibold text-ink-0' : 'font-medium'}`}>
+              {label}
+            </span>
+            {titleText && (
+              <span className="truncate" title={titleText}>
+                {titleText}
+              </span>
+            )}
+            {selected && summary && (
               <span className="truncate text-muted" title={summary}>
                 {summary}
               </span>
@@ -3251,6 +3291,7 @@ function WidgetCard({
             sources={sources}
             mapDataByWidget={previewStatesByMapWidget}
             basemaps={previewBasemaps}
+            kindLabel={label}
           />
         </div>
       ) : (
@@ -3458,6 +3499,10 @@ function summarizeWidget(w: CustomWidget): string {
       return w.config.aggregate === 'count'
         ? `count of #${w.config.targetIndex}`
         : `${w.config.aggregate} ${w.config.valueField ?? '(pick a field)'}`;
+    case 'feature-list':
+      return w.config.titleField || w.config.titleExpression
+        ? `titles from ${w.config.titleField ?? 'an expression'}`
+        : '(pick a title field)';
     case 'filter':
       return w.config.field ? `by ${w.config.field}` : '(pick a field)';
     case 'image':
@@ -3746,6 +3791,70 @@ function AppProperties({
           />
           Show the header bar
         </label>
+        <label className="flex items-center gap-2 text-xs text-ink-1">
+          <input
+            type="checkbox"
+            checked={app.header?.themed === true}
+            disabled={!canEdit || app.header?.show === false}
+            onChange={(e) =>
+              onUpdateApp({ header: patchHeaderFlag(app.header, 'themed', e.target.checked) })
+            }
+          />
+          Use the theme's header colors for the bar and page tabs
+        </label>
+        <div className="space-y-3 rounded-md border border-border p-3">
+          <p className="text-xs font-medium text-ink-0">Header logo</p>
+          <AssetPicker
+            value={app.header?.logo?.asset ?? null}
+            onChange={(next) =>
+              onUpdateApp({ header: patchHeaderLogo(app.header, { asset: next }) })
+            }
+            acceptMimePrefixes={['image/']}
+            disabled={!canEdit}
+            label="Logo image"
+            hint="Shown left of the title, scaled down to fit the bar."
+          />
+          {app.header?.logo?.asset ? (
+            <>
+              <Field
+                label="Logo alt text"
+                hint="What a screen reader says. Leave blank if the title already says it."
+              >
+                <input
+                  type="text"
+                  value={app.header.logo.alt ?? ''}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    onUpdateApp({ header: patchHeaderLogo(app.header, { alt: e.target.value }) })
+                  }
+                  className="w-full rounded-md border border-border bg-surface-1 px-2.5 py-1.5 text-sm focus:border-ink-1 focus:outline-hidden focus:ring-0"
+                />
+              </Field>
+              <Field label="Logo link" hint="Optional web address (http or https) the logo opens.">
+                <input
+                  type="url"
+                  value={app.header.logo.href ?? ''}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    onUpdateApp({ header: patchHeaderLogo(app.header, { href: e.target.value }) })
+                  }
+                  className="w-full rounded-md border border-border bg-surface-1 px-2.5 py-1.5 text-sm focus:border-ink-1 focus:outline-hidden focus:ring-0"
+                />
+              </Field>
+              <label className="flex items-center gap-2 text-xs text-ink-1">
+                <input
+                  type="checkbox"
+                  checked={app.header?.hideTitle === true}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    onUpdateApp({ header: patchHeaderFlag(app.header, 'hideTitle', e.target.checked) })
+                  }
+                />
+                Hide the title text (the logo carries the name)
+              </label>
+            </>
+          ) : null}
+        </div>
         {/* Auto-refresh had no control at all: the dashboard starters
             set it and nobody else could. */}
         <Field
@@ -4337,7 +4446,37 @@ function WidgetProperties({
  * compact. Inputs disabled when canEdit=false (sharee / read-only
  * viewer of the configuration page).
  */
-function WidgetConfigForm({
+function WidgetConfigForm(props: React.ComponentProps<typeof WidgetConfigFormBody>) {
+  // Every map-following picker names its maps from this one list, so a
+  // Legend, Layer list or Search reads "Map 1 · Parcels" instead of a
+  // slice of the widget id. Maps inside tabs and containers count too.
+  const labels = useMemo(() => {
+    const out: Record<string, string> = {};
+    allWidgetsDeep(props.pageWidgets)
+      .filter((w) => w.kind === 'map')
+      .forEach((w, i) => {
+        const own = w.config.kind === 'map' ? w.config.mapId : undefined;
+        const title = own ? props.mapTitlesById[own] : props.appMapTitle;
+        out[w.id] = title ? `Map ${i + 1} · ${title}` : `Map ${i + 1}`;
+      });
+    return out;
+  }, [props.pageWidgets, props.mapTitlesById, props.appMapTitle]);
+  return (
+    <MapWidgetLabelsContext.Provider value={labels}>
+      <WidgetConfigFormBody {...props} />
+    </MapWidgetLabelsContext.Provider>
+  );
+}
+
+const MapWidgetLabelsContext = createContext<Record<string, string>>({});
+
+/** Readable name for a Map widget in a picker. */
+function useMapWidgetLabel(): (m: CustomWidget) => string {
+  const labels = useContext(MapWidgetLabelsContext);
+  return (m) => labels[m.id] ?? `Map ${m.id.slice(2, 10)}`;
+}
+
+function WidgetConfigFormBody({
   widget,
   canEdit,
   pageWidgets,
@@ -4362,7 +4501,8 @@ function WidgetConfigForm({
 }) {
   // List of map widgets on this page, used by every map-following
   // kind below to pick a binding.
-  const mapWidgets = pageWidgets.filter((w) => w.kind === 'map');
+  const mapWidgets = allWidgetsDeep(pageWidgets).filter((w) => w.kind === 'map');
+  const mapLabel = useMapWidgetLabel();
   switch (widget.config.kind) {
     case 'map':
       return (
@@ -4544,7 +4684,7 @@ function WidgetConfigForm({
               <option value="">None</option>
               {mapWidgets.map((m) => (
                 <option key={m.id} value={m.id}>
-                  Map · {m.id.slice(2, 10)}
+                  {mapLabel(m)}
                 </option>
               ))}
             </select>
@@ -4599,6 +4739,16 @@ function WidgetConfigForm({
     case 'chart':
       return (
         <ChartWidgetConfigEditor
+          config={widget.config}
+          canEdit={canEdit}
+          appTargets={appTargets}
+          mapWidgets={mapWidgets}
+          onChangeConfig={onChangeConfig}
+        />
+      );
+    case 'feature-list':
+      return (
+        <FeatureListConfigEditor
           config={widget.config}
           canEdit={canEdit}
           appTargets={appTargets}
@@ -4801,6 +4951,19 @@ function WidgetConfigForm({
               <option value="kilometers">Kilometers</option>
             </select>
           </label>
+          <WhatsHereTotalsEditor
+            mapId={
+              (() => {
+                const boundId = widget.config.kind === 'whats-here' ? widget.config.mapWidgetId : '';
+                const bound = mapWidgets.find((m) => m.id === boundId);
+                return bound?.config.kind === 'map' ? bound.config.mapId : undefined;
+              })() ?? appMapId
+            }
+            settings={widget.config.layers ?? []}
+            allowChangeTotals={widget.config.allowChangeTotals !== false}
+            canEdit={canEdit}
+            onChange={(patch) => onChangeConfig(patch)}
+          />
           <p className="text-xs leading-snug text-muted">
             Viewers draw an area, tap a point, search an address or pick
             shapes such as parcels on the bound map, then see what every
@@ -7953,6 +8116,7 @@ function MapBindingPicker({
   onChange: (next: string) => void;
   extra?: React.ReactNode;
 }) {
+  const mapLabel = useMapWidgetLabel();
   return (
     <div className="space-y-3">
       <Field
@@ -7974,7 +8138,7 @@ function MapBindingPicker({
           </option>
           {mapWidgets.map((m) => (
             <option key={m.id} value={m.id}>
-              Map · {m.id.slice(2, 10)}
+              {mapLabel(m)}
             </option>
           ))}
         </select>
@@ -8001,6 +8165,52 @@ function patchHeader(
   const value = raw.trim();
   if (value) next[key] = value;
   else delete next[key];
+  return next;
+}
+
+/** Set or clear one on/off header flag; an off flag is deleted, not stored. */
+function patchHeaderFlag(
+  header: CustomAppData['header'],
+  key: 'themed' | 'hideTitle',
+  on: boolean,
+): NonNullable<CustomAppData['header']> {
+  const next: NonNullable<CustomAppData['header']> = { ...(header ?? {}) };
+  if (on) next[key] = true;
+  else delete next[key];
+  return next;
+}
+
+/**
+ * Patch the header logo. Clearing the image drops the whole logo block
+ * and the hide-title switch with it, so a title can never be hidden
+ * with no logo to stand in for it.
+ */
+function patchHeaderLogo(
+  header: CustomAppData['header'],
+  patch: { asset?: AssetRef | null; alt?: string; href?: string },
+): NonNullable<CustomAppData['header']> {
+  const next: NonNullable<CustomAppData['header']> = { ...(header ?? {}) };
+  const logo: NonNullable<NonNullable<CustomAppData['header']>['logo']> = {
+    ...(next.logo ?? {}),
+  };
+  if ('asset' in patch) {
+    if (patch.asset) logo.asset = patch.asset;
+    else delete logo.asset;
+  }
+  if (patch.alt !== undefined) {
+    if (patch.alt.trim()) logo.alt = patch.alt;
+    else delete logo.alt;
+  }
+  if (patch.href !== undefined) {
+    if (patch.href.trim()) logo.href = patch.href.trim();
+    else delete logo.href;
+  }
+  if (logo.asset) {
+    next.logo = logo;
+  } else {
+    delete next.logo;
+    delete next.hideTitle;
+  }
   return next;
 }
 
@@ -8397,32 +8607,166 @@ function FilterWidgetConfigEditor({
           className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
         />
       </Field>
-      <Field label="Style">
+      <Field
+        label="Readers"
+        hint="Pick from the field's values, or type a value and choose how to compare it. Several filters on a page narrow it together."
+      >
         <select
-          value={config.presentation ?? 'dropdown'}
+          value={config.mode ?? 'values'}
           disabled={!canEdit}
-          onChange={(e) => onChangeConfig({ presentation: e.target.value })}
+          onChange={(e) =>
+            onChangeConfig({
+              mode: e.target.value === 'compare' ? 'compare' : undefined,
+            })
+          }
           className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
         >
-          <option value="dropdown">Dropdown</option>
-          <option value="buttons">Buttons</option>
+          <option value="values">Pick from a list of values</option>
+          <option value="compare">Type a value and compare</option>
         </select>
       </Field>
-      <Field
-        label="Max values"
-        hint="Longest list of values to offer, biggest groups first."
-      >
-        <NumberInput
-          value={config.maxOptions ?? 50}
-          min={2}
-          max={500}
-          disabled={!canEdit}
-          onChange={(v) =>
-            onChangeConfig({ maxOptions: Math.max(2, Math.min(500, v)) })
-          }
+      {config.mode === 'compare' ? (
+        <FilterCompareSettings
+          config={config}
+          canEdit={canEdit}
+          kind={compareKindOf(
+            fields.find((f) => f.name === config.field)?.type as Parameters<typeof compareKindOf>[0],
+          )}
+          onChangeConfig={onChangeConfig}
         />
-      </Field>
+      ) : (
+        <>
+          <Field label="Style">
+            <select
+              value={config.presentation ?? 'dropdown'}
+              disabled={!canEdit}
+              onChange={(e) => onChangeConfig({ presentation: e.target.value })}
+              className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
+            >
+              <option value="dropdown">Dropdown</option>
+              <option value="buttons">Buttons</option>
+            </select>
+          </Field>
+          <Field
+            label="Max values"
+            hint="Longest list of values to offer, biggest groups first."
+          >
+            <NumberInput
+              value={config.maxOptions ?? 50}
+              min={2}
+              max={500}
+              disabled={!canEdit}
+              onChange={(v) =>
+                onChangeConfig({ maxOptions: Math.max(2, Math.min(500, v)) })
+              }
+            />
+          </Field>
+        </>
+      )}
     </div>
+  );
+}
+
+const COMPARE_OP_NAMES: Record<FilterCompareOp, string> = {
+  eq: 'equals',
+  ne: 'does not equal',
+  gt: 'is more than',
+  gte: 'is at least',
+  lt: 'is less than',
+  lte: 'is at most',
+  between: 'is between',
+  contains: 'contains',
+  'year-in': 'is in the year',
+  'year-from': 'is from the year on',
+};
+
+/**
+ * Compare-mode settings for a filter widget (#852): leave the
+ * comparison to the reader, fix it and leave only the value open, or
+ * fix the value too so the reader can only turn the filter on or off.
+ * What is offered follows the field's type, as it does for readers.
+ */
+function FilterCompareSettings({
+  config,
+  canEdit,
+  kind,
+  onChangeConfig,
+}: {
+  config: Extract<CustomWidget['config'], { kind: 'filter' }>;
+  canEdit: boolean;
+  kind: FilterCompareKind;
+  onChangeConfig: (patch: Record<string, unknown>) => void;
+}) {
+  const ops = compareOpsFor(kind);
+  const op = config.operator && ops.includes(config.operator) ? config.operator : undefined;
+  const input =
+    'w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs';
+  const valueType = kind === 'number' ? 'number' : kind === 'date' ? 'date' : 'text';
+  const yearOp = op === 'year-in' || op === 'year-from';
+  return (
+    <>
+      <Field
+        label="Comparison"
+        hint="Readers choose, or you fix it and they type only the value."
+      >
+        <select
+          value={op ?? ''}
+          disabled={!canEdit}
+          onChange={(e) =>
+            onChangeConfig({
+              operator: e.target.value === '' ? undefined : e.target.value,
+              ...(e.target.value === '' ? { toggleOnly: undefined } : {}),
+            })
+          }
+          className={input}
+        >
+          <option value="">Reader chooses</option>
+          {ops.map((o) => (
+            <option key={o} value={o}>
+              {COMPARE_OP_NAMES[o]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {op ? (
+        <Field
+          label="Value"
+          hint="With a fixed value the reader only turns the filter on or off."
+        >
+          <label className="mb-1 flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={Boolean(config.toggleOnly)}
+              disabled={!canEdit}
+              onChange={(e) =>
+                onChangeConfig({ toggleOnly: e.target.checked ? true : undefined })
+              }
+            />
+            Readers only turn it on or off
+          </label>
+          {config.toggleOnly ? (
+            <div className="flex items-center gap-1">
+              <input
+                type={yearOp ? 'number' : valueType}
+                value={config.value ?? ''}
+                disabled={!canEdit}
+                onChange={(e) => onChangeConfig({ value: e.target.value || undefined })}
+                className={input}
+              />
+              {compareNeedsSecond(op) ? (
+                <input
+                  type={valueType}
+                  value={config.valueTo ?? ''}
+                  disabled={!canEdit}
+                  onChange={(e) => onChangeConfig({ valueTo: e.target.value || undefined })}
+                  className={input}
+                />
+              ) : null}
+            </div>
+          ) : null}
+        </Field>
+      ) : null}
+    </>
   );
 }
 
@@ -8959,6 +9303,153 @@ function ChartWidgetConfigEditor({
 
 /** Indicator inspector: the measure, its caption, how it reads, and
  *  an optional comparison. */
+function FeatureListConfigEditor({
+  config,
+  canEdit,
+  appTargets,
+  mapWidgets,
+  onChangeConfig,
+}: {
+  config: Extract<CustomWidget['config'], { kind: 'feature-list' }>;
+  canEdit: boolean;
+  appTargets: AppDataSource[];
+  mapWidgets: CustomWidget[];
+  onChangeConfig: (patch: Record<string, unknown>) => void;
+}) {
+  const mapLabel = useMapWidgetLabel();
+  const target = appTargets.find((src) =>
+    config.sourceId !== undefined
+      ? src.id === config.sourceId
+      : appTargets.indexOf(src) === config.targetIndex,
+  )?.layer;
+  const { fields, loading } = useTargetFields(target);
+  const fieldSelect = (
+    value: string | undefined,
+    key: 'titleField' | 'subtitleField' | 'sortField',
+    blank: string,
+  ) => (
+    <select
+      value={value ?? ''}
+      disabled={!canEdit}
+      onChange={(e) => onChangeConfig({ [key]: e.target.value || undefined })}
+      className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
+    >
+      <option value="">{blank}</option>
+      {fields.map((f) => (
+        <option key={f.name} value={f.name}>
+          {f.name}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <div className="space-y-3">
+      <TargetSelect
+        value={config.targetIndex}
+        sourceId={config.sourceId}
+        appTargets={appTargets}
+        canEdit={canEdit}
+        onChange={(i, id) =>
+          onChangeConfig({
+            targetIndex: i,
+            ...(id ? { sourceId: id } : {}),
+            // Fields of the old layer name nothing on the new one.
+            ...(layerChanged(target, appTargets[i]?.layer)
+              ? {
+                  titleField: undefined,
+                  subtitleField: undefined,
+                  sortField: undefined,
+                  titleExpression: undefined,
+                }
+              : {}),
+          })
+        }
+      />
+      <Field
+        label="Title field"
+        hint={
+          loading
+            ? 'Reading the layer schema\u2026'
+            : 'The text on each row.'
+        }
+      >
+        {fieldSelect(config.titleField, 'titleField', '(pick a field)')}
+      </Field>
+      <Field
+        label="Title expression"
+        hint="Optional. Builds the title from several fields, for example concat({{name}}, ' (', {{status}}, ')'). Used when it gives a value; otherwise the title field shows."
+      >
+        <input
+          type="text"
+          value={config.titleExpression ?? ''}
+          disabled={!canEdit}
+          onChange={(e) =>
+            onChangeConfig({ titleExpression: e.target.value || undefined })
+          }
+          className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 font-mono text-xs"
+        />
+      </Field>
+      <Field label="Second line" hint="Optional. One more field under the title.">
+        {fieldSelect(config.subtitleField, 'subtitleField', '(none)')}
+      </Field>
+      <Field label="Sort by" hint="Blank sorts by the title field.">
+        {fieldSelect(config.sortField, 'sortField', '(title field)')}
+      </Field>
+      <Field label="Order">
+        <select
+          value={config.sortDir ?? 'asc'}
+          disabled={!canEdit}
+          onChange={(e) => onChangeConfig({ sortDir: e.target.value })}
+          className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
+        >
+          <option value="asc">Ascending (A to Z, low to high)</option>
+          <option value="desc">Descending (Z to A, high to low)</option>
+        </select>
+      </Field>
+      <Field
+        label="Map"
+        hint="The map a click zooms and a hover outlines. Blank uses the first map on the page. To list only what is in view, turn on follow the map on the layer's data source."
+      >
+        <select
+          value={config.mapWidgetId ?? ''}
+          disabled={!canEdit}
+          onChange={(e) =>
+            onChangeConfig({ mapWidgetId: e.target.value || undefined })
+          }
+          className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
+        >
+          <option value="">First map on the page</option>
+          {mapWidgets.map((m) => (
+            <option key={m.id} value={m.id}>
+              {mapLabel(m)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Caption" hint="Shown above the list. Defaults to the layer's name.">
+        <input
+          type="text"
+          value={config.label ?? ''}
+          disabled={!canEdit}
+          onChange={(e) => onChangeConfig({ label: e.target.value || undefined })}
+          className="w-full rounded-md border border-border bg-surface-1 px-2 py-1 text-xs"
+        />
+      </Field>
+      <Field label="Rows per load" hint="More rows load as the reader scrolls.">
+        <NumberInput
+          value={config.pageSize ?? 50}
+          min={10}
+          max={200}
+          disabled={!canEdit}
+          onChange={(v) =>
+            onChangeConfig({ pageSize: Math.max(10, Math.min(200, v)) })
+          }
+        />
+      </Field>
+    </div>
+  );
+}
+
 function IndicatorWidgetConfigEditor({
   config,
   canEdit,
@@ -9363,6 +9854,9 @@ function defaultLayoutForKind(kind: CustomWidgetKind): CustomLayout {
     // tiles across the top of a page is the natural first drop.
     case 'indicator':
       return { col: 1, row: 1, colSpan: 48, rowSpan: 40 };
+    // A list is a tall narrow column next to the map.
+    case 'feature-list':
+      return { col: 1, row: 1, colSpan: 32, rowSpan: 64 };
     // A filter is a control, not a reading surface: one label plus
     // one input, sized like a toolbar row.
     case 'filter':
@@ -9821,6 +10315,13 @@ function stampWidget(kind: CustomWidgetKind, layout: CustomLayout): CustomWidget
           chartType: 'bar',
           aggregate: 'count',
         },
+      };
+    case 'feature-list':
+      return {
+        id,
+        kind,
+        layout,
+        config: { kind: 'feature-list', targetIndex: 0 },
       };
     case 'indicator':
       return {

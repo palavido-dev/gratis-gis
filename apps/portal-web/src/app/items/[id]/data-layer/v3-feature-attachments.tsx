@@ -32,6 +32,9 @@ interface Props {
   layerId: string;
   featureId: string;
   canEdit: boolean;
+  /** False when the layer has attachments switched off: existing
+   *  ones can still be removed, but nothing new can be added. */
+  canAdd?: boolean;
 }
 
 /**
@@ -56,6 +59,7 @@ export function V3FeatureAttachments({
   layerId,
   featureId,
   canEdit,
+  canAdd = true,
 }: Props) {
   const t = useT();
   const [items, setItems] = useState<Attachment[]>([]);
@@ -189,7 +193,7 @@ export function V3FeatureAttachments({
           Attachments
           {!loading && items.length > 0 ? ` · ${items.length}` : ''}
         </p>
-        {canEdit ? (
+        {canEdit && canAdd ? (
           <>
             <input
               ref={fileRef}
@@ -229,7 +233,7 @@ export function V3FeatureAttachments({
         <p className="px-1 py-2 text-2xs text-muted">Loading…</p>
       ) : items.length === 0 ? (
         <p className="px-1 py-2 text-2xs text-muted">
-          {canEdit
+          {canEdit && canAdd
             ? 'No attachments yet. Upload photos, PDFs, or other files up to 25 MB.'
             : 'No attachments yet.'}
         </p>

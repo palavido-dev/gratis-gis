@@ -38,6 +38,7 @@ export const AUDIT_ACTIONS = [
   'admin.diagnostics',
   'admin.smtp',
   'admin.geocoder',
+  'admin.routing',
   'notifications.defaults',
   'notifications.template',
   'housekeeping.config',
@@ -51,6 +52,9 @@ export const AUDIT_ACTIONS = [
   'operator.org.owner_invite',
   'operator.org.entitlement',
   'feature_audit.flag',
+  'export.ago.consent',
+  'export.ago.run',
+  'layer.attachments_delete',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

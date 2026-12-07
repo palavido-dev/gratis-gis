@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="outbox_empty_title">Nichts ausstehend</string>
+    <string name="outbox_empty_body">Erfasste Änderungen erscheinen hier, bis sie das Portal erreichen.</string>
+    <string name="outbox_signed_out">Melden Sie sich an, um die wartenden Änderungen dieses Geräts zu sehen.</string>
+    <string name="outbox_count_waiting">Wartend</string>
+    <string name="outbox_count_sending">Wird gesendet</string>
+    <string name="outbox_status_waiting">Wartend</string>
+    <string name="outbox_status_sending">Wird gesendet</string>
+    <string name="outbox_status_failed">Fehlgeschlagen</string>
+    <string name="outbox_status_conflict">Konflikt</string>
+    <string name="outbox_op_insert">Hinzugefügt</string>
+    <string name="outbox_op_update">Bearbeitet</string>
+    <string name="outbox_op_delete">Gelöscht</string>
+    <string name="outbox_row_title">%1$s · %2$s · %3$s</string>
+    <string name="outbox_sync_now">Jetzt synchronisieren</string>
+    <string name="outbox_sync_now_count">Jetzt synchronisieren (%1$d)</string>
+    <string name="outbox_syncing">Wird gesendet…</string>
+    <string name="outbox_retry">Erneut versuchen</string>
+    <string name="outbox_discard">Verwerfen</string>
+    <string name="outbox_discard_confirm">Zum Verwerfen erneut tippen</string>
+    <string name="outbox_reapply">Erneut anwenden</string>
+    <string name="outbox_notice_signed_out">Melden Sie sich an, um Ihre Änderungen zu senden.</string>
+    <string name="outbox_notice_synced">Gesendet: %1$d. Noch wartend: %2$d. Braucht Sie: %3$d.</string>
+    <string name="outbox_notice_reapplied">Ihre Änderung wurde angewendet.</string>
+    <string name="outbox_notice_still_conflict">Jemand hat es erneut bearbeitet. Prüfen Sie die neue Version und versuchen Sie es noch einmal.</string>
+    <string name="outbox_notice_problem">Etwas ist schiefgelaufen: %1$s</string>
+    <string name="outbox_reason_conflict">Jemand anderes hat dieses Objekt geändert, bevor Ihre Änderung ankam.</string>
+    <string name="outbox_reason_network">Noch keine Verbindung zum Portal. Die Änderung wird gesendet, sobald Sie wieder online sind.</string>
+    <string name="outbox_reason_unknown_op">Diese Änderung hat eine Art, die die App nicht kennt (%1$s).</string>
+    <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
+    <string name="outbox_reason_refused">Das Portal hat diese Änderung abgelehnt.</string>
+    <string name="outbox_reason_unexpected">Die App konnte diese Änderung nicht senden: %1$s</string>
+    <string name="outbox_reason_other">Das Portal nannte einen Grund, den diese App-Version nicht anzeigen kann (%1$s).</string>
+    <string name="outbox_your_edit">Ihre Änderung</string>
+    <string name="outbox_on_server">Jetzt auf dem Server</string>
+    <string name="outbox_deleted_on_server">Auf dem Server gelöscht</string>
+    <string name="outbox_value_line">%1$s: %2$s</string>
+    <string name="outbox_reapply_title">Diese Änderung erneut anwenden?</string>
+    <string name="outbox_reapply_patch">Das überschreibt das aktuelle Objekt mit Ihrer Änderung.</string>
+    <string name="outbox_reapply_delete">Das löscht das aktuelle Objekt passend zu Ihrer Änderung.</string>
+    <string name="outbox_reapply_post">Das Objekt existiert auf dem Server nicht mehr. Das legt es aus Ihrer Änderung neu an.</string>
+    <string name="outbox_reapply_noop">Das Objekt ist auf dem Server bereits gelöscht. Das entfernt die Zeile.</string>
+    <string name="outbox_reapply_confirm">Erneut anwenden</string>
+    <string name="outbox_reapply_cancel">Abbrechen</string>
+    <string name="outbox_photos_refused">Vom Portal abgelehnte Fotos</string>
+    <string name="outbox_needs_you">Braucht Sie</string>
+    <string name="outbox_summary">Auf diesem Gerät wartend: %1$s.</string>
+    <string name="outbox_summary_and">%1$s und %2$s</string>
+    <string name="outbox_summary_clear">Alles auf diesem Gerät wurde gesendet.</string>
+    <string name="outbox_why_offline">Keine Verbindung. Senden geht, sobald Sie wieder online sind.</string>
+    <string name="outbox_why_needs_you">Es geht nichts weiter, bis Sie sich die Fälle angesehen haben, die Sie brauchen.</string>
+    <plurals name="outbox_n_records">
+        <item quantity="one">%1$d Eintrag</item>
+        <item quantity="other">%1$d Einträge</item>
+    </plurals>
+    <plurals name="outbox_n_photos">
+        <item quantity="one">%1$d Foto</item>
+        <item quantity="other">%1$d Fotos</item>
+    </plurals>
+</resources>

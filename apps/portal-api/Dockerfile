@@ -17,6 +17,8 @@
 # deliberately, both Dockerfiles together.
 
 FROM node:24.22.3-bookworm-slim AS base
+# The Prisma CLI posts an anonymous usage ping unless this is set.
+ENV CHECKPOINT_DISABLE=1
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 # Three things in one RUN to keep the layer count tight:
@@ -326,6 +328,18 @@ COPY --from=open-geocode-fetch /usr/share/doc/open-geocode /usr/share/doc/open-g
 # mounts a volume here on portal-worker; the image owns the path so a
 # fresh volume is writable by `app`.
 RUN mkdir -p /var/lib/gratis/geocoder && chown app:app /var/lib/gratis/geocoder
+
+# Map extracts and build status shared with the routing container (#857).
+# That container is a stock Valhalla image run as a different user, so
+# the folder belongs to a fixed group both sides are in: `app` joins it
+# here and compose runs the routing service as that group (gid 10100).
+# Setgid keeps new files in the group. A fresh volume copies this
+# ownership, so neither side needs to be root.
+RUN groupadd -g 10100 gratis-routing \
+  && usermod -aG gratis-routing app \
+  && mkdir -p /var/lib/gratis/routing \
+  && chown app:gratis-routing /var/lib/gratis/routing \
+  && chmod 2775 /var/lib/gratis/routing
 
 COPY --from=build --chown=app:app /out /app
 # Prisma migrations live alongside schema.prisma and aren't part of the

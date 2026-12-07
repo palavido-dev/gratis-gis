@@ -351,3 +351,33 @@ describe('review fixes: numbers, dates and required lists', () => {
     expect(validateFeatureProperties(fields, { tags: ',' }).ok).toBe(false);
   });
 });
+
+describe('date field with a time', () => {
+  const plain = [{ name: 'd', type: 'date', label: 'Visited', nullable: true }] as FeatureField[];
+  const timed = [
+    { name: 'd', type: 'date', label: 'Visited', nullable: true, storage: { withTime: true } },
+  ] as FeatureField[];
+
+  it('keeps a timed value that carries an offset as written', () => {
+    expect(ok(validateFeatureProperties(timed, { d: '2026-12-06T14:40:00-05:00' })).d).toBe(
+      '2026-12-06T14:40:00-05:00',
+    );
+    expect(ok(validateFeatureProperties(timed, { d: '2026-12-06T19:40:00Z' })).d).toBe(
+      '2026-12-06T19:40:00Z',
+    );
+  });
+
+  it('refuses a time with no offset, because it names no moment', () => {
+    const r = validateFeatureProperties(timed, { d: '2026-12-06T14:40' });
+    expect(r.ok).toBe(false);
+    expect(r.violations[0]?.message).toContain('UTC offset');
+  });
+
+  it('still accepts a bare day written before the switch was on', () => {
+    expect(ok(validateFeatureProperties(timed, { d: '2026-11-30' })).d).toBe('2026-11-30');
+  });
+
+  it('leaves a plain date field exactly as it was', () => {
+    expect(ok(validateFeatureProperties(plain, { d: '2026-12-06T14:40' })).d).toBe('2026-12-06T14:40');
+  });
+});

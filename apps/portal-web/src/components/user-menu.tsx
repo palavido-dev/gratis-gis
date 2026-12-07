@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { signOut } from 'next-auth/react';
-import { LogOut, UserCircle } from 'lucide-react';
+import { Download, LogOut, UserCircle } from 'lucide-react';
 import { EntityBadge } from '@gratis-gis/ui';
 import { GG_VERSION, versionReleaseUrl } from '@/lib/version';
 
@@ -299,6 +299,15 @@ export function UserMenu({ seed, displayName, orgName, avatarUrl }: Props) {
             >
               <UserCircle className="h-4 w-4 text-muted" />
               {t('nav.profile')}
+            </Link>
+            <Link
+              role="menuitem"
+              href="/profile/exports"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2 px-3 py-2 text-sm text-ink-1 hover:bg-surface-2"
+            >
+              <Download className="h-4 w-4 text-muted" />
+              {t('orgExport.myTitle')}
             </Link>
             <div className="flex flex-col gap-2 border-t border-border px-3 py-2">
               <LocaleSwitcher />

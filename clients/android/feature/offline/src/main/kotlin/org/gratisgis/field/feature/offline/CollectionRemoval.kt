@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.offline
+
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.gratisgis.field.core.database.SubmissionEntity
+import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.BlobStates
+import org.gratisgis.field.core.database.BlobStore
+import org.gratisgis.field.core.database.FieldDatabase
+
+/** What taking a collection off the device would throw away, for the confirmation. */
+data class RemovalPreview(
+  /** Queued edits (pending, failed or refused) that have not reached the server. Lost with the collection. */
+  val unsentEdits: Int,
+  /** Drafts started on the collection. */
+  val drafts: Int,
+  /** Photos and files captured for it that are still on this device (held for a draft or waiting to upload). */
+  val photos: Int,
+  /** Offline basemap packages and captured files, in bytes. The cached features are not counted. */
+  val bytes: Long,
+) {
+  /** True when removing would lose work that exists nowhere else. */
+  val losesWork: Boolean get() = unsentEdits > 0 || drafts > 0 || photos > 0
+}
+
+/**
+ * "Remove from device": take one collection's copy off the phone, the way
+ * the PWA's remove does, and free its space. The collection stays on the
+ * server and can be downloaded again. Only this account's rows are touched.
+ *
+ * It also removes work that has not been sent (queued edits, drafts, held
+ * photos), so [preview] exists for the confirmation to say how much, and
+ * [remove] refuses while a drain is sending one of its rows or photos.
+ */
+class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobStore) {
+
+  suspend fun preview(scope: AccountScope, collectionId: String): RemovalPreview = withContext(Dispatchers.IO) {
+    val edits = db.queue().forCollection(collectionId).count { scope.ownsQueueRow(it) }
+    val drafts = db.drafts().forCollection(collectionId).count { scope.ownsDraft(it) }
+    val files = db.blobs().forCollection(collectionId).filter { scope.ownsBlob(it) }
+    val packages = db.offlinePackages().forCollection(collectionId).sumOf { p -> File(p.filePath).takeIf { it.isFile }?.length() ?: 0L }
+    RemovalPreview(edits, drafts, files.size, packages + files.sumOf { it.sizeBytes })
+  }
+
+  /** Returns false, and changes nothing, when a drain is sending one of the collection's rows or photos right now. */
+  suspend fun remove(scope: AccountScope, collectionId: String): Boolean = withContext(Dispatchers.IO) {
+    val stored = db.collections().get(collectionId)
+    if (stored != null && !scope.ownsCollection(stored)) return@withContext true
+    if (db.queue().byStatus(collectionId, "syncing").any { scope.ownsQueueRow(it) }) return@withContext false
+    if (db.blobs().forCollection(collectionId).any { it.state == BlobStates.UPLOADING && scope.ownsBlob(it) }) return@withContext false
+
+    // Files first: if this stops half way the collection still shows as on the device, and a retry finishes.
+    blobs.deleteForCollection(scope, collectionId)
+    for (pkg in db.offlinePackages().forCollection(collectionId)) OfflineAreaStore.delete(db, collectionId, pkg.areaId)
+    for (row in db.queue().forCollection(collectionId)) {
+      if (scope.ownsQueueRow(row) && db.queue().deleteUnlessSending(collectionId, row.id) == 1) {
+        // What never left the phone must not be listed as sent if the collection comes back today.
+        db.submissions().delete(SubmissionEntity.idOf(collectionId, row.dataLayerId, row.layerKey, row.globalId))
+      }
+    }
+    for (d in db.drafts().forCollection(collectionId)) if (scope.ownsDraft(d)) db.drafts().delete(d.id)
+    db.features().deleteForCollection(collectionId)
+    db.layers().deleteForCollection(collectionId)
+    db.collections().delete(collectionId)
+    true
+  }
+}

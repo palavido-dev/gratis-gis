@@ -467,6 +467,21 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'succeeded', 'https://example.test', '{}'::jsonb) RETURNING id`,
     [admin.id, id],
   );
+  fx.jobs.agoExport = await ins(
+    `INSERT INTO ago_export_job (org_id, created_by, status, portal_url, target_key, target_username, consent)
+     VALUES ($1, $2, 'planned', 'https://example.test/sharing/rest', $3, 'someone', '{"categories":["files"]}'::jsonb) RETURNING id`,
+    [id, admin.id, `export-${fx.slug}.example.test|org`],
+  );
+  await pool.query(
+    `INSERT INTO ago_export_map (org_id, target_key, kind, source_id, target_id, state, fingerprint)
+     VALUES ($1, $2, 'file', $3, $4, 'done', 'fp')`,
+    [id, `export-${fx.slug}.example.test|org`, `item-${fx.slug}`, `target-${fx.slug}`],
+  );
+  await pool.query(
+    `INSERT INTO org_invite (org_id, email, org_role, token_hash, expires_at)
+     VALUES ($1, $2, 'viewer', $3, now() + interval '14 days')`,
+    [id, `invitee-${fx.slug}@example.test`, `hash-${fx.slug}-${randomUUID()}`],
+  );
   // An AGO connection owned by the org (multi mode scopes these per
   // org). The host differs per org so a leak shows in a response.
   const agoHost = `ago-${fx.slug}.example.test`;
@@ -488,6 +503,15 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'org', ARRAY['csv'], 'ready', $3, 10) RETURNING id`,
     [id, admin.id, `org-export/o/${id}/${randomUUID()}`],
   );
+  // A layer feed owned by the org (#871). The host differs per org so a
+  // leak shows in a response.
+  const feedHost = `feed-${fx.slug}.example.test`;
+  fx.jobs.feed = await ins(
+    `INSERT INTO feed_refresh (org_id, item_id, layer_id, created_by, url, format, interval_minutes, mode, next_run_at)
+     VALUES ($1, $2, $3, $4, $5, 'geojson', 60, 'replace', now()) RETURNING id`,
+    [id, layer, LAYER_ID, admin.id, `https://${feedHost}/f.geojson`],
+  );
+  fx.secrets.push(feedHost);
   const script = fx.items['script:private'];
   if (script) {
     fx.jobs.script = await ins(

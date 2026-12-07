@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="camera_permission_body">Allow the camera to take photos for this form.</string>
+    <string name="camera_permission_allow">Allow camera</string>
+    <string name="camera_shutter">Take photo</string>
+    <string name="camera_retake">Retake</string>
+    <string name="camera_done">Done</string>
+    <string name="camera_delete">Delete</string>
+    <string name="camera_flash_off">Flash off</string>
+    <string name="camera_flash_on">Flash on</string>
+    <string name="camera_flash_auto">Flash auto</string>
+    <string name="camera_unavailable">The camera is not available on this device.</string>
+    <string name="camera_save_failed">The photo could not be saved. Try again.</string>
+    <string name="camera_photo_description">Photo %1$d</string>
+    <string name="barcode_permission_body">Allow the camera to scan a barcode for this question.</string>
+    <string name="barcode_hint">Point the camera at the code. It is read by itself.</string>
+    <string name="barcode_cancel">Cancel</string>
+    <string name="audio_permission_body">Allow the microphone to record audio for this form.</string>
+    <string name="audio_permission_allow">Allow microphone</string>
+    <string name="audio_record">Record</string>
+    <string name="audio_stop">Stop</string>
+    <string name="audio_ready">Ready to record.</string>
+    <string name="audio_recording">Recording: %1$d s</string>
+    <string name="audio_unavailable">The microphone is not available on this device.</string>
+    <string name="audio_save_failed">The recording could not be saved. Try again.</string>
+    <string name="camera_photo_count">Photos: %1$d</string>
+    <string name="camera_saved">Saved</string>
+    <string name="camera_stamp_no_fix">No location yet</string>
+</resources>

@@ -1,0 +1,222 @@
+name: Android release
+
+# Signed GratisGIS Field APKs on a GitHub Release of this repository,
+# until the Play Store listing exists. Own tag namespace, like the
+# Python client:
+#
+#   git tag android-v0.2.0 && git push origin android-v0.2.0
+#
+# The portal's vX.Y.Z tags (release-tag.yml, publish-images.yml) do not
+# match `android-v*`, so neither fires here, and this does not fire on
+# theirs. Setup of the four signing secrets:
+# docs/operations/android-signing.md.
+on:
+  push:
+    tags: ['android-v*']
+  # A dry run: builds and signs exactly like a tag, then uploads the
+  # files as a workflow artifact and prints what a release would
+  # publish. It never creates a GitHub Release.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build, MAJOR.MINOR.PATCH (dry run only)'
+        required: true
+        default: '0.0.1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and sign
+    runs-on: ubuntu-latest
+    # The signing secrets belong to this environment, which only main and
+    # android-v* tags may deploy to.
+    environment: android-release
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Work out the version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then
+            version="${REF_NAME#android-v}"
+          else
+            version="$INPUT_VERSION"
+          fi
+          # No leading zeros: 0.02.0 would read as 0.2.0 and collide with the real tag.
+          num='(0|[1-9][0-9]*)'
+          if ! [[ "$version" =~ ^$num\.$num\.$num$ ]]; then
+            echo "::error::'$version' is not MAJOR.MINOR.PATCH (no leading zeros). Tag it android-v0.2.0, not android-v0.2.0-rc1."
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"; patch="${BASH_REMATCH[3]}"
+          if [ "${#major}" -gt 4 ] || [ "${#minor}" -gt 4 ] || [ "${#patch}" -gt 4 ] \
+            || [ "$major" -ge 2000 ] || [ "$minor" -ge 1000 ] || [ "$patch" -ge 1000 ]; then
+            echo "::error::Version $version is out of range for versionCode."
+            exit 1
+          fi
+          code=$((major * 1000000 + minor * 1000 + patch))
+          if [ "$code" -le 0 ]; then
+            # Same words as clients/android/app/build.gradle.kts, so the cause is plain before any build time is spent.
+            echo "::error::Version $version gives versionCode 0; Android needs a positive one. Use 0.0.1 or higher."
+            exit 1
+          fi
+          # A phone refuses an update whose versionCode is lower than what it has,
+          # so a release can never go below the latest one already published.
+          latest=""
+          latest_code=0
+          # Listed first, so a failed listing stops the step instead of passing as "no releases".
+          tags="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName | select(startswith("android-v"))')"
+          while read -r tag; do
+            v="${tag#android-v}"
+            if [[ "$v" =~ ^$num\.$num\.$num$ ]]; then
+              c=$(( ${BASH_REMATCH[1]} * 1000000 + ${BASH_REMATCH[2]} * 1000 + ${BASH_REMATCH[3]} ))
+              if [ "$c" -gt "$latest_code" ]; then latest_code="$c"; latest="$v"; fi
+            fi
+          done <<< "$tags"
+          if [ -n "$latest" ] && [ "$code" -lt "$latest_code" ]; then
+            if [ "$REF_TYPE" = tag ]; then
+              echo "::error::Version $version is lower than the latest published release, android-v$latest. A phone would refuse the update. Use a higher version."
+              exit 1
+            fi
+            echo "::warning::Version $version is lower than the latest published release, android-v$latest. Fine for a dry run; a tag of it would be refused."
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse a tag that is not on main
+        if: github.ref_type == 'tag'
+        # A release is built from reviewed code. A tag on a side branch
+        # would publish an APK nobody merged.
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main. Merge first, then tag."
+            exit 1
+          fi
+
+      - name: Check the signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing android-release secrets:$missing. See docs/operations/android-signing.md."
+            exit 1
+          fi
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the field engine bundle
+        run: pnpm --filter @gratis-gis/field-engine build
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      - name: Unit tests
+        working-directory: clients/android
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+        run: ./gradlew --no-daemon --console=plain testDebugUnitTest
+
+      - name: Build the signed release APKs
+        working-directory: clients/android
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./gradlew --no-daemon --console=plain -PandroidVersionName="$VERSION" :app:assembleRelease
+
+      - name: Collect and verify the files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          out="$PWD/release-files"
+          mkdir -p "$out"
+          src=clients/android/app/build/outputs/apk/release
+          for apk in "$src"/*.apk; do
+            case "$apk" in *unsigned*) echo "::error::$apk is unsigned"; exit 1;; esac
+            name="gratisgis-field-$VERSION-$(basename "$apk" .apk | sed -E 's/^app-//; s/-release$//').apk"
+            cp "$apk" "$out/$name"
+          done
+          cp clients/android/app/build/outputs/mapping/release/mapping.txt "$out/gratisgis-field-$VERSION-mapping.txt"
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          for apk in "$out"/*.apk; do
+            "$apksigner" verify --verbose "$apk" | head -n 3
+          done
+          # Every APK in one release must carry the same certificate, or
+          # an update from one to another would be refused.
+          certs="$(for apk in "$out"/*.apk; do "$apksigner" verify --print-certs "$apk" | grep 'certificate SHA-256 digest'; done | sort -u)"
+          [ "$(echo "$certs" | wc -l)" -eq 1 ] || { echo "::error::APKs are signed with different certificates"; exit 1; }
+          echo "Signing certificate: $certs"
+          (cd "$out" && sha256sum *.apk > "gratisgis-field-$VERSION-SHA256SUMS.txt" && cat "gratisgis-field-$VERSION-SHA256SUMS.txt")
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gratisgis-field-${{ steps.version.outputs.version }}
+          path: release-files/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish the GitHub Release
+    needs: build
+    # Tags only. A manual run stops after the build above, so its
+    # artifact is the dry run.
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: gratisgis-field-${{ needs.build.outputs.version }}
+          path: release-files
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release-files/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "GratisGIS Field $VERSION" \
+            --notes "Signed Android APKs for GratisGIS Field $VERSION. Most phones want the universal APK (gratisgis-field-$VERSION-universal.apk). Check the download against gratisgis-field-$VERSION-SHA256SUMS.txt. Install steps: the Field app page in the portal help. mapping.txt is for reading crash traces." \
+            --verify-tag \
+            --latest=false

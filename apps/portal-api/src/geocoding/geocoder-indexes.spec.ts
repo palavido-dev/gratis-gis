@@ -24,7 +24,12 @@ function user(orgRole: 'contributor' | 'admin'): AuthUser {
   return { id: 'u1', orgId: ORG, orgRole } as unknown as AuthUser;
 }
 
-function makeService(opts: { otherOrgIndexes: number; existing?: string[]; sublayer?: string }) {
+function makeService(opts: {
+  otherOrgIndexes: number;
+  existing?: string[];
+  sublayer?: string;
+  sourceOrg?: string;
+}) {
   const ddl: string[] = [];
   const geocoder = {
     id: GEO,
@@ -33,8 +38,17 @@ function makeService(opts: { otherOrgIndexes: number; existing?: string[]; subla
     data: { version: 1, sourceLayerId: 'src', searchFields: [{ name: 'name' }] },
   };
   const prisma: Record<string, unknown> = {
-    $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
+    $queryRaw: jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join('?');
+      // The DDL goes through the owner-rights functions (RB-06 step 7).
+      if (sql.includes('gg_create_observation_text_index')) {
+        ddl.push(`CREATE INDEX ${String(values[0])} scope=${String(values[2])}`);
+        return [{ created: true }];
+      }
+      if (sql.includes('gg_drop_observation_index')) {
+        ddl.push(`DROP INDEX ${String(values[0])}`);
+        return [{ dropped: true }];
+      }
       if (sql.includes('LIKE ANY')) return [{ n: BigInt(opts.otherOrgIndexes) }];
       if (sql.includes('COUNT(*)')) return [{ count: 0n }];
       if (sql.includes('FROM pg_indexes')) {
@@ -53,7 +67,7 @@ function makeService(opts: { otherOrgIndexes: number; existing?: string[]; subla
     prisma as never,
     {
       get: async (_u: unknown, id: string) =>
-        id === GEO ? geocoder : { id: 'src', type: 'data_layer', data: {} },
+        id === GEO ? geocoder : { id: 'src', orgId: opts.sourceOrg ?? ORG, type: 'data_layer', data: {} },
     } as never,
     { canAdmin: () => true } as never,
   );
@@ -100,7 +114,13 @@ describe('geocoder index rebuild', () => {
     expect(out.kept).toEqual([]);
     expect(out.dropped).toEqual([oldName]);
     expect(out.created).toEqual([geocoderIndexName(GEO, 'data_layer:src:L2', 'name')]);
-    expect(ddl.some((q) => q.includes("scope = 'data_layer:src:L2'"))).toBe(true);
+    expect(ddl.some((q) => q.includes('scope=data_layer:src:L2'))).toBe(true);
+  });
+
+  it('refuses a source layer of another org before any DDL, with a plain message', async () => {
+    const { svc, ddl } = makeService({ otherOrgIndexes: 0, sourceOrg: 'org-2' });
+    await expect(svc.rebuildIndexes(user('admin'), GEO)).rejects.toThrow(/your own organization/);
+    expect(ddl).toHaveLength(0);
   });
 
   it('gives two long fields with the same start their own index names', () => {
@@ -126,18 +146,17 @@ describe('dropGeocoderIndexes', () => {
     const ddl: string[] = [];
     const dropped = await dropGeocoderIndexes(
       {
-        $queryRaw: (async () => [
-          { indexname: `${prefix}name` },
-          { indexname: `${prefix}bad"name` },
-        ]) as never,
-        $executeRawUnsafe: async (q: string) => {
-          ddl.push(q);
-          return 0;
-        },
+        $queryRaw: (async (strings: TemplateStringsArray, ...values: unknown[]) => {
+          if (strings.join('?').includes('gg_drop_observation_index')) {
+            ddl.push(`DROP INDEX ${String(values[0])}`);
+            return [{ dropped: true }];
+          }
+          return [{ indexname: `${prefix}name` }, { indexname: `${prefix}bad"name` }];
+        }) as never,
       },
       GEO,
     );
     expect(dropped).toEqual([`${prefix}name`]);
-    expect(ddl).toEqual([`DROP INDEX IF EXISTS "${prefix}name"`]);
+    expect(ddl).toEqual([`DROP INDEX ${prefix}name`]);
   });
 });

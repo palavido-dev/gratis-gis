@@ -49,6 +49,7 @@ sealed interface EnqueueResult {
  */
 class FeatureQueue(private val db: FieldDatabase, private val engine: FieldEngine) {
   private val json = Json { ignoreUnknownKeys = true }
+  private val log = SubmissionLog(db)
 
   suspend fun enqueue(edit: FeatureEdit): EnqueueResult {
     // The fold is read, worked out by the engine and written in separate
@@ -58,9 +59,17 @@ class FeatureQueue(private val db: FieldDatabase, private val engine: FieldEngin
     // its own row. A drain claims a row once per attempt, so a few
     // passes always settle.
     repeat(MAX_FOLD_ATTEMPTS - 1) {
-      tryEnqueue(edit)?.let { return it }
+      tryEnqueue(edit)?.let { return logged(edit, it) }
     }
-    return tryEnqueue(edit) ?: error("Queue rows kept changing while folding an edit")
+    return logged(edit, tryEnqueue(edit) ?: error("Queue rows kept changing while folding an edit"))
+  }
+
+  /** The recent-submissions list is a convenience: a failure to write it never fails the save. */
+  private suspend fun logged(edit: FeatureEdit, result: EnqueueResult): EnqueueResult {
+    runCatching {
+      if (result is EnqueueResult.Annihilated) log.annihilated(edit) else log.saved(edit)
+    }
+    return result
   }
 
   private suspend fun tryEnqueue(edit: FeatureEdit): EnqueueResult? {

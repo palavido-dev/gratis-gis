@@ -31,9 +31,17 @@ data class AccountScope(val userId: String, val portal: String) {
   fun ownsDraft(row: DraftEntity): Boolean =
     owns(row.ownerUserId, row.portal)
 
+  /** A captured file is its account's, by the same rule as a draft. */
+  fun ownsBlob(row: BlobEntity): Boolean =
+    owns(row.ownerUserId, row.portal)
+
   /** See [ownsDraft]; the drain applies the same rule. */
   fun ownsQueueRow(row: QueueEntity): Boolean =
     owns(row.ownerUserId, row.portal)
+
+  /** What a phone saved is listed only to the account that saved it, on the portal it saved it to. */
+  fun ownsSubmission(row: SubmissionEntity): Boolean =
+    row.ownerUserId == userId && row.portal == portal
 
   /** Whether a queue row recorded against `rowPortal` may be sent to
    *  this portal. A row with no portal predates the column. */

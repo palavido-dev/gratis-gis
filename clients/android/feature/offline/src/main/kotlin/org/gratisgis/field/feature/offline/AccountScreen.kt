@@ -1,0 +1,441 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.offline
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.gratisgis.field.core.design.Contour
+import org.gratisgis.field.core.design.ContourMono
+import org.gratisgis.field.core.design.Spacing
+import org.gratisgis.field.core.design.ThemeMode
+import java.time.Instant
+
+/** The numbers behind the storage card, read from Room. */
+object StorageReader {
+  suspend fun read(environment: OfflineEnvironment): StorageReport = withContext(Dispatchers.IO) {
+    val db = environment.db
+    val account = environment.accountScope()
+    val owned = if (account == null) emptyList() else db.collections().all().filter { account.ownsCollection(it) }
+    StorageModel.build(
+      owned = owned,
+      packages = db.storage().packageBytes(),
+      features = db.storage().featureBytes(),
+      schema = db.storage().schemaBytes(),
+      queued = db.storage().queuedBytes(),
+      blobs = db.storage().blobBytes(),
+    )
+  }
+
+  /** How many of this account's queued rows are not yet sent, for the sign-out hint. */
+  fun unsentFlow(environment: OfflineEnvironment) =
+    environment.db.queue().observeAll().map { all ->
+      val scope = environment.accountScope()
+      if (scope == null) 0 else all.count { scope.ownsQueueRow(it) && it.syncStatus != "synced" }
+    }
+}
+
+/**
+ * Screen `1l`: who is signed in, how much the device holds for this app
+ * and where it goes (offline maps, data and forms, edits waiting to
+ * send), Share diagnostics, and Sign out.
+ *
+ * Signing out is asked of the caller ([onSignOut]), which owns the
+ * confirmation; Room keeps this account's copies and queued edits for
+ * its next sign-in either way.
+ */
+@Composable
+fun AccountScreen(
+  environment: OfflineEnvironment,
+  onSignOut: () -> Unit,
+  modifier: Modifier = Modifier,
+  leftHanded: Boolean = false,
+  onLeftHandedChange: ((Boolean) -> Unit)? = null,
+  themeMode: ThemeMode = ThemeMode.System,
+  onThemeModeChange: ((ThemeMode) -> Unit)? = null,
+  keepScreenOn: Boolean = false,
+  onKeepScreenOnChange: ((Boolean) -> Unit)? = null,
+  snapToFeatures: Boolean = true,
+  onSnapToFeaturesChange: ((Boolean) -> Unit)? = null,
+  gpsRequiredM: Double? = null,
+  onGpsRequiredMChange: ((Double?) -> Unit)? = null,
+  saveToGallery: Boolean = false,
+  onSaveToGalleryChange: ((Boolean) -> Unit)? = null,
+) {
+  val scope = rememberCoroutineScope()
+  val name = environment.signedInName()
+  val host = environment.portalHost()
+  var report by remember { mutableStateOf<StorageReport?>(null) }
+  var diagnostics by remember { mutableStateOf<DiagnosticsState>(DiagnosticsState.Idle) }
+  val unsent by remember(environment) { StorageReader.unsentFlow(environment) }.collectAsState(initial = 0)
+  // The queue changing (a row sent, a photo taken) changes the "waiting to send" slice.
+  LaunchedEffect(unsent) { report = StorageReader.read(environment) }
+
+  Column(
+    modifier = modifier
+      .fillMaxSize()
+      .testTag("screen.account")
+      .verticalScroll(rememberScrollState())
+      .padding(horizontal = Spacing.s16, vertical = Spacing.s8),
+    verticalArrangement = Arrangement.spacedBy(Spacing.s12),
+  ) {
+    Text(stringResource(R.string.account_title), style = MaterialTheme.typography.headlineSmall)
+
+    Card(Modifier.fillMaxWidth()) {
+      Row(Modifier.padding(Spacing.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s12)) {
+        Box(
+          Modifier.size(46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text((name?.firstOrNull() ?: '?').uppercase(), style = MaterialTheme.typography.titleMedium)
+        }
+        Column(Modifier.weight(1f)) {
+          Text(name ?: stringResource(R.string.account_signed_out), style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("account.name"))
+          if (host != null) Text(host, style = ContourMono, modifier = Modifier.testTag("account.portal"))
+        }
+        if (name != null) {
+          Text(
+            stringResource(R.string.account_session_ok),
+            style = MaterialTheme.typography.labelMedium,
+            color = Contour.colors.success,
+          )
+        }
+      }
+    }
+
+    if (onLeftHandedChange != null || onThemeModeChange != null || onKeepScreenOnChange != null || onSnapToFeaturesChange != null || onGpsRequiredMChange != null) {
+      Card(Modifier.fillMaxWidth().testTag("account.preferences")) {
+        Column(Modifier.padding(vertical = Spacing.s8)) {
+          Text(
+            stringResource(R.string.account_prefs_title),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
+          )
+          if (onThemeModeChange != null) {
+            Column(Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8).selectableGroup().testTag("account.theme")) {
+              Text(stringResource(R.string.account_theme), style = MaterialTheme.typography.bodyLarge)
+              Row(Modifier.fillMaxWidth().padding(top = Spacing.s8), horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+                ThemeMode.entries.forEach { mode ->
+                  val label = when (mode) {
+                    ThemeMode.System -> stringResource(R.string.account_theme_system)
+                    ThemeMode.Light -> stringResource(R.string.account_theme_light)
+                    ThemeMode.Dark -> stringResource(R.string.account_theme_dark)
+                  }
+                  val chosen = mode == themeMode
+                  Box(
+                    Modifier
+                      .weight(1f)
+                      .heightIn(min = 56.dp)
+                      .clip(MaterialTheme.shapes.medium)
+                      .background(if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                      .selectable(selected = chosen, role = Role.RadioButton, onClick = { onThemeModeChange(mode) })
+                      .testTag("account.theme.${mode.name}"),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Text(label, style = MaterialTheme.typography.titleSmall)
+                  }
+                }
+              }
+            }
+          }
+          if (onLeftHandedChange != null) {
+            PreferenceSwitch(
+              stringResource(R.string.account_left_handed),
+              stringResource(R.string.account_left_handed_hint),
+              leftHanded,
+              onLeftHandedChange,
+              "account.left_handed",
+            )
+          }
+          if (onSnapToFeaturesChange != null) {
+            PreferenceSwitch(
+              stringResource(R.string.account_snap),
+              stringResource(R.string.account_snap_hint),
+              snapToFeatures,
+              onSnapToFeaturesChange,
+              "account.snap",
+            )
+          }
+          if (onGpsRequiredMChange != null) {
+            GpsRequiredField(gpsRequiredM, onGpsRequiredMChange)
+          }
+          if (onSaveToGalleryChange != null) {
+            PreferenceSwitch(
+              stringResource(R.string.account_save_gallery),
+              stringResource(R.string.account_save_gallery_hint),
+              saveToGallery,
+              onSaveToGalleryChange,
+              "account.save_gallery",
+            )
+          }
+          if (onKeepScreenOnChange != null) {
+            PreferenceSwitch(
+              stringResource(R.string.account_keep_awake),
+              stringResource(R.string.account_keep_awake_hint),
+              keepScreenOn,
+              onKeepScreenOnChange,
+              "account.keep_awake",
+            )
+          }
+        }
+      }
+    }
+
+    StorageCard(report)
+
+    Card(Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+        Text(stringResource(R.string.account_diagnostics_title), style = MaterialTheme.typography.titleSmall)
+        Text(
+          stringResource(R.string.account_diagnostics_hint),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+          onClick = {
+            scope.launch {
+              diagnostics = DiagnosticsState.Working
+              diagnostics = try {
+                val text = buildDiagnostics(environment, report ?: StorageReader.read(environment))
+                val file = withContext(Dispatchers.IO) { Diagnostics.write(environment.diagnosticsDir, text, Instant.now()) }
+                environment.shareDiagnostics(file)
+                DiagnosticsState.Done
+              } catch (t: kotlinx.coroutines.CancellationException) {
+                throw t
+              } catch (t: Throwable) {
+                DiagnosticsState.Failed(t.message ?: t.toString())
+              }
+            }
+          },
+          enabled = diagnostics != DiagnosticsState.Working,
+          modifier = Modifier.fillMaxWidth().testTag("account.diagnostics"),
+        ) { Text(stringResource(R.string.account_diagnostics)) }
+        when (val d = diagnostics) {
+          DiagnosticsState.Done -> Text(
+            stringResource(R.string.account_diagnostics_made),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("account.diagnostics.done"),
+          )
+          is DiagnosticsState.Failed -> Text(
+            stringResource(R.string.account_diagnostics_failed, d.message),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+          )
+          else -> Unit
+        }
+      }
+    }
+
+    if (unsent > 0) {
+      Text(
+        pluralStringResource(R.plurals.account_unsent_hint, unsent, unsent),
+        style = MaterialTheme.typography.bodySmall,
+        color = Contour.colors.warn,
+        modifier = Modifier.testTag("account.unsent"),
+      )
+    }
+    OutlinedButton(
+      onClick = onSignOut,
+      enabled = name != null,
+      modifier = Modifier.fillMaxWidth().testTag("account.sign_out"),
+    ) { Text(stringResource(R.string.account_sign_out), color = MaterialTheme.colorScheme.error) }
+  }
+}
+
+@Composable
+private fun PreferenceSwitch(title: String, hint: String, value: Boolean, onChange: (Boolean) -> Unit, tag: String) {
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = 56.dp)
+      .toggleable(value = value, role = Role.Switch, onValueChange = onChange)
+      .padding(horizontal = Spacing.s12, vertical = Spacing.s8)
+      .testTag(tag),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
+  ) {
+    Column(Modifier.weight(1f)) {
+      Text(title, style = MaterialTheme.typography.bodyLarge)
+      Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Switch(checked = value, onCheckedChange = null)
+  }
+}
+
+private sealed interface DiagnosticsState {
+  data object Idle : DiagnosticsState
+  data object Working : DiagnosticsState
+  data object Done : DiagnosticsState
+  data class Failed(val message: String) : DiagnosticsState
+}
+
+private suspend fun buildDiagnostics(environment: OfflineEnvironment, storage: StorageReport): String {
+  val info = environment.diagnosticsInfo()
+  val log = environment.recentLog(300)
+  val account = environment.accountScope()
+  return withContext(Dispatchers.IO) {
+    val db = environment.db
+    val collections = if (account == null) emptyList() else db.collections().all().filter { account.ownsCollection(it) }
+    val queue = if (account == null) emptyList() else collections.flatMap { db.queue().forCollection(it.id) }.filter { account.ownsQueueRow(it) }
+    val blobs = if (account == null) emptyList() else db.blobs().forAccount(account.userId, account.portal)
+    Diagnostics.report(info, Instant.now(), storage, collections.size, queue, blobs, log)
+  }
+}
+
+@Composable
+private fun StorageCard(report: StorageReport?) {
+  val maps = Contour.colors.accent
+  val data = Contour.colors.contour
+  val unsent = Contour.colors.warn
+  val other = MaterialTheme.colorScheme.outline
+  Card(Modifier.fillMaxWidth().testTag("account.storage")) {
+    Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+      Text(stringResource(R.string.account_storage_title), style = MaterialTheme.typography.titleSmall)
+      if (report == null) {
+        Text(stringResource(R.string.account_storage_loading), style = MaterialTheme.typography.bodySmall)
+        return@Column
+      }
+      Text(
+        stringResource(R.string.account_storage_total, StorageModel.formatBytes(report.totalBytes)),
+        style = ContourMono,
+        modifier = Modifier.testTag("account.storage.total"),
+      )
+      if (report.totalBytes > 0) {
+        val shares = report.barShares
+        val colors = listOf(maps, data, unsent, other)
+        Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).testTag("account.storage.bar")) {
+          shares.forEachIndexed { i, share ->
+            if (share > 0f) Box(Modifier.weight(share).height(10.dp).background(colors[i]))
+          }
+        }
+        Legend(maps, stringResource(R.string.account_legend_maps), StorageModel.formatBytes(report.mapsBytes), "account.legend.maps")
+        Legend(data, stringResource(R.string.account_legend_data), StorageModel.formatBytes(report.dataBytes + report.schemaBytes), "account.legend.data")
+        Legend(unsent, stringResource(R.string.account_legend_unsent), StorageModel.formatBytes(report.unsentBytes), "account.legend.unsent")
+        if (report.otherBytes > 0) {
+          Legend(other, stringResource(R.string.account_legend_other), StorageModel.formatBytes(report.otherBytes), "account.legend.other")
+        }
+      } else {
+        Text(stringResource(R.string.account_storage_empty), style = MaterialTheme.typography.bodySmall)
+      }
+      Text(
+        stringResource(R.string.account_storage_note),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      if (report.collections.any { it.totalBytes > 0 }) {
+        Text(stringResource(R.string.account_collections_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = Spacing.s8))
+        report.collections.filter { it.totalBytes > 0 }.forEach { c ->
+          Column(Modifier.fillMaxWidth().testTag("account.storage.collection.${c.collectionId}")) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+              Text(c.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+              Text(StorageModel.formatBytes(c.totalBytes), style = ContourMono)
+            }
+            Text(
+              stringResource(
+                R.string.account_collection_parts,
+                StorageModel.formatBytes(c.mapsBytes),
+                StorageModel.formatBytes(c.dataBytes + c.schemaBytes),
+                StorageModel.formatBytes(c.unsentBytes),
+              ),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun Legend(color: Color, label: String, size: String, tag: String) {
+  Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+    Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = Spacing.s8).weight(1f))
+    Text(size, style = ContourMono)
+  }
+}
+
+/** The device's own, stricter GPS accuracy in metres: empty for none. The collection's requirement can only be tightened by it. */
+@Composable
+private fun GpsRequiredField(valueM: Double?, onChange: (Double?) -> Unit) {
+  var text by remember { mutableStateOf(valueM?.let { formatRequired(it) }.orEmpty()) }
+  val parsed = text.trim().replace(',', '.').toDoubleOrNull()
+  val invalid = text.isNotBlank() && (parsed == null || parsed < GPS_MIN_M || parsed > GPS_MAX_M)
+  Column(Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8), verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
+    Text(stringResource(R.string.account_gps_required), style = MaterialTheme.typography.bodyLarge)
+    Text(
+      stringResource(R.string.account_gps_required_hint),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedTextField(
+      value = text,
+      onValueChange = { v ->
+        text = v
+        val n = v.trim().replace(',', '.').toDoubleOrNull()
+        when {
+          v.isBlank() -> onChange(null)
+          n != null && n >= GPS_MIN_M && n <= GPS_MAX_M -> onChange(n)
+        }
+      },
+      singleLine = true,
+      isError = invalid,
+      suffix = { Text("m") },
+      supportingText = if (invalid) {
+        { Text(stringResource(R.string.account_gps_required_invalid, formatRequired(GPS_MIN_M), formatRequired(GPS_MAX_M))) }
+      } else {
+        null
+      },
+      keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+      modifier = Modifier.fillMaxWidth().testTag("account.gps_required"),
+    )
+  }
+}
+
+private const val GPS_MIN_M = 0.1
+private const val GPS_MAX_M = 1000.0
+
+private fun formatRequired(m: Double): String = if (m == m.toLong().toDouble()) m.toLong().toString() else m.toString()

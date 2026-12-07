@@ -9,16 +9,23 @@ import type {
   MapData,
   PickListData,
 } from '@gratis-gis/shared-types';
+import {
+  collectionRequiredAccuracy,
+  relatedChildLinks,
+  relatedLinkOf,
+  resolveCollectionEntry,
+} from '@gratis-gis/shared-types';
 import type { FormSchema } from '@gratis-gis/form-schema';
 import type { CustomBasemap } from '@/lib/custom-basemap';
 import { apiFetch, hasSession, publicApiFetch } from '@/lib/api';
 import { getPortalFeatures } from '@/lib/portal-features';
 import { withListOrgId } from '@/lib/public-org';
-import { childLayersOf } from '@/lib/field-child-layers';
 import { FieldRuntime, type EditableLayer } from './field-runtime';
+import { FormFirstRuntime } from './form-first-runtime';
 
 interface Props {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ entry?: string }>;
 }
 
 /**
@@ -45,9 +52,7 @@ export const metadata: Metadata = {
  * util once a third caller appears (current callers: standard item
  * detail, editor runtime, this field runtime).
  */
-function basemapItemToCustomBasemap(
-  it: Item<BasemapData>,
-): CustomBasemap | null {
+function basemapItemToCustomBasemap(it: Item<BasemapData>): CustomBasemap | null {
   const d = it.data ?? ({} as BasemapData);
   let url: string | undefined;
   let sourceKind: CustomBasemap['sourceKind'];
@@ -55,12 +60,15 @@ function basemapItemToCustomBasemap(
   switch (d.kind) {
     case 'style-url':
       if (!d.styleUrl) return null;
-      url = d.styleUrl;
+      // A keyed basemap draws only with the key the server filled in (#854).
+      if (d.keyed && !d.resolvedStyleUrl) return null;
+      url = d.resolvedStyleUrl ?? d.styleUrl;
       sourceKind = 'vector-style';
       break;
     case 'tile-url':
       if (!d.tileUrl) return null;
-      url = d.tileUrl;
+      if (d.keyed && !d.resolvedTileUrl) return null;
+      url = d.resolvedTileUrl ?? d.tileUrl;
       sourceKind = 'xyz';
       break;
     case 'wms':
@@ -111,6 +119,7 @@ function basemapItemToCustomBasemap(
  */
 export default async function FieldRuntimePage(props: Props) {
   const params = await props.params;
+  const query = props.searchParams ? await props.searchParams : {};
   // Anonymous-public access mirrors viewer/run + custom/run +
   // responses: a public-shared data_collection renders for visitors
   // without a session, the runtime hides Add affordances (anonymous
@@ -151,9 +160,7 @@ export default async function FieldRuntimePage(props: Props) {
   let dcItem: Item<DataCollectionData>;
   let me: { id: string; orgRole: string } = { id: '', orgRole: '' };
   try {
-    dcItem = await fetchItem<Item<DataCollectionData>>(
-      `/api/items/${params.id}`,
-    );
+    dcItem = await fetchItem<Item<DataCollectionData>>(`/api/items/${params.id}`);
     if (!isAnonymous) {
       // Only authenticated viewers have a /me; anonymous public
       // viewers carry an empty currentUserId, which the runtime
@@ -163,9 +170,7 @@ export default async function FieldRuntimePage(props: Props) {
       // has been invalidated, typical after a realm reset),
       // degrade to the anonymous path so the page still renders.
       try {
-        me = await apiFetch<{ id: string; orgRole: string }>(
-          '/api/users/me',
-        );
+        me = await apiFetch<{ id: string; orgRole: string }>('/api/users/me');
       } catch (err) {
         const status = (err as Error & { status?: number })?.status;
         if (status !== 401) throw err;
@@ -177,11 +182,11 @@ export default async function FieldRuntimePage(props: Props) {
   }
   if (dcItem.type !== 'data_collection') notFound();
 
-  const dc = (dcItem.data ?? { version: 1, mapId: '' }) as DataCollectionData;
-  if (!dc.mapId) {
-    // A data_collection without a mapId is a wizard-skipped state we
-    // shouldn't reach; if we do, fall back to 404 rather than render a
-    // broken canvas.
+  const dc = (dcItem.data ?? { version: 1 }) as DataCollectionData;
+  const dcTargets = dc.targets ?? [];
+  if (!dc.mapId && dcTargets.length === 0) {
+    // Neither a map nor target layers: nothing for a collector to do.
+    // Fall back to 404 rather than render a broken screen.
     notFound();
   }
 
@@ -189,7 +194,9 @@ export default async function FieldRuntimePage(props: Props) {
   // soft-deleted = 404 (a deployment without a map has nothing for
   // collectors to do).
   const [mapItem, basemapItems] = await Promise.all([
-    fetchItem<Item<MapData>>(`/api/items/${dc.mapId}`).catch(() => null),
+    dc.mapId
+      ? fetchItem<Item<MapData>>(`/api/items/${dc.mapId}`).catch(() => null)
+      : Promise.resolve(null),
     // full=1: the field runtime builds renderable basemaps from each
     // row's data payload, which the list now strips by default.
     fetchItemList<Array<Item<BasemapData>>>(
@@ -200,10 +207,12 @@ export default async function FieldRuntimePage(props: Props) {
       ),
     ).catch(() => [] as Array<Item<BasemapData>>),
   ]);
-  if (!mapItem) notFound();
+  // A form-first collection has no map. A map-first one whose map is
+  // gone or unreadable is still a 404.
+  if (dc.mapId && !mapItem) notFound();
 
-  const mapData = (mapItem.data ?? null) as MapData | null;
-  if (!mapData) notFound();
+  const mapData = (mapItem?.data ?? null) as MapData | null;
+  if (dc.mapId && !mapData) notFound();
 
   // Walk the map's layers and collect every unique data_layer id that
   // backs a `data-layer` source. v1/v2 single-table layers have
@@ -230,10 +239,26 @@ export default async function FieldRuntimePage(props: Props) {
      * the device. Never an Add target.
      */
     expressionRef?: true;
+    /**
+     * Listed in a form-first collection's `targets`. Unlike a map
+     * layer, a table is a valid target here.
+     */
+    target?: true;
   };
   const dataLayerRefs: LayerRef[] = [];
   const seenRefKeys = new Set<string>();
-  for (const ml of mapData.layers ?? []) {
+  for (const tg of dc.mapId ? [] : dcTargets) {
+    const key = `${tg.dataLayerId}:${tg.layerKey ?? ''}`;
+    if (seenRefKeys.has(key)) continue;
+    seenRefKeys.add(key);
+    dataLayerRefs.push({
+      dataLayerId: tg.dataLayerId,
+      ...(tg.layerKey ? { layerKey: tg.layerKey } : {}),
+      mapLayerEditable: true,
+      target: true,
+    });
+  }
+  for (const ml of mapData?.layers ?? []) {
     if (ml.source?.kind !== 'data-layer') continue;
     const ref: LayerRef = {
       dataLayerId: ml.source.itemId,
@@ -245,7 +270,7 @@ export default async function FieldRuntimePage(props: Props) {
     seenRefKeys.add(key);
     dataLayerRefs.push(ref);
   }
-  for (const ml of mapData.layers ?? []) {
+  for (const ml of mapData?.layers ?? []) {
     for (const ex of ml.expressions ?? []) {
       for (const r of ex.dataRefs ?? []) {
         const key = `${r.itemId}:${r.layerId}`;
@@ -261,9 +286,7 @@ export default async function FieldRuntimePage(props: Props) {
     }
   }
 
-  const uniqueDataLayerIds = Array.from(
-    new Set(dataLayerRefs.map((r) => r.dataLayerId)),
-  );
+  const uniqueDataLayerIds = Array.from(new Set(dataLayerRefs.map((r) => r.dataLayerId)));
 
   // Fetch each unique data_layer in parallel. Some may fail (deleted /
   // not visible to caller); we drop those silently and let the runtime
@@ -305,7 +328,7 @@ export default async function FieldRuntimePage(props: Props) {
       : data.layers.find((l) => l.geometryType !== null);
     if (!sublayer) continue;
     // Spatial-only at this pass, except tables an expression reads.
-    if (sublayer.geometryType === null && !ref.expressionRef) continue;
+    if (sublayer.geometryType === null && !ref.expressionRef && !ref.target) continue;
     // #271: skip layers the data_layer marks as not editable. A
     // read-only reference layer (e.g. Riverside County Parcels with
     // editingEnabled=false) is on the map for context, but the
@@ -323,23 +346,30 @@ export default async function FieldRuntimePage(props: Props) {
     // list because the panel falls back to "isTable" when it
     // can't find a matching entry.
     const addable =
-      !ref.expressionRef &&
-      sublayer.editingEnabled !== false &&
-      ref.mapLayerEditable !== false;
+      !ref.expressionRef && sublayer.editingEnabled !== false && ref.mapLayerEditable !== false;
     const binding = dc.formBindings?.[sublayer.id];
     // Phase C: enumerate child layers within the same data_layer
     // item that reference this layer via parentFkColumn. Used by
     // FormModal's "Add related" affordance so a worker editing a
     // tree feature can drop an inspection under it in one tap.
     // Only the children whose parentLayerId is THIS sublayer; see
-    // childLayersOf for the legacy rows that predate that field.
-    const childLayers = childLayersOf(data.layers ?? [], sublayer.id)
-      .map((l) => ({
-        layerKey: l.id,
-        layerLabel: l.label ?? l.id,
-        geometryType: l.geometryType,
-        parentFkColumn: l.parentFkColumn as string,
-      }));
+    // relatedLinkOf for the legacy rows that predate that field. Each
+    // carries what one record is called, for "Add sampling visit".
+    const childLayers = relatedChildLinks(data.layers ?? [], sublayer.id).flatMap((link) => {
+      const l = (data.layers ?? []).find((x) => x.id === link.childLayerId);
+      if (!l) return [];
+      return [
+        {
+          layerKey: l.id,
+          layerLabel: link.label,
+          geometryType: l.geometryType,
+          parentFkColumn: link.fkColumn,
+          recordName: link.recordName,
+          ...(link.sortField !== undefined ? { sortField: link.sortField } : {}),
+          ...(link.summaryField !== undefined ? { summaryField: link.summaryField } : {}),
+        },
+      ];
+    });
     editableLayers.push({
       dataLayerId: dlItem.id,
       dataLayerTitle: dlItem.title,
@@ -355,11 +385,10 @@ export default async function FieldRuntimePage(props: Props) {
       addable,
       // Only the explicit false is carried; absent means enabled, as
       // the server reads it.
-      ...(sublayer.attachmentsEnabled === false
-        ? { attachmentsEnabled: false }
-        : {}),
+      ...(sublayer.attachmentsEnabled === false ? { attachmentsEnabled: false } : {}),
       ...(binding ? { boundFormItemId: binding.formItemId } : {}),
       ...(childLayers.length > 0 ? { childLayers } : {}),
+      ...(relatedLinkOf(data.layers ?? [], sublayer.id) ? { isRelatedChild: true } : {}),
     });
     seenLayerKey.add(`${dlItem.id}:${sublayer.id}`);
   }
@@ -392,10 +421,9 @@ export default async function FieldRuntimePage(props: Props) {
         // A related table marked not editable is still listed so its
         // rows show, but the popup must not offer Add or Edit on it.
         addable: sub.editingEnabled !== false && parent.addable !== false,
-        ...(sub.attachmentsEnabled === false
-          ? { attachmentsEnabled: false }
-          : {}),
+        ...(sub.attachmentsEnabled === false ? { attachmentsEnabled: false } : {}),
         ...(binding ? { boundFormItemId: binding.formItemId } : {}),
+        isRelatedChild: true,
       });
       seenLayerKey.add(key);
     }
@@ -437,9 +465,7 @@ export default async function FieldRuntimePage(props: Props) {
     ),
   );
   const boundFormItems = await Promise.all(
-    boundFormIds.map((id) =>
-      fetchItem<Item<FormSchema>>(`/api/items/${id}`).catch(() => null),
-    ),
+    boundFormIds.map((id) => fetchItem<Item<FormSchema>>(`/api/items/${id}`).catch(() => null)),
   );
   const boundForms: Record<string, FormSchema> = {};
   for (const it of boundFormItems) {
@@ -449,6 +475,40 @@ export default async function FieldRuntimePage(props: Props) {
   const basemaps: CustomBasemap[] = basemapItems
     .map(basemapItemToCustomBasemap)
     .filter((b): b is CustomBasemap => b !== null);
+
+  // ?entry=map or ?entry=form switches a collection that has both for
+  // this visit, which is how the two screens link to each other. A map
+  // is needed for the map entry, so the form entry always works.
+  const wanted = query.entry === 'map' || query.entry === 'form' ? query.entry : null;
+  const entry =
+    wanted && (wanted === 'form' || mapItem)
+      ? wanted
+      : resolveCollectionEntry(
+          dc,
+          editableLayers.map((l) => ({
+            geometryType: l.geometryType,
+            addable: l.addable !== false,
+          })),
+        );
+
+  if (entry === 'form' || !mapData || !mapItem) {
+    return (
+      <>
+        {me.id ? <meta name="gg-field-signed-in" content="1" /> : null}
+        <FormFirstRuntime
+          dataCollectionId={dcItem.id}
+          title={dcItem.title}
+          description={dcItem.description ?? null}
+          editableLayers={editableLayers}
+          pickLists={pickLists}
+          boundForms={boundForms}
+          currentUserId={me.id}
+          collectionAccuracyM={collectionRequiredAccuracy(dc)}
+          mapHref={mapItem ? `/items/${dcItem.id}/field?entry=map` : null}
+        />
+      </>
+    );
+  }
 
   return (
     <>
@@ -469,6 +529,7 @@ export default async function FieldRuntimePage(props: Props) {
         pickLists={pickLists}
         boundForms={boundForms}
         currentUserId={me.id}
+        collectionAccuracyM={collectionRequiredAccuracy(dc)}
       />
     </>
   );

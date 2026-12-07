@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { formatAreaAuto, isImperialAreaUnit } from '@gratis-gis/shared-types';
+import { formatNumberValue, type NumberFormat } from '@gratis-gis/shared-types';
+
 import type {
   ReportAreaUnit,
   ReportLabels,
@@ -24,8 +26,11 @@ export interface ReportRow {
   count: number;
   /** m² for polygons, m for lines, null for points. */
   measure: number | null;
-  /** Added-up number fields, in the layer's sumLabels order. */
+  /** Figures for the number fields, in the layer's sumLabels order. */
   sums?: Array<number | null>;
+  /** For an average: how many features had a value, in sums order
+   *  (null where it does not apply). */
+  counts?: Array<number | null>;
 }
 
 export interface ReportLayer {
@@ -35,6 +40,18 @@ export interface ReportLayer {
   total?: ReportRow;
   /** Labels of the number fields this layer adds up. */
   sumLabels?: string[];
+  /** The author's number format per sum, in sumLabels order. */
+  sumFormats?: Array<NumberFormat | undefined>;
+  /** What each figure is: total, average, min or max (#853). Total
+   *  where absent. */
+  sumKinds?: Array<'total' | 'average' | 'min' | 'max'>;
+  /** Label of the weight field of a weighted average, in sums order. */
+  sumWeights?: Array<string | undefined>;
+  /** Set when only the part of each polygon inside the area was
+   *  counted (#862), with the share of the layer's ground inside, 0
+   *  to 1. */
+  part?: 'inside';
+  insideShare?: number;
   breakdown?: { fieldLabel: string; rows: ReportRow[]; truncated: boolean };
 }
 
@@ -144,14 +161,36 @@ export const WHATS_HERE_REPORT_CSS = `
   tr.sums td { border-bottom: 1px solid #e5e7eb; color: #4b5563; font-size: 9pt; padding-top: 0; }
 `;
 
-function amount(v: number | null | undefined, locale: string): string {
+function percentText(p: number, locale: string): string {
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: p < 10 ? 1 : 0 }).format(p)}%`;
+}
+
+function amount(v: number | null | undefined, locale: string, fmt?: NumberFormat): string {
   if (v === null || v === undefined) return '–';
+  if (fmt) return formatNumberValue(v, fmt, locale);
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v);
 }
 
 export function renderWhatsHereReport(doc: ReportDoc): string {
   const L = doc.labels;
-  const totalOf = (label: string) => L.totalOf.replace('{label}', label);
+  // The heading of figure i of a layer: "Total X", "Average X", and so
+  // on, with the weight named when the average is weighted.
+  const figureTitle = (layer: ReportLayer, i: number) => {
+    const label = layer.sumLabels?.[i] ?? '';
+    const kind = layer.sumKinds?.[i] ?? 'total';
+    const weight = layer.sumWeights?.[i];
+    const base = kind === 'average' ? L.averageOf : kind === 'min' ? L.minOf : kind === 'max' ? L.maxOf : L.totalOf;
+    const named = base.replace('{label}', label);
+    return weight ? `${named} ${L.weightedBy.replace('{weight}', weight)}` : named;
+  };
+  // A figure's value, with "n of m" after an average.
+  const figureValue = (layer: ReportLayer, row: ReportRow, i: number) => {
+    const text = amount(row.sums?.[i], doc.locale, layer.sumFormats?.[i]);
+    const n = row.counts?.[i];
+    return n === null || n === undefined
+      ? text
+      : `${text} (${L.nOfM.replace('{n}', number(n, doc.locale)).replace('{m}', number(row.count, doc.locale))})`;
+  };
   const found = doc.layers.filter((l) => l.total && l.total.count > 0);
   const empty = doc.layers.filter((l) => l.total && l.total.count === 0);
   const unreadable = doc.layers.filter((l) => !l.total);
@@ -201,10 +240,16 @@ export function renderWhatsHereReport(doc: ReportDoc): string {
       const sumLine =
         layer.sumLabels && layer.sumLabels.length > 0
           ? `<tr class="sums"><td colspan="${cells.length}">${layer.sumLabels
-              .map((label, i) => `${esc(totalOf(label))} ${esc(amount(row.sums?.[i], doc.locale))}`)
+              .map((_, i) => `${esc(figureTitle(layer, i))} ${esc(figureValue(layer, row, i))}`)
               .join(' · ')}</td></tr>`
           : '';
-      return `<tr>${cells.join('')}</tr>${sumLine}`;
+      const insideLine =
+        layer.part === 'inside' && layer.insideShare !== undefined
+          ? `<tr class="sums"><td colspan="${cells.length}">${esc(
+              L.insideLayer.replace('{pct}', percentText(layer.insideShare * 100, doc.locale)),
+            )}</td></tr>`
+          : '';
+      return `<tr>${cells.join('')}</tr>${insideLine}${sumLine}`;
     })
     .join('');
 
@@ -220,7 +265,7 @@ export function renderWhatsHereReport(doc: ReportDoc): string {
         L.count,
         ...(bArea ? [L.areaCol, L.percentCol] : []),
         ...(bLength ? [L.lengthCol] : []),
-        ...sumLabels.map(totalOf),
+        ...sumLabels.map((_, i) => figureTitle(layer, i)),
       ];
       const rows = b.rows
         .map((r) => {
@@ -230,7 +275,7 @@ export function renderWhatsHereReport(doc: ReportDoc): string {
               ? `<td class="n">${esc(m.area)}</td><td class="n">${esc(percent(r, layer, doc.areaSquareMeters, doc.locale))}</td>`
               : ''
           }${bLength ? `<td class="n">${esc(m.length)}</td>` : ''}${sumLabels
-            .map((_, i) => `<td class="n">${esc(amount(r.sums?.[i], doc.locale))}</td>`)
+            .map((_, i) => `<td class="n">${esc(figureValue(layer, r, i))}</td>`)
             .join('')}</tr>`;
         })
         .join('');
@@ -249,6 +294,7 @@ ${found.length > 0 ? `<table><thead>${head(cols)}</thead><tbody>${summaryRows}</
 ${empty.length > 0 ? `<p class="note">${esc(L.nothingIn)} ${esc(empty.map((l) => l.title).join(', '))}</p>` : ''}
 ${unreadable.length > 0 ? `<p class="note unavailable">${esc(L.unavailable)} ${esc(unreadable.map((l) => l.title).join(', '))}</p>` : ''}
 ${found.some((l) => (l.sumLabels?.length ?? 0) > 0) ? `<p class="note">${esc(L.sumNote)}</p>` : ''}
+${found.some((l) => l.part === 'inside') ? `<p class="note">${esc(L.insideNote)}</p>` : ''}
 ${doc.picked.length > 0 ? `<h2>${esc(L.picked)}</h2><ul class="picked">${doc.picked.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
 ${breakdowns}
 </body></html>`;

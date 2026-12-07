@@ -58,7 +58,10 @@ interface RowMeta {
   href: string;
 }
 
-function buildRowMeta(t: Translator): Record<OnboardingItem['key'], RowMeta> {
+function buildRowMeta(
+  t: Translator,
+  noSampleData: boolean,
+): Record<OnboardingItem['key'], RowMeta> {
   return {
     'configure-email': {
       icon: <Mail className="h-4 w-4" />,
@@ -96,7 +99,8 @@ function buildRowMeta(t: Translator): Record<OnboardingItem['key'], RowMeta> {
     'first-map': {
       icon: <MapIcon className="h-4 w-4" />,
       title: t('gettingStarted.mapTitle'),
-      description: () => t('gettingStarted.mapDesc'),
+      description: () =>
+        t(noSampleData ? 'gettingStarted.mapDescNoSample' : 'gettingStarted.mapDesc'),
       actionLabel: t('gettingStarted.mapAction'),
       href: '/items',
     },
@@ -112,11 +116,14 @@ function buildRowMeta(t: Translator): Record<OnboardingItem['key'], RowMeta> {
 
 export function GettingStartedView({
   initialStatus,
+  noSampleData = false,
 }: {
   initialStatus: OnboardingStatus;
+  /** PORTAL_DISABLE_SAMPLE_DATA: do not offer the sample dataset. */
+  noSampleData?: boolean;
 }) {
   const t = useT();
-  const rowMeta = buildRowMeta(t);
+  const rowMeta = buildRowMeta(t, noSampleData);
   const router = useRouter();
   const [status, setStatus] = useState(initialStatus);
   const [busyKey, setBusyKey] = useState<string | null>(null);

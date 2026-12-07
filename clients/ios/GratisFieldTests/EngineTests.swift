@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import XCTest
+@testable import GratisField
+
+/// The form conformance cases (`packages/form-schema/conformance/cases`) run
+/// through the engine bundle in JavaScriptCore. The web suite checks the
+/// TypeScript against these files and the Android emulator job checks QuickJS.
+/// This is the third engine: two JavaScript engines giving different answers
+/// for one form is a field crew seeing a different form than the office designed.
+final class EngineTests: XCTestCase {
+    private func engine() throws -> FieldEngine {
+        try FieldEngine.load(from: Bundle(for: FieldEngine.self))
+    }
+
+    private func ok(_ r: EngineResult, _ what: String) throws -> Any {
+        switch r {
+        case .ok(let v): return v
+        case .failure(let code, let message):
+            XCTFail("\(what) failed: \(code) \(message)")
+            throw NSError(domain: "engine", code: 1)
+        }
+    }
+
+    private func json(_ obj: Any) throws -> String {
+        String(data: try JSONSerialization.data(withJSONObject: obj, options: [.fragmentsAllowed]), encoding: .utf8)!
+    }
+
+    func testEngineReportsItself() throws {
+        let e = try engine()
+        XCTAssertGreaterThanOrEqual(e.info.engineVersion, 1)
+        XCTAssertTrue(e.info.functions.contains("form.validate"))
+        XCTAssertEqual(e.info.sha256.count, 64)
+    }
+
+    func testBadArgumentIsDataNotACrash() throws {
+        let r = try engine().callBlocking("form.validate", "{not json")
+        if case .ok = r { XCTFail("expected a failure envelope") }
+    }
+
+    func testEveryCaseGivesTheRecordedAnswers() throws {
+        let e = try engine()
+        let testBundle = Bundle(for: EngineTests.self)
+        let dir = try XCTUnwrap(testBundle.url(forResource: "cases", withExtension: nil), "cases folder not in test bundle")
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        XCTAssertGreaterThanOrEqual(files.count, 20)
+
+        var failures: [String] = []
+        for file in files {
+            let c = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            let args = try json(["form": c["form"]!, "response": c["response"]!])
+            let state = try XCTUnwrap(ok(e.callBlocking("form.state", args), "form.state") as? [String: Any])
+            let calculated = try ok(e.callBlocking("form.applyCalculations", args), "form.applyCalculations")
+            let validation = try XCTUnwrap(ok(e.callBlocking("form.validate", args), "form.validate") as? [String: Any])
+
+            var visible: [String: Any] = [:], required: [String: Any] = [:]
+            for q in (state["questions"] as? [[String: Any]]) ?? [] {
+                let path = q["path"] as! String
+                visible[path] = q["visible"]
+                required[path] = q["required"]
+            }
+            let violations: [[String: Any]] = ((validation["errors"] as? [[String: Any]]) ?? []).map {
+                ["questionId": $0["questionId"] ?? NSNull(), "message": $0["message"] ?? NSNull()]
+            }
+            let actual: [String: Any] = [
+                "visible": visible, "required": required,
+                "calculated": calculated, "violations": violations,
+            ]
+            let expected = c["expected"] as! [String: Any]
+            for key in ["visible", "required", "calculated", "violations"] {
+                // NSObject equality treats 1 and 1.0 as equal, like JSON does.
+                if !(expected[key] as AnyObject).isEqual(actual[key] as AnyObject) {
+                    failures.append("\(file.lastPathComponent): \(key) differs\n  expected \((try? json(expected[key] as Any)) ?? "?")\n  actual   \((try? json(actual[key] as Any)) ?? "?")")
+                }
+            }
+        }
+        XCTAssertTrue(failures.isEmpty, "\(failures.count) difference(s) in \(files.count) cases:\n" + failures.joined(separator: "\n"))
+    }
+
+    func testEngineIsNotOlderThanTheCasesRequire() throws {
+        let e = try engine()
+        let url = try XCTUnwrap(Bundle(for: EngineTests.self).url(forResource: "cases.lock", withExtension: "json"))
+        let lock = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let required = try XCTUnwrap(lock["engineVersion"] as? Int)
+        XCTAssertGreaterThanOrEqual(e.info.engineVersion, required)
+    }
+}

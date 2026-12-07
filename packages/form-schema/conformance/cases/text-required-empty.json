@@ -1,0 +1,60 @@
+{
+  "name": "text-required-empty",
+  "description": "A required text question that is empty or whitespace only.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "a",
+        "type": "text",
+        "label": "A",
+        "required": true
+      },
+      {
+        "id": "b",
+        "type": "text",
+        "label": "B",
+        "required": true
+      },
+      {
+        "id": "c",
+        "type": "text",
+        "label": "C"
+      }
+    ]
+  },
+  "response": {
+    "a": "",
+    "b": "   ",
+    "c": ""
+  },
+  "expected": {
+    "visible": {
+      "a": true,
+      "b": true,
+      "c": true
+    },
+    "required": {
+      "a": true,
+      "b": true,
+      "c": false
+    },
+    "calculated": {
+      "a": "",
+      "b": "   ",
+      "c": ""
+    },
+    "violations": [
+      {
+        "questionId": "a",
+        "message": "This field is required."
+      },
+      {
+        "questionId": "b",
+        "message": "This field is required."
+      }
+    ]
+  }
+}

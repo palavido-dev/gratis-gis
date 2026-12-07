@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { loadPopupCodeLabels } from '../map/popup-code-labels';
 import {
   createContext,
   useCallback,
@@ -15,6 +16,8 @@ import {
   type SetStateAction,
 } from 'react';
 import { safeHttpHref, safeNavigationUrl } from '@gratis-gis/shared-types';
+import { AppHeaderBar } from './app-header';
+import { isThemedHeader, pageTabClasses } from '@/lib/app-header-style';
 import { featuresBbox } from '@/lib/geo-bbox';
 import {
   ArrowLeft,
@@ -46,6 +49,7 @@ import {
   Printer,
   ScanSearch,
   Wand2,
+  List as ListIcon,
   Search as SearchIcon,
   Square as SquareIcon,
   Table2 as TableIcon,
@@ -72,17 +76,23 @@ import type {
   CustomWidgetKind,
   Item,
   MapData,
+  LayerGeometryType,
   MapLayer,
   MapLayerFilter,
   MapLayerStyle,
   PanelAnchor,
   PanelArrangement,
+  FilterCompareOp,
   PrintTemplateData,
   RecipeAction,
   SourceScope,
 } from '@gratis-gis/shared-types';
 import {
   applySelectionToLayers,
+  compareKindOf,
+  compareNeedsSecond,
+  compareOpsFor,
+  compileCompare,
   customTargetLayerId,
   resolveSourceScope,
   DEFAULT_LAYER_ACCESS,
@@ -157,7 +167,25 @@ import { createPortal } from 'react-dom';
 import {
   MapCanvas,
   type MapCanvasHandle,
+  renderPopupHtml,
 } from '../map/map-canvas';
+import { LayerSwatch } from '../map/layer-swatch';
+import { fetchFeatureFromServer } from '../map/fetch-feature';
+import {
+  buildFeatureListParams,
+  clampPageSize,
+  geometryBbox,
+  listFooter,
+  nextLimit,
+  rowSubtitle,
+  rowTitle,
+  zoomBox,
+} from '@/lib/feature-list';
+import {
+  latestSelection,
+  setSelection,
+  toggleSelection,
+} from '@/lib/cross-filter-stack';
 import { ElevationProfileTool } from '../map/elevation-profile';
 import { useSharedWhatsHere, WhatsHereTool } from '../map/whats-here/whats-here-tool';
 import { resolveDemForBbox } from '@/lib/dem-resolver';
@@ -166,7 +194,8 @@ import {
   isInsecureGeolocationMessage,
 } from '@/lib/geolocation-context';
 import { useFormat } from '@/lib/i18n/format';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
+import { parseApiError } from '@/lib/api-error';
 import { showLayerAndParents } from '@/lib/search-hidden-layers';
 import {
   Dialog,
@@ -356,6 +385,25 @@ const AppTimeContext = createContext<AppTimeCtx>({
 const AppRefreshContext = createContext<number>(0);
 
 /**
+ * Set only by the builder canvas: the widget's kind name ("Indicator").
+ * A widget that has no data source says which kind it is, so a canvas
+ * full of unconfigured widgets does not read as a wall of identical
+ * "Needs a source" boxes. The live app leaves it null.
+ */
+const DesignTimeKindLabelContext = createContext<string | null>(null);
+
+/** The "needs a source" empty-state text, named in the builder. */
+function useNeedsSourceText(fallbackKey: 'noLayerBound' | 'noTarget'): string {
+  const t = useT();
+  const kindLabel = useContext(DesignTimeKindLabelContext);
+  return kindLabel
+    ? t('customRuntime.empty.needsSourceNamed', { kind: kindLabel })
+    : fallbackKey === 'noTarget'
+      ? t('customRuntime.empty.noTarget')
+      : t('customRuntime.empty.noLayerBound');
+}
+
+/**
  * Cross-filter: one predicate published by one widget, read by every
  * other widget on the page that reads the same source.
  *
@@ -363,26 +411,40 @@ const AppRefreshContext = createContext<number>(0);
  * `resolveSourceScope`, which composes it. Two decisions are worth
  * naming here, where the clicking happens:
  *
- *   - **One selection at a time.** A second click replaces the first
- *     rather than intersecting with it. A page where three charts
- *     each hold a hidden term is a page where nobody can say what the
- *     number on screen means, and an author who wants stacked
- *     conditions has the filter widget for that.
+ *   - **One chart click at a time, filter widgets stack.** A second
+ *     chart click replaces the first rather than intersecting with it.
+ *     A page where three charts each hold a hidden term is a page
+ *     where nobody can say what the number on screen means, and an
+ *     author who wants stacked conditions has the filter widget for
+ *     that: each one combines with the others by AND (#852) and
+ *     prints what it holds.
  *   - **Scoped to a source, not global.** A selection on the storm
  *     layer says nothing about the bridges layer, so widgets reading a
  *     different source are left alone rather than being narrowed to
  *     nothing by a field they do not have.
  */
 interface CrossFilterCtx {
+  /**
+   * Every live selection, oldest first (#852). Filter widgets stack
+   * with AND; a chart click replaces the previous chart click. See
+   * lib/cross-filter-stack.ts.
+   */
+  selections: CrossFilterSelection[];
+  /** The most recently published selection, or null. */
   selection: CrossFilterSelection | null;
-  /** Passing a selection equal to the current one clears it. */
+  /** Passing a selection equal to the widget's current one clears it. */
   toggle: (next: CrossFilterSelection) => void;
+  /** Set one widget's own selection, or remove it with null. */
+  setFor: (widgetId: string, next: CrossFilterSelection | null) => void;
   clear: () => void;
 }
 
+const NO_SELECTIONS: CrossFilterSelection[] = [];
 const CrossFilterContext = createContext<CrossFilterCtx>({
+  selections: NO_SELECTIONS,
   selection: null,
   toggle: () => {},
+  setFor: () => {},
   clear: () => {},
 });
 
@@ -453,6 +515,38 @@ function relatedLayerIdsFor(
 }
 
 /**
+ * Apply every live selection to a set of map layers, one after the
+ * other (#852). Each narrowing composes with the layer's own filter
+ * and with the others (applySelectionToLayers ANDs them), so the map,
+ * and the attribute table beside it, show the rows every filter
+ * allows. `skipTarget` leaves a selection's own source layer alone
+ * where the caller's scope already carries it.
+ */
+function applySelectionsToLayers<L extends { id: string }>(args: {
+  layers: readonly L[];
+  selections: readonly CrossFilterSelection[];
+  resolvedTargets: ResolvedAppTarget[] | undefined;
+  sourcesById: Record<string, AppDataSource>;
+  skipTarget?: (sel: CrossFilterSelection) => boolean;
+}): readonly L[] {
+  let layers = args.layers;
+  for (const sel of args.selections) {
+    const target = args.resolvedTargets?.find((t) => t.sourceId === sel.sourceId);
+    layers = applySelectionToLayers({
+      layers,
+      targetLayerId: args.skipTarget?.(sel) ? null : target?.mapLayer.id,
+      relatedLayerIds: relatedLayerIdsFor(
+        sel,
+        args.resolvedTargets,
+        args.sourcesById,
+      ),
+      selection: sel,
+    }) as readonly L[];
+  }
+  return layers;
+}
+
+/**
  * Source id for a widget config, without calling a hook.
  *
  * Same precedence as useWidgetSource: the stable id wins, the legacy
@@ -511,10 +605,10 @@ function useSourceScope(
   } = {},
 ): SourceScope {
   const ctx = useContext(CrossFilterContext);
-  const selection =
-    ctx.selection && ctx.selection.widgetId === opts.ignoreSelectionFrom
-      ? null
-      : ctx.selection;
+  // Every live selection, less this widget's own (see the option).
+  const selections = ctx.selections.filter(
+    (sel) => sel.widgetId !== opts.ignoreSelectionFrom,
+  );
   const byId = useContext(AppSourcesContext);
   const followId =
     source?.followMapWidgetId === '' ? undefined : source?.followMapWidgetId;
@@ -528,18 +622,20 @@ function useSourceScope(
   const parentFollowId =
     parent?.followMapWidgetId === '' ? undefined : parent?.followMapWidgetId;
   const parentBboxKey = useMapViewportBbox(parentFollowId);
-  // #77: the layer behind the selection's own source, so the
+  // #77: the layer behind each selection's own source, so the
   // resolver can apply the clauses to every source reading that
   // same layer, not only to the source the publishing widget was
   // bound to.
-  const selectionSourceLayer = selection
-    ? byId[selection.sourceId]?.layer
-    : undefined;
+  const selectionSourceLayers: Record<string, AppDataSource['layer'] | undefined> = {};
+  for (const sel of selections) {
+    selectionSourceLayers[sel.sourceId] = byId[sel.sourceId]?.layer;
+  }
+  const layersKey = JSON.stringify(selectionSourceLayers);
   // The composition itself lives in shared-types as a pure function
   // with an exhaustive spec table beside it. This hook is now only
   // the React part: subscribe to the viewports, look the parent up,
   // and hand the pieces over.
-  const selKey = selection ? JSON.stringify(selection) : '';
+  const selKey = selections.length > 0 ? JSON.stringify(selections) : '';
   const authorKey = source?.where ? JSON.stringify(source.where) : '';
   const viaKey = source?.via ? JSON.stringify(source.via) : '';
   const parentWhereKey = parent?.where ? JSON.stringify(parent.where) : '';
@@ -554,10 +650,8 @@ function useSourceScope(
         ...(parentBboxKey
           ? { parentBbox: parentBboxKey.split(',').map(Number) as Bbox }
           : {}),
-        selection,
-        ...(selectionSourceLayer !== undefined
-          ? { selectionSourceLayer }
-          : {}),
+        selections,
+        selectionSourceLayers,
         ...(opts.ignoreSelectionFrom !== undefined
           ? { ignoreSelectionFrom: opts.ignoreSelectionFrom }
           : {}),
@@ -574,8 +668,7 @@ function useSourceScope(
       parentWhereKey,
       parent?.id,
       source?.id,
-      selectionSourceLayer?.dataLayerId,
-      selectionSourceLayer?.layerKey,
+      layersKey,
       opts.ignoreSelectionFrom,
     ],
   );
@@ -719,6 +812,7 @@ export function CustomRuntimeClient({
 }: Props) {
   const fmt = useFormat();
   const t = useT();
+  const tabStyle = pageTabClasses(isThemedHeader(app.header));
   // Multi-page support (#342). Track which page is showing; render
   // only that page's widgets, but seed map state from EVERY page so
   // a Map's layer toggles persist when the user switches pages and
@@ -1001,23 +1095,18 @@ export function CustomRuntimeClient({
   // Cross-filter selection. Deliberately not in the URL: it is a
   // reading gesture, and a shared link should open the app the author
   // published rather than whatever the sender last clicked.
-  const [crossFilter, setCrossFilter] =
-    useState<CrossFilterSelection | null>(null);
+  const [crossFilters, setCrossFilters] =
+    useState<CrossFilterSelection[]>(NO_SELECTIONS);
   const crossFilterCtx = useMemo<CrossFilterCtx>(
     () => ({
-      selection: crossFilter,
-      toggle: (next) =>
-        setCrossFilter((cur) =>
-          cur &&
-          cur.widgetId === next.widgetId &&
-          cur.field === next.field &&
-          cur.value === next.value
-            ? null
-            : next,
-        ),
-      clear: () => setCrossFilter(null),
+      selections: crossFilters,
+      selection: latestSelection(crossFilters),
+      toggle: (next) => setCrossFilters((cur) => toggleSelection(cur, next)),
+      setFor: (widgetId, next) =>
+        setCrossFilters((cur) => setSelection(cur, widgetId, next)),
+      clear: () => setCrossFilters(NO_SELECTIONS),
     }),
-    [crossFilter],
+    [crossFilters],
   );
 
   return (
@@ -1107,23 +1196,14 @@ export function CustomRuntimeClient({
         (app.header?.title?.trim() ||
           app.header?.subtitle?.trim() ||
           app.header) ? (
-          <header className="shrink-0 border-b border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-4 py-3">
-            <h1 className="text-balance text-lg font-semibold leading-tight text-[hsl(var(--app-ink-0))]">
-              {app.header?.title?.trim() || itemTitle}
-            </h1>
-            {app.header?.subtitle?.trim() ? (
-              <p className="mt-0.5 text-xs leading-snug text-[hsl(var(--app-muted))]">
-                {app.header.subtitle}
-              </p>
-            ) : null}
-          </header>
+          <AppHeaderBar header={app.header} itemTitle={itemTitle} />
         ) : null}
 
         {/* Page tabs (#342). Hidden when the app has only one page so
             single-page apps stay chrome-free. */}
         {app.pages.length > 1 && (
           <nav
-            className="flex shrink-0 items-end gap-0 overflow-x-auto border-b border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-3"
+            className={tabStyle.nav}
             aria-label={t('customRuntime.chrome.appPagesAria')}
           >
             {app.pages.map((p, i) => {
@@ -1134,17 +1214,13 @@ export function CustomRuntimeClient({
                   type="button"
                   onClick={() => setActivePageIdx(i)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative px-3 py-2 text-sm font-medium transition-colors ${
-                    active
-                      ? 'text-[hsl(var(--app-ink-0))]'
-                      : 'text-[hsl(var(--app-muted))] hover:text-[hsl(var(--app-ink-1))]'
-                  }`}
+                  className={tabStyle.tab(active)}
                 >
                   {p.title}
                   {active && (
                     <span
                       aria-hidden
-                      className="pointer-events-none absolute -bottom-px left-2 right-2 h-0.5 rounded-full bg-[hsl(var(--app-ink-0))]"
+                      className={tabStyle.underline}
                     />
                   )}
                 </button>
@@ -2084,6 +2160,8 @@ function renderWidget(widget: CustomWidget): React.ReactNode {
       return <ChartWidgetRender widget={widget} />;
     case 'indicator':
       return <IndicatorWidgetRender widget={widget} />;
+    case 'feature-list':
+      return <FeatureListWidgetRender widget={widget} />;
     case 'filter':
       return <FilterWidgetRender widget={widget} />;
     case 'search':
@@ -2170,26 +2248,19 @@ function MapWidgetRender({ widget }: { widget: CustomWidget }) {
     if (ctx) ctx.registerRef(widget.id, ref as RefObject<MapCanvasHandle | null>);
   }, [ctx, widget.id]);
 
-  const { selection } = useContext(CrossFilterContext);
+  const { selections } = useContext(CrossFilterContext);
+  const selection = latestSelection(selections);
   const sourcesById = useContext(AppSourcesContext);
   const state = ctx?.states[widget.id];
-  const target =
-    selection && ctx
-      ? ctx.resolvedTargets.find((t) => t.sourceId === selection.sourceId)
-      : undefined;
-  // Layers drawn from a source that RELATES to the selection's
-  // source. They cannot be narrowed by an expression over the tile,
-  // so the predicate goes onto their relate and travels with the tile
+  // Layers drawn from a source that RELATES to a selection's source
+  // cannot be narrowed by an expression over the tile, so the
+  // predicate goes onto their relate and travels with the tile
   // request instead. See applySelectionToLayers.
   //
   // Keyed on resolvedTargets, not the whole context: the context
   // changes on every pan, and a fresh array here re-ran the layer
   // projection below and MapCanvas's overlay sync with it.
   const resolvedTargets = ctx?.resolvedTargets;
-  const relatedLayerIds = useMemo(
-    () => relatedLayerIdsFor(selection, resolvedTargets, sourcesById),
-    [selection, resolvedTargets, sourcesById],
-  );
 
   // #77: fly to the union extent of the filtered features when a
   // selection lands. On by default, off via the widget's
@@ -2202,9 +2273,14 @@ function MapWidgetRender({ widget }: { widget: CustomWidget }) {
   const zoomEnabled =
     widget.config.kind === 'map' && widget.config.zoomToSelection !== false;
   const appAtForZoom = appAt;
-  const selZoomKey = selection ? JSON.stringify(selection) : '';
+  const selZoomKey = selections.length > 0 ? JSON.stringify(selections) : '';
+  // Zoom when a filter is added or changed, not when one is taken
+  // off: clearing leaves the reader where they were (below).
+  const lastSelCount = useRef(0);
   useEffect(() => {
-    if (!zoomEnabled || !selection || !ctx) return;
+    const shrank = selections.length < lastSelCount.current;
+    lastSelCount.current = selections.length;
+    if (!zoomEnabled || !selection || !ctx || shrank) return;
     const selSource = sourcesById[selection.sourceId];
     if (!selSource) return;
     // Only when this map draws that source's layer: flying a map
@@ -2219,8 +2295,10 @@ function MapWidgetRender({ widget }: { widget: CustomWidget }) {
       ...(selSource.via && sourcesById[selSource.via.sourceId]
         ? { parent: sourcesById[selSource.via.sourceId] }
         : {}),
-      selection,
-      selectionSourceLayer: selSource.layer,
+      selections,
+      selectionSourceLayers: Object.fromEntries(
+        selections.map((sel) => [sel.sourceId, sourcesById[sel.sourceId]?.layer]),
+      ),
     });
     const ctrl = new AbortController();
     void fetchFilteredExtent({
@@ -2267,16 +2345,17 @@ function MapWidgetRender({ widget }: { widget: CustomWidget }) {
   // Keyed on the state, every pan with a selection active rebuilt
   // the array and re-synced every overlay.
   const baseLayers = state?.mapData.layers;
-  const targetLayerId = target?.mapLayer.id;
   const projectedLayers = useMemo(() => {
     const base = baseLayers ?? [];
-    return applySelectionToLayers({
+    return applySelectionsToLayers({
       layers: base,
-      targetLayerId,
-      relatedLayerIds,
-      selection,
+      selections,
+      resolvedTargets,
+      sourcesById,
     }) as MapLayer[];
-  }, [baseLayers, selection, targetLayerId, relatedLayerIds]);
+    // `selections` is state in the provider, so its identity only
+    // changes when a selection does.
+  }, [baseLayers, selections, resolvedTargets, sourcesById]);
   const mapData = useMemo(() => {
     if (!state) return null;
     // Identity is the signal that nothing applied; returning the
@@ -2910,7 +2989,7 @@ function LayerRowKebabMenu({
       <button
         type="button"
         onClick={openMenu}
-        aria-label={`Actions for ${layer.title}`}
+        aria-label={t('customRuntime.a11y.actionsFor', { title: layer.title })}
         title={t('customRuntime.common.moreActions')}
         className="inline-flex h-5 w-5 items-center justify-center rounded text-[hsl(var(--app-muted))] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[hsl(var(--app-surface-1))] hover:text-[hsl(var(--app-ink-1))]"
       >
@@ -2922,7 +3001,7 @@ function LayerRowKebabMenu({
         <div
           ref={menuRef}
           role="menu"
-          aria-label={`Actions for ${layer.title}`}
+          aria-label={t('customRuntime.a11y.actionsFor', { title: layer.title })}
           style={{
             position: 'fixed',
             left: pos.x,
@@ -3216,8 +3295,7 @@ function LayerPropertiesDialog({
           </dd>
         </dl>
         <p className="border-t border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-0))] px-4 py-2 text-2xs italic text-[hsl(var(--app-muted))]">
-          Properties shown here are session-only. Refreshing the
-          page resets them.
+          {t('customRuntime.symbologyDialog.propertiesSessionOnly')}
         </p>
       </DialogContent>
     </Dialog>
@@ -3400,7 +3478,7 @@ function LegendWidgetRender({ widget }: { widget: CustomWidget }) {
         <p className="p-2 text-xs italic text-[hsl(var(--app-muted))]">{t('customRuntime.empty.noBoundMap')}</p>
       ) : layers.length === 0 ? (
         <p className="p-2 text-xs italic text-[hsl(var(--app-muted))]">
-          Nothing visible to describe.
+          {t('customRuntime.empty.nothingVisibleDescribe')}
         </p>
       ) : (
         <>
@@ -3599,7 +3677,7 @@ function SearchWidgetRender({ widget }: { widget: CustomWidget }) {
     return (
       <WidgetFrame icon={SearchIcon} title={t('customRuntime.widgets.search')}>
         <p className="p-3 text-xs italic text-[hsl(var(--app-muted))]">
-          Bind to a Map widget to enable.
+          {t('customRuntime.empty.bindMapToEnableSearch')}
         </p>
       </WidgetFrame>
     );
@@ -3933,7 +4011,7 @@ function PrintWidgetRender({ widget }: { widget: CustomWidget }) {
             className="inline-flex items-center gap-1.5 rounded-md border border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-3 py-1.5 text-xs font-medium text-[hsl(var(--app-ink-1))] hover:bg-[hsl(var(--app-surface-2))] disabled:opacity-50"
           >
             <Printer className="h-3.5 w-3.5" />
-            Browser print
+            {t('customRuntime.common.browserPrint')}
           </button>
         </div>
       </WidgetFrame>
@@ -4585,33 +4663,30 @@ function AttributeTableWidgetRender({ widget }: { widget: CustomWidget }) {
   // The consequence was that this table, which reads map state, kept
   // listing the rows the map had just hidden, with no caption saying
   // so. Both surfaces now project the selection the same way.
-  const { selection: crossFilter } = useContext(CrossFilterContext);
-  const selectionTarget =
-    crossFilter && ctx
-      ? ctx.resolvedTargets.find((t) => t.sourceId === crossFilter.sourceId)
-      : undefined;
-  // When the selection targets THIS widget's own source, the scope's
-  // `where` already carries its clauses (resolveSourceScope composes
+  const { selections: crossFilters } = useContext(CrossFilterContext);
+  // A selection that targets THIS widget's own source already has its
+  // clauses in the scope's `where` (resolveSourceScope composes
   // them), so projecting it onto the layer as well would send the
   // same predicate twice. Selections on OTHER sources still project
   // onto their layer, which is what narrows the picker's other rows.
-  const selectionInScope = Boolean(
-    crossFilter &&
-      source &&
-      (crossFilter.sourceId === source.id ||
-        // #77: the resolver now applies a same-layer selection to
-        // this source's scope, so the layer projection must skip it
-        // in the same cases or the clauses are sent twice.
-        (() => {
-          const selLayer = ctx?.resolvedTargets.find(
-            (t) => t.sourceId === crossFilter.sourceId,
-          );
-          return (
-            selLayer !== undefined &&
-            selLayer.dataLayerId === source.layer.dataLayerId &&
-            selLayer.layerKey === source.layer.layerKey
-          );
-        })()),
+  // #77: the resolver also applies a same-layer selection to this
+  // source's scope, so the projection skips it in the same cases.
+  const appSourcesById = useContext(AppSourcesContext);
+  const resolvedTargets = ctx?.resolvedTargets;
+  const sourceOrder = ctx?.sourceOrder;
+  const boundLayers = boundMapState?.mapData.layers;
+  const inScope = useCallback(
+    (sel: CrossFilterSelection): boolean => {
+      if (!source) return false;
+      if (sel.sourceId === source.id) return true;
+      const selLayer = resolvedTargets?.find((t) => t.sourceId === sel.sourceId);
+      return (
+        selLayer !== undefined &&
+        selLayer.dataLayerId === source.layer.dataLayerId &&
+        selLayer.layerKey === source.layer.layerKey
+      );
+    },
+    [source, resolvedTargets],
   );
 
   // Layers shown in the table's layer-picker dropdown. Bound to a
@@ -4619,29 +4694,20 @@ function AttributeTableWidgetRender({ widget }: { widget: CustomWidget }) {
   // to queryable ones internally). Unbound: just the configured
   // target as a synthetic single-layer array.
   //
-  // Layers related to the selection's source are narrowed through
-  // their relate, the same as on the map (relatedLayerIdsFor); the
-  // table used to skip that and list rows the map had hidden.
+  // Layers related to a selection's source are narrowed through
+  // their relate, the same as on the map (applySelectionsToLayers);
+  // the table used to skip that and list rows the map had hidden.
   //
   // Keyed on the pieces it reads rather than the whole map state and
   // context, which change on every pan.
-  const appSourcesById = useContext(AppSourcesContext);
-  const resolvedTargets = ctx?.resolvedTargets;
-  const sourceOrder = ctx?.sourceOrder;
-  const boundLayers = boundMapState?.mapData.layers;
-  const tableRelatedLayerIds = useMemo(
-    () => relatedLayerIdsFor(crossFilter, resolvedTargets, appSourcesById),
-    [crossFilter, resolvedTargets, appSourcesById],
-  );
-  const selectionTargetLayerId = selectionTarget?.mapLayer.id;
   const layers = useMemo<MapLayer[]>(() => {
-    const projectTargetId = selectionInScope ? null : selectionTargetLayerId;
     if (boundLayers) {
-      return applySelectionToLayers({
+      return applySelectionsToLayers({
         layers: boundLayers,
-        targetLayerId: projectTargetId,
-        relatedLayerIds: tableRelatedLayerIds,
-        selection: crossFilter,
+        selections: crossFilters,
+        resolvedTargets,
+        sourcesById: appSourcesById,
+        skipTarget: inScope,
       }) as MapLayer[];
     }
     if (!resolvedTargets || !sourceOrder) return [];
@@ -4653,11 +4719,12 @@ function AttributeTableWidgetRender({ widget }: { widget: CustomWidget }) {
           : undefined;
     const target = resolvedTargets.find((t) => t.sourceId === ownId);
     if (!target) return [];
-    return applySelectionToLayers({
+    return applySelectionsToLayers({
       layers: [target.mapLayer],
-      targetLayerId: projectTargetId,
-      relatedLayerIds: tableRelatedLayerIds,
-      selection: crossFilter,
+      selections: crossFilters,
+      resolvedTargets,
+      sourcesById: appSourcesById,
+      skipTarget: inScope,
     }) as MapLayer[];
   }, [
     boundLayers,
@@ -4665,10 +4732,9 @@ function AttributeTableWidgetRender({ widget }: { widget: CustomWidget }) {
     sourceOrder,
     cfg.sourceId,
     cfg.targetIndex,
-    crossFilter,
-    selectionTargetLayerId,
-    selectionInScope,
-    tableRelatedLayerIds,
+    crossFilters,
+    appSourcesById,
+    inScope,
   ]);
 
   // Selection state. Shared with the bound map when present; the
@@ -5048,6 +5114,7 @@ function renderInline(s: string): React.ReactNode {
  */
 function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   const t = useT();
+  const needsSource = useNeedsSourceText('noTarget');
   // The label for features with no value. It names the bar and is what a
   // click compares against, so the same text is used for both.
   const noValueLabel = t('customRuntime.common.noValue');
@@ -5090,7 +5157,9 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   // filtered itself to the bar you clicked would collapse to a single
   // bar and lose the context that made the click meaningful. The
   // author's own predicate on the source still applies either way.
-  const { selection, toggle } = useContext(CrossFilterContext);
+  const { selections, toggle } = useContext(CrossFilterContext);
+  // This chart's own published selection, if it holds one.
+  const selection = selections.find((sel) => sel.widgetId === widget.id) ?? null;
   // `scope` already resolves as if this widget's own selection did not
   // exist (ignoreSelectionFrom above), so there is nothing left to
   // swap out here: the author's predicate, the viewport and the
@@ -5122,7 +5191,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
         loading: false,
         rows: [],
         truncated: false,
-        error: t('customRuntime.empty.noTarget'),
+        error: needsSource,
       });
       return;
     }
@@ -5471,6 +5540,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
  */
 function IndicatorWidgetRender({ widget }: { widget: CustomWidget }) {
   const t = useT();
+  const needsSource = useNeedsSourceText('noLayerBound');
   if (widget.config.kind !== 'indicator') return null;
   const ctx = useContext(CustomMapsContext);
   const appAt = useAppTime();
@@ -5481,7 +5551,6 @@ function IndicatorWidgetRender({ widget }: { widget: CustomWidget }) {
   const scope = useSourceScope(source);
   const followId = source?.followMapWidgetId || undefined;
   const bboxKey = scope.bbox ? scope.bbox.join(',') : '';
-  const { selection } = useContext(CrossFilterContext);
   const where = scope.where;
   const whereKey = where ? JSON.stringify(where) : '';
   // #77: same missing dependency as the chart's; see the note there.
@@ -5497,7 +5566,7 @@ function IndicatorWidgetRender({ widget }: { widget: CustomWidget }) {
 
   useEffect(() => {
     if (!target) {
-      setState({ loading: false, value: null, error: t('customRuntime.empty.noLayerBound') });
+      setState({ loading: false, value: null, error: needsSource });
       return;
     }
     if (aggregate !== 'count' && !valueField) {
@@ -5630,6 +5699,364 @@ function IndicatorWidgetRender({ widget }: { widget: CustomWidget }) {
       </div>
     </WidgetFrame>
     </SuppressFrameHeaderContext.Provider>
+  );
+}
+
+/**
+ * Feature list widget (#851): the source's features as a scrolling
+ * list, one row per feature.
+ *
+ * Reads `/features-page` with the same scope the chart, the indicator
+ * and the attribute table resolve (the author's filter, the relate,
+ * the follow-the-map extent, the page cross-filter, the time slider),
+ * so the rows are the caller's rows. The endpoint takes a limit and no
+ * offset, so scrolling to the end re-reads with a larger limit up to
+ * the server ceiling, and the foot of the list says when that ceiling
+ * is reached rather than stopping without a word.
+ *
+ * Clicking a row flies the bound map to the feature and opens its
+ * popup; hovering a row outlines the feature on the map. Geometry is
+ * fetched per row on demand because the page read carries none.
+ */
+function FeatureListWidgetRender({ widget }: { widget: CustomWidget }) {
+  const t = useT();
+  const needsSource = useNeedsSourceText('noLayerBound');
+  const locale = useLocale();
+  if (widget.config.kind !== 'feature-list') return null;
+  const ctx = useContext(CustomMapsContext);
+  const appAt = useAppTime();
+  const refreshTick = useWidgetRefresh(widget);
+  const cfg = widget.config;
+  const source = useWidgetSource(cfg);
+  const target = useWidgetTarget(cfg);
+  const scope = useSourceScope(source);
+  const bboxKey = scope.bbox ? scope.bbox.join(',') : '';
+  const where = scope.where;
+  const whereKey = where ? JSON.stringify(where) : '';
+  const viaKey = scope.via ? JSON.stringify(scope.via) : '';
+  const pageSize = clampPageSize(cfg.pageSize);
+  const sortField = cfg.sortField || cfg.titleField || undefined;
+  const sortDir = cfg.sortDir === 'desc' ? 'desc' : 'asc';
+
+  // One key for everything that changes WHICH rows the list shows.
+  // A change resets the list to its first page; scrolling only raises
+  // the limit under the same key.
+  const inputsKey = [
+    target ? `${target.dataLayerId}/${target.layerKey}` : '',
+    bboxKey,
+    whereKey,
+    viaKey,
+    appAt ?? '',
+    sortField ?? '',
+    sortDir,
+    refreshTick,
+    pageSize,
+  ].join('|');
+  const [pager, setPager] = useState<{ key: string; limit: number }>({
+    key: inputsKey,
+    limit: pageSize,
+  });
+  const limit = pager.key === inputsKey ? pager.limit : pageSize;
+
+  const [state, setState] = useState<{
+    loading: boolean;
+    rows: Array<{ id: string; properties: Record<string, unknown> }>;
+    truncated: boolean;
+    error: string | null;
+  }>({ loading: true, rows: [], truncated: false, error: null });
+
+  useEffect(() => {
+    if (!target) {
+      setState({ loading: false, rows: [], truncated: false, error: needsSource });
+      return;
+    }
+    const controller = new AbortController();
+    setState((s) => ({ ...s, loading: true, error: null }));
+    void (async () => {
+      try {
+        const params = buildFeatureListParams({
+          limit,
+          bbox: bboxKey
+            ? (bboxKey.split(',').map(Number) as [number, number, number, number])
+            : undefined,
+          where: whereKey || undefined,
+          via: viaKey || undefined,
+          asOf: appAt,
+          sortField,
+          sortDir,
+        });
+        const res = await fetch(
+          `/api/portal/items/${encodeURIComponent(target.dataLayerId)}/layers/${encodeURIComponent(target.layerKey)}/features-page?${params.toString()}`,
+          { signal: controller.signal },
+        );
+        if (!res.ok) {
+          throw new Error(await parseApiError(res, t('customRuntime.errors.couldNotLoadData')));
+        }
+        const body = (await res.json()) as {
+          features?: Array<{ id: string; properties?: Record<string, unknown> }>;
+          truncated?: boolean;
+        };
+        setState({
+          loading: false,
+          rows: (body.features ?? []).map((f) => ({ id: f.id, properties: f.properties ?? {} })),
+          truncated: body.truncated === true,
+          error: null,
+        });
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setState((s) => ({
+          ...s,
+          loading: false,
+          error: err instanceof Error ? err.message : t('customRuntime.errors.couldNotLoadData'),
+        }));
+      }
+    })();
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, limit, inputsKey]);
+
+  // Scrolling to the end asks for the next page.
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const endRef = useRef<HTMLLIElement | null>(null);
+  const more = nextLimit(limit, pageSize, state.truncated);
+  useEffect(() => {
+    const el = endRef.current;
+    if (!el || more === null || state.loading) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setPager({ key: inputsKey, limit: more });
+        }
+      },
+      { root: listRef.current, rootMargin: '120px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [more, state.loading, inputsKey]);
+
+  // ---- map interaction ----------------------------------------------
+  const mapWidgetId =
+    cfg.mapWidgetId && ctx?.states[cfg.mapWidgetId]
+      ? cfg.mapWidgetId
+      : Object.keys(ctx?.states ?? {})[0];
+  const popupRef = useRef<maplibregl.Popup | null>(null);
+  const hoverTimer = useRef<number | null>(null);
+  const geometryCache = useRef<Map<string, GeoJSON.Geometry | null>>(new Map());
+  const hlSourceId = `gg-feature-list-hl-${widget.id}`;
+
+  const clearHighlight = useCallback(() => {
+    if (hoverTimer.current !== null) {
+      window.clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+    const map = mapWidgetId ? ctx?.maps[mapWidgetId] : null;
+    const src = map?.getSource(hlSourceId) as maplibregl.GeoJSONSource | undefined;
+    src?.setData({ type: 'FeatureCollection', features: [] });
+  }, [ctx, mapWidgetId, hlSourceId]);
+
+  // Leaving the page takes the outline and the popup with it. This
+  // must run on unmount only: the maps context changes on every map
+  // move, and a cleanup keyed to it would close the popup the click
+  // just opened.
+  const clearHighlightRef = useRef(clearHighlight);
+  clearHighlightRef.current = clearHighlight;
+  useEffect(
+    () => () => {
+      clearHighlightRef.current();
+      popupRef.current?.remove();
+    },
+    [],
+  );
+
+  const geometryOf = useCallback(
+    async (rowId: string): Promise<{ geometry: GeoJSON.Geometry; properties: Record<string, unknown> } | null> => {
+      if (!target) return null;
+      return fetchFeatureFromServer(
+        target.dataLayerId,
+        target.layerKey,
+        rowId,
+        t('customRuntime.featureList.loadFailed'),
+      );
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [target],
+  );
+
+  const outline = useCallback(
+    (rowId: string) => {
+      const map = mapWidgetId ? ctx?.maps[mapWidgetId] : null;
+      if (!map || !map.isStyleLoaded()) return;
+      if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
+      hoverTimer.current = window.setTimeout(() => {
+        void (async () => {
+          let geometry = geometryCache.current.get(rowId);
+          if (geometry === undefined) {
+            try {
+              geometry = (await geometryOf(rowId))?.geometry ?? null;
+            } catch {
+              geometry = null;
+            }
+            if (geometryCache.current.size > 200) geometryCache.current.clear();
+            geometryCache.current.set(rowId, geometry);
+          }
+          if (!geometry) return;
+          const data: GeoJSON.FeatureCollection = {
+            type: 'FeatureCollection',
+            features: [{ type: 'Feature', geometry, properties: {} }],
+          };
+          const existing = map.getSource(hlSourceId) as maplibregl.GeoJSONSource | undefined;
+          if (existing) {
+            existing.setData(data);
+            return;
+          }
+          map.addSource(hlSourceId, { type: 'geojson', data });
+          const accent = 'hsl(217 91% 55%)';
+          map.addLayer({
+            id: `${hlSourceId}-fill`,
+            type: 'fill',
+            source: hlSourceId,
+            filter: ['==', ['geometry-type'], 'Polygon'],
+            paint: { 'fill-color': accent, 'fill-opacity': 0.18 },
+          });
+          map.addLayer({
+            id: `${hlSourceId}-line`,
+            type: 'line',
+            source: hlSourceId,
+            filter: ['!=', ['geometry-type'], 'Point'],
+            paint: { 'line-color': accent, 'line-width': 3 },
+          });
+          map.addLayer({
+            id: `${hlSourceId}-point`,
+            type: 'circle',
+            source: hlSourceId,
+            filter: ['==', ['geometry-type'], 'Point'],
+            paint: {
+              'circle-radius': 11,
+              'circle-color': accent,
+              'circle-opacity': 0.25,
+              'circle-stroke-color': accent,
+              'circle-stroke-width': 2,
+            },
+          });
+        })();
+      }, 120);
+    },
+    [ctx, mapWidgetId, hlSourceId, geometryOf],
+  );
+
+  const [clickError, setClickError] = useState<string | null>(null);
+  const openRow = useCallback(
+    async (rowId: string) => {
+      if (!ctx || !mapWidgetId || !target) return;
+      setClickError(null);
+      try {
+        const feature = await geometryOf(rowId);
+        if (!feature) return;
+        const bb = geometryBbox(feature.geometry);
+        if (!bb) return;
+        ctx.flyTo(mapWidgetId, zoomBox(bb));
+        const map = ctx.maps[mapWidgetId];
+        const layer =
+          ctx.states[mapWidgetId]?.mapData.layers.find((l) => l.id === target.mapLayer.id) ??
+          target.mapLayer;
+        popupRef.current?.remove();
+        popupRef.current = null;
+        if (map && layer.popup.enabled && layer.effective?.query !== false) {
+          const labels =
+            layer.source.kind === 'data-layer'
+              ? await loadPopupCodeLabels(layer.source.itemId, layer.source.layerKey)
+              : undefined;
+          popupRef.current = new maplibregl.Popup({ closeOnClick: true, maxWidth: '320px' })
+            .setLngLat([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2])
+            .setHTML(renderPopupHtml(layer, feature.properties, locale, labels))
+            .addTo(map);
+        }
+      } catch (err) {
+        setClickError(err instanceof Error ? err.message : t('customRuntime.featureList.loadFailed'));
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ctx, mapWidgetId, target, geometryOf, locale],
+  );
+
+  const caption = cfg.label?.trim() || target?.title || t('customRuntime.widgets.featureList');
+  const footer = listFooter({
+    loading: state.loading,
+    rows: state.rows.length,
+    limit,
+    truncated: state.truncated,
+  });
+
+  return (
+    <WidgetFrame icon={ListIcon} title={caption}>
+      {state.error ? (
+        <p className="p-3 text-xs text-[hsl(var(--app-danger))]">{state.error}</p>
+      ) : state.rows.length === 0 && !state.loading ? (
+        <p className="p-3 text-xs italic text-[hsl(var(--app-muted))]">
+          {t('customRuntime.featureList.empty')}
+        </p>
+      ) : (
+        <ul
+          ref={listRef}
+          aria-busy={state.loading}
+          aria-label={caption}
+          className={`min-h-0 flex-1 divide-y divide-[hsl(var(--app-border))] overflow-auto ${
+            state.loading && state.rows.length > 0 ? 'opacity-60' : ''
+          }`}
+        >
+          {state.rows.map((row) => {
+            const title = rowTitle(cfg, row.properties) ?? t('customRuntime.featureList.untitled');
+            const sub = rowSubtitle(cfg, row.properties);
+            return (
+              <li key={row.id}>
+                <button
+                  type="button"
+                  onClick={() => void openRow(row.id)}
+                  onMouseEnter={() => outline(row.id)}
+                  onMouseLeave={clearHighlight}
+                  onFocus={() => outline(row.id)}
+                  onBlur={clearHighlight}
+                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-[hsl(var(--app-surface-2))] focus-visible:bg-[hsl(var(--app-surface-2))] focus-visible:outline-hidden"
+                >
+                  {target ? (
+                    <span className="flex w-5 shrink-0 items-center justify-center" aria-hidden>
+                      <LayerSwatch
+                        layer={target.mapLayer}
+                        geometryType={target.geometryType as LayerGeometryType | undefined}
+                      />
+                    </span>
+                  ) : null}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-[hsl(var(--app-ink-0))]">
+                      {title}
+                    </span>
+                    {sub ? (
+                      <span className="block truncate text-xs text-[hsl(var(--app-muted))]">{sub}</span>
+                    ) : null}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+          <li ref={endRef} aria-hidden className="h-px" />
+          {footer === 'loading-more' ? (
+            <li className="px-3 py-2 text-center text-2xs text-[hsl(var(--app-muted))]">
+              {t('customRuntime.common.loading')}
+            </li>
+          ) : null}
+          {footer === 'ceiling' ? (
+            <li className="px-3 py-2 text-center text-2xs italic text-[hsl(var(--app-muted))]">
+              {t('customRuntime.featureList.ceiling', { count: String(state.rows.length) })}
+            </li>
+          ) : null}
+        </ul>
+      )}
+      {clickError ? (
+        <p role="alert" className="border-t border-[hsl(var(--app-border))] p-2 text-2xs text-[hsl(var(--app-danger))]">
+          {clickError}
+        </p>
+      ) : null}
+    </WidgetFrame>
   );
 }
 
@@ -6132,20 +6559,32 @@ function ChartPlot({
  * sentinel scheme for the null bucket collides with some legal
  * value eventually. The index round-trips exactly.
  *
- * One selection page-wide is the existing model: picking here
- * replaces a chart's selection and vice versa, and the control
- * renders as inactive when another widget owns the page's
- * selection.
+ * A pick here STACKS with every other filter widget and with a
+ * chart click (#852): the page narrows to rows every one of them
+ * allows. Picking again replaces only this widget's own pick.
  */
 function FilterWidgetRender({ widget }: { widget: CustomWidget }) {
-  const t = useT();
   if (widget.config.kind !== 'filter') return null;
+  return widget.config.mode === 'compare' ? (
+    <FilterCompareControl widget={widget} cfg={widget.config} />
+  ) : (
+    <FilterValuesControl widget={widget} cfg={widget.config} />
+  );
+}
+
+function FilterValuesControl({
+  widget,
+  cfg,
+}: {
+  widget: CustomWidget;
+  cfg: Extract<CustomWidget['config'], { kind: 'filter' }>;
+}) {
+  const t = useT();
   const fmt = useFormat();
-  const cfg = widget.config;
   const source = useWidgetSource(cfg);
   const target = useWidgetTarget(cfg);
   const scope = useSourceScope(source, { ignoreSelectionFrom: widget.id });
-  const { selection, toggle } = useContext(CrossFilterContext);
+  const { selections, toggle } = useContext(CrossFilterContext);
   const appAt = useAppTime();
   const refreshTick = useWidgetRefresh(widget);
 
@@ -6209,7 +6648,7 @@ function FilterWidgetRender({ widget }: { widget: CustomWidget }) {
   }, [target, field, bboxKey, whereKey, viaKey, appAt, refreshTick, cfg.maxOptions]);
 
   const label = cfg.label?.trim() || field;
-  const mine = selection && selection.widgetId === widget.id ? selection : null;
+  const mine = selections.find((sel) => sel.widgetId === widget.id) ?? null;
   const activeIndex = mine
     ? state.options.findIndex((o) => o.value === mine.value)
     : -1;
@@ -6224,6 +6663,7 @@ function FilterWidgetRender({ widget }: { widget: CustomWidget }) {
         field,
         value: opt.value,
         label: `${label}: ${display}`,
+        stack: true,
       });
     },
     [source, toggle, widget.id, field, label, t],
@@ -6322,6 +6762,268 @@ function FilterWidgetRender({ widget }: { widget: CustomWidget }) {
   );
 }
 
+/**
+ * The filter widget in compare mode (#852): the reader types a value
+ * and picks how to compare it, and the result is published as a
+ * stacking selection whose clauses come from `compileCompare`.
+ *
+ * What goes out is decided when the reader COMMITS (Enter, leaving the
+ * box, or changing the comparison), not on every keystroke: each
+ * published change re-reads every widget bound to the source, and a
+ * half typed 15 is not a threshold. An empty or unusable value removes
+ * the filter, so clearing the box and pressing Enter is how a reader
+ * turns it off.
+ *
+ * The field's type decides what is offered, and comes from the layer
+ * schema rather than the widget's config, so a field that changes
+ * type in the layer changes the control with it.
+ */
+function FilterCompareControl({
+  widget,
+  cfg,
+}: {
+  widget: CustomWidget;
+  cfg: Extract<CustomWidget['config'], { kind: 'filter' }>;
+}) {
+  const t = useT();
+  const source = useWidgetSource(cfg);
+  const target = useWidgetTarget(cfg);
+  const { selections, setFor } = useContext(CrossFilterContext);
+  const field = cfg.field?.trim() ?? '';
+  const schema = useLayerSchema(target?.dataLayerId ?? '', target?.layerKey ?? '');
+  const fieldType = schema.fields.find((f) => f.name === field)?.type;
+  const kind = compareKindOf(fieldType);
+  const ops = compareOpsFor(kind);
+  const label = cfg.label?.trim() || field;
+  const mine = selections.find((sel) => sel.widgetId === widget.id) ?? null;
+
+  // The comparison the author fixed, else the reader's choice. An
+  // author's choice the field's type does not offer is ignored rather
+  // than shown as a control that cannot work.
+  const fixedOp = cfg.operator && ops.includes(cfg.operator) ? cfg.operator : null;
+  const [pickedOp, setPickedOp] = useState<FilterCompareOp>(fixedOp ?? ops[0] ?? 'eq');
+  const op: FilterCompareOp = fixedOp ?? (ops.includes(pickedOp) ? pickedOp : (ops[0] ?? 'eq'));
+  const [a, setA] = useState('');
+  const [b, setB] = useState('');
+
+  const chipText = useCallback(
+    (op2: FilterCompareOp, c: { a: string; b?: string }): string => {
+      const key = {
+        eq: 'chipEq',
+        ne: 'chipNe',
+        gt: 'chipGt',
+        gte: 'chipGte',
+        lt: 'chipLt',
+        lte: 'chipLte',
+        between: 'chipBetween',
+        contains: 'chipContains',
+        'year-in': 'chipYearIn',
+        'year-from': 'chipYearFrom',
+      }[op2];
+      return t(`customRuntime.filterCompare.${key}` as 'customRuntime.filterCompare.chipEq', {
+        field: label,
+        a: c.a,
+        b: c.b ?? '',
+      });
+    },
+    [t, label],
+  );
+
+  // Publish this comparison, or take the filter off when it does not
+  // compile (an empty or unusable value).
+  const commit = useCallback(
+    (nextOp: FilterCompareOp, va: string, vb: string) => {
+      if (!source || !field) return;
+      const c = compileCompare({ field, kind, op: nextOp, a: va, b: vb });
+      if (!c) {
+        setFor(widget.id, null);
+        return;
+      }
+      setFor(widget.id, {
+        widgetId: widget.id,
+        sourceId: source.id,
+        field,
+        value: `${nextOp}|${c.a}|${c.b ?? ''}`,
+        label: chipText(nextOp, c),
+        clauses: c.clauses,
+        stack: true,
+      });
+    },
+    [source, field, kind, setFor, widget.id, chipText],
+  );
+
+  // Another widget cleared the page (or this widget's own selection
+  // went away): the boxes follow, or they would show a filter that is
+  // no longer on.
+  const hadMine = useRef(false);
+  useEffect(() => {
+    if (hadMine.current && !mine) {
+      setA('');
+      setB('');
+    }
+    hadMine.current = Boolean(mine);
+  }, [mine]);
+
+  // The type loads after the widget mounts: a typed value the new
+  // kind does not accept would sit in the box and filter nothing.
+  const kindRef = useRef(kind);
+  useEffect(() => {
+    if (kindRef.current !== kind) {
+      kindRef.current = kind;
+      setA('');
+      setB('');
+      setFor(widget.id, null);
+    }
+  }, [kind, setFor, widget.id]);
+
+  if (!target || !field) {
+    return (
+      <p className="p-3 text-xs italic text-[hsl(var(--app-muted))]">
+        {t('customRuntime.chrome.configure')} the widget&rsquo;s layer and field to offer a
+        filter.
+      </p>
+    );
+  }
+
+  const inputClass =
+    'w-full min-w-0 rounded-md border border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-2 py-1 text-sm text-[hsl(var(--app-ink-0))]';
+  const opLabel = (o: FilterCompareOp): string =>
+    t(
+      `customRuntime.filterCompare.${
+        {
+          eq: 'opEq',
+          ne: 'opNe',
+          gt: 'opGt',
+          gte: 'opGte',
+          lt: 'opLt',
+          lte: 'opLte',
+          between: 'opBetween',
+          contains: 'opContains',
+          'year-in': 'opYearIn',
+          'year-from': 'opYearFrom',
+        }[o]
+      }` as 'customRuntime.filterCompare.opEq',
+    );
+
+  // The author fixed the comparison and the value: the reader turns it
+  // on or off.
+  if (cfg.toggleOnly) {
+    const fixed = compileCompare({
+      field,
+      kind,
+      op: fixedOp ?? 'eq',
+      a: cfg.value ?? '',
+      b: cfg.valueTo ?? '',
+    });
+    return (
+      <div className="flex h-full w-full flex-col justify-center gap-1 p-3">
+        <label className="flex items-center gap-2 text-sm text-[hsl(var(--app-ink-0))]">
+          <input
+            type="checkbox"
+            checked={Boolean(mine)}
+            disabled={!fixed}
+            onChange={(e) => {
+              if (!e.target.checked || !fixed || !source) {
+                setFor(widget.id, null);
+                return;
+              }
+              commit(fixedOp ?? 'eq', cfg.value ?? '', cfg.valueTo ?? '');
+            }}
+          />
+          <span>{fixed ? chipText(fixedOp ?? 'eq', fixed) : label}</span>
+        </label>
+      </div>
+    );
+  }
+
+  const valueType = kind === 'number' ? 'number' : 'text';
+  const isYear = op === 'year-in' || op === 'year-from';
+  const box = (
+    value: string,
+    set: (v: string) => void,
+    other: () => [string, string],
+    which: 'a' | 'b',
+  ) => (
+    <input
+      type={isYear ? 'number' : kind === 'date' ? 'date' : valueType}
+      inputMode={kind === 'number' || isYear ? 'decimal' : undefined}
+      value={value}
+      placeholder={
+        isYear
+          ? t('customRuntime.filterCompare.yearPlaceholder')
+          : t('customRuntime.filterCompare.valuePlaceholder')
+      }
+      aria-label={label}
+      onChange={(e) => {
+        set(e.target.value);
+        // A date picker commits as soon as a day is chosen; typing
+        // waits for Enter or leaving the box.
+        if (kind === 'date' && !isYear && e.target.value !== '') {
+          const [x, y] = other();
+          commit(op, which === 'a' ? e.target.value : x, which === 'b' ? e.target.value : y);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit(op, a, b);
+      }}
+      onBlur={() => commit(op, a, b)}
+      className={inputClass}
+    />
+  );
+
+  return (
+    <div className="flex h-full w-full flex-col justify-center gap-1 p-3">
+      <label className="text-2xs font-medium uppercase tracking-wide text-[hsl(var(--app-muted))]">
+        {label}
+      </label>
+      {fixedOp ? null : (
+        <select
+          value={op}
+          aria-label={t('customRuntime.filterCompare.operatorLabel')}
+          onChange={(e) => {
+            const next = e.target.value as FilterCompareOp;
+            setPickedOp(next);
+            commit(next, a, b);
+          }}
+          className={inputClass}
+        >
+          {ops.map((o) => (
+            <option key={o} value={o}>
+              {opLabel(o)}
+            </option>
+          ))}
+        </select>
+      )}
+      <div className="flex items-center gap-1">
+        {box(a, setA, () => [a, b], 'a')}
+        {compareNeedsSecond(op) ? (
+          <>
+            <span className="text-xs text-[hsl(var(--app-muted))]">
+              {t('customRuntime.filterCompare.andWord')}
+            </span>
+            {box(b, setB, () => [a, b], 'b')}
+          </>
+        ) : null}
+        {mine ? (
+          <button
+            type="button"
+            aria-label={t('customRuntime.filterCompare.clearValue')}
+            title={t('customRuntime.filterCompare.clearValue')}
+            onClick={() => {
+              setA('');
+              setB('');
+              setFor(widget.id, null);
+            }}
+            className="rounded-md border border-[hsl(var(--app-border))] px-1.5 py-1 text-xs text-[hsl(var(--app-muted))] hover:bg-[hsl(var(--app-surface-2))]"
+          >
+            &times;
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 // ---- Page-element widgets (#361) -------------------------------------------
 
 function ImageWidgetRender({ widget }: { widget: CustomWidget }) {
@@ -6339,7 +7041,7 @@ function ImageWidgetRender({ widget }: { widget: CustomWidget }) {
   if (!resolvedUrl) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-[hsl(var(--app-surface-2)/0.4)] text-xs text-[hsl(var(--app-muted))]">
-        No image set
+        {t('customRuntime.common.noImageSet')}
       </div>
     );
   }
@@ -7020,7 +7722,7 @@ function OsmAttributionChip({
       <div className="pointer-events-none fixed left-0 right-0 top-20 z-900 flex justify-center">
         <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-[hsl(var(--app-warn)/0.4)] bg-[hsl(var(--app-warn)/0.1)] px-3 py-1.5 text-2xs shadow-raised">
           <span className="font-medium text-[hsl(var(--app-warn))]">
-            No matches in this area
+            {t('customRuntime.common.noMatchesInArea')}
           </span>
           <span className="text-[hsl(var(--app-warn))]">·</span>
           <a
@@ -7073,7 +7775,7 @@ function OsmAttributionChip({
             aria-label={t('customRuntime.a11y.saveFeaturesAsLayer')}
             title={t('customRuntime.a11y.saveFeaturesAsLayer')}
           >
-            Save as layer
+            {t('customRuntime.common.saveAsLayer')}
           </button>
         ) : null}
         {saveState.kind === 'saving' ? (
@@ -7086,13 +7788,13 @@ function OsmAttributionChip({
             rel="noopener noreferrer"
             className="rounded-md border border-[hsl(var(--app-accent)/0.4)] bg-[hsl(var(--app-accent)/0.1)] px-2 text-2xs font-medium text-[hsl(var(--app-accent))] hover:bg-[hsl(var(--app-accent)/0.2)]"
           >
-            Saved. Open layer
+            {t('customRuntime.common.savedOpenLayer')}
           </a>
         ) : null}
         {saveState.kind === 'error' ? (
           <>
             <span className="text-[hsl(var(--app-danger))]" title={saveState.message}>
-              Save failed
+              {t('customRuntime.common.saveFailed')}
             </span>
             <button
               type="button"
@@ -7869,12 +8571,13 @@ function DividerWidgetRender({ widget }: { widget: CustomWidget }) {
 }
 
 function EmbedWidgetRender({ widget }: { widget: CustomWidget }) {
+  const t = useT();
   if (widget.config.kind !== 'embed') return null;
   const { url, title, strict } = widget.config;
   if (!url) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-[hsl(var(--app-surface-2)/0.4)] text-xs text-[hsl(var(--app-muted))]">
-        No URL set
+        {t('customRuntime.common.noUrlSet')}
       </div>
     );
   }
@@ -8069,7 +8772,8 @@ function WhatsHereWidgetRender({ widget }: { widget: CustomWidget }) {
   const t = useT();
   if (widget.config.kind !== 'whats-here') return null;
   const ctx = useContext(CustomMapsContext);
-  const { mapWidgetId, areaUnit, lengthUnit, showLabel } = widget.config;
+  const { mapWidgetId, areaUnit, lengthUnit, showLabel, layers: layerSettings, allowChangeTotals } =
+    widget.config;
   const map = ctx?.maps[mapWidgetId] ?? null;
   const layers = ctx?.states[mapWidgetId]?.mapData.layers ?? NO_LAYERS;
   const [active, setActive] = useState(false);
@@ -8110,6 +8814,8 @@ function WhatsHereWidgetRender({ widget }: { widget: CustomWidget }) {
         shared={shared}
         {...(areaUnit ? { defaultAreaUnit: areaUnit } : {})}
         {...(lengthUnit ? { defaultLengthUnit: lengthUnit } : {})}
+        layerSettings={layerSettings}
+        allowChangeTotals={allowChangeTotals}
       />
     </>
   );
@@ -8478,7 +9184,7 @@ function MagicOutlineWidgetRender({ widget }: { widget: CustomWidget }) {
                     }
                   }}
                 />
-                Review before saving
+                {t('customRuntime.common.reviewBeforeSaving')}
               </label>
               {pending ? (
                 <div className="flex items-center gap-2 rounded-full bg-[hsl(var(--app-surface-0)/0.95)] px-2 py-1 shadow-lg backdrop-blur-xs">
@@ -8491,7 +9197,7 @@ function MagicOutlineWidgetRender({ widget }: { widget: CustomWidget }) {
                     }}
                     className="rounded-full bg-[hsl(var(--app-accent))] px-3 py-1 text-2xs font-medium text-white hover:opacity-90"
                   >
-                    Save outline
+                    {t('customRuntime.common.saveOutline')}
                   </button>
                   <button
                     type="button"
@@ -9301,7 +10007,7 @@ function CreateFeatureWidgetRender({ widget }: { widget: CustomWidget }) {
       {phase.kind === 'picking' ? (
         <div className="flex-1 overflow-auto rounded-md border border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-0))]">
           <p className="border-b border-[hsl(var(--app-border))] bg-[hsl(var(--app-surface-1))] px-3 py-1.5 text-2xs font-semibold uppercase tracking-wide text-[hsl(var(--app-muted))]">
-            Pick a layer to add to
+            {t('customRuntime.features.pickLayerToAdd')}
           </p>
           <ul>
             {targets.map((t) => (
@@ -9344,7 +10050,7 @@ function CreateFeatureWidgetRender({ widget }: { widget: CustomWidget }) {
           ) : needsGeometry && !phase.point ? (
             <div className="space-y-2 p-3 text-xs text-[hsl(var(--app-ink-1))]">
               <p>
-                Adding to <strong>{phase.target.title}</strong>.
+                {t('customRuntime.features.addingToTitle', { title: phase.target.title })}
               </p>
               {unsupportedGeometry ? (
                 <p className="text-[hsl(var(--app-muted))]">
@@ -9638,7 +10344,7 @@ function EditFeatureWidgetRender({ widget }: { widget: CustomWidget }) {
                     role="status"
                     className="pointer-events-none rounded-full bg-[hsl(var(--app-surface-0)/0.95)] px-4 py-1.5 text-xs font-medium text-[hsl(var(--app-ink-1))] shadow-lg backdrop-blur-xs"
                   >
-                    Click any editable feature on the map.
+                    {t('customRuntime.features.clickAnyEditable')}
                   </div>
                 ) : (
                   <div className="max-h-[70vh] w-full overflow-auto shadow-lg">
@@ -9672,7 +10378,7 @@ function EditFeatureWidgetRender({ widget }: { widget: CustomWidget }) {
       </button>
       {active && !editing ? (
         <p className="rounded-md border border-[hsl(var(--app-accent)/0.5)] bg-[hsl(var(--app-accent)/0.1)] p-2 text-2xs text-[hsl(var(--app-ink-1))]">
-          Click any editable feature on the map.
+          {t('customRuntime.features.clickAnyEditable')}
         </p>
       ) : null}
       {editing ? <div className="flex-1">{formCard}</div> : null}
@@ -10303,6 +11009,7 @@ function WidgetFrame({
  */
 export const DESIGN_TIME_KINDS: ReadonlySet<CustomWidgetKind> = new Set([
   'indicator',
+  'feature-list',
   'chart',
   'attribute-table',
   // These two read a bound map's LAYER LIST, not its MapLibre
@@ -10352,8 +11059,11 @@ export function DesignTimeWidgetPreview({
   sources,
   mapDataByWidget = NO_MAP_DATA,
   basemaps = NO_BASEMAPS,
+  kindLabel = null,
 }: {
   widget: CustomWidget;
+  /** Names the widget's kind in its empty state; see the context. */
+  kindLabel?: string | null;
   resolvedTargets: ResolvedAppTarget[];
   /**
    * The app's data sources, exactly as the runtime receives them.
@@ -10432,6 +11142,7 @@ export function DesignTimeWidgetPreview({
       <AppSourcesContext.Provider value={sourcesById}>
         <AppSourceOrderContext.Provider value={sourceOrder}>
           <CustomMapsContext.Provider value={ctx}>
+            <DesignTimeKindLabelContext.Provider value={kindLabel}>
             <div ref={containerRef} className="flex h-full w-full flex-col">
               {/* #78: mirror the runtime's own display decision. A
                   widget the author set to tool mode ships as a
@@ -10444,6 +11155,7 @@ export function DesignTimeWidgetPreview({
                 renderWidget(widget)
               )}
             </div>
+            </DesignTimeKindLabelContext.Provider>
           </CustomMapsContext.Provider>
         </AppSourceOrderContext.Provider>
       </AppSourcesContext.Provider>
@@ -10463,6 +11175,7 @@ export const KIND_ICON: Record<CustomWidgetKind, typeof MapIcon> = {
   text: TypeIcon,
   chart: ChevronRight,
   indicator: ChevronRight,
+  'feature-list': ListIcon,
   filter: FilterIcon,
   search: SearchIcon,
   print: Printer,

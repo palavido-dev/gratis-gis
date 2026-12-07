@@ -258,9 +258,34 @@ drop_and_restore() {
   # all exit, but docker exec stays alive waiting on a stdin pipe
   # that the script never wrote to.  Explicitly null'ing stdin
   # gives the wrapper a clean EOF to return on.
-  docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" "$pg_container" \
+  #
+  # A golden dump taken from a database that once had the PostGIS
+  # tiger geocoder carries the postgis_tiger_geocoder extension and the
+  # tiger schema. The 2.0 postgres image does not ship that extension,
+  # so those items fail (six errors) and the run exits non-zero. Nothing
+  # in the app uses them, so leave them out with a filtered table of
+  # contents. The filter runs inside the container, so it needs no tool
+  # on the host.
+  #
+  # Two passes, both parallel: pre-data plus data, then post-data.
+  # Triggers are post-data, so none exists while rows load. A parallel
+  # restore can otherwise schedule the trigger on the observation parent
+  # before the partitions have loaded, and then the trigger numbers
+  # ObjectIDs that the dump already carries. No --clean: the database
+  # was just created, and --clean cannot be split by section (the
+  # foreign keys are post-data, so the pre-data table drops fail).
+  docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" "$pg_container" sh -c '
+    set -e
+    dump="$1"; db="$2"; owner="$3"; toc="$1.toc"
+    trap "rm -f \"$toc\"" EXIT
+    pg_restore --list "$dump" \
+      | grep -v -E "(postgis_tiger_geocoder| tiger | tiger_data )" > "$toc"
     pg_restore -U gratisgis -d "$db" --no-owner --role="$owner" \
-    --clean --if-exists --jobs=4 "$in_container" < /dev/null
+      --jobs=4 --use-list="$toc" \
+      --section=pre-data --section=data "$dump"
+    pg_restore -U gratisgis -d "$db" --no-owner --role="$owner" \
+      --jobs=4 --use-list="$toc" --section=post-data "$dump"
+  ' sh "$in_container" "$db" "$owner" < /dev/null
   docker exec "$pg_container" rm -f "$in_container" < /dev/null || true
 }
 
@@ -764,14 +789,23 @@ if rows:
   # to the field app or QGIS: "Offline tokens not allowed for the user
   # or client". Adding offline_access to the default role covers every
   # user who holds it, including future ones. Idempotent.
-  GG_DEFAULT_ROLE="$(KC get realms/gratis-gis --fields defaultRole 2>/dev/null \
+  # kcadm's --fields drops nested objects unless their fields are
+  # named, so plain `--fields defaultRole` returned {} and this step
+  # warned on every reset. add-roles also fails when the role is
+  # already a composite, so check before adding (same as deploy.sh).
+  GG_DEFAULT_ROLE="$(KC get realms/gratis-gis --fields 'defaultRole(name)' 2>/dev/null \
     | python3 -c 'import sys,json; print((json.load(sys.stdin).get("defaultRole") or {}).get("name",""))' \
       2>/dev/null || true)"
-  if [[ -n "$GG_DEFAULT_ROLE" ]] \
-      && KC add-roles -r gratis-gis --rname "$GG_DEFAULT_ROLE" --rolename offline_access >/dev/null 2>&1; then
+  if [[ -z "$GG_DEFAULT_ROLE" ]]; then
+    echo "WARN: could not read the realm's default role." >&2
+  elif KC get-roles -r gratis-gis --rname "$GG_DEFAULT_ROLE" --fields name 2>/dev/null \
+      | python3 -c 'import sys,json; sys.exit(0 if any(r.get("name")=="offline_access" for r in json.load(sys.stdin)) else 1)' \
+        2>/dev/null; then
     echo "Default role $GG_DEFAULT_ROLE includes offline_access."
+  elif KC add-roles -r gratis-gis --rname "$GG_DEFAULT_ROLE" --rolename offline_access >/dev/null; then
+    echo "Added offline_access to the default role $GG_DEFAULT_ROLE."
   else
-    echo "WARN: could not add offline_access to the default role${GG_DEFAULT_ROLE:+ $GG_DEFAULT_ROLE}." >&2
+    echo "WARN: could not add offline_access to the default role $GG_DEFAULT_ROLE." >&2
   fi
 
   # --- offline_access for every restored realm user ---

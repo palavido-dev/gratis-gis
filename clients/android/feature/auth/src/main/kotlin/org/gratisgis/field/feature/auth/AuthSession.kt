@@ -49,6 +49,13 @@ class AuthSession(
   }
   private val refreshLock = Mutex()
 
+  /**
+   * Guards every write of the stored tokens. Sign-out and a new sign-in do not take [refreshLock]
+   * (they must not wait on the network), so a refresh checks under this lock that the session it
+   * refreshed is still the current one before it writes.
+   */
+  private val stateLock = Any()
+
   private val _tokens = MutableStateFlow(store.load())
 
   /** Null when signed out. */
@@ -126,17 +133,21 @@ class AuthSession(
       throw SignInException("Token exchange failed: ${describe(response.bodyAsText())}")
     }
     val set = TokenSet.from(response.body<TokenResponse>(), clock())
-    store.save(set)
-    _tokens.value = set
+    synchronized(stateLock) {
+      store.save(set)
+      _tokens.value = set
+    }
     return set
   }
 
   /** Forget the session locally. The Keycloak offline session stays
    *  revocable server-side; ending it from the device is later work. */
   fun signOut() {
-    store.clear()
-    store.savePending(null)
-    _tokens.value = null
+    synchronized(stateLock) {
+      store.clear()
+      store.savePending(null)
+      _tokens.value = null
+    }
   }
 
   override suspend fun accessToken(): String? {
@@ -182,8 +193,10 @@ class AuthSession(
     val status = response.status.value
     if (status == 401 || (status == 400 && oauthError(response.bodyAsText()) == "invalid_grant")) {
       // The offline session was revoked or idled out, or the client is
-      // no longer accepted: the refresh token is dead.
-      return signOutAndNull()
+      // no longer accepted: the refresh token is dead. Only for the session that was refreshed: if the
+      // person signed out or in as someone else meanwhile, that refusal is not about the new session.
+      return if (signOutIfStill(refresh)) null else _tokens.value?.accessToken
+
     }
     if (status >= 400) {
       // A rate limit (429), a timeout (408), a 5xx or an unexpected
@@ -198,9 +211,21 @@ class AuthSession(
       // the old one when the response omits it.
       if (it.refreshToken == null) it.copy(refreshToken = refresh) else it
     }
-    store.save(set)
-    _tokens.value = set
+    // A sign-out or a new sign-in while the request was in flight: writing now would put the old
+    // person's tokens back, and the next launch would restore them.
+    synchronized(stateLock) {
+      if (_tokens.value?.refreshToken != refresh) return _tokens.value?.takeIf { it.isFresh(clock()) }?.accessToken
+      store.save(set)
+      _tokens.value = set
+    }
     return set.accessToken
+  }
+
+  /** Sign out only when [refresh] is still the stored session's refresh token. */
+  private fun signOutIfStill(refresh: String): Boolean = synchronized(stateLock) {
+    if (_tokens.value?.refreshToken != refresh) return@synchronized false
+    signOut()
+    true
   }
 
   private fun signOutAndNull(): String? {

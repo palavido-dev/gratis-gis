@@ -35,6 +35,10 @@ class SetCredentialDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(4096) token?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(256) username?: string;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(1024) password?: string;
+  /** api_key: the query parameter the provider reads the key from. */
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(32) param?: string;
+  /** api_key: the provider key itself. */
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(4096) key?: string;
 }
 
 /**
@@ -109,6 +113,24 @@ export class ItemCredentialController {
         }
         payload = { kind: 'arcgis_token', token: dto.token };
         break;
+      case 'api_key': {
+        if (!dto.key || !dto.param) {
+          throw new BadRequestException('api_key requires a param and a key');
+        }
+        // Only a basemap carries a `{key}` placeholder, so only a basemap
+        // item can hold a provider key, and only with the same parameter
+        // name the basemap names.
+        const data = item.data as {
+          keyed?: { param?: unknown };
+        } | null;
+        if (item.type !== 'basemap' || data?.keyed?.param !== dto.param) {
+          throw new BadRequestException(
+            'A provider key can only be stored on a keyed basemap, with the parameter that basemap names',
+          );
+        }
+        payload = { kind: 'api_key', param: dto.param, key: dto.key };
+        break;
+      }
       case 'basic':
         if (!dto.username || !dto.password) {
           throw new BadRequestException(

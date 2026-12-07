@@ -9,7 +9,7 @@ import { Pool } from 'pg';
 import { isMultiTenant } from '../common/tenancy.js';
 import { TenantPool, type TenantPoolCounters } from '../common/tenant-pool.js';
 
-import { assertDbRole, assertDbRoleForUrl, systemDatabaseUrl } from './db-role-check.js';
+import { assertDbRole, assertDbRoleForUrl, assertLockOn, systemDatabaseUrl } from './db-role-check.js';
 
 /**
  * Throw unless `ours` is the Pool class @prisma/adapter-pg checks
@@ -223,6 +223,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     // and skip this.
     if (isMultiTenant()) {
       await assertDbRole('app', this.pgPool);
+      await assertLockOn(this.pgPool);
       // The system login must be the other kind: it bypasses the
       // policies, owns nothing and is no superuser.
       await assertDbRoleForUrl('system', systemDatabaseUrl(true));

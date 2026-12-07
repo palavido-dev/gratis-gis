@@ -21,6 +21,7 @@ import { PrintRenderModule } from './print/print-render.module.js';
 import { StorageModule } from './storage/storage.module.js';
 import { IngestModule } from './ingest/ingest.module.js';
 import { ImportJobsModule } from './import-jobs/import-jobs.module.js';
+import { ExportAgoModule } from './export-ago/export-ago.module.js';
 import { ImportAgoModule } from './import-ago/import-ago.module.js';
 import { MapIconsModule } from './map-icons/map-icons.module.js';
 import { FeaturesModule } from './features/features.module.js';
@@ -32,6 +33,7 @@ import { ExpressionsModule } from './expressions/expressions.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { WhatsHereModule } from './whats-here/whats-here.module.js';
 import { GeocoderModule } from './geocoder/geocoder.module.js';
+import { RoutingModule } from './routing/routing.module.js';
 import { OgcModule } from './ogc/ogc.module.js';
 import { PublicModule } from './public/public.module.js';
 import { BackupModule } from './backup/backup.module.js';
@@ -45,6 +47,7 @@ import { AnalysisModule } from './analysis/analysis.module.js';
 import { OfflinePackageModule } from './offline-package/offline-package.module.js';
 import { OrgArchiveModule } from './org-archive/org-archive.module.js';
 import { OrgExportModule } from './org-export/org-export.module.js';
+import { FeedRefreshModule } from './feed-refresh/feed-refresh.module.js';
 import { FormsModule } from './forms/forms.module.js';
 import { FieldQueueModule } from './field-queue/field-queue.module.js';
 import { EngineModule } from './engine/engine.module.js';
@@ -59,6 +62,7 @@ import { MetricsModule } from './metrics/metrics.module.js';
 import { OperatorModule } from './operator/operator.module.js';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
 import { OrgFinderModule } from './org-finder/org-finder.module.js';
+import { OrgInviteModule } from './org-invite/org-invite.module.js';
 import { HostContextMiddleware, HostOrgResolver } from './common/host-context.middleware.js';
 import { TenantContextInterceptor } from './common/tenant-context.interceptor.js';
 import { PrivateCacheInterceptor } from './common/private-cache.interceptor.js';
@@ -95,6 +99,7 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     IngestModule,
     ImportJobsModule,
     ImportAgoModule,
+    ExportAgoModule,
     MapIconsModule,
     FeaturesModule,
     MaintenanceModule,
@@ -105,6 +110,7 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     ReportsModule,
     WhatsHereModule,
     GeocoderModule,
+    RoutingModule,
     PublicModule,
     OgcModule,
     BackupModule,
@@ -117,6 +123,7 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     AnalysisModule,
     OfflinePackageModule,
     OrgExportModule,
+    FeedRefreshModule,
     OrgArchiveModule,
     FormsModule,
     FieldQueueModule,
@@ -137,6 +144,7 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     OperatorModule,
     // "Find my organization" on the shared address (multi mode only).
     OrgFinderModule,
+    OrgInviteModule,
   ],
   controllers: [HealthController, PortalInfoController],
   providers: [

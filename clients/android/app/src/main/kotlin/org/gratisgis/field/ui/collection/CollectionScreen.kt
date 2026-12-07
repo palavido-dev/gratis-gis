@@ -1,170 +1,298 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui.collection
 
-import android.app.Application
-import androidx.activity.compose.BackHandler
+import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import org.gratisgis.field.ui.DiscardDraftDialog
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
-import org.gratisgis.field.ui.form.FormScreen
-import org.gratisgis.field.ui.form.FormViewModel
+import org.gratisgis.field.R
+import org.gratisgis.field.core.database.DraftEntity
+import org.gratisgis.field.core.database.LayerEntity
+import org.gratisgis.field.feature.outbox.OutboxStatus
+import org.gratisgis.field.feature.outbox.R as OutboxR
+import org.gratisgis.field.feature.sync.CollectionEntry
+import java.time.Instant
 
+/**
+ * One collection: take it offline, open it on the map, and carry on with
+ * drafts. Adding a feature is on the map, where the place is chosen. A
+ * form-first collection (forms and tables, no place to choose) is the start
+ * screen instead: New survey, then Drafts and what is waiting to send.
+ */
 @Composable
-fun CollectionScreen(viewModel: CollectionViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun CollectionScreen(
+  viewModel: CollectionViewModel,
+  online: Boolean,
+  onOpenMap: () -> Unit,
+  onOpenOfflineAreas: () -> Unit,
+  onResumeDraft: (DraftEntity) -> Unit,
+  modifier: Modifier = Modifier,
+  /** A form-first collection: start a new record on this table, on its own full screen. */
+  onNewRecord: (LayerEntity) -> Unit = {},
+  /** Opens the Outbox, for the records waiting on this page. */
+  onOpenOutbox: () -> Unit = {},
+  /** A form-only collection: the list of what this phone submitted. */
+  onOpenSubmissions: () -> Unit = {},
+  /** Opened from the "N drafts" chip: bring the drafts into view. */
+  scrollToDrafts: Boolean = false,
+) {
   val s by viewModel.state.collectAsStateWithLifecycle()
-  s.reapplyConfirm?.let { confirm ->
-    AlertDialog(
-      onDismissRequest = viewModel::cancelReapply,
-      title = { Text(confirm.title) },
-      text = { Text(confirm.message) },
-      confirmButton = {
-        TextButton(onClick = viewModel::confirmReapply) { Text(confirm.confirmLabel) }
-      },
-      dismissButton = {
-        TextButton(onClick = viewModel::cancelReapply) { Text("Cancel") }
-      },
-    )
+  val context = androidx.compose.ui.platform.LocalContext.current
+  fun stamp(iso: String?): String = iso?.let {
+    runCatching {
+      DateUtils.formatDateTime(
+        context,
+        Instant.parse(it).toEpochMilli(),
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_ALL,
+      )
+    }.getOrDefault(it)
+  }.orEmpty()
+  val downloaded = s.downloadedAt != null
+  val draftsInView = androidx.compose.runtime.remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+  androidx.compose.runtime.LaunchedEffect(scrollToDrafts, s.drafts.isNotEmpty()) {
+    if (scrollToDrafts && s.drafts.isNotEmpty()) draftsInView.bringIntoView()
   }
-  val formTarget = s.formTarget
-  if (formTarget != null) {
-    val formVm: FormViewModel = viewModel(
-      key = "${formTarget.formId}:${formTarget.draftId ?: "new"}",
-      factory = viewModelFactory {
-        initializer {
-          FormViewModel(
-            this[APPLICATION_KEY] as Application,
-            collectionId = s.collection.id,
-            formId = formTarget.formId,
-            layer = formTarget.layer,
-            existingDraftId = formTarget.draftId,
-          )
-        }
-      },
+  // What is on the device may have changed since this page was last shown (a draft left on the map).
+  LaunchedEffect(Unit) { viewModel.refresh() }
+  s.removeAsk?.let { ask ->
+    RemoveDialog(ask, onConfirm = viewModel::confirmRemove, onCancel = viewModel::cancelRemove)
+  }
+  s.discardAsk?.let { ask ->
+    DiscardDraftDialog(
+      photoCount = ask.photos,
+      onConfirm = { viewModel.discardDraft(ask.draft) },
+      onCancel = viewModel::cancelDiscard,
     )
-    BackHandler { formVm.leave { viewModel.closeForm() } }
-    FormScreen(formVm, onBack = { formVm.leave { viewModel.closeForm() } }, modifier = modifier)
-    return
   }
 
   Column(
-    modifier = modifier.fillMaxSize().safeDrawingPadding().padding(24.dp).verticalScroll(rememberScrollState()),
+    modifier = modifier.fillMaxSize().padding(horizontal = 24.dp).verticalScroll(rememberScrollState()),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    TextButton(onClick = onBack) { Text("Back") }
-    Text(s.collection.title, style = MaterialTheme.typography.headlineSmall)
-    if (s.busy) LinearProgressIndicator(modifier.fillMaxWidth())
+    s.collection.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
-    Text("Offline", style = MaterialTheme.typography.titleMedium)
     Text(
-      if (s.downloadedAt == null) "Not downloaded"
-      else "Downloaded ${s.downloadedAt}: ${s.layers.size} layers, ${s.featureCount} features, ${s.packages.size} basemap packages",
+      if (downloaded) {
+        stringResource(R.string.collection_downloaded, stamp(s.downloadedAt), s.layers.size, s.featureCount)
+      } else {
+        stringResource(R.string.collection_not_downloaded)
+      },
       style = MaterialTheme.typography.bodyMedium,
+      modifier = Modifier.testTag("collection.status"),
     )
-    if (s.downloadedAt != null && s.packages.isEmpty()) {
-      Text(
-        "No basemap packages on device for this collection (download again if an offline area should appear).",
-        style = MaterialTheme.typography.bodySmall,
-      )
+    s.progress?.takeIf { s.busy }?.let { p ->
+      Text(stringResource(R.string.collection_downloading, p.layers, p.features), style = MaterialTheme.typography.bodySmall)
+      p.shortfalls.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
-    s.packages.forEach { Text("  ${it.areaName}: ${it.sizeBytes / 1024} KB", style = MaterialTheme.typography.bodySmall) }
-    s.progress?.let { p ->
-      Text(
-        "${p.phase} ${p.detail} (layers ${p.layers}, features ${p.features}, forms ${p.forms}" +
-          (p.packageTotal?.let { ", package ${p.packageBytes / 1024}/${it / 1024} KB" } ?: "") + ")",
-        style = MaterialTheme.typography.bodySmall,
-      )
-      p.shortfalls.forEach { Text("  shortfall: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-      if (p.limitedLayers.isNotEmpty()) {
-        Text(
-          "Large layers, cached only inside the offline areas: ${p.limitedLayers.joinToString(", ")}",
-          style = MaterialTheme.typography.bodySmall,
-        )
-      }
-    }
-    Button(onClick = viewModel::download, enabled = !s.busy) { Text("Download offline") }
 
-    Text("Form (A1)", style = MaterialTheme.typography.titleMedium)
-    Button(
-      onClick = { viewModel.openBoundForm() },
-      enabled = !s.busy && s.layers.any { it.boundFormItemId != null },
-    ) { Text("Open bound form") }
-    if (s.drafts.isNotEmpty()) {
-      Text("Drafts (${s.drafts.size})", style = MaterialTheme.typography.titleSmall)
-      s.drafts.forEach { d ->
-        Card(onClick = { viewModel.openBoundForm(d.id) }, modifier = Modifier.fillMaxWidth()) {
-          Column(Modifier.padding(12.dp)) {
-            Text("Draft ${d.id.take(8)}… · form ${d.formId.take(8)}…", style = MaterialTheme.typography.bodyMedium)
-            Text("Updated ${d.updatedAt}", style = MaterialTheme.typography.bodySmall)
-          }
+    if (s.opens == CollectionEntry.Form) {
+      FormStart(s, online, downloaded, onOpenMap, onNewRecord, onOpenSubmissions, viewModel)
+    } else {
+      if (downloaded) {
+        Button(onClick = onOpenMap, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.open_map")) {
+          Text(stringResource(R.string.collection_open_map))
         }
+        OutlinedButton(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
+          Text(stringResource(R.string.collection_update))
+        }
+      } else {
+        Button(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
+          Text(stringResource(R.string.collection_download))
+        }
+        // Offline the map could only show a different collection, so say why it is grey instead.
+        OutlinedButton(onClick = onOpenMap, enabled = !s.busy && online, modifier = Modifier.fillMaxWidth().testTag("collection.open_online")) {
+          Text(stringResource(R.string.collection_open_online))
+        }
+        if (!online) {
+          Text(
+            stringResource(R.string.collection_open_online_needs_connection),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("collection.open_online.reason"),
+          )
+        }
+        Text(stringResource(R.string.collection_open_map_needs_download), style = MaterialTheme.typography.bodySmall)
       }
+
+      OutlinedButton(onClick = onOpenOfflineAreas, modifier = Modifier.fillMaxWidth().testTag("collection.offline_areas")) {
+        Text(stringResource(R.string.collection_offline_areas))
+      }
+
     }
 
-    Text("Queue (${s.queue.size})", style = MaterialTheme.typography.titleMedium)
-    s.queue.forEach { row ->
-      Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-          Text("${row.op} ${row.globalId.take(8)} on ${row.layerKey}: ${row.syncStatus}", style = MaterialTheme.typography.bodyMedium)
-          row.failureJson?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-          row.conflictCurrentJson?.let {
-            Text("server now has: ${it.take(200)}", style = MaterialTheme.typography.bodySmall)
-          }
-          if (row.syncStatus == "rejected") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              if (row.conflictCurrentJson != null) {
-                TextButton(
-                  onClick = { viewModel.prepareReapply(row) },
-                  enabled = !s.busy,
-                ) { Text("Re-apply") }
-              }
-              TextButton(onClick = { viewModel.discardRejected(row) }) { Text("Discard") }
+    if (s.drafts.isNotEmpty()) {
+      Text(
+        stringResource(R.string.collection_drafts_title),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.bringIntoViewRequester(draftsInView),
+      )
+      s.drafts.forEach { d ->
+        val layerLabel = s.layers.firstOrNull { it.dataLayerId == d.dataLayerId && it.layerKey == d.layerKey }?.label
+          ?: stringResource(R.string.collection_draft_unknown_layer)
+        Card(onClick = { onResumeDraft(d) }, modifier = Modifier.fillMaxWidth().testTag("collection.draft")) {
+          Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+              stringResource(R.string.collection_draft_row, layerLabel, stamp(d.updatedAt)),
+              style = MaterialTheme.typography.bodyMedium,
+              modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+            )
+            TextButton(onClick = { viewModel.askDiscard(d) }, modifier = Modifier.testTag("collection.draft.discard")) {
+              Text(stringResource(R.string.collection_draft_discard))
             }
           }
         }
       }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      OutlinedButton(onClick = viewModel::queueTestRecord, enabled = !s.busy) { Text("Queue test record") }
-      Button(onClick = viewModel::syncNow, enabled = !s.busy) { Text("Sync now") }
+    if (s.opens == CollectionEntry.Form && s.queued.isNotEmpty()) {
+      Text(stringResource(R.string.collection_waiting_title), style = MaterialTheme.typography.titleMedium)
+      s.queued.forEach { q ->
+        val layerLabel = s.layers.firstOrNull { it.layerKey == q.layerKey }?.label ?: stringResource(R.string.collection_draft_unknown_layer)
+        val status = stringResource(
+          when (q.status) {
+            OutboxStatus.Waiting -> OutboxR.string.outbox_status_waiting
+            OutboxStatus.Sending -> OutboxR.string.outbox_status_sending
+            OutboxStatus.Failed -> OutboxR.string.outbox_status_failed
+            OutboxStatus.Conflict -> OutboxR.string.outbox_status_conflict
+          },
+        )
+        Card(onClick = onOpenOutbox, modifier = Modifier.fillMaxWidth().testTag("collection.queued")) {
+          Text(
+            stringResource(R.string.collection_queued_row, layerLabel, status, stamp(q.queuedAt)),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(12.dp),
+          )
+        }
+      }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      OutlinedButton(onClick = { viewModel.queueTestEdit(stale = false) }, enabled = !s.busy) { Text("Queue edit") }
-      OutlinedButton(onClick = { viewModel.queueTestEdit(stale = true) }, enabled = !s.busy) { Text("Queue stale edit") }
-    }
-    s.lastSync?.let { r ->
-      Text(
-        "Last sync: processed ${r.processed}, synced ${r.synced}, failed ${r.failed}, rejected ${r.rejected}, remaining ${r.remaining}",
-        style = MaterialTheme.typography.bodySmall,
-      )
-    }
-
-    Text("Engine", style = MaterialTheme.typography.titleMedium)
-    OutlinedButton(onClick = viewModel::benchmark, enabled = !s.busy) { Text("Benchmark engine calls") }
-    s.benchmark?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-
     s.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (downloaded) {
+      // Quiet and apart, in the error colour: it deletes the copy (and any work not yet sent), so it is
+      // not next to the buttons a wet thumb reaches for.
+      TextButton(
+        onClick = viewModel::askRemove,
+        enabled = !s.busy,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 24.dp).heightIn(min = 56.dp).testTag("collection.remove"),
+      ) { Text(stringResource(R.string.collection_remove)) }
+    }
+  }
+}
+
+/** Remove from device: what goes first, then (only when unsent work would be lost) a sharper second question. */
+@Composable
+private fun RemoveDialog(ask: RemoveAsk, onConfirm: () -> Unit, onCancel: () -> Unit) {
+  val p = ask.preview
+  val context = androidx.compose.ui.platform.LocalContext.current
+  AlertDialog(
+    onDismissRequest = onCancel,
+    title = { Text(stringResource(if (ask.final) R.string.collection_remove_final_title else R.string.collection_remove_title)) },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (ask.final) {
+          Text(stringResource(R.string.collection_remove_final_body, p.unsentEdits, p.drafts, p.photos), color = MaterialTheme.colorScheme.error)
+        } else {
+          Text(stringResource(R.string.collection_remove_body))
+          if (p.bytes > 0) Text(stringResource(R.string.collection_remove_frees, android.text.format.Formatter.formatShortFileSize(context, p.bytes)))
+          if (p.losesWork) {
+            Text(
+              stringResource(R.string.collection_remove_unsent, p.unsentEdits, p.drafts, p.photos),
+              color = MaterialTheme.colorScheme.error,
+              modifier = Modifier.testTag("collection.remove.unsent"),
+            )
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(
+        onClick = onConfirm,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.heightIn(min = 56.dp).testTag("collection.remove.confirm"),
+      ) {
+        Text(stringResource(if (ask.final) R.string.collection_remove_final_confirm else if (p.losesWork) R.string.collection_remove_next else R.string.collection_remove_confirm))
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 56.dp).testTag("collection.remove.keep")) {
+        Text(stringResource(R.string.collection_remove_keep))
+      }
+    },
+    modifier = Modifier.testTag("collection.remove.dialog"),
+  )
+}
+
+/**
+ * The start screen of a form-first collection: a New survey button for each table that takes records
+ * (one form: one big button), getting the forms ready first when the collection is not on the device,
+ * and the download that makes it work without a signal. The map is one tap away when the collection has one.
+ */
+@Composable
+private fun FormStart(
+  s: CollectionState,
+  online: Boolean,
+  downloaded: Boolean,
+  onOpenMap: () -> Unit,
+  onNewRecord: (LayerEntity) -> Unit,
+  onOpenSubmissions: () -> Unit,
+  viewModel: CollectionViewModel,
+) {
+  val ready = s.formLayers.isNotEmpty()
+  if (ready) {
+    s.formLayers.forEach { layer ->
+      Button(
+        onClick = { onNewRecord(layer) },
+        enabled = !s.busy,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("collection.new_record"),
+      ) {
+        Text(if (s.formLayers.size == 1) stringResource(R.string.collection_new_survey) else stringResource(R.string.collection_new_named, layer.label))
+      }
+    }
+  } else {
+    // Nothing on the device to fill in yet: fetch the forms (no records, no map) so the person can start now.
+    Button(
+      onClick = { viewModel.prepareOnline { } },
+      enabled = !s.busy && !s.preparing && online,
+      modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("collection.start_online"),
+    ) {
+      Text(stringResource(R.string.collection_start_online))
+    }
+    if (!online) Text(stringResource(R.string.collection_open_online_needs_connection), style = MaterialTheme.typography.bodySmall)
+    if (s.preparing) LinearProgressIndicator(Modifier.fillMaxWidth())
+  }
+  OutlinedButton(onClick = onOpenSubmissions, modifier = Modifier.fillMaxWidth().testTag("collection.submissions")) {
+    Text(stringResource(R.string.submissions_title))
+  }
+  OutlinedButton(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
+    Text(stringResource(if (downloaded) R.string.collection_update else R.string.collection_download))
+  }
+  if (s.hasMap) {
+    OutlinedButton(onClick = onOpenMap, enabled = !s.busy && (downloaded || online), modifier = Modifier.fillMaxWidth().testTag("collection.open_map")) {
+      Text(stringResource(R.string.collection_open_map))
+    }
   }
 }

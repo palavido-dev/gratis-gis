@@ -17,9 +17,9 @@ describe('KeycloakSyncService per-user errors', () => {
       user: {
         findMany: jest.fn(async () => []),
         updateMany: jest.fn(async () => ({ count: 0 })),
-        upsert: jest.fn(async (args: { where: { username: string }; create: { email: string } }) => {
-          if (args.where.username === 'renamed') throw new Error('unique constraint on id');
-          written.push({ username: args.where.username, email: args.create.email });
+        upsert: jest.fn(async (args: { where: { id: string }; create: { username: string; email: string } }) => {
+          if (args.create.username === 'renamed') throw new Error('unique constraint on id');
+          written.push({ username: args.create.username, email: args.create.email });
           return { id: 'x', disabledAt: null, createdAt: new Date(), updatedAt: new Date() };
         }),
       },

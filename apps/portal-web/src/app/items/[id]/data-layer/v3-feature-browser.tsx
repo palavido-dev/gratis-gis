@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { formatTimedValue } from '@/lib/local-datetime';
+import { fromLocalInputValue, toLocalInputValue } from '@/lib/local-datetime';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -26,7 +28,7 @@ import { fetchLayerFeaturesForExport } from '@/lib/layer-export-fetch';
 import { exportBundle } from '@/lib/bundle-export';
 import { parseApiError } from '@/lib/api-error';
 import { toast } from '@/lib/toast';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
 import { useFormat } from '@/lib/i18n/format';
 import type {
   FeatureRecord,
@@ -35,6 +37,12 @@ import type {
 } from '@gratis-gis/shared-types';
 import { V3FeatureAttachments } from './v3-feature-attachments';
 import { useConfirm } from '@/components/dialog-provider';
+import {
+  deleteFeatureRequest,
+  relatedDeleteList,
+  relatedDeletePreview,
+  relatedDeleteRefusal,
+} from '@/lib/related-delete';
 import {
   Dialog,
   DialogContent,
@@ -91,6 +99,7 @@ export function V3FeatureBrowser({
   canDownload,
   onRefreshCounts,
 }: Props) {
+  const locale = useLocale();
   const t = useT();
   const fmt = useFormat();
   const [features, setFeatures] = useState<FeatureRecord[]>([]);
@@ -99,6 +108,36 @@ export function V3FeatureBrowser({
   const [error, setError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const confirm = useConfirm();
+  // A missing flag counts as on (matches the server). When it is off,
+  // the paperclip stays for layers that already hold attachments so
+  // they remain viewable; only uploading is blocked.
+  const attachmentsOn = layer.attachmentsEnabled !== false;
+  const [storedAttachments, setStoredAttachments] = useState(0);
+  useEffect(() => {
+    if (attachmentsOn || !canDownload) {
+      setStoredAttachments(0);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/portal/items/${itemId}/attachment-counts`,
+        );
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          counts?: Record<string, number>;
+        };
+        if (!cancelled) setStoredAttachments(body.counts?.[layer.id] ?? 0);
+      } catch {
+        // No count means no paperclip on a disabled layer; harmless.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [attachmentsOn, canDownload, itemId, layer.id]);
+  const attachmentsVisible = attachmentsOn || storedAttachments > 0;
   const [attachmentsOpenFor, setAttachmentsOpenFor] = useState<string | null>(
     null,
   );
@@ -211,18 +250,31 @@ export function V3FeatureBrowser({
   }
 
   async function remove(feature: FeatureRecord) {
+    const url = `/api/portal/items/${itemId}/layers/${layer.id}/features/${feature.id}`;
+    // Related records go with the feature; say how many first.
+    const related = await relatedDeletePreview(url);
+    const list = relatedDeleteList(related);
+    const refusal = relatedDeleteRefusal(related);
+    if (refusal) {
+      setError(
+        refusal.kind === 'blocked'
+          ? t('relatedDelete.blocked', { list })
+          : t('relatedDelete.notYours', { list, others: refusal.others }),
+      );
+      return;
+    }
     const ok = await confirm({
       title: t('featureBrowser.deleteTitle'),
-      message: t('featureBrowser.deleteMessage'),
+      message:
+        related.length > 0
+          ? `${t('featureBrowser.deleteMessage')} ${t('relatedDelete.alsoDeletes', { list })}`
+          : t('featureBrowser.deleteMessage'),
       variant: 'danger',
       confirmLabel: t('featureBrowser.deleteConfirm'),
     });
     if (!ok) return;
     setError(null);
-    const res = await fetch(
-      `/api/portal/items/${itemId}/layers/${layer.id}/features/${feature.id}`,
-      { method: 'DELETE' },
-    );
+    const res = await deleteFeatureRequest(url, related);
     if (!res.ok) {
       setError(await parseApiError(res, t('featureBrowser.deleteFailed')));
       return;
@@ -421,13 +473,13 @@ export function V3FeatureBrowser({
                             />
                           ) : (
                             <span className="text-ink-1">
-                              {formatCellValue(raw)}
+                              {formatCellValue(raw, locale)}
                             </span>
                           )}
                         </td>
                       );
                     })}
-                    {canEdit || layer.attachmentsEnabled ? (
+                    {canEdit || attachmentsVisible ? (
                       <td className="sticky right-0 bg-surface-0 px-2 py-1 text-right">
                         <div className="inline-flex items-center gap-0.5">
                           {isEditing ? (
@@ -457,7 +509,7 @@ export function V3FeatureBrowser({
                             </>
                           ) : (
                             <>
-                              {layer.attachmentsEnabled ? (
+                              {attachmentsVisible ? (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -513,7 +565,7 @@ export function V3FeatureBrowser({
                     colSpan={
                       1 +
                       columnKeys.length +
-                      (canEdit || layer.attachmentsEnabled ? 1 : 0)
+                      (canEdit || attachmentsVisible ? 1 : 0)
                     }
                     className="border-t border-border bg-surface-1 px-3 py-2"
                   >
@@ -522,6 +574,7 @@ export function V3FeatureBrowser({
                       layerId={layer.id}
                       featureId={attachmentsOpenFor}
                       canEdit={canEdit}
+                      canAdd={attachmentsOn}
                     />
                   </td>
                 </tr>
@@ -1103,6 +1156,17 @@ function FieldEditor({
     );
   }
 
+  if (kind === 'date' && field?.storage?.withTime === true) {
+    return (
+      <input
+        type="datetime-local"
+        value={toLocalInputValue(value)}
+        onChange={(e) => onChange(fromLocalInputValue(e.target.value))}
+        className="h-6 rounded border border-border bg-surface-1 px-1 text-2xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
+      />
+    );
+  }
+
   if (kind === 'date') {
     // Accept both date-only (YYYY-MM-DD) and full ISO. Keep whatever
     // precision the backend already stored: parse/serialize naively.
@@ -1147,10 +1211,12 @@ function FieldEditor({
   );
 }
 
-function formatCellValue(v: unknown): string {
+function formatCellValue(v: unknown, locale?: string): string {
   if (v === null || v === undefined) return '-';
   if (typeof v === 'boolean') return v ? 'true' : 'false';
   if (typeof v === 'object') return JSON.stringify(v);
+  const timed = formatTimedValue(v, locale);
+  if (timed !== null) return timed;
   const s = String(v);
   return s.length > 80 ? `${s.slice(0, 80)}…` : s;
 }

@@ -4,6 +4,8 @@ package org.gratisgis.field.feature.sync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -30,8 +32,10 @@ import org.gratisgis.field.core.database.OfflinePackageEntity
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.ItemSummary
 import org.gratisgis.field.core.network.OfflineAreaWithPackage
+import org.gratisgis.field.core.network.OfflinePackageSummary
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalError
+import org.gratisgis.field.core.network.targets
 import java.io.File
 import java.time.Instant
 
@@ -54,8 +58,8 @@ data class DownloadProgress(
  * Take a data_collection offline: resolve its map's editable layers,
  * cache their features and schemas, fetch bound forms, and download
  * every ready basemap package. Mirrors `downloadDeployment` in
- * apps/portal-web/src/lib/offline-download.ts, minus pick lists and
- * attachments for now. A layer is cached whole, except that a layer
+ * apps/portal-web/src/lib/offline-download.ts, with pick lists (kept in the form table under a
+ * `picklist:` key) and minus attachments for now. A layer is cached whole, except that a layer
  * with more than [OfflineDownloadRules.LIMIT_TO_AREAS_ABOVE] features
  * is pulled only inside the box around the collection's offline areas
  * (the summary lists those layers).
@@ -87,6 +91,10 @@ class OfflineDownloader(
   private val json = Json { ignoreUnknownKeys = true }
 
   private companion object {
+    /** One lock per collection, shared by every downloader in the process. */
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    fun lockFor(collectionId: String): Mutex = locks.getOrPut(collectionId) { Mutex() }
+
     /** Page size for the keyset-paged full GeoJSON pull. */
     const val FULL_PAGE_LIMIT = 5_000
   }
@@ -96,12 +104,18 @@ class OfflineDownloader(
    *  shortfall. */
   private suspend fun rethrowIfCancelled() = currentCoroutineContext().ensureActive()
 
+  /** Takes the collection's lock: a download and a [provision] of the same collection never overlap. */
   suspend fun download(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
+    lockFor(collection.id).withLock { downloadLocked(collection, scope, onProgress) }
+  }
+
+  private suspend fun downloadLocked(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
     var progress = DownloadProgress(phase = "resolving")
     fun report(p: DownloadProgress) { progress = p; onProgress(p) }
     val shortfalls = mutableListOf<String>()
     val data = collection.data ?: error("Collection ${collection.id} has no data")
-    val mapId = data["mapId"]?.jsonPrimitive?.contentOrNull ?: error("Collection has no mapId")
+    val mapId = data["mapId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
+    if (mapId == null && collection.targets().isEmpty()) error("Collection has no map and no layers")
 
     val stored = db.collections().get(collection.id)
     if (stored != null && !scope.ownsCollection(stored)) {
@@ -126,8 +140,11 @@ class OfflineDownloader(
     val featureCounts = HashMap<String, Long>()
 
     // Editable layers.
-    val map = portal.getItem(mapId)
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts).map { layer ->
+    // A form-first collection has no map: its layers are its targets.
+    val map = mapId?.let { portal.getItem(it) }
+    val priorLinks = if (own) RelatedLinks.load(db, collection.id) else emptyList()
+    val links = mutableListOf<RelatedLink>()
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links).map { layer ->
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
       if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson) else layer
     }
@@ -136,7 +153,7 @@ class OfflineDownloader(
       CollectionEntity(
         id = collection.id,
         title = collection.title,
-        mapId = mapId,
+        mapId = mapId.orEmpty(),
         dataJson = data.toString(),
         downloadedAt = priorDownloadedAt,
         ownerUserId = scope.userId,
@@ -145,6 +162,7 @@ class OfflineDownloader(
     )
     db.layers().deleteForCollection(collection.id)
     db.layers().upsertAll(layers)
+    storeLinks(collection.id, links, Instant.now().toString())
     report(progress.copy(phase = "features", layers = layers.size))
 
     val now = Instant.now().toString()
@@ -164,7 +182,10 @@ class OfflineDownloader(
         val count = featureCounts["${layer.dataLayerId}:${layer.layerKey}"]
         // No count this run (its item could not be read) keeps the box
         // the cache already has, rather than pulling a large layer whole.
-        val want = if (count == null && have != null) have else OfflineDownloadRules.fullPullBox(count, envelope)
+        // A table has no place, so a box cannot limit it: it comes whole (a related table must, or a
+        // parent inside the areas would show none of its records).
+        val want = if (layer.geometryType == null) null
+        else if (count == null && have != null) have else OfflineDownloadRules.fullPullBox(count, envelope)
         val updated = if (cursor != null && OfflineDownloadRules.covers(have, want)) {
           try {
             pullLayerDelta(collection.id, layer, cursor, now, have)
@@ -199,33 +220,12 @@ class OfflineDownloader(
       }
     }
 
-    // Bound forms.
-    report(progress.copy(phase = "forms"))
-    var formCount = 0
-    for (formId in layersAfter.mapNotNull { it.boundFormItemId }.distinct()) {
-      try {
-        val form = portal.getItem(formId)
-        val schema = form.data ?: error("form has no schema")
-        db.forms().upsert(
-          FormEntity(
-            id = formId,
-            schemaJson = schema.toString(),
-            requiredEngineVersion = schema["requiredEngineVersion"]?.jsonPrimitive?.intOrNull,
-            cachedAt = now,
-          ),
-        )
-        formCount += 1
-        report(progress.copy(forms = formCount))
-      } catch (t: Throwable) {
-        rethrowIfCancelled()
-        shortfalls += "form ${formId.take(8)}: ${t.message}"
-        report(progress.copy(shortfalls = shortfalls.toList()))
-      }
-    }
+    // Bound forms and the pick lists they use.
+    fetchFormsAndPickLists(layersAfter, now, shortfalls, progress, ::report)
 
     // Prepared basemap packages: every ready area.
     report(progress.copy(phase = "packages"))
-    val areas: List<OfflineAreaWithPackage> = try {
+    val areas: List<OfflineAreaWithPackage> = if (mapId == null) emptyList() else try {
       portal.listOfflineAreas(collection.id).areas
     } catch (t: Throwable) {
       // Same as any other step: a shortfall, not the end of the run.
@@ -245,20 +245,9 @@ class OfflineDownloader(
       if (OfflineDownloadRules.isPackageCurrent(storedPackages[entry.area.id], current.id)) continue
       report(progress.copy(detail = entry.area.name, packageBytes = 0, packageTotal = current.sizeBytes))
       try {
-        val file = downloadPackage(collection.id, entry.area.id, current.id) { received, total ->
+        fetchAndRecordPackage(collection.id, entry, current, now) { received, total ->
           report(progress.copy(packageBytes = received, packageTotal = total ?: current.sizeBytes))
         }
-        db.offlinePackages().upsert(
-          OfflinePackageEntity(
-            collectionId = collection.id,
-            areaId = entry.area.id,
-            packageId = current.id,
-            areaName = entry.area.name,
-            filePath = file.absolutePath,
-            sizeBytes = file.length(),
-            downloadedAt = now,
-          ),
-        )
       } catch (t: Throwable) {
         rethrowIfCancelled()
         shortfalls += "package ${entry.area.name}: ${t.message}"
@@ -275,7 +264,7 @@ class OfflineDownloader(
       CollectionEntity(
         collection.id,
         collection.title,
-        mapId,
+        mapId.orEmpty(),
         data.toString(),
         downloadedAt = downloadedAt,
         ownerUserId = scope.userId,
@@ -293,6 +282,160 @@ class OfflineDownloader(
       }
     }
     report(progress.copy(phase = "done", detail = ""))
+  }
+
+  /**
+   * Make a collection ready to capture on without taking its features:
+   * its layers' schemas, bound forms and pick lists, no features and no
+   * basemap packages. For a collection drawn live from the portal, so a
+   * person can add to it online; the edits queue and sync like any other.
+   * The row keeps its downloaded stamp (null when it never was), so the
+   * collection still reads as not downloaded. Another account's copy is
+   * wiped first, as in [download]. Throws when the collection or its map
+   * cannot be read, or when no layer can be resolved at all.
+   */
+  suspend fun provision(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit = {}) {
+    // Under the collection's lock, so the stamp and cursors it keeps are the ones a running download has left.
+    lockFor(collection.id).withLock { provisionLocked(collection, scope, onProgress) }
+  }
+
+  private suspend fun provisionLocked(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
+    val shortfalls = mutableListOf<String>()
+    val data = collection.data ?: error("Collection ${collection.id} has no data")
+    val mapId = data["mapId"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() }
+    if (mapId == null && collection.targets().isEmpty()) error("Collection has no map and no layers")
+    val stored = db.collections().get(collection.id)
+    if (stored != null && !scope.ownsCollection(stored)) {
+      db.features().deleteForCollection(collection.id)
+      db.layers().deleteForCollection(collection.id)
+    }
+    val own = stored != null && scope.ownsCollection(stored)
+    val priorLayers = if (own) db.layers().forCollection(collection.id) else emptyList()
+    val priorByKey = priorLayers.associateBy { "${it.dataLayerId}:${it.layerKey}" }
+    val map = mapId?.let { portal.getItem(it) }
+    val priorLinks = if (own) RelatedLinks.load(db, collection.id) else emptyList()
+    val links = mutableListOf<RelatedLink>()
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links).map { layer ->
+      // Keep a downloaded copy's cursors: provisioning must not make its next refresh a full pull.
+      val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
+      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson) else layer
+    }
+    if (layers.isEmpty() && shortfalls.isNotEmpty()) error(shortfalls.first())
+    db.collections().upsert(
+      CollectionEntity(
+        id = collection.id,
+        title = collection.title,
+        mapId = mapId.orEmpty(),
+        dataJson = data.toString(),
+        downloadedAt = if (own) stored?.downloadedAt else null,
+        ownerUserId = scope.userId,
+        portal = scope.portal,
+      ),
+    )
+    db.layers().deleteForCollection(collection.id)
+    db.layers().upsertAll(layers)
+    storeLinks(collection.id, links, Instant.now().toString())
+    val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())
+    onProgress(start)
+    fetchFormsAndPickLists(layers, Instant.now().toString(), shortfalls, start, onProgress)
+  }
+
+  /**
+   * Fetch the forms bound to [layers] and the pick lists their fields and
+   * questions name, into Room. A failure is a shortfall, not the end of the run.
+   */
+  private suspend fun fetchFormsAndPickLists(
+    layersAfter: List<LayerEntity>,
+    now: String,
+    shortfalls: MutableList<String>,
+    start: DownloadProgress,
+    emit: (DownloadProgress) -> Unit,
+  ) {
+    var progress = start
+    fun report(p: DownloadProgress) { progress = p; emit(p) }
+    report(progress.copy(phase = "forms"))
+    var formCount = 0
+    // The pick lists the forms need, from the layers' fields and from hand-built forms.
+    val pickListIds = linkedSetOf<String>()
+    for (layer in layersAfter) pickListIds += PickListRefs.fromFields(layer.fieldsJson)
+    for (formId in layersAfter.mapNotNull { it.boundFormItemId }.distinct()) {
+      try {
+        val form = portal.getItem(formId)
+        val schema = form.data ?: error("form has no schema")
+        db.forms().upsert(
+          FormEntity(
+            id = formId,
+            schemaJson = schema.toString(),
+            requiredEngineVersion = schema["requiredEngineVersion"]?.jsonPrimitive?.intOrNull,
+            cachedAt = now,
+          ),
+        )
+        pickListIds += PickListRefs.fromQuestions(schema["questions"])
+        formCount += 1
+        report(progress.copy(forms = formCount))
+      } catch (t: Throwable) {
+        rethrowIfCancelled()
+        shortfalls += "form ${formId.take(8)}: ${t.message}"
+        report(progress.copy(shortfalls = shortfalls.toList()))
+      }
+    }
+
+    // Pick lists, kept in the same table as forms under a prefixed key:
+    // a select question's choices come from them at fill-in time.
+    report(progress.copy(phase = "picklists"))
+    for (listId in pickListIds) {
+      try {
+        val list = portal.getItem(listId)
+        val listData = list.data ?: error("pick list has no data")
+        db.forms().upsert(
+          FormEntity(id = PickListRefs.key(listId), schemaJson = listData.toString(), requiredEngineVersion = null, cachedAt = now),
+        )
+      } catch (t: Throwable) {
+        rethrowIfCancelled()
+        shortfalls += "pick list ${listId.take(8)}: ${t.message}"
+        report(progress.copy(shortfalls = shortfalls.toList()))
+      }
+    }
+  }
+
+  /**
+   * Download one prepared basemap area on its own: its current ready
+   * package, to the device, and its row. For the offline areas screen,
+   * where a person fetches or refreshes one area without re-reading the
+   * collection's features. Throws when the area has no ready package or
+   * the transfer fails; the previous file stays in place until the new
+   * one has arrived whole.
+   */
+  suspend fun downloadArea(collectionId: String, entry: OfflineAreaWithPackage, onProgress: (DownloadProgress) -> Unit) {
+    val current = entry.current?.takeIf { it.status == "ready" } ?: error("This area has no ready basemap package yet")
+    val start = DownloadProgress(phase = "packages", detail = entry.area.name, packageTotal = current.sizeBytes)
+    onProgress(start)
+    fetchAndRecordPackage(collectionId, entry, current, Instant.now().toString()) { received, total ->
+      onProgress(start.copy(packageBytes = received, packageTotal = total ?: current.sizeBytes))
+    }
+    onProgress(start.copy(phase = "done", detail = ""))
+  }
+
+  /** Fetch [current]'s file for [entry]'s area and record it in Room. */
+  private suspend fun fetchAndRecordPackage(
+    collectionId: String,
+    entry: OfflineAreaWithPackage,
+    current: OfflinePackageSummary,
+    downloadedAt: String,
+    onBytes: (Long, Long?) -> Unit,
+  ) {
+    val file = downloadPackage(collectionId, entry.area.id, current.id, onBytes)
+    db.offlinePackages().upsert(
+      OfflinePackageEntity(
+        collectionId = collectionId,
+        areaId = entry.area.id,
+        packageId = current.id,
+        areaName = entry.area.name,
+        filePath = file.absolutePath,
+        sizeBytes = file.length(),
+        downloadedAt = downloadedAt,
+      ),
+    )
   }
 
   private data class LayerPull(val layer: LayerEntity, val applied: Int)
@@ -432,6 +575,7 @@ class OfflineDownloader(
         limit = FULL_PAGE_LIMIT,
         cursor = cursor,
         at = at,
+        dataCollectionId = collectionId,
       )
       val body = json.parseToJsonElement(text).jsonObject
       val features = body["features"]?.jsonArray ?: JsonArray(emptyList())
@@ -451,7 +595,7 @@ class OfflineDownloader(
       if (next == null || !seen.add(next)) break
       cursor = next
     }
-    db.features().deleteStaleForLayer(collectionId, layer.dataLayerId, layer.layerKey, stamp)
+    db.features().deleteStaleForLayer(collectionId, layer.dataLayerId, layer.layerKey, stamp, stamp)
     return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox)), written)
   }
 
@@ -495,16 +639,22 @@ class OfflineDownloader(
    */
   private suspend fun resolveLayers(
     collection: ItemSummary,
-    map: ItemSummary,
+    map: ItemSummary?,
     priorLayers: List<LayerEntity>,
     shortfalls: MutableList<String>,
     featureCounts: MutableMap<String, Long>,
+    priorLinks: List<RelatedLink>,
+    links: MutableList<RelatedLink>,
   ): List<LayerEntity> {
-    val mapData = map.data ?: return emptyList()
+    val mapData = if (map == null) null else (map.data ?: return emptyList())
     val formBindings = collection.data?.get("formBindings") as? JsonObject
-    data class Ref(val dataLayerId: String, val layerKey: String?, val mapLayerEditable: Boolean)
+    data class Ref(val dataLayerId: String, val layerKey: String?, val mapLayerEditable: Boolean, val fromTarget: Boolean = false)
     val refs = LinkedHashMap<String, Ref>()
-    for (ml in mapData["layers"]?.jsonArray ?: JsonArray(emptyList())) {
+    // No map: the collection's own targets are its layers, each one editable as far as the layer allows.
+    if (map == null) {
+      for (t in collection.targets()) refs.putIfAbsent("${t.dataLayerId}:${t.layerKey.orEmpty()}", Ref(t.dataLayerId, t.layerKey, true, fromTarget = true))
+    }
+    for (ml in mapData?.get("layers")?.jsonArray ?: JsonArray(emptyList())) {
       val source = ml.jsonObject["source"] as? JsonObject ?: continue
       if (source["kind"]?.jsonPrimitive?.contentOrNull != "data-layer") continue
       val itemId = source["itemId"]?.jsonPrimitive?.contentOrNull ?: continue
@@ -543,27 +693,75 @@ class OfflineDownloader(
       val sub = (
         if (ref.layerKey != null) sublayers.firstOrNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull == ref.layerKey }
         else sublayers.firstOrNull { it.jsonObject["geometryType"]?.jsonPrimitive?.contentOrNull != null }
+          // A target with no key and no spatial sublayer is the data layer's first table.
+          ?: if (ref.fromTarget) sublayers.firstOrNull() else null
         )?.jsonObject ?: continue
       val subId = sub["id"]?.jsonPrimitive?.contentOrNull ?: continue
       if (!seen.add("${item.id}:$subId")) continue
-      val fields = sub["fields"] ?: JsonArray(emptyList())
-      // Stamped on the data_layer item by the import worker and the
-      // housekeeping pass; absent on items it has not reached yet.
-      (sub["featureCount"] as? JsonPrimitive)?.longOrNull?.let { featureCounts["${item.id}:$subId"] = it }
-      out += LayerEntity(
-        collectionId = collection.id,
-        dataLayerId = item.id,
-        layerKey = subId,
-        label = sub["label"]?.jsonPrimitive?.contentOrNull ?: subId,
-        geometryType = sub["geometryType"]?.jsonPrimitive?.contentOrNull,
-        fieldsJson = fields.toString(),
-        schemaHash = engine.schemaHash(fields),
-        editingPolicy = sub["editingPolicy"]?.jsonPrimitive?.contentOrNull ?: "all-rows",
-        addable = sub["editingEnabled"]?.jsonPrimitive?.booleanOrNull != false && ref.mapLayerEditable,
-        boundFormItemId = (formBindings?.get(subId) as? JsonObject)?.get("formItemId")?.jsonPrimitive?.contentOrNull,
-      )
+      out += layerEntity(collection.id, item.id, sub, subId, ref.mapLayerEditable, formBindings, featureCounts)
     }
+
+    // Related records: the related tables of every layer taken above come too, whole, so a parent's
+    // records can be listed and added to offline. They are not on the map and are not offered on their
+    // own (see RelatedLinks.withoutChildren); a child of a child is followed as far as the links go.
+    for ((itemId, item) in items) {
+      val sublayers = item.data?.takeIf { it["version"]?.jsonPrimitive?.intOrNull == 3 }?.get("layers") as? JsonArray ?: continue
+      var added = true
+      val found = RelatedLinks.fromDataLayer(itemId, sublayers)
+      val kept = LinkedHashSet<RelatedLink>()
+      while (added) {
+        added = false
+        for (link in found) {
+          if ("$itemId:${link.parentLayerKey}" !in seen || link in kept) continue
+          kept += link
+          added = true
+          if (!seen.add("$itemId:${link.childLayerKey}")) continue
+          val sub = sublayers.firstOrNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull == link.childLayerKey } as? JsonObject ?: continue
+          // A related table can be added to only where its parent can (as the web app reads it): a parent
+          // the map shows for reference only offers no Add on its records either.
+          val parentAddable = out.firstOrNull { it.dataLayerId == itemId && it.layerKey == link.parentLayerKey }?.addable ?: false
+          out += layerEntity(collection.id, itemId, sub, link.childLayerKey, parentAddable, formBindings, featureCounts)
+        }
+      }
+      links += kept
+    }
+    // An item that could not be read this time keeps the links its layers came with.
+    links += priorLinks.filter { it.dataLayerId in unreachable }
     return out
+  }
+
+  private suspend fun layerEntity(
+    collectionId: String,
+    dataLayerId: String,
+    sub: JsonObject,
+    subId: String,
+    mapLayerEditable: Boolean,
+    formBindings: JsonObject?,
+    featureCounts: MutableMap<String, Long>,
+  ): LayerEntity {
+    val fields = sub["fields"] ?: JsonArray(emptyList())
+    // Stamped on the data_layer item by the import worker and the
+    // housekeeping pass; absent on items it has not reached yet.
+    (sub["featureCount"] as? JsonPrimitive)?.longOrNull?.let { featureCounts["$dataLayerId:$subId"] = it }
+    return LayerEntity(
+      collectionId = collectionId,
+      dataLayerId = dataLayerId,
+      layerKey = subId,
+      label = sub["label"]?.jsonPrimitive?.contentOrNull ?: subId,
+      geometryType = sub["geometryType"]?.jsonPrimitive?.contentOrNull,
+      fieldsJson = fields.toString(),
+      schemaHash = engine.schemaHash(fields),
+      editingPolicy = sub["editingPolicy"]?.jsonPrimitive?.contentOrNull ?: "all-rows",
+      addable = sub["editingEnabled"]?.jsonPrimitive?.booleanOrNull != false && mapLayerEditable,
+      boundFormItemId = (formBindings?.get(subId) as? JsonObject)?.get("formItemId")?.jsonPrimitive?.contentOrNull,
+      // Only an explicit false refuses attachments; a missing flag means on (as the server reads it).
+      attachmentsEnabled = sub["attachmentsEnabled"]?.jsonPrimitive?.booleanOrNull != false,
+    )
+  }
+
+  /** Keep the collection's related links where the details sheet and the add flow read them. */
+  private suspend fun storeLinks(collectionId: String, links: List<RelatedLink>, now: String) {
+    db.forms().upsert(FormEntity(id = RelatedLinks.key(collectionId), schemaJson = RelatedLinks.encode(links), requiredEngineVersion = null, cachedAt = now))
   }
 
   /** Same FNV-1a fallback key as offline-download.ts `stableId`. */

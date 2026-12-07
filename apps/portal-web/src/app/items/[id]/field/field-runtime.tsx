@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { formatTimedValue } from '@/lib/local-datetime';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -17,11 +18,14 @@ import {
   Eye,
   EyeOff,
   Layers,
+  Link2,
   Loader2,
   LocateFixed,
+  Navigation,
   MapPin,
   Minus,
   MoreVertical,
+  Paperclip,
   Plus,
   RefreshCw,
   Search,
@@ -30,13 +34,9 @@ import {
   X,
   Undo2,
 } from 'lucide-react';
+import { NavigatePanel, requestCompassAccess } from './navigate-panel';
 import { templateColorFor } from '@/lib/field-template-color';
-import {
-  MapFeatureSnapper,
-  SNAP_MARKER_COLOR,
-  roundCoord,
-  type SnapMap,
-} from '@/lib/map-snap';
+import { MapFeatureSnapper, SNAP_MARKER_COLOR, roundCoord, type SnapMap } from '@/lib/map-snap';
 import { formatArea, formatLength, lineLengthMeters, ringAreaSquareMeters } from '@/lib/measure';
 import { DRAW_COORD_PRECISION } from '../map/use-terra-draw';
 import * as maplibregl from 'maplibre-gl';
@@ -98,7 +98,8 @@ import {
   type QueueRecord,
 } from '@/lib/offline-store';
 import { loadFeatureForEdit } from '@/lib/field-edit-source';
-import { placedAtGpsFix } from '@/lib/gps-placement';
+import { nextPlacedFix, type PlacedFix } from '@/lib/gps-placed-fix';
+import { gpsBelowRequirementNote, isBelowGpsRequirement } from '@/lib/gps-below-note';
 import { buildOfflineRecoveryZip } from '@/lib/offline-export';
 import { formatBytes } from '@/lib/format-bytes';
 import { formatOfflineMessage } from '@/lib/offline-message';
@@ -114,6 +115,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { isOnlineNow, useIsOnline } from '@/lib/use-is-online';
+import { evaluateFix } from '@gratis-gis/shared-types';
+import { GpsRequirementControl, useGpsRequirement } from './gps-requirement';
 import type {
   BottomSheet,
   FeatureSheetHit,
@@ -169,7 +172,9 @@ import { uploadPendingAttachmentsInResponse } from '@/lib/form-attachment-upload
 import { describeZoom } from '@/lib/map-scale';
 import { parseApiError } from '@/lib/api-error';
 import { applyOfflineExpressionFields, type OfflineSource } from '@/lib/offline-expressions';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
+import { RelatedRecordsSection, relatedSectionId } from './related-records-section';
+import { formAfterClose, formAfterSubmit, relatedParentOf } from './related-parent';
 import { useFormat } from '@/lib/i18n/format';
 import { RelativeTime } from '@/components/relative-time';
 import type { Translator } from '@/lib/i18n';
@@ -246,12 +251,26 @@ export interface EditableLayer {
    *  the child layer in the picker. Only children whose layerKey
    *  also appears in editableLayers should get a wired Add button --
    *  others are visible as descriptive lines but Add is disabled. */
-  childLayers?: Array<{
-    layerKey: string;
-    layerLabel: string;
-    geometryType: LayerGeometryType;
-    parentFkColumn: string;
-  }>;
+  childLayers?: RelatedChildLayer[];
+  /** A related table or layer: its records are added from the parent
+   *  feature only, even when the parent is not in this collection
+   *  (then not at all), because the server refuses one with no parent. */
+  isRelatedChild?: boolean;
+}
+
+/** One related table under a layer, as the field app shows it. */
+export interface RelatedChildLayer {
+  layerKey: string;
+  layerLabel: string;
+  geometryType: LayerGeometryType;
+  parentFkColumn: string;
+  /** What one record is called ("Sampling visit"): the Add button
+   *  says "Add sampling visit", never a fixed word. */
+  recordName: string;
+  /** Newest first by this field, else by created time. */
+  sortField?: string;
+  /** Shown after each record's title. */
+  summaryField?: string;
 }
 
 /**
@@ -261,14 +280,14 @@ export interface EditableLayer {
  * from the offline queue; the renderer shows an "unsynced" badge so
  * the worker can tell their just-captured row apart.
  */
-type RelatedFeature = {
+export type RelatedFeature = {
   id: string;
   properties: Record<string, unknown>;
   geometry: GeoJSON.Geometry | null;
   _pending?: boolean;
 };
 
-type RelatedRowsState = {
+export type RelatedRowsState = {
   loading: boolean;
   error: string | null;
   rows: RelatedFeature[];
@@ -290,14 +309,7 @@ type RelatedRowsState = {
 function useRelatedRowsByChild(args: {
   parentDataLayerId: string | null;
   parentId: string | null;
-  childLayers:
-    | Array<{
-        layerKey: string;
-        layerLabel: string;
-        geometryType: LayerGeometryType;
-        parentFkColumn: string;
-      }>
-    | undefined;
+  childLayers: RelatedChildLayer[] | undefined;
   dataCollectionId: string;
   isOnline: boolean;
   /** Pending child rows are read from the offline queue, which is
@@ -452,6 +464,8 @@ interface Props {
   /** Pre-fetched bound form schemas keyed by form item id. */
   boundForms: Record<string, FormSchema>;
   currentUserId: string;
+  /** The collection's GPS accuracy requirement in metres, or null. */
+  collectionAccuracyM?: number | null;
 }
 
 /**
@@ -544,7 +558,9 @@ export function FieldRuntime({
   pickLists,
   boundForms,
   currentUserId,
+  collectionAccuracyM = null,
 }: Props) {
+  const gpsReq = useGpsRequirement(dataCollectionId, collectionAccuracyM);
   // Where the back arrow goes. Defaults to the deployment's item
   // detail page (admin / desktop flow); when the user came from the
   // /field catalog, we honor that with ?from=field on the deep link.
@@ -623,6 +639,12 @@ export function FieldRuntime({
   const [featureSheet, setFeatureSheet] = useState<FeatureSheetState>(null);
 
   const [formModal, setFormModal] = useState<FormModalState>(null);
+
+  // "Navigate to feature": a live distance and arrow, no routing.
+  const [navTarget, setNavTarget] = useState<{
+    geometry: GeoJSON.Geometry;
+    title: string;
+  } | null>(null);
 
   // False once the runtime unmounts. Several long async paths (the
   // sync run, the deployment load, the download) resolve after a
@@ -2074,9 +2096,11 @@ export function FieldRuntime({
         .addTo(map);
     }
     const point: GeoJSON.Point = { type: 'Point', coordinates: at };
+    // On purpose at the fix: the map is following it and there is one, so the pin is the fix itself.
+    const placement: 'gps' | 'hand' = gpsFollowRef.current && gpsPositionRef.current ? 'gps' : 'hand';
     setFormModal((prev) =>
       prev && prev.mode === 'add' && prev.featureId === fm.featureId
-        ? { ...prev, geometry: point }
+        ? { ...prev, geometry: point, placement }
         : prev,
     );
   }, [pinCoordinate, pinColor]);
@@ -2318,6 +2342,15 @@ export function FieldRuntime({
           onHandednessChange={changeHandedness}
           snapping={snapping}
           onToggleSnapping={toggleSnapping}
+          gpsRequirement={
+            collectionAccuracyM !== null
+              ? {
+                  collectionM: collectionAccuracyM,
+                  userM: gpsReq.userM,
+                  onChange: gpsReq.setUserM,
+                }
+              : null
+          }
         />
       </header>
       ) : null}
@@ -2399,6 +2432,14 @@ export function FieldRuntime({
       ) : null}
 
       <div className="relative min-h-0 flex-1">
+        {navTarget ? (
+          <NavigatePanel
+            geometry={navTarget.geometry}
+            title={navTarget.title}
+            position={gps.position}
+            onClose={() => setNavTarget(null)}
+          />
+        ) : null}
         <MapCanvas
           ref={canvasRef}
           map={canvasMapData}
@@ -2843,19 +2884,48 @@ export function FieldRuntime({
           editableLayers={editableLayers}
           onChangeState={setFeatureSheet}
           onCoveredHeightChange={setSheetCoveredPx}
-          onClose={() => setFeatureSheet(null)}
-          onOpenRelated={(childLayer, feature) => {
-            // #265: tap a related row in the popup -> jump straight
-            // into editing it. Mirrors the FormModal's onOpenRelated
-            // path; clearing the popup first so the FormModal owns
-            // the bottom of the viewport.
+          onNavigate={(hit) => {
+            if (!hit.geometry) return;
+            // The tap is the gesture iOS needs for the compass prompt.
+            void requestCompassAccess();
+            if (gps.status === 'idle') gps.start();
+            setNavTarget({
+              geometry: hit.geometry,
+              title: pickRowTitle(hit.properties) ?? hit.layerLabel,
+            });
             setFeatureSheet(null);
+          }}
+          onClose={() => setFeatureSheet(null)}
+          onOpenRelated={(childLayer, feature, parentTitle) => {
+            // #265: tap a related row in the popup -> jump straight
+            // into editing it. The sheet stays set underneath: the
+            // form owns the bottom of the viewport while it is open
+            // (see bottomSheet), and closing it shows the parent's
+            // sheet again rather than the bare map.
+            clearPendingMarker();
             setFormModal({
               layer: childLayer,
               mode: 'edit',
               featureId: feature.id,
               properties: feature.properties,
               geometry: feature.geometry,
+              relatedParent: { title: parentTitle, returnTo: null },
+            });
+          }}
+          onAddRelated={(childLayer, parentFkColumn, parentFeatureId, parentGeometry, parentTitle) => {
+            // Same placement rule as Add from the parent's form: the
+            // GPS fix when there is one, else the parent's own spot.
+            clearPendingMarker();
+            setFormModal({
+              layer: childLayer,
+              mode: 'add',
+              featureId: newGlobalId(),
+              geometry: gps.position
+                ? { type: 'Point', coordinates: [gps.position.lon, gps.position.lat] }
+                : parentGeometry,
+              placement: gps.position ? 'gps' : 'hand',
+              presetAttributes: { [parentFkColumn]: parentFeatureId },
+              relatedParent: { title: parentTitle, returnTo: null },
             });
           }}
           onEdit={(hit) => {
@@ -2942,6 +3012,7 @@ export function FieldRuntime({
           currentUserId={currentUserId}
           isOnline={isOnline}
           gpsPosition={gps.position}
+          requiredAccuracyM={gpsReq.requiredM}
           editableLayers={editableLayers}
           onAddRelated={(childLayer, parentFkColumn, parentFeatureId) => {
             // Switch the modal to add-mode for the child layer with
@@ -2971,7 +3042,11 @@ export function FieldRuntime({
               mode: 'add',
               featureId: newGlobalId(),
               geometry: initialGeometry,
+              // The child is put at the GPS fix on purpose when there is
+              // one, so it keeps the GPS stamp and accuracy warning.
+              placement: gps.position ? 'gps' : 'hand',
               presetAttributes: { [parentFkColumn]: parentFeatureId },
+              relatedParent: relatedParentOf(formModal),
             });
           }}
           onOpenRelated={(childLayer, feature) => {
@@ -2989,22 +3064,32 @@ export function FieldRuntime({
               featureId: feature.id,
               properties: feature.properties,
               geometry: feature.geometry,
+              relatedParent: relatedParentOf(formModal),
             });
           }}
           onClose={() => {
             clearPendingMarker();
-            setFormModal(null);
+            // A related record goes back to its parent's form (or to
+            // the feature sheet still open under it).
+            setFormModal(formAfterClose(formModal));
           }}
           onSubmitted={() => {
+            const submitted = formModal;
             const submittedLayer = formModal.layer;
-            const submittedId = formModal.featureId;
             clearPendingMarker();
-            // Close only the form that was submitted. A slow save can
-            // finish after the collector has moved on to another form,
-            // and that one must stay open.
-            setFormModal((cur) =>
-              cur && cur.featureId === submittedId ? null : cur,
-            );
+            // Added from the tapped feature's sheet: the sheet comes
+            // back (it unmounts under the form, so its list reloads)
+            // with "Add another" on that table.
+            if (submitted.mode === 'add' && submitted.relatedParent?.returnTo === null) {
+              setFeatureSheet((cur) =>
+                cur && cur.mode === 'detail'
+                  ? { ...cur, justAddedLayerKey: submittedLayer.layerKey }
+                  : cur,
+              );
+            }
+            // Close only the form that was submitted; a related record
+            // returns to its parent. See formAfterSubmit.
+            setFormModal((cur) => formAfterSubmit(cur, submitted));
             // Refresh the MapLayer(s) backed by the data_layer that
             // just received a write so the new / updated feature
             // appears immediately. setData(url) on the existing
@@ -3195,6 +3280,9 @@ function buildTemplates(
     // reference-only without dropping it from the layer-visibility
     // panel (geometry-type lookup still finds the entry there).
     if (layer.addable === false) continue;
+    // A related layer is added from its parent (the server refuses a
+    // record with no parent), even when it has a geometry of its own.
+    if (layer.isRelatedChild === true) continue;
     // Find the corresponding MapLayer so we can read its renderer.
     // Match on dataLayerId + layerKey. Multiple MapLayers could
     // reference the same v3 sublayer (rare but possible if the
@@ -3349,6 +3437,7 @@ function layerFieldToGeneratorInput(f: FeatureField): GeneratorFieldInput {
   if (f.label !== undefined) out.label = f.label;
   if (f.nullable !== undefined) out.nullable = f.nullable;
   if (f.domain !== undefined) out.domain = f.domain;
+  if (f.storage?.withTime === true) out.storage = { withTime: true };
   return out;
 }
 
@@ -4275,7 +4364,7 @@ function verticesToGeometry(
   return verts.length >= 2 ? { type: 'LineString', coordinates: verts } : null;
 }
 
-function FormModal({
+export function FormModal({
   dataCollectionId,
   modal,
   pickLists,
@@ -4283,6 +4372,7 @@ function FormModal({
   currentUserId,
   isOnline,
   gpsPosition,
+  requiredAccuracyM,
   editableLayers,
   onAddRelated,
   onOpenRelated,
@@ -4295,21 +4385,7 @@ function FormModal({
   vertexControl,
 }: {
   dataCollectionId: string;
-  modal:
-    | {
-        layer: EditableLayer;
-        mode: 'add';
-        featureId: string;
-        geometry: GeoJSON.Geometry | null;
-        presetAttributes: Record<string, string>;
-      }
-    | {
-        layer: EditableLayer;
-        mode: 'edit';
-        featureId: string;
-        properties: Record<string, unknown>;
-        geometry: GeoJSON.Geometry | null;
-      };
+  modal: NonNullable<FormModalState>;
   pickLists: Record<string, PickListData>;
   boundForms: Record<string, FormSchema>;
   currentUserId: string;
@@ -4321,6 +4397,10 @@ function FormModal({
    *  fix accuracy + altitude + heading + timestamp alongside the
    *  geometry. Null when the user hasn't enabled location. */
   gpsPosition: GpsPosition | null;
+  /** The GPS accuracy requirement in force on this device (metres), or
+   *  null. A point placed at a fix worse than this asks before saving
+   *  and is flagged. */
+  requiredAccuracyM: number | null;
   /** Phase C: full editable-layer list so the modal can resolve a
    *  child layer key to its full EditableLayer (with fields, form
    *  binding, etc.) when the user taps "Add related." */
@@ -4366,6 +4446,15 @@ function FormModal({
   vertexControl?: VertexControl | undefined;
 }) {
   const [error, setError] = useState<string | null>(null);
+  // A point placed at a fix worse than the requirement asks first. The
+  // collector either waits for a better fix (the live position keeps
+  // updating, and Update point moves the point to it) or captures
+  // anyway, which saves it flagged for review.
+  const [accuracyWarning, setAccuracyWarning] = useState<{
+    accuracyM: number;
+    requiredM: number;
+  } | null>(null);
+  const accuracyAcceptedRef = useRef(false);
   const confirm = useConfirm();
   const t = useT();
   // True once the collector has typed, picked or drawn anything.
@@ -4389,6 +4478,24 @@ function FormModal({
   const markDirty = useCallback(() => {
     dirtyRef.current = true;
   }, []);
+
+  // Leaving the page (a reload, pull to refresh, a link, closing the tab) with a record in progress asks first:
+  // the field app keeps no draft of a record on the web, so the browser's own prompt is the safety net. A
+  // placed point or shape counts as work too, not only typed answers. Read through refs when the event fires.
+  const placedGeometryRef = useRef(false);
+  const guardAdd = modal.mode === 'add';
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (submittingRef.current) return;
+      const work = dirtyRef.current || (guardAdd && placedGeometryRef.current);
+      if (!work) return;
+      e.preventDefault();
+      // Some browsers only prompt when this is set.
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [guardAdd]);
 
   const requestCancel = useCallback(() => {
     // While a save is in flight, Cancel cannot stop it: the request
@@ -4421,6 +4528,23 @@ function FormModal({
   useEffect(() => {
     setActiveGeometry(modal.geometry);
   }, [modal.geometry]);
+  placedGeometryRef.current = activeGeometry !== null;
+  // The fix the point was placed at. The live fix keeps moving while the
+  // form is open, so the warning and the stamp judge this one.
+  const gpsPositionNow = useRef(gpsPosition);
+  gpsPositionNow.current = gpsPosition;
+  // Whether the point was put at the fix on purpose (see capturePoint); read when the geometry changes.
+  const placementNow = useRef<'gps' | 'hand'>('hand');
+  placementNow.current = modal.mode === 'add' ? (modal.placement ?? 'hand') : 'hand';
+  const placedFixRef = useRef<PlacedFix<GpsPosition> | null>(null);
+  useEffect(() => {
+    placedFixRef.current = nextPlacedFix(
+      placedFixRef.current,
+      activeGeometry as { type: string; coordinates?: unknown } | null,
+      gpsPositionNow.current,
+      placementNow.current,
+    );
+  }, [activeGeometry]);
   // A new point has a position once Add point puts it at the pin
   // (Add point, then Update point); "place the point first" clears then.
   const newPoint = modal.mode === 'add' && modal.layer.geometryType === 'point';
@@ -4521,6 +4645,22 @@ function FormModal({
       // the shape has enough vertices.
       throw new Error('');
     }
+    // The GPS accuracy rule: a new point placed at the fix is judged
+    // against the requirement in force. Worse than it, the collector is
+    // asked first; "Capture anyway" saves it, flagged for review.
+    if (
+      modal.mode === 'add' &&
+      requiredAccuracyM !== null &&
+      placedFixRef.current?.fix &&
+      evaluateFix(placedFixRef.current.fix.accuracyM, requiredAccuracyM).flag &&
+      !accuracyAcceptedRef.current
+    ) {
+      setAccuracyWarning({
+        accuracyM: placedFixRef.current.fix.accuracyM,
+        requiredM: requiredAccuracyM,
+      });
+      throw new Error('');
+    }
     // GPS fix metadata stamping (#225 item 3). For add-mode features
     // only -- on edit, the existing fix was the one that mattered.
     // Walk the layer's declared fields and populate any whose name
@@ -4570,9 +4710,15 @@ function FormModal({
         ? { ...modal.presetAttributes, ...answers }
         : answers;
     // Only when the point was put at the fix; see placedAtGpsFix.
+    const placedFix = placedFixRef.current?.fix ?? null;
     const gpsStamped: FormResponse =
-      modal.mode === 'add' && placedAtGpsFix(activeGeometry, gpsPosition)
-        ? stampGpsMetadata(modal.layer.fields, responseWithPresets, gpsPosition)
+      modal.mode === 'add' && placedFix
+        ? stampGpsMetadata(
+            modal.layer.fields,
+            responseWithPresets,
+            placedFix,
+            requiredAccuracyM,
+          )
         : responseWithPresets;
     // Submission bookkeeping, on adds only (an edit keeps the row's
     // original submitted_at). This path writes to the feature endpoint
@@ -4771,7 +4917,13 @@ function FormModal({
               )}/features/${modal.featureId}`,
               {
                 method: 'PATCH',
-                headers: { 'content-type': 'application/json' },
+                headers: {
+                  'content-type': 'application/json',
+                  // Names the deployment, so the API applies its
+                  // own-edit window to an author editing their own
+                  // record (#973).
+                  'x-data-collection-id': dataCollectionId,
+                },
                 body: JSON.stringify({
                   properties,
                   ...(baseObservationId ? { baseObservationId } : {}),
@@ -4884,6 +5036,16 @@ function FormModal({
             {t('fieldCollect.cancel')}
           </span>
         </header>
+        {/* A related record says which feature it belongs to. The key
+            itself is never a field the collector sees or edits. */}
+        {modal.relatedParent ? (
+          <p className="flex shrink-0 items-center gap-1.5 truncate border-b border-border bg-accent/10 px-3 py-2 text-sm font-medium text-ink-0">
+            <Link2 className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+            <span className="truncate">
+              {t('fieldRuntime.relatedParentBanner', { title: modal.relatedParent.title })}
+            </span>
+          </p>
+        ) : null}
         {/* #249: Field Maps-style location bar. Shows the current
             position of the feature (lat/lon); Update point moves it to
             the centre pin on the map, which follows GPS after the
@@ -5017,6 +5179,44 @@ function FormModal({
               {error}
             </p>
           ) : null}
+          {accuracyWarning ? (
+            <div
+              role="alertdialog"
+              aria-label={t('gpsRequirement.warnTitle')}
+              className="mt-2 space-y-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-3 text-sm text-ink-0"
+            >
+              <p className="font-semibold">{t('gpsRequirement.warnTitle')}</p>
+              <p>
+                {t('gpsRequirement.warnBody', {
+                  accuracy: accuracyWarning.accuracyM.toFixed(1),
+                  required: accuracyWarning.requiredM,
+                })}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAccuracyWarning(null)}
+                  className="inline-flex h-10 items-center rounded-md bg-accent px-3 text-sm font-semibold text-accent-foreground hover:opacity-90"
+                >
+                  {t('gpsRequirement.wait')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    accuracyAcceptedRef.current = true;
+                    setAccuracyWarning(null);
+                    const f = document.getElementById(
+                      `field-form-${modal.layer.layerKey}`,
+                    ) as HTMLFormElement | null;
+                    f?.requestSubmit();
+                  }}
+                  className="inline-flex h-10 items-center rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2"
+                >
+                  {t('gpsRequirement.captureAnyway')}
+                </button>
+              </div>
+            </div>
+          ) : null}
           {/* Attachments, in BOTH modes and with or without signal.
               This used to be edit-mode and online-only: the endpoint
               is keyed by feature id, so a feature being created had
@@ -5039,159 +5239,36 @@ function FormModal({
               attachmentsEnabled={modal.layer.attachmentsEnabled !== false}
             />
           </div>
-          {/* Phase C: child layers in the same data_layer that
-              reference this layer via parentFkColumn. Each row is
-              a quick-add affordance: tap to drop a fresh child
-              record under this feature, with the FK column already
-              filled in. Children that aren't editable in this
-              deployment (table-only sublayer or restricted
-              editingPolicy) are still listed but with the Add
-              button disabled so the user knows they exist. */}
+          {/* Related tables under this feature: count, the latest
+              records, and "Add sampling visit". Edit mode only: a
+              record being added has no id on the server for a child
+              to point at yet. */}
           {modal.mode === 'edit' &&
           (modal.layer.childLayers ?? []).length > 0 ? (
             <div className="mt-5 border-t border-border pt-4">
               <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-1">
                 {t('fieldRuntime.relatedRecordsHeading')}
               </p>
-              <div className="space-y-4">
-                {(modal.layer.childLayers ?? []).map((c) => {
-                  const childFound = editableLayers.find(
+              <RelatedRecordsSection
+                idPrefix="form"
+                childLayers={modal.layer.childLayers ?? []}
+                rowsByChild={relatedRowsByChild}
+                resolveChild={(layerKey) => {
+                  const found = editableLayers.find(
                     (e) =>
                       e.dataLayerId === modal.layer.dataLayerId &&
-                      e.layerKey === c.layerKey,
+                      e.layerKey === layerKey,
                   );
                   // A child marked not editable stays listed, with its
                   // Add and Open buttons off; see canWriteLayer.
-                  const childEditable = canWriteLayer(childFound, currentUserId)
-                    ? childFound
-                    : undefined;
-                  const state = relatedRowsByChild[c.layerKey];
-                  const count = state?.rows.length ?? 0;
-                  return (
-                    <div key={c.layerKey} className="space-y-2">
-                      {/* #247 / #249.21: per-child header row. Bumped
-                          to text-base for the layer name + thumb-
-                          friendly Add button, since this is a primary
-                          field-collection action read at arm's length
-                          outdoors. */}
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <p className="flex items-center gap-2 truncate text-base font-semibold text-ink-0">
-                            {c.layerLabel}
-                            {state && !state.loading && !state.error ? (
-                              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-2 px-1.5 text-sm font-semibold text-ink-1">
-                                {count}
-                              </span>
-                            ) : null}
-                            {state?.loading ? (
-                              <Loader2 className="h-4 w-4 animate-spin text-muted" />
-                            ) : null}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={!childEditable}
-                          onClick={() => {
-                            if (!childEditable) return;
-                            onAddRelated(
-                              childEditable,
-                              c.parentFkColumn,
-                              modal.featureId,
-                            );
-                          }}
-                          title={
-                            childEditable
-                              ? t('fieldRuntime.relatedAddTitle', {
-                                  layer: c.layerLabel,
-                                })
-                              : t('fieldRuntime.relatedNotEditable')
-                          }
-                          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
-                        >
-                          <Plus className="h-4 w-4" />
-                          {t('fieldRuntime.relatedAdd')}
-                        </button>
-                      </div>
-                      {/* #247 / #249.21: existing-row list. Bumped to
-                          text-base for outdoor visibility; row min-h
-                          enforces a 44 px thumb target. */}
-                      {state && !state.loading ? (
-                        state.error ? (
-                          <p className="text-sm text-danger">
-                            {t('fieldRuntime.relatedLoadError', {
-                              layer: c.layerLabel,
-                              error: state.error,
-                            })}
-                          </p>
-                        ) : state.rows.length === 0 ? (
-                          <p className="text-sm text-muted">
-                            {t('fieldRuntime.relatedEmpty', {
-                              layer: c.layerLabel.toLowerCase(),
-                            })}
-                          </p>
-                        ) : (
-                          <ul className="space-y-1.5">
-                            {state.rows.map((row) => {
-                              // #266: rows sourced from the offline queue
-                              // are tagged with _pending. Show an
-                              // "(unsynced)" badge so the worker can tell
-                              // their just-captured row apart from the
-                              // synced ones, and disable Open since the
-                              // server-side feature does not exist yet
-                              // (the form runtime hydrates from the API,
-                              // not from the IDB queue).
-                              const pending = row._pending === true;
-                              return (
-                                <li
-                                  key={row.id}
-                                  className={
-                                    'flex min-h-[44px] items-center justify-between gap-2 rounded-md border px-3 py-2 ' +
-                                    (pending
-                                      ? 'border-warn/40 bg-warn/10'
-                                      : 'border-border bg-surface-0')
-                                  }
-                                >
-                                  <div className="min-w-0 flex-1">
-                                    <p className="truncate text-base text-ink-0">
-                                      {pickRowTitle(row.properties) ??
-                                        row.id.slice(0, 8)}
-                                      {pending ? (
-                                        <span className="ml-2 inline-flex items-center rounded bg-warn/25 px-1.5 py-0.5 text-sm font-medium text-warn">
-                                          {t('fieldRuntime.relatedUnsynced')}
-                                        </span>
-                                      ) : null}
-                                    </p>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    disabled={!childEditable || pending}
-                                    onClick={() => {
-                                      if (!childEditable || pending) return;
-                                      onOpenRelated(childEditable, row);
-                                    }}
-                                    title={
-                                      pending
-                                        ? t('fieldRuntime.relatedWaitingSync')
-                                        : childEditable
-                                          ? t('fieldRuntime.relatedOpenTitle', {
-                                              layer: c.layerLabel,
-                                            })
-                                          : t('fieldRuntime.relatedNotEditable')
-                                    }
-                                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border border-border bg-surface-1 px-3 text-sm text-ink-1 hover:bg-surface-2 disabled:opacity-50"
-                                  >
-                                    {t('fieldRuntime.relatedOpen')}
-                                  </button>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        )
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
+                  return canWriteLayer(found, currentUserId) ? found : undefined;
+                }}
+                onAdd={(child, link) =>
+                  onAddRelated(child, link.parentFkColumn, modal.featureId)
+                }
+                onOpen={(child, row) => onOpenRelated(child, row)}
+                justAddedLayerKey={modal.justAddedLayerKey ?? null}
+              />
             </div>
           ) : null}
         </div>
@@ -5335,7 +5412,9 @@ function FieldFeaturePopupSheet({
   onClose,
   onEdit,
   onCopy,
+  onNavigate,
   onOpenRelated,
+  onAddRelated,
   onCoveredHeightChange,
 }: {
   state: NonNullable<FeatureSheetState>;
@@ -5358,6 +5437,7 @@ function FieldFeaturePopupSheet({
   onClose: () => void;
   onEdit: (hit: FeatureSheetHit) => void;
   onCopy: (hit: FeatureSheetHit) => void;
+  onNavigate: (hit: FeatureSheetHit) => void;
   /** Reports how much of the map this sheet covers, so the runtime can
    *  pad the camera out from under it. */
   onCoveredHeightChange: (px: number) => void;
@@ -5371,9 +5451,20 @@ function FieldFeaturePopupSheet({
       properties: Record<string, unknown>;
       geometry: GeoJSON.Geometry | null;
     },
+    parentTitle: string,
+  ) => void;
+  /** Add a related record under the feature shown. */
+  onAddRelated: (
+    childLayer: EditableLayer,
+    parentFkColumn: string,
+    parentFeatureId: string,
+    parentGeometry: GeoJSON.Geometry | null,
+    parentTitle: string,
   ) => void;
 }) {
   const t = useT();
+  const locale = useLocale();
+  const [attachmentCount, setAttachmentCount] = useState(0);
   // The cast that used to be here is gone: the props are the real
   // types now, so the sheet and the runtime are checked against the
   // same declaration instead of agreeing by convention.
@@ -5405,6 +5496,14 @@ function FieldFeaturePopupSheet({
     isOnline,
     currentUserId,
   });
+  const parentTitle = detailHit
+    ? (pickRowTitle(detailHit.properties) ?? detailHit.layerLabel)
+    : '';
+  const relatedChildren =
+    parentEditable && detailHit?.globalId ? (parentEditable.childLayers ?? []) : [];
+  const jumpTo = (id: string) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
     // The sheet covers the lower part of the canvas; everything above
@@ -5502,6 +5601,16 @@ function FieldFeaturePopupSheet({
           <div className="flex shrink-0 items-center gap-2 border-b border-border bg-surface-0 px-3 py-2">
             <button
               type="button"
+              disabled={!concrete.hit.geometry}
+              onClick={() => onNavigate(concrete.hit)}
+              className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+              title={t('fieldRuntime.sheetNavigateTitle')}
+            >
+              <Navigation className="h-4 w-4" />
+              {t('fieldRuntime.sheetNavigate')}
+            </button>
+            <button
+              type="button"
               disabled={!hitWritable || !concrete.hit.globalId}
               onClick={() => onEdit(concrete.hit)}
               className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
@@ -5570,6 +5679,57 @@ function FieldFeaturePopupSheet({
             </ul>
           ) : (
             <>
+              {/* Jump chips: a long attribute list pushes the related
+                  records and attachments far down, so they are named
+                  up here too, with their counts. */}
+              {parentEditable && detailHit?.globalId &&
+              (relatedChildren.length > 0 || attachmentCount > 0) ? (
+                <div className="flex flex-wrap gap-1.5 border-b border-border px-3 py-2">
+                  {relatedChildren.map((c) => {
+                    const rs = relatedRowsByChild[c.layerKey];
+                    return (
+                      <button
+                        key={c.layerKey}
+                        type="button"
+                        onClick={() => jumpTo(relatedSectionId('sheet', c.layerKey))}
+                        aria-label={t('fieldRuntime.relatedJumpTo', { section: c.layerLabel })}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-surface-1 px-3 text-sm font-medium text-ink-0 hover:bg-surface-2"
+                      >
+                        {c.layerLabel}
+                        {rs && !rs.loading ? (
+                          <span className="text-muted tabular-nums">{rs.rows.length}</span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                  {attachmentCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => jumpTo('sheet-attachments')}
+                      aria-label={t('fieldRuntime.relatedJumpTo', {
+                        section: t('fieldAttachments.heading'),
+                      })}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-surface-1 px-3 text-sm font-medium text-ink-0 hover:bg-surface-2"
+                    >
+                      <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('fieldAttachments.heading')}
+                      <span className="text-muted tabular-nums">{attachmentCount}</span>
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {isBelowGpsRequirement(concrete.hit.properties['gps_below_requirement']) ? (
+                <p
+                  role="note"
+                  className="border-b border-border bg-warn/10 px-3 py-2 text-sm text-ink-0"
+                >
+                  {gpsBelowRequirementNote(
+                    t,
+                    locale,
+                    concrete.hit.properties['gps_accuracy_m'],
+                  )}
+                </p>
+              ) : null}
               <dl className="divide-y divide-border">
                 {Object.entries(concrete.hit.properties).map(([k, v]) => (
                   <div key={k} className="px-3 py-2">
@@ -5585,7 +5745,7 @@ function FieldFeaturePopupSheet({
                           )
                         : typeof v === 'object'
                           ? JSON.stringify(v)
-                          : String(v)}
+                          : (formatTimedValue(v, locale) ?? String(v))}
                     </dd>
                   </div>
                 ))}
@@ -5605,8 +5765,12 @@ function FieldFeaturePopupSheet({
                   collector has just photographed reads as the photo
                   having been lost. */}
               {parentEditable && detailHit?.globalId ? (
-                <div className="border-t border-border bg-surface-0/50 px-3 py-3">
+                <div
+                  id="sheet-attachments"
+                  className="scroll-mt-2 border-t border-border bg-surface-0/50 px-3 py-3"
+                >
                   <FieldAttachments
+                    onCountChange={setAttachmentCount}
                     dataCollectionId={dataCollectionId}
                     dataLayerId={parentEditable.dataLayerId}
                     layerKey={parentEditable.layerKey}
@@ -5622,118 +5786,40 @@ function FieldFeaturePopupSheet({
                 </div>
               ) : null}
 
-              {/* #265: related-records (popup.showRelatedRecords).
-                  Surface the parent feature's child-layer rows so a
-                  worker can drill straight into a Status / Inspection
-                  / etc record from the popup without first opening
-                  the parent in edit mode. Same shape as the FormModal
-                  list -- pending rows tagged with an unsynced badge
-                  via _pending. Only rendered when the layer actually
-                  declares childLayers and we have a globalId to
-                  filter on. */}
-              {parentEditable &&
-              (parentEditable.childLayers?.length ?? 0) > 0 ? (
-                <div className="border-t border-border bg-surface-0/50">
-                  {(parentEditable.childLayers ?? []).map((c) => {
-                    // Sublayer keys are unique only inside one data
-                    // layer, so match the parent's data layer too.
-                    const found = editableLayers.find(
-                      (e) =>
-                        e.dataLayerId === parentEditable.dataLayerId &&
-                        e.layerKey === c.layerKey,
-                    );
-                    const child = canWriteLayer(found, currentUserId)
-                      ? found
-                      : undefined;
-                    const rowsState = relatedRowsByChild[c.layerKey];
-                    return (
-                      <section
-                        key={c.layerKey}
-                        className="border-t border-border first:border-t-0 px-3 py-3"
-                      >
-                        <div className="mb-2 flex items-baseline justify-between gap-2">
-                          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">
-                            {c.layerLabel}
-                          </h3>
-                          {rowsState && !rowsState.loading ? (
-                            <span className="text-xs text-muted">
-                              {t('fieldRuntime.relatedRowCount', {
-                                count: rowsState.rows.length,
-                              })}
-                            </span>
-                          ) : null}
-                        </div>
-                        {!rowsState || rowsState.loading ? (
-                          <p className="text-sm text-muted">
-                            {t('fieldRuntime.loadingEllipsis')}
-                          </p>
-                        ) : rowsState.error ? (
-                          <p className="text-sm text-danger">
-                            {t('fieldRuntime.relatedLoadErrorShort', {
-                              layer: c.layerLabel,
-                              error: rowsState.error,
-                            })}
-                          </p>
-                        ) : rowsState.rows.length === 0 ? (
-                          <p className="text-sm text-muted">
-                            {t('fieldRuntime.relatedEmpty', {
-                              layer: c.layerLabel.toLowerCase(),
-                            })}
-                          </p>
-                        ) : (
-                          <ul className="space-y-1.5">
-                            {rowsState.rows.map((row) => {
-                              const pending = row._pending === true;
-                              const canOpen = !!child && !pending;
-                              return (
-                                <li
-                                  key={row.id}
-                                  className={
-                                    'flex min-h-[44px] items-center justify-between gap-2 rounded-md border px-3 py-2 ' +
-                                    (pending
-                                      ? 'border-warn/40 bg-warn/10'
-                                      : 'border-border bg-surface-0')
-                                  }
-                                >
-                                  <div className="min-w-0 flex-1">
-                                    <p className="truncate text-base text-ink-0">
-                                      {pickRowTitle(row.properties) ??
-                                        row.id.slice(0, 8)}
-                                      {pending ? (
-                                        <span className="ml-2 inline-flex items-center rounded bg-warn/25 px-1.5 py-0.5 text-sm font-medium text-warn">
-                                          {t('fieldRuntime.relatedUnsynced')}
-                                        </span>
-                                      ) : null}
-                                    </p>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    disabled={!canOpen}
-                                    onClick={() => {
-                                      if (!canOpen || !child) return;
-                                      onOpenRelated(child, row);
-                                    }}
-                                    title={
-                                      pending
-                                        ? t('fieldRuntime.relatedWaitingSync')
-                                        : !child
-                                          ? t('fieldRuntime.relatedNoEditAccess')
-                                          : t('fieldRuntime.relatedOpenTitle', {
-                                              layer: c.layerLabel,
-                                            })
-                                    }
-                                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md border border-border bg-surface-1 px-3 text-sm text-ink-1 hover:bg-surface-2 disabled:opacity-50"
-                                  >
-                                    {t('fieldRuntime.relatedOpen')}
-                                  </button>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        )}
-                      </section>
-                    );
-                  })}
+              {/* #265: related records under the attachments, with the
+                  count, the latest few and "Add sampling visit", so a
+                  collector learns what is there without opening
+                  anything (Field Maps hides this behind "Related"). */}
+              {parentEditable && detailHit?.globalId && relatedChildren.length > 0 ? (
+                <div className="border-t border-border bg-surface-0/50 px-3 py-3">
+                  <RelatedRecordsSection
+                    idPrefix="sheet"
+                    childLayers={relatedChildren}
+                    rowsByChild={relatedRowsByChild}
+                    resolveChild={(layerKey) => {
+                      // Sublayer keys are unique only inside one data
+                      // layer, so match the parent's data layer too.
+                      const found = editableLayers.find(
+                        (e) =>
+                          e.dataLayerId === parentEditable.dataLayerId &&
+                          e.layerKey === layerKey,
+                      );
+                      return canWriteLayer(found, currentUserId) ? found : undefined;
+                    }}
+                    onAdd={(child, link) =>
+                      onAddRelated(
+                        child,
+                        link.parentFkColumn,
+                        detailHit.globalId!,
+                        detailHit.geometry,
+                        parentTitle,
+                      )
+                    }
+                    onOpen={(child, row) => onOpenRelated(child, row, parentTitle)}
+                    justAddedLayerKey={
+                      concrete.mode === 'detail' ? (concrete.justAddedLayerKey ?? null) : null
+                    }
+                  />
                 </div>
               ) : null}
             </>
@@ -5964,7 +6050,15 @@ function FieldMoreMenu({
   onHandednessChange,
   snapping,
   onToggleSnapping,
+  gpsRequirement,
 }: {
+  /** The collection's accuracy requirement and this device's stricter
+   *  one, when the collection sets any. */
+  gpsRequirement?: {
+    collectionM: number;
+    userM: number | null;
+    onChange: (m: number | null) => void;
+  } | null;
   mapTitle: string;
   isOnline: boolean;
   cachedAt: string | null;
@@ -6310,6 +6404,13 @@ function FieldMoreMenu({
                 />
               </span>
             </button>
+            {gpsRequirement ? (
+              <GpsRequirementControl
+                collectionM={gpsRequirement.collectionM}
+                userM={gpsRequirement.userM}
+                onChange={gpsRequirement.onChange}
+              />
+            ) : null}
             <button
               type="button"
               onClick={() => {

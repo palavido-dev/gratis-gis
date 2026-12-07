@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type * as maplibregl from 'maplibre-gl';
+import {
+  formatAreaAuto,
+  formatNumberValue,
+  type NumberFormat,
+  type WhatsHereCountPart,
+  type WhatsHereLayerSetting,
+  type WhatsHereStat,
+} from '@gratis-gis/shared-types';
 
 import { parseApiError } from '@/lib/api-error';
-import { AreaExpiredError, fetchAggregate } from '@/lib/layer-aggregate';
+import { AreaExpiredError, aggKey, fetchAggregate, type AggOp } from '@/lib/layer-aggregate';
 import type { AreaUnit, DistanceUnit } from '@/lib/measure';
 import { profileUnitSystem as readProfileUnitSystem } from '@/lib/profile-units';
 
@@ -28,6 +36,173 @@ export interface ScreenLayer {
   categoryFields: Array<{ name: string; label: string }>;
   /** Number fields a result can add up. */
   numberFields: Array<{ name: string; label: string }>;
+  /** Author's number format per total (#858). A field with none
+   *  prints as before. */
+  numberFormats?: Record<string, NumberFormat>;
+  /** Which figures each number field reports, and its average weight
+   *  (#853). A field with none reports its total. */
+  fieldStats?: Record<string, { stats: WhatsHereStat[]; weightBy?: string }>;
+}
+
+/** How a layer is being counted: the part inside only applies to
+ *  polygons, and only amounts are scaled. */
+export interface CountMethod {
+  part: WhatsHereCountPart;
+  amounts: string[];
+}
+
+/** One number a layer card, the spreadsheet and the PDF show: a
+ *  field's total, average, minimum or maximum. */
+export interface Figure {
+  /** The aggregate key the server answers it under. */
+  key: string;
+  field: string;
+  stat: WhatsHereStat;
+  /** The weight field of a weighted average. */
+  weightBy?: string;
+  /** A total scaled to the part of each polygon inside the area. */
+  scaled?: boolean;
+  /** An average weighted by the area inside (a density or rate). */
+  areaWeighted?: boolean;
+}
+
+const STAT_ORDER: WhatsHereStat[] = ['total', 'average', 'min', 'max'];
+
+/** The figures for the number fields a layer adds up, in field order
+ *  and then total, average, minimum, maximum. */
+export function figuresFor(
+  layer: ScreenLayer,
+  sumFields: string[],
+  method?: CountMethod,
+): Figure[] {
+  const inside = method?.part === 'inside' && layer.geometry === 'polygon';
+  const numeric = new Set(layer.numberFields.map((n) => n.name));
+  const out: Figure[] = [];
+  for (const field of sumFields) {
+    const set = layer.fieldStats?.[field];
+    const wanted = set?.stats && set.stats.length > 0 ? set.stats : (['total'] as WhatsHereStat[]);
+    const weightBy = set?.weightBy && numeric.has(set.weightBy) ? set.weightBy : undefined;
+    for (const stat of STAT_ORDER.filter((s) => wanted.includes(s))) {
+      const isAmount = !!method?.amounts.includes(field);
+      if (stat === 'total' && inside && isAmount) {
+        out.push({ key: `sumInside:${field}`, field, stat, scaled: true });
+      } else if (stat === 'average' && inside && !isAmount && !weightBy) {
+        // A rate or density across a cut polygon: weight each polygon
+        // by the ground inside the area.
+        out.push({ key: `avgInside:${field}`, field, stat, areaWeighted: true });
+      } else if (stat === 'total') out.push({ key: `sum:${field}`, field, stat });
+      else if (stat === 'min') out.push({ key: `min:${field}`, field, stat });
+      else if (stat === 'max') out.push({ key: `max:${field}`, field, stat });
+      else if (weightBy) {
+        out.push({ key: `wavg:${field}:${weightBy}`, field, stat, weightBy });
+      } else out.push({ key: `avg:${field}`, field, stat });
+    }
+  }
+  return out;
+}
+
+/** A figure's value in a row. Totals also read the older `sums`. */
+export function figureValue(row: ScreenRow, fig: Figure): number | null | undefined {
+  const v = row.figures?.[fig.key];
+  if (v !== undefined) return v;
+  return fig.stat === 'total' && !fig.scaled ? row.sums?.[fig.field] : undefined;
+}
+
+/** How many features had a number, for "average of 14 of 16". Only an
+ *  average has one. */
+export function figureCount(row: ScreenRow, fig: Figure): number | null {
+  if (fig.stat !== 'average') return null;
+  const n = row.figures?.[`n:${fig.field}`];
+  return n === undefined || n === null ? null : n;
+}
+
+/**
+ * Apply the author's per layer settings (#858): drop hidden layers,
+ * rename totals and attach their number formats. The panel, the
+ * spreadsheet and the PDF request all read the result, which is why
+ * they agree.
+ */
+export function applyLayerSettings<L extends ScreenLayer>(
+  layers: L[],
+  settings: WhatsHereLayerSetting[] | undefined,
+): L[] {
+  if (!settings || settings.length === 0) return layers;
+  const by = new Map(settings.map((s) => [s.mapLayerId, s]));
+  return layers
+    .filter((l) => !by.get(l.mapLayerId)?.hidden)
+    .map((l) => {
+      const fields = by.get(l.mapLayerId)?.fields;
+      if (!fields || fields.length === 0) return l;
+      const numberFormats: Record<string, NumberFormat> = { ...l.numberFormats };
+      const fieldStats: NonNullable<ScreenLayer['fieldStats']> = { ...l.fieldStats };
+      for (const f of fields) {
+        if ((f.stats && f.stats.length > 0) || f.weightBy) {
+          fieldStats[f.name] = {
+            stats: f.stats && f.stats.length > 0 ? f.stats : ['total'],
+            ...(f.weightBy ? { weightBy: f.weightBy } : {}),
+          };
+        }
+      }
+      const numberFields = l.numberFields.map((n) => {
+        const f = fields.find((x) => x.name === n.name);
+        if (f?.format) numberFormats[n.name] = f.format;
+        const label = f?.label?.trim();
+        return label ? { ...n, label } : n;
+      });
+      return { ...l, numberFields, numberFormats, fieldStats };
+    });
+}
+
+/** What the panel opens with: the number fields to add up and the
+ *  "Detail by" field, per map layer id (#858). */
+export function initialSelections(settings: WhatsHereLayerSetting[] | undefined): {
+  sums: Record<string, string[]>;
+  breakdowns: Record<string, string>;
+  /** Count only the part inside, per map layer id (#862). */
+  parts: Record<string, WhatsHereCountPart>;
+  /** Number fields that are amounts to scale, per map layer id. */
+  amounts: Record<string, string[]>;
+} {
+  const amounts: Record<string, string[]> = {};
+  const parts: Record<string, WhatsHereCountPart> = {};
+  const sums: Record<string, string[]> = {};
+  const breakdowns: Record<string, string> = {};
+  for (const s of settings ?? []) {
+    if (s.countPart) parts[s.mapLayerId] = s.countPart;
+    const names = [...new Set((s.fields ?? []).map((f) => f.name))].slice(0, MAX_SUM_FIELDS);
+    if (names.length > 0) sums[s.mapLayerId] = names;
+    const amount = (s.fields ?? []).filter((f) => f.amount).map((f) => f.name);
+    if (amount.length > 0) amounts[s.mapLayerId] = amount;
+    if (s.detailBy) breakdowns[s.mapLayerId] = s.detailBy;
+  }
+  return { sums, breakdowns, parts, amounts };
+}
+
+/** Keep only the "Detail by" fields the layer still has. One that was
+ *  removed (the author's default, or a shared link's) is dropped, so
+ *  the panel shows no breakdown rather than one empty category. */
+export function usableBreakdowns(
+  raw: Record<string, string>,
+  layers: Array<Pick<ScreenLayer, 'mapLayerId' | 'categoryFields'>>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [id, field] of Object.entries(raw)) {
+    const layer = layers.find((l) => l.mapLayerId === id);
+    if (!layer || layer.categoryFields.some((c) => c.name === field)) out[id] = field;
+  }
+  return out;
+}
+
+/** A total as the panel and the spreadsheet print it. */
+export function formatTotal(
+  v: number | null | undefined,
+  fmt: NumberFormat | undefined,
+  locale: string,
+): string {
+  if (v === null || v === undefined) return '–';
+  return fmt
+    ? formatNumberValue(v, fmt, locale)
+    : new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v);
 }
 
 export interface ResolvedArea {
@@ -47,6 +222,13 @@ export interface ScreenRow {
   /** Field name to its total over the features that touch the area.
    *  Whole values: a feature half inside still adds all of its value. */
   sums?: Record<string, number | null>;
+  /** m² of the whole features that touch the area, for the share
+   *  that is inside. Only when counting the part inside (#862). */
+  wholeMeasure?: number | null;
+  /** Every figure by aggregate key (`avg:PRICE`, `wavg:PRICE:UNITS`,
+   *  `min:`, `max:`, `sum:`), plus `n:FIELD`, how many features had a
+   *  number in it (#853). */
+  figures?: Record<string, number | null>;
 }
 
 /** Number fields one layer's results add up, at most. */
@@ -59,6 +241,11 @@ export interface LayerScreen {
   total: ScreenRow;
   /** The number fields added up, in the order they were picked. */
   sumFields?: string[];
+  /** 'inside' when the amounts were scaled to the part of each polygon
+   *  inside the area (#862). */
+  part?: 'inside';
+  /** The number fields that were scaled, when `part` is 'inside'. */
+  amounts?: string[];
   /** Present when a breakdown field was asked for. */
   breakdown?: { field: string; rows: ScreenRow[]; truncated: boolean };
 }
@@ -232,19 +419,150 @@ export async function registerArea(
   return (await res.json()) as ResolvedArea;
 }
 
+/** The aggregate endpoint takes at most this many figures a request. */
+export const AGG_BATCH = 8;
+
+/**
+ * Ask for any number of figures: cut the list into requests of at most
+ * AGG_BATCH, each starting with `count` so the groups come back in the
+ * same order, and join the answers on the group key.
+ */
+export async function fetchAggregateBatched(
+  req: Parameters<typeof fetchAggregate>[0],
+): Promise<Awaited<ReturnType<typeof fetchAggregate>>> {
+  const [lead, ...rest] = req.aggs;
+  if (!lead || req.aggs.length <= AGG_BATCH) return fetchAggregate(req);
+  const batches: Array<typeof req.aggs> = [];
+  for (let i = 0; i < rest.length; i += AGG_BATCH - 1) {
+    batches.push([lead, ...rest.slice(i, i + AGG_BATCH - 1)]);
+  }
+  const [first, ...others] = await Promise.all(
+    batches.map((aggs) => fetchAggregate({ ...req, aggs })),
+  );
+  for (const other of others) {
+    const by = new Map(other!.groups.map((g) => [JSON.stringify(g.key), g.values]));
+    for (const g of first!.groups) Object.assign(g.values, by.get(JSON.stringify(g.key)) ?? {});
+  }
+  return first!;
+}
+
 function rowFrom(
   values: Record<string, number | null>,
   op: 'area' | 'length' | null,
   value: string | null,
   sumFields: string[],
+  figures: Figure[],
 ): ScreenRow {
+  const totals = figures.filter((f) => f.stat === 'total' && !f.scaled).map((f) => f.field);
+  const all: Record<string, number | null> = {};
+  for (const f of figures) all[f.key] = values[f.key] ?? null;
+  for (const f of figures) {
+    if (f.stat === 'average') {
+      all[`n:${f.field}`] =
+        values[f.weightBy ? `countValues:${f.field}:${f.weightBy}` : `countValues:${f.field}`] ?? 0;
+    }
+  }
   return {
     value,
     count: values.count ?? 0,
     measure: op ? (values[op] ?? 0) : null,
-    ...(sumFields.length > 0
-      ? { sums: Object.fromEntries(sumFields.map((f) => [f, values[`sum:${f}`] ?? null])) }
-      : {}),
+    ...(totals.length > 0
+      ? { sums: Object.fromEntries(totals.map((f) => [f, values[`sum:${f}`] ?? null])) }
+      : sumFields.length > 0
+        ? { sums: {} }
+        : {}),
+    ...(figures.length > 0 ? { figures: all } : {}),
+    ...(values.areaWhole !== undefined ? { wholeMeasure: values.areaWhole } : {}),
+  };
+}
+
+/** What to ask for one layer, and how to read the answer. */
+interface LayerPlan {
+  layer: ScreenLayer;
+  op: 'area' | 'length' | null;
+  sumFields: string[];
+  figures: Figure[];
+  inside: boolean;
+  amounts: string[];
+  aggs: Array<{ op: AggOp; field?: string; weight?: string }>;
+  field: string | null;
+}
+
+interface ScreenArgs {
+  layer: ScreenLayer;
+  areaId: string;
+  breakdownField?: string | null;
+  /** Number fields to add up. Names not on the layer are dropped. */
+  sumFields?: string[];
+  /** How the layer's amounts are counted (#862). Whole features when
+   *  left out, and always for points and lines. */
+  method?: CountMethod;
+  signal?: AbortSignal;
+}
+
+function planLayer(args: ScreenArgs): LayerPlan {
+  const op = measureOpFor(args.layer.geometry);
+  const known = new Set(args.layer.numberFields.map((f) => f.name));
+  const sumFields = (args.sumFields ?? []).filter((f) => known.has(f)).slice(0, MAX_SUM_FIELDS);
+  const figures = figuresFor(args.layer, sumFields, args.method);
+  const inside = args.method?.part === 'inside' && args.layer.geometry === 'polygon';
+  const aggs: Array<{ op: AggOp; field?: string; weight?: string }> = [{ op: 'count' }];
+  if (op) aggs.push({ op });
+  if (inside) aggs.push({ op: 'areaWhole' });
+  for (const f of figures) {
+    if (f.scaled) aggs.push({ op: 'sumInside', field: f.field });
+    else if (f.areaWeighted) aggs.push({ op: 'avgInside', field: f.field });
+    else if (f.stat === 'total') aggs.push({ op: 'sum', field: f.field });
+    else if (f.stat === 'min') aggs.push({ op: 'min', field: f.field });
+    else if (f.stat === 'max') aggs.push({ op: 'max', field: f.field });
+    else if (f.weightBy) aggs.push({ op: 'wavg', field: f.field, weight: f.weightBy });
+    else aggs.push({ op: 'avg', field: f.field });
+    if (f.stat === 'average') {
+      // With a weight, count the features that have both, as the
+      // weighted average does.
+      aggs.push({
+        op: 'countValues',
+        field: f.field,
+        ...(f.weightBy ? { weight: f.weightBy } : {}),
+      });
+    }
+  }
+  return {
+    layer: args.layer,
+    op,
+    sumFields,
+    figures,
+    inside,
+    amounts: args.method?.amounts ?? [],
+    aggs,
+    field: args.breakdownField ?? null,
+  };
+}
+
+function finishLayer(
+  plan: LayerPlan,
+  whole: Awaited<ReturnType<typeof fetchAggregate>>,
+  grouped: Awaited<ReturnType<typeof fetchAggregate>> | null,
+): LayerScreen {
+  const { op, sumFields, figures, inside, field } = plan;
+  const total = rowFrom(whole.groups[0]?.values ?? {}, op, null, sumFields, figures);
+  const sumPart = {
+    ...(sumFields.length > 0 ? { sumFields } : {}),
+    ...(inside ? { part: 'inside' as const, amounts: plan.amounts } : {}),
+  };
+  if (!field || !grouped) return { total, ...sumPart };
+  return {
+    total,
+    ...sumPart,
+    breakdown: {
+      field,
+      truncated: grouped.truncated,
+      rows: grouped.groups
+        .map((g) => rowFrom(g.values, op, g.key[field] ?? null, sumFields, figures))
+        // Biggest share first: the server orders by count, but for a
+        // screen the acreage is the answer.
+        .sort((a, b) => (b.measure ?? b.count) - (a.measure ?? a.count)),
+    },
   };
 }
 
@@ -254,48 +572,152 @@ function rowFrom(
  * the server no longer holds the area, so the caller can register the
  * shape again and retry.
  */
-export async function screenLayer(args: {
-  layer: ScreenLayer;
-  areaId: string;
-  breakdownField?: string | null;
-  /** Number fields to add up. Names not on the layer are dropped. */
-  sumFields?: string[];
-  signal?: AbortSignal;
-}): Promise<LayerScreen> {
-  const op = measureOpFor(args.layer.geometry);
-  const known = new Set(args.layer.numberFields.map((f) => f.name));
-  const sumFields = (args.sumFields ?? []).filter((f) => known.has(f)).slice(0, MAX_SUM_FIELDS);
-  const aggs: Array<{ op: 'count' | 'area' | 'length' | 'sum'; field?: string }> = [{ op: 'count' }];
-  if (op) aggs.push({ op });
-  for (const field of sumFields) aggs.push({ op: 'sum', field });
+export async function screenLayer(args: ScreenArgs): Promise<LayerScreen> {
+  const plan = planLayer(args);
   const base = {
     itemId: args.layer.itemId,
     layerId: args.layer.layerKey,
     areaId: args.areaId,
-    aggs,
+    aggs: plan.aggs,
     ...(args.signal ? { signal: args.signal } : {}),
   };
-  const field = args.breakdownField ?? null;
   const [whole, grouped] = await Promise.all([
-    fetchAggregate(base),
-    field ? fetchAggregate({ ...base, groupBy: [field], limit: 50 }) : null,
+    fetchAggregateBatched(base),
+    plan.field ? fetchAggregateBatched({ ...base, groupBy: [plan.field], limit: 50 }) : null,
   ]);
-  const total = rowFrom(whole.groups[0]?.values ?? {}, op, null, sumFields);
-  const sumPart = sumFields.length > 0 ? { sumFields } : {};
-  if (!field || !grouped) return { total, ...sumPart };
-  return {
-    total,
-    ...sumPart,
-    breakdown: {
-      field,
-      truncated: grouped.truncated,
-      rows: grouped.groups
-        .map((g) => rowFrom(g.values, op, g.key[field] ?? null, sumFields))
-        // Biggest share first: the server orders by count, but for a
-        // screen the acreage is the answer.
-        .sort((a, b) => (b.measure ?? b.count) - (a.measure ?? a.count)),
-    },
-  };
+  return finishLayer(plan, whole, grouped);
+}
+
+/** Entries the combined endpoint takes in one request (see
+ *  MAX_BATCH_ENTRIES in portal-api's batch-request.ts). */
+export const BATCH_ENTRIES = 120;
+
+interface BatchJob {
+  itemId: string;
+  layerKey: string;
+  aggs: Array<{ op: AggOp; field?: string; weight?: string }>;
+  groupBy?: string;
+  limit?: number;
+}
+
+type BatchAnswer = Awaited<ReturnType<typeof fetchAggregate>> | Error;
+
+/**
+ * Run many aggregate questions for one area in as few requests as the
+ * server allows, so a screening map of dozens of layers is one round
+ * trip instead of dozens (the public mirror allows 60 a minute). A job
+ * with more figures than the engine takes per request is cut into
+ * entries that each start with `count`, and joined back on the group
+ * key. A layer the caller cannot read comes back as an Error for that
+ * job only. Throws AreaExpiredError when the area has gone.
+ */
+export async function fetchBatch(
+  jobs: BatchJob[],
+  areaId: string,
+  signal?: AbortSignal,
+): Promise<BatchAnswer[]> {
+  interface Entry {
+    job: number;
+    body: { itemId: string; layerKey: string; aggs: string[]; groupBy?: string; limit?: number };
+  }
+  const entries: Entry[] = [];
+  jobs.forEach((job, j) => {
+    const [lead, ...rest] = job.aggs;
+    const batches: Array<typeof job.aggs> = [];
+    for (let i = 0; i < Math.max(rest.length, 1); i += AGG_BATCH - 1) {
+      batches.push(lead ? [lead, ...rest.slice(i, i + AGG_BATCH - 1)] : []);
+    }
+    for (const aggs of batches) {
+      entries.push({
+        job: j,
+        body: {
+          itemId: job.itemId,
+          layerKey: job.layerKey,
+          aggs: aggs.map((a) => aggKey(a.op, a.field, a.weight)),
+          ...(job.groupBy ? { groupBy: job.groupBy } : {}),
+          ...(job.limit !== undefined ? { limit: job.limit } : {}),
+        },
+      });
+    }
+  });
+
+  type Result =
+    | { ok: true; groups: Array<{ key: Record<string, string | null>; values: Record<string, number | null> }>; truncated: boolean }
+    | { ok: false; status: number; message: string };
+  const results: Result[] = [];
+  for (let i = 0; i < entries.length; i += BATCH_ENTRIES) {
+    const res = await fetch('/api/portal/whats-here/aggregate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        areaId,
+        requests: entries.slice(i, i + BATCH_ENTRIES).map((e) => e.body),
+      }),
+      ...(signal ? { signal } : {}),
+    });
+    if (!res.ok) {
+      let detail = '';
+      try {
+        const b = (await res.json()) as { message?: string | string[] };
+        detail = Array.isArray(b?.message) ? b.message.join('; ') : (b?.message ?? '');
+      } catch {
+        /* non-JSON error body */
+      }
+      if (res.status === 410) throw new AreaExpiredError(detail || 'This area has expired.');
+      throw new Error(detail || `Could not load data (HTTP ${res.status}).`);
+    }
+    results.push(...((await res.json()) as { results: Result[] }).results);
+  }
+
+  return jobs.map((_, j): BatchAnswer => {
+    const mine = entries.map((e, k) => (e.job === j ? results[k] : undefined)).filter((r) => r);
+    const failed = mine.find((r) => r && !r.ok);
+    if (failed && !failed.ok) return new Error(failed.message);
+    const [first, ...others] = mine as Array<Extract<Result, { ok: true }>>;
+    if (!first) return new Error('No answer.');
+    const out = { groups: first.groups.map((g) => ({ key: g.key, values: { ...g.values } })), truncated: first.truncated };
+    for (const other of others) {
+      const by = new Map(other.groups.map((g) => [JSON.stringify(g.key), g.values]));
+      for (const g of out.groups) Object.assign(g.values, by.get(JSON.stringify(g.key)) ?? {});
+    }
+    return out as BatchAnswer;
+  });
+}
+
+/**
+ * Screen many layers against one area in a single combined request
+ * (see fetchBatch). Each layer comes back as its own answer or error,
+ * in the order given, so one unreadable layer never blanks the rest.
+ */
+export async function screenLayers(
+  items: Array<Omit<ScreenArgs, 'areaId' | 'signal'>>,
+  areaId: string,
+  signal?: AbortSignal,
+): Promise<Array<LayerScreen | Error>> {
+  const plans = items.map((it) => planLayer({ ...it, areaId }));
+  const jobs: BatchJob[] = [];
+  const slots = plans.map((plan) => {
+    const whole = jobs.push({ itemId: plan.layer.itemId, layerKey: plan.layer.layerKey, aggs: plan.aggs }) - 1;
+    const grouped = plan.field
+      ? jobs.push({
+          itemId: plan.layer.itemId,
+          layerKey: plan.layer.layerKey,
+          aggs: plan.aggs,
+          groupBy: plan.field,
+          limit: 50,
+        }) - 1
+      : null;
+    return { whole, grouped };
+  });
+  const answers = await fetchBatch(jobs, areaId, signal);
+  return plans.map((plan, i) => {
+    const { whole, grouped } = slots[i]!;
+    const w = answers[whole]!;
+    if (w instanceof Error) return w;
+    const g = grouped === null ? null : answers[grouped]!;
+    // A breakdown that failed on its own leaves the totals standing.
+    return finishLayer(plan, w, g instanceof Error ? null : g);
+  });
 }
 
 export { AreaExpiredError };
@@ -333,20 +755,103 @@ export function screenCsv(args: {
     percent: string;
     /** "Total {field}" for an added-up field's column. */
     sum: (label: string) => string;
+    /** Label for the exact area in square metres, in the headline row. */
+    areaExact?: string;
+    /** Header for the readable area figure repeated on each row. */
+    areaLabel?: string;
+    /** "Average {field}" and so on (#853), with the weight field's
+     *  label when the average is weighted. */
+    stat?: (stat: 'average' | 'min' | 'max', label: string, weight?: string) => string;
+    /** The count behind an average: "Features with a value: {field}". */
+    valuesOf?: (label: string) => string;
+    /** Columns saying how amounts were counted (#862). */
+    method?: string;
+    insideShare?: string;
+    methodWhole?: string;
+    methodInside?: string;
   };
+  /** When given, every row carries the area as the panel and PDF show
+   *  it (a size-based unit, locale formatted) and the exact square
+   *  metres, in two trailing columns (#860). */
+  headline?: { locale: string; system: 'metric' | 'imperial' };
+  /** What the area is, as one trailing column on every row, when it is
+   *  more than a shape: a travel time ("Driving 10 minutes from ..."). */
+  context?: { header: string; value: string };
 }): string {
   const lengthPer = METERS_PER[args.lengthUnit];
   const fmt = (n: number) => Number(n.toFixed(4));
-  // One column per added-up field label, across every layer: layers
-  // that share a field name (acres, population) share a column.
-  const sumLabels: string[] = [];
+  // One column per figure header, across every layer: layers that
+  // share a field label (acres, population) share a column. The
+  // author's currency or unit goes in the header so the cells stay
+  // plain numbers a spreadsheet can add up.
+  type Col = { header: string; cell: (row: ScreenRow) => number | string | null };
+  const columns: Col[] = [];
+  const layerCols = new Map<ScreenLayer, Map<string, Col['cell']>>();
+  const label = (layer: ScreenLayer, field: string) =>
+    layer.numberFields.find((n) => n.name === field)?.label ?? field;
   for (const { layer, screen } of args.layers) {
-    for (const f of screen.sumFields ?? []) {
-      const label = layer.numberFields.find((n) => n.name === f)?.label ?? f;
-      if (!sumLabels.includes(label)) sumLabels.push(label);
+    const byHeader = new Map<string, Col['cell']>();
+    layerCols.set(layer, byHeader);
+    for (const fig of figuresFor(layer, screen.sumFields ?? [], {
+      part: screen.part ?? 'whole',
+      amounts: screen.amounts ?? [],
+    })) {
+      const text = label(layer, fig.field);
+      const f = layer.numberFormats?.[fig.field];
+      const unit = `${f?.prefix ?? ''}${f?.suffix ?? ''}`.trim();
+      const base =
+        fig.stat === 'total'
+          ? args.headers.sum(text)
+          : (args.headers.stat?.(
+              fig.stat,
+              text,
+              fig.weightBy ? label(layer, fig.weightBy) : undefined,
+            ) ?? `${fig.stat} ${text}`);
+      const header = unit ? `${base} (${unit})` : base;
+      const value = (row: ScreenRow) => {
+        const v = figureValue(row, fig);
+        return v === undefined || v === null ? null : fmt(v);
+      };
+      byHeader.set(header, value);
+      if (!columns.some((c) => c.header === header)) columns.push({ header, cell: value });
+      if (fig.stat === 'average') {
+        const nHeader = args.headers.valuesOf?.(text) ?? `Features with a value: ${text}`;
+        const n = (row: ScreenRow) => figureCount(row, fig);
+        byHeader.set(nHeader, n);
+        if (!columns.some((c) => c.header === nHeader)) columns.push({ header: nHeader, cell: n });
+      }
     }
   }
+  // Which way a polygon layer's amounts were counted, and the share of
+  // its ground that was inside, when any layer counted only the part
+  // inside (#862).
+  if (args.layers.some((l) => l.screen.part === 'inside') && args.headers.method) {
+    const methodHeader = args.headers.method;
+    const shareHeader = args.headers.insideShare ?? 'Inside %';
+    for (const { layer, screen } of args.layers) {
+      if (layer.geometry !== 'polygon') continue;
+      const inside = screen.part === 'inside';
+      layerCols.get(layer)?.set(methodHeader, () =>
+        inside ? (args.headers.methodInside ?? 'Only the part inside') : (args.headers.methodWhole ?? 'Whole features'),
+      );
+      layerCols.get(layer)?.set(shareHeader, (row) =>
+        inside && row.measure !== null && row.wholeMeasure
+          ? fmt(Math.min(100, (row.measure / row.wholeMeasure) * 100))
+          : null,
+      );
+    }
+    columns.push({ header: methodHeader, cell: () => null }, { header: shareHeader, cell: () => null });
+  }
   const lines: string[] = [];
+  // The area headline rides on every row as two trailing columns, so
+  // the file keeps one header on line 1 and loads cleanly into pandas,
+  // QGIS and databases (#860).
+  const headlineCells = args.headline
+    ? [
+        formatAreaAuto(args.area.squareMeters, args.headline.system, args.headline.locale),
+        Number(args.area.squareMeters.toFixed(2)),
+      ]
+    : [];
   lines.push(
     [
       args.headers.layer,
@@ -355,7 +860,9 @@ export function screenCsv(args: {
       `${args.headers.area} (${args.areaUnit})`,
       `${args.headers.length} (${args.lengthUnit})`,
       args.headers.percent,
-      ...sumLabels.map(args.headers.sum),
+      ...columns.map((c) => c.header),
+      ...(args.headline ? [args.headers.areaLabel ?? 'Area (readable)', args.headers.areaExact ?? 'm²'] : []),
+      ...(args.context ? [args.context.header] : []),
     ]
       .map(csvCell)
       .join(','),
@@ -368,11 +875,8 @@ export function screenCsv(args: {
     layer: ScreenLayer,
   ) => {
     const pct = percentOfArea(row.measure, args.area.squareMeters, geometry);
-    const sumCells = sumLabels.map((label) => {
-      const field = layer.numberFields.find((n) => n.label === label)?.name ?? label;
-      const v = row.sums?.[field];
-      return v === undefined || v === null ? null : fmt(v);
-    });
+    const have = layerCols.get(layer);
+    const sumCells = columns.map((c) => have?.get(c.header)?.(row) ?? null);
     return [
       title,
       category,
@@ -383,6 +887,8 @@ export function screenCsv(args: {
       geometry === 'line' && row.measure !== null ? fmt(row.measure / lengthPer) : null,
       pct === null ? null : fmt(pct),
       ...sumCells,
+      ...headlineCells,
+      ...(args.context ? [args.context.value] : []),
     ]
       .map(csvCell)
       .join(',');
@@ -408,6 +914,7 @@ export interface ReportBody {
     title: string;
     breakdownField?: string;
     sumFields?: string[];
+    countPart?: 'inside';
   }>;
   areaUnit: AreaUnit;
   lengthUnit: DistanceUnit;

@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field
+
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.gratisgis.field.core.testing.FixturePortal
+import org.gratisgis.field.core.testing.FixtureTokens
+import org.gratisgis.field.feature.auth.InMemoryTokenStore
+import org.gratisgis.field.feature.auth.PendingSignIn
+
+/**
+ * Points the running app at the recorded portal from :core:testing.
+ * Call [install] before launching MainActivity. Everything the app
+ * stored on the device is cleared first, so tests do not leak into
+ * each other.
+ */
+object FixtureSession {
+  /** The one portal every emulator test talks to; [install] resets it. */
+  val portal = FixturePortal()
+
+  /**
+   * @param signedIn start with a live session (the usual case). When
+   *   false the session is empty and a sign-in is pending with state
+   *   [PENDING_STATE], so a test can deliver the redirect.
+   * @param backgroundDrain let the app's WorkManager drain send queued rows.
+   */
+  fun install(signedIn: Boolean = true, backgroundDrain: Boolean = false): InMemoryTokenStore {
+    val app = ApplicationProvider.getApplicationContext<FieldApplication>()
+    // Off by default so a test that looks at the queue is not racing the
+    // background worker; the Outbox tests pass true.
+    app.backgroundDrainEnabled = backgroundDrain
+    runBlocking(Dispatchers.IO) { app.db.clearAllTables() }
+    portal.reset()
+    val store = InMemoryTokenStore()
+    if (signedIn) {
+      store.save(FixtureTokens.tokenSet(portal.issuer))
+    } else {
+      store.savePending(PendingSignIn(verifier = PENDING_VERIFIER, state = PENDING_STATE, issuer = portal.issuer))
+    }
+    app.useTestPortal(
+      portalUrl = portal.baseUrl,
+      portalInfoJson = portal.portalInfoJson(),
+      tokenStore = store,
+      engineFactory = portal::engine,
+    )
+    return store
+  }
+
+  const val PENDING_STATE = "fixture-state-1"
+  const val PENDING_VERIFIER = "fixture-verifier-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}

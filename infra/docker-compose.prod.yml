@@ -520,6 +520,7 @@ services:
       # call portal-api. Default in code: portal-web,field-app,
       # qgis-plugin (SEC-jwt-aud).
       JWT_ALLOWED_AZP: ${JWT_ALLOWED_AZP:-}
+      OIDC_ALLOWED_HOSTS: ${OIDC_ALLOWED_HOSTS:-}
       # Service-account credentials for the api's admin operations
       # (user reconcile, password reset, role mutation). Matches the
       # portal-api-admin client in the realm import.
@@ -705,6 +706,8 @@ services:
       POSTGIS_LIVE_ALLOW_HOSTS: ${POSTGIS_LIVE_ALLOW_HOSTS:-}
       SMTP_ALLOW_PLAINTEXT_AUTH: ${SMTP_ALLOW_PLAINTEXT_AUTH:-}
       GEOPARQUET_EXPORT_CONCURRENCY: ${GEOPARQUET_EXPORT_CONCURRENCY:-}
+      ATTACHMENT_ZIP_CONCURRENCY: ${ATTACHMENT_ZIP_CONCURRENCY:-}
+      ATTACHMENT_ZIP_MAX_MB: ${ATTACHMENT_ZIP_MAX_MB:-}
       SEARCH_INDEX_BUILD_TIMEOUT_MS: ${SEARCH_INDEX_BUILD_TIMEOUT_MS:-}
       BACKUP_ALLOWED_DIRS: ${BACKUP_ALLOWED_DIRS:-}
       # Off-site backup copy (also settable on the Backup admin page).
@@ -730,6 +733,9 @@ services:
       # Public demo: `true` stops admins from inviting or promoting
       # anyone to admin (pairs with infra/seed-test-users.sh).
       PORTAL_LOCK_ADMIN_TIER: ${PORTAL_LOCK_ADMIN_TIER:-}
+      # `1` turns off the sample data and showcase seeders (API refuses,
+      # buttons hidden). Needed by portal-web too.
+      PORTAL_DISABLE_SAMPLE_DATA: ${PORTAL_DISABLE_SAMPLE_DATA:-}
       # Comma-separated origins allowed to call the API from a browser.
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       # Extra public origins whose Keycloak issuer the API accepts, for
@@ -762,6 +768,12 @@ services:
       # Admin -> Geocoding: portal-worker serves the index it builds
       # here. Used only while it answers.
       MANAGED_GEOCODER_URL: ${MANAGED_GEOCODER_URL:-http://portal-worker:8091}
+      # Travel time (#857). Where the routing container is. It only
+      # runs when started with the `routing` profile; until it is up and
+      # data is built the What's Here mode stays hidden. See infra/routing/.
+      ROUTING_URL: ${ROUTING_URL:-http://routing:8002}
+      # Largest total download an admin can build travel time data from.
+      ROUTING_MAX_EXTRACT_BYTES: ${ROUTING_MAX_EXTRACT_BYTES:-}
       # `off` stops the admin Updates page from calling GitHub.
       UPDATE_CHECK: ${UPDATE_CHECK:-}
       # Name of the install's organization when the admin first signs
@@ -856,6 +868,8 @@ services:
       NODE_OPTIONS: --max-old-space-size=3072
       SKIP_MIGRATE: "true"
       STAGING_DIR: /var/lib/gg-staging
+      # Address index build memory in MiB; empty keeps the default (1024).
+      GEOCODER_BUILD_MEMORY_MB: ${GEOCODER_BUILD_MEMORY_MB:-}
       # The worker never runs the cron leader-election lock because
       # nothing in ImportJobsWorkerModule is @Cron-driven; the import
       # poll loop is plain setInterval. ENABLE_CRONS=false keeps the
@@ -930,6 +944,10 @@ services:
       # (PORTAL_LOCK_ADMIN_TIER), such as a public demo: comma-separated
       # Geofabrik ids, for example us/west-virginia.
       GEOCODER_REGIONS: ${GEOCODER_REGIONS:-}
+      # Travel time (#857): the routing container's address, and the same
+      # kind of seed as GEOCODER_REGIONS for a locked admin page.
+      ROUTING_URL: ${ROUTING_URL:-http://routing:8002}
+      ROUTING_REGIONS: ${ROUTING_REGIONS:-}
       ORG_EXPORT_WORK_DIR: ${ORG_EXPORT_WORK_DIR:-}
       ORG_EXPORT_RETENTION_DAYS: ${ORG_EXPORT_RETENTION_DAYS:-}
       GEOCODER_TIGER: ${GEOCODER_TIGER:-}
@@ -938,6 +956,8 @@ services:
       - gg-staging:/var/lib/gg-staging
       # Admin -> Geocoding: downloads, TIGER cache and the built index.
       - geocoder-data:/var/lib/gratis/geocoder
+      # Admin -> Routing: map extracts handed to the routing container.
+      - routing-data:/var/lib/gratis/routing
 
     # Override CMD: same image but boot the worker entry point instead
     # of the http server.
@@ -1212,6 +1232,56 @@ services:
     networks:
       - gratis-net
 
+  # Travel time (#857). Off unless started with the routing profile:
+  #
+  #   docker compose --profile routing up -d routing
+  #
+  # A stock Valhalla image running infra/routing/supervisor.sh. The
+  # admin builds routing data for chosen regions on Admin -> Routing:
+  # portal-worker downloads the extracts into routing-data and this
+  # container builds tiles from them and serves them. Nothing is built
+  # or downloaded until an admin asks, and nothing is global by default.
+  # The container never reaches the network; portal-api is its only
+  # caller. The image is Valhalla 3.9.3 by digest, the build measured in
+  # plan/routing-engine-comparison.md (West Virginia).
+  routing:
+    image: ${ROUTING_IMAGE:-ghcr.io/valhalla/valhalla@sha256:2d93fa977082bd57b19b74d19ea57413e5caba13b3ce71d72f50477ace37e06a}
+    profiles: ["routing"]
+    container_name: gratis-gis-prod-routing
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # West Virginia served at 100 MB idle and about 0.9 GB at its
+    # highest; a 512 MB limit was killed on long isochrones and 1 GB
+    # held. A build of one state peaked near 1.2 GB with file cache. Three
+    # states (West Virginia, Virginia, Ohio) were killed at 1.5 GB while
+    # enhancing the graph, so raise this for more than one state.
+    mem_limit: ${ROUTING_MEM_LIMIT:-1536m}
+    # Not root: gid 10100 is the `gratis-routing` group the portal-api
+    # image gives /var/lib/gratis/routing to, so this container and
+    # portal-worker can both write the shared volume.
+    user: "10100:10100"
+    # A named volume takes its ownership from the first container that
+    # mounts it. portal-worker's image has /var/lib/gratis/routing owned
+    # by the shared group; this image has no /data, so it must not be first.
+    depends_on:
+      - portal-worker
+    entrypoint: ["/bin/bash", "/opt/routing/supervisor.sh"]
+    environment:
+      ROUTING_DIR: /data
+      ROUTING_PORT: "8002"
+      ROUTING_THREADS: ${ROUTING_THREADS:-2}
+      # Threads for a build. Fewer threads keep less of the map in memory
+      # at once, at the cost of a slower build.
+      ROUTING_BUILD_THREADS: ${ROUTING_BUILD_THREADS:-2}
+    volumes:
+      - routing-data:/data
+      - ./routing/supervisor.sh:/opt/routing/supervisor.sh:ro
+    networks:
+      - gratis-net
+
   portal-web:
     image: gratis-gis/portal-web:latest
     # Runs as a non-root user and needs no Linux capabilities.
@@ -1303,6 +1373,8 @@ services:
       # Portal cookie lifetime and idle window (docs/operations/session.md).
       GRATIS_SESSION_MAX_AGE_SECONDS: ${GRATIS_SESSION_MAX_AGE_SECONDS:-}
       GRATIS_SESSION_IDLE_SECONDS: ${GRATIS_SESSION_IDLE_SECONDS:-}
+      # Hides the sample data buttons; the API enforces the setting.
+      PORTAL_DISABLE_SAMPLE_DATA: ${PORTAL_DISABLE_SAMPLE_DATA:-}
     networks:
       - gratis-net
 
@@ -1425,6 +1497,9 @@ volumes:
   tile-cache:
   # Managed geocoder (portal-worker). Deleting it only costs a rebuild.
   geocoder-data:
+  # Travel time (#857): extracts, built tiles and build status. Deleting
+  # it only costs a rebuild.
+  routing-data:
 
 networks:
   gratis-net:

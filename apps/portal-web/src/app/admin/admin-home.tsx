@@ -9,6 +9,7 @@ import {
   Archive,
   ArrowRightLeft,
   Bot,
+  Download,
   KeyRound,
   LifeBuoy,
   ListChecks,
@@ -24,6 +25,7 @@ import {
   Sparkles,
   UserCog,
   MapPinned,
+  Route,
 } from 'lucide-react';
 
 import {
@@ -48,11 +50,13 @@ const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   fieldQueues: Smartphone,
   cleanup: Sparkles,
   agoImport: ArrowRightLeft,
+  orgExport: Download,
   health: Activity,
   backup: Archive,
   updates: RefreshCw,
   email: Mail,
   geocoding: MapPinned,
+  routing: Route,
   support: LifeBuoy,
 };
 

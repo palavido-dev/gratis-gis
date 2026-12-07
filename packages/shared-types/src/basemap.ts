@@ -56,12 +56,129 @@ export interface BasemapData {
   mapItemId?: string;
   attribution?: string;
   thumbnailUrl?: string;
+  /**
+   * Keyed provider source (#854). The stored `tileUrl` / `styleUrl`
+   * carries the literal `{key}` placeholder where the provider wants
+   * its API key, and the key itself lives only in the item's encrypted
+   * credential (`api_key`), never in this JSON. `param` is the query
+   * parameter the provider reads the key from.
+   */
+  keyed?: BasemapKeyedConfig;
+  /**
+   * Server-set, read-only. Whether a key is stored for this basemap.
+   * Stripped from anything a client writes back.
+   */
+  keyConfigured?: boolean;
+  /**
+   * Server-set, read-only: `tileUrl` / `styleUrl` with the key filled
+   * in. Only present for readers allowed to use the key (the owning
+   * org, or anyone when the basemap is public). Renderers use these
+   * in preference to the stored URLs; a client must never save them,
+   * and the API drops them from writes.
+   */
+  resolvedTileUrl?: string;
+  resolvedStyleUrl?: string;
 }
+
+/** What marks a keyed basemap: which query parameter carries the key. */
+export interface BasemapKeyedConfig {
+  /** Preset id this basemap was created from, when it was. */
+  presetId?: string;
+  /** Query parameter the provider reads the key from, e.g. `key`. */
+  param: string;
+}
+
+/** The literal a keyed basemap URL carries in place of the key. */
+export const BASEMAP_KEY_PLACEHOLDER = '{key}';
+
+/** Query parameter names accepted for a stored basemap key. */
+export const BASEMAP_KEY_PARAM_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
+
+/** Server-set fields a client must not be able to write. */
+export const BASEMAP_SERVER_FIELDS = [
+  'keyConfigured',
+  'resolvedTileUrl',
+  'resolvedStyleUrl',
+] as const;
+
+/**
+ * Providers an admin can add with their own account key (#854). The
+ * key belongs to the org: each org pastes its own, so each org is the
+ * licensee with the provider. GratisGIS ships none of these keys.
+ * Terms were checked on 2026-11-29; see
+ * plan/basemap-imagery-options.md and re-check before relying on them.
+ */
+export interface BasemapPreset {
+  id: string;
+  title: string;
+  description: string;
+  kind: 'tile-url';
+  /** URL template, with `{key}` where the provider wants the key. */
+  tileUrl: string;
+  keyParam: string;
+  attribution: string;
+  /** Where the admin signs up and reads the provider's terms. */
+  termsUrl: string;
+  /** Short note on cost or limits shown beside the preset. */
+  note: string;
+}
+
+export const BASEMAP_PRESETS: BasemapPreset[] = [
+  {
+    id: 'maptiler-satellite',
+    title: 'MapTiler Satellite',
+    description:
+      'Worldwide satellite imagery. Needs a MapTiler Cloud key from a paid plan for commercial use.',
+    kind: 'tile-url',
+    tileUrl:
+      'https://api.maptiler.com/maps/satellite-v4/256/{z}/{x}/{y}.jpg?key={key}',
+    keyParam: 'key',
+    attribution:
+      '<a href="https://www.maptiler.com/copyright/">&copy; MapTiler</a> <a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a>',
+    termsUrl: 'https://www.maptiler.com/terms/cloud/',
+    note: 'The free plan is non-commercial. Paid plans start at $30 per month.',
+  },
+  {
+    id: 'maptiler-hybrid',
+    title: 'MapTiler Hybrid',
+    description:
+      'Worldwide satellite imagery with roads and place names on top.',
+    kind: 'tile-url',
+    tileUrl:
+      'https://api.maptiler.com/maps/hybrid-v4/256/{z}/{x}/{y}.jpg?key={key}',
+    keyParam: 'key',
+    attribution:
+      '<a href="https://www.maptiler.com/copyright/">&copy; MapTiler</a> <a href="https://www.openstreetmap.org/copyright">&copy; OpenStreetMap contributors</a>',
+    termsUrl: 'https://www.maptiler.com/terms/cloud/',
+    note: 'The free plan is non-commercial. Paid plans start at $30 per month.',
+  },
+  {
+    id: 'esri-world-imagery',
+    title: 'Esri World Imagery',
+    description:
+      'Worldwide satellite and aerial imagery through an ArcGIS Location Platform key.',
+    kind: 'tile-url',
+    tileUrl:
+      'https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token={key}',
+    keyParam: 'token',
+    attribution:
+      'Powered by Esri | Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+    termsUrl: 'https://location.arcgis.com/help/licensing-and-attribution/',
+    note: 'Includes 2 million free basemap tiles a month, then $0.15 per 1,000.',
+  },
+];
 
 export const DEFAULT_BASEMAP: BasemapData = {
   version: 1,
   kind: 'tile-url',
 };
+
+/** Copy of basemap data with the server-set fields removed. */
+export function stripBasemapServerFields<T extends object>(data: T): T {
+  const out = { ...data } as Record<string, unknown>;
+  for (const f of BASEMAP_SERVER_FIELDS) delete out[f];
+  return out as T;
+}
 
 export function isBasemapData(value: unknown): value is BasemapData {
   if (!value || typeof value !== 'object') return false;

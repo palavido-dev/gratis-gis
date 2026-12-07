@@ -23,7 +23,9 @@ import {
   IsEmail,
   IsEnum,
   IsOptional,
+  IsArray,
   IsString,
+  ArrayMaxSize,
   MaxLength,
   MinLength,
 } from 'class-validator';
@@ -43,6 +45,12 @@ import { ownOrgListScope, scopedWhere } from '../common/list-scope.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { AdminAuditService } from './admin-audit.service.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
+import {
+  IMPORTED_INVITE_MAX,
+  ImportedInviteService,
+  type ImportedInviteResult,
+  type ImportedPerson,
+} from './imported-invite.service.js';
 
 /** Keycloak user enriched with portal-specific fields we track ourselves. */
 export type AdminUserRep = KeycloakUserRep & {
@@ -88,6 +96,14 @@ class InviteUserDto {
   @IsOptional() @IsBoolean() sendSetupEmail?: boolean;
 }
 
+class InviteImportedDto {
+  /** Portal ids of the people to invite. Omit to invite everyone who is waiting. */
+  @IsOptional() @IsArray() @ArrayMaxSize(IMPORTED_INVITE_MAX) @IsString({ each: true })
+  ids?: string[];
+  /** Defaults to true. Turn off for an org that signs in through SSO only. */
+  @IsOptional() @IsBoolean() sendSetupEmail?: boolean;
+}
+
 class UpdateUserDto {
   @IsOptional() @IsString() @MaxLength(60) firstName?: string;
   @IsOptional() @IsString() @MaxLength(60) lastName?: string;
@@ -130,6 +146,7 @@ export class AdminUsersController {
     private readonly prisma: PrismaService,
     private readonly authSync: AuthSyncService,
     @Optional() private readonly audit?: AdminAuditService,
+    @Optional() private readonly imported?: ImportedInviteService,
   ) {}
 
   private note(
@@ -208,7 +225,7 @@ export class AdminUsersController {
       .filter((u): u is string => typeof u === 'string');
     const local = usernames.length
       ? await this.prisma.user.findMany({
-          where: { username: { in: usernames } },
+          where: { username: { in: usernames }, orgId: me.orgId },
           select: {
             id: true,
             username: true,
@@ -241,6 +258,58 @@ export class AdminUsersController {
       });
   }
 
+  /**
+   * People an import created who cannot sign in yet: disabled, with
+   * or without a Keycloak account (`hasAccount`). Only the caller's org.
+   */
+  @Get('imported')
+  async listImported(@CurrentUser() me: AuthUser): Promise<ImportedPerson[]> {
+    return this.importedService().list(me.orgId);
+  }
+
+  /** Invite everyone who is waiting, or the people named in `ids`. */
+  @Post('imported/invite')
+  @HttpCode(200)
+  async inviteImported(
+    @CurrentUser() me: AuthUser,
+    @Body() dto: InviteImportedDto,
+  ): Promise<{ results: ImportedInviteResult[] }> {
+    const results = await this.importedService().invite(
+      { id: me.orgId, slug: me.orgSlug },
+      {
+        ...(dto.ids ? { ids: dto.ids } : {}),
+        ...(dto.sendSetupEmail !== undefined ? { sendSetupEmail: dto.sendSetupEmail } : {}),
+        actorUserId: me.id,
+      },
+    );
+    return { results };
+  }
+
+  /** Invite one person. A person of another org answers 404. */
+  @Post('imported/:id/invite')
+  @HttpCode(200)
+  async inviteOneImported(
+    @CurrentUser() me: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: InviteImportedDto,
+  ): Promise<ImportedInviteResult> {
+    const [result] = await this.importedService().invite(
+      { id: me.orgId, slug: me.orgSlug },
+      {
+        ids: [id],
+        ...(dto.sendSetupEmail !== undefined ? { sendSetupEmail: dto.sendSetupEmail } : {}),
+        actorUserId: me.id,
+      },
+    );
+    if (!result) throw new NotFoundException('User not found');
+    return result;
+  }
+
+  private importedService(): ImportedInviteService {
+    if (!this.imported) throw new NotFoundException('Not available');
+    return this.imported;
+  }
+
   @Get(':id')
   async get(
     @CurrentUser() me: AuthUser,
@@ -254,7 +323,7 @@ export class AdminUsersController {
     });
     const local = kcUser.username
       ? await this.prisma.user.findFirst({
-          where: { username: kcUser.username },
+          where: { username: kcUser.username, orgId: me.orgId },
           select: { orgId: true },
         })
       : null;
@@ -418,7 +487,7 @@ export class AdminUsersController {
       const kcUser = await this.kc.getUser(id);
       if (!kcUser?.username) throw new NotFoundException('User not found');
       const localUser = await this.prisma.user.findFirst({
-        where: { username: kcUser.username },
+        where: { username: kcUser.username, orgId: me.orgId },
         select: { id: true, orgRole: true, orgId: true },
       });
       const targetRole = dto.orgRole ?? localUser?.orgRole;
@@ -757,7 +826,7 @@ export class AdminUsersController {
     const kcUser = await this.kc.getUser(id).catch(() => null);
     if (!kcUser?.username) throw new NotFoundException('User not found');
     const target = await this.prisma.user.findFirst({
-      where: { username: kcUser.username },
+      where: { username: kcUser.username, orgId: me.orgId },
       select: {
         id: true,
         username: true,
@@ -1044,7 +1113,7 @@ export class AdminUsersController {
       throw new NotFoundException('User not found');
     }
     const localUser = await this.prisma.user.findFirst({
-      where: { username: kcUser.username },
+      where: { username: kcUser.username, orgId: me.orgId },
       select: {
         id: true,
         orgId: true,
@@ -1236,6 +1305,10 @@ function inCallerOrg(
   kcUser: KeycloakUserRep,
   localOrgId: string | null | undefined,
 ): boolean {
+  // Hosting many organizations: the Keycloak `org` attribute is not
+  // trusted on its own. A person with no member row in the caller's
+  // organization is not in it, whatever the attribute says.
+  if (isMultiTenant() && localOrgId == null) return false;
   const kcOrg = keycloakOrgAttribute(kcUser);
   const kcMatches = keycloakAccountInOrg(kcUser, me);
   const kcConflicts = kcOrg !== undefined && !kcMatches;

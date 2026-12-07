@@ -225,6 +225,43 @@ describe('RestoreTestService', () => {
     }
   });
 
+  it('restores without the tiger geocoder when the server does not provide it', async () => {
+    svc.runner = async (bin, args, opts) => {
+      const joined = args.join(' ');
+      if (bin === 'psql' && joined.includes('pg_available_extensions')) return '0\n';
+      if (bin === 'pg_restore' && args.includes('--list')) {
+        // Like the real thing, read only the start of the dump.
+        if (opts?.stdin) {
+          for await (const _ of opts.stdin as AsyncIterable<Buffer>) {
+            void _;
+            break;
+          }
+        }
+        calls.push({ bin, args, stdinBytes: 0, env: opts?.env });
+        return '1; 3079 1 EXTENSION - postgis_tiger_geocoder\n2; 1259 3 TABLE public item postgres\n';
+      }
+      if (bin === 'sh') {
+        let text = '';
+        for await (const c of opts!.stdin as AsyncIterable<Buffer | string>) text += String(c);
+        written = text;
+      }
+      return baseRunner(bin, args, opts);
+    };
+    let written = '';
+    await svc.perform('t6', archive);
+    const restore = calls.find((c) => c.bin === 'pg_restore' && !c.args.includes('--list'))!;
+    expect(restore.args.some((a) => a.startsWith('--use-list=/tmp/gg-restore-test-'))).toBe(true);
+    expect(written).toContain('TABLE public item');
+    expect(written).not.toContain('postgis_tiger_geocoder');
+    expect(calls.some((c) => c.bin === 'rm')).toBe(true);
+  });
+
+  it('keeps the whole list when the server provides the geocoder', async () => {
+    await svc.perform('t7', archive);
+    const restore = calls.find((c) => c.bin === 'pg_restore')!;
+    expect(restore.args.some((a) => a.startsWith('--use-list'))).toBe(false);
+  });
+
   it('fails when the restored copy has no organization', async () => {
     svc.runner = async (bin, args, opts) => {
       if (bin === 'psql' && args.join(' ').includes('FROM organization')) return '0\n';

@@ -9,6 +9,7 @@
 import WebSocket from 'ws';
 
 import type { TenancyMode } from '../../common/tenancy.js';
+import { orgBaseUrl } from '../../common/tenant-host.js';
 import { changedTables, fingerprint } from './fingerprint.js';
 import { AppModule } from '../../app.module.js';
 import { discoverRoutes } from './route-discovery.js';
@@ -366,10 +367,11 @@ export const TOPICS: Topic[] = [
       const base = '/api/admin/import-ago';
       const call = (who: { token: string }, method: string, path: string, body?: unknown) =>
         api(app.baseUrl, who, method, `${base}${path}`, body);
-      const start = (who: { token: string }, id: string) =>
+      const start = (who: { token: string }, id: string, slug: string) =>
         call(who, 'POST', '/oauth/start', {
           connectionId: id,
-          redirectUri: 'https://portal.example.test/admin/migrations/from-ago/callback',
+          // The sign-in returns to the address of the org it starts on.
+          redirectUri: `${orgBaseUrl(slug)}/admin/migrations/from-ago/callback`,
         });
       const host = 'ago-operator.example.test';
       const made = await call(fx.OP.users.admin, 'POST', '/connections', {
@@ -391,7 +393,7 @@ export const TOPICS: Topic[] = [
           if (list.text.includes(host)) p.push(`${label} lists the unshared operator row`);
           const got = await call(who, 'GET', `/connections/${id}`);
           if (got.status !== 404) p.push(`${label} reads the unshared row: ${short(got)}`);
-          const oauth = await start(who, id);
+          const oauth = await start(who, id, label === 'A' ? fx.A.slug : fx.B.slug);
           if (oauth.status !== 404) p.push(`${label} starts OAuth with it: ${short(oauth)}`);
         }
         // Org admins may not mark anything shared.
@@ -412,15 +414,22 @@ export const TOPICS: Topic[] = [
         if (aList.text.includes(`ago-${fx.B.slug}`)) p.push("A's list holds B's connection");
         const flags = async (who: { token: string }) => {
           const r = await call(who, 'GET', `/connections/${id}`);
-          return r.body as { canEdit?: boolean; canShare?: boolean };
+          return r.body as { canEdit?: boolean; canShare?: boolean; createdById?: string | null };
         };
         const opView = await flags(fx.OP.users.admin);
         if (opView.canEdit !== true || opView.canShare !== true)
           p.push(`operator's view of its own row: ${JSON.stringify(opView)}`);
+        if (typeof opView.createdById !== 'string')
+          p.push(`operator's view of its own row lost createdById: ${JSON.stringify(opView)}`);
         const aView = await flags(fx.A.users.admin);
         if (aView.canEdit !== false || aView.canShare !== false)
           p.push(`A's view of the shared row: ${JSON.stringify(aView)}`);
-        const aOauth = await start(fx.A.users.admin, id);
+        // The row names an operator user; an org that cannot edit it must not see that id.
+        if (aView.createdById !== null)
+          p.push(`A's view of the shared row names its creator: ${JSON.stringify(aView)}`);
+        if (aList.text.includes(fx.OP.users.admin.id))
+          p.push("A's list names the operator user who made the shared row");
+        const aOauth = await start(fx.A.users.admin, id, fx.A.slug);
         if (aOauth.status !== 201 && aOauth.status !== 200)
           p.push(`A starts OAuth with the shared row: ${short(aOauth)}`);
         const aPatch = await call(fx.A.users.admin, 'PATCH', `/connections/${id}`, {

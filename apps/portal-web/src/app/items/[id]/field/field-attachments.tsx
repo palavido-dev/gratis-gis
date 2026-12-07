@@ -36,6 +36,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
+  Image as ImageIcon,
   CloudOff,
   FileText,
   Loader2,
@@ -52,6 +53,7 @@ import {
 } from '@/lib/offline-store';
 import { formatBytes } from '@/lib/format-bytes';
 import { useT } from '@/lib/i18n/locale-context';
+import { photoForUpload } from '@/lib/photo-format';
 import { tapFeedback } from './field-sheet';
 
 interface ServerAttachment {
@@ -101,6 +103,9 @@ interface Props {
    * this way.
    */
   attachmentsEnabled?: boolean;
+  /** Told the number of files shown (uploaded plus waiting), for the
+   *  feature sheet's "Attachments 4" chip. */
+  onCountChange?: (count: number) => void;
 }
 
 export function FieldAttachments({
@@ -113,6 +118,7 @@ export function FieldAttachments({
   isOnline,
   canCapture: canCaptureProp = true,
   attachmentsEnabled = true,
+  onCountChange,
 }: Props) {
   const canCapture = canCaptureProp && attachmentsEnabled;
   const [uploaded, setUploaded] = useState<ServerAttachment[]>([]);
@@ -120,6 +126,7 @@ export function FieldAttachments({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const libraryRef = useRef<HTMLInputElement | null>(null);
   const confirm = useConfirm();
   const t = useT();
 
@@ -203,10 +210,18 @@ export function FieldAttachments({
     setUploaded([]);
   }, [basePath]);
 
-  async function capture(file: File) {
+  async function capture(picked: File) {
     setError(null);
     setBusy(true);
     try {
+      // HEIC from the library becomes JPEG: most browsers can't show HEIC.
+      let file: File;
+      try {
+        file = await photoForUpload(picked);
+      } catch {
+        setError(t('fieldAttachments.formatError'));
+        return;
+      }
       await putPendingBlob({
         blobId: newUuid(),
         dataCollectionId,
@@ -254,6 +269,9 @@ export function FieldAttachments({
   }
 
   const total = uploaded.length + pending.length;
+  useEffect(() => {
+    onCountChange?.(total);
+  }, [onCountChange, total]);
 
   // Attachments off and nothing to show: no section at all.
   if (!attachmentsEnabled && total === 0) return null;
@@ -272,7 +290,9 @@ export function FieldAttachments({
             {/* capture="environment" asks for the rear camera
                 directly, which is the one pointed at the thing being
                 recorded. It degrades to a normal file picker on
-                desktop. */}
+                desktop. The library input must not carry `capture`:
+                with it, iOS Safari and Android Chrome open only the
+                camera and an existing photo cannot be picked. */}
             <input
               ref={fileRef}
               type="file"
@@ -285,19 +305,42 @@ export function FieldAttachments({
                 e.target.value = '';
               }}
             />
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              disabled={busy}
-              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2 active:bg-surface-3 disabled:opacity-50"
-            >
-              {busy ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Camera className="h-4 w-4" />
-              )}
-              {t('fieldAttachments.add')}
-            </button>
+            <input
+              ref={libraryRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              data-photo-source="library"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void capture(f);
+                e.target.value = '';
+              }}
+            />
+            <div className="flex shrink-0 gap-2">
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={busy}
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2 active:bg-surface-3 disabled:opacity-50"
+              >
+                {busy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Camera className="h-4 w-4" />
+                )}
+                {t('fieldAttachments.add')}
+              </button>
+              <button
+                type="button"
+                onClick={() => libraryRef.current?.click()}
+                disabled={busy}
+                className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-sm font-medium text-ink-1 hover:bg-surface-2 active:bg-surface-3 disabled:opacity-50"
+              >
+                <ImageIcon className="h-4 w-4" />
+                {t('fieldAttachments.addFromLibrary')}
+              </button>
+            </div>
           </>
         ) : null}
       </div>
@@ -351,6 +394,13 @@ export function FieldAttachments({
                   </div>
                 )}
               </a>
+              {/* A file that is not a picture says what it is: a
+                  bare icon over a size told nobody which PDF it was. */}
+              {a.mime.startsWith('image/') ? null : (
+                <p className="truncate px-1.5 pt-1 text-xs text-ink-0" title={a.fileName}>
+                  {a.fileName}
+                </p>
+              )}
               <p className="truncate px-1.5 py-1 text-xs text-muted">
                 {formatBytes(a.sizeBytes)}
               </p>

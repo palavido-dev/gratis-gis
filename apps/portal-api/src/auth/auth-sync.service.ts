@@ -10,6 +10,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { parseIntEnv } from '../common/env.js';
 import { isMultiTenant } from '../common/tenancy.js';
+import { currentHost, hostRoutingEnabled, orgBaseUrl, type RequestHost } from '../common/tenant-host.js';
 import { normalizeOrgState, orgStateAllows } from '../org-state/org-state.js';
 import type { KeycloakClaims } from './jwt.strategy.js';
 import {
@@ -144,6 +145,30 @@ export function isMasterAdminAccount(
  */
 export const NOT_ATTACHED_MESSAGE = 'This account is not attached to an organization.';
 
+/**
+ * A signed-in login with no member row in the organization at this
+ * address. It is its own type because the guard must refuse it on a
+ * public route too (a credential of another org is never quietly
+ * treated as signed out), and the answer says which address to use.
+ * `signedInOrg` is only a hint taken from the token's own `org` claim
+ * when it has one; it grants nothing.
+ */
+export class NotAMemberHereException extends UnauthorizedException {
+  /** The verified token's claims, for a route that accepts a login with no row (an invitation). */
+  readonly claims: KeycloakClaims | undefined;
+  constructor(hostOrg: string, hint: string | undefined, claims?: KeycloakClaims) {
+    super({
+      statusCode: 401,
+      code: 'org_mismatch',
+      message: NOT_ATTACHED_MESSAGE,
+      hostOrg,
+      ...(hint !== undefined ? { signedInOrg: hint } : {}),
+      ...(hint !== undefined && hostRoutingEnabled() ? { signedInOrgUrl: orgBaseUrl(hint) } : {}),
+    });
+    this.claims = claims;
+  }
+}
+
 /** Sign-in refused because the org's state does not allow it (RB-12). */
 export const ORG_UNUSABLE_MESSAGE = 'This organization is not available right now.';
 
@@ -255,16 +280,25 @@ export class AuthSyncService {
   private static readonly LAST_SEEN_THROTTLE_MS = 60_000;
 
   async upsertFromClaims(claims: KeycloakClaims): Promise<AuthUser> {
+    // On an install that routes by address, the address names the org
+    // and the principal is this login's member row in that org. The
+    // token's `org` and `org_role` claims are not read at all. Without
+    // an address (single mode, or a request outside address routing)
+    // the claims decide, as they always have.
+    const host = isMultiTenant() ? currentHost() : undefined;
     const orgSlug = claims.org;
-    if (!orgSlug) {
+    if (host === undefined && !orgSlug) {
       throw new UnauthorizedException('JWT is missing required "org" claim');
     }
-    const fingerprint = claimsFingerprint(claims);
+    const fingerprint = claimsFingerprint(claims, host !== undefined);
     const now = Date.now();
+    // One person at two addresses is two principals: the cache, the
+    // lastSeen throttle and the in-flight builds are all per (sub, org).
+    const key = host === undefined ? claims.sub : `${claims.sub}@${host.orgId}`;
 
-    const cached = this.userCache.get(claims.sub);
+    const cached = this.userCache.get(key);
     if (cached) {
-      const lastWrite = this.lastSeenWrittenAt.get(claims.sub) ?? 0;
+      const lastWrite = this.lastSeenWrittenAt.get(key) ?? 0;
       const lastSeenDue =
         now - lastWrite >= AuthSyncService.LAST_SEEN_THROTTLE_MS;
       if (
@@ -276,22 +310,25 @@ export class AuthSyncService {
         // instant can fall inside the TTL, and the cron that flips the
         // Keycloak flag may not have run yet.
         assertNotAutoDisabled(cached.autoDisableAt, cached.user.orgRole);
-        this.userCache.delete(claims.sub);
-        this.userCache.set(claims.sub, cached);
+        this.userCache.delete(key);
+        this.userCache.set(key, cached);
         return cached.user;
       }
       // Expired, or the token now says something different about this
       // person, or the lastSeenAt write is due. All three take the full
       // path, which stores a fresh entry.
-      this.dropCached(claims.sub);
+      this.dropCached(key);
     }
 
-    let inFlight = this.userBuildInFlight.get(claims.sub);
+    let inFlight = this.userBuildInFlight.get(key);
     if (!inFlight) {
       inFlight = (async () => {
         try {
-          const built = await this.buildFromClaims(claims, orgSlug);
-          this.storeCached(claims.sub, {
+          const built =
+            host !== undefined
+              ? await this.buildForHost(claims, host, key)
+              : await this.buildFromClaims(claims, orgSlug!);
+          this.storeCached(key, {
             user: built.user,
             autoDisableAt: built.autoDisableAt,
             fingerprint,
@@ -299,10 +336,10 @@ export class AuthSyncService {
           });
           return built.user;
         } finally {
-          this.userBuildInFlight.delete(claims.sub);
+          this.userBuildInFlight.delete(key);
         }
       })();
-      this.userBuildInFlight.set(claims.sub, inFlight);
+      this.userBuildInFlight.set(key, inFlight);
     }
     return inFlight;
   }
@@ -471,9 +508,14 @@ export class AuthSyncService {
     // window has not elapsed, no write happens at all. A write only
     // fires when the profile actually changed in Keycloak or the
     // throttle expired, and then only with the fields that need it.
-    const existing = await this.prisma.user.findFirst({
-      where: { username: claims.preferred_username },
-    });
+    // Found by username first. When the username changed in Keycloak the
+    // row is still the one with this id, and every refusal below must
+    // apply to it too, so a rename cannot get past a disable or delete.
+    const existing =
+      (await this.prisma.user.findFirst({
+        where: { username: claims.preferred_username },
+      })) ??
+      (await this.prisma.user.findFirst({ where: { id: claims.sub } }));
     // Soft-deleted accounts must not authenticate via a still-valid
     // Keycloak JWT. API keys already refuse deletedAt (api-key.service);
     // mirror that here before any upsert writes lastSeenAt or revives
@@ -517,7 +559,9 @@ export class AuthSyncService {
       existing.email !== email ||
       (claims.name !== undefined && existing.fullName !== claims.name) ||
       existing.orgRole !== normalisedRole ||
-      existing.orgId !== org.id;
+      existing.orgId !== org.id ||
+      existing.username !== claims.preferred_username ||
+      existing.subject !== claims.sub;
 
     const user =
       existing !== null && !claimsChanged && !writeLastSeen
@@ -528,13 +572,18 @@ export class AuthSyncService {
             // parallel) can't race two creates into a unique-violation
             // on username; the race loser just lands in the update
             // branch.
-            where: { username: claims.preferred_username },
+            // The row found by username above, or the Keycloak id for a
+            // new person (create below uses the same id), so a race
+            // between two first requests still lands in the update.
+            where: { id: existing?.id ?? claims.sub },
             update: {
               ...(claimsChanged
                 ? {
                     email,
                     fullName: claims.name,
                     orgRole: normalisedRole,
+                    subject: claims.sub,
+                    username: claims.preferred_username,
                     // Multi mode never writes orgId on an update: the
                     // check above refuses a mismatch, and this keeps a
                     // row created by a racing request where it is.
@@ -548,6 +597,7 @@ export class AuthSyncService {
               // New users (not seeded) adopt Keycloak's sub as their local id, so
               // the two systems stay aligned when there's no prior record.
               id: claims.sub,
+              subject: claims.sub,
               orgId: org.id,
               username: claims.preferred_username,
               email,
@@ -566,7 +616,12 @@ export class AuthSyncService {
       this.lastSeenWrittenAt.set(claims.sub, now);
     }
 
-    // Defense in depth if a concurrent soft-delete raced the upsert.
+    // Defense in depth if a concurrent soft-delete or disable raced the upsert.
+    if (user.deletedAt === null && (user.disabledAt ?? null) !== null) {
+      throw new UnauthorizedException(
+        'This account is disabled. Contact your organization admin.',
+      );
+    }
     if (user.deletedAt !== null) {
       throw new UnauthorizedException(
         'This account is deleted. Contact your organization admin.',
@@ -692,6 +747,106 @@ export class AuthSyncService {
       org.slug,
     );
     return { user: principal, autoDisableAt: user.autoDisableAt };
+  }
+
+  /**
+   * The principal for a request at an organization's own address: this
+   * login's member row in that organization, and nothing from the
+   * token's `org` or `org_role` claims (a person can belong to several
+   * organizations, so the token cannot name one).
+   *
+   * A sign-in never creates a member row here. A person with no row in
+   * this organization is refused with the same words as an unknown
+   * organization, so the answer does not say which it was. A row made
+   * before it knew its login (provisioning) has no subject yet; it is
+   * taken over once, by id or by username, and then keyed by subject.
+   */
+  private async buildForHost(
+    claims: KeycloakClaims,
+    host: RequestHost,
+    key: string,
+  ): Promise<{ user: AuthUser; autoDisableAt: Date | null }> {
+    const org = await this.prisma.organization.findFirst({ where: { id: host.orgId } });
+    if (!org) throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+
+    let member = await this.prisma.user.findFirst({
+      where: { orgId: org.id, subject: claims.sub },
+    });
+    if (!member) {
+      // By id first. By username only when Keycloak says the e-mail is
+      // verified (an absent claim is not a refusal: older tokens omit it).
+      member =
+        (isUuid(claims.sub)
+          ? await this.prisma.user.findFirst({
+              where: { orgId: org.id, subject: null, id: claims.sub },
+            })
+          : null) ??
+        (claims.email_verified === false
+          ? null
+          : await this.prisma.user.findFirst({
+              where: { orgId: org.id, subject: null, username: claims.preferred_username },
+            }));
+    }
+    if (!member) throw new NotAMemberHereException(host.slug, claims.org, claims);
+
+    if (member.deletedAt !== null) {
+      throw new UnauthorizedException('This account is deleted. Contact your organization admin.');
+    }
+    if ((member.disabledAt ?? null) !== null) {
+      throw new UnauthorizedException('This account is disabled. Contact your organization admin.');
+    }
+    this.assertOrgUsable(org, member.orgRole);
+
+    // Copy the login's own details (name, e-mail) and fill in the
+    // subject. Role, username and organization stay as the member row
+    // has them: they belong to this organization, not to the login.
+    const now = Date.now();
+    const lastWrite = this.lastSeenWrittenAt.get(key) ?? 0;
+    const writeLastSeen = now - lastWrite >= AuthSyncService.LAST_SEEN_THROTTLE_MS;
+    const email = claims.email ?? member.email;
+    const changed =
+      member.subject !== claims.sub ||
+      member.email !== email ||
+      (claims.name !== undefined && member.fullName !== claims.name);
+    let row = member;
+    if (changed || writeLastSeen) {
+      // Taking over a row that has no subject yet must lose to a request
+      // that took it first, so the write only matches while it is empty.
+      const taking = member.subject === null;
+      const data = {
+        subject: claims.sub,
+        email,
+        ...(claims.name !== undefined ? { fullName: claims.name } : {}),
+        ...(writeLastSeen ? { lastSeenAt: new Date() } : {}),
+      };
+      if (taking) {
+        const done = await this.prisma.user.updateMany({
+          where: { id: member.id, subject: null },
+          data,
+        });
+        if (done.count !== 1) throw new NotAMemberHereException(host.slug, claims.org, claims);
+        row = { ...member, ...data };
+      } else {
+        row = await this.prisma.user.update({ where: { id: member.id }, data });
+      }
+      if (writeLastSeen) this.lastSeenWrittenAt.set(key, now);
+    }
+    if (row.deletedAt !== null || (row.disabledAt ?? null) !== null || row.orgId !== org.id) {
+      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+    }
+    assertNotAutoDisabled(row.autoDisableAt, row.orgRole);
+
+    const principal = await this.principalFor(
+      {
+        id: row.id,
+        orgId: row.orgId,
+        username: row.username,
+        email: row.email,
+        orgRole: row.orgRole,
+      },
+      org.slug,
+    );
+    return { user: principal, autoDisableAt: row.autoDisableAt };
   }
 
   /**
@@ -1070,6 +1225,12 @@ export class AuthSyncService {
   }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Ids are uuids; a lookup by an id that is not one would fail in the database. */
+function isUuid(s: string): boolean {
+  return UUID_RE.test(s);
+}
+
 /** One cached principal and what has to still hold for it to be served. */
 interface CachedAuthUser {
   user: AuthUser;
@@ -1086,11 +1247,13 @@ interface CachedAuthUser {
  * person (role, email, name, org), and the request must take the write
  * path so the local row and the principal follow.
  */
-function claimsFingerprint(claims: KeycloakClaims): string {
+function claimsFingerprint(claims: KeycloakClaims, byAddress = false): string {
+  // By address, org and role come from the member row, not the token,
+  // so a changed claim is not a change.
   return JSON.stringify([
     claims.preferred_username,
-    claims.org ?? null,
-    claims.org_role ?? null,
+    byAddress ? null : (claims.org ?? null),
+    byAddress ? null : (claims.org_role ?? null),
     claims.email ?? null,
     claims.name ?? null,
   ]);

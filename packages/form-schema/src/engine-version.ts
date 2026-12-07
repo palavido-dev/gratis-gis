@@ -53,8 +53,16 @@ import type {
  *   2: a required signature is validated (signature left the
  *      UNCAPTURABLE set). A v1 evaluator passes a form whose required
  *      signature is empty, and the server then refuses it.
+ *   3: the answer of a hidden question no longer counts when another
+ *      question's `visibleIf` or `required` is evaluated, and pruning
+ *      repeats until nothing more is hidden (#1002). A v2 evaluator
+ *      keeps a child visible and required after its parent is hidden
+ *      with a stale answer, and the server then drops the child.
+ *   4: a repeating group's minimum number of entries (`repeat.min`) is
+ *      enforced by `validate`. A v3 evaluator accepts a record with
+ *      fewer entries than the owner asked for.
  */
-export const ENGINE_VERSION = 2;
+export const ENGINE_VERSION = 4;
 
 /**
  * Behaviour changes to features that already existed, keyed by a
@@ -65,6 +73,10 @@ export const ENGINE_VERSION = 2;
 export const BEHAVIOUR_ENGINE_VERSION = {
   /** A signature question with `required` set (true or an expression). */
   'required-signature': 2,
+  /** A question's `visibleIf` or `required` reads a question that has its own `visibleIf` or is inside a group that has one. */
+  'depends-on-hidden': 3,
+  /** A repeating group with `repeat.min` above zero. */
+  'repeat-minimum': 4,
 } as const;
 
 export type ExpressionOp = Expression['op'];
@@ -274,8 +286,38 @@ export function engineRequirement(form: FormSchema): EngineRequirement {
     }
   };
 
+  // Questions that can be hidden: their own `visibleIf` or `visible:
+  // false`, or a group above them with one. A v2 evaluator reads their
+  // stale answers, so a `visibleIf` or `required` that refers to one
+  // of them needs v3 (#1002).
+  const conditional = new Set<string>();
+  const markConditional = (qs: unknown, inherited: boolean): void => {
+    if (!Array.isArray(qs)) return;
+    for (const q of qs as Question[]) {
+      if (!q || typeof q !== 'object') continue;
+      const here = inherited || q.visibleIf !== undefined || q.visible === false;
+      if (here && typeof q.id === 'string') conditional.add(q.id);
+      markConditional((q as { children?: unknown }).children, here);
+    }
+  };
+  markConditional(form?.questions, false);
+
+  const refsConditional = (node: unknown): boolean => {
+    if (!node || typeof node !== 'object') return false;
+    if (Array.isArray(node)) return node.some(refsConditional);
+    const o = node as Record<string, unknown>;
+    if (typeof o.ref === 'string' && conditional.has(o.ref)) return true;
+    return Object.values(o).some(refsConditional);
+  };
+
   const walkQuestion = (q: Question): void => {
     if (!q || typeof q !== 'object') return;
+    if (
+      refsConditional(q.visibleIf) ||
+      (typeof q.required === 'object' && refsConditional(q.required))
+    ) {
+      need(BEHAVIOUR_ENGINE_VERSION['depends-on-hidden'], 'behaviour:depends-on-hidden');
+    }
     const type = q.type as string;
     need(
       Object.prototype.hasOwnProperty.call(QUESTION_TYPE_ENGINE_VERSION, type)
@@ -285,6 +327,10 @@ export function engineRequirement(form: FormSchema): EngineRequirement {
     );
     if (type === 'signature' && q.required !== undefined && q.required !== false) {
       need(BEHAVIOUR_ENGINE_VERSION['required-signature'], 'behaviour:required-signature');
+    }
+    const repeatMin = (q as { repeat?: { min?: unknown } }).repeat?.min;
+    if (typeof repeatMin === 'number' && repeatMin > 0) {
+      need(BEHAVIOUR_ENGINE_VERSION['repeat-minimum'], 'behaviour:repeat-minimum');
     }
     walkExpression(q.visibleIf);
     if (typeof q.required === 'object') walkExpression(q.required);

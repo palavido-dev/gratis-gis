@@ -141,6 +141,7 @@ docs/marketing/
 !/scripts/check-storage-keys.mjs
 !/scripts/check-storage-keys.allow
 !/scripts/check-migration-names.mjs
+!/scripts/check-conflict-markers.mjs
 
 # Internal security review documents.  These contain exploitable
 # vulnerability details and MUST NOT be committed.  The committable
@@ -217,3 +218,7 @@ apps/portal-web/public/maplibre/
 
 # Code-graph tool cache (regenerated).
 graphify-out/
+
+# iOS spike: the engine bundle is copied in by CI (or by hand), never committed
+clients/ios/GratisField/Resources/
+clients/ios/*.xcodeproj/

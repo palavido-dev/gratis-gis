@@ -89,6 +89,11 @@ import {
   type DeltaPageLike,
 } from '../../shared-types/src/delta-sync';
 import { sanitizeOfflineMessage } from '../../shared-types/src/offline-message';
+import { validateGeometry } from '../../shared-types/src/geometry-validate';
+import { parseNmeaLines, type NmeaBuilderState } from '../../shared-types/src/nmea';
+import { stampGpsMetadata, type GpsPosition } from '../../shared-types/src/gps-metadata-stamp';
+import { placedAtGpsFix } from '../../shared-types/src/gps-placement';
+import { evaluateFix, resolveRequiredAccuracy } from '../../shared-types/src/gps-accuracy';
 
 /**
  * Every function the host can call, keyed by its wire name. Each takes
@@ -147,6 +152,54 @@ export const SURFACE = {
     properties: Record<string, unknown>;
     context: SubmissionStampContext;
   }) => stampSubmissionMetadata(a.fields, a.properties, a.context),
+
+  /** Is a placed geometry fit to save: enough vertices, sane
+   *  coordinates, no self-crossing polygon ring. `expected` is the
+   *  layer's geometry type when it has one. */
+  'geometry.validate': (a: {
+    geometry: unknown;
+    expected?: 'Point' | 'LineString' | 'Polygon';
+  }) => validateGeometry(a.geometry, a.expected),
+
+  /** Fill the GPS metadata columns a layer declares (accuracy,
+   *  altitude, fix time, ...) from the device fix, when the geometry
+   *  is a point placed at that fix. Returns the properties, changed
+   *  or not. A value already in `properties` is never overwritten. */
+  'feature.stampGps': (a: {
+    fields?: FeatureField[];
+    properties?: Record<string, unknown>;
+    geometry?: { type: string; coordinates?: unknown } | null;
+    fix?: GpsPosition | null;
+    /** The accuracy requirement in force on the device, in metres
+     *  (see `gps.accuracy`). When set, a `gps_below_requirement`
+     *  column is stamped true or false. */
+    requiredAccuracyM?: number | null;
+  }) => {
+    const properties = a.properties ?? {};
+    const fix = a.fix ?? null;
+    return placedAtGpsFix(a.geometry, fix)
+      ? stampGpsMetadata(a.fields ?? [], properties, fix, a.requiredAccuracyM ?? null)
+      : properties;
+  },
+
+  /** The GPS accuracy rule: the requirement in force (the stricter of
+   *  the collection's and the user's own, never looser than the
+   *  collection's) and whether a fix meets it. `accuracyM` is null when
+   *  there is no fix. Show the warning when `flag` is true. */
+  'gps.accuracy': (a: {
+    accuracyM?: number | null;
+    collectionM?: number | null;
+    userM?: number | null;
+  }) => {
+    const requiredM = resolveRequiredAccuracy(a.collectionM, a.userM);
+    return { requiredM, ...evaluateFix(a.accuracyM, requiredM) };
+  },
+
+  /** External GNSS receivers: NMEA lines in, fixes out. Pass the `state`
+   *  a previous call returned (or none) so GSA, GST and RMC lines carry
+   *  into the GGA that closes a fix. Same parser the web client runs. */
+  'gnss.parse': (a: { lines: string[]; state?: Partial<NmeaBuilderState> | null; nowMs: number }) =>
+    parseNmeaLines(a.lines ?? [], a.state ?? null, a.nowMs),
 
   /** Whether a column is one the server fills, so no form should ask. */
   'feature.isServerStampedField': (a: { name: string }) => isServerStampedField(a.name),

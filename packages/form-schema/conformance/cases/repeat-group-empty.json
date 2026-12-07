@@ -1,0 +1,49 @@
+{
+  "name": "repeat-group-empty",
+  "description": "A repeat group with no answers lists no instances.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "trees",
+        "type": "group",
+        "label": "Trees",
+        "repeat": {},
+        "children": [
+          {
+            "id": "species",
+            "type": "text",
+            "label": "Species",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "after",
+        "type": "text",
+        "label": "After",
+        "required": true
+      }
+    ]
+  },
+  "response": {},
+  "expected": {
+    "visible": {
+      "trees": true,
+      "after": true
+    },
+    "required": {
+      "trees": false,
+      "after": true
+    },
+    "calculated": {},
+    "violations": [
+      {
+        "questionId": "after",
+        "message": "This field is required."
+      }
+    ]
+  }
+}

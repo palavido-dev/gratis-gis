@@ -35,12 +35,15 @@ import {
   ScanSearch,
   Search,
   Square,
+  Timer,
   Upload,
   X,
   ZoomIn,
 } from 'lucide-react';
 import {
   formatAreaAuto,
+  type WhatsHereCountPart,
+  type WhatsHereLayerSetting,
   formatAreaExact,
   formatAreaLocale,
   isImperialAreaUnit,
@@ -67,6 +70,16 @@ import {
 import {
   AreaExpiredError,
   DISTANCE_PRESETS,
+  applyLayerSettings,
+  formatTotal,
+  figureCount,
+  figureValue,
+  figuresFor,
+  initialSelections,
+  type CountMethod,
+  type Figure,
+  type ScreenRow,
+  usableBreakdowns,
   clearShareHash,
   decodeSharedArea,
   encodeSharedArea,
@@ -85,6 +98,7 @@ import {
   requestReport,
   screenCsv,
   screenLayer,
+  screenLayers,
   snapshotMap,
   toMeters,
   type LayerScreen,
@@ -101,12 +115,24 @@ import {
   useTerraDraw,
   type DrawMode,
 } from '../use-terra-draw';
+import {
+  DEFAULT_TRAVEL_MINUTES,
+  fetchTravelAvailable,
+  fetchTravelRings,
+  toggleMinutes,
+  TRAVEL_BY,
+  TRAVEL_MINUTES,
+  travelAreaLabel,
+  type TravelBy,
+  type TravelOrigin,
+  type TravelRing,
+} from '@/lib/travel-time';
 import { useScreenLayers, type ScreenLayerInfo } from './use-screen-layers';
 
 // 'link' is an area that came in from outside the panel (a share link
 // or an uploaded file): shown as is, not in the mode switch. Picking a
 // mode starts over from there.
-type AreaMode = 'draw' | 'point' | 'address' | 'features' | 'link';
+type AreaMode = 'draw' | 'point' | 'address' | 'features' | 'link' | 'travel';
 type DrawShape = 'polygon' | 'rectangle' | 'circle' | 'freehand';
 
 interface PickedFeature {
@@ -145,6 +171,13 @@ export interface WhatsHereToolProps {
    *  hosted install can tell which organization it counts against. When
    *  left out, the first screened layer's item stands in. */
   itemId?: string | undefined;
+  /** The author's totals ahead of time (an app widget's settings,
+   *  #858): hidden layers, the number fields added up on open with
+   *  their labels and formats, and the "Detail by" field. */
+  layerSettings?: WhatsHereLayerSetting[] | undefined;
+  /** When false the panel offers no checkboxes or "Detail by" and
+   *  shows the author's totals only. Default true. */
+  allowChangeTotals?: boolean | undefined;
 }
 
 /**
@@ -215,6 +248,8 @@ export function WhatsHereTool({
   unitSystem,
   defaultAreaUnit,
   defaultLengthUnit,
+  layerSettings,
+  allowChangeTotals,
   shared,
   markup,
   itemId,
@@ -236,9 +271,23 @@ export function WhatsHereTool({
   const [areaError, setAreaError] = useState<string | null>(null);
   const [resolving, setResolving] = useState(false);
   const [results, setResults] = useState<Record<string, LayerState>>({});
-  const [breakdowns, setBreakdowns] = useState<Record<string, string>>({});
+  // The author's choices open the panel; a viewer may change them
+  // unless the author said not to.
+  const [rawBreakdowns, setBreakdowns] = useState<Record<string, string>>(
+    () => initialSelections(layerSettings).breakdowns,
+  );
+  // How each polygon layer's amounts are counted, and which number
+  // fields are amounts to scale (#862).
+  const [parts, setParts] = useState<Record<string, WhatsHereCountPart>>(
+    () => initialSelections(layerSettings).parts,
+  );
+  const [amounts, setAmounts] = useState<Record<string, string[]>>(
+    () => initialSelections(layerSettings).amounts,
+  );
   // Map layer id to the number fields its results add up.
-  const [sums, setSums] = useState<Record<string, string[]>>({});
+  const [sums, setSums] = useState<Record<string, string[]>>(
+    () => initialSelections(layerSettings).sums,
+  );
   const [units, setUnits] = useState(() =>
     initialUnits({
       system,
@@ -269,9 +318,51 @@ export function WhatsHereTool({
   const [savingMarkup, setSavingMarkup] = useState(false);
   const [markupNote, setMarkupNote] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
-  const { layers, loading: layersLoading } = useScreenLayers(mapLayers, open);
+  // Travel time (#857): where from, how, and for how long. The area
+  // that is screened is one of the drawn rings (travelShown).
+  const [travelAvailable, setTravelAvailable] = useState(false);
+  const [travelOrigin, setTravelOrigin] = useState<TravelOrigin | null>(null);
+  const [travelOriginBy, setTravelOriginBy] = useState<'map' | 'address'>('map');
+  const [travelBy, setTravelBy] = useState<TravelBy>('auto');
+  const [travelTimes, setTravelTimes] = useState<number[]>([...DEFAULT_TRAVEL_MINUTES]);
+  const [travelRings, setTravelRings] = useState<TravelRing[] | null>(null);
+  const [travelShown, setTravelShown] = useState<number | null>(null);
+  const [travelWorking, setTravelWorking] = useState(false);
+  const [travelError, setTravelError] = useState<string | null>(null);
+  const modeRef = useRef<AreaMode>(mode);
+  modeRef.current = mode;
+  // What the area is, for the PDF, the CSV, a saved outline and a
+  // share link: the place an address named, or the travel time.
+  const areaLabel =
+    mode === 'travel' && travelOrigin && travelShown !== null
+      ? travelAreaLabel(travelBy, travelShown, travelOrigin, {
+          by: {
+            auto: t('whatsHere.travelBy.auto'),
+            pedestrian: t('whatsHere.travelBy.pedestrian'),
+            bicycle: t('whatsHere.travelBy.bicycle'),
+          },
+          minutes: t('whatsHere.travelWordMinutes'),
+          from: t('whatsHere.travelWordFrom'),
+          here: t('whatsHere.travelWordHere'),
+          estimate: t('whatsHere.travelWordEstimate'),
+        })
+      : (mode === 'address' || mode === 'link') && placeLabel
+        ? placeLabel
+        : null;
+
+  const { layers: loadedLayers, loading: layersLoading } = useScreenLayers(mapLayers, open);
+  const layers = useMemo(
+    () => applyLayerSettings(loadedLayers, layerSettings),
+    [loadedLayers, layerSettings],
+  );
   const orgItemIdRef = useRef<string | undefined>(undefined);
   orgItemIdRef.current = itemId ?? layers[0]?.itemId;
+  // A "Detail by" field the layer no longer has (the author's default,
+  // or a shared link's) is dropped, not shown as one empty category.
+  const breakdowns = useMemo(
+    () => usableBreakdowns(rawBreakdowns, layers),
+    [rawBreakdowns, layers],
+  );
   const layersRef = useRef(layers);
   layersRef.current = layers;
 
@@ -279,9 +370,22 @@ export function WhatsHereTool({
     onDrawActiveChange?.(open);
   }, [open, onDrawActiveChange]);
 
+  // The Travel time mode is offered only when the install has built
+  // travel time data and its engine answers.
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    void fetchTravelAvailable(controller.signal).then((yes) => {
+      if (!controller.signal.aborted) setTravelAvailable(yes);
+    });
+    return () => controller.abort();
+  }, [open]);
+
   // ---- Drawing --------------------------------------------------------
 
-  const drawing = open && (mode === 'draw' || mode === 'point');
+  const drawing =
+    open &&
+    (mode === 'draw' || mode === 'point' || (mode === 'travel' && travelOriginBy === 'map'));
   const { draw, ready } = useTerraDraw(drawing ? map : null, { snapping: false });
   const [finished, setFinished] = useState(false);
   useCrosshairCursor(map, open && ((drawing && !finished) || mode === 'features'));
@@ -301,7 +405,7 @@ export function WhatsHereTool({
   useEffect(() => {
     if (!draw || !ready || !drawing) return;
     startDraw(draw);
-    setDrawMode(draw, mode === 'point' ? 'point' : DRAW_MODE[shape]);
+    setDrawMode(draw, mode === 'draw' ? DRAW_MODE[shape] : 'point');
   }, [draw, ready, drawing, mode, shape]);
 
   // A finished shape stays selected so it can be dragged and reshaped;
@@ -319,6 +423,15 @@ export function WhatsHereTool({
       }
       return null;
     };
+    // In Travel time the drawn point is where from, not the area.
+    const applyDrawn = (g: GeoJSON.Geometry | null) => {
+      if (modeRef.current === 'travel') {
+        if (g?.type === 'Point')
+          setTravelOrigin({ lon: g.coordinates[0]!, lat: g.coordinates[1]! });
+        return;
+      }
+      setSource(g);
+    };
     const onFinish = (id: string | number, context?: { action?: string }) => {
       if (context?.action && context.action !== 'draw') return;
       window.setTimeout(() => {
@@ -331,7 +444,7 @@ export function WhatsHereTool({
           setDrawMode(draw, 'select');
           draw.selectFeature(id);
           setFinished(true);
-          setSource(readShape());
+          applyDrawn(readShape());
         } catch {
           /* tool closed in the meantime */
         }
@@ -341,7 +454,7 @@ export function WhatsHereTool({
       if (type === 'delete') return;
       if (!finished) return;
       const g = readShape();
-      if (g) setSource(g);
+      if (g) applyDrawn(g);
     };
     draw.on('finish', onFinish);
     draw.on('change', onChange);
@@ -362,7 +475,7 @@ export function WhatsHereTool({
       /* not started */
     }
     setFinished(false);
-    if (draw && drawing) setDrawMode(draw, mode === 'point' ? 'point' : DRAW_MODE[shape]);
+    if (draw && drawing) setDrawMode(draw, mode === 'draw' ? DRAW_MODE[shape] : 'point');
   }, [draw, drawing, mode, shape]);
 
   // ---- Picking features ----------------------------------------------
@@ -418,8 +531,10 @@ export function WhatsHereTool({
 
   // ---- Address --------------------------------------------------------
 
+  const addressSearching =
+    mode === 'address' || (mode === 'travel' && travelOriginBy === 'address');
   useEffect(() => {
-    if (mode !== 'address') return;
+    if (!addressSearching) return;
     const q = query.trim();
     if (q.length < 3) {
       setPlaces([]);
@@ -437,7 +552,7 @@ export function WhatsHereTool({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [mode, query]);
+  }, [addressSearching, query]);
 
   // An address is usually somewhere off screen; show it once its area
   // has resolved. Drawn and picked areas are already in view.
@@ -449,6 +564,11 @@ export function WhatsHereTool({
     setPlaceLabel(p.label);
     setPlaces([]);
     setQuery(p.label);
+    if (mode === 'travel') {
+      // The starting point of a travel time, not an area to screen.
+      setTravelOrigin({ lon: p.center[0], lat: p.center[1], label: p.label });
+      return;
+    }
     // An address is a spot; without a distance it finds only what is
     // under that spot. Offer a sensible radius the first time.
     if (distanceMeters === 0) setDistanceMeters(POINT_DEFAULT_METERS[system]);
@@ -464,6 +584,63 @@ export function WhatsHereTool({
     // Only when a point first appears.
   }, [mode, source?.type]);
 
+  // ---- Travel time ----------------------------------------------------
+
+  useEffect(() => {
+    if (!open || mode !== 'travel') return;
+    if (!travelOrigin) {
+      setTravelRings(null);
+      setTravelShown(null);
+      setTravelError(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setTravelWorking(true);
+      setTravelError(null);
+      fetchTravelRings(
+        travelOrigin,
+        travelBy,
+        travelTimes,
+        t('whatsHere.travelFailed'),
+        controller.signal,
+        t('whatsHere.travelBusy'),
+      )
+        .then((rings) => {
+          if (controller.signal.aborted) return;
+          setTravelRings(rings);
+          // Keep the ring being looked at when it is still there;
+          // otherwise start with the largest.
+          setTravelShown((cur) =>
+            cur !== null && rings.some((r) => r.minutes === cur)
+              ? cur
+              : rings[rings.length - 1]!.minutes,
+          );
+        })
+        .catch((err: unknown) => {
+          if (controller.signal.aborted) return;
+          setTravelRings(null);
+          setTravelShown(null);
+          setTravelError(err instanceof Error ? err.message : t('whatsHere.travelFailed'));
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setTravelWorking(false);
+        });
+    }, RERUN_DELAY_MS);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      setTravelWorking(false);
+    };
+  }, [open, mode, travelOrigin, travelBy, travelTimes, t]);
+
+  // The ring being looked at is the area the layers are screened against.
+  useEffect(() => {
+    if (mode !== 'travel') return;
+    const ring = travelRings?.find((r) => r.minutes === travelShown);
+    setSource(ring ? ring.geometry : null);
+  }, [mode, travelRings, travelShown]);
+
   // ---- Screening ------------------------------------------------------
 
   const runRef = useRef(0);
@@ -472,6 +649,14 @@ export function WhatsHereTool({
   breakdownsRef.current = breakdowns;
   const sumsRef = useRef(sums);
   sumsRef.current = sums;
+  const partsRef = useRef(parts);
+  partsRef.current = parts;
+  const amountsRef = useRef(amounts);
+  amountsRef.current = amounts;
+  const methodOf = (id: string): CountMethod => ({
+    part: partsRef.current[id] ?? 'whole',
+    amounts: amountsRef.current[id] ?? [],
+  });
 
   const screenAll = useCallback(
     async (resolved: ResolvedArea, run: number, signal: AbortSignal) => {
@@ -486,29 +671,39 @@ export function WhatsHereTool({
           }),
         ),
       );
-      await Promise.all(
-        current.map(async (layer) => {
-          let state: LayerState;
-          try {
-            const screen = await screenLayer({
-              layer,
-              areaId: resolved.id,
-              breakdownField: breakdownsRef.current[layer.mapLayerId] ?? null,
-              sumFields: sumsRef.current[layer.mapLayerId] ?? [],
-              signal,
-            });
-            state = { status: 'done', screen };
-          } catch (err) {
-            if (signal.aborted) return;
-            if (err instanceof AreaExpiredError) throw err;
-            state = {
-              status: 'error',
-              message: err instanceof Error ? err.message : t('whatsHere.layerFailed'),
-            };
-          }
-          if (runRef.current !== run) return;
-          setResults((cur) => ({ ...cur, [layer.mapLayerId]: state }));
-        }),
+      // One combined request for every layer, so a big screening map
+      // does not spend the public mirror's 60 a minute on one area.
+      let answers: Array<LayerScreen | Error>;
+      try {
+        answers = await screenLayers(
+          current.map((layer) => ({
+            layer,
+            breakdownField: breakdownsRef.current[layer.mapLayerId] ?? null,
+            sumFields: sumsRef.current[layer.mapLayerId] ?? [],
+            method: methodOf(layer.mapLayerId),
+          })),
+          resolved.id,
+          signal,
+        );
+      } catch (err) {
+        if (signal.aborted) return;
+        if (err instanceof AreaExpiredError) throw err;
+        const message = err instanceof Error ? err.message : t('whatsHere.layerFailed');
+        answers = current.map(() => new Error(message));
+      }
+      if (runRef.current !== run) return;
+      setResults(
+        Object.fromEntries(
+          current.map((layer, i): [string, LayerState] => {
+            const a = answers[i]!;
+            return [
+              layer.mapLayerId,
+              a instanceof Error
+                ? { status: 'error', message: a.message || t('whatsHere.layerFailed') }
+                : { status: 'done', screen: a },
+            ];
+          }),
+        ),
       );
     },
     [t],
@@ -584,12 +779,23 @@ export function WhatsHereTool({
   // Changing one layer's breakdown reruns that layer only.
   // Rerun one layer after its breakdown or its added-up fields change.
   const rescreenLayer = useCallback(
-    (layer: ScreenLayerInfo, breakdownField: string | null, sumFields: string[]) => {
+    (
+      layer: ScreenLayerInfo,
+      breakdownField: string | null,
+      sumFields: string[],
+      method?: CountMethod,
+    ) => {
       const resolved = areaRef.current;
       if (!resolved) return;
       const run = runRef.current;
       setResults((cur) => ({ ...cur, [layer.mapLayerId]: { status: 'loading' } }));
-      screenLayer({ layer, areaId: resolved.id, breakdownField, sumFields })
+      screenLayer({
+        layer,
+        areaId: resolved.id,
+        breakdownField,
+        sumFields,
+        method: method ?? methodOf(layer.mapLayerId),
+      })
         .then((screen) => {
           if (runRef.current === run) {
             setResults((cur) => ({ ...cur, [layer.mapLayerId]: { status: 'done', screen } }));
@@ -636,6 +842,32 @@ export function WhatsHereTool({
         return next;
       });
       rescreenLayer(layer, breakdownsRef.current[layer.mapLayerId] ?? null, fields);
+    },
+    [rescreenLayer],
+  );
+
+  const setPart = useCallback(
+    (layer: ScreenLayerInfo, part: WhatsHereCountPart) => {
+      setParts((cur) => ({ ...cur, [layer.mapLayerId]: part }));
+      rescreenLayer(
+        layer,
+        breakdownsRef.current[layer.mapLayerId] ?? null,
+        sumsRef.current[layer.mapLayerId] ?? [],
+        { part, amounts: amountsRef.current[layer.mapLayerId] ?? [] },
+      );
+    },
+    [rescreenLayer],
+  );
+
+  const setAmountFields = useCallback(
+    (layer: ScreenLayerInfo, fields: string[]) => {
+      setAmounts((cur) => ({ ...cur, [layer.mapLayerId]: fields }));
+      rescreenLayer(
+        layer,
+        breakdownsRef.current[layer.mapLayerId] ?? null,
+        sumsRef.current[layer.mapLayerId] ?? [],
+        { part: partsRef.current[layer.mapLayerId] ?? 'whole', amounts: fields },
+      );
     },
     [rescreenLayer],
   );
@@ -750,6 +982,20 @@ export function WhatsHereTool({
     if ((mode === 'address' || mode === 'link') && source?.type === 'Point') {
       features.push({ type: 'Feature', geometry: source, properties: {} });
     }
+    if (mode === 'travel') {
+      // The other times stay outlined, so the nested areas read together.
+      for (const r of travelRings ?? []) {
+        if (r.minutes !== travelShown)
+          features.push({ type: 'Feature', geometry: r.geometry, properties: {} });
+      }
+      if (travelOrigin) {
+        features.push({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [travelOrigin.lon, travelOrigin.lat] },
+          properties: {},
+        });
+      }
+    }
     overlayRef.current = {
       area: { type: 'FeatureCollection', features },
       picked: {
@@ -766,7 +1012,7 @@ export function WhatsHereTool({
     (map.getSource(PICKED_SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(
       overlayRef.current.picked,
     );
-  }, [map, open, area, picked, mode, source]);
+  }, [map, open, area, picked, mode, source, travelRings, travelShown, travelOrigin]);
 
   // ---- Reset ------------------------------------------------------------
 
@@ -779,6 +1025,10 @@ export function WhatsHereTool({
     setQuery('');
     setPlaces([]);
     setPlaceLabel(null);
+    setTravelOrigin(null);
+    setTravelRings(null);
+    setTravelShown(null);
+    setTravelError(null);
     setArea(null);
     setAreaError(null);
     setResults({});
@@ -792,6 +1042,8 @@ export function WhatsHereTool({
   function switchMode(next: AreaMode) {
     if (next === mode) return;
     startOver();
+    // A travel time area has no distance around it.
+    if (next === 'travel') setDistanceMeters(0);
     setMode(next);
   }
 
@@ -867,7 +1119,7 @@ export function WhatsHereTool({
     const code = await encodeSharedArea({
       geometry: source,
       distanceMeters,
-      ...((mode === 'address' || mode === 'link') && placeLabel ? { place: placeLabel } : {}),
+      ...(areaLabel ? { place: areaLabel } : {}),
       breakdowns,
       sums,
     });
@@ -939,7 +1191,11 @@ export function WhatsHereTool({
       areaUnit,
       lengthUnit,
       areaPerUnit,
+      headline: { locale, system: isImperialAreaUnit(areaUnit) ? 'imperial' : 'metric' },
+      ...(areaLabel ? { context: { header: t('whatsHere.csvAreaIs'), value: areaLabel } } : {}),
       headers: {
+        areaLabel: t('whatsHere.csvAreaLabel'),
+        areaExact: t('whatsHere.csvAreaExact'),
         layer: t('whatsHere.csvLayer'),
         category: t('whatsHere.csvCategory'),
         count: t('whatsHere.csvCount'),
@@ -947,6 +1203,22 @@ export function WhatsHereTool({
         length: t('whatsHere.csvLength'),
         percent: t('whatsHere.csvPercent'),
         sum: (label) => t('whatsHere.csvSum', { label }),
+        stat: (stat, label, weight) => {
+          const base = t(
+            stat === 'average'
+              ? 'whatsHere.csvAverage'
+              : stat === 'min'
+                ? 'whatsHere.csvMin'
+                : 'whatsHere.csvMax',
+            { label },
+          );
+          return weight ? `${base} ${t('whatsHere.weightedBy', { weight })}` : base;
+        },
+        valuesOf: (label) => t('whatsHere.csvValuesOf', { label }),
+        method: t('whatsHere.csvMethod'),
+        insideShare: t('whatsHere.csvInsideShare'),
+        methodWhole: t('whatsHere.csvMethodWhole'),
+        methodInside: t('whatsHere.csvMethodInside'),
       },
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -970,12 +1242,37 @@ export function WhatsHereTool({
         layers: layers.slice(0, MAX_REPORT_LAYERS).map((l) => {
           const field = breakdowns[l.mapLayerId];
           const added = sums[l.mapLayerId] ?? [];
+          // The author's label and format per total, so the PDF
+          // prints what the panel does.
+          const fields = added.flatMap((name) => {
+            const label = l.numberFields.find((n) => n.name === name)?.label;
+            const format = l.numberFormats?.[name];
+            const stats = l.fieldStats?.[name]?.stats;
+            const weightBy = l.fieldStats?.[name]?.weightBy;
+            const amount = (amounts[l.mapLayerId] ?? []).includes(name);
+            return label || format || stats || weightBy || amount
+              ? [
+                  {
+                    name,
+                    ...(label ? { label } : {}),
+                    ...(format ? { format } : {}),
+                    ...(stats ? { stats } : {}),
+                    ...(weightBy ? { weightBy } : {}),
+                    ...(amount ? { amount: true } : {}),
+                  },
+                ]
+              : [];
+          });
           return {
             itemId: l.itemId,
             layerKey: l.layerKey,
             title: l.title,
             ...(field ? { breakdownField: field } : {}),
             ...(added.length > 0 ? { sumFields: added } : {}),
+            ...(fields.length > 0 ? { fields } : {}),
+            ...(parts[l.mapLayerId] === 'inside' && l.geometry === 'polygon'
+              ? { countPart: 'inside' as const }
+              : {}),
           };
         }),
         areaUnit,
@@ -1004,9 +1301,19 @@ export function WhatsHereTool({
           truncated: t('whatsHere.breakdownTruncated'),
           totalOf: t('whatsHere.report.totalOf'),
           sumNote: t('whatsHere.report.sumNote'),
+          averageOf: t('whatsHere.report.averageOf'),
+          minOf: t('whatsHere.report.minOf'),
+          maxOf: t('whatsHere.report.maxOf'),
+          weightedBy: t('whatsHere.weightedBy'),
+          nOfM: t('whatsHere.nOfM'),
+          insideLayer: t('whatsHere.report.insideLayer'),
+          insideNote: t('whatsHere.report.insideNote'),
         },
-        ...((mode === 'address' || mode === 'link') && placeLabel ? { place: placeLabel } : {}),
-        picked: mode === 'features' ? picked.slice(0, 200).map((p) => `${p.label} (${p.layerTitle})`) : [],
+        ...(areaLabel ? { place: areaLabel } : {}),
+        picked:
+          mode === 'features'
+            ? picked.slice(0, 200).map((p) => `${p.label} (${p.layerTitle})`)
+            : [],
         ...(mapImage ? { mapImage } : {}),
       });
       let blob: Blob;
@@ -1050,7 +1357,7 @@ export function WhatsHereTool({
     setMarkupNote(null);
     try {
       const now = new Date().toISOString();
-      const label = (mode === 'address' || mode === 'link') && placeLabel ? placeLabel : undefined;
+      const label = areaLabel ?? undefined;
       const set = await appendToMarkup(markup, {
         id: clientUuid(),
         kind: 'polygon',
@@ -1081,7 +1388,7 @@ export function WhatsHereTool({
           properties: {
             distance_m: distanceMeters,
             area_m2: Math.round(area.squareMeters * 100) / 100,
-            ...((mode === 'address' || mode === 'link') && placeLabel ? { place: placeLabel } : {}),
+            ...(areaLabel ? { place: areaLabel } : {}),
           },
         },
       ],
@@ -1113,9 +1420,7 @@ export function WhatsHereTool({
   // A map in an app can be a short strip. There the panel takes the
   // map's full height from the top; on a tall map it sits low, clear
   // of the search bar and select toolbar.
-  const placement = compact
-    ? 'left-2 top-2 bottom-2'
-    : 'bottom-28 left-3 max-h-[calc(100%-14rem)]';
+  const placement = compact ? 'left-2 top-2 bottom-2' : 'bottom-28 left-3 max-h-[calc(100%-14rem)]';
 
   const modeButton = (m: AreaMode, Icon: typeof PenLine, label: string) => (
     <button
@@ -1180,6 +1485,9 @@ export function WhatsHereTool({
             {modeButton('point', MapPin, t('whatsHere.modePoint'))}
             {modeButton('address', Search, t('whatsHere.modeAddress'))}
             {modeButton('features', MousePointerClick, t('whatsHere.modeFeatures'))}
+            {travelAvailable || mode === 'travel'
+              ? modeButton('travel', Timer, t('whatsHere.modeTravel'))
+              : null}
           </div>
           <div className="mt-1 flex items-center gap-2">
             <button
@@ -1234,7 +1542,102 @@ export function WhatsHereTool({
             </p>
           ) : null}
 
-          {mode === 'address' ? (
+          {mode === 'travel' ? (
+            <div className="mt-2 space-y-2">
+              <p className="text-2xs text-muted">
+                {travelOriginBy === 'map' && !travelOrigin
+                  ? t('whatsHere.travelHintMoveMap')
+                  : t('whatsHere.travelHint')}
+              </p>
+              <div
+                role="radiogroup"
+                aria-label={t('whatsHere.whereHeading')}
+                className="flex gap-1"
+              >
+                {(['map', 'address'] as const).map((o) => (
+                  <button
+                    key={o}
+                    type="button"
+                    role="radio"
+                    aria-checked={travelOriginBy === o}
+                    onClick={() => {
+                      if (travelOriginBy === o) return;
+                      clearDrawing();
+                      setTravelOrigin(null);
+                      setPlaceLabel(null);
+                      setQuery('');
+                      setTravelOriginBy(o);
+                    }}
+                    className={`inline-flex h-8 flex-1 items-center justify-center rounded text-xs ${
+                      travelOriginBy === o
+                        ? 'bg-accent/15 font-medium text-ink-0'
+                        : 'text-muted hover:bg-surface-2'
+                    }`}
+                  >
+                    {o === 'map'
+                      ? t('whatsHere.travelOriginMap')
+                      : t('whatsHere.travelOriginAddress')}
+                  </button>
+                ))}
+              </div>
+              <div
+                role="radiogroup"
+                aria-label={t('whatsHere.travelHeading')}
+                className="flex gap-1"
+              >
+                {TRAVEL_BY.map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    role="radio"
+                    aria-checked={travelBy === b}
+                    onClick={() => setTravelBy(b)}
+                    className={`inline-flex h-8 flex-1 items-center justify-center rounded border text-xs ${
+                      travelBy === b
+                        ? 'border-accent bg-accent/15 font-medium text-ink-0'
+                        : 'border-border text-ink-1 hover:bg-surface-2'
+                    }`}
+                  >
+                    {t(`whatsHere.travelBy.${b}`)}
+                  </button>
+                ))}
+              </div>
+              <div>
+                <p className="mb-1 text-2xs text-muted">{t('whatsHere.travelMinutesHeading')}</p>
+                <div className="flex flex-wrap gap-1">
+                  {TRAVEL_MINUTES.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      aria-pressed={travelTimes.includes(m)}
+                      onClick={() => setTravelTimes((cur) => toggleMinutes(cur, m))}
+                      className={`h-8 rounded-full border px-3 text-xs ${
+                        travelTimes.includes(m)
+                          ? 'border-accent bg-accent/15 font-medium text-ink-0'
+                          : 'border-border text-ink-1 hover:bg-surface-2'
+                      }`}
+                    >
+                      {t('whatsHere.travelMinutes', { count: m })}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="text-2xs text-muted">{t('whatsHere.travelEstimate')}</p>
+              {travelWorking ? (
+                <p className="flex items-center gap-1 text-2xs text-muted">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  {t('whatsHere.travelDrawing')}
+                </p>
+              ) : null}
+              {travelError ? (
+                <p role="alert" className="text-2xs text-danger">
+                  {travelError}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {mode === 'address' || (mode === 'travel' && travelOriginBy === 'address') ? (
             <div className="relative mt-2">
               <input
                 type="search"
@@ -1302,80 +1705,82 @@ export function WhatsHereTool({
           ) : null}
         </section>
 
-        {/* 2. How far around it */}
-        <section>
-          <p className="mb-1 text-xs font-medium text-ink-1">{t('whatsHere.distanceHeading')}</p>
-          <div className="flex flex-wrap gap-1">
-            {presets.map((p) => (
+        {/* 2. How far around it (not for a travel time, which has its own times) */}
+        {mode === 'travel' ? null : (
+          <section>
+            <p className="mb-1 text-xs font-medium text-ink-1">{t('whatsHere.distanceHeading')}</p>
+            <div className="flex flex-wrap gap-1">
+              {presets.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  aria-pressed={presetKey === p.key}
+                  onClick={() => {
+                    setCustomOpen(false);
+                    setDistanceMeters(p.meters);
+                  }}
+                  className={`h-8 rounded-full border px-3 text-xs ${
+                    presetKey === p.key
+                      ? 'border-accent bg-accent/15 font-medium text-ink-0'
+                      : 'border-border text-ink-1 hover:bg-surface-2'
+                  }`}
+                >
+                  {t(`whatsHere.distance.${p.key}`)}
+                </button>
+              ))}
               <button
-                key={p.key}
                 type="button"
-                aria-pressed={presetKey === p.key}
-                onClick={() => {
-                  setCustomOpen(false);
-                  setDistanceMeters(p.meters);
-                }}
+                aria-pressed={presetKey === 'custom' || customOpen}
+                onClick={() => setCustomOpen((v) => !v)}
                 className={`h-8 rounded-full border px-3 text-xs ${
-                  presetKey === p.key
+                  presetKey === 'custom'
                     ? 'border-accent bg-accent/15 font-medium text-ink-0'
                     : 'border-border text-ink-1 hover:bg-surface-2'
                 }`}
               >
-                {t(`whatsHere.distance.${p.key}`)}
+                {presetKey === 'custom'
+                  ? formatLengthIn(distanceMeters, customUnit)
+                  : t('whatsHere.distance.custom')}
               </button>
-            ))}
-            <button
-              type="button"
-              aria-pressed={presetKey === 'custom' || customOpen}
-              onClick={() => setCustomOpen((v) => !v)}
-              className={`h-8 rounded-full border px-3 text-xs ${
-                presetKey === 'custom'
-                  ? 'border-accent bg-accent/15 font-medium text-ink-0'
-                  : 'border-border text-ink-1 hover:bg-surface-2'
-              }`}
-            >
-              {presetKey === 'custom'
-                ? formatLengthIn(distanceMeters, customUnit)
-                : t('whatsHere.distance.custom')}
-            </button>
-          </div>
-          {customOpen ? (
-            <form
-              className="mt-2 flex gap-1"
-              onSubmit={(e) => {
-                e.preventDefault();
-                applyCustom();
-              }}
-            >
-              <input
-                type="text"
-                inputMode="decimal"
-                value={customValue}
-                onChange={(e) => setCustomValue(e.target.value)}
-                aria-label={t('whatsHere.customDistanceAria')}
-                className="h-8 min-w-0 flex-1 rounded border border-border bg-surface-1 px-2 text-xs"
-              />
-              <select
-                value={customUnit}
-                onChange={(e) => setCustomUnit(e.target.value as DistanceUnit)}
-                aria-label={t('whatsHere.customUnitAria')}
-                className="h-8 rounded border border-border bg-surface-1 px-1 text-xs"
+            </div>
+            {customOpen ? (
+              <form
+                className="mt-2 flex gap-1"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  applyCustom();
+                }}
               >
-                {(Object.keys(DISTANCE_UNIT_LABELS) as DistanceUnit[]).map((u) => (
-                  <option key={u} value={u}>
-                    {DISTANCE_UNIT_LABELS[u]}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="submit"
-                className="h-8 rounded-md border border-border bg-surface-1 px-3 text-xs font-medium text-ink-1 hover:bg-surface-2"
-              >
-                {t('whatsHere.apply')}
-              </button>
-            </form>
-          ) : null}
-        </section>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={customValue}
+                  onChange={(e) => setCustomValue(e.target.value)}
+                  aria-label={t('whatsHere.customDistanceAria')}
+                  className="h-8 min-w-0 flex-1 rounded border border-border bg-surface-1 px-2 text-xs"
+                />
+                <select
+                  value={customUnit}
+                  onChange={(e) => setCustomUnit(e.target.value as DistanceUnit)}
+                  aria-label={t('whatsHere.customUnitAria')}
+                  className="h-8 rounded border border-border bg-surface-1 px-1 text-xs"
+                >
+                  {(Object.keys(DISTANCE_UNIT_LABELS) as DistanceUnit[]).map((u) => (
+                    <option key={u} value={u}>
+                      {DISTANCE_UNIT_LABELS[u]}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  className="h-8 rounded-md border border-border bg-surface-1 px-3 text-xs font-medium text-ink-1 hover:bg-surface-2"
+                >
+                  {t('whatsHere.apply')}
+                </button>
+              </form>
+            ) : null}
+          </section>
+        )}
 
         {/* 3. The answer */}
         <section aria-live="polite">
@@ -1389,6 +1794,30 @@ export function WhatsHereTool({
             </p>
           ) : (
             <>
+              {mode === 'travel' && travelRings && travelRings.length > 1 ? (
+                <div
+                  role="radiogroup"
+                  aria-label={t('whatsHere.travelRingsAria')}
+                  className="mb-2 flex gap-1"
+                >
+                  {travelRings.map((r) => (
+                    <button
+                      key={r.minutes}
+                      type="button"
+                      role="radio"
+                      aria-checked={travelShown === r.minutes}
+                      onClick={() => setTravelShown(r.minutes)}
+                      className={`inline-flex h-8 flex-1 items-center justify-center rounded border text-xs ${
+                        travelShown === r.minutes
+                          ? 'border-accent bg-accent/15 font-medium text-ink-0'
+                          : 'border-border text-ink-1 hover:bg-surface-2'
+                      }`}
+                    >
+                      {t('whatsHere.travelRing', { count: r.minutes })}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <div className="flex items-center gap-2 rounded-md bg-surface-1 px-2 py-1.5">
                 <div className="min-w-0 flex-1">
                   <p className="text-2xs uppercase tracking-wide text-muted">
@@ -1488,8 +1917,7 @@ export function WhatsHereTool({
                     key={layer.mapLayerId}
                     layer={layer}
                     screen={withLabels(
-                      (results[layer.mapLayerId] as { status: 'done'; screen: LayerScreen })
-                        .screen,
+                      (results[layer.mapLayerId] as { status: 'done'; screen: LayerScreen }).screen,
                       layer,
                     )}
                     areaSqm={area?.squareMeters ?? 0}
@@ -1499,6 +1927,11 @@ export function WhatsHereTool({
                     onBreakdown={(f) => setBreakdown(layer, f)}
                     sumFields={sums[layer.mapLayerId] ?? []}
                     onSumFields={(f) => setSumFields(layer, f)}
+                    locked={allowChangeTotals === false}
+                    part={parts[layer.mapLayerId] ?? 'whole'}
+                    onPart={(p) => setPart(layer, p)}
+                    amounts={amounts[layer.mapLayerId] ?? []}
+                    onAmounts={(f) => setAmountFields(layer, f)}
                   />
                 ))}
                 {pending.map((layer) => (
@@ -1638,6 +2071,11 @@ function LayerCard({
   onBreakdown,
   sumFields,
   onSumFields,
+  locked,
+  part,
+  onPart,
+  amounts,
+  onAmounts,
 }: {
   layer: ScreenLayerInfo;
   screen: LayerScreen;
@@ -1648,19 +2086,53 @@ function LayerCard({
   onBreakdown: (field: string) => void;
   sumFields: string[];
   onSumFields: (fields: string[]) => void;
+  /** The author fixed the totals: no checkboxes, no "Detail by". */
+  locked: boolean;
+  /** How this polygon layer's amounts are counted (#862). */
+  part: WhatsHereCountPart;
+  onPart: (part: WhatsHereCountPart) => void;
+  /** Number fields that are amounts, scaled when counting the part inside. */
+  amounts: string[];
+  onAmounts: (fields: string[]) => void;
 }) {
   const t = useT();
   const locale = useLocale();
-  const amount = (v: number | null | undefined) =>
-    v === null || v === undefined
-      ? '–'
-      : new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v);
+  const amount = (v: number | null | undefined, field?: string) =>
+    formatTotal(v, field ? layer.numberFormats?.[field] : undefined, locale);
   // Shown sums follow the last answer, not the checkboxes, so a
   // number never sits beside a field it was not computed for.
-  const shownSums = (screen.sumFields ?? []).map((name) => ({
-    name,
-    label: layer.numberFields.find((f) => f.name === name)?.label ?? name,
-  }));
+  const labelOf = (name: string) => layer.numberFields.find((f) => f.name === name)?.label ?? name;
+  const insideShare =
+    screen.part === 'inside' && screen.total.measure !== null && screen.total.wholeMeasure
+      ? Math.min(100, (screen.total.measure / screen.total.wholeMeasure) * 100)
+      : null;
+  const shownSums = figuresFor(layer, screen.sumFields ?? [], {
+    part: screen.part ?? 'whole',
+    amounts: screen.amounts ?? [],
+  }).map((fig) => {
+    const label = labelOf(fig.field);
+    const key =
+      fig.stat === 'average'
+        ? 'whatsHere.averageOf'
+        : fig.stat === 'min'
+          ? 'whatsHere.minOf'
+          : fig.stat === 'max'
+            ? 'whatsHere.maxOf'
+            : 'whatsHere.totalOf';
+    return {
+      fig,
+      name: fig.key,
+      field: fig.field,
+      label: fig.weightBy
+        ? t('whatsHere.averageWeightedOf', { label, weight: labelOf(fig.weightBy) })
+        : t(key, { label }),
+    };
+  });
+  // "14 of 16": features with a number, out of those found.
+  const countNote = (row: ScreenRow, fig: Figure) => {
+    const n = figureCount(row, fig);
+    return n === null ? '' : ` (${t('whatsHere.nOfM', { n, m: row.count })})`;
+  };
   const toggleSum = (name: string, on: boolean) => {
     const next = on
       ? [...sumFields.filter((f) => f !== name), name].slice(0, MAX_SUM_FIELDS)
@@ -1692,22 +2164,33 @@ function LayerCard({
         <p className="mt-0.5 font-mono text-xs text-ink-1">
           {measure(total.measure)}
           {pct(total.measure) ? (
-            <span className="text-muted"> · {t('whatsHere.ofArea', { pct: pct(total.measure)! })}</span>
+            <span className="text-muted">
+              {' '}
+              · {t('whatsHere.ofArea', { pct: pct(total.measure)! })}
+            </span>
           ) : null}
+        </p>
+      ) : null}
+      {insideShare !== null ? (
+        <p className="mt-0.5 text-2xs text-muted">
+          {t('whatsHere.insideNote', { pct: Math.round(insideShare) })}
         </p>
       ) : null}
       {shownSums.length > 0 ? (
         <ul className="mt-0.5 space-y-0.5 text-xs text-ink-1">
           {shownSums.map((f) => (
             <li key={f.name}>
-              {t('whatsHere.totalOf', { label: f.label })}{' '}
-              <span className="font-mono">{amount(total.sums?.[f.name])}</span>
+              {f.label}{' '}
+              <span className="font-mono">
+                {amount(figureValue(total, f.fig), f.field)}
+                {countNote(total, f.fig)}
+              </span>
             </li>
           ))}
         </ul>
       ) : null}
 
-      {layer.categoryFields.length > 0 ? (
+      {!locked && layer.categoryFields.length > 0 ? (
         <label className="mt-1.5 flex items-center gap-1 text-2xs text-muted">
           {t('whatsHere.breakDownBy')}
           <select
@@ -1725,7 +2208,21 @@ function LayerCard({
         </label>
       ) : null}
 
-      {layer.numberFields.length > 0 ? (
+      {!locked && layer.geometry === 'polygon' && layer.numberFields.length > 0 ? (
+        <label className="mt-1.5 flex items-center gap-1 text-2xs text-muted">
+          {t('whatsHere.countHow')}
+          <select
+            value={part}
+            onChange={(e) => onPart(e.target.value as WhatsHereCountPart)}
+            className="h-6 min-w-0 flex-1 rounded border border-border bg-surface-0 px-1 text-2xs text-ink-1"
+          >
+            <option value="whole">{t('whatsHere.countWhole')}</option>
+            <option value="inside">{t('whatsHere.countInside')}</option>
+          </select>
+        </label>
+      ) : null}
+
+      {!locked && layer.numberFields.length > 0 ? (
         <details className="mt-1.5 text-2xs text-muted">
           <summary className="cursor-pointer select-none">
             {t('whatsHere.addUp')}
@@ -1742,6 +2239,27 @@ function LayerCard({
                   onChange={(e) => toggleSum(f.name, e.target.checked)}
                 />
                 <span className="truncate">{f.label}</span>
+                {part === 'inside' && sumFields.includes(f.name) ? (
+                  <button
+                    type="button"
+                    aria-pressed={amounts.includes(f.name)}
+                    title={t('whatsHere.amountHint')}
+                    onClick={() =>
+                      onAmounts(
+                        amounts.includes(f.name)
+                          ? amounts.filter((x) => x !== f.name)
+                          : [...amounts, f.name],
+                      )
+                    }
+                    className={`shrink-0 rounded border px-1 text-2xs ${
+                      amounts.includes(f.name)
+                        ? 'border-accent bg-accent/15 text-ink-0'
+                        : 'border-border text-muted'
+                    }`}
+                  >
+                    {t('whatsHere.amountToggle')}
+                  </button>
+                ) : null}
               </label>
             ))}
           </div>
@@ -1760,12 +2278,19 @@ function LayerCard({
                 {r.measure !== null ? (
                   <td className="py-0.5 text-right font-mono text-ink-1">
                     {measure(r.measure)}
-                    {pct(r.measure) ? <span className="text-muted"> · {pct(r.measure)}</span> : null}
+                    {pct(r.measure) ? (
+                      <span className="text-muted"> · {pct(r.measure)}</span>
+                    ) : null}
                   </td>
                 ) : null}
                 {shownSums.map((f) => (
-                  <td key={f.name} className="py-0.5 pl-2 text-right font-mono text-ink-1" title={f.label}>
-                    {amount(r.sums?.[f.name])}
+                  <td
+                    key={f.name}
+                    className="py-0.5 pl-2 text-right font-mono text-ink-1"
+                    title={f.label}
+                  >
+                    {amount(figureValue(r, f.fig), f.field)}
+                    {countNote(r, f.fig)}
                   </td>
                 ))}
               </tr>

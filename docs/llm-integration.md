@@ -46,7 +46,12 @@ The server does not write the item. The user copies the draft.
 | `DELETE` | `/api/admin/ai` | Org admin. Remove the provider and the key. Refused when AI config is locked. |
 | `GET` | `/api/ai/status` | Any signed-in user. `{ configured, buildDisabled, configLocked, quota }`. |
 | `POST` | `/api/ai/draft` | Any signed-in user who can read the item. Body: `{ "itemId", "instruction" }`. |
-| `POST` | `/api/ai/build` | A contributor or admin. Body: `{ "instruction" }`. Creates layers, a map, a form, and a viewer app from the description. May be disabled on the public demo. |
+| `POST` | `/api/ai/build/preview` | A contributor or admin. Body: `{ "instruction", "answers"? }`. Asks the model for a plan and returns `{ kind: "plan", plan, notes }`, or `{ kind: "questions", questions }` when the request is too open to plan (one to three questions, each with up to five suggested choices). Send the questions back as `answers` (`{ question, answer }`, at most three) to get the plan; once answers are sent the model is told not to ask again. Creates nothing. Spends one use of the AI allowance. |
+| `POST` | `/api/ai/build/approve` | A contributor or admin. Body: `{ "plan" }`, the plan from a preview, edited or not. Checks it again as the caller and creates the items. A plan whose `version` differs from the current one is refused with code `ai_plan_version`. Each layer it reuses is checked by direct access, so any layer the caller can read can be reused, not only the most recent ones. No model call. |
+| `POST` | `/api/ai/revise/preview` | A contributor or admin with edit access to the map. Body: `{ "itemId", "instruction" }`. Asks the model for a change to an existing map (layer style, color, 3D, camera, title) or app (tools, title) and returns `{ itemId, baseUpdatedAt, revision, changes, notes }`, where `changes` lists every change, one entry per setting per layer (title, tilt, rotation, and per layer: color, style, 3D height), with the layer's title. The list is never cut off. Changes nothing. Spends one use of the AI allowance. |
+| `POST` | `/api/ai/revise/approve` | Same access. Body: `{ "itemId", "revision", "baseUpdatedAt" }`, where `baseUpdatedAt` comes from the preview and is required. The reply carries the `changes` actually written, which can differ from the preview if the data changed in between (class breaks are measured again). Reads the change again as the caller and writes it to the same map, so its id, links and shares stay. A map saved by someone else since the preview is a 409. No model call. Works on maps and on viewer and custom apps. For an app the model may add or remove tools from the fixed list (what's here, search, legend, layer list, attribute table, measure, print, basemap gallery) and rename the app. A plain viewer holds only legend, attribute table, measure and print. A custom app takes the others, placed in a free row under what is already there, so nothing is moved. Only the first page of a multi-page app is read and changed, and tools inside containers and tabs count. An app saved in an older grid is brought to the current grid first. Adding an attribute table to a custom app, and any other template, is not done from here. |
+| `POST` | `/api/ai/revise/undo` | Same access. Body: `{ "itemId", "snapshotId", "baseUpdatedAt" }`, the `snapshotId` and `updatedAt` an approve returned. Puts the item back as it was before that one change: its data exactly as saved, and its title. Only a snapshot an AI change took counts, and only while nothing has saved the item since (otherwise a 409, and the change is then made by hand in the editor). The undo is itself snapshotted first. No model call, so it still works when AI build has been turned off. |
+| `POST` | `/api/ai/build` | A contributor or admin. Body: `{ "instruction" }`. Plans and creates in one step, for scripts. May be disabled on the public demo. |
 | `POST` | `/api/ai/features` | Any signed-in user who can read the data layer. Body: `{ "itemId", "question", "layerId"? }`. Answers from a sample of attribute text. |
 
 Viewers and contributors cannot save a provider. API keys cannot
@@ -138,11 +143,52 @@ Before every outbound model call the API:
 ## Building from a description
 
 `POST /api/ai/build` asks the model for a plan, checks it, and
-then creates the items. The model sees the titles, geometry, and
-field names of up to 30 data layers the caller can already read.
-It does not see feature rows. A plan may reuse one of those
+then creates the items. The model sees the titles, geometry,
+field names and field types of up to 30 data layers the caller can
+already read. It does not see feature rows. A plan may reuse one of those
 layers by id. Any other id is refused. New layers are empty:
 the builder does not invent geometries.
+
+What a plan can set:
+
+- **Map layer style.** One color, class breaks on a number field
+  (2 to 9 classes; natural breaks, quantile or equal interval; a
+  color ramp from the map editor's list), or unique values (up to
+  12). The model names the field and the count. The server measures
+  the break values and the values to color from the layer's rows,
+  within the caller's share limits (geographic limit, own rows
+  only). A layer the build creates is empty, so it keeps one color
+  and the result says so.
+- **3D.** Map pitch and bearing, and for a polygon layer a height
+  field (meters or feet) that raises each shape.
+- **App widgets.** From a fixed list: What's Here, search, legend,
+  layer list, attribute table, measure, print, basemap gallery. An
+  app with none of them is the plain viewer. What's Here, search,
+  the layer list and the basemap gallery only exist in a custom
+  app, so asking for one makes the app a custom app (and the
+  measure tool cannot be added to one yet).
+- **Could not do.** The plan has a `notDone` list for anything it
+  could not express, and the build adds its own notes (an empty
+  layer, values that do not vary, fewer classes than asked). The
+  response carries both as `notDone` and the page shows them.
+
+A style, 3D setting or app tool that names a field the layer lacks,
+class breaks on a field that is not a number, a class count outside
+2 to 9, or a widget, ramp, method or unit that is not in the lists
+above is left out of the plan with a note (source `server`), and the
+layer keeps one color. A plan that reuses a layer the caller cannot
+read, or has no layer or form, is refused (502 `ai_plan_unusable`
+from the model, 400 from `approve`) and nothing is created.
+
+**Preview and approve.** The web page asks for a preview first and
+shows the plan to edit. `approve` receives the plan back and reads
+it like model text: the same parser, against the layers the caller
+can read at that moment. The server keeps nothing between the two
+calls, so there is no pending plan to expire or to leak between
+people, and an edited plan can reach nothing the model could not.
+Plans larger than 60,000 characters are refused. Each plan carries a
+`version` (1), so a plan kept by a later feature can be read after the
+shape changes.
 
 The portal page is **Build** (`/assistant`). The Speak button uses
 the browser's speech recognition and only fills the text box.

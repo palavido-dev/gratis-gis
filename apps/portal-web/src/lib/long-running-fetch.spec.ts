@@ -114,6 +114,9 @@ describe('fetchFailureReason', () => {
 
 describe('isLongRunningPath', () => {
   it('covers backup create and restore, and nothing else under admin/backup', () => {
+    expect(isLongRunningPath('items/a/layers/b/attachments/zip')).toBe(true);
+    expect(isLongRunningPath('items/a/layers/b/attachments')).toBe(true);
+    expect(isLongRunningPath('items/a/layers/b/attachments/zip/x')).toBe(false);
     expect(isLongRunningPath('admin/backup/runs')).toBe(true);
     expect(isLongRunningPath('admin/backup/runs/abc/restore')).toBe(true);
     expect(isLongRunningPath('admin/backup/runs/abc')).toBe(false);

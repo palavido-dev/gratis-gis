@@ -232,6 +232,40 @@ line. In TrueNAS, add them to the app's environment. Then restart.
   less, set `1536m` and `1024`, and keep the heap about 512 MB below
   the limit. An import that stops partway and then fails with "The
   import worker stopped partway through" ran out of this memory.
+- `GEOCODER_BUILD_MEMORY_MB` (`1024`) sets how much memory the address
+  index build may use. If a build stops with "insufficient resources
+  for this build ... raise --memory-budget-mb", raise it, for example
+  to `2048`. It runs inside the worker, so keep it well below
+  `GRATIS_WORKER_MEMORY` (imports use that memory too).
+- Travel time (the travel time mode in What's Here) is off until you
+  turn it on, and needs GratisGIS 2.0 or newer (or the `edge`
+  channel). The routing container is already in this file behind a
+  `routing` profile. About 1.5 GiB of memory for one state, on top of
+  what the rest of the stack uses.
+  - **Dockge or the command line:** add `COMPOSE_PROFILES=routing` to
+    the stack's environment and redeploy.
+  - **TrueNAS ("Install via YAML"):** the app has no environment box
+    that Compose reads for this, so delete the line
+    `profiles: ["routing"]` under `routing:` in the file, then save.
+    Do it again each time you paste a new copy of the file. **This
+    step is not yet tested on TrueNAS.** The same stack was tested with
+    `COMPOSE_PROFILES=routing` on Docker Desktop.
+
+  Then open **Admin -> Travel time**, pick the regions you want, and
+  build. Nothing is downloaded or built until you do that, and the
+  mode stays hidden until the data is built. More than one state needs
+  more memory: set `ROUTING_MEM_LIMIT` (for example `4g` for about
+  860 MB of map extracts), and raise `ROUTING_MAX_EXTRACT_BYTES` (1 GiB
+  of downloads by default) if a build is refused. On a locked admin
+  page, set `ROUTING_REGIONS` to Geofabrik ids such as
+  `us/west-virginia`. To turn it off, remove the setting (or put the
+  `profiles` line back), then **stop the stack and start it again** (in
+  Dockge, Down then Start; on the command line, `docker compose down`
+  then `docker compose up -d`), or remove the `routing` container. A
+  redeploy alone leaves the running routing container in place, because
+  Compose does not treat a service in an inactive profile as left over.
+  Whether Dockge's own redeploy button does the same is not tested. The
+  built data stays in the `routing-data` volume.
 - `METRICS_TOKEN` turns on Prometheus metrics at `portal-api:4000/metrics`
   for a Prometheus on the stack's network
   (docs/operations/metrics.md).
@@ -316,10 +350,33 @@ install.
 
 When the compose file itself is out of date, copy the new
 `docker-compose.nas.yml` for your channel, paste it over the app
-(TrueNAS Edit, or the Dockge stack), and Save. Keep
-`GRATIS_HTTP_PORT` if you changed it. When only the images are
+(TrueNAS Edit, or the Dockge stack), and Save. When only the images are
 newer, Stop then Start the app in TrueNAS, or click Update in
 Dockge.
+
+**Replace the whole file, then put your own values back.** Do not try
+to merge the new file into the old one line by line. Select everything
+in the editor, paste the new file over it, and then set again only the
+values you had changed in your old file. Copy them from your old file
+before you paste, because the editor will no longer show them. The ones
+people change are:
+
+- `GRATIS_BASE_URL`: the address you open the portal at, for example
+  `http://192.168.1.20:8080`.
+- `GRATIS_S3_URL`: only if you set it before (uploads and photos).
+- `GRATIS_HTTP_PORT` and `GRATIS_S3_PORT`: only if they are not 8080
+  and 8900.
+- `GG_IMAGE_TAG`: `edge`, `latest` or a pinned version such as
+  `v2.0.0`. Missing from the new file means `edge`.
+- Any other `GRATIS_...` line from the "Optional settings" section that
+  you had turned on.
+
+Your data is not in the compose file. It lives in the Docker volumes,
+which pasting a new file keeps. The version shown under About in the
+portal comes from the images, not the file: after a release, an
+`edge` install shows a version such as `v2.0.0-3-gabc1234` until the
+next update, and `GG_IMAGE_TAG=latest` or `v2.0.0` shows the release
+name exactly.
 
 `edge` is the default image channel and tracks `main`. A commit
 reaches `edge` only after CI and the security checks pass on it. For the
@@ -328,6 +385,66 @@ start, or in Dockge's env box. A tag such as `v1.2.3` pins that
 release.
 
 Set `UPDATE_CHECK=off` to stop the page from calling GitHub.
+
+### Safe updates: copy first, restore if it goes wrong
+
+TrueNAS and Dockge update an app from a pasted compose file, with no
+checkout of the code, so the one-command `upgrade.sh` from the server
+stack cannot run here. What you can have is the same safety copy as one
+command, run in the TrueNAS shell (System, Shell, or SSH). For releases
+that change the database, such as 2.0, do this every time. The Admin
+Backup archive is not a way back from 2.0 (see the 2.0 upgrade guide).
+
+1. `nas-snapshot.sh` is not installed on the NAS and is not inside the
+   GratisGIS containers, so typing `nas-snapshot.sh` gives "command not
+   found". Open the TrueNAS shell (System, Shell, or SSH), go to a
+   folder you can write to, such as a dataset under `/mnt`, and download
+   two small files from the same release as your compose file (use
+   your own version in place of `v2.0.0`):
+
+   ```bash
+   sudo -i
+   mkdir -p /mnt/tank/gratis-backups
+   cd /mnt/tank/gratis-backups
+   B=https://raw.githubusercontent.com/palavido-dev/gratis-gis/v2.0.0/infra
+   curl -fsSLO $B/nas-snapshot.sh && curl -fsSLO $B/lib-upgrade.sh
+   ```
+
+   `tank` is the example pool name; use the name of your own pool
+   (Storage in the TrueNAS screen shows it). Both files must sit in the
+   same folder. You run the script with
+   `sudo bash nas-snapshot.sh ...` (the commands below), never by
+   typing its name alone.
+
+2. **Stop** the app (TrueNAS: Stop. Dockge: Stop). The copy has to be
+   taken with it stopped.
+3. Copy the data to a folder on another dataset or disk if you can:
+
+   ```bash
+   sudo bash nas-snapshot.sh backup --dir /mnt/tank/gratis-backups
+   ```
+
+   It says how much space it needs, copies `boot` (your generated
+   passwords), the database, the stored files, the backup archives and
+   the certificates, and reads each copy back. It refuses to run while
+   the app is up, deletes a copy that did not finish, and only a copy that
+   finished can be restored.
+4. Update as usual: paste the new compose file and start the app.
+5. If it does not come up, or you want to go back: stop the app, then
+
+   ```bash
+   sudo bash nas-snapshot.sh restore --dir /mnt/tank/gratis-backups/pre-update-<date>
+   ```
+
+   Then paste the compose file of your **old** version, with
+   `GG_IMAGE_TAG` set to the old version (for example `v1.7.0`), and
+   start the app. Anything saved since the copy was made is lost.
+
+A ZFS snapshot of the dataset that holds the app's Docker volumes can
+serve the same purpose on TrueNAS, but we have not tested restoring from
+one, so the steps are not written here. The script has not been run on a
+real NAS yet; if it fails on yours, tell us what it printed.
+
 
 ## Showcase dashboards
 

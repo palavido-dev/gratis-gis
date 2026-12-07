@@ -1,0 +1,89 @@
+{
+  "name": "stale-answer-neq-chain",
+  "description": "A stale answer must not change a later neq test: summary is asked with or without the stale kind (#1002).",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "damage",
+        "type": "boolean",
+        "label": "Damage?"
+      },
+      {
+        "id": "kind",
+        "type": "text",
+        "label": "Kind",
+        "visibleIf": {
+          "op": "eq",
+          "left": {
+            "ref": "damage"
+          },
+          "right": {
+            "value": true
+          }
+        }
+      },
+      {
+        "id": "followup",
+        "type": "text",
+        "label": "Follow-up",
+        "visibleIf": {
+          "op": "neq",
+          "left": {
+            "ref": "kind"
+          },
+          "right": {
+            "value": "water"
+          }
+        }
+      },
+      {
+        "id": "summary",
+        "type": "text",
+        "label": "Summary",
+        "required": true,
+        "visibleIf": {
+          "op": "eq",
+          "left": {
+            "ref": "followup"
+          },
+          "right": {
+            "value": "foo"
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "damage": false,
+    "kind": "water",
+    "followup": "foo"
+  },
+  "expected": {
+    "visible": {
+      "damage": true,
+      "kind": false,
+      "followup": true,
+      "summary": true
+    },
+    "required": {
+      "damage": false,
+      "kind": false,
+      "followup": false,
+      "summary": true
+    },
+    "calculated": {
+      "damage": false,
+      "kind": "water",
+      "followup": "foo"
+    },
+    "violations": [
+      {
+        "questionId": "summary",
+        "message": "This field is required."
+      }
+    ]
+  }
+}

@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+/// A placed feature's form on screen: the form itself, the form-change warning, and the keep-or-discard choice.
+/// Back keeps the draft (it is written as the person types); Discard throws the record away after asking.
+struct FormCaptureScreen: View {
+    @ObservedObject var model: FormCaptureModel
+    let title: String
+    let location: LocationService
+    let onDone: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if model.driftWarning {
+                    VStack(alignment: .leading, spacing: Spacing.s8) {
+                        Text("form_drift_title").font(FieldFont.rowTitle)
+                        Text("form_drift_body").font(FieldFont.secondary)
+                        Button("form_drift_review") { model.dismissDrift() }.buttonStyle(.bordered)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Spacing.s12)
+                    .background(FieldTone.warn.fill)
+                }
+                if let message = model.message {
+                    Banner(verbatim: message, tone: .danger, systemImage: "exclamationmark.triangle").padding(Spacing.s12)
+                }
+                FormScreen(
+                    controller: model.controller,
+                    host: FormHost(currentLocation: { [location] in
+                        guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
+                        return (f.lat, f.lon)
+                    }, photos: model.photos),
+                    title: title,
+                    submit: { await model.submit() },
+                    onClose: onDone,
+                    onDiscard: { Task { await model.discard(); onDone() } })
+            }
+        }
+        .interactiveDismissDisabled()
+        // Leaving any other way than Submit or Discard keeps the draft.
+        .onDisappear { Task { await model.leave() } }
+        // Going to the background may end in the app being killed: write what is typed now.
+        .onChange(of: scenePhase) { phase in
+            if phase != .active { Task { await model.persist() } }
+        }
+    }
+}

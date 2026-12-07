@@ -34,6 +34,18 @@ export function geocoderPaths(env: NodeJS.ProcessEnv = process.env): GeocoderPat
   };
 }
 
+/** Default build buffer budget. The worker also runs imports in the same 3.5 GiB. */
+const DEFAULT_BUILD_MEMORY_MB = 1024;
+
+/**
+ * Build buffer budget in MiB. GEOCODER_BUILD_MEMORY_MB raises it for a big
+ * region set; an unset, non-numeric or too-small value keeps the default.
+ */
+export function buildMemoryMb(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = Number(env.GEOCODER_BUILD_MEMORY_MB);
+  return Number.isInteger(raw) && raw >= 256 ? raw : DEFAULT_BUILD_MEMORY_MB;
+}
+
 /** File name for one region's extract: the id with anything odd replaced. */
 export function extractFileName(id: string): string {
   return `${id.replace(/[^A-Za-z0-9_-]+/g, '_')}.osm.pbf`;

@@ -384,6 +384,12 @@ const TYPE_VARIABLES: { [K in NotificationType]?: TemplateVariableDescriptor[] }
     { name: 'usedBytes', label: 'Bytes used', example: '9500000000' },
     { name: 'limitBytes', label: 'Storage limit in bytes', example: '10000000000' },
   ],
+  feed_refresh_failing: [
+    { name: 'itemId', label: 'Layer item ID' },
+    { name: 'itemTitle', label: 'Layer title', example: 'River gauges' },
+    { name: 'failures', label: 'Failures in a row', example: '3' },
+    { name: 'error', label: 'Last error', example: 'The server answered 503.' },
+  ],
   backup_failed: [
     { name: 'runId', label: 'Backup run ID' },
     {
@@ -677,6 +683,27 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
     const url = `${ctx.baseUrl}/admin`;
     const text = `${lead}\n\nOpen the admin area: ${url}\n`;
     const html = `<p>${escapeHtml(lead)}</p><p><a href="${escapeAttr(url)}">Open the admin area</a></p>`;
+    return { subject, text, html };
+  }) as Renderer<unknown>,
+
+  feed_refresh_failing: ((
+    payload: { itemId?: string; itemTitle?: string; failures?: number; error?: string },
+    ctx,
+  ) => {
+    const title = typeof payload.itemTitle === 'string' && payload.itemTitle !== '' ? payload.itemTitle : 'a layer';
+    const failures = Number(payload.failures) || 3;
+    const error = typeof payload.error === 'string' ? payload.error : '';
+    const url =
+      typeof payload.itemId === 'string' ? `${ctx.baseUrl}/items/${payload.itemId}` : `${ctx.baseUrl}/`;
+    const subject = `The feed for "${title}" is failing`;
+    const lead =
+      `The scheduled refresh of "${title}" on ${ctx.orgLabel} has failed ${failures} times in a row. ` +
+      `The layer keeps its last good data, and the refresh will try less often until it works.`;
+    const text = `${lead}\n\n${error ? `Last error: ${error}\n\n` : ''}Open the layer: ${url}\n`;
+    const html =
+      `<p>${escapeHtml(lead)}</p>` +
+      (error ? `<p>Last error: ${escapeHtml(error)}</p>` : '') +
+      `<p><a href="${escapeAttr(url)}">Open the layer</a></p>`;
     return { subject, text, html };
   }) as Renderer<unknown>,
 

@@ -52,6 +52,22 @@ class PortalClientTest {
   }
 
   @Test
+  fun collectionsWithNeitherMapNorTargetsAreLeftOutOfTheList() = runTest {
+    val engine = MockEngine {
+      respond(
+        """[{"id":"a","title":"A","type":"data_collection","data":{"mapId":"m1"}},
+           {"id":"b","title":"B","type":"data_collection","data":{"targets":[],"entry":"form"}},
+           {"id":"c","title":"C","type":"data_collection","data":{"entry":"form","targets":[{"dataLayerId":"d1","layerKey":"t"}]}}]""",
+        HttpStatusCode.OK,
+        jsonHeaders,
+      )
+    }
+    PortalClient("https://portal.example/api", FakeTokens("tok"), engine).use { client ->
+      assertEquals(listOf("a", "c"), client.listCollections().map { it.id })
+    }
+  }
+
+  @Test
   fun refreshesOnceOn401AndRetries() = runTest {
     var calls = 0
     val engine = MockEngine { request ->
@@ -76,6 +92,25 @@ class PortalClientTest {
       assertEquals(1, tokens.refreshCalls)
       assertEquals(2, calls)
     }
+  }
+
+  @Test
+  fun aPresignedUrlThatAnswers401NeverGetsTheToken() = runTest {
+    val seen = mutableListOf<String?>()
+    val engine = MockEngine { request ->
+      seen += request.headers[HttpHeaders.Authorization]
+      respond(
+        "denied",
+        HttpStatusCode.Unauthorized,
+        headersOf(HttpHeaders.WWWAuthenticate to listOf("Bearer")),
+      )
+    }
+    val tokens = FakeTokens(access = "secret", refreshed = "fresher")
+    PortalClient("https://portal.example/api", tokens, engine).use { client ->
+      runCatching { client.putPresigned("https://storage.example/bucket/key?sig=1", byteArrayOf(1, 2), "image/jpeg") }
+    }
+    assertEquals("one try, no retry with a token", listOf<String?>(null), seen)
+    assertEquals(0, tokens.refreshCalls)
   }
 
   @Test
@@ -239,5 +274,33 @@ class PortalClientTest {
       assertEquals(HttpTimeoutConfig.INFINITE_TIMEOUT_MS, requestTimeout)
       assertEquals(60_000L, socketTimeout)
     }
+  }
+
+  @Test
+  fun theTokenGoesOnlyToTheApiHostAndPath() {
+    val api = "https://portal.example/api"
+    fun under(url: String) = PortalClient.isApiUrl(api, io.ktor.http.Url(url))
+    assertEquals(true, under("https://portal.example/api/items"))
+    assertEquals(true, under("https://portal.example/api"))
+    assertEquals(false, under("https://portal.example/api-other/items"))
+    assertEquals(false, under("https://portal.example/storage/upload/1"))
+    assertEquals(false, under("https://storage.example/api/items"))
+    assertEquals(false, under("http://portal.example/api/items"))
+    assertEquals(false, under("https://portal.example:8443/api/items"))
+  }
+
+  @Test
+  fun aPortalPhotoUrlIsReachedOnTheApiNotThroughTheWebApp() {
+    val api = "https://portal.example/api"
+    fun to(url: String) = PortalClient.portalUrl(api, url)
+    // The web app's path is forwarded to the API by the web server, which only a browser session can use.
+    assertEquals("https://portal.example/api/storage/private/feature-attachment/abc.jpg", to("/api/portal/storage/private/feature-attachment/abc.jpg"))
+    assertEquals("https://portal.example/api/storage/private/feature-attachment/o/org1/abc.jpg", to("https://portal.example/api/portal/storage/private/feature-attachment/o/org1/abc.jpg"))
+    assertEquals("https://portal.example:443/api/storage/private/x/1", to("/api/storage/private/x/1"))
+    assertEquals("https://portal.example:443/api/storage/private/x/1", to("https://portal.example/api/storage/private/x/1"))
+    // The token goes only to this portal's API.
+    assertEquals(null, to("https://other.example/api/portal/storage/private/x/1"))
+    assertEquals(null, to("/assets/logo.png"))
+    assertEquals(null, to("storage/private/x/1"))
   }
 }

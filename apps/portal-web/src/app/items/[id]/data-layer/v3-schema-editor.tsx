@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState, useTransition } from 'react';
+import { pendingRenames, stripRenameTags, tagRenames } from '@/lib/field-rename-tags';
+import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Loader2, Plus, Save, X } from 'lucide-react';
-import type {
-  DataLayerDataV3,
-  DataLayerSublayer,
-  FeatureField,
+import {
+  RELATED_RECORD_NAME_MAX,
+  parentDeleteRuleOf,
+  relatedLinkOf,
+  type DataLayerDataV3,
+  type DataLayerSublayer,
+  type FeatureField,
+  type RelatedParentDeleteRule,
 } from '@gratis-gis/shared-types';
 import {
   DataLayerBuilder,
@@ -17,6 +22,7 @@ import { enqueueStagedLayerImports } from '@/lib/staged-layer-import';
 import { useT } from '@/lib/i18n/locale-context';
 import { useV3Editor } from './v3-editor-context';
 import { V3LayerDataPanel } from './v3-layer-data-panel';
+import { LayerAttachmentsActions } from './layer-attachments-actions';
 import { parseApiError } from '@/lib/api-error';
 
 /**
@@ -71,13 +77,16 @@ export function V3DataSection({
 export function V3StructureSection({
   itemId,
   canEdit,
+  canAdmin = false,
 }: {
   itemId: string;
   canEdit: boolean;
+  /** Owner or admin: may download or delete a layer's attachments. */
+  canAdmin?: boolean;
 }) {
   const t = useT();
   const router = useRouter();
-  const { data, setData, dirty, markSaved } = useV3Editor();
+  const { data, setData, dirty, markSaved, initial } = useV3Editor();
   const [pendingImports, setPendingImports] = useState<PendingFileImport[]>(
     [],
   );
@@ -85,7 +94,34 @@ export function V3StructureSection({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+  // Saved attachment counts per layer, so switching attachments off
+  // on a layer that has some can say plainly that they are kept.
+  const [attachmentCounts, setAttachmentCounts] = useState<
+    Record<string, number>
+  >({});
+  const [countsTick, setCountsTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/portal/items/${itemId}/attachment-counts`,
+        );
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          counts?: Record<string, number>;
+        };
+        if (!cancelled) setAttachmentCounts(body.counts ?? {});
+      } catch {
+        // The notice is a courtesy; the toggle works without it.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [itemId, countsTick]);
 
+  const renames = pendingRenames(data, initial);
 
   async function save() {
     setError(null);
@@ -114,10 +150,27 @@ export function V3StructureSection({
 
     setSaving(true);
     try {
+      // A renamed field is moved on the server first, values and all.
+      // Saving the new name alone would leave every stored value under
+      // the old name and show an empty field with the new one.
+      for (const r of renames) {
+        const moved = await fetch(
+          `/api/portal/items/${itemId}/layers/${encodeURIComponent(r.layerId)}/features/rename-field`,
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ from: r.from, to: r.to }),
+          },
+        );
+        if (!moved.ok) {
+          setError(await parseApiError(moved, `Could not rename ${r.from}`));
+          return;
+        }
+      }
       const res = await fetch(`/api/portal/items/${itemId}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ data }),
+        body: JSON.stringify({ data: stripRenameTags(data) }),
       });
       if (!res.ok) {
         setError(await parseApiError(res, 'Save failed'));
@@ -176,13 +229,44 @@ export function V3StructureSection({
         <EventLayerWizard data={data} onChange={setData} />
       ) : null}
 
+      <RelatedTableSettings data={data} onChange={setData} canEdit={canEdit} />
+
       <fieldset
         disabled={!canEdit}
         className={canEdit ? undefined : 'pointer-events-none opacity-60'}
       >
+        {renames.length > 0 ? (
+          <p className="mb-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-xs text-ink-1">
+            {t('v3Editor.renameNote', {
+              names: renames.map((r) => `${r.from} → ${r.to}`).join(', '),
+            })}
+          </p>
+        ) : null}
         <DataLayerBuilder
           value={data}
-          onChange={setData}
+          onChange={(next) => setData(tagRenames(data, next, initial))}
+          attachmentCounts={attachmentCounts}
+          renderAttachmentActions={(layer) => {
+            // Download-all and delete-all act on the saved layer, so
+            // they appear only once "off" has been saved, and only for
+            // the owner or an admin (the server enforces both).
+            const savedOff =
+              initial.layers.find((l) => l.id === layer.id)
+                ?.attachmentsEnabled === false;
+            if (!canAdmin || !savedOff || dirty) return null;
+            return (
+              <LayerAttachmentsActions
+                itemId={itemId}
+                layerId={layer.id}
+                layerName={layer.name}
+                count={attachmentCounts[layer.id] ?? 0}
+                onDeleted={() => {
+                  setCountsTick((n) => n + 1);
+                  startTransition(() => router.refresh());
+                }}
+              />
+            );
+          }}
           onPendingFileImport={(entry) =>
             setPendingImports((prev) => [...prev, entry])
           }
@@ -222,6 +306,146 @@ export function V3StructureSection({
         </div>
       ) : null}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Related table settings
+// ---------------------------------------------------------------------------
+
+/**
+ * One card per related table: what one record is called (the field
+ * apps' "Add ..." label), what happens to its records when their
+ * parent feature is deleted, and how the parent lists them. The server
+ * checks the same values on save (normalizeRelationSettingsInData).
+ */
+function RelatedTableSettings({
+  data,
+  onChange,
+  canEdit,
+}: {
+  data: DataLayerDataV3;
+  onChange: (next: DataLayerDataV3) => void;
+  canEdit: boolean;
+}) {
+  const t = useT();
+  const links = data.layers
+    .map((l) => relatedLinkOf(data.layers, l.id))
+    .filter((l): l is NonNullable<typeof l> => l !== null);
+  if (links.length === 0) return null;
+
+  function patch(layerId: string, next: Partial<DataLayerSublayer>) {
+    onChange({
+      ...data,
+      layers: data.layers.map((l) => {
+        if (l.id !== layerId) return l;
+        const merged: Record<string, unknown> = { ...l, ...next };
+        // Blank means "use the default": leave the key out entirely.
+        for (const k of Object.keys(next)) {
+          if (merged[k] === '' || merged[k] === undefined) delete merged[k];
+        }
+        return merged as unknown as DataLayerSublayer;
+      }),
+    });
+  }
+
+  const inputClass =
+    'h-9 w-full rounded-md border border-border bg-surface-0 px-2 text-sm text-ink-0 disabled:opacity-60';
+
+  return (
+    <section className="space-y-3 rounded-md border border-border bg-surface-1 p-3">
+      <div>
+        <h3 className="text-sm font-semibold text-ink-0">{t('v3Editor.relatedTitle')}</h3>
+        <p className="mt-0.5 text-xs text-muted">{t('v3Editor.relatedIntro')}</p>
+      </div>
+      {links.map((link) => {
+        const layer = data.layers.find((l) => l.id === link.childLayerId)!;
+        const parent = data.layers.find((l) => l.id === link.parentLayerId);
+        const parentLabel = parent?.label || link.parentLayerId;
+        const orderable = layer.fields.filter((f) => f.type === 'date' || f.type === 'number');
+        const rule = parentDeleteRuleOf(layer);
+        const id = (k: string) => `related-${layer.id}-${k}`;
+        return (
+          <div key={layer.id} className="space-y-2 rounded-md border border-border bg-surface-0 p-3">
+            <p className="text-sm font-medium text-ink-0">
+              {t('v3Editor.relatedBelongsTo', { child: link.label, parent: parentLabel })}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1 text-xs text-ink-1" htmlFor={id('name')}>
+                <span>{t('v3Editor.relatedRecordName')}</span>
+                <input
+                  id={id('name')}
+                  type="text"
+                  disabled={!canEdit}
+                  maxLength={RELATED_RECORD_NAME_MAX}
+                  value={layer.recordName ?? ''}
+                  placeholder={link.label}
+                  onChange={(e) => patch(layer.id, { recordName: e.target.value })}
+                  className={inputClass}
+                />
+                <span className="block text-muted">
+                  {t('v3Editor.relatedRecordNameHint', {
+                    name: (layer.recordName?.trim() || link.label).toLowerCase(),
+                  })}
+                </span>
+              </label>
+              <label className="block space-y-1 text-xs text-ink-1" htmlFor={id('delete')}>
+                <span>{t('v3Editor.relatedOnDelete', { parent: parentLabel })}</span>
+                <select
+                  id={id('delete')}
+                  disabled={!canEdit}
+                  value={rule}
+                  onChange={(e) =>
+                    patch(layer.id, {
+                      onParentDelete: e.target.value as RelatedParentDeleteRule,
+                    })
+                  }
+                  className={inputClass}
+                >
+                  <option value="delete">{t('v3Editor.relatedOnDeleteDelete')}</option>
+                  <option value="block">{t('v3Editor.relatedOnDeleteBlock')}</option>
+                  <option value="keep">{t('v3Editor.relatedOnDeleteKeep')}</option>
+                </select>
+              </label>
+              <label className="block space-y-1 text-xs text-ink-1" htmlFor={id('sort')}>
+                <span>{t('v3Editor.relatedSort')}</span>
+                <select
+                  id={id('sort')}
+                  disabled={!canEdit}
+                  value={layer.relatedSortField ?? ''}
+                  onChange={(e) => patch(layer.id, { relatedSortField: e.target.value })}
+                  className={inputClass}
+                >
+                  <option value="">{t('v3Editor.relatedSortCreated')}</option>
+                  {orderable.map((f) => (
+                    <option key={f.name} value={f.name}>
+                      {f.label || f.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1 text-xs text-ink-1" htmlFor={id('summary')}>
+                <span>{t('v3Editor.relatedSummary')}</span>
+                <select
+                  id={id('summary')}
+                  disabled={!canEdit}
+                  value={layer.relatedSummaryField ?? ''}
+                  onChange={(e) => patch(layer.id, { relatedSummaryField: e.target.value })}
+                  className={inputClass}
+                >
+                  <option value="">{t('v3Editor.relatedSummaryNone')}</option>
+                  {layer.fields.map((f) => (
+                    <option key={f.name} value={f.name}>
+                      {f.label || f.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 

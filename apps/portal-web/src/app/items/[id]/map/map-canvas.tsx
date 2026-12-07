@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { applyPopupCodeLabels, loadPopupCodeLabels, type PopupCodeLabels } from './popup-code-labels';
+import { formatTimedValue } from '@/lib/local-datetime';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   forwardRef,
@@ -1681,6 +1683,21 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
             .setHTML(html)
             .addTo(m!);
           hoverPopupFeatureRef.current = featureKey;
+          // Swap stored codes for pick-list labels once they are known
+          // (cached per layer, so only the first hover waits).
+          if (layerForHover.source.kind === 'data-layer') {
+            const hoverProps = hit.properties ?? {};
+            void loadPopupCodeLabels(
+              layerForHover.source.itemId,
+              layerForHover.source.layerKey,
+            ).then((labels) => {
+              if (hoverPopupFeatureRef.current !== featureKey) return;
+              if (Object.keys(labels).length === 0) return;
+              hoverPopupRef.current?.setHTML(
+                renderPopupHtml(layerForHover, hoverProps, localeRef.current, labels),
+              );
+            });
+          }
           // Add a stable class so CSS can distinguish hover
           // popups (e.g. subtler styling) from click popups.
           const el = hoverPopupRef.current.getElement();
@@ -1845,9 +1862,11 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
           const url = dataSource.layerKey
             ? `/api/portal/items/${pathId(dataSource.itemId)}/layers/${encodeURIComponent(dataSource.layerKey)}/features?entity=${encodeURIComponent(String(featureId))}`
             : `/api/portal/items/${pathId(dataSource.itemId)}/features?entity=${encodeURIComponent(String(featureId))}`;
+          const labelsP = loadPopupCodeLabels(dataSource.itemId, dataSource.layerKey);
           fetch(url, { cache: 'no-store' })
             .then((res) => (res.ok ? res.json() : null))
-            .then((fc: { features?: Array<{ properties?: Record<string, unknown> }> } | null) => {
+            .then(async (fc: { features?: Array<{ properties?: Record<string, unknown> }> } | null) => {
+              const labels = await labelsP;
               if (popupRef.current !== popup) return; // user already closed / moved on
               const fetched = fc?.features?.[0]?.properties ?? fallbackProps;
               // Expression fields come only from the tile; the
@@ -1856,7 +1875,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
               for (const [k, v] of Object.entries(fallbackProps as Record<string, unknown>)) {
                 if (k.startsWith(EXPRESSION_FIELD_PREFIX)) props[k] = v;
               }
-              popup.setHTML(renderPopupHtml(layer, props, localeRef.current));
+              popup.setHTML(renderPopupHtml(layer, props, localeRef.current, labels));
             })
             .catch(() => {
               if (popupRef.current === popup) {
@@ -4469,11 +4488,14 @@ function sourceData(
  *
  * Values are HTML-escaped because they're user-provided data.
  */
-function renderPopupHtml(
+export function renderPopupHtml(
   layer: MapLayer,
   props: Record<string, unknown>,
   locale: SupportedLocale = DEFAULT_LOCALE,
+  codeLabels?: PopupCodeLabels,
 ): string {
+  // Pick-list fields show their label; the stored code is untouched.
+  props = applyPopupCodeLabels(props, codeLabels);
   // renderTemplate already HTML-escapes interpolated values, so the
   // template branch is safe to drop in raw.  The fallback branch uses
   // the layer's display title, which is plain text from the layer
@@ -4512,7 +4534,7 @@ function renderPopupHtml(
         return `
           <div class="gg-popup-row">
             <dt>${escapeHtml(exprLabels.get(k) ?? k)}</dt>
-            <dd>${escapeHtml(String(v))}</dd>
+            <dd>${escapeHtml(formatTimedValue(v, locale) ?? String(v))}</dd>
           </div>
         `;
       })

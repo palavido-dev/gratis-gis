@@ -9,7 +9,7 @@
  * own location is used, which a receiver can still feed on Android
  * through a mock location app.
  */
-import { NmeaFixBuilder, type GnssFix } from './nmea';
+import { NmeaFixBuilder, type GnssFix } from '@gratis-gis/shared-types';
 
 /** Bluetooth Serial Port Profile service class. */
 const SPP_UUID = '00001101-0000-1000-8000-00805f9b34fb';

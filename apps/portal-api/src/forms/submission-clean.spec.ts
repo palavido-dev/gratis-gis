@@ -38,4 +38,31 @@ describe('cleanSubmission', () => {
     expect(out.a).toBe(12);
     expect(out.b).toBe('pass');
   });
+
+  it('drops a child whose hidden parent still holds a stale answer (#1002)', () => {
+    const form = {
+      schemaVersion: 1,
+      id: 'f',
+      title: 'Chain',
+      questions: [
+        { id: 'damage', type: 'boolean', label: 'Damage' },
+        {
+          id: 'kind',
+          type: 'text',
+          label: 'Kind',
+          visibleIf: { op: 'eq', left: { ref: 'damage' }, right: { value: true } },
+        },
+        {
+          id: 'water_depth',
+          type: 'number',
+          label: 'Depth',
+          required: true,
+          visibleIf: { op: 'eq', left: { ref: 'kind' }, right: { value: 'water' } },
+        },
+      ],
+    } as unknown as FormSchema;
+    expect(cleanSubmission(form, { damage: false, kind: 'water', water_depth: 5 })).toEqual({
+      damage: false,
+    });
+  });
 });

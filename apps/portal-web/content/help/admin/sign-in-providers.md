@@ -1,0 +1,288 @@
+---
+id: admin-sign-in-providers
+title: Sign in with your own identity provider
+seoTitle: "Sign in to GratisGIS with Authentik, Entra, Okta, Google or Keycloak"
+summary: Let people sign in with the work account they already have. Recipes for Authentik, Microsoft Entra ID, Okta, Google Workspace, Authelia and an existing Keycloak.
+category: admin
+order: 45
+complexity: intermediate
+tags:
+  - admin
+  - sign-in
+  - oidc
+  - sso
+  - authentik
+  - entra
+  - okta
+  - keycloak
+related:
+  - admin-roles
+  - admin-organization-settings
+  - admin-network-requirements
+---
+
+GratisGIS does not keep its own password directory. Sign-in is handled
+by the Keycloak service that ships with the install, and GratisGIS only
+ever receives the signed result. To let people use an account they
+already have, you add that account provider to GratisGIS. People then
+see it as a button on the sign-in page. Keycloak passes them to your
+provider, your provider checks their password and any second step, and
+they come back signed in.
+
+This is called identity brokering. Your provider stays the place where
+accounts and passwords live. You never need to open the Keycloak admin
+console.
+
+Any provider that speaks **OpenID Connect** works: Authentik,
+Microsoft Entra ID, Okta, Google Workspace, Authelia, another Keycloak,
+and most others. SAML is not offered in the admin page.
+
+## What you need first
+
+- **An admin account** in GratisGIS. The page is **Admin -> Sign-in**.
+  Only admins of the organization that runs the install see this page,
+  because the setting applies to everyone who signs in.
+- **https addresses for your provider.** The form refuses `http`
+  addresses, single-word host names such as `authentik`, `.local` names,
+  and any address that resolves to a private network (10.x, 172.16 to
+  31.x, 192.168.x, loopback). This protects the server from being pointed
+  at things inside your network. If your provider lives on a private
+  network, whoever runs the server can allow it by name, see "A provider
+  on a private network" below.
+- **The sign-in address of your install.** On a server install it is the
+  separate sign-in host, for example `https://auth.gis.example.org`
+  (`AUTH_DOMAIN`). On a NAS install it is the portal's own address
+  followed by `/auth`, for example `https://gis.example.org/auth`
+  (`GRATIS_BASE_URL` plus `/auth`). You will need it in the next step.
+- **An https install.** Most providers (Entra, Google, Okta) only accept
+  an `https` redirect address, so an install opened over plain `http` on
+  a LAN cannot use this.
+
+## The five steps, for any provider
+
+1. **Pick an alias.** A short lowercase name that starts with a letter, such as `authentik` or
+   `entra`. It becomes part of the redirect address below, so choose it
+   before you register anything.
+2. **Register GratisGIS in your provider** as a new confidential web
+   application (sometimes called a client, an app registration or a
+   provider). Give it this redirect address, with your alias and your
+   sign-in address filled in:
+
+   ```
+   https://auth.gis.example.org/realms/gratis-gis/broker/<alias>/endpoint
+   ```
+
+   On a NAS install the same address sits under `/auth`:
+
+   ```
+   https://gis.example.org/auth/realms/gratis-gis/broker/<alias>/endpoint
+   ```
+
+   It is the sign-in address, then `/realms/gratis-gis/broker/`, then
+   your alias, then `/endpoint`. If you changed the realm name, use that
+   instead of `gratis-gis`. Ask for the scopes `openid`, `email` and
+   `profile`.
+3. **Copy what you need** from your provider: the client ID, the client
+   secret, and either its issuer address (the discovery address) or the
+   two endpoint addresses (authorize and token). The recipes below list
+   where each provider keeps them.
+4. **Open Admin -> Sign-in** in GratisGIS and fill in **Add OpenID
+   Connect**. Paste the issuer address into **Discovery address** and
+   choose **Fill in addresses** to fill in the authorize and token
+   addresses for you, or type them in. Then add the name people see on
+   the sign-in page, your alias, the client ID and secret, and choose
+   **Add sign-in method**.
+5. **Test it in a private window.** Open your portal, choose the new
+   button, sign in with a work account, and check you land in the portal.
+
+### What new people get
+
+Someone who signs in this way for the first time gets a GratisGIS
+account in your organization with the role you pick in **Role for new
+people**: **Viewer** (the default) or **Contributor**. GratisGIS trusts the email
+address your provider reports, so only connect a provider whose email
+addresses you control.
+
+Choose Contributor with care: anyone your provider lets sign in gets that
+role, so restrict who can reach the application in your provider first
+(for example by assigning it to a group, not to every account).
+
+The role applies only to a person's first sign-in. To change it later,
+or to make someone an admin, open **Admin -> Users** and change their
+role. See
+[Roles](/help/admin/roles). Roles do not come from your provider's groups.
+
+If a person already has a GratisGIS account with the same email address,
+they are shown "Account already exists" the first time they use the new
+button and must confirm the link, by signing in with their old portal
+password or by an email link (the email link works only when email
+sending is set up). Tell people to expect it.
+
+The optional **Email domain** field is a note shown beside the method in
+the list. It does not limit who can sign in. Limit that in your provider,
+for example by assigning the application only to the right people or groups.
+
+## Recipes
+
+In each recipe, replace the example host names with yours.
+
+### Authentik
+
+In Authentik, create an **OAuth2/OpenID Provider**, then an
+**Application** that uses it.
+
+- Client type: **Confidential**.
+- Redirect URI: the address from step 2, as a strict match.
+- Scopes: `openid`, `email`, `profile`.
+- Discovery address:
+  `https://authentik.example.org/application/o/<application-slug>/`
+- Authorize URL: `https://authentik.example.org/application/o/authorize/`
+- Token URL: `https://authentik.example.org/application/o/token/`
+
+Authentik applies the same address to every application on the
+instance, so the authorize and token URLs are the same for each one. Only
+the client ID and secret differ. Use the application's bindings to decide
+who may sign in.
+
+### Microsoft Entra ID
+
+In the Entra admin center, go to **App registrations -> New
+registration**.
+
+- Supported account types: usually **single tenant**.
+- Redirect URI: platform **Web**, with the address from step 2.
+- Under **Certificates & secrets**, create a client secret and copy its
+  **value** straight away. It is shown once.
+- The client ID is the **Application (client) ID**.
+- Discovery address:
+  `https://login.microsoftonline.com/<tenant-id>/v2.0`
+- Authorize URL:
+  `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/authorize`
+- Token URL:
+  `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token`
+
+The tenant ID is on the app registration's overview page. Do not use
+`common` or `organizations` in the addresses unless you mean to accept
+accounts from any tenant.
+
+### Okta
+
+In Okta, go to **Applications -> Create App Integration**, choose
+**OIDC - OpenID Connect**, then **Web Application**.
+
+- Sign-in redirect URI: the address from step 2.
+- Assign the application to the people or groups who may sign in.
+- Discovery address: `https://<your-org>.okta.com`
+- Authorize URL: `https://<your-org>.okta.com/oauth2/v1/authorize`
+- Token URL: `https://<your-org>.okta.com/oauth2/v1/token`
+
+These are the addresses of Okta's org authorization server. If you use a
+custom authorization server, use its addresses instead, for example
+`https://<your-org>.okta.com/oauth2/default/v1/authorize`.
+
+### Google Workspace
+
+In the Google Cloud console, open **APIs & Services -> Credentials**,
+then **Create credentials -> OAuth client ID**, type **Web application**.
+
+- Authorized redirect URI: the address from step 2.
+- Set the OAuth consent screen to **Internal** so only your Workspace
+  users can sign in.
+- Discovery address: `https://accounts.google.com`
+- Authorize URL: `https://accounts.google.com/o/oauth2/v2/auth`
+- Token URL: `https://oauth2.googleapis.com/token`
+
+### Authelia
+
+Authelia needs the client listed in its own configuration file, under
+`identity_providers.oidc.clients`. Add one with:
+
+- a client ID of your choice,
+- a client secret in the hashed form Authelia expects (the form field in
+  GratisGIS takes the plain secret),
+- `token_endpoint_auth_method: 'client_secret_post'`, because GratisGIS
+  sends the secret in the request body and Authelia otherwise expects it
+  in a header,
+- `redirect_uris` set to the address from step 2,
+- the scopes `openid`, `email` and `profile`.
+
+Then restart Authelia.
+
+- Discovery address: `https://auth.example.org`
+- Authorize URL: `https://auth.example.org/api/oidc/authorization`
+- Token URL: `https://auth.example.org/api/oidc/token`
+
+### An existing Keycloak
+
+In your other Keycloak, open the realm you want people to come from, go
+to **Clients -> Create client**, type **OpenID Connect**, and turn
+**Client authentication** on.
+
+- Valid redirect URI: the address from step 2.
+- The secret is on the client's **Credentials** tab.
+- Discovery address: `https://keycloak.example.org/realms/<realm>`
+- Authorize URL:
+  `https://keycloak.example.org/realms/<realm>/protocol/openid-connect/auth`
+- Token URL:
+  `https://keycloak.example.org/realms/<realm>/protocol/openid-connect/token`
+
+## A provider on a private network
+
+If your provider is only reachable inside your network, the form refuses
+it by default. Whoever runs the server can allow it by name. Add the
+host name (just the name, no `https://`) to `OIDC_ALLOWED_HOSTS` in the
+server's environment file, then restart the API:
+
+```
+OIDC_ALLOWED_HOSTS=auth.corp.example
+```
+
+Separate several names with commas. Only the names listed skip the
+check, and the address must still use https. People's browsers and the
+server's Keycloak service both need to be able to reach that host, so
+make sure DNS and your firewall allow it from both.
+
+If the provider uses a certificate from a private certificate authority,
+both sides must trust it, or reading the discovery address and the
+sign-in itself will fail. Add the authority's certificate for the API
+(`NODE_EXTRA_CA_CERTS`) and to the Keycloak truststore.
+
+## If something goes wrong
+
+- **The form says the host is not a public sign-in service.** The
+  address is `http`, a single-word host, a `.local` name, or resolves to a
+  private network. See "A provider on a private network".
+- **Fill in addresses says it could not read the address.** Use the
+  provider's issuer address without anything after it, for example the
+  address that has `/.well-known/openid-configuration` below it. You can
+  also paste the full discovery address.
+- **Your provider shows a redirect error.** The redirect address does not
+  match exactly. Check the alias, the realm name, and that there is no
+  trailing slash.
+- **A person is asked for an email address, or lands on an error, after
+  signing in.** Check that your provider sent an email address for them.
+  Some providers only send it when the `email` scope is granted and the
+  person has one set.
+- **There is no button on the sign-in page.** Check the method in
+  **Admin -> Sign-in** is listed, then reload the sign-in page.
+- **You want to be sure you cannot lock yourself out.** Keep an account
+  that already works signed in on another device until you have tested
+  the new method.
+
+## About the Keycloak admin console
+
+You do not need the Keycloak admin console to add, change or remove a
+sign-in method, to manage people, or to change roles. All of that is in
+GratisGIS under **Admin**. On a standard install the console is blocked
+from the internet at the web server, so it is not reachable from a
+browser by accident. Keep its admin password to the person who runs the
+server, and treat anything done there as outside what GratisGIS can
+check for you. See [Network requirements](/help/admin/network-requirements)
+for the addresses your firewall should allow.
+
+## Native apps
+
+The QGIS plugin signs in through the same page and keeps its session for
+up to 30 days of inactivity. That long session is held by Keycloak, not by
+your provider, so a brokered account works the same way. The Android field
+app will use the same mechanism.

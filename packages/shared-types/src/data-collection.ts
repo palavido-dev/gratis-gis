@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { OfflineArea } from './offline-package';
+import type { GpsAccuracySetting } from './gps-accuracy';
 
 /**
  * Canonical shape stored in an Item's dataJson when
@@ -45,11 +46,29 @@ import type { OfflineArea } from './offline-package';
 export interface DataCollectionData {
   version: 1;
   /**
-   * Item id of the `map` this deployment wraps. Required: a
-   * data_collection without a map has nothing for a collector to
-   * tap on.
+   * Item id of the `map` this deployment wraps. Present on a
+   * map-first collection. A form-first collection (one made of forms
+   * and tables, with no map) leaves it out and lists its layers in
+   * `targets` instead. Exactly one of the two is needed.
    */
-  mapId: string;
+  mapId?: string;
+  /**
+   * The layers a form-first collection collects into, in the order
+   * the form list shows them. Used when there is no `mapId`; a
+   * map-first collection takes its layers from the map and ignores
+   * this. A target may be a table or a spatial layer: a spatial
+   * target always needs a location (a geopoint question), a table
+   * never does.
+   */
+  targets?: DataCollectionTarget[];
+  /**
+   * How the collection opens in the field apps. `map` opens the map,
+   * `form` opens the form list and start screen with no map loaded,
+   * `auto` (the default when absent) picks from the layers: any
+   * addable spatial layer means map-first, otherwise form-first. See
+   * resolveCollectionEntry.
+   */
+  entry?: CollectionEntry;
   /**
    * Optional explicit form bindings keyed by layer key (a v3
    * data_layer sublayer id, matching the layerKey used in
@@ -84,6 +103,66 @@ export interface DataCollectionData {
    * OfflineArea in offline-package.ts for why they are split.
    */
   offlineAreas?: OfflineArea[];
+  /**
+   * The GPS accuracy the owner requires of points collected here. A
+   * person may make it stricter on their own device, never looser. See
+   * gps-accuracy.ts.
+   */
+  gpsAccuracy?: GpsAccuracySetting;
+  /**
+   * How long after the server received a record its author may still
+   * change it, as an ISO 8601 duration (`P30D`, `P7D`, `PT12H`).
+   *
+   * Applies to collectors whose edit scope is "own rows"; owners,
+   * admins and people with an all-rows edit share are not limited.
+   * Measured from the create observation's server time, never the
+   * device clock. Absent means no limit; `null` means a collector cannot
+   * edit a record after submitting it. The server refuses an edit
+   * outside the window and returns the time left with each feature.
+   * See own-edit-window.ts.
+   */
+  ownEditWindow?: string | null;
+}
+
+/** One layer a form-first collection collects into. */
+export interface DataCollectionTarget {
+  /** Item id of the data_layer. */
+  dataLayerId: string;
+  /** Sublayer key within a v3 data_layer. Absent for v1/v2 layers. */
+  layerKey?: string;
+}
+
+export type CollectionEntry = 'map' | 'form' | 'auto';
+
+export const COLLECTION_ENTRIES: readonly CollectionEntry[] = [
+  'map',
+  'form',
+  'auto',
+];
+
+/**
+ * Decide whether a collection opens map-first or form-first.
+ *
+ * An explicit `map` or `form` wins. Otherwise (`auto` or absent) a
+ * collection with a map and at least one addable layer that has
+ * geometry opens map-first, and every other collection opens
+ * form-first. A collection with a map but nothing addable on it also
+ * opens map-first: the map is all there is to show, and existing
+ * collections must not change how they open.
+ *
+ * `layers` is what the runtime knows about each addable layer; only
+ * `geometryType` and `addable` are read.
+ */
+export function resolveCollectionEntry(
+  data: Pick<DataCollectionData, 'mapId' | 'entry'>,
+  layers: ReadonlyArray<{ geometryType: string | null; addable: boolean }>,
+): 'map' | 'form' {
+  if (data.entry === 'map') return data.mapId ? 'map' : 'form';
+  if (data.entry === 'form') return 'form';
+  if (!data.mapId) return 'form';
+  const spatial = layers.some((l) => l.addable && l.geometryType !== null);
+  const anyAddable = layers.some((l) => l.addable);
+  return spatial || !anyAddable ? 'map' : 'form';
 }
 
 /**
