@@ -65,7 +65,7 @@ function setup(opts: { mail?: boolean; members?: Member[] } = {}) {
     },
   };
   const organization = {
-    findUnique: jest.fn(async () => ({ name: 'Acme <Water>' })),
+    findFirst: jest.fn(async () => ({ name: 'Acme <Water>' })),
   };
   const prisma = { ...tx, organization, $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)) };
   const mail = {

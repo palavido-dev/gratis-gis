@@ -94,7 +94,7 @@ export class OrgInviteService {
       if ((err as { code?: string }).code === 'P2002') return;
       throw err;
     }
-    const org = await this.prisma.organization.findUnique({
+    const org = await this.prisma.organization.findFirst({
       where: { id: me.orgId },
       select: { name: true },
     });
