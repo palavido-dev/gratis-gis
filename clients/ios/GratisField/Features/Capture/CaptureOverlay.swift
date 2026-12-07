@@ -205,22 +205,29 @@ struct CaptureOverlay: View {
 private struct TemplatePicker: View {
     @ObservedObject var model: CaptureModel
 
+    /// What to add: one outlined full-width button per layer, "{layer} · {kind}", and Cancel (Android's picker).
     var body: some View {
-        NavigationStack {
-            List(model.templates) { t in
-                Button {
-                    model.choose(t)
-                } label: {
-                    HStack {
-                        Text(verbatim: t.label).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-                        Spacer()
-                        Text(Self.kindName(t.kind)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+        ScrollView {
+            VStack(spacing: Spacing.s8) {
+                Text("capture_pick_title").font(FieldFont.title).foregroundStyle(Contour.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, Spacing.s4)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(model.templates) { t in
+                    Button {
+                        model.choose(t)
+                    } label: {
+                        Text(verbatim: t.label + " \u{00B7} ").font(FieldFont.rowTitle) + Text(Self.kindName(t.kind)).font(FieldFont.rowTitle)
                     }
+                    .buttonStyle(SecondaryButtonStyle())
                 }
+                Button(String(localized: "capture_cancel")) { model.cancel() }
+                    .font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
+                    .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget, alignment: .trailing)
             }
-            .navigationTitle(Text("capture_pick_title"))
-            .navigationBarTitleDisplayMode(.inline)
+            .padding(Spacing.s24)
         }
+        .background(Contour.surface1)
     }
 
     private static func kindName(_ k: GeometryKind) -> LocalizedStringKey {

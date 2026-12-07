@@ -24,7 +24,7 @@ struct FormCaptureScreen: View {
                     .background(FieldTone.warn.fill)
                 }
                 if let message = model.message {
-                    Banner(verbatim: message, tone: .danger, systemImage: FieldIcons.alertTriangle).padding(Spacing.s12)
+                    Banner(verbatim: message, tone: .danger, icon: FieldIcons.alertTriangle).padding(Spacing.s12)
                 }
                 FormScreen(
                     controller: model.controller,

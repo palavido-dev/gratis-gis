@@ -15,7 +15,7 @@ struct OfflineAreasScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s12) {
                 if !model.portalReachable {
-                    Banner("offline_no_connection", tone: .warn, systemImage: FieldIcons.wifiOff)
+                    Banner("offline_no_connection", tone: .warn, icon: FieldIcons.wifiOff)
                 }
                 if let failure = model.failure {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),

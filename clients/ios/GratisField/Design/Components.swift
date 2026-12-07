@@ -80,16 +80,22 @@ struct DangerButtonStyle: ButtonStyle {
 /// A message bar: an icon, a sentence, an optional action. Offline notices,
 /// warnings, errors.
 struct Banner<Action: View>: View {
+    /// A Lucide icon from `FieldIcons`, or a system symbol where no Lucide one fits.
+    enum Glyph { case lucide(String), system(String) }
+
     let text: LocalizedStringKey
     let tone: FieldTone
-    let systemImage: String
+    let glyph: Glyph
     var verbatim: String? = nil
     @ViewBuilder var action: () -> Action
 
     var body: some View {
         HStack(spacing: Spacing.s12) {
             Group {
-                if systemImage.hasPrefix("lucide_") { FieldIcon(systemImage, size: 22) } else { Image(systemName: systemImage) }
+                switch glyph {
+                case .lucide(let name): FieldIcon(name, size: 22)
+                case .system(let name): Image(systemName: name)
+                }
             }
             .foregroundStyle(tone.text).accessibilityHidden(true)
             Group {
@@ -108,12 +114,20 @@ struct Banner<Action: View>: View {
 
 extension Banner where Action == EmptyView {
     /// Runtime text (server or system errors): shown as is, never looked up as a string key.
+    init(verbatim text: String, tone: FieldTone, icon: String) {
+        self.init(text: LocalizedStringKey(""), tone: tone, glyph: .lucide(icon), verbatim: text) { EmptyView() }
+    }
+
     init(verbatim text: String, tone: FieldTone, systemImage: String) {
-        self.init(text: LocalizedStringKey(""), tone: tone, systemImage: systemImage, verbatim: text) { EmptyView() }
+        self.init(text: LocalizedStringKey(""), tone: tone, glyph: .system(systemImage), verbatim: text) { EmptyView() }
+    }
+
+    init(_ text: LocalizedStringKey, tone: FieldTone, icon: String) {
+        self.init(text: text, tone: tone, glyph: .lucide(icon)) { EmptyView() }
     }
 
     init(_ text: LocalizedStringKey, tone: FieldTone, systemImage: String) {
-        self.init(text: text, tone: tone, systemImage: systemImage) { EmptyView() }
+        self.init(text: text, tone: tone, glyph: .system(systemImage)) { EmptyView() }
     }
 }
 

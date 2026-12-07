@@ -19,13 +19,13 @@ struct FormScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            header
             if controller.ready {
                 if let failure = controller.failure {
                     Text(verbatim: failure).font(FieldFont.caption).foregroundStyle(Contour.danger)
                         .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s8)
                 }
                 content
-                Divider()
                 footer
             } else if let message = controller.blocked ?? controller.failure {
                 Text(verbatim: message)
@@ -39,19 +39,7 @@ struct FormScreen: View {
                 Spacer()
             }
         }
-        .navigationTitle(Text(verbatim: title))
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button(String(localized: "form_back")) { back() }
-            }
-            if onDiscard != nil {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(String(localized: "form_discard"), role: .destructive) { confirmingDiscard = true }
-                }
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .confirmationDialog(
             String(localized: onDiscard == nil ? "edit_discard_title" : "form_discard_title"),
             isPresented: $confirmingDiscard,
@@ -66,6 +54,39 @@ struct FormScreen: View {
         }
     }
 
+    /// Back as teal text at the left, the form's title with its page and draft state under it, Discard at the right
+    /// (Android `FormScreenContent`). A hairline below.
+    private var header: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Spacing.s8) {
+                Button(action: back) {
+                    Text("form_back").font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
+                        .frame(minHeight: Spacing.touchTarget).padding(.horizontal, Spacing.s8)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: title).font(FieldFont.title).foregroundStyle(Contour.ink).lineLimit(1)
+                    if paged, controller.ready {
+                        Text(verbatim: String(format: String(localized: "form_page_of"), pageIndex + 1, pages.count)
+                             + " \u{00B7} " + String(localized: "form_draft_saved"))
+                            .font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                if onDiscard != nil {
+                    Button { confirmingDiscard = true } label: {
+                        Text("form_discard").font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
+                            .frame(minHeight: Spacing.touchTarget).padding(.horizontal, Spacing.s8)
+                    }
+                }
+            }
+            .padding(.horizontal, Spacing.s8)
+            Rectangle().fill(Contour.border).frame(height: 1)
+        }
+        .background(Contour.surface1.ignoresSafeArea(edges: .top))
+    }
+
     private var pages: [(position: Int, page: FormPage)] { controller.shownPages }
     private var paged: Bool { pages.count > 1 }
     private var pageIndex: Int { controller.currentIndex }
@@ -75,16 +96,13 @@ struct FormScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s16) {
                 if paged, pages.indices.contains(pageIndex) {
-                    Text(String(format: String(localized: "form_page_of"), pageIndex + 1, pages.count))
-                        .font(FieldFont.caption)
-                        .foregroundStyle(Contour.muted)
                     Text(verbatim: pages[pageIndex].page.title)
                         .font(FieldFont.title)
                         .foregroundStyle(Contour.ink)
                 }
                 FormContentView(questions: visibleQuestions, controller: controller, host: host)
             }
-            .padding(Spacing.s16)
+            .padding(.horizontal, Spacing.s24).padding(.vertical, Spacing.s8)
         }
         .scrollDismissesKeyboard(.interactively)
     }
@@ -94,23 +112,25 @@ struct FormScreen: View {
         return controller.model.questions
     }
 
+    /// One thumb-sized row: Back (paged forms) beside a primary button that takes the rest of the width, Next or
+    /// Submit, 56 pt tall (Android).
     private var footer: some View {
         HStack(spacing: Spacing.s12) {
             if paged, pageIndex > 0 {
                 Button(String(localized: "form_back")) { controller.pageKey = pages[pageIndex - 1].position }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(SecondaryButtonStyle())
+                    .frame(minWidth: 96).fixedSize(horizontal: true, vertical: false)
             }
-            Spacer()
             if paged, !isLastPage {
                 Button(String(localized: "form_next")) { controller.pageKey = pages[pageIndex + 1].position }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
             } else {
                 Button(String(localized: "form_submit")) { runSubmit() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
                     .disabled(controller.submitting)
             }
         }
-        .padding(Spacing.s16)
+        .padding(.horizontal, Spacing.s24).padding(.top, Spacing.s12).padding(.bottom, Spacing.s8)
     }
 
     private func back() {

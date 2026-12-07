@@ -58,4 +58,10 @@ extension AppModel {
 extension AppModel {
     /// Once at launch: files that belong to nothing are removed.
     func sweepBlobs() async { await blobStore?.sweep() }
+
+    /// How many records of this account are waiting to go (or refused), for the badge on the home's Outbox button.
+    func outboxBadgeCount() async -> Int {
+        guard let scope = await accountScope() else { return 0 }
+        return ((try? await database.queuedRows(scope: scope)) ?? []).count
+    }
 }

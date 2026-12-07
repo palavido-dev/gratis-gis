@@ -54,7 +54,7 @@ private struct CollectionContent: View {
                 .buttonStyle(.bordered)
                 if let failure = download.failure {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),
-                           tone: .danger, systemImage: "exclamationmark.triangle")
+                           tone: .danger, icon: FieldIcons.alertTriangle)
                 }
                 if let shortfalls = download.progress?.shortfalls, !shortfalls.isEmpty {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
