@@ -408,6 +408,7 @@ export class ProvisioningService {
       await this.prisma.user.create({
         data: {
           id: keycloakId,
+          subject: keycloakId,
           orgId: org.id,
           username: input.ownerEmail,
           email: input.ownerEmail,

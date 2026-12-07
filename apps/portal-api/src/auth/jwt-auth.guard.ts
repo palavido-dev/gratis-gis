@@ -24,6 +24,7 @@ import {
 } from './print-readable.decorator.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { currentHost, hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
+import { NotAMemberHereException } from './auth-sync.service.js';
 
 /**
  * JWT auth guard with proper @Public() semantics.
@@ -276,6 +277,8 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       // false/null and we return null so the controller sees an
       // anonymous caller. Errors aren't surfaced because the route
       // explicitly opted into "I'll handle the no-auth case."
+      // A login with no member row at this address is refused even here.
+      if (err instanceof NotAMemberHereException) throw err;
       if (err || !user) return null as TUser;
       return user;
     }

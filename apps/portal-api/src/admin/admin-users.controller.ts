@@ -1305,6 +1305,10 @@ function inCallerOrg(
   kcUser: KeycloakUserRep,
   localOrgId: string | null | undefined,
 ): boolean {
+  // Hosting many organizations: the Keycloak `org` attribute is not
+  // trusted on its own. A person with no member row in the caller's
+  // organization is not in it, whatever the attribute says.
+  if (isMultiTenant() && localOrgId == null) return false;
   const kcOrg = keycloakOrgAttribute(kcUser);
   const kcMatches = keycloakAccountInOrg(kcUser, me);
   const kcConflicts = kcOrg !== undefined && !kcMatches;
