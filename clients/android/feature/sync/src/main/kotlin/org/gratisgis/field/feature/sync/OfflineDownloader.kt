@@ -142,7 +142,9 @@ class OfflineDownloader(
     // Editable layers.
     // A form-first collection has no map: its layers are its targets.
     val map = mapId?.let { portal.getItem(it) }
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts).map { layer ->
+    val priorLinks = if (own) RelatedLinks.load(db, collection.id) else emptyList()
+    val links = mutableListOf<RelatedLink>()
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links).map { layer ->
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
       if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson) else layer
     }
@@ -160,6 +162,7 @@ class OfflineDownloader(
     )
     db.layers().deleteForCollection(collection.id)
     db.layers().upsertAll(layers)
+    storeLinks(collection.id, links, Instant.now().toString())
     report(progress.copy(phase = "features", layers = layers.size))
 
     val now = Instant.now().toString()
@@ -179,7 +182,10 @@ class OfflineDownloader(
         val count = featureCounts["${layer.dataLayerId}:${layer.layerKey}"]
         // No count this run (its item could not be read) keeps the box
         // the cache already has, rather than pulling a large layer whole.
-        val want = if (count == null && have != null) have else OfflineDownloadRules.fullPullBox(count, envelope)
+        // A table has no place, so a box cannot limit it: it comes whole (a related table must, or a
+        // parent inside the areas would show none of its records).
+        val want = if (layer.geometryType == null) null
+        else if (count == null && have != null) have else OfflineDownloadRules.fullPullBox(count, envelope)
         val updated = if (cursor != null && OfflineDownloadRules.covers(have, want)) {
           try {
             pullLayerDelta(collection.id, layer, cursor, now, have)
@@ -307,7 +313,9 @@ class OfflineDownloader(
     val priorLayers = if (own) db.layers().forCollection(collection.id) else emptyList()
     val priorByKey = priorLayers.associateBy { "${it.dataLayerId}:${it.layerKey}" }
     val map = mapId?.let { portal.getItem(it) }
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap()).map { layer ->
+    val priorLinks = if (own) RelatedLinks.load(db, collection.id) else emptyList()
+    val links = mutableListOf<RelatedLink>()
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links).map { layer ->
       // Keep a downloaded copy's cursors: provisioning must not make its next refresh a full pull.
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
       if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson) else layer
@@ -326,6 +334,7 @@ class OfflineDownloader(
     )
     db.layers().deleteForCollection(collection.id)
     db.layers().upsertAll(layers)
+    storeLinks(collection.id, links, Instant.now().toString())
     val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())
     onProgress(start)
     fetchFormsAndPickLists(layers, Instant.now().toString(), shortfalls, start, onProgress)
@@ -634,6 +643,8 @@ class OfflineDownloader(
     priorLayers: List<LayerEntity>,
     shortfalls: MutableList<String>,
     featureCounts: MutableMap<String, Long>,
+    priorLinks: List<RelatedLink>,
+    links: MutableList<RelatedLink>,
   ): List<LayerEntity> {
     val mapData = if (map == null) null else (map.data ?: return emptyList())
     val formBindings = collection.data?.get("formBindings") as? JsonObject
@@ -687,26 +698,67 @@ class OfflineDownloader(
         )?.jsonObject ?: continue
       val subId = sub["id"]?.jsonPrimitive?.contentOrNull ?: continue
       if (!seen.add("${item.id}:$subId")) continue
-      val fields = sub["fields"] ?: JsonArray(emptyList())
-      // Stamped on the data_layer item by the import worker and the
-      // housekeeping pass; absent on items it has not reached yet.
-      (sub["featureCount"] as? JsonPrimitive)?.longOrNull?.let { featureCounts["${item.id}:$subId"] = it }
-      out += LayerEntity(
-        collectionId = collection.id,
-        dataLayerId = item.id,
-        layerKey = subId,
-        label = sub["label"]?.jsonPrimitive?.contentOrNull ?: subId,
-        geometryType = sub["geometryType"]?.jsonPrimitive?.contentOrNull,
-        fieldsJson = fields.toString(),
-        schemaHash = engine.schemaHash(fields),
-        editingPolicy = sub["editingPolicy"]?.jsonPrimitive?.contentOrNull ?: "all-rows",
-        addable = sub["editingEnabled"]?.jsonPrimitive?.booleanOrNull != false && ref.mapLayerEditable,
-        boundFormItemId = (formBindings?.get(subId) as? JsonObject)?.get("formItemId")?.jsonPrimitive?.contentOrNull,
-        // Only an explicit false refuses attachments; a missing flag means on (as the server reads it).
-        attachmentsEnabled = sub["attachmentsEnabled"]?.jsonPrimitive?.booleanOrNull != false,
-      )
+      out += layerEntity(collection.id, item.id, sub, subId, ref.mapLayerEditable, formBindings, featureCounts)
     }
+
+    // Related records: the related tables of every layer taken above come too, whole, so a parent's
+    // records can be listed and added to offline. They are not on the map and are not offered on their
+    // own (see RelatedLinks.withoutChildren); a child of a child is followed as far as the links go.
+    for ((itemId, item) in items) {
+      val sublayers = item.data?.takeIf { it["version"]?.jsonPrimitive?.intOrNull == 3 }?.get("layers") as? JsonArray ?: continue
+      var added = true
+      val found = RelatedLinks.fromDataLayer(itemId, sublayers)
+      val kept = LinkedHashSet<RelatedLink>()
+      while (added) {
+        added = false
+        for (link in found) {
+          if ("$itemId:${link.parentLayerKey}" !in seen || link in kept) continue
+          kept += link
+          added = true
+          if (!seen.add("$itemId:${link.childLayerKey}")) continue
+          val sub = sublayers.firstOrNull { (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull == link.childLayerKey } as? JsonObject ?: continue
+          out += layerEntity(collection.id, itemId, sub, link.childLayerKey, true, formBindings, featureCounts)
+        }
+      }
+      links += kept
+    }
+    // An item that could not be read this time keeps the links its layers came with.
+    links += priorLinks.filter { it.dataLayerId in unreachable }
     return out
+  }
+
+  private fun layerEntity(
+    collectionId: String,
+    dataLayerId: String,
+    sub: JsonObject,
+    subId: String,
+    mapLayerEditable: Boolean,
+    formBindings: JsonObject?,
+    featureCounts: MutableMap<String, Long>,
+  ): LayerEntity {
+    val fields = sub["fields"] ?: JsonArray(emptyList())
+    // Stamped on the data_layer item by the import worker and the
+    // housekeeping pass; absent on items it has not reached yet.
+    (sub["featureCount"] as? JsonPrimitive)?.longOrNull?.let { featureCounts["$dataLayerId:$subId"] = it }
+    return LayerEntity(
+      collectionId = collectionId,
+      dataLayerId = dataLayerId,
+      layerKey = subId,
+      label = sub["label"]?.jsonPrimitive?.contentOrNull ?: subId,
+      geometryType = sub["geometryType"]?.jsonPrimitive?.contentOrNull,
+      fieldsJson = fields.toString(),
+      schemaHash = engine.schemaHash(fields),
+      editingPolicy = sub["editingPolicy"]?.jsonPrimitive?.contentOrNull ?: "all-rows",
+      addable = sub["editingEnabled"]?.jsonPrimitive?.booleanOrNull != false && mapLayerEditable,
+      boundFormItemId = (formBindings?.get(subId) as? JsonObject)?.get("formItemId")?.jsonPrimitive?.contentOrNull,
+      // Only an explicit false refuses attachments; a missing flag means on (as the server reads it).
+      attachmentsEnabled = sub["attachmentsEnabled"]?.jsonPrimitive?.booleanOrNull != false,
+    )
+  }
+
+  /** Keep the collection's related links where the details sheet and the add flow read them. */
+  private suspend fun storeLinks(collectionId: String, links: List<RelatedLink>, now: String) {
+    db.forms().upsert(FormEntity(id = RelatedLinks.key(collectionId), schemaJson = RelatedLinks.encode(links), requiredEngineVersion = null, cachedAt = now))
   }
 
   /** Same FNV-1a fallback key as offline-download.ts `stableId`. */

@@ -144,4 +144,13 @@
     <string name="collections_state_off">Nicht auf dem Gerät</string>
     <string name="location_bar_tap_hint">Tippe auf die Karte oder verschiebe sie zum Platzieren</string>
     <string name="capture_live_unavailable">Diese Sammlung konnte nicht zum Hinzufügen vorbereitet werden. Prüfe die Verbindung und wähle sie erneut.</string>
+
+    <string name="related_none">Noch keine.</string>
+    <string name="related_unavailable">Offline nicht ladbar. Auf diesem Telefon hinzugefügte Datensätze werden weiter angezeigt.</string>
+    <string name="related_unsent">Nicht gesendet</string>
+    <string name="related_see_all">Alle %1$d anzeigen</string>
+    <string name="related_see_fewer">Weniger anzeigen</string>
+    <string name="related_add">%1$s hinzufügen</string>
+    <string name="related_parent_banner">Für %1$s</string>
+    <string name="related_link_gone">Diese Tabelle ist nicht mehr mit dem Datensatz verknüpft, unter dem sie hinzugefügt wurde. Aktualisieren Sie die Sammlung und versuchen Sie es erneut.</string>
 </resources>

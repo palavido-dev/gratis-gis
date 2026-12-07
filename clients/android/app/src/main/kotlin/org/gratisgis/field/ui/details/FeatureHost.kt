@@ -60,6 +60,8 @@ fun FeatureHost(
   onTakePhoto: (PhotoTarget) -> Unit,
   modifier: Modifier = Modifier,
   onPanelHeightChange: (androidx.compose.ui.unit.Dp) -> Unit = {},
+  /** Open the form for a new related record of [ref]'s feature (a table's form is a screen of its own). */
+  onAddRelated: (org.gratisgis.field.ui.FormEntryDestination) -> Unit = {},
 ) {
   val app = LocalContext.current.applicationContext as FieldApplication
   val refreshMap = { controller.refreshLayer(ref.dataLayerId, ref.layerKey) }
@@ -71,7 +73,9 @@ fun FeatureHost(
           factory = viewModelFactory { initializer { FeatureDetailsViewModel(app, ref) } },
         )
         val st by vm.state.collectAsStateWithLifecycle()
-        BackHandler { onChange(null) }
+        // A related record opened from its parent goes back to the parent's details.
+        val parent = remember(ref.openId) { ref.parentRef() }
+        BackHandler { onChange(parent) }
         // The tapped feature is picked out on the map while its sheet is open.
         LaunchedEffect(st.loading) {
           val shape = VertexEdit.of(vm.geometry)
@@ -87,9 +91,31 @@ fun FeatureHost(
           onClose = { onChange(null) },
           onDeleted = {
             refreshMap()
-            onChange(null)
+            onChange(parent)
           },
           modifier = Modifier.align(Alignment.BottomCenter),
+          onOpenRelated = { link, row ->
+            onChange(
+              FeatureRef(
+                collectionId = ref.collectionId,
+                dataLayerId = link.dataLayerId,
+                layerKey = link.childLayerKey,
+                globalId = row.globalId,
+                parent = ref.toJson(),
+              ),
+            )
+          },
+          onAddRelated = { link ->
+            onAddRelated(
+              org.gratisgis.field.ui.FormEntryDestination(
+                collectionId = ref.collectionId,
+                dataLayerId = link.dataLayerId,
+                layerKey = link.childLayerKey,
+                parentId = ref.globalId,
+                parentTitle = st.title,
+              ),
+            )
+          },
         )
       }
 

@@ -66,10 +66,11 @@ object QueuedEdits {
   /**
    * A feature this device created and has not sent: its queued insert
    * as a GeoJSON Feature, marked `_queued`. Null when the row has no
-   * geometry or does not parse.
+   * geometry (unless [allowNoGeometry]: a record on a table never has
+   * one) or does not parse.
    */
-  fun featureFromInsert(row: QueueEntity): String? {
-    val geometry = row.geometryJson ?: return null
+  fun featureFromInsert(row: QueueEntity, allowNoGeometry: Boolean = false): String? {
+    val geometry = row.geometryJson ?: if (allowNoGeometry) "null" else return null
     return runCatching {
       val props = row.propertiesJson?.let { json.parseToJsonElement(it) as? JsonObject } ?: JsonObject(emptyMap())
       JsonObject(

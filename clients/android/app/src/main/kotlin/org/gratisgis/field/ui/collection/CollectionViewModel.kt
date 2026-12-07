@@ -106,12 +106,13 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
       // not downloaded; downloading replaces it.
       val own = scope != null && stored != null && scope.ownsCollection(stored)
       val layers = if (own) app.db.layers().forCollection(id) else emptyList()
+      val links = if (own) org.gratisgis.field.feature.sync.RelatedLinks.load(app.db, id) else emptyList()
       val data = _state.value.collection.data ?: stored?.dataJson?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? kotlinx.serialization.json.JsonObject }.getOrNull() }
       _state.update {
         it.copy(
-          opens = CollectionEntryRules.resolve(data, layers),
+          opens = CollectionEntryRules.resolve(data, layers, links),
           hasMap = _state.value.collection.hasMap(),
-          formLayers = CollectionEntryRules.formTargets(layers),
+          formLayers = CollectionEntryRules.formTargets(layers, links),
           layers = layers,
           featureCount = if (own) app.db.features().countForCollection(id) else 0,
           downloadedAt = if (own) stored?.downloadedAt else null,

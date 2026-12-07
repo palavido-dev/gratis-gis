@@ -40,6 +40,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.gratisgis.field.R
 import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.Spacing
+import org.gratisgis.field.feature.sync.RelatedLink
+import org.gratisgis.field.feature.sync.RelatedRow
+import org.gratisgis.field.feature.sync.RelatedRows
+import androidx.lifecycle.compose.LifecycleResumeEffect
 
 /**
  * Design `1h`: the feature's details over the map. A header with the
@@ -56,8 +60,15 @@ fun FeatureDetailsSheet(
   onClose: () -> Unit,
   onDeleted: () -> Unit,
   modifier: Modifier = Modifier,
+  onOpenRelated: (RelatedLink, RelatedRow) -> Unit = { _, _ -> },
+  onAddRelated: (RelatedLink) -> Unit = {},
 ) {
   val s by viewModel.state.collectAsStateWithLifecycle()
+  // Back from a related record's form (a screen of its own): the record just added shows at once.
+  LifecycleResumeEffect(viewModel) {
+    viewModel.refreshRelated()
+    onPauseOrDispose {}
+  }
   var openPhoto by rememberSaveable { mutableStateOf<Int?>(null) }
   Surface(
     modifier = modifier.fillMaxWidth().padding(Spacing.s8).testTag("feature.details"),
@@ -124,6 +135,16 @@ fun FeatureDetailsSheet(
                 Text(stringResource(R.string.details_coordinates), style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted, modifier = Modifier.weight(1f))
                 Text(it, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, textAlign = TextAlign.End, modifier = Modifier.weight(1f).testTag("feature.details.place"))
               }
+            }
+            s.related.forEach { section ->
+              RelatedCard(
+                section = section,
+                language = viewModel.language,
+                formatDateTime = viewModel::formatDateTime,
+                onOpen = { row -> onOpenRelated(section.link, row) },
+                onAdd = { onAddRelated(section.link) },
+                modifier = Modifier.padding(top = Spacing.s12),
+              )
             }
           }
           if (s.queued) {
@@ -230,5 +251,91 @@ private fun windowLeftText(millis: Long): String {
     days >= 1 -> pluralStringResource(R.plurals.details_window_days, days.toInt(), days.toInt())
     hours >= 1 -> pluralStringResource(R.plurals.details_window_hours, hours.toInt(), hours.toInt())
     else -> pluralStringResource(R.plurals.details_window_minutes, minutes.toInt(), minutes.toInt())
+  }
+}
+
+/**
+ * One related table under the feature: its name and count, the newest few records (this device's unsent
+ * ones first, marked), See all, and "Add {record name}" in the table's own words, never a fixed one.
+ */
+@Composable
+private fun RelatedCard(
+  section: RelatedSection,
+  language: String,
+  formatDateTime: (String) -> String?,
+  onOpen: (RelatedRow) -> Unit,
+  onAdd: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val link = section.link
+  var expanded by rememberSaveable(link.dataLayerId, link.childLayerKey) { mutableStateOf(false) }
+  Surface(
+    modifier = modifier.fillMaxWidth().testTag("feature.related.${link.childLayerKey}"),
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+  ) {
+    Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(link.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text(
+          if (section.capped) "${section.count}+" else section.count.toString(),
+          style = MaterialTheme.typography.labelLarge,
+          color = Contour.colors.muted,
+          modifier = Modifier.testTag("feature.related.${link.childLayerKey}.count"),
+        )
+      }
+      if (section.rows.isEmpty()) {
+        Text(
+          stringResource(if (section.unavailable) R.string.related_unavailable else R.string.related_none),
+          style = MaterialTheme.typography.bodySmall,
+          color = Contour.colors.muted,
+        )
+      }
+      val shown = if (expanded) section.rows else section.rows.take(RelatedRows.PREVIEW)
+      shown.forEach { row ->
+        TextButton(
+          onClick = { onOpen(row) },
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("feature.related.row.${row.globalId}"),
+          contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+        ) {
+          Column(Modifier.weight(1f)) {
+            Text(
+              RelatedRows.title(row.properties) ?: link.recordName,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+            )
+            RelatedRows.summary(row, link.summaryField, formatDateTime)?.let {
+              Text(it, style = MaterialTheme.typography.bodySmall, color = Contour.colors.muted, maxLines = 1)
+            }
+          }
+          if (row.pending) {
+            Text(
+              stringResource(R.string.related_unsent),
+              style = MaterialTheme.typography.labelMedium,
+              color = Contour.colors.warn,
+              modifier = Modifier.padding(start = Spacing.s8),
+            )
+          }
+        }
+      }
+      if (section.rows.size > RelatedRows.PREVIEW) {
+        TextButton(
+          onClick = { expanded = !expanded },
+          modifier = Modifier.heightIn(min = 48.dp).testTag("feature.related.${link.childLayerKey}.more"),
+        ) {
+          Text(
+            if (expanded) stringResource(R.string.related_see_fewer)
+            else stringResource(R.string.related_see_all, section.rows.size),
+          )
+        }
+      }
+      if (section.canAdd) {
+        OutlinedButton(
+          onClick = onAdd,
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("feature.related.${link.childLayerKey}.add"),
+        ) { Text(stringResource(R.string.related_add, RelatedRows.addName(link.recordName, language))) }
+      }
+    }
   }
 }

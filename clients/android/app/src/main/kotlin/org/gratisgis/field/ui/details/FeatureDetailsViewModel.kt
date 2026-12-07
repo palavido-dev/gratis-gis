@@ -21,6 +21,7 @@ import org.gratisgis.field.feature.forms.ReadoutRow
 import org.gratisgis.field.feature.forms.ReadoutWords
 import org.gratisgis.field.feature.forms.R as FormsR
 import org.gratisgis.field.feature.map.GeometryKind
+import org.gratisgis.field.feature.sync.RelatedRows
 import java.util.Locale
 
 data class FeatureDetailsState(
@@ -44,6 +45,10 @@ data class FeatureDetailsState(
   val window: EditWindow = EditWindow.Unlimited,
   /** The feature's pictures, for the thumbnail strip. Filled in after the rows, so the sheet is not held up. */
   val photos: List<FeaturePhoto> = emptyList(),
+  /** The feature's related records, per related table. Filled in after the rows, like [photos]. */
+  val related: List<RelatedSection> = emptyList(),
+  /** What a related record's form says it is for ("For Outfall 12"): the feature's own title, else its layer's name. */
+  val title: String = "",
   val confirmDelete: Boolean = false,
   val busy: Boolean = false,
   val message: String? = null,
@@ -107,6 +112,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         it.copy(
           loading = false,
           layerLabel = feature.layer.label,
+          title = RelatedRows.title(feature.properties) ?: feature.layer.label,
           rows = rows,
           place = placeText(feature.geometry),
           kind = GeometryKind.from(feature.layer.geometryType),
@@ -120,12 +126,39 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
       }
       // After the sheet is up: reading the portal for attachments can take a while on a poor link.
       val onPortal = !feature.queued || feature.observationId != null
+      loadRelated(feature)
       val photos = FeaturePhotos.find(app, ref, feature.layer, feature.properties, feature.account, onPortal)
       _state.update { it.copy(photos = photos) }
     } catch (t: Throwable) {
       _state.update { it.copy(loading = false, message = t.message ?: t.toString()) }
     }
   }
+
+  private suspend fun loadRelated(feature: LoadedFeature) {
+    val sections = runCatching { RelatedSectionsLoader(app).load(ref, feature.account) }.getOrNull() ?: return
+    _state.update { it.copy(related = sections) }
+  }
+
+  /**
+   * Read the related records again: the sheet comes back into view after a related record was added (its
+   * form is a screen of its own), and the new one must show at once.
+   */
+  fun refreshRelated() {
+    val feature = loaded ?: return
+    viewModelScope.launch { loadRelated(feature) }
+  }
+
+  /** A date and time from a related record, in this device's zone and format; null when it is not one. */
+  fun formatDateTime(text: String): String? = runCatching {
+    val instant = runCatching { java.time.OffsetDateTime.parse(text).toInstant() }.getOrNull()
+      ?: java.time.LocalDateTime.parse(text).atZone(java.time.ZoneId.systemDefault()).toInstant()
+    java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT)
+      .withZone(java.time.ZoneId.systemDefault())
+      .format(instant)
+  }.getOrNull()
+
+  /** The language the record name is written into "Add …" with. */
+  val language: String get() = app.resources.configuration.locales[0].language
 
   private fun placeText(geometry: JsonObject?): String? {
     geometry ?: return null

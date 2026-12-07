@@ -147,4 +147,13 @@
     <string name="collections_state_off">Fora do dispositivo</string>
     <string name="location_bar_tap_hint">Toque no mapa ou arraste-o para posicionar</string>
     <string name="capture_live_unavailable">Não foi possível preparar esta coleção para adicionar itens. Verifique a conexão e escolha-a de novo.</string>
+
+    <string name="related_none">Nenhum ainda.</string>
+    <string name="related_unavailable">Não é possível carregar offline. Os registros adicionados neste telefone continuam aparecendo.</string>
+    <string name="related_unsent">Não enviado</string>
+    <string name="related_see_all">Ver todos (%1$d)</string>
+    <string name="related_see_fewer">Ver menos</string>
+    <string name="related_add">Adicionar: %1$s</string>
+    <string name="related_parent_banner">Para %1$s</string>
+    <string name="related_link_gone">Esta tabela não está mais vinculada ao registro em que foi adicionada. Atualize a coleção e tente novamente.</string>
 </resources>
