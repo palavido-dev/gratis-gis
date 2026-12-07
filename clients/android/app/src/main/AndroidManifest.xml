@@ -16,9 +16,17 @@
         android:theme="@style/Theme.GratisGISField">
         <!-- singleTop so the auth redirect, forwarded by
              AuthCallbackActivity, arrives in onNewIntent of the running
-             instance instead of stacking a second one. -->
+             instance instead of stacking a second one.
+
+             uiMode: the phone flipping between light and dark (sunset, or
+             a schedule) must not destroy the activity. Compose re-themes
+             itself from the new configuration, and a recreate would tear
+             down and rebuild the map under the person's hands. In CI the
+             same recreate, with the map on the software renderer, hung
+             the emulator for the whole test timeout (#1000). -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="uiMode"
             android:exported="true"
             android:launchMode="singleTop">
             <intent-filter>
