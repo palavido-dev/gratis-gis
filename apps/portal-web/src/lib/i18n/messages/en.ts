@@ -2817,9 +2817,9 @@ export const en = {
     renameReview:
       "May still use the old name: {list}. Check them (a short name such as \"id\" can match something unrelated).",
     renameHidden:
-      "{n} more items you cannot see also use this layer. Ask their owners to update them.",
+      "Other items you cannot see also use this layer ({n}). Ask their owners to update them.",
     renameFailed:
-      "The values moved, but the other items that use this field could not be checked. Save again to retry.",
+      "The values moved, but the other items that use this field could not be checked. Look through your maps, forms and apps for the old name by hand.",
     pendingImportNote:
       'Save schema to load the features from the file you added. Until that finishes, the layer has no rows.',
     dataTitle: 'Layer data',

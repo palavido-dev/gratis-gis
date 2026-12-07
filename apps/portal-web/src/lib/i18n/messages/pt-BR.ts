@@ -2668,9 +2668,9 @@ export const ptBR: Partial<CatalogShape> = {
     renameReview:
       "Podem ainda usar o nome antigo: {list}. Verifique (um nome curto como \"id\" pode coincidir com algo não relacionado).",
     renameHidden:
-      "Mais {n} itens que você não pode ver também usam esta camada. Peça aos donos que os atualizem.",
+      "Outros itens que você não pode ver também usam esta camada ({n}). Peça aos donos que os atualizem.",
     renameFailed:
-      "Os valores foram movidos, mas os outros itens que usam este campo não puderam ser verificados. Salve novamente para tentar de novo.",
+      "Os valores foram movidos, mas os outros itens que usam este campo não puderam ser verificados. Procure o nome antigo manualmente em seus mapas, formulários e aplicativos.",
     pendingImportNote:
       'Salve o esquema para carregar as feições do arquivo. Até isso terminar, a camada não tem linhas.',
     dataTitle: 'Dados da camada',

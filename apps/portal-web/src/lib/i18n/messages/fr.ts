@@ -2679,9 +2679,9 @@ export const fr: Partial<CatalogShape> = {
     renameReview:
       "Utilisent peut-être encore l'ancien nom : {list}. À vérifier (un nom court comme « id » peut correspondre à autre chose).",
     renameHidden:
-      "{n} autres éléments que vous ne pouvez pas voir utilisent aussi cette couche. Demandez à leurs propriétaires de les mettre à jour.",
+      "D'autres éléments que vous ne pouvez pas voir utilisent aussi cette couche ({n}). Demandez à leurs propriétaires de les mettre à jour.",
     renameFailed:
-      "Les valeurs ont été déplacées, mais les autres éléments qui utilisent ce champ n'ont pas pu être vérifiés. Enregistrez à nouveau.",
+      "Les valeurs ont été déplacées, mais les autres éléments qui utilisent ce champ n'ont pas pu être vérifiés. Cherchez l'ancien nom à la main dans vos cartes, formulaires et applications.",
     pendingImportNote:
       'Enregistrez le schéma pour charger les entités du fichier. Tant que ce n’est pas fini, la couche n’a pas de lignes.',
     dataTitle: 'Données de la couche',

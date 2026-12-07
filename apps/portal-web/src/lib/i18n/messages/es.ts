@@ -2674,9 +2674,9 @@ export const es: Partial<CatalogShape> = {
     renameReview:
       "Puede que aún usen el nombre anterior: {list}. Revísalos (un nombre corto como \"id\" puede coincidir con algo ajeno).",
     renameHidden:
-      "{n} elementos más que no puedes ver también usan esta capa. Pide a sus propietarios que los actualicen.",
+      "Otros elementos que no puedes ver también usan esta capa ({n}). Pide a sus propietarios que los actualicen.",
     renameFailed:
-      "Los valores se movieron, pero no se pudieron revisar los demás elementos que usan este campo. Guarda de nuevo para reintentar.",
+      "Los valores se movieron, pero no se pudieron revisar los demás elementos que usan este campo. Busca el nombre anterior a mano en tus mapas, formularios y aplicaciones.",
     pendingImportNote:
       'Guarda el esquema para cargar las entidades del archivo. Hasta que termine, la capa no tiene filas.',
     dataTitle: 'Datos de la capa',

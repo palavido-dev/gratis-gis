@@ -5801,10 +5801,7 @@ export class ItemsService {
       let done = false;
       for (let attempt = 0; attempt < 2 && !done; attempt += 1) {
         const out = rewriteFieldReferences({ type: String(row.type), data: row.data }, args);
-        if (!out.changed) {
-          done = true;
-          break;
-        }
+        if (!out.changed) break;
         try {
           await this.update(
             user,

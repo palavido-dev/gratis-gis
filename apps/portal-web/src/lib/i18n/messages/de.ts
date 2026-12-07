@@ -2678,9 +2678,9 @@ export const de: Partial<CatalogShape> = {
     renameReview:
       "Nutzen möglicherweise noch den alten Namen: {list}. Bitte prüfen (ein kurzer Name wie \"id\" kann auf Unzusammenhängendes passen).",
     renameHidden:
-      "{n} weitere Elemente, die Sie nicht sehen können, nutzen diese Ebene ebenfalls. Bitten Sie deren Eigentümer um Anpassung.",
+      "Weitere Elemente, die Sie nicht sehen können, nutzen diese Ebene ebenfalls ({n}). Bitten Sie deren Eigentümer um Anpassung.",
     renameFailed:
-      "Die Werte wurden verschoben, aber die anderen Elemente mit diesem Feld konnten nicht geprüft werden. Speichern Sie erneut.",
+      "Die Werte wurden verschoben, aber die anderen Elemente mit diesem Feld konnten nicht geprüft werden. Suchen Sie in Karten, Formularen und Apps von Hand nach dem alten Namen.",
     pendingImportNote:
       'Speichern Sie das Schema, um die Objekte aus der Datei zu laden. Bis dahin hat der Layer keine Zeilen.',
     dataTitle: 'Layer-Daten',
