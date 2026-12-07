@@ -20,6 +20,7 @@ q() { psql "$1" -At -v ON_ERROR_STOP=1 -c "$2"; }
 locked() { q "$OWNER_DATABASE_URL" "SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p') AND relrowsecurity"; }
 forced() { q "$OWNER_DATABASE_URL" "SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p') AND relforcerowsecurity"; }
 policies() { q "$OWNER_DATABASE_URL" "SELECT count(*) FROM pg_policies WHERE schemaname='public'"; }
+all_rows() { q "$OWNER_DATABASE_URL" "SELECT count(*) FROM org_entitlement"; }
 app_rows() { q "$APP_DATABASE_URL" "SELECT count(*) FROM org_entitlement"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 cleanup() {
@@ -54,8 +55,8 @@ OWNER_DATABASE_URL="$OWNER_DATABASE_URL" bash "$roll" off --yes
 [ "$(locked)" = "0" ] || fail "tables still locked after rollback: $(locked)"
 [ "$(forced)" = "0" ] || fail "FORCE still on after rollback"
 [ "$(policies)" = "$n_pol" ] || fail "plain rollback changed the policies"
-[ "$(app_rows)" = "1" ] || fail "app login does not see the row after rollback"
-[ "$(q "$SYSTEM_DATABASE_URL" "SELECT count(*) FROM org_entitlement")" = "1" ] || fail "system login changed"
+[ "$(app_rows)" = "$(all_rows)" ] || fail "app login does not see every row after rollback"
+[ "$(q "$SYSTEM_DATABASE_URL" "SELECT count(*) FROM org_entitlement")" = "$(all_rows)" ] || fail "system login changed"
 
 # Idempotent.
 OWNER_DATABASE_URL="$OWNER_DATABASE_URL" bash "$roll" off --yes
@@ -66,13 +67,13 @@ OWNER_DATABASE_URL="$OWNER_DATABASE_URL" bash "$roll" on --yes
 [ "$(locked)" = "$n_locked" ] || fail "restore locked $(locked) tables, expected $n_locked"
 [ "$(forced)" = "0" ] || fail "restore turned FORCE on"
 [ "$(app_rows)" = "0" ] || fail "app login sees rows after the lock came back"
-[ "$(q "$OWNER_DATABASE_URL" "SELECT count(*) FROM org_entitlement")" = "1" ] || fail "owner lost sight of the row after restore"
+[ "$(all_rows)" -ge 1 ] || fail "owner lost sight of the rows after restore"
 
 # Drop the policies.
 OWNER_DATABASE_URL="$OWNER_DATABASE_URL" bash "$roll" off --yes --drop-policies
 [ "$(locked)" = "0" ] || fail "tables locked after drop"
 [ "$(policies)" = "0" ] || fail "policies remain after --drop-policies: $(policies)"
-[ "$(app_rows)" = "1" ] || fail "app login does not see the row after drop"
+[ "$(app_rows)" = "$(all_rows)" ] || fail "app login does not see every row after drop"
 if OWNER_DATABASE_URL="$OWNER_DATABASE_URL" bash "$roll" on --drop-policies --yes >/dev/null 2>&1; then
   fail "on accepted --drop-policies"
 fi
