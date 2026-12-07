@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
+import UIKit
 
 /// The shared kit, the same parts as the Android `Components.kt`: 48pt targets,
 /// 56pt for the actions used on every record, 13pt the smallest text, status
@@ -118,12 +119,18 @@ struct StatusChip: View {
     let text: LocalizedStringKey
     let tone: FieldTone
     var systemImage: String?
+    /// A Lucide icon from `FieldIcons`, used in place of a system symbol.
+    var icon: String?
+    /// Show the icon alone (the word is still read by VoiceOver), as the header does on a phone.
+    var iconOnly = false
 
     var body: some View {
         HStack(spacing: Spacing.s4) {
-            if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
-            Text(text)
+            if let icon { FieldIcon(icon, size: 18) } else if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
+            if !iconOnly { Text(text) }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(text))
         .font(FieldFont.caption.weight(.medium))
         .foregroundStyle(tone.text)
         .padding(.horizontal, Spacing.s8).padding(.vertical, Spacing.s4)
@@ -153,5 +160,111 @@ struct FieldListRow: View {
         .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s12)
         .frame(minHeight: 72)
         .contentShape(Rectangle())
+    }
+}
+
+/// The bar at the top of a screen, as Android's `FieldHeader`: a teal back arrow, a bold one-line title, then the
+/// actions (chips, buttons), with a hairline below. It draws under the status bar and replaces the system bar.
+struct FieldHeader<Actions: View>: View {
+    let title: String
+    var onBack: (() -> Void)?
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Spacing.s8) {
+                if let onBack {
+                    Button(action: onBack) {
+                        FieldIcon(FieldIcons.arrowLeft).foregroundStyle(Contour.accent)
+                            .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+                    }
+                    .accessibilityLabel(Text("nav_back"))
+                } else {
+                    Spacer().frame(width: Spacing.s12)
+                }
+                Text(verbatim: title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                    .lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                actions()
+            }
+            .padding(.horizontal, Spacing.s4)
+            .frame(minHeight: 56)
+            Rectangle().fill(Contour.border).frame(height: 1)
+        }
+        .background(Contour.surface1.ignoresSafeArea(edges: .top))
+    }
+}
+
+extension View {
+    /// Put the field header above this screen in place of the system navigation bar. The swipe-back gesture still works.
+    func fieldScreen<Actions: View>(title: String, onBack: (() -> Void)? = nil, @ViewBuilder actions: @escaping () -> Actions) -> some View {
+        VStack(spacing: 0) {
+            FieldHeader(title: title, onBack: onBack, actions: actions)
+            self.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+    }
+
+    func fieldScreen(title: String, onBack: (() -> Void)? = nil) -> some View {
+        fieldScreen(title: title, onBack: onBack) { EmptyView() }
+    }
+}
+
+// Hiding the system bar turns off the edge-swipe to go back; this brings it back.
+extension UINavigationController: UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        viewControllers.count > 1
+    }
+}
+
+/// A control floating on the map: Layers, Locate, the compass, zoom. 48 pt, opaque (never translucent over the
+/// map), with a border and a small shadow. `active` fills it with the accent, for Locate while following.
+struct MapControl: View {
+    let icon: String
+    let label: LocalizedStringKey
+    var active = false
+    var round = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            FieldIcon(icon)
+                .foregroundStyle(active ? Contour.accentInk : Contour.accent)
+                .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+                .background(active ? Contour.accent : Contour.surface1, in: controlShape)
+                .overlay(controlShape.stroke(Contour.border, lineWidth: 1))
+                .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+        }
+        .accessibilityLabel(Text(label))
+    }
+
+    private var controlShape: AnyShape { round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: Radius.md)) }
+}
+
+/// The Add button on the map: a 56 pt circle in the accent with a white ring and a heavy plus, as in the PWA.
+struct AddFab: View {
+    let label: LocalizedStringKey
+    var enabled = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            FieldIcon(FieldIcons.plus, size: 32)
+                .foregroundStyle(Contour.accentInk)
+                .frame(width: Spacing.fab, height: Spacing.fab)
+                .background(Contour.accent, in: Circle())
+                .overlay(Circle().stroke(Color.white, lineWidth: 3))
+                .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+                .opacity(enabled ? 1 : 0.4)
+        }
+        .disabled(!enabled)
+        .accessibilityLabel(Text(label))
     }
 }

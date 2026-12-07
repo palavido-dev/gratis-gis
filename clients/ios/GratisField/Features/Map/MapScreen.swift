@@ -16,6 +16,18 @@ final class MapViewModel: ObservableObject {
     @Published var center: LatLon?
     /// A request to move the camera to a box; the view acts on each new one once.
     @Published private(set) var zoomRequest: ZoomRequest?
+    /// The map's heading in degrees, for the compass.
+    @Published var bearing: Double = 0
+    /// A one-off camera move from a control (Locate, the compass); the view acts on each new one once.
+    @Published private(set) var cameraCommand: CameraCommand?
+
+    struct CameraCommand: Equatable {
+        enum Kind: Equatable { case center(LatLon), resetNorth }
+        let id = UUID()
+        let kind: Kind
+    }
+
+    func send(_ kind: CameraCommand.Kind) { cameraCommand = CameraCommand(kind: kind) }
 
     struct ZoomRequest: Equatable {
         let id = UUID()
@@ -97,6 +109,8 @@ struct MapScreen: View {
     @State private var locationHold: LocationHold?
     @State private var collectionRequiredM: Double?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var app: AppModel
     private let previews = BasemapPreviews()
     private let support: CaptureSupport?
@@ -119,15 +133,14 @@ struct MapScreen: View {
                 let choice = model.choice(online: connectivity.online, content: content)
                 ZStack(alignment: .top) {
                     MapLibreView(content: content, choice: choice, visible: model.visible, zoomRequest: model.zoomRequest,
-                                 sketchJSON: sketchJSON) { model.center = $0 }
+                                 command: model.cameraCommand, leftHanded: settings.leftHanded, sketchJSON: sketchJSON,
+                                 onBearingChange: { model.bearing = $0 }) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
+                    thumbStack
                     if let capture, let support {
                         CaptureOverlay(model: capture, location: support.location, center: model.center)
                     }
                     VStack(spacing: Spacing.s8) {
-                        if !connectivity.online {
-                            Banner("map_offline", tone: .warn, systemImage: "icloud.slash")
-                        }
                         if choice == .noBasemapHere {
                             Banner("map_no_basemap_here", tone: .info, systemImage: "map")
                         }
@@ -149,22 +162,17 @@ struct MapScreen: View {
                 }
             }
         }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if case .ready = model.state {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { showLayers = true } label: { Image(systemName: "square.3.layers.3d") }
-                        .accessibilityLabel(Text("map_layers"))
+        .fieldScreen(title: title, onBack: { dismiss() }) {
+            // Chips shrink to an icon and a number on a phone, as on Android, so the title keeps its room.
+            if !connectivity.online {
+                StatusChip(text: "map_offline", tone: .warn, icon: FieldIcons.wifiOff, iconOnly: true)
+            }
+            if case .ready = model.state, !drafts.isEmpty {
+                Button { showDrafts = true } label: {
+                    StatusChip(text: LocalizedStringKey(String(drafts.count)), tone: .neutral, icon: FieldIcons.clipboardList)
+                        .frame(minHeight: Spacing.touchTarget)
                 }
-                if !drafts.isEmpty {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button { showDrafts = true } label: {
-                            Label(String(drafts.count), systemImage: "tray.full")
-                        }
-                        .accessibilityLabel(Text("collection_drafts_title"))
-                    }
-                }
+                .accessibilityLabel(Text("collection_drafts_title"))
             }
         }
         .fullScreenCover(item: $formModel) { form in
@@ -235,6 +243,42 @@ struct MapScreen: View {
         Task {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             savedNote = false
+        }
+    }
+
+    /// Compass, Layers and Locate, just above the Add button on the hand's side (Android's thumb stack). Hidden while a
+    /// feature is being placed, when the placing bar owns the bottom of the screen.
+    @ViewBuilder private var thumbStack: some View {
+        if let capture {
+            PhaseWatcher(model: capture) { phase in
+                if phase == .idle { stack }
+            }
+        } else {
+            stack
+        }
+    }
+
+    private var stack: some View {
+        VStack(spacing: Spacing.s8) {
+            MapControl(icon: FieldIcons.compass, label: "map_compass") { model.send(.resetNorth) }
+                .rotationEffect(.degrees(-model.bearing))
+            MapControl(icon: FieldIcons.layers, label: "map_layers") { showLayers = true }
+            MapControl(icon: FieldIcons.locateFixed, label: "map_locate") { locate() }
+        }
+        .padding(.horizontal, Spacing.s16 + (Spacing.fab - Spacing.touchTarget) / 2)
+        .padding(.bottom, Spacing.s16 + Spacing.fab + Spacing.s12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: settings.leftHanded ? .bottomLeading : .bottomTrailing)
+    }
+
+    /// Centre the map on the phone. A permission still to answer is asked for; a refused one goes to Settings.
+    private func locate() {
+        guard let support else { return }
+        switch support.location.permission {
+        case .notDetermined: support.location.requestPermission()
+        case .denied, .restricted, .approximateOnly:
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        case .granted:
+            if let fix = PhotoSupport.usableFix(support.location.fix, permission: .granted) { model.send(.center(LatLon(lat: fix.lat, lon: fix.lon))) }
         }
     }
 
@@ -315,8 +359,11 @@ struct MapLibreView: UIViewRepresentable {
     let choice: BasemapChoice
     let visible: Set<String>
     let zoomRequest: MapViewModel.ZoomRequest?
+    var command: MapViewModel.CameraCommand?
+    var leftHanded = false
     /// What capture is drawing (`CaptureSketch`), or the empty collection.
     var sketchJSON = CaptureSketch.empty
+    var onBearingChange: (Double) -> Void = { _ in }
     let onCenterChange: (LatLon) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -326,15 +373,21 @@ struct MapLibreView: UIViewRepresentable {
         view.delegate = context.coordinator
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.automaticallyAdjustsContentInset = false
-        // The attribution button sits bottom right by default, under the Add button. Lift it clear (Add is about 48 pt
-        // tall with 16 pt around it); the logo stays bottom left.
-        view.attributionButtonPosition = .bottomRight
-        view.attributionButtonMargins = CGPoint(x: 8, y: 84)
+        Self.placeOrnaments(on: view, atLeft: !leftHanded)
         context.coordinator.apply(choice: choice, to: view)
         return view
     }
 
+    /// The logo and the attribution button sit in the corner opposite the thumb stack and the Add button (as on Android),
+    /// the attribution button beside the logo, so neither is ever under a control.
+    static func placeOrnaments(on view: MLNMapView, atLeft: Bool) {
+        view.logoViewPosition = atLeft ? .bottomLeft : .bottomRight
+        view.attributionButtonPosition = atLeft ? .bottomLeft : .bottomRight
+        view.attributionButtonMargins = CGPoint(x: 96, y: 8)
+    }
+
     func updateUIView(_ view: MLNMapView, context: Context) {
+        Self.placeOrnaments(on: view, atLeft: !leftHanded)
         let c = context.coordinator
         c.parent = self
         if c.appliedChoiceKey != choice.key { c.apply(choice: choice, to: view) }
@@ -343,6 +396,15 @@ struct MapLibreView: UIViewRepresentable {
         if c.drawnSketch != sketchJSON, let style = view.style {
             c.drawnSketch = sketchJSON
             CaptureSketchLayers.update(on: style, json: sketchJSON)
+        }
+        if let command, command.id != c.handledCommandId {
+            c.handledCommandId = command.id
+            switch command.kind {
+            case .center(let p):
+                view.setCenter(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), zoomLevel: max(view.zoomLevel, 16), animated: true)
+            case .resetNorth:
+                view.resetNorth()
+            }
         }
         if let request = zoomRequest, request.id != c.handledZoomId, request.bounds.count == 4 {
             c.handledZoomId = request.id
@@ -357,6 +419,8 @@ struct MapLibreView: UIViewRepresentable {
         var parent: MapLibreView
         var appliedChoiceKey: String?
         var handledZoomId: UUID?
+        var handledCommandId: UUID?
+        private var lastBearing = 0.0
         var drawnSketch = CaptureSketch.empty
         /// The GeoJSON now on the map's sources, to see when the collection's features change.
         var drawnData: [String: String] = [:]
@@ -407,6 +471,19 @@ struct MapLibreView: UIViewRepresentable {
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
             let c = mapView.centerCoordinate
             parent.onCenterChange(LatLon(lat: c.latitude, lon: c.longitude))
+            let bearing = mapView.direction
+            if abs(bearing - lastBearing) > 0.5 {
+                lastBearing = bearing
+                parent.onBearingChange(bearing)
+            }
+        }
+
+        func mapViewRegionIsChanging(_ mapView: MLNMapView) {
+            let bearing = mapView.direction
+            if abs(bearing - lastBearing) > 0.5 {
+                lastBearing = bearing
+                parent.onBearingChange(bearing)
+            }
         }
 
         func applyVisibility(on view: MLNMapView) {
@@ -595,4 +672,12 @@ extension DraftSummary {
         guard let date else { return stamp }
         return date.formatted(date: .abbreviated, time: .shortened)
     }
+}
+
+/// Redraws when a capture model changes phase, which the map screen itself does not observe.
+private struct PhaseWatcher<Content: View>: View {
+    @ObservedObject var model: CaptureModel
+    @ViewBuilder let content: (CapturePhase) -> Content
+
+    var body: some View { content(model.phase) }
 }
