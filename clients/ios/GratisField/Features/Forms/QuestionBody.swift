@@ -56,7 +56,7 @@ struct QuestionBody: View {
             .id(path)
         case .photo where host.photos != nil && controller.session.blobIds.contains(q.id):
             if let photos = host.photos {
-                PhotoQuestionView(label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos, questionKey: q.id) { ids, facts in
+                PhotoQuestionView(label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos, questionKey: q.id, maxCount: q.maxCount) { ids, facts in
                     controller.setBlobs(q.id, ids: ids, facts: facts)
                 }
             }

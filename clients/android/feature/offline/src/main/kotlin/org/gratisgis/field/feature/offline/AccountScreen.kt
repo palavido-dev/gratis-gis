@@ -204,7 +204,8 @@ fun AccountScreen(
           if (onSaveToGalleryChange != null) {
             PreferenceSwitch(
               stringResource(R.string.account_save_gallery),
-              stringResource(R.string.account_save_gallery_hint),
+              // The second sentence is about Android only (the album, the version it needs); iOS shows the first.
+              stringResource(R.string.account_save_gallery_hint) + " " + stringResource(R.string.account_save_gallery_hint_android),
               saveToGallery,
               onSaveToGalleryChange,
               "account.save_gallery",

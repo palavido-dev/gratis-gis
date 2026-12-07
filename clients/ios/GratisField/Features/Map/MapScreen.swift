@@ -326,6 +326,10 @@ struct MapLibreView: UIViewRepresentable {
         view.delegate = context.coordinator
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.automaticallyAdjustsContentInset = false
+        // The attribution button sits bottom right by default, under the Add button. Lift it clear (Add is about 48 pt
+        // tall with 16 pt around it); the logo stays bottom left.
+        view.attributionButtonPosition = .bottomRight
+        view.attributionButtonMargins = CGPoint(x: 8, y: 84)
         context.coordinator.apply(choice: choice, to: view)
         return view
     }

@@ -16,6 +16,7 @@ struct AccountScreen: View {
     @State private var storageLoaded = false
     @State private var basemapCheck: String?
     @State private var basemapChecking = false
+    @State private var galleryRefused = false
 
     var body: some View {
         Form {
@@ -39,6 +40,17 @@ struct AccountScreen: View {
                 }
                 Toggle(isOn: $settings.leftHanded) { labelWithHint("account_left_handed", "account_left_handed_hint") }
                 Toggle(isOn: $settings.keepScreenOn) { labelWithHint("account_keep_awake", "account_keep_awake_hint") }
+                Toggle(isOn: $settings.saveToGallery) { labelWithHint("account_save_gallery", "account_save_gallery_hint") }
+                    .onChange(of: settings.saveToGallery) { on in
+                        // Ask for add-only access now, not in the middle of a survey. Refused: the switch goes back off.
+                        if on { Task { if await GalleryCopy.requestAccess() == false { settings.saveToGallery = false; galleryRefused = true } } }
+                    }
+                    .alert(String(localized: "account_save_gallery"), isPresented: $galleryRefused) {
+                        Button(String(localized: "capture_settings_open")) {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        }
+                        Button(String(localized: "camera_done"), role: .cancel) {}
+                    }
                 VStack(alignment: .leading, spacing: Spacing.s8) {
                     labelWithHint("account_gps_required", "account_gps_required_hint")
                     HStack {
