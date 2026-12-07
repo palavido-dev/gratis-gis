@@ -4272,6 +4272,32 @@ export const es: Partial<CatalogShape> = {
     wrongHostRestart:
       'Conserva los volúmenes. El siguiente arranque actualiza Keycloak. Para HTTPS con Tailscale, usa el nombre MagicDNS con https:// y Tailscale Serve. Una IP de la tailnet sigue en http:// con el puerto.',
   },
+  /** Inviting people by e-mail, and accepting an invitation. */
+  orgInvites: {
+    title: 'Invitar personas a esta organización',
+    body: 'Reciben un correo con un enlace. Inician sesión con esa dirección y se unen con el rol que elija. El enlace funciona durante 14 días.',
+    email: 'Correo electrónico',
+    role: 'Rol',
+    roleViewer: 'Lector',
+    roleContributor: 'Colaborador',
+    roleAdmin: 'Administrador',
+    send: 'Enviar invitación',
+    sending: 'Enviando...',
+    sent: 'Invitación enviada, salvo que esa persona ya sea miembro.',
+    failed: 'La invitación no se envió. Compruebe que el correo está configurado e inténtelo de nuevo.',
+    pendingTitle: 'Pendientes de aceptar',
+    pendingExpires: 'Caduca el {date}',
+    revoke: 'Revocar',
+    revokeFailed: 'No se pudo revocar la invitación. Inténtelo de nuevo.',
+    acceptTitleGeneric: 'Unirse a esta organización',
+    acceptBody: 'Le invitaron a unirse a esta organización. Al aceptar, su cuenta se añade a ella. Inicie sesión con la dirección de correo a la que se envió la invitación.',
+    acceptButton: 'Aceptar invitación',
+    acceptWorking: 'Uniéndose...',
+    acceptDone: 'Se ha unido. Redirigiendo...',
+    acceptInvalid: 'Esta invitación no es válida. Puede haber caducado, haberse usado ya o haberse enviado a otra dirección de correo. Pida a quien le invitó que envíe una nueva.',
+    acceptError: 'Algo salió mal. Inténtelo de nuevo en un momento.',
+    acceptNoToken: 'A este enlace le falta el código de invitación. Vuelva a abrir el enlace del correo.',
+  },
   /** Addresses that belong to one organization each. */
   orgAddress: {
     mismatchTitle:

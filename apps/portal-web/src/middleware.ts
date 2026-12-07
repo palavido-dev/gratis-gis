@@ -211,5 +211,8 @@ export const config = {
     // matcher, a signed-out respondent hit apiFetch's bare redirect to
     // /signin and landed on /items after signing in, not on the form.
     '/forms/:path*',
+    // The page an invitation e-mail links to: sign in, then come back
+    // here with the code in the address.
+    '/invite/:path*',
   ],
 };

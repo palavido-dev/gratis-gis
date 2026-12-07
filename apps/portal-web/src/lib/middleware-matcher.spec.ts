@@ -10,5 +10,6 @@ import { config } from '../middleware';
 describe('middleware matcher', () => {
   it('covers the form respond link', () => {
     expect(config.matcher).toContain('/forms/:path*');
+    expect(config.matcher).toContain('/invite/:path*');
   });
 });
