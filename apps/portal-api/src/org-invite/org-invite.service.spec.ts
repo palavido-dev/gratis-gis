@@ -64,10 +64,13 @@ function setup(opts: { mail?: boolean; members?: Member[] } = {}) {
       }),
     },
   };
-  const prisma = { ...tx, $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)) };
+  const organization = {
+    findUnique: jest.fn(async () => ({ name: 'Acme <Water>' })),
+  };
+  const prisma = { ...tx, organization, $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)) };
   const mail = {
     isAvailable: jest.fn(async () => opts.mail !== false),
-    send: jest.fn(async (m: { to: string; text: string }) => void sent.push(m)),
+    send: jest.fn(async (m: { to: string; text: string; html?: string }) => void sent.push(m)),
   };
   const svc = new OrgInviteService(prisma as unknown as PrismaService, mail as unknown as EmailTransport);
   return { svc, invites, members, sent, mail };
@@ -86,7 +89,7 @@ const tokenIn = (text: string): string => /token=([^\s&]+)/.exec(text)![1]!;
 
 describe('sending an invitation', () => {
   it('stores a hash, mails a link at the org address, and keeps one pending per address', async () => {
-    const { svc, invites, sent } = setup();
+    const { svc, invites, sent, mail } = setup();
     await svc.invite(ME, ' Pat@Example.org ', 'contributor');
     await svc.invite(ME, 'pat@example.org', 'viewer');
     expect(sent).toHaveLength(2);
@@ -98,6 +101,8 @@ describe('sending an invitation', () => {
     expect(invites[1]!.email).toBe('pat@example.org');
     expect(invites[1]!.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(INVITE_TTL_MS);
     expect(sent[1]!.text).toContain('/invite/accept?token=');
+    expect(sent[1]!.text).toContain('invited to join Acme <Water>.');
+    expect(mail.send.mock.calls[1]![0]!.html).toContain('Acme &lt;Water&gt;');
   });
 
   it('answers the same for an existing member and sends nothing', async () => {

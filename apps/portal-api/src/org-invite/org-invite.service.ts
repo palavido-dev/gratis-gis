@@ -94,13 +94,18 @@ export class OrgInviteService {
       if ((err as { code?: string }).code === 'P2002') return;
       throw err;
     }
+    const org = await this.prisma.organization.findUnique({
+      where: { id: me.orgId },
+      select: { name: true },
+    });
+    const orgName = (org?.name ?? '').trim() || me.orgSlug;
     const link = `${orgBaseUrl(me.orgSlug)}/invite/accept?token=${encodeURIComponent(token)}`;
     try {
       await this.mail.send({
         to: email,
-        subject: 'You are invited to join an organization',
+        subject: `You are invited to join ${orgName}`.replace(/[\r\n]+/g, ' '),
         text: [
-          'You have been invited to join an organization.',
+          `You have been invited to join ${orgName}.`,
           '',
           `Open this link and sign in with ${email} to accept:`,
           link,
@@ -108,7 +113,7 @@ export class OrgInviteService {
           'The link works for 14 days. If you did not expect this, you can ignore this message.',
         ].join('\n'),
         html:
-          '<p>You have been invited to join an organization.</p>' +
+          `<p>You have been invited to join ${escapeHtml(orgName)}.</p>` +
           `<p>Open this link and sign in with ${escapeHtml(email)} to accept:</p>` +
           `<p><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>` +
           '<p>The link works for 14 days. If you did not expect this, you can ignore this message.</p>',
