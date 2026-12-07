@@ -2487,6 +2487,10 @@ services:
       # Same path and volume as portal-api, so the worker can read
       # the files portal-api staged for import.
       STAGING_DIR: /var/lib/gg-staging
+      # Address index build memory in MiB. Empty keeps the default of
+      # 1024. Raise it for large regions; keep it well under
+      # GRATIS_WORKER_MEMORY, which imports share.
+      GEOCODER_BUILD_MEMORY_MB: ${GEOCODER_BUILD_MEMORY_MB:-}
       # Crons run on portal-api. Without this the worker could win
       # the cron lock and portal-api's scheduled jobs would not run.
       ENABLE_CRONS: "false"

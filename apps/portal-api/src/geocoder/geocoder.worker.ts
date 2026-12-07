@@ -5,7 +5,7 @@ import { JobLeaderService } from '../cron/job-leader.service.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { geofabrikRegions } from './geocoder-regions.js';
-import { buildArgs, GeocoderRunner } from './geocoder-runner.js';
+import { buildArgs, buildMemoryMb, GeocoderRunner } from './geocoder-runner.js';
 import {
   GEOCODER_LOG_LINES,
   readGeocoderSetting,
@@ -16,8 +16,6 @@ import {
 
 const POLL_MS = 10_000;
 const LOG_FLUSH_MS = 3_000;
-/** Build buffer budget. The worker also runs imports in the same 3.5 GiB. */
-const BUILD_MEMORY_MB = 1024;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -182,7 +180,7 @@ export class GeocoderWorker implements OnModuleInit, OnModuleDestroy {
       const args = buildArgs(inputs, this.runner.packDir, {
         tiger: settings.tiger,
         openAddresses: useOa,
-        memoryBudgetMb: BUILD_MEMORY_MB,
+        memoryBudgetMb: buildMemoryMb(),
       });
       await this.runner.build(args, useOa && oaToken ? { OA_TOKEN: oaToken } : {}, (line) => {
         note(line);

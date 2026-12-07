@@ -868,6 +868,8 @@ services:
       NODE_OPTIONS: --max-old-space-size=3072
       SKIP_MIGRATE: "true"
       STAGING_DIR: /var/lib/gg-staging
+      # Address index build memory in MiB; empty keeps the default (1024).
+      GEOCODER_BUILD_MEMORY_MB: ${GEOCODER_BUILD_MEMORY_MB:-}
       # The worker never runs the cron leader-election lock because
       # nothing in ImportJobsWorkerModule is @Cron-driven; the import
       # poll loop is plain setInterval. ENABLE_CRONS=false keeps the
