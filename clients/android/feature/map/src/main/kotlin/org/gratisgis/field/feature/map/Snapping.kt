@@ -26,6 +26,27 @@ object Snapping {
   /** The vertices and edges of one rendered feature, in lon/lat. */
   data class Shape(val vertices: List<LatLon>, val edges: List<Pair<LatLon, LatLon>>)
 
+  /** Decimal places a placed or snapped coordinate is rounded to, as the web's DRAW_COORD_PRECISION. */
+  const val COORD_PRECISION = 9
+
+  /** [v] rounded to [COORD_PRECISION] places, so a vertex snapped back onto another is the same coordinate. */
+  fun round(v: LatLon): LatLon {
+    val f = Math.pow(10.0, COORD_PRECISION.toDouble())
+    return LatLon(Math.round(v.lat * f) / f, Math.round(v.lon * f) / f)
+  }
+
+  /**
+   * What the pin can snap to on a line or polygon still being drawn: every vertex but the last, and
+   * every edge but the last one. The pin sits on the last vertex right after it is added, and a
+   * repeat vertex adds nothing. Null when there is nothing to snap to yet.
+   */
+  fun drawingShape(vertices: List<LatLon>): Shape? {
+    val earlier = vertices.dropLast(1)
+    if (earlier.isEmpty()) return null
+    val edges = (1 until earlier.size).map { earlier[it - 1] to earlier[it] }
+    return Shape(earlier, edges)
+  }
+
   enum class Kind { Vertex, Edge }
 
   data class Hit(val position: LatLon, val kind: Kind)

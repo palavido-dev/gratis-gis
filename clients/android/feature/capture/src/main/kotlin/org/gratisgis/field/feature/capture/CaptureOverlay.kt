@@ -269,6 +269,10 @@ fun CaptureOverlay(
           controller.tapToPlace = true
           onDispose { controller.tapToPlace = false }
         }
+        // A line or polygon being drawn is snappable too, bar its last vertex and edge.
+        val drawingLine = ui.template?.kind.let { it == GeometryKind.Line || it == GeometryKind.Polygon }
+        LaunchedEffect(controller, ui.vertices, drawingLine) { controller.setDrawing(if (drawingLine) ui.vertices else emptyList()) }
+        DisposableEffect(controller) { onDispose { controller.setDrawing(emptyList()) } }
         Reticle(Modifier.align(Alignment.Center), snapped = snap != null)
         PlacementPanel(
           ui = ui,

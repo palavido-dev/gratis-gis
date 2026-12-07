@@ -84,10 +84,27 @@ class MapController {
   /** Where the pin in the middle of the map would snap right now, or null; follows the camera. */
   val snap: StateFlow<Snapping.Hit?> get() = _snap
 
-  /** [position], moved onto the nearest drawn vertex or edge when snapping is on and one is close. */
+  private var drawing: Snapping.Shape? = null
+
+  /**
+   * The line or polygon being drawn, which no layer shows yet: the pin snaps to its earlier vertices
+   * and edges too (not the last vertex or last edge), so a shape can close on its own first vertex.
+   * Pass the vertices placed so far; an empty list clears it.
+   */
+  fun setDrawing(vertices: List<LatLon>) {
+    drawing = Snapping.drawingShape(vertices)
+    _snap.value = if (snapEnabled) snapNow(_center.value) else null
+  }
+
+  /**
+   * [position], rounded like a snap, and moved onto the nearest drawn vertex or edge when snapping
+   * is on and one is close. Rounding the unsnapped pin too means a vertex snapped onto later is the
+   * same coordinate, not one a few nanodegrees off.
+   */
   fun snapped(position: LatLon?): LatLon? {
-    if (position == null || !snapEnabled) return position
-    return snapNow(position)?.position ?: position
+    if (position == null) return null
+    if (!snapEnabled) return Snapping.round(position)
+    return Snapping.round(snapNow(position)?.position ?: position)
   }
 
   internal fun cameraMoved(center: LatLon?, bearing: Double, zoom: Double) {
@@ -106,9 +123,11 @@ class MapController {
       val radius = Snapping.RADIUS_DP * density
       val at = m.projection.toScreenLocation(LatLng(position.lat, position.lon))
       val ids = layers.filter { it.id in visible }.flatMap { it.styleLayerIds }.toTypedArray()
-      if (ids.isEmpty()) return null
+      val own = drawing
+      if (ids.isEmpty() && own == null) return null
       val rect = RectF(at.x - radius, at.y - radius, at.x + radius, at.y + radius)
-      val shapes = m.queryRenderedFeatures(rect, *ids).mapNotNull { Snapping.shapeOf(it.toJson()) }
+      val rendered = if (ids.isEmpty()) emptyList() else m.queryRenderedFeatures(rect, *ids).mapNotNull { Snapping.shapeOf(it.toJson()) }
+      val shapes = if (own != null) rendered + own else rendered
       Snapping.nearest(
         at.x, at.y, shapes, radius,
         project = { p -> m.projection.toScreenLocation(LatLng(p.lat, p.lon)).let { it.x to it.y } },
