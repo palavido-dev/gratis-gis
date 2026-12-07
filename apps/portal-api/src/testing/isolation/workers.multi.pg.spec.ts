@@ -156,7 +156,7 @@ d('portal-worker on the restricted logins', () => {
     }
     resetTenancyModeForTests();
     await dropDatabase(TEST_URL!, DB);
-    await dropLockLogins(TEST_URL!, lock);
+    if (lock) await dropLockLogins(TEST_URL!, lock);
   });
 
   it('builds the indexes of two orgs from their own queued requests, and keeps each org\'s indexes through the other\'s build', async () => {
@@ -186,6 +186,9 @@ d('portal-worker on the restricted logins', () => {
     expect(await indexNames()).toEqual([nameA, nameB].sort());
     for (const row of results.rows) {
       expect(row.result.orphansDropped).toEqual([]);
+      // Each build ran as its own org: it saw its one layer, not the other org's.
+      expect(row.result.scannedItems).toBe(1);
+      expect(row.result.created).toHaveLength(1);
     }
   });
 
