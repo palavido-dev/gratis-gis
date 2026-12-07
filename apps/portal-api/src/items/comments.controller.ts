@@ -27,6 +27,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Public } from '../auth/public.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CommentsService } from './comments.service.js';
+import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 
 class CreateThreadDto {
   @IsString() @MinLength(1) @MaxLength(10_000) body!: string;
@@ -58,6 +59,7 @@ function assertUuid(name: string, value: string): void {
 
 @ApiTags('comments')
 @ApiBearerAuth()
+@GuestAllowed()
 @Controller('items/:itemId/comments')
 export class CommentsController {
   constructor(private readonly comments: CommentsService) {}
