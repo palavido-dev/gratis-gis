@@ -110,6 +110,8 @@ struct MapScreen: View {
     @State private var savedNote = false
     @State private var drafts: [DraftSummary] = []
     @State private var showDrafts = false
+    /// A draft picked in the sheet. The form opens only once the sheet has finished leaving, so the two never overlap.
+    @State private var reopen = SheetThenCover()
     @State private var locationHold: LocationHold?
     @State private var collectionRequiredM: Double?
     @Environment(\.scenePhase) private var scenePhase
@@ -200,16 +202,19 @@ struct MapScreen: View {
                 }
             }
         }
-        .sheet(isPresented: $showDrafts) {
+        .sheet(isPresented: $showDrafts, onDismiss: {
+            guard let id = reopen.sheetDismissed(), let support else { return }
+            Task {
+                captureError = nil
+                do { formModel = try await support.resumeDraft(id) } catch { captureError = error.localizedDescription }
+                await loadDrafts()
+            }
+        }) {
             if let support {
                 DraftsSheet(drafts: drafts,
                             open: { id in
+                                reopen.request(id)
                                 showDrafts = false
-                                Task {
-                                    captureError = nil
-                                    do { formModel = try await support.resumeDraft(id) } catch { captureError = error.localizedDescription }
-                                    await loadDrafts()
-                                }
                             },
                             discard: { id in
                                 Task { await support.discardDraft(id); await loadDrafts() }
@@ -655,6 +660,15 @@ private struct BasemapCard: View {
 }
 
 /// The unfinished features on a collection: tap one to carry on, swipe or press Discard to throw it away.
+/// Holds the pick made in a sheet until that sheet has gone, so a full-screen cover is never presented over one that is
+/// still leaving (which drew the form see-through over the map).
+struct SheetThenCover: Equatable {
+    private(set) var pending: String?
+    mutating func request(_ id: String) { pending = id }
+    /// Call from the sheet's onDismiss: the pick to open now, once.
+    mutating func sheetDismissed() -> String? { defer { pending = nil }; return pending }
+}
+
 struct DraftsSheet: View {
     let drafts: [DraftSummary]
     let open: (String) -> Void

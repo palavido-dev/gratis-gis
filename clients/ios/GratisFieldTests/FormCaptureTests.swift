@@ -178,3 +178,18 @@ final class FormCaptureTests: XCTestCase {
         XCTAssertNotNil(m.controller.blocked)
     }
 }
+
+/// Reopening a draft from the sheet: the form opens after the sheet has left, once, and only if a draft was picked.
+final class ReopenDraftTests: XCTestCase {
+    func testThePickWaitsForTheSheetToLeaveAndOpensOnce() {
+        var flow = SheetThenCover()
+        flow.request("d1")
+        XCTAssertEqual(flow.sheetDismissed(), "d1")
+        XCTAssertNil(flow.sheetDismissed())
+    }
+
+    func testClosingTheSheetWithoutAPickOpensNothing() {
+        var flow = SheetThenCover()
+        XCTAssertNil(flow.sheetDismissed())
+    }
+}

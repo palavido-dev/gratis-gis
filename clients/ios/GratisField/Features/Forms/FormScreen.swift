@@ -40,6 +40,7 @@ struct FormScreen: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .background(Contour.surface0.ignoresSafeArea())
         .confirmationDialog(
             String(localized: onDiscard == nil ? "edit_discard_title" : "form_discard_title"),
             isPresented: $confirmingDiscard,

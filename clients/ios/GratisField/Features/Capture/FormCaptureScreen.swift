@@ -38,6 +38,7 @@ struct FormCaptureScreen: View {
                     onDiscard: { Task { await model.discard(); onDone() } })
             }
         }
+        .background(Contour.surface0.ignoresSafeArea())
         .interactiveDismissDisabled()
         // Leaving any other way than Submit or Discard keeps the draft.
         .onDisappear { Task { await model.leave() } }
