@@ -33,8 +33,17 @@ function makeService(opts: { otherOrgIndexes: number; existing?: string[]; subla
     data: { version: 1, sourceLayerId: 'src', searchFields: [{ name: 'name' }] },
   };
   const prisma: Record<string, unknown> = {
-    $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
+    $queryRaw: jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join('?');
+      // The DDL goes through the owner-rights functions (RB-06 step 7).
+      if (sql.includes('gg_create_observation_text_index')) {
+        ddl.push(`CREATE INDEX ${String(values[0])} scope=${String(values[2])}`);
+        return [{ created: true }];
+      }
+      if (sql.includes('gg_drop_observation_index')) {
+        ddl.push(`DROP INDEX ${String(values[0])}`);
+        return [{ dropped: true }];
+      }
       if (sql.includes('LIKE ANY')) return [{ n: BigInt(opts.otherOrgIndexes) }];
       if (sql.includes('COUNT(*)')) return [{ count: 0n }];
       if (sql.includes('FROM pg_indexes')) {
@@ -100,7 +109,7 @@ describe('geocoder index rebuild', () => {
     expect(out.kept).toEqual([]);
     expect(out.dropped).toEqual([oldName]);
     expect(out.created).toEqual([geocoderIndexName(GEO, 'data_layer:src:L2', 'name')]);
-    expect(ddl.some((q) => q.includes("scope = 'data_layer:src:L2'"))).toBe(true);
+    expect(ddl.some((q) => q.includes('scope=data_layer:src:L2'))).toBe(true);
   });
 
   it('gives two long fields with the same start their own index names', () => {
@@ -126,18 +135,17 @@ describe('dropGeocoderIndexes', () => {
     const ddl: string[] = [];
     const dropped = await dropGeocoderIndexes(
       {
-        $queryRaw: (async () => [
-          { indexname: `${prefix}name` },
-          { indexname: `${prefix}bad"name` },
-        ]) as never,
-        $executeRawUnsafe: async (q: string) => {
-          ddl.push(q);
-          return 0;
-        },
+        $queryRaw: (async (strings: TemplateStringsArray, ...values: unknown[]) => {
+          if (strings.join('?').includes('gg_drop_observation_index')) {
+            ddl.push(`DROP INDEX ${String(values[0])}`);
+            return [{ dropped: true }];
+          }
+          return [{ indexname: `${prefix}name` }, { indexname: `${prefix}bad"name` }];
+        }) as never,
       },
       GEO,
     );
     expect(dropped).toEqual([`${prefix}name`]);
-    expect(ddl).toEqual([`DROP INDEX IF EXISTS "${prefix}name"`]);
+    expect(ddl).toEqual([`DROP INDEX ${prefix}name`]);
   });
 });

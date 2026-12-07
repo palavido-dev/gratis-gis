@@ -5,8 +5,10 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { parseIntEnv } from '../common/env.js';
+import { runAsSystem } from '../common/tenant-context.js';
 import type { DataLayerLayerShape } from './tables.service.js';
 import { readV3Layers } from './read-v3-layers.js';
+import { createObservationTextIndex, dropObservationIndex } from './observation-ddl.js';
 
 /**
  * Per-searchable-field trigram indexing for data_layer attribute
@@ -75,10 +77,20 @@ import { readV3Layers } from './read-v3-layers.js';
  *   per-partition CREATE INDEX CONCURRENTLY + ALTER INDEX ATTACH
  *   PARTITION dance, not CONCURRENTLY on the parent.
  *
+ * Who runs the DDL:
+ *
+ *   The CREATE and DROP INDEX statements are not sent by the app. They
+ *   run inside the owner-rights functions gg_create_observation_text_index
+ *   and gg_drop_observation_index (migration 20261207100000, see
+ *   observation-ddl.ts), because the restricted app login of a hosted
+ *   install cannot change tables. The function builds the same
+ *   statement shown above from validated pieces, and refuses a scope
+ *   whose item belongs to another org.
+ *
  * Transaction posture:
  *
- *   Every statement here runs through `this.prisma.$executeRawUnsafe`
- *   / `$queryRaw` on the base PrismaService client: one autocommit
+ *   Every statement here runs through `this.prisma.$queryRaw`
+ *   on the base PrismaService client: one autocommit
  *   statement per call, never inside prisma.$transaction. Callers
  *   (the worker, which runs the queued housekeeping builds; see
  *   search-index-jobs.service.ts) must keep it that way; index
@@ -207,29 +219,6 @@ export class DataLayerSearchIndexService {
     return null;
   }
 
-  /**
-   * The exact DDL. The expression `(attrs->>'<field>') gin_trgm_ops`
-   * must match the per-field predicate DataLayerEngine.searchFeatures
-   * emits, `(attrs->>${f}) ILIKE ${pattern}`, or the planner will not
-   * match the index to the query. gin_trgm_ops serves ILIKE (~~*)
-   * lookups. The partial WHERE keeps each index to one layer's rows,
-   * exactly like the geocoder's partial indexes: the query's own
-   * `scope = $1` lets the planner prove the predicate on its custom
-   * plans (partial indexes never match a generic plan, which keeps
-   * the custom plan cheaper, so the planner keeps choosing it).
-   */
-  static createIndexSql(name: string, field: string, scope: string): string {
-    return (
-      `CREATE INDEX IF NOT EXISTS "${name}" ON observation ` +
-      `USING gin ((attrs->>'${field.replace(/'/g, "''")}') gin_trgm_ops) ` +
-      `WHERE scope = '${scope.replace(/'/g, "''")}'`
-    );
-  }
-
-  static dropIndexSql(name: string): string {
-    return `DROP INDEX IF EXISTS "${name}"`;
-  }
-
   // ===============================================================
   // Reconcile one item's layers
   // ===============================================================
@@ -267,7 +256,7 @@ export class DataLayerSearchIndexService {
     out: SearchIndexReconcileResult,
     budget: FieldBudget,
   ): Promise<void> {
-    const desired = new Map<string, { field: string; sql: string }>();
+    const desired = new Map<string, { field: string }>();
     let layerCount = 0;
     for (const f of layer.fields ?? []) {
       if (f.searchable !== true) continue;
@@ -303,7 +292,6 @@ export class DataLayerSearchIndexService {
       const name = DataLayerSearchIndexService.indexName(scope, f.name);
       desired.set(name, {
         field: f.name,
-        sql: DataLayerSearchIndexService.createIndexSql(name, f.name, scope),
       });
     }
 
@@ -353,9 +341,7 @@ export class DataLayerSearchIndexService {
         );
         continue;
       }
-      await this.prisma.$executeRawUnsafe(
-        DataLayerSearchIndexService.dropIndexSql(r.indexname),
-      );
+      await dropObservationIndex(this.prisma, r.indexname);
       out.droppedInvalid.push(r.indexname);
       existing.delete(r.indexname);
     }
@@ -373,9 +359,7 @@ export class DataLayerSearchIndexService {
         );
         continue;
       }
-      await this.prisma.$executeRawUnsafe(
-        DataLayerSearchIndexService.dropIndexSql(name),
-      );
+      await dropObservationIndex(this.prisma, name);
       out.dropped.push(name);
     }
 
@@ -395,7 +379,7 @@ export class DataLayerSearchIndexService {
             await tx.$executeRawUnsafe(
               `SET LOCAL statement_timeout = ${INDEX_BUILD_TIMEOUT_MS}`,
             );
-            await tx.$executeRawUnsafe(d.sql);
+            await createObservationTextIndex(tx, name, d.field, scope);
           },
           {
             maxWait: 10_000,
@@ -485,7 +469,14 @@ export class DataLayerSearchIndexService {
       out.skippedFields.push(...r.skippedFields);
     }
 
-    out.orphansDropped = await this.dropOrphanIndexes();
+    // The sweep is install-wide: it must read every org's layers and may
+    // drop any org's stale index. buildForOrg itself runs as the org, so
+    // under a hosted install's row-level security the sweep would see
+    // only that org's layers, take every other org's indexes for orphans
+    // and be refused by the index functions. Run it as system work.
+    out.orphansDropped = await runAsSystem('search-index:orphan-sweep', () =>
+      this.dropOrphanIndexes(),
+    );
     out.durationMs = Date.now() - start;
     return out;
   }
@@ -531,9 +522,17 @@ export class DataLayerSearchIndexService {
         DataLayerSearchIndexService.INDEX_NAME_PREFIX.length + 17,
       );
       if (knownScopeHashes.has(scopeHash)) continue;
-      await this.prisma.$executeRawUnsafe(
-        DataLayerSearchIndexService.dropIndexSql(r.indexname),
-      );
+      try {
+        await dropObservationIndex(this.prisma, r.indexname);
+      } catch (err) {
+        // One refused or failed drop must not end the sweep.
+        this.log.warn(
+          `search-index: could not drop orphan ${r.indexname}: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+        continue;
+      }
       dropped.push(r.indexname);
       this.log.log(`search-index: dropped orphan ${r.indexname}`);
     }
