@@ -48,3 +48,19 @@ export function withFieldRenamed(data: unknown, layerId: string, from: string, t
     }),
   };
 }
+
+/**
+ * The row's properties after a rename moves `from` to `to`. A row that
+ * already holds `to` (written after the schema moved, in a resumed
+ * rename) keeps that newer value and only loses the old name.
+ */
+export function moveFieldValue(
+  props: Record<string, unknown>,
+  from: string,
+  to: string,
+): Record<string, unknown> {
+  const out = { ...props };
+  if (!Object.prototype.hasOwnProperty.call(out, to)) out[to] = props[from];
+  delete out[from];
+  return out;
+}

@@ -2170,7 +2170,14 @@ export class DataLayerFeaturesController {
     @Param('layerId') layerId: string,
     @Body() body: RenameFieldDto,
   ) {
-    const { isTable, item, layer } = await this.assertV3Layer(user, itemId, layerId, 'write');
+    const { isTable, item, layer, scope } = await this.assertV3Layer(user, itemId, layerId, 'write');
+    // A rename rewrites every row of the layer, so it is for people whose
+    // write access is not limited to their own rows or to an area.
+    if (scope.rowScope === 'own' || scope.geoLimit) {
+      throw new ForbiddenException(
+        'Renaming a field changes every row, so it needs unrestricted edit access to the layer.',
+      );
+    }
     const layerFields = layer.fields ?? [];
     // A save that stopped partway leaves the new name in the schema and
     // some rows under the old one; the same request then finishes the job.

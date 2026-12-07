@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { renameProblem, withFieldRenamed } from './field-rename.js';
+import { moveFieldValue, renameProblem, withFieldRenamed } from './field-rename.js';
 
 describe('field rename', () => {
   const fields = [{ name: 'old_name' }, { name: 'other' }];
@@ -30,5 +30,9 @@ describe('field rename', () => {
     const out = withFieldRenamed(data, 'a', 'old_name', 'new_name') as { layers: Array<Record<string, unknown>> };
     expect(out.layers[0]!.relatedSortField).toBe('new_name');
     expect(out.layers[0]!.relatedSummaryField).toBe('other');
+  });
+  it('moves the value, but never overwrites a newer value under the new name', () => {
+    expect(moveFieldValue({ a: 1, k: 'x' }, 'a', 'b')).toEqual({ b: 1, k: 'x' });
+    expect(moveFieldValue({ a: 1, b: 2 }, 'a', 'b')).toEqual({ b: 2 });
   });
 });

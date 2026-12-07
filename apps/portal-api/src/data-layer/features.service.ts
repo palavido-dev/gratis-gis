@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { moveFieldValue } from './field-rename.js';
 import {
   BadRequestException,
   ConflictException,
@@ -3017,8 +3018,7 @@ export class DataLayerFeaturesService {
         const batch = todo.slice(i, i + RENAME_FIELD_BATCH);
         const rows = batch.map((f) => {
           const props = stripUnderscoreKeys(f.properties as Record<string, unknown>);
-          const moved = { ...props, [args.to]: props[args.from] };
-          delete moved[args.from];
+          const moved = moveFieldValue(props, args.from, args.to);
           return {
             itemId: args.itemId,
             layerId: args.layerId,
