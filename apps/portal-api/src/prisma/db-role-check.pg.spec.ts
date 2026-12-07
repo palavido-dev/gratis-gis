@@ -57,7 +57,7 @@ d('database role split', () => {
     await owner.query('CREATE TABLE item (id int PRIMARY KEY)');
     // The multi-mode boot also checks that the lock is on.
     await owner.query('ALTER TABLE item ENABLE ROW LEVEL SECURITY');
-    await owner.query('CREATE POLICY item_p ON item USING (false)');
+    await owner.query('CREATE POLICY item_p ON item USING (true) WITH CHECK (true)');
     await owner.end();
     const run = spawnSync(
       'bash',
@@ -215,12 +215,12 @@ d('database role split', () => {
         // Nothing locked at all, and no policy to point at.
         await owner.query('DROP POLICY item_p ON item');
         await expect(boot(appUrl, 'multi', sysUrl)).rejects.toThrow(/no table in the public schema/);
-        await owner.query('CREATE POLICY item_p ON item USING (false)');
+        await owner.query('CREATE POLICY item_p ON item USING (true) WITH CHECK (true)');
         await owner.query('ALTER TABLE item ENABLE ROW LEVEL SECURITY');
         await expect(boot(appUrl, 'multi', sysUrl)).resolves.toBeUndefined();
       } finally {
         await owner.query('DROP POLICY IF EXISTS item_p ON item');
-        await owner.query('CREATE POLICY item_p ON item USING (false)');
+        await owner.query('CREATE POLICY item_p ON item USING (true) WITH CHECK (true)');
         await owner.query('ALTER TABLE item ENABLE ROW LEVEL SECURITY');
         await owner.end();
       }
