@@ -122,8 +122,7 @@ struct AccountScreen: View {
         }
         .scrollContentBackground(.hidden)
         .background(Contour.surface0)
-        .navigationTitle("screen_account")
-        .navigationBarTitleDisplayMode(.inline)
+        .fieldScreen(title: String(localized: "screen_account"))
         .task {
             if let v = settings.gpsRequiredM { gpsText = Self.format(v) }
             storage = await model.storageReport()

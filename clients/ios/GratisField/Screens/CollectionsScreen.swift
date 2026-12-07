@@ -10,42 +10,57 @@ struct CollectionsScreen: View {
     @EnvironmentObject private var list: CollectionsViewModel
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if list.catalogue.offline {
-                    Banner("collections_offline_catalogue", tone: .warn, systemImage: "icloud.slash")
-                        .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
-                }
-                if let error = list.catalogue.error {
-                    Banner(verbatim: error, tone: .danger, systemImage: "exclamationmark.triangle")
-                        .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
-                }
-                if list.catalogue.collections.isEmpty && !list.busy {
-                    Text("collections_empty").font(FieldFont.body).foregroundStyle(Contour.muted)
-                        .padding(Spacing.gutter)
-                }
-                ForEach(list.catalogue.collections) { item in
-                    CollectionCard(item: item,
-                                   open: { router.push(item.downloaded ? .map(collectionId: item.id) : .collection(id: item.id)) },
-                                   manage: { router.push(.collection(id: item.id)) })
-                    Divider().overlay(Contour.border)
+        VStack(spacing: 0) {
+            topRow
+            Text("screen_collections").font(FieldFont.display).foregroundStyle(Contour.ink)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s4)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if list.catalogue.offline {
+                        Banner("collections_offline_catalogue", tone: .warn, systemImage: FieldIcons.cloudOff)
+                            .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
+                    }
+                    if let error = list.catalogue.error {
+                        Banner(verbatim: error, tone: .danger, systemImage: FieldIcons.alertTriangle)
+                            .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
+                    }
+                    if list.catalogue.collections.isEmpty && !list.busy {
+                        Text("collections_empty").font(FieldFont.body).foregroundStyle(Contour.muted)
+                            .padding(Spacing.gutter)
+                    }
+                    ForEach(list.catalogue.collections) { item in
+                        CollectionCard(item: item,
+                                       open: { router.push(item.downloaded ? .map(collectionId: item.id) : .collection(id: item.id)) },
+                                       manage: { router.push(.collection(id: item.id)) })
+                        Rectangle().fill(Contour.border).frame(height: 1)
+                    }
                 }
             }
+            .refreshable { await list.reload() }
         }
-        .refreshable { await list.reload() }
         .background(Contour.surface0)
-        .navigationTitle("screen_collections")
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button { router.push(.account) } label: { Image(systemName: "person.crop.circle") }
-                    .accessibilityLabel(Text("collections_account"))
-            }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button { router.push(.outbox) } label: { Image(systemName: "tray.and.arrow.up") }
-                    .accessibilityLabel(Text("screen_outbox"))
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .task { await list.reload() }
+    }
+
+    /// The account button at the left and the Outbox at the right, as on Android (28 pt icons in 48 pt targets).
+    private var topRow: some View {
+        HStack {
+            Button { router.push(.account) } label: {
+                FieldIcon(FieldIcons.account, size: 28).foregroundStyle(Contour.accent)
+                    .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+            }
+            .accessibilityLabel(Text("collections_account"))
+            Spacer()
+            Button { router.push(.outbox) } label: {
+                FieldIcon(FieldIcons.cloudUpload, size: 28).foregroundStyle(Contour.accent)
+                    .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+            }
+            .accessibilityLabel(Text("screen_outbox"))
+        }
+        .padding(.horizontal, Spacing.s4)
     }
 }
 
@@ -62,7 +77,7 @@ private struct CollectionCard: View {
             ZStack(alignment: .bottomTrailing) {
                 RoundedRectangle(cornerRadius: Radius.md).fill(Contour.surface2)
                     .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.border, lineWidth: 1))
-                    .overlay(Image(systemName: "list.clipboard").font(.title2).foregroundStyle(Contour.accent))
+                    .overlay(FieldIcon(FieldIcons.clipboardList, size: 28).foregroundStyle(Contour.accent))
                     .frame(width: 96, height: 64)
                 Circle().fill(Contour.surface0).frame(width: 16, height: 16)
                     .overlay(Circle().fill(item.downloaded ? Contour.success : Contour.muted.opacity(0.5)).padding(2))
@@ -74,16 +89,16 @@ private struct CollectionCard: View {
                 HStack(spacing: Spacing.s8) {
                     StatusChip(text: item.downloaded ? "collections_state_on" : "collections_state_off",
                                tone: item.downloaded ? .success : .neutral,
-                               systemImage: item.downloaded ? "checkmark" : "icloud.slash")
+                               icon: item.downloaded ? FieldIcons.check : FieldIcons.cloudOff)
                     Button(action: manage) {
-                        StatusChip(text: "collections_manage_chip", tone: .neutral, systemImage: "square.3.layers.3d")
+                        StatusChip(text: "collections_manage_chip", tone: .neutral, icon: FieldIcons.layers)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("collections_manage"))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right").foregroundStyle(Contour.muted).accessibilityHidden(true)
+            FieldIcon(FieldIcons.chevronRight).foregroundStyle(Contour.muted)
         }
         .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s12)
         .contentShape(Rectangle())

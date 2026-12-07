@@ -88,7 +88,10 @@ struct Banner<Action: View>: View {
 
     var body: some View {
         HStack(spacing: Spacing.s12) {
-            Image(systemName: systemImage).foregroundStyle(tone.text).accessibilityHidden(true)
+            Group {
+                if systemImage.hasPrefix("lucide_") { FieldIcon(systemImage, size: 22) } else { Image(systemName: systemImage) }
+            }
+            .foregroundStyle(tone.text).accessibilityHidden(true)
             Group {
                 if let verbatim { Text(verbatim: verbatim) } else { Text(text) }
             }
@@ -198,19 +201,33 @@ struct FieldHeader<Actions: View>: View {
     }
 }
 
-extension View {
-    /// Put the field header above this screen in place of the system navigation bar. The swipe-back gesture still works.
-    func fieldScreen<Actions: View>(title: String, onBack: (() -> Void)? = nil, @ViewBuilder actions: @escaping () -> Actions) -> some View {
+private struct FieldScreenModifier<Actions: View>: ViewModifier {
+    let title: String
+    let showsBack: Bool
+    var onBack: (() -> Void)?
+    @ViewBuilder let actions: () -> Actions
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
         VStack(spacing: 0) {
-            FieldHeader(title: title, onBack: onBack, actions: actions)
-            self.frame(maxWidth: .infinity, maxHeight: .infinity)
+            FieldHeader(title: title, onBack: showsBack ? (onBack ?? { dismiss() }) : nil, actions: actions)
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .toolbar(.hidden, for: .navigationBar)
         .background(SwipeBackEnabler())
     }
+}
 
-    func fieldScreen(title: String, onBack: (() -> Void)? = nil) -> some View {
-        fieldScreen(title: title, onBack: onBack) { EmptyView() }
+extension View {
+    /// Put the field header above this screen in place of the system navigation bar: a teal back arrow (it goes back
+    /// unless `onBack` says otherwise), a bold one-line title, and the actions on the right. Swipe-back still works.
+    func fieldScreen<Actions: View>(title: String, showsBack: Bool = true, onBack: (() -> Void)? = nil,
+                                    @ViewBuilder actions: @escaping () -> Actions) -> some View {
+        modifier(FieldScreenModifier(title: title, showsBack: showsBack, onBack: onBack, actions: actions))
+    }
+
+    func fieldScreen(title: String, showsBack: Bool = true, onBack: (() -> Void)? = nil) -> some View {
+        fieldScreen(title: title, showsBack: showsBack, onBack: onBack) { EmptyView() }
     }
 }
 
