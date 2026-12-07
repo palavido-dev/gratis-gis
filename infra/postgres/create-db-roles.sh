@@ -37,9 +37,10 @@
 # Run-time DDL on the app login: search index and geocoder index builds
 # work, because they run inside owner-rights functions
 # (gg_create_observation_text_index, gg_drop_observation_index). The old
-# per-item feature tables ("v2" feature services) are not moved yet and
-# still need the owner login. Until they are, a hosted install cannot
-# use them.
+# per-item feature tables ("fs_" tables, data layer versions 1 and 2) are
+# switched off in multi mode: their routes answer 404 and a data layer
+# must be version 3, so no DDL for them runs on the app login. Partition
+# maintenance, backup and restore use the owner login.
 #
 # Default privileges are set for the role that owns the schema's
 # tables (the owner of _prisma_migrations, else the database owner),
