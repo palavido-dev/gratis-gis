@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+/// The sheet a tap on a feature opens: a pinned header (title, layer, coordinates, Queued pill, Close), the fields as
+/// a label over a large value, and the last-edited line. Android's `FeatureDetailsSheet`, read side. The actions
+/// (Edit, Move, Navigate, Delete) come with their own slices.
+struct FeatureDetailsSheet: View {
+    let details: FeatureDetails
+    let onClose: () -> Void
+    @State private var fieldsOpen = true
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if details.queued {
+                        Text("details_queued_note").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                    }
+                    section
+                    if let line = lastEdited {
+                        Text(verbatim: line).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                            .padding(Spacing.s16)
+                    }
+                }
+            }
+        }
+        .background(Contour.surface1.ignoresSafeArea())
+    }
+
+    private var header: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: Spacing.s8) {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text(verbatim: details.title).font(FieldFont.title).foregroundStyle(Contour.ink).lineLimit(3)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(verbatim: details.subtitle).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                    if let c = details.coordinates {
+                        Text(verbatim: c).font(FieldFont.mono).foregroundStyle(Contour.muted)
+                    }
+                    if details.queued {
+                        StatusChip(text: "details_queued", tone: .warn).padding(.top, Spacing.s4)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: onClose) {
+                    FieldIcon(FieldIcons.x).foregroundStyle(Contour.ink)
+                        .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+                }
+                .accessibilityLabel(Text("details_close"))
+            }
+            .padding(.leading, Spacing.s16).padding(.trailing, Spacing.s4).padding(.top, Spacing.s12).padding(.bottom, Spacing.s12)
+            Rectangle().fill(Contour.border).frame(height: 1)
+        }
+    }
+
+    private var section: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { fieldsOpen.toggle() } label: {
+                HStack {
+                    Text("details_fields").font(FieldFont.title).foregroundStyle(Contour.ink)
+                    Spacer()
+                    FieldIcon(fieldsOpen ? FieldIcons.chevronDown : FieldIcons.chevronRight).foregroundStyle(Contour.muted)
+                }
+                .padding(.horizontal, Spacing.s16).frame(minHeight: 56)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(fieldsOpen ? "details_collapse" : "details_expand"))
+            if fieldsOpen {
+                ForEach(details.fields) { f in
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Text(verbatim: f.label).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        Text(verbatim: f.value).font(FieldFont.body).foregroundStyle(Contour.ink)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.horizontal, Spacing.s16).padding(.vertical, Spacing.s12)
+                    Rectangle().fill(Contour.border).frame(height: 1).padding(.leading, Spacing.s16)
+                }
+            }
+        }
+    }
+
+    private var lastEdited: String? {
+        guard let stamp = details.lastEditedAt, let date = DraftSummary.date(stamp) else { return nil }
+        return String(format: String(localized: "details_last_edited"), date.formatted(date: .abbreviated, time: .shortened))
+    }
+}

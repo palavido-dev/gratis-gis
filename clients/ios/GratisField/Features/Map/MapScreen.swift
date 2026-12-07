@@ -110,6 +110,7 @@ struct MapScreen: View {
     @State private var savedNote = false
     @State private var drafts: [DraftSummary] = []
     @State private var showDrafts = false
+    @State private var shown: FeatureDetails?
     /// A draft picked in the sheet. The form opens only once the sheet has finished leaving, so the two never overlap.
     @State private var reopen = SheetThenCover()
     @State private var locationHold: LocationHold?
@@ -140,7 +141,8 @@ struct MapScreen: View {
                 ZStack(alignment: .top) {
                     MapLibreView(content: content, choice: choice, visible: model.visible, zoomRequest: model.zoomRequest,
                                  command: model.cameraCommand, leftHanded: settings.leftHanded, sketchJSON: sketchJSON,
-                                 onBearingChange: { model.compass.bearing = $0 }) { model.center = $0 }
+                                 onBearingChange: { model.compass.bearing = $0 },
+                                 onFeatureTap: { layerId, globalId in openDetails(layerId: layerId, globalId: globalId) }) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
                     if let capture, let support {
@@ -223,6 +225,10 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
+        .sheet(item: Binding(get: { shown.map { DetailsItem(details: $0) } }, set: { if $0 == nil { shown = nil } })) { item in
+            FeatureDetailsSheet(details: item.details) { shown = nil }
+                .presentationDetents([.medium, .large])
+        }
         .sheet(isPresented: $showLayers) {
             if case .ready(let content) = model.state {
                 LayersSheet(content: content, model: model, online: connectivity.online, previews: previews)
@@ -244,6 +250,12 @@ struct MapScreen: View {
         .onChange(of: app.syncGeneration) { _ in
             Task { await model.reloadContent() }
         }
+    }
+
+    /// A tap on a feature, unless a new one is being placed (the map is for placing then).
+    private func openDetails(layerId: String, globalId: String) {
+        guard capture?.phase == .idle || capture == nil, let support, case .ready(let content) = model.state else { return }
+        Task { shown = await support.details(content.collectionId, layerId, globalId) }
     }
 
     private func loadDrafts() async {
@@ -366,6 +378,8 @@ struct CaptureSupport {
     /// Send the outbox in the background (a capture was just queued).
     let syncSoon: () -> Void
     let userRequiredM: @MainActor () -> Double?
+    /// The details of a tapped feature, read from the device (a sent one or one still in the outbox).
+    let details: (_ collectionId: String, _ layerId: String, _ globalId: String) async -> FeatureDetails?
 }
 
 /// One row of the Drafts list.
@@ -388,6 +402,8 @@ struct MapLibreView: UIViewRepresentable {
     /// What capture is drawing (`CaptureSketch`), or the empty collection.
     var sketchJSON = CaptureSketch.empty
     var onBearingChange: (Double) -> Void = { _ in }
+    /// A tap on a feature: the layer's id (`MapLayerSpec.id`) and the feature's global id.
+    var onFeatureTap: (String, String) -> Void = { _, _ in }
     let onCenterChange: (LatLon) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -399,6 +415,10 @@ struct MapLibreView: UIViewRepresentable {
         view.automaticallyAdjustsContentInset = false
         Self.placeOrnaments(on: view, atLeft: !leftHanded)
         context.coordinator.apply(choice: choice, to: view)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
+        // MapLibre's own single-tap recogniser (for its annotations) must not swallow ours.
+        for other in view.gestureRecognizers ?? [] where other is UITapGestureRecognizer { tap.require(toFail: other) }
+        view.addGestureRecognizer(tap)
         return view
     }
 
@@ -489,6 +509,20 @@ struct MapLibreView: UIViewRepresentable {
                 guard let text = parent.content.geoJson[spec.id], let source = style.source(withIdentifier: spec.sourceId) as? MLNShapeSource,
                       let shape = try? MLNShape(data: Data(text.utf8), encoding: String.Encoding.utf8.rawValue) else { continue }
                 source.shape = shape
+            }
+        }
+
+        /// The nearest feature under the finger, in the topmost visible layer; a 22 pt box so a small point is easy to hit.
+        @objc func tapped(_ gesture: UITapGestureRecognizer) {
+            guard gesture.state == .ended, let view = gesture.view as? MLNMapView else { return }
+            let at = gesture.location(in: view)
+            let box = CGRect(x: at.x - 22, y: at.y - 22, width: 44, height: 44)
+            for spec in parent.content.layers where parent.visible.contains(spec.id) {
+                let hits = view.visibleFeatures(in: box, styleLayerIdentifiers: Set(spec.styleLayerIds))
+                if let hit = hits.first(where: { $0.identifier != nil }), let id = hit.identifier {
+                    parent.onFeatureTap(spec.id, "\(id)")
+                    return
+                }
             }
         }
 
@@ -670,6 +704,8 @@ struct SheetThenCover: Equatable {
     mutating func sheetDismissed() -> String? { defer { pending = nil }; return pending }
 }
 
+struct DetailsItem: Identifiable { let details: FeatureDetails; var id: String { details.globalId } }
+
 struct DraftsSheet: View {
     let drafts: [DraftSummary]
     let open: (String) -> Void
@@ -698,11 +734,14 @@ struct DraftsSheet: View {
 }
 
 extension DraftSummary {
-    static func when(_ stamp: String) -> String {
+    static func date(_ stamp: String) -> Date? {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date = f.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
-        guard let date else { return stamp }
+        return f.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
+    }
+
+    static func when(_ stamp: String) -> String {
+        guard let date = date(stamp) else { return stamp }
         return date.formatted(date: .abbreviated, time: .shortened)
     }
 }

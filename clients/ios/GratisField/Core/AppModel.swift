@@ -153,6 +153,28 @@ final class AppModel: ObservableObject {
                 let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
+            details: { collectionId, layerId, globalId in
+                // `layerId` is `dataLayerId/layerKey`; a layer key never holds a slash.
+                guard let slash = layerId.lastIndex(of: "/") else { return nil }
+                let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
+                guard let layer = try? await db.layers(collectionId: collectionId).first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey })
+                else { return nil }
+                let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).last {
+                    $0.globalId == globalId && $0.dataLayerId == dataLayerId && $0.layerKey == layerKey && $0.op != "delete"
+                }
+                var props = queued?.propertiesJson.flatMap { JSONValue.parse($0) }
+                var geometry = queued?.geometryJson.flatMap { JSONValue.parse($0) }
+                if queued == nil || props == nil {
+                    guard let row = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId),
+                          let feature = JSONValue.parse(row.featureJson) else { return queued == nil ? nil : FeatureDetails.build(
+                            globalId: globalId, layerLabel: layer.label, fieldsJson: layer.fieldsJson, properties: nil, geometry: geometry,
+                            queued: true, lastEditedAt: queued?.queuedAt) }
+                    props = feature["properties"]
+                    geometry = geometry ?? feature["geometry"]
+                }
+                return FeatureDetails.build(globalId: globalId, layerLabel: layer.label, fieldsJson: layer.fieldsJson, properties: props,
+                                            geometry: geometry, queued: queued != nil, lastEditedAt: queued?.queuedAt)
+            },
             drafts: { [weak self] collectionId in
                 guard let self, let scope = await self.accountScope() else { return [] }
                 let layers = (try? await db.layers(collectionId: collectionId)) ?? []
