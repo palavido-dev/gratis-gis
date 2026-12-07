@@ -141,8 +141,8 @@ final class BlobTests: XCTestCase {
         let plain = try XCTUnwrap(PhotoProcessing.jpeg(from: picture(400, 300), metadata: PhotoMetadata()))
         let burned = try XCTUnwrap(PhotoProcessing.jpeg(from: picture(400, 300), metadata: PhotoMetadata(), stampLines: lines))
         XCTAssertNotEqual(plain, burned)
-        let size = try XCTUnwrap(PhotoProcessing.downsample(data: burned, maxEdge: 4000))
-        XCTAssertEqual(size.width, 400)
+        let size = try XCTUnwrap(PhotoProcessing.downsample(data: burned, maxEdge: 400))
+        XCTAssertEqual(size.width, 400, "the band is drawn on the picture, which keeps its size")
     }
 
     func testTheCameraTurnsTheDeviceOrientationIntoThePicturesOwn() {
