@@ -975,6 +975,7 @@ def test_tenancy_config_error(monkeypatch):
     monkeypatch.setenv("GRATIS_TENANCY", "multi")
     assert runner.tenancy_config_error() is None
     monkeypatch.setenv("SYSTEM_DATABASE_URL", "  ")
+    assert "SYSTEM_DATABASE_URL" in runner.tenancy_config_error()
     monkeypatch.delenv("GRATIS_TENANCY")
     assert runner.tenancy_config_error() is None
     monkeypatch.setenv("GRATIS_TENANCY", "mutli")

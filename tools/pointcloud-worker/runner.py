@@ -4014,7 +4014,13 @@ def tenancy_config_error() -> str | None:
     if mode not in ("", "single", "multi"):
         return f'GRATIS_TENANCY is "{raw}". It must be "single" or "multi", or left unset.'
     if mode == "multi":
-        return None
+        if os.environ.get("SYSTEM_DATABASE_URL", "").strip():
+            return None
+        return (
+            "GRATIS_TENANCY is multi but SYSTEM_DATABASE_URL is empty. "
+            "The worker would run on the restricted app login and could not "
+            "see other orgs' jobs. Set SYSTEM_DATABASE_URL."
+        )
     stray = [
         k for k in ("SYSTEM_DATABASE_URL", "CLOUD_BASE_DOMAIN")
         if os.environ.get(k, "").strip()
