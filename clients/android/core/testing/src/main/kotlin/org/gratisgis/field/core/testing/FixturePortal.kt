@@ -68,6 +68,10 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   /** Everything the portal has been asked for since [reset]. */
   val requests: List<Recorded> get() = log.toList()
 
+  /** When true the catalogue also lists the form-only collection ([Ids.FORM_COLLECTION]): no map, one table. */
+  @Volatile
+  var formFirstCollection: Boolean = false
+
   /** While true every request fails like a dead connection (airplane mode). */
   @Volatile
   var networkDown: Boolean = false
@@ -87,6 +91,9 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
     const val MAP = "00000000-0000-4000-8000-0000000000a1"
     const val DATA_LAYER = "00000000-0000-4000-8000-0000000000d1"
     const val FORM = "00000000-0000-4000-8000-0000000000f1"
+    const val FORM_COLLECTION = "00000000-0000-4000-8000-0000000000c2"
+    const val FORM_DATA_LAYER = "00000000-0000-4000-8000-0000000000d2"
+    const val FORM_LAYER_KEY = "responses"
     const val AREA = "area-1"
     const val PACKAGE = "pkg-1"
     val LAYER_KEYS = listOf("points", "lines", "polygons")
@@ -101,6 +108,7 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
     conflicts.clear()
     liveFeatures.clear()
     networkDown = false
+    formFirstCollection = false
   }
 
   /**
@@ -166,7 +174,14 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
       method == "GET" && path == "${realm}.well-known/openid-configuration" -> ok(resource("openid-configuration.json"))
       method == "POST" && path == "${realm}protocol/openid-connect/token" -> ok(tokenResponse())
       method == "GET" && path == "/api/items" ->
-        ok(resource(if (request.url.parameters["type"] == "basemap") "items-basemaps.json" else "items-collections.json"))
+        ok(
+          when {
+            request.url.parameters["type"] == "basemap" -> resource("items-basemaps.json")
+            formFirstCollection ->
+              resource("items-collections.json").trimEnd().removeSuffix("]") + "," + resource("item-formfirst-collection.json") + "]"
+            else -> resource("items-collections.json")
+          },
+        )
       path.startsWith("/api/items/") -> itemsRoute(request, method, path.removePrefix("/api/items/"))
       method == "POST" && path == "/api/storage/presign-upload" -> ok(presign())
       method == "PUT" && path.startsWith("/storage/upload/") -> respond("", HttpStatusCode.OK)
@@ -184,6 +199,8 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
         Ids.MAP -> ok(resource("item-map.json"))
         Ids.DATA_LAYER -> ok(resource("item-datalayer.json"))
         Ids.FORM -> ok(resource("item-form.json"))
+        Ids.FORM_COLLECTION -> ok(resource("item-formfirst-collection.json"))
+        Ids.FORM_DATA_LAYER -> ok(resource("item-formfirst-datalayer.json"))
         else -> refuse(404, "No item $id")
       }
     }
@@ -193,11 +210,14 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
     if (method == "GET" && parts.size == 4 && parts[1] == "offline-packages" && parts[3] == "file" && id == Ids.COLLECTION) {
       return respond(basemapBytes(), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/octet-stream"))
     }
-    if (id == Ids.DATA_LAYER && parts.size >= 4 && parts[1] == "layers") {
+    if ((id == Ids.DATA_LAYER || id == Ids.FORM_DATA_LAYER) && parts.size >= 4 && parts[1] == "layers") {
       val key = parts[2]
-      if (key !in Ids.LAYER_KEYS) return refuse(404, "No layer $key")
+      val keys = if (id == Ids.DATA_LAYER) Ids.LAYER_KEYS else listOf(Ids.FORM_LAYER_KEY)
+      if (key !in keys) return refuse(404, "No layer $key")
       val tail = parts.drop(3)
-      if (method == "GET" && tail == listOf("geojson")) return ok(resource("layer-$key-geojson.json"))
+      if (method == "GET" && tail == listOf("geojson")) {
+        return ok(if (id == Ids.DATA_LAYER) resource("layer-$key-geojson.json") else """{"type":"FeatureCollection","features":[]}""")
+      }
       if (method == "GET" && tail == listOf("delta")) return ok(resource("layer-delta.json"))
       if (method == "POST" && tail == listOf("features")) return ok(insertResponse(request))
       if (method == "GET" && tail == listOf("features")) {

@@ -1,0 +1,26 @@
+{
+  "id": "00000000-0000-4000-8000-0000000000d2",
+  "title": "Fixture check-ins",
+  "type": "data_layer",
+  "updatedAt": "2026-11-30T12:00:00.000Z",
+  "data": {
+    "version": 3,
+    "layers": [
+      {
+        "id": "responses",
+        "label": "Crew check-ins",
+        "name": "responses",
+        "fields": [
+          { "name": "name", "type": "string", "label": "Name", "nullable": true },
+          { "name": "count", "type": "number", "label": "Count", "nullable": true },
+          { "name": "kind", "type": "string", "label": "Kind", "nullable": true },
+          { "name": "surveyed", "type": "date", "label": "Surveyed", "nullable": true }
+        ],
+        "editingEnabled": true,
+        "attachmentsEnabled": false,
+        "editingPolicy": "all-rows",
+        "featureCount": 0
+      }
+    ]
+  }
+}
