@@ -532,6 +532,14 @@ export class GeocodingService {
         'Geocoding service source must be a data_layer.',
       );
     }
+    // The build locks the shared table for the layer's rows, so it is only
+    // done for a layer of the caller's own org, even when another org's
+    // public layer is readable.
+    if (source.orgId !== item.orgId) {
+      throw new ForbiddenException(
+        'Search indexes can only be built for a layer in your own organization.',
+      );
+    }
     const sublayerId = this.resolveSublayerId(source, config);
     if (!sublayerId) {
       throw new BadRequestException(

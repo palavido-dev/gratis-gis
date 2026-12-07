@@ -45,7 +45,7 @@ CREATE OR REPLACE FUNCTION gg_ddl_unrestricted_caller()
         AND (
           r.rolsuper
           OR r.rolbypassrls
-          OR r.oid = (SELECT c.relowner FROM pg_class c WHERE c.oid = 'public.observation'::regclass)
+          OR pg_has_role(r.oid, (SELECT c.relowner FROM pg_class c WHERE c.oid = 'public.observation'::regclass), 'USAGE')
         )
     )
   $$;
@@ -62,7 +62,7 @@ DECLARE
   v_item uuid;
 BEGIN
   IF p_scope IS NULL
-     OR p_scope !~ '^data_layer:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[A-Za-z0-9_.-]{1,128}$' THEN
+     OR p_scope !~ '^data_layer:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[^'':\\\u0001-\u001f\u007f]{1,128}$' THEN
     RETURN false;
   END IF;
   IF v_ctx = 'org' THEN
@@ -104,6 +104,12 @@ BEGIN
   END IF;
   IF NOT gg_ddl_scope_allowed(p_scope) THEN
     RAISE EXCEPTION 'gg_create_observation_text_index: not permitted for this layer' USING ERRCODE = '42501';
+  END IF;
+  -- A search index name is derived from its scope and field, so a caller
+  -- cannot park an index under another layer's name.
+  IF p_name LIKE 'idx_ggs\_%'
+     AND p_name <> 'idx_ggs_' || left(md5(p_scope), 16) || '_' || left(md5(p_field), 16) THEN
+    RAISE EXCEPTION 'gg_create_observation_text_index: name does not match the layer and field' USING ERRCODE = '22023';
   END IF;
 
   v_existed := to_regclass(format('public.%I', p_name)) IS NOT NULL;

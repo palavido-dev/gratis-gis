@@ -24,7 +24,12 @@ function user(orgRole: 'contributor' | 'admin'): AuthUser {
   return { id: 'u1', orgId: ORG, orgRole } as unknown as AuthUser;
 }
 
-function makeService(opts: { otherOrgIndexes: number; existing?: string[]; sublayer?: string }) {
+function makeService(opts: {
+  otherOrgIndexes: number;
+  existing?: string[];
+  sublayer?: string;
+  sourceOrg?: string;
+}) {
   const ddl: string[] = [];
   const geocoder = {
     id: GEO,
@@ -62,7 +67,7 @@ function makeService(opts: { otherOrgIndexes: number; existing?: string[]; subla
     prisma as never,
     {
       get: async (_u: unknown, id: string) =>
-        id === GEO ? geocoder : { id: 'src', type: 'data_layer', data: {} },
+        id === GEO ? geocoder : { id: 'src', orgId: opts.sourceOrg ?? ORG, type: 'data_layer', data: {} },
     } as never,
     { canAdmin: () => true } as never,
   );
@@ -110,6 +115,12 @@ describe('geocoder index rebuild', () => {
     expect(out.dropped).toEqual([oldName]);
     expect(out.created).toEqual([geocoderIndexName(GEO, 'data_layer:src:L2', 'name')]);
     expect(ddl.some((q) => q.includes('scope=data_layer:src:L2'))).toBe(true);
+  });
+
+  it('refuses a source layer of another org before any DDL, with a plain message', async () => {
+    const { svc, ddl } = makeService({ otherOrgIndexes: 0, sourceOrg: 'org-2' });
+    await expect(svc.rebuildIndexes(user('admin'), GEO)).rejects.toThrow(/your own organization/);
+    expect(ddl).toHaveLength(0);
   });
 
   it('gives two long fields with the same start their own index names', () => {

@@ -285,10 +285,8 @@ d('owner-rights index DDL functions', () => {
       ['not a layer scope', 'item:abc:def'],
       ['bad uuid', 'data_layer:not-a-uuid:layer-1'],
       ['quote in the layer id', `data_layer:${itemA}:l'x`],
-      ['semicolon in the layer id', `data_layer:${itemA}:l;x`],
       ['colon in the layer id', `data_layer:${itemA}:a:b`],
       ['empty layer id', `data_layer:${itemA}:`],
-      ['trailing text', `data_layer:${itemA}:layer-1 OR true`],
     ])('refuses a scope that is %s', async (_why, scope) => {
       const p = appPool({ org: orgA, ctx: 'org' });
       await expect(create(p, goodName, 'F', scope)).rejects.toMatchObject({ code: '42501' });
@@ -345,6 +343,84 @@ d('owner-rights index DDL functions', () => {
                 has_function_privilege('public', 'gg_drop_observation_index(text)', 'EXECUTE') AS d`,
       );
       expect(r.rows[0]).toEqual({ c: false, d: false });
+    });
+  });
+
+  describe('review fixes', () => {
+    it('lets the system login drop a geocoder index after its source item is gone', async () => {
+      const gone = randomUUID();
+      const scope = `data_layer:${gone}:layer-1`;
+      await owner.query(
+        `INSERT INTO item (id, org_id, owner_id, type, title, data_json, access, updated_at)
+         VALUES ($1, $2, $3, 'data-layer', 'gone', '{}'::jsonb, 'private'::"ItemAccess", now())`,
+        [gone, orgA, userA],
+      );
+      const name = geocoderIndexName(randomUUID(), scope, 'name');
+      const appA = appPool({ org: orgA, ctx: 'org' });
+      expect((await create(appA, name, 'name', scope)).rows[0].created).toBe(true);
+      await owner.query('DELETE FROM item WHERE id = $1', [gone]);
+      // The org can no longer be shown to own the layer, so its own login is refused ...
+      await expect(drop(appA, name)).rejects.toMatchObject({ code: '42501' });
+      expect(await indexRow(name)).toBeDefined();
+      // ... and the teardown, which runs as system work, can.
+      expect((await drop(system, name)).rows[0].dropped).toBe(true);
+    });
+
+    it('treats a member of the table owner role as unrestricted, as CREATE INDEX itself would', async () => {
+      const member = 'gg_od_member';
+      await owner.query(`DROP ROLE IF EXISTS ${member}`);
+      await owner.query(`CREATE ROLE ${member} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'x'`);
+      const ownerRole = (
+        await owner.query(`SELECT pg_get_userbyid(relowner) AS o FROM pg_class WHERE oid = 'public.observation'::regclass`)
+      ).rows[0].o as string;
+      await owner.query(`GRANT "${ownerRole}" TO ${member}`);
+      await owner.query(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${member}`);
+      const url = new URL(ownerUrl);
+      url.username = member;
+      url.password = 'x';
+      const pool = quiet(new Pool({ connectionString: url.toString(), max: 1 }));
+      try {
+        expect((await pool.query('SELECT gg_ddl_unrestricted_caller() AS ok')).rows[0].ok).toBe(true);
+      } finally {
+        await pool.end();
+        pools.splice(pools.indexOf(pool), 1);
+        await owner.query(`REVOKE "${ownerRole}" FROM ${member}`);
+        await owner.query(`REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM ${member}`);
+        await owner.query(`DROP ROLE ${member}`);
+      }
+    });
+
+    it('accepts any layer id the app can hold (spaces, unicode) but not quotes, colons or control characters', async () => {
+      const appA = appPool({ org: orgA, ctx: 'org' });
+      for (const id of ['Layer One', 'couche é', 'a.b-c_d', 'l;x', 'layer-1 OR true']) {
+        const scope = `data_layer:${itemA}:${id}`;
+        const name = nameFor(scope, 'F');
+        expect((await create(appA, name, 'F', scope)).rows[0].created).toBe(true);
+        expect((await drop(appA, name)).rows[0].dropped).toBe(true);
+      }
+      for (const id of ["a'b", 'a:b', 'a\\b', 'a\nb']) {
+        const scope = `data_layer:${itemA}:${id}`;
+        await expect(create(appA, nameFor(scope, 'F'), 'F', scope)).rejects.toMatchObject({ code: '42501' });
+      }
+    });
+
+    it('binds a search index name to its own scope and field', async () => {
+      const appA = appPool({ org: orgA, ctx: 'org' });
+      const other = nameFor(`data_layer:${itemA}:layer-2`, 'OWNER');
+      await expect(create(appA, other, 'OWNER', scopeA)).rejects.toMatchObject({ code: '22023' });
+      await expect(create(appA, nameFor(scopeA, 'OWNER'), 'APN', scopeA)).rejects.toMatchObject({ code: '22023' });
+      expect(await indexRow(other)).toBeUndefined();
+    });
+
+    it('the four functions are owned by the owner of observation', async () => {
+      const r = await owner.query(
+        `SELECT p.proname
+         FROM pg_proc p
+         WHERE p.pronamespace = 'public'::regnamespace
+           AND p.proname IN ('gg_ddl_unrestricted_caller','gg_ddl_scope_allowed','gg_create_observation_text_index','gg_drop_observation_index')
+           AND p.proowner <> (SELECT relowner FROM pg_class WHERE oid = 'public.observation'::regclass)`,
+      );
+      expect(r.rows).toEqual([]);
     });
   });
 
