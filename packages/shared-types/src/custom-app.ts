@@ -561,7 +561,8 @@ export interface PanelArrangement {
  *     behavior). Default for legacy widgets without the field.
  *   - 'tool': widget renders as a small icon button inline; click
  *     opens a popover panel positioned per `panelArrangement`.
- *     Default for newly-stamped map-following widgets so authors
+ *     Default for newly-stamped map-following widgets (except the legend, which
+ *     stamps as a panel so it is visible at once) so authors
  *     don't have to flip the toggle.
  */
 export type DisplayMode = 'panel' | 'tool';
