@@ -24,7 +24,7 @@ import {
 } from './print-readable.decorator.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { currentHost, hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
-import { NotAMemberHereException } from './auth-sync.service.js';
+import { LoginWithoutAddressException, NotAMemberHereException } from './auth-sync.service.js';
 import { ACCEPTS_LOGIN_WITHOUT_MEMBERSHIP_KEY } from './login-only.decorator.js';
 
 /**
@@ -290,6 +290,9 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
           ctx.switchToHttp().getRequest<{ loginClaims?: unknown }>().loginClaims = err.claims;
           return null as TUser;
         }
+        // No address names an organization (a probe, say): nothing to
+        // be a member of, so the caller is simply signed out here.
+        if (err instanceof LoginWithoutAddressException) return null as TUser;
         throw err;
       }
       if (err || !user) return null as TUser;

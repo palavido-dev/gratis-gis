@@ -276,6 +276,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/org-memberships/org-memberships.service.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/osm/osm-scrub.service.ts": {
       "prisma": 1,
       "pg": 0,

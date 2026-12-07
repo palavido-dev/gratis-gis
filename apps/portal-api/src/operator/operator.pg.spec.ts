@@ -10,6 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 
 import { runAsSystem } from '../common/tenant-context.js';
+import { runWithHost } from '../common/tenant-host.js';
 import { AuthSyncService } from '../auth/auth-sync.service.js';
 import { hashRequest, IdempotencyService } from './idempotency.service.js';
 import {
@@ -245,17 +246,20 @@ d('operator interface, multi mode', () => {
       expect(steps.map((s) => s.step).sort()).toEqual([...PROVISION_STEPS].sort());
       expect(steps.every((s) => s.status === 'done')).toBe(true);
 
-      // The owner can sign in the way a token from the realm would.
+      // The owner can sign in the way a token from the realm would, at
+      // the address of the new org (the address decides the org).
       const sync = app.app.get(AuthSyncService);
       // As the token guard calls it: sign-in is system work.
-      const principal = await runAsSystem('auth-sync', () => sync.upsertFromClaims({
-        sub: users[0].id,
-        preferred_username: body.ownerEmail,
-        email: body.ownerEmail,
-        name: 'Olivia Owner',
-        org: body.slug,
-        org_role: 'admin',
-      } as never));
+      const principal = await runWithHost(
+        { slug: body.slug, orgId: org.id, host: `${body.slug}.example.test` },
+        () =>
+          runAsSystem('auth-sync', () => sync.upsertFromClaims({
+            sub: users[0].id,
+            preferred_username: body.ownerEmail,
+            email: body.ownerEmail,
+            name: 'Olivia Owner',
+          } as never)),
+      );
       expect(principal.orgId).toBe(org.id);
     });
 

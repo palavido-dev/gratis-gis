@@ -207,6 +207,52 @@ d(
       });
     });
 
+    describe('which organizations a login belongs to', () => {
+      const ask = (who: { token: string } | null, host: string) =>
+        api(state.app.baseUrl, who, 'GET', '/api/org-memberships', undefined, { 'x-forwarded-host': hostOf(host) });
+      const slugs = (r: { body: unknown }) =>
+        ((r.body as { organizations: Array<{ slug: string }> }).organizations ?? []).map((o) => o.slug).sort();
+
+      beforeAll(async () => {
+        // A member row learns its login on the first request at its
+        // address; the list reads by that login.
+        for (const [who, org] of [[state.fx.A.users.viewer, state.fx.A], [state.fx.B.users.admin, state.fx.B]] as const) {
+          await api(state.app.baseUrl, who, 'GET', '/api/users/me', undefined, { 'x-forwarded-host': hostOf(org.slug) });
+        }
+        // One login (the viewer of A) that is also a member of B.
+        await state.pool.query(
+          `INSERT INTO "user" (id, org_id, username, email, full_name, org_role, subject)
+           VALUES (gen_random_uuid(), $1, 'shared-login', 'shared-login@example.test', 'Shared Login', 'viewer', $2)`,
+          [state.fx.B.orgId, state.fx.A.users.viewer.id],
+        );
+      });
+
+      it('lists both organizations at either address and at the shared one', async () => {
+        const both = [state.fx.A.slug, state.fx.B.slug].sort();
+        const who = state.fx.A.users.viewer;
+        expect(slugs(await ask(who, state.fx.A.slug))).toEqual(both);
+        expect(slugs(await ask(who, 'app'))).toEqual(both);
+        // At the address of B, where the login is a member by its own row.
+        expect(slugs(await ask(who, state.fx.B.slug))).toEqual(both);
+      });
+
+      it('lists only the own organizations of another login, and nothing for a signed-out caller', async () => {
+        expect(slugs(await ask(state.fx.B.users.admin, 'app'))).toEqual([state.fx.B.slug]);
+        expect((await ask(null, 'app')).status).toBe(401);
+        expect((await ask(null, state.fx.A.slug)).status).toBe(401);
+      });
+
+      it('leaves out an organization where the member row is turned off', async () => {
+        await state.pool.query(`UPDATE "user" SET disabled_at = now() WHERE username = 'shared-login'`);
+        expect(slugs(await ask(state.fx.A.users.viewer, 'app'))).toEqual([state.fx.A.slug]);
+      });
+
+      it('gives the shared address nothing else', async () => {
+        const r = await api(state.app.baseUrl, state.fx.A.users.admin, 'GET', '/api/items', undefined, { 'x-forwarded-host': hostOf('app') });
+        expect(r.status).toBe(404);
+      });
+    });
+
     describe('addresses that belong to no org', () => {
       // The resolver remembers an answer for 30 seconds.
       const forgetAddresses = (): void => state.app.app.get(HostOrgResolver).clear();

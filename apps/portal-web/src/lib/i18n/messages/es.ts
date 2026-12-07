@@ -4310,6 +4310,7 @@ export const es: Partial<CatalogShape> = {
   },
   /** Addresses that belong to one organization each. */
   orgAddress: {
+    switchTitle: 'Sus organizaciones',
     mismatchTitle:
       'Ha iniciado sesión en otra organización',
     mismatchBody:
