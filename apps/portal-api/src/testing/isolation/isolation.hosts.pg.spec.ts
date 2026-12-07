@@ -25,6 +25,8 @@ import {
 } from './suite.js';
 import { HostOrgResolver, isHostExemptPath } from '../../common/host-context.middleware.js';
 import { api, hostOf } from './seed.js';
+import { signTestToken } from './harness.js';
+import { hashInviteToken } from '../../org-invite/org-invite.service.js';
 import { topicsFor } from './topics.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
@@ -121,6 +123,58 @@ d(
       it('still works at the credential own address', async () => {
         const r = await api(state.app.baseUrl, state.fx.B.users.admin, 'GET', '/api/items');
         expect(r.status).toBe(200);
+      });
+    });
+
+    describe('accepting an invitation', () => {
+      const EMAIL = 'newcomer@invite.test';
+      const TOKEN = 'invite-token-for-the-isolation-suite-0001';
+      const login = (over: Record<string, unknown> = {}): { token: string } => ({
+        token: signTestToken({
+          sub: 'newcomer-sub',
+          preferred_username: EMAIL,
+          email: EMAIL,
+          email_verified: true,
+          name: 'New Comer',
+          ...over,
+        } as Parameters<typeof signTestToken>[0]),
+      });
+      const accept = (u: { token: string }, host: string, token = TOKEN) =>
+        api(state.app.baseUrl, u, 'POST', '/api/org-invites/accept', { token }, { 'x-forwarded-host': hostOf(host) });
+
+      beforeAll(async () => {
+        await state.pool.query(
+          `INSERT INTO org_invite (org_id, email, org_role, token_hash, expires_at)
+           VALUES ($1, $2, 'contributor', $3, now() + interval '1 day')`,
+          [state.fx.A.orgId, EMAIL, hashInviteToken(TOKEN)],
+        );
+      });
+
+      it('lists only the pending invitations of the caller org', async () => {
+        const r = await api(state.app.baseUrl, state.fx.A.users.admin, 'GET', '/api/admin/org-invites', undefined, {
+          'x-forwarded-host': hostOf(state.fx.A.slug),
+        });
+        expect(r.status).toBe(200);
+        expect(r.text).toContain(`invitee-${state.fx.A.slug}@example.test`);
+        expect(r.text).not.toContain(`invitee-${state.fx.B.slug}@example.test`);
+      });
+
+      it('is refused at an address that is not the invited org, and for another e-mail', async () => {
+        expect((await accept(login(), state.fx.B.slug)).status).toBe(400);
+        expect((await accept(login({ email: 'other@invite.test' }), state.fx.A.slug)).status).toBe(400);
+        expect((await accept(login({ email_verified: false }), state.fx.A.slug)).status).toBe(400);
+        expect((await accept({ token: '' }, state.fx.A.slug)).status).toBe(401);
+      });
+
+      it('makes the member row, and the login then works at that address only', async () => {
+        const u = login();
+        expect((await api(state.app.baseUrl, u, 'GET', '/api/items', undefined, { 'x-forwarded-host': hostOf(state.fx.A.slug) })).status).toBe(401);
+        const r = await accept(u, state.fx.A.slug);
+        expect(r.status).toBe(200);
+        expect(r.body).toEqual({ orgSlug: state.fx.A.slug });
+        expect((await api(state.app.baseUrl, u, 'GET', '/api/items', undefined, { 'x-forwarded-host': hostOf(state.fx.A.slug) })).status).toBe(200);
+        expect((await api(state.app.baseUrl, u, 'GET', '/api/items', undefined, { 'x-forwarded-host': hostOf(state.fx.B.slug) })).status).toBe(401);
+        expect((await accept(u, state.fx.A.slug)).status).toBe(200);
       });
     });
 
