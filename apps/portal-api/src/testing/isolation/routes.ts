@@ -81,7 +81,9 @@ export type RouteEntry = {
   /** Extra request headers. */
   headers?: Record<string, string>;
   /** Overrides that apply in single mode only (where the rules differ by design). */
-  single?: Partial<Omit<RouteEntry, 'single'>>;
+  single?: Partial<Omit<RouteEntry, 'single' | 'hosts'>>;
+  /** Overrides that apply when organizations are routed by address. */
+  hosts?: Partial<Omit<RouteEntry, 'single' | 'hosts'>>;
 };
 
 type Opts = Omit<RouteEntry, 'cls' | 'check'>;
@@ -362,6 +364,10 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/admin/users/imported': list(),
   'POST /api/admin/users/imported/invite': own({
     body: () => ({ ids: [] }),
+    hosts: {
+      expect: [404],
+      reason: 'with organizations on their own addresses people join by invitation (/api/admin/org-invites); this route made Keycloak accounts and is off',
+    },
   }),
   'POST /api/admin/users/imported/:id/invite': write({
     params: { id: 'user:viewer' },
@@ -384,12 +390,22 @@ export const ROUTES: Record<string, RouteEntry> = {
       email: 'iso-b-invited@example.test',
       sendSetupEmail: false,
     }),
+    hosts: {
+      expect: [400],
+      reason: 'with organizations on their own addresses people join by invitation (/api/admin/org-invites); this route made Keycloak accounts and is refused',
+    },
   }),
   'POST /api/admin/users/:id/capabilities': write({
     params: { id: 'user:viewer' },
     body: () => ({ capability: 'can_publish_items', enabled: true }),
   }),
-  'POST /api/admin/users/:id/reset-password': write({ params: { id: 'user:viewer' } }),
+  'POST /api/admin/users/:id/reset-password': write({
+    params: { id: 'user:viewer' },
+    hosts: {
+      control: [403],
+      reason: "with organizations on their own addresses a password belongs to the person's login: refused (403) for a member of the caller's org, 404 for anyone else",
+    },
+  }),
 
   // ---------------------------------------------------------------- AI
   'POST /api/ai/build': skip('org-private', 'needs a configured AI provider (outside call)'),

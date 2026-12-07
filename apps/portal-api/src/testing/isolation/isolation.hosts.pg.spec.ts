@@ -178,6 +178,35 @@ d(
       });
     });
 
+    describe('the users page, on member rows', () => {
+      const at = (key: 'A' | 'B') => ({ 'x-forwarded-host': hostOf(state.fx[key].slug) });
+
+      it('lists the members of the address org only, and reads no one of another org', async () => {
+        const list = await api(state.app.baseUrl, state.fx.A.users.admin, 'GET', '/api/admin/users', undefined, at('A'));
+        expect(list.status).toBe(200);
+        const ids = (list.body as Array<{ id: string }>).map((u) => u.id);
+        expect(ids).toEqual(expect.arrayContaining([state.fx.A.users.viewer.id, state.fx.A.users.admin.id]));
+        expect(ids).not.toContain(state.fx.B.users.viewer.id);
+        const other = await api(state.app.baseUrl, state.fx.A.users.admin, 'GET', `/api/admin/users/${state.fx.B.users.viewer.id}`, undefined, at('A'));
+        expect(other.status).toBe(404);
+      });
+
+      it('changes a role on this org row, refuses login fields, and cannot reach another org', async () => {
+        const id = state.fx.A.users.viewer.id;
+        const admin = state.fx.A.users.admin;
+        const ok = await api(state.app.baseUrl, admin, 'PATCH', `/api/admin/users/${id}`, { orgRole: 'contributor' }, at('A'));
+        expect(ok.status).toBe(200);
+        const back = await api(state.app.baseUrl, admin, 'PATCH', `/api/admin/users/${id}`, { orgRole: 'viewer' }, at('A'));
+        expect(back.status).toBe(200);
+        const login = await api(state.app.baseUrl, admin, 'PATCH', `/api/admin/users/${id}`, { email: 'x@example.test' }, at('A'));
+        expect(login.status).toBe(400);
+        const foreign = await api(state.app.baseUrl, admin, 'PATCH', `/api/admin/users/${state.fx.B.users.viewer.id}`, { orgRole: 'admin' }, at('A'));
+        expect(foreign.status).toBe(404);
+        const reset = await api(state.app.baseUrl, admin, 'POST', `/api/admin/users/${id}/reset-password`, {}, at('A'));
+        expect(reset.status).toBe(403);
+      });
+    });
+
     describe('addresses that belong to no org', () => {
       // The resolver remembers an answer for 30 seconds.
       const forgetAddresses = (): void => state.app.app.get(HostOrgResolver).clear();

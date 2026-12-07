@@ -12,6 +12,7 @@ import {
 } from './housekeeping.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { disableLocalAccount } from '../auth/account-disable.js';
+import { hostRoutingEnabled } from '../common/tenant-host.js';
 
 /**
  * A run row still marked `running` after this long belongs to a
@@ -532,15 +533,8 @@ export class HousekeepingScheduleService {
         // row id, which differs from the Keycloak sub for seeded /
         // pre-Keycloak users, so updateUser(u.id) would 404 and the
         // disable would silently never happen.
-        const kcId = await this.keycloak.findUserIdByUsername(u.username);
-        if (!kcId) {
-          this.log.warn(
-            `auto-disable (expired): no Keycloak user for ${u.username}; skipping`,
-          );
-          continue;
-        }
-        const wasEnabled = await this.disableInKeycloak(kcId);
-        await disableLocalAccount(this.prisma, u.id);
+        const wasEnabled = await this.disableMember(u);
+        if (wasEnabled === null) continue;
         count += 1;
         // Fire user_disabled notification (#128) once: the row now
         // carries disabledAt, so the next run skips it. A user who was
@@ -601,15 +595,8 @@ export class HousekeepingScheduleService {
         // See autoDisableExpiredUsers: resolve the Keycloak id by
         // username, since u.id is the local row id and would 404 for
         // seeded users.
-        const kcId = await this.keycloak.findUserIdByUsername(u.username);
-        if (!kcId) {
-          this.log.warn(
-            `auto-disable: no Keycloak user for ${u.username}; skipping`,
-          );
-          continue;
-        }
-        const wasEnabled = await this.disableInKeycloak(kcId);
-        await disableLocalAccount(this.prisma, u.id, now);
+        const wasEnabled = await this.disableMember(u, now);
+        if (wasEnabled === null) continue;
         count += 1;
         // Quiet-user disable doesn't have a stored autoDisableAt
         // (the heuristic is the disable trigger). Use `now` as
@@ -630,6 +617,36 @@ export class HousekeepingScheduleService {
       }
     }
     return count;
+  }
+
+  /**
+   * Disable one member. Returns whether it was enabled before (so the
+   * person is told once), or null when it could not be done.
+   *
+   * With organizations on their own addresses the Keycloak account is
+   * the person's login, shared by every organization they belong to,
+   * so only this member row is turned off. Otherwise the account is
+   * turned off in Keycloak as well.
+   */
+  private async disableMember(
+    u: { id: string; username: string },
+    at?: Date,
+  ): Promise<boolean | null> {
+    if (hostRoutingEnabled()) {
+      return (await disableLocalAccount(this.prisma, u.id, at)).newlyDisabled;
+    }
+    // Resolve the Keycloak id from the username: u.id is the local row
+    // id, which differs from the Keycloak sub for seeded / pre-Keycloak
+    // users, so updateUser(u.id) would 404 and the disable would
+    // silently never happen.
+    const kcId = await this.keycloak.findUserIdByUsername(u.username);
+    if (!kcId) {
+      this.log.warn(`auto-disable: no Keycloak user for ${u.username}; skipping`);
+      return null;
+    }
+    const wasEnabled = await this.disableInKeycloak(kcId);
+    await disableLocalAccount(this.prisma, u.id, at);
+    return wasEnabled;
   }
 
   /**
