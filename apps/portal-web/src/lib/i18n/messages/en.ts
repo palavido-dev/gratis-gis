@@ -4478,6 +4478,7 @@ export const en = {
       'This address belongs to another organization than your account.',
     mismatchGo:
       'Go to your organization',
+    mismatchVisitor: 'View as a visitor',
     mismatchSignOut:
       'Sign out',
     notFoundTitle:
