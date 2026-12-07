@@ -92,6 +92,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LastUsageStamp } from './last-usage-stamp.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
+import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 
 class CreateItemDto {
   @IsEnum(ITEM_TYPES) type!: ItemType;
@@ -590,6 +591,7 @@ export class ItemsController {
     return out;
   }
 
+  @GuestAllowed()
   @Get(':id')
   async get(@CurrentUser() user: AuthUser, @Param('id', ITEM_ID) id: string) {
     const stored = await this.items.getForReader(user, id);
@@ -654,6 +656,7 @@ export class ItemsController {
   @Public()
   // Tighter than the global 300/min: SVG render + optional outbound
   // image inline (SEC-thumbnail-svg-throttle).
+  @GuestAllowed()
   @Throttle({ default: { ttl: 60_000, limit: 60 } })
   @Get(':id/thumbnail.svg')
   async thumbnailSvg(
@@ -866,6 +869,7 @@ export class ItemsController {
    */
   @Get(':id/geojson')
   // The server-side print reads layer data here (print-read-credential.ts).
+  @GuestAllowed()
   @PrintReadable()
   async geojson(
     @CurrentUser() user: AuthUser,
@@ -919,6 +923,7 @@ export class ItemsController {
    * data extract). External clients fetching a layer URL still
    * hit the real per-layer auth check.
    */
+  @GuestAllowed()
   @Get(':id/web-map.json')
   async webMapJson(
     @CurrentUser() user: AuthUser,

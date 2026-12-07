@@ -138,6 +138,7 @@ import {
 } from './tile-settings.js';
 import { TileThrottle } from '../common/tile-throttle.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
+import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 
 class AppendFeatureDto {
   @IsOptional() @IsString() globalId?: string;
@@ -296,6 +297,7 @@ export class DataLayerFeaturesController {
     @Optional() private readonly expressions?: ExpressionsService,
   ) {}
 
+  @GuestAllowed()
   @Get('features')
   async listFeatures(
     @CurrentUser() user: AuthUser,
@@ -680,6 +682,7 @@ export class DataLayerFeaturesController {
    * and this is the convention every tile server (pg_tileserv,
    * martin, vector tile spec) follows.
    */
+  @GuestAllowed()
   @TileThrottle()
   @Get('tile/:z/:x/:y.mvt')
   async tile(
@@ -861,6 +864,7 @@ export class DataLayerFeaturesController {
    * sees, because the whole layer's extent is then more than the
    * viewer may know.
    */
+  @GuestAllowed()
   @Get('tilejson.json')
   async tileJson(
     @Res() res: Response,
@@ -934,6 +938,7 @@ export class DataLayerFeaturesController {
    * and the UI should surface a "Showing 5,000+ rows; zoom in or
    * filter" banner.
    */
+  @GuestAllowed()
   @Get('features-page')
   async featuresPage(
     @CurrentUser() user: AuthUser,
@@ -1058,6 +1063,7 @@ export class DataLayerFeaturesController {
    * export cannot do that, which is why this is the primary path and
    * the whole-layer fetch is only a small-layer fallback.
    */
+  @GuestAllowed()
   @Get('aggregate')
   async aggregate(
     @Req() req: Request,
@@ -1190,6 +1196,7 @@ export class DataLayerFeaturesController {
    * checklist entry "bob sees only his own features" all say reads
    * are scoped. Do not reintroduce the exemption.
    */
+  @GuestAllowed()
   @Get('features-search')
   async featuresSearch(
     @CurrentUser() user: AuthUser,
@@ -1248,6 +1255,7 @@ export class DataLayerFeaturesController {
    * when none of the requested ids have geometry; the client
    * surfaces a friendly "no extent" message instead of zooming.
    */
+  @GuestAllowed()
   @Get('selection-extent')
   async selectionExtent(
     @CurrentUser() user: AuthUser,
@@ -1301,6 +1309,7 @@ export class DataLayerFeaturesController {
    * rows the widgets counted.  Returns { bbox: null } when nothing
    * matches or nothing has geometry.
    */
+  @GuestAllowed()
   @Get('filtered-extent')
   async filteredExtent(
     @CurrentUser() user: AuthUser,
@@ -1369,6 +1378,7 @@ export class DataLayerFeaturesController {
    * bbox for every page of a walk.
    * Protocol: docs/sync-protocol.md.
    */
+  @GuestAllowed()
   @Get('delta')
   async delta(
     @CurrentUser() user: AuthUser,
@@ -1406,6 +1416,7 @@ export class DataLayerFeaturesController {
    *  /items/:id/geojson. */
   @Get('geojson')
   // The server-side print reads layer data here (print-read-credential.ts).
+  @GuestAllowed()
   @PrintReadable()
   async geojson(
     @CurrentUser() user: AuthUser,
@@ -1834,6 +1845,7 @@ export class DataLayerFeaturesController {
    * Response: { inserted, deduplicated, globalIds } with `globalIds`
    * order-aligned to the request features.
    */
+  @GuestAllowed()
   @Post('features')
   async append(
     @CurrentUser() user: AuthUser,
@@ -2283,6 +2295,7 @@ export class DataLayerFeaturesController {
     }
   }
 
+  @GuestAllowed()
   @Patch('features/:fid')
   async update(
     @CurrentUser() user: AuthUser,
@@ -2357,6 +2370,7 @@ export class DataLayerFeaturesController {
     });
   }
 
+  @GuestAllowed()
   @Delete('features/:fid')
   @AllowWhenReadOnly()
   async remove(
@@ -2471,6 +2485,7 @@ export class DataLayerFeaturesController {
    * (own rows only, area limit), exactly as `features?parentFk=` is,
    * so the count never includes rows the caller could not open.
    */
+  @GuestAllowed()
   @Get('features/:fid/related')
   async related(
     @CurrentUser() user: AuthUser,
