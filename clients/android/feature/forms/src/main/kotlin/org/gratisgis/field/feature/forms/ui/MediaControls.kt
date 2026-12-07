@@ -90,6 +90,8 @@ internal fun BlobQuestion(
   /** A second way to add (the photo question's "From gallery"); null for none. */
   secondaryText: String? = null,
   onSecondary: () -> Unit = {},
+  /** The question already holds its cap: both add buttons are off. */
+  full: Boolean = false,
 ) {
   // A wet or dirty screen makes phantom touches, so a delete asks first.
   var discarding by remember(path) { mutableStateOf<String?>(null) }
@@ -147,9 +149,9 @@ internal fun BlobQuestion(
       }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedButton(onClick = onAdd, enabled = enabled, modifier = Modifier.heightIn(min = 56.dp).testTag("form.$tagKind.add.$path")) { Text(addText) }
+      OutlinedButton(onClick = onAdd, enabled = enabled && !full, modifier = Modifier.heightIn(min = 56.dp).testTag("form.$tagKind.add.$path")) { Text(addText) }
       if (secondaryText != null) {
-        OutlinedButton(onClick = onSecondary, enabled = enabled, modifier = Modifier.heightIn(min = 56.dp).testTag("form.$tagKind.gallery.$path")) { Text(secondaryText) }
+        OutlinedButton(onClick = onSecondary, enabled = enabled && !full, modifier = Modifier.heightIn(min = 56.dp).testTag("form.$tagKind.gallery.$path")) { Text(secondaryText) }
       }
     }
   }

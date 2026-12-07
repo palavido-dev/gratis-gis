@@ -102,7 +102,7 @@ fun FeatureHost(
         val back = { vm.leave { onChange(ref.inMode(FeatureMode.Details)) } }
         var galleryFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
         val gallery = androidx.activity.compose.rememberLauncherForActivityResult(
-          androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(),
+          androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(org.gratisgis.field.feature.camera.GalleryPhotoImporter.MAX_PICK),
         ) { uris ->
           val key = galleryFor
           galleryFor = null

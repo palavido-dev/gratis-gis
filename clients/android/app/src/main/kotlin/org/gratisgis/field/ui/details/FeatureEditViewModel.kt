@@ -187,8 +187,15 @@ class FeatureEditViewModel(application: Application, private val ref: FeatureRef
     viewModelScope.launch {
       try {
         val importer = GalleryPhotoImporter(PhotoSaver(app.blobStore))
+        // A photo question holds its author's maxCount (one when unset), counting what the record already has.
+        val cap = photoRoom(questionKey)
+        val room = cap?.let { (it - app.photoResults.photos.value[questionKey].orEmpty().size).coerceAtLeast(0) }
+        val take = if (room == null) uris.take(GalleryPhotoImporter.MAX_PICK) else uris.take(room)
+        if (room != null && uris.size > room) {
+          _state.update { it.copy(message = app.getString(org.gratisgis.field.feature.forms.R.string.form_photo_limit, room)) }
+        }
         // One unreadable picture does not stop the rest of a multi-pick.
-        for (uri in uris.take(org.gratisgis.field.feature.camera.GalleryPhotoImporter.MAX_PICK)) {
+        for (uri in take) {
           try {
             val row = importer.import(app.contentResolver, photoTarget(questionKey), feature.account, uri)
             app.photoResults.add(questionKey, row.id)
@@ -209,7 +216,14 @@ class FeatureEditViewModel(application: Application, private val ref: FeatureRef
     layerKey = ref.layerKey,
     globalId = ref.globalId,
     questionKey = questionKey,
+    maxPhotos = photoRoom(questionKey),
   )
+
+  /** How many more photos question [questionKey] takes (its cap less what the record already has), or null for no cap. */
+  private fun photoRoom(questionKey: String): Int? {
+    val cap = _state.value.model?.photoCap(questionKey) ?: return null
+    return (cap - existingPhotos[questionKey].orEmpty().size).coerceAtLeast(0)
+  }
 
   /** A photo question's answer is what the record already has, then the photos taken now. */
   private suspend fun applyPhotos(s: FormSession, held: Map<String, List<String>>) {

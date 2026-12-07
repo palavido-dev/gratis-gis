@@ -124,6 +124,16 @@ data class FormModel(
   /** The question with [id], wherever it sits in the groups. */
   fun find(id: String): FormQuestion? = search(questions, id)
 
+  /**
+   * How many photos the photo question at [path] may hold (an author's `maxCount`, one when
+   * unset, as in the web runtime), or null when [path] is not a photo question (the layer's own
+   * attachments, for one), which has no cap.
+   */
+  fun photoCap(path: String): Int? {
+    val q = find(path.substringAfterLast('.').substringBefore('[')) ?: return null
+    return if (q.kind == QuestionKind.PHOTO) (q.maxCount ?: 1).coerceAtLeast(1) else null
+  }
+
   private fun search(list: List<FormQuestion>, id: String): FormQuestion? {
     for (q in list) {
       if (q.id == id) return q

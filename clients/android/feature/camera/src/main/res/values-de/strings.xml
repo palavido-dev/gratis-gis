@@ -27,4 +27,5 @@
     <string name="camera_photo_count">Fotos: %1$d</string>
     <string name="camera_saved">Gespeichert</string>
     <string name="camera_stamp_no_fix">Noch kein Standort</string>
+    <string name="camera_limit_reached">Diese Frage nimmt höchstens %1$d Fotos auf.</string>
 </resources>

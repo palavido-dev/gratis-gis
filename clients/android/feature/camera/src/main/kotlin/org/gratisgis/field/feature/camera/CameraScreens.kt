@@ -159,9 +159,14 @@ fun CameraScreen(
     }
   }
 
+  val full = target.maxPhotos?.let { photos.size >= it } == true
   fun shoot() {
     val capture = imageCapture ?: return
     if (busy) return
+    if (full) {
+      problem = R.string.camera_limit_reached
+      return
+    }
     busy = true
     problem = null
     capture.takePicture(
@@ -286,9 +291,10 @@ fun CameraScreen(
             .testTag("camera.saved"),
         )
       }
-      problem?.let {
+      val shown = problem ?: if (full) R.string.camera_limit_reached else null
+      shown?.let {
         Text(
-          stringResource(it),
+          if (it == R.string.camera_limit_reached) stringResource(it, target.maxPhotos ?: 0) else stringResource(it),
           color = Color.White,
           modifier = Modifier.align(Alignment.TopCenter).padding(16.dp).background(Color.Black.copy(alpha = 0.6f)).padding(8.dp).testTag("camera.problem"),
         )
@@ -322,7 +328,7 @@ fun CameraScreen(
       }
       // A 76dp round shutter with a ring: a glove can find it, and it is the one thing on the row.
       val shutterLabel = stringResource(R.string.camera_shutter)
-      val shutterOn = granted && imageCapture != null && !busy
+      val shutterOn = granted && imageCapture != null && !busy && !full
       // The ring is the button's own border and the white disc is its content, so the tapped
       // target is the full 76dp.
       Button(

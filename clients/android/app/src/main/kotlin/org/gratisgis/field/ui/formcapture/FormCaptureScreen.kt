@@ -87,7 +87,7 @@ fun FormCaptureScreen(
   // The system photo picker: no storage permission, and on phones older than the
   // system picker the support library falls back to the document picker.
   var galleryFor by rememberSaveable { mutableStateOf<String?>(null) }
-  val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+  val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(org.gratisgis.field.feature.camera.GalleryPhotoImporter.MAX_PICK)) { uris ->
     val key = galleryFor
     galleryFor = null
     if (uris.isNotEmpty() && key != null) viewModel.addGalleryPhotos(key, uris)

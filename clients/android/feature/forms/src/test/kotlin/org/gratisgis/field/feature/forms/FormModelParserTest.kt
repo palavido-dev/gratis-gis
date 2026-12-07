@@ -153,6 +153,22 @@ class FormModelParserTest {
   }
 
   @Test
+  fun aPhotoQuestionHoldsItsMaxCountOrOne() {
+    val m = parse(
+      """{"title":"T","questions":[
+        {"id":"p1","type":"photo","label":"P1"},
+        {"id":"p3","type":"photo","label":"P3","maxCount":3},
+        {"id":"t","type":"text","label":"T"}
+      ]}""",
+    )
+    assertEquals(1, m.photoCap("p1"))
+    assertEquals(3, m.photoCap("p3"))
+    assertEquals(3, m.photoCap("g[2].p3"))
+    assertEquals(null, m.photoCap("t"))
+    assertEquals(null, m.photoCap("__attachments__"))
+  }
+
+  @Test
   fun theLocationQuestionIsLeftOutBecauseTheMapSuppliesIt() {
     val schema = Json.parseToJsonElement(
       """{"title":"T","geometryQuestionId":"loc","questions":[
