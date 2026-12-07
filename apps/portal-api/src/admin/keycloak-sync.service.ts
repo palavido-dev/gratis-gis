@@ -291,6 +291,8 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
             // a new person is created with the Keycloak id.
             where: { id: local?.id ?? kcUser.id },
             update: {
+              username: kcUser.username,
+              subject: kcUser.id,
               email,
               fullName,
               orgRole: role,

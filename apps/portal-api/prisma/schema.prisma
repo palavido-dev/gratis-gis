@@ -630,8 +630,8 @@ model User {
   username      String
   /// The Keycloak `sub` of the login this member row belongs to. Empty
   /// until the person next signs in. Together with the organization it
-  /// picks the member row in hosted mode, where `id` is no longer the
-  /// Keycloak id. Single-organization installs keep `id = sub`.
+  /// picks the member row when `id` is not the Keycloak id. Installs
+  /// with one organization keep `id = sub`.
   subject       String?
   email         String
   fullName      String    @map("full_name")

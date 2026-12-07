@@ -35,7 +35,7 @@ d('member row keys', () => {
   })();
   let prisma: PrismaClient;
   let n = 0;
-  const row = (orgId: string, username: string, subject?: string) => ({
+  const row = (orgId: string, username: string, subject: string | null = null) => ({
     id: `60000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
     orgId,
     username,

@@ -92,9 +92,9 @@ function makePrisma(opts: { user?: ReturnType<typeof makeUserRow>; org?: typeof 
     user: {
       // The parameter is declared so a spec can swap in a per-username
       // implementation; jest types the mock's arguments from it.
-      findFirst: jest.fn(async (_args: { where: { username: string } }) => userRow),
+      findFirst: jest.fn(async (_args: { where: { username?: string; id?: string } }) => userRow),
       upsert: jest.fn(
-        async (args: { where: { username: string }; update: Record<string, unknown> }) => ({
+        async (args: { where: { username?: string; id?: string }; update: Record<string, unknown> }) => ({
           ...userRow,
           ...args.update,
         }),
@@ -298,6 +298,44 @@ describe('AuthSyncService.upsertFromClaims principal cache', () => {
     expect(prisma.user.upsert).not.toHaveBeenCalled();
   });
 
+  describe('a token whose username no longer matches the row (renamed in the realm)', () => {
+    // The row is found by its id (the token's sub) after the username lookup misses.
+    function byIdOnly(row: ReturnType<typeof makeUserRow>) {
+      const prisma = makePrisma({ user: row });
+      prisma.user.findFirst.mockImplementation(async (args: { where: { username?: string; id?: string } }) =>
+        args.where.id === row.id ? row : (null as never),
+      );
+      return prisma;
+    }
+    const renamed = () => makeClaims({ sub: 'user-1', preferred_username: 'matt2' });
+
+    it('refuses a disabled row', async () => {
+      const prisma = byIdOnly(makeUserRow({ disabledAt: new Date(T0 - 1) }));
+      await expect(svc(prisma).upsertFromClaims(renamed())).rejects.toThrow(/disabled/);
+      expect(prisma.user.upsert).not.toHaveBeenCalled();
+    });
+
+    it('refuses a deleted row', async () => {
+      const prisma = byIdOnly(makeUserRow({ deletedAt: new Date(T0 - 1) }));
+      await expect(svc(prisma).upsertFromClaims(renamed())).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(prisma.user.upsert).not.toHaveBeenCalled();
+    });
+
+    it('writes the new username and keeps the row', async () => {
+      const prisma = byIdOnly(makeUserRow());
+      await svc(prisma).upsertFromClaims(renamed());
+      const args = prisma.user.upsert.mock.calls[0]![0];
+      expect(args.where).toEqual({ id: 'user-1' });
+      expect(args.update).toMatchObject({ username: 'matt2', subject: 'user-1' });
+    });
+
+    it('refuses when the row was disabled after the read', async () => {
+      const prisma = makePrisma();
+      prisma.user.upsert.mockImplementation(async () => makeUserRow({ disabledAt: new Date(T0) }));
+      await expect(svc(prisma).upsertFromClaims(makeClaims())).rejects.toThrow(/disabled/);
+    });
+  });
+
   it('seeds built-in basemaps under the seed unique index, skipping duplicates', async () => {
     const prisma = makePrisma();
     prisma.item.findMany.mockImplementation(async () =>
@@ -349,10 +387,10 @@ describe('AuthSyncService.upsertFromClaims principal cache', () => {
       ann: makeUserRow({ id: 'user-2', username: 'ann', subject: 'sub-2', email: 'ann@example.org' }),
     };
     prisma.user.findFirst.mockImplementation(
-      async (args: { where: { username: string } }) => rows[args.where.username]!,
+      async (args: { where: { username?: string; id?: string } }) => rows[args.where.username!]!,
     );
     prisma.user.upsert.mockImplementation(
-      async (args: { where: { id: string }; update: Record<string, unknown> }) => ({
+      async (args: { where: { username?: string; id?: string }; update: Record<string, unknown> }) => ({
         ...Object.values(rows).find((r) => r.id === args.where.id)!,
         ...args.update,
       }),
@@ -374,11 +412,11 @@ describe('AuthSyncService.upsertFromClaims principal cache', () => {
   it('evicts the least recently used entry past the bound', async () => {
     const prisma = makePrisma();
     prisma.user.findFirst.mockImplementation(
-      async (args: { where: { username: string } }) =>
+      async (args: { where: { username?: string; id?: string } }) =>
         makeUserRow({ id: `id-${args.where.username}`, username: args.where.username }),
     );
     prisma.user.upsert.mockImplementation(
-      async (args: { where: { username: string }; update: Record<string, unknown> }) => ({
+      async (args: { where: { username?: string; id?: string }; update: Record<string, unknown> }) => ({
         ...makeUserRow({ id: `id-${args.where.username}`, username: args.where.username }),
         ...args.update,
       }),
@@ -487,7 +525,7 @@ describe('org creation and user moves by tenancy mode', () => {
     if (user === null) {
       prisma.user.findFirst.mockResolvedValue(null as never);
       prisma.user.upsert.mockImplementation(
-        async (args: { where: { username: string }; update: Record<string, unknown> }) =>
+        async (args: { where: { username?: string; id?: string }; update: Record<string, unknown> }) =>
           ({
             ...makeUserRow({ id: 'sub-1' }),
             ...((args as unknown as { create: Record<string, unknown> }).create ?? {}),
@@ -599,7 +637,7 @@ describe('org creation and user moves by tenancy mode', () => {
       // The read saw no row; by the upsert another request had made one
       // in org-2, so the upsert lands in its update branch.
       prisma.user.upsert.mockImplementation(
-        async (args: { where: { username: string }; update: Record<string, unknown> }) =>
+        async (args: { where: { username?: string; id?: string }; update: Record<string, unknown> }) =>
           ({ ...makeUserRow({ orgId: 'org-2' }), ...args.update }) as never,
       );
       await expect(svc(prisma).upsertFromClaims(makeClaims())).rejects.toThrow(

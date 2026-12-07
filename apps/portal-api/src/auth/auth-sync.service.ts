@@ -471,9 +471,14 @@ export class AuthSyncService {
     // window has not elapsed, no write happens at all. A write only
     // fires when the profile actually changed in Keycloak or the
     // throttle expired, and then only with the fields that need it.
-    const existing = await this.prisma.user.findFirst({
-      where: { username: claims.preferred_username },
-    });
+    // Found by username first. When the username changed in Keycloak the
+    // row is still the one with this id, and every refusal below must
+    // apply to it too, so a rename cannot get past a disable or delete.
+    const existing =
+      (await this.prisma.user.findFirst({
+        where: { username: claims.preferred_username },
+      })) ??
+      (await this.prisma.user.findFirst({ where: { id: claims.sub } }));
     // Soft-deleted accounts must not authenticate via a still-valid
     // Keycloak JWT. API keys already refuse deletedAt (api-key.service);
     // mirror that here before any upsert writes lastSeenAt or revives
@@ -518,6 +523,7 @@ export class AuthSyncService {
       (claims.name !== undefined && existing.fullName !== claims.name) ||
       existing.orgRole !== normalisedRole ||
       existing.orgId !== org.id ||
+      existing.username !== claims.preferred_username ||
       existing.subject !== claims.sub;
 
     const user =
@@ -540,6 +546,7 @@ export class AuthSyncService {
                     fullName: claims.name,
                     orgRole: normalisedRole,
                     subject: claims.sub,
+                    username: claims.preferred_username,
                     // Multi mode never writes orgId on an update: the
                     // check above refuses a mismatch, and this keeps a
                     // row created by a racing request where it is.
@@ -572,7 +579,12 @@ export class AuthSyncService {
       this.lastSeenWrittenAt.set(claims.sub, now);
     }
 
-    // Defense in depth if a concurrent soft-delete raced the upsert.
+    // Defense in depth if a concurrent soft-delete or disable raced the upsert.
+    if (user.deletedAt === null && (user.disabledAt ?? null) !== null) {
+      throw new UnauthorizedException(
+        'This account is disabled. Contact your organization admin.',
+      );
+    }
     if (user.deletedAt !== null) {
       throw new UnauthorizedException(
         'This account is deleted. Contact your organization admin.',
