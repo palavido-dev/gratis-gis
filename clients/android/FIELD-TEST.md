@@ -71,12 +71,19 @@ the right.
    Collections tab, tap the collection: the draft is listed. Tap it to
    carry on, then Submit.
 7. Open the Outbox tab.
-8. Still in airplane mode, swipe the app away from the recent apps list and
+8. Scan to find (needs a printed or on-screen QR or barcode). In a point
+   layer's form, fill the barcode question by scanning a code and submit.
+   Open the map's More menu and tap Scan to find. Scan the same code: the
+   map zooms to that feature and opens its details. Scan a code nothing
+   carries: it says nothing was found and offers Add new feature, which
+   starts a placement and opens its form with the code already in the
+   barcode question.
+9. Still in airplane mode, swipe the app away from the recent apps list and
    open it again.
 
 Check: the Outbox lists your four records as waiting (the point, the line,
 the polygon and the draft point), and the tab shows a badge with the count.
-The new features are drawn on the map. After step 8 the app is still signed
+The new features are drawn on the map. After step 9 the app is still signed
 in, and the collection, the Outbox rows and the map are all still there.
 
 ## 5. Reconnect and send (2 minutes)

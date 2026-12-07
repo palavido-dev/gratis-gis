@@ -38,6 +38,8 @@ data class PendingPlacement(
   /** A related record placed from its parent's details: the parent's global id and title (see RelatedParent). */
   val parentId: String? = null,
   val parentTitle: String? = null,
+  /** A code scanned to find an asset that was not there: the new feature's first barcode question starts with it. */
+  val scanned: String? = null,
 ) {
   fun toJson(): String = buildJsonObject {
     put("id", id)
@@ -60,6 +62,7 @@ data class PendingPlacement(
     put("openId", openId)
     parentId?.let { put("parentId", it) }
     parentTitle?.let { put("parentTitle", it) }
+    scanned?.let { put("scanned", it) }
   }.toString()
 
   companion object {
@@ -108,6 +111,7 @@ data class PendingPlacement(
         openId = o["openId"]!!.jsonPrimitive.content,
         parentId = (o["parentId"] as? kotlinx.serialization.json.JsonPrimitive)?.content,
         parentTitle = (o["parentTitle"] as? kotlinx.serialization.json.JsonPrimitive)?.content,
+        scanned = (o["scanned"] as? kotlinx.serialization.json.JsonPrimitive)?.content,
       )
     }.getOrNull()
   }

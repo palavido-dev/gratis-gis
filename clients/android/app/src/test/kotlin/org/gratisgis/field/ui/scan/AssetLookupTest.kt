@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.scan
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AssetLookupTest {
+  private fun obj(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
+
+  @Test fun `barcode questions are found at the top and in plain groups, not in repeating groups`() {
+    val schema = obj(
+      """{"questions":[
+        {"id":"tag","type":"barcode"},
+        {"id":"name","type":"text"},
+        {"id":"g","type":"group","children":[{"id":"serial","type":"barcode"}]},
+        {"id":"r","type":"group","repeat":true,"children":[{"id":"part","type":"barcode"}]}
+      ]}""",
+    )
+    assertEquals(listOf("tag", "serial"), AssetLookup.barcodeQuestionIds(schema))
+  }
+
+  @Test fun `a form with no barcode question gives none`() {
+    assertEquals(emptyList<String>(), AssetLookup.barcodeQuestionIds(obj("""{"questions":[{"id":"a","type":"text"}]}""")))
+    assertEquals(emptyList<String>(), AssetLookup.barcodeQuestionIds(obj("{}")))
+  }
+
+  @Test fun `codes match ignoring spaces at the ends and letter case`() {
+    assertTrue(AssetLookup.same(" mh-0042 ", "MH-0042"))
+    assertFalse(AssetLookup.same("MH-0042", "MH-0043"))
+    assertFalse(AssetLookup.same("", ""))
+    assertFalse(AssetLookup.same("  ", "x"))
+  }
+
+  @Test fun `a UPC-A code matches its EAN-13 form either way round`() {
+    assertTrue(AssetLookup.same("012345678905", "0012345678905"))
+    assertTrue(AssetLookup.same("0012345678905", "012345678905"))
+    assertFalse(AssetLookup.same("012345678905", "1012345678905"))
+    assertFalse(AssetLookup.same("12345", "012345"))
+  }
+
+  @Test fun `a feature matches on any of its barcode fields`() {
+    val props = obj("""{"tag":"A1","serial":"S-9","note":"S-10"}""")
+    assertTrue(AssetLookup.matches(props, listOf("tag", "serial"), "s-9"))
+    assertFalse(AssetLookup.matches(props, listOf("tag", "serial"), "S-10"))
+    assertFalse(AssetLookup.matches(obj("""{"tag":null}"""), listOf("tag"), "A1"))
+  }
+
+  @Test fun `the center of a point is the point and of a line its middle`() {
+    val p = AssetLookup.center(obj("""{"type":"Point","coordinates":[-81.6,38.3]}"""))
+    assertNotNull(p)
+    assertEquals(38.3, p!!.first, 1e-9)
+    assertEquals(-81.6, p.second, 1e-9)
+    val l = AssetLookup.center(obj("""{"type":"LineString","coordinates":[[-81.0,38.0],[-82.0,39.0]]}"""))!!
+    assertEquals(38.5, l.first, 1e-9)
+    assertEquals(-81.5, l.second, 1e-9)
+    assertNull(AssetLookup.center(null))
+  }
+
+  @Test fun `LIKE characters in a code are escaped and odd codes skip the prefilter`() {
+    assertEquals("A\\_1\\%\\\\", AssetLookup.likeEscaped("A_1%\\"))
+    assertTrue(AssetLookup.canPrefilter("MH-0042"))
+    assertFalse(AssetLookup.canPrefilter("a\"b"))
+    assertFalse(AssetLookup.canPrefilter("café"))
+  }
+}
