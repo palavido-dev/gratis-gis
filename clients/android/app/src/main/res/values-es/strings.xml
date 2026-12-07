@@ -147,4 +147,13 @@
     <string name="collections_state_off">No en el dispositivo</string>
     <string name="location_bar_tap_hint">Toca el mapa o arrástralo para colocar</string>
     <string name="capture_live_unavailable">No se pudo preparar esta colección para agregar elementos. Revisa la conexión y elígela de nuevo.</string>
+
+    <string name="related_none">Ninguno todavía.</string>
+    <string name="related_unavailable">No se pueden cargar sin conexión. Los registros añadidos en este teléfono siguen apareciendo.</string>
+    <string name="related_unsent">Sin enviar</string>
+    <string name="related_see_all">Ver todos (%1$d)</string>
+    <string name="related_see_fewer">Ver menos</string>
+    <string name="related_add">Añadir: %1$s</string>
+    <string name="related_parent_banner">Para %1$s</string>
+    <string name="related_link_gone">Esta tabla ya no está vinculada al registro bajo el que se añadió. Actualice la colección e inténtelo de nuevo.</string>
 </resources>

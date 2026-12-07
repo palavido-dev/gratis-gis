@@ -147,4 +147,13 @@
     <string name="collections_state_off">Pas sur l\'appareil</string>
     <string name="location_bar_tap_hint">Touchez la carte ou faites-la glisser pour placer</string>
     <string name="capture_live_unavailable">Impossible de préparer cette collection pour l\'ajout. Vérifiez la connexion et sélectionnez-la à nouveau.</string>
+
+    <string name="related_none">Aucun pour le moment.</string>
+    <string name="related_unavailable">Chargement impossible hors ligne. Les enregistrements ajoutés sur ce téléphone restent affichés.</string>
+    <string name="related_unsent">Non envoyé</string>
+    <string name="related_see_all">Tout voir (%1$d)</string>
+    <string name="related_see_fewer">Afficher moins</string>
+    <string name="related_add">Ajouter : %1$s</string>
+    <string name="related_parent_banner">Pour %1$s</string>
+    <string name="related_link_gone">Cette table n\'est plus liée à l\'enregistrement sous lequel elle a été ajoutée. Actualisez la collection et réessayez.</string>
 </resources>

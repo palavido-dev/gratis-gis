@@ -152,7 +152,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
           val row = app.db.collections().get(item.id)?.takeIf { scope != null && scope.ownsCollection(it) }
           val layers = if (row != null) app.db.layers().forCollection(item.id) else emptyList()
           val data = item.data ?: row?.dataJson?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
-          (row?.downloadedAt != null) to (CollectionEntryRules.resolve(data, layers) == CollectionEntry.Form)
+          val links = if (row != null) org.gratisgis.field.feature.sync.RelatedLinks.load(app.db, item.id) else emptyList()
+          (row?.downloadedAt != null) to (CollectionEntryRules.resolve(data, layers, links) == CollectionEntry.Form)
         }
         // A form-first collection opens on its start screen (its page), downloaded or not.
         if (downloaded && !formFirst) onMap() else onPage()

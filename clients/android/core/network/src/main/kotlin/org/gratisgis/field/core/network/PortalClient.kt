@@ -232,6 +232,19 @@ class PortalClient(
       parameter("entity", entity)
     }.bodyAsText()
 
+  /**
+   * `GET .../features/{globalId}/related`: per related table of the feature, its count under the caller's
+   * own scope, the newest few records and whether the caller may add one. For a collection that is not
+   * downloaded; a downloaded one lists its related records from Room.
+   */
+  suspend fun getRelated(dataLayerId: String, layerKey: String, globalId: String, latest: Int, dataCollectionId: String? = null): JsonObject {
+    val text = http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/related") {
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
+      parameter("latest", latest)
+    }.bodyAsText()
+    return json.parseToJsonElement(text) as? JsonObject ?: JsonObject(emptyMap())
+  }
+
   /** `POST /api/items/{id}/layers/{key}/features`. Throws PortalError on refusal. */
   suspend fun insertFeatures(dataLayerId: String, layerKey: String, body: InsertFeaturesRequest, dataCollectionId: String? = null): InsertFeaturesResponse =
     http.post("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features") {

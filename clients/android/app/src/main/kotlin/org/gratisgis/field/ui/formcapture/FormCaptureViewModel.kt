@@ -59,6 +59,8 @@ import org.gratisgis.field.feature.forms.ui.BlobInfo
 import org.gratisgis.field.feature.sync.FeatureEdit
 import org.gratisgis.field.feature.sync.FeatureQueue
 import org.gratisgis.field.feature.sync.PickListRefs
+import org.gratisgis.field.feature.sync.RelatedLinks
+import org.gratisgis.field.feature.sync.RelatedParent
 import java.time.Instant
 import java.util.UUID
 
@@ -80,6 +82,8 @@ data class FormCaptureState(
   val attachments: List<String> = emptyList(),
   /** False when the layer's schema turns attachments off: no photo may be added. */
   val canAttach: Boolean = true,
+  /** A related record: the title of the feature it is added under, for the "For …" banner. */
+  val parentTitle: String? = null,
 )
 
 /**
@@ -101,7 +105,11 @@ class FormCaptureViewModel(
   geometry: JsonElement?,
   /** The device fix the record was placed with; the engine stamps it into the layer's GPS columns when it applies. */
   gpsFix: GpsFix? = null,
+  /** A related record added from its parent's details; a resumed draft brings its own. */
+  parent: RelatedParent? = null,
 ) : AndroidViewModel(application) {
+
+  private var parent: RelatedParent? = parent
 
   // An empty object stands for "the draft holds it": a large shape is not carried in saved state (see PendingPlacement).
   private var geometry: JsonElement? = geometry?.takeIf { !(it is JsonObject && it.isEmpty()) }
@@ -191,6 +199,7 @@ class FormCaptureViewModel(
       layerLabel = layer.label,
       draftId = existingDraftId ?: UUID.randomUUID().toString(),
       canAttach = layer.attachmentsEnabled,
+      parentTitle = parent?.title,
     ),
   )
   val state: StateFlow<FormCaptureState> = _state
@@ -261,9 +270,22 @@ class FormCaptureViewModel(
       // (see SchemaDrift); the engine never sees it. A draft from before
       // it was kept cannot be compared, so it is not warned about.
       if (draft != null) capturedHash = SchemaDrift.capturedHash(saved)
+      // A related record's draft keeps the parent it was started under.
+      if (draft != null) RelatedParent.read(saved)?.let { parent = it }
       val drifted = draft != null && SchemaDrift.drifted(capturedHash, layer.schemaHash)
-      val snap = s.open(SchemaDrift.strip(saved))
-      _state.update { it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap, driftWarning = drifted) }
+      // A new related record starts with its key filled in, so a form that still asks for the key column
+      // shows the parent's and does not hold the record up as unanswered.
+      val start = RelatedParent.strip(SchemaDrift.strip(saved)).let { answers ->
+        val p = parent
+        val link = if (draft == null && p != null) {
+          RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, collectionId), layer.dataLayerId, layer.layerKey)
+        } else null
+        if (p != null && link != null && s.model.find(link.fkColumn) != null) p.applyTo(answers, link) else answers
+      }
+      val snap = s.open(start)
+      _state.update {
+        it.copy(draftId = draft?.id ?: it.draftId, model = s.model, snapshot = snap, driftWarning = drifted, parentTitle = parent?.title)
+      }
       // A placed shape is the work, so it is kept the moment the form opens, not at the first answer:
       // the app being killed before then must not lose a line or polygon that took a long walk.
       if (draft == null && geometry != null) runCatching { persist() }
@@ -578,7 +600,7 @@ class FormCaptureViewModel(
           formId = formId ?: layer.layerKey,
           layerKey = layer.layerKey,
           dataLayerId = layer.dataLayerId,
-          responseJson = SchemaDrift.stamp(snap.response, capturedHash).toString(),
+          responseJson = RelatedParent.stamp(SchemaDrift.stamp(snap.response, capturedHash), parent).toString(),
           updatedAt = Instant.now().toString(),
           ownerUserId = owner.userId,
           portal = owner.portal,
@@ -656,13 +678,20 @@ class FormCaptureViewModel(
           is SubmitOutcome.Valid -> {
             val engine = app.engine.await()
             val featureId = _state.value.draftId
-            val stamped = FieldEnginePlacement { engine }.stampGps(
+            // A related record carries its parent's key, from the link the last download or provision kept.
+            val link = parent?.let {
+              RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, collectionId), layer.dataLayerId, layer.layerKey)
+                ?: error(getApplication<Application>().getString(org.gratisgis.field.R.string.related_link_gone))
+            }
+            val gpsStamped = FieldEnginePlacement { engine }.stampGps(
               layer.fieldsJson,
               FeatureStamps.submission(engine, layer, out.properties, owner.userId),
               geometry,
               gpsFix,
               requiredAccuracyM = gpsRequiredM(engine),
             )
+            val forParent = parent
+            val stamped = if (link != null && forParent != null) forParent.applyTo(gpsStamped, link) else gpsStamped
             // Files for a question the engine pruned (it was hidden) are not
             // part of the record: they would otherwise go up with it.
             val kept = out.blobs.values.flatten().toSet()
