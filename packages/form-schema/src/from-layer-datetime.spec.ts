@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { generateFormFromLayer } from './from-layer';
 
 describe('date field with a time', () => {
