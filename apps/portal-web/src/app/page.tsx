@@ -111,7 +111,7 @@ export default async function HomePage(
 
   // A guest has no lists of the organization and no use for its landing
   // page; their home is what was shared with them (as /items sends them).
-  if (session && !isSessionStale(session)) {
+  if (hostRoutingOn() && session && !isSessionStale(session)) {
     const me = await apiFetch<{ orgRole?: string }>('/api/users/me').catch(() => null);
     if (me?.orgRole === 'guest') redirect('/shared-with-me');
   }
