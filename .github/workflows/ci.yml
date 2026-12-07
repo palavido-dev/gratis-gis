@@ -417,6 +417,69 @@ jobs:
           path: e2e/test-results/
           retention-days: 7
 
+  # The portal in the shape an install that routes by address has
+  # (the real API on a real database, the built web app, every
+  # organization at its own address), with signed-in journeys: members,
+  # a stranger at another organization's address, and the guest role.
+  # e2e/hosts/README.md.
+  hosts-journeys:
+    name: Playwright hosted-mode journeys
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgis/postgis:17-3.6
+        env:
+          POSTGRES_USER: gratisgis
+          POSTGRES_PASSWORD: devpassword
+          POSTGRES_DB: gg_engine_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U gratisgis -d gg_engine_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the workspace packages and the web app
+        run: |
+          pnpm --filter "@gratis-gis/portal-web^..." run build
+          pnpm --filter "@gratis-gis/portal-api^..." run build
+          pnpm --filter @gratis-gis/portal-web run build
+
+      - name: Generate the Prisma client
+        run: pnpm --filter @gratis-gis/portal-api exec prisma generate
+
+      - name: Install Playwright chromium
+        run: pnpm -C e2e exec playwright install --with-deps chromium
+
+      - name: Run the journeys
+        env:
+          E2E_HOSTS: '1'
+          TEST_DATABASE_URL: postgresql://gratisgis:devpassword@localhost:5432/gg_engine_ci
+        run: pnpm -C e2e exec playwright test --project=hosts
+
+      - name: Upload traces on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hosts-journeys-report
+          path: e2e/test-results/
+          retention-days: 7
+
   dev-smoke:
     name: Fresh-clone pnpm dev
     runs-on: ubuntu-latest
