@@ -727,7 +727,7 @@ class OfflineDownloader(
     return out
   }
 
-  private fun layerEntity(
+  private suspend fun layerEntity(
     collectionId: String,
     dataLayerId: String,
     sub: JsonObject,
