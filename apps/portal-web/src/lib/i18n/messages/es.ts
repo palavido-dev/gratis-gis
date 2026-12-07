@@ -2763,6 +2763,13 @@ export const es: Partial<CatalogShape> = {
     calculateModalTitle: 'Calcular campo',
     calculateUpdatesPrefix: 'Actualiza',
     calculateUpdatesSuffix: 'en todas las filas del alcance.',
+    calculateDestExisting: 'Actualizar un campo existente',
+    calculateDestNew: 'Crear un campo nuevo',
+    calculateNewName: 'Nombre del campo nuevo',
+    calculateNewNameHint: 'Letras minúsculas, dígitos y guiones bajos, como densidad_pob.',
+    calculateNewLabel: 'Etiqueta visible (opcional)',
+    calculateNewType: 'Tipo de campo',
+    calculateNewNote: 'El campo se agrega a la capa solo cuando se ejecuta el cálculo, y se quita de nuevo si falla.',
     expression: 'Expresión',
     resultTypeTitle:
       'El tipo de resultado proviene de la definición de la columna.',

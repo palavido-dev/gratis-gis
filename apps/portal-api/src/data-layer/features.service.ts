@@ -2644,6 +2644,13 @@ export class DataLayerFeaturesService {
      *  counted, previewed nor written. */
     shareScope?: FeatureScopeFilter;
     isTable?: boolean;
+    /**
+     * A field the layer does not declare yet. The calculation is
+     * checked and previewed as if it existed, so a new destination
+     * field can be tried before the schema is touched. The caller adds
+     * it to the schema before the real run.
+     */
+    virtualField?: FeatureField;
   }): Promise<{
     totalRows: number;
     appliedRows: number;
@@ -2731,10 +2738,11 @@ export class DataLayerFeaturesService {
     // read as a typo. The declared schema is now available, so use it.
     // Layers with no schema keep the old row-sampled behaviour,
     // because there is nothing better to check against.
-    const { fields: layerFields, pickLists } = await this.loadLayerSchema(
-      args.itemId,
-      args.layerId,
-    );
+    const loadedSchema = await this.loadLayerSchema(args.itemId, args.layerId);
+    const { pickLists } = loadedSchema;
+    const layerFields: FeatureField[] = args.virtualField
+      ? [...loadedSchema.fields, args.virtualField]
+      : loadedSchema.fields;
     const schemaRefs: FieldRef[] =
       layerFields.length > 0
         ? layerFields.map((f) => ({ name: f.name, type: fieldRefTypeFor(f.type) }))

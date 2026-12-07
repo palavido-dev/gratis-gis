@@ -2767,6 +2767,13 @@ export const de: Partial<CatalogShape> = {
     calculateModalTitle: 'Feld berechnen',
     calculateUpdatesPrefix: 'Aktualisiert',
     calculateUpdatesSuffix: 'über alle Zeilen im Umfang.',
+    calculateDestExisting: 'Vorhandenes Feld aktualisieren',
+    calculateDestNew: 'Neues Feld erstellen',
+    calculateNewName: 'Name des neuen Felds',
+    calculateNewNameHint: 'Kleinbuchstaben, Ziffern und Unterstriche, zum Beispiel einw_dichte.',
+    calculateNewLabel: 'Anzeigename (optional)',
+    calculateNewType: 'Feldtyp',
+    calculateNewNote: 'Das Feld wird der Ebene erst beim Ausführen der Berechnung hinzugefügt und bei einem Fehler wieder entfernt.',
     expression: 'Ausdruck',
     resultTypeTitle:
       'Der Ergebnistyp kommt aus der Spaltendefinition.',
