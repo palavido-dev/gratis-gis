@@ -195,3 +195,4 @@ ARCHIVE_DUCKDB_THREADS both optional thread cap for the archive layer writer and
 PORTAL_VERSION both optional label written into an archive manifest, falls back to the package version
 ROUTING_MAX_EXTRACT_BYTES nas travel time (#857) runs on the VPS stack for now; the NAS stack has no routing container yet
 GRATIS_GUEST_CAP both optional per-organization guest limit for hosted installs, defaults to 25; guests exist only where organizations have their own addresses
+GRATIS_GUEST_ROLE both switch for the guest role, off until the guest guard ships; hosted installs only

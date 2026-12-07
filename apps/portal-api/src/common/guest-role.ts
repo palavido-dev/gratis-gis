@@ -30,7 +30,10 @@ export async function assertMayHaveGuest(
   current?: OrgRole,
 ): Promise<void> {
   if (role !== 'guest' || current === 'guest') return;
-  if (!hostRoutingEnabled()) {
+  // Off until the guard that keeps a guest to what is shared with them
+  // exists (slice 9b removes this switch). Without it a guest would see
+  // everything shared with the whole organization.
+  if (process.env.GRATIS_GUEST_ROLE !== '1' || !hostRoutingEnabled()) {
     throw new BadRequestException('The guest role is not available on this install.');
   }
   const [members, invited] = await Promise.all([

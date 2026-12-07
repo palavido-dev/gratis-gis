@@ -18,6 +18,7 @@ describe('assertMayHaveGuest', () => {
   function hosted() {
     process.env.GRATIS_TENANCY = 'multi';
     process.env.CLOUD_BASE_DOMAIN = 'example.test';
+    process.env.GRATIS_GUEST_ROLE = '1';
     resetTenancyModeForTests();
   }
 
@@ -30,6 +31,12 @@ describe('assertMayHaveGuest', () => {
     delete process.env.GRATIS_TENANCY;
     delete process.env.CLOUD_BASE_DOMAIN;
     resetTenancyModeForTests();
+    await expect(assertMayHaveGuest(db(0, 0), 'o', 'guest')).rejects.toThrow(/not available/);
+  });
+
+  it('refuses while the guest switch is off, even with addresses', async () => {
+    hosted();
+    delete process.env.GRATIS_GUEST_ROLE;
     await expect(assertMayHaveGuest(db(0, 0), 'o', 'guest')).rejects.toThrow(/not available/);
   });
 
