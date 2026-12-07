@@ -31,6 +31,7 @@ import { OrgSlots } from '../common/org-slots.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import { assertAttachmentAccess } from './attachments-access.js';
+import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { AdminAuditService } from '../admin/admin-audit.service.js';
 
@@ -97,6 +98,7 @@ export class DataLayerLayerAttachmentsController {
     private readonly audit: AdminAuditService,
   ) {}
 
+  @GuestAllowed()
   @Get()
   async list(
     @CurrentUser() user: AuthUser,
@@ -302,6 +304,7 @@ export class DataLayerLayerAttachmentsController {
  */
 @ApiTags('features', 'v3', 'attachments')
 @ApiBearerAuth()
+@GuestAllowed()
 @Controller('items/:id/attachment-counts')
 export class DataLayerAttachmentCountsController {
   constructor(

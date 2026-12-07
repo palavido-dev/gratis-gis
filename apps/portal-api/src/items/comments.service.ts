@@ -136,10 +136,16 @@ export class CommentsService {
       where: { id: { in: Array.from(authorIds) } },
       select: { id: true, fullName: true, username: true },
     });
+    // A guest sees names only: a login name here is the person's e-mail.
+    const guestReader = user?.orgRole === 'guest';
     const displayById = new Map(
       authors.map((a) => [
         a.id,
-        a.fullName && a.fullName.trim().length > 0 ? a.fullName : a.username,
+        a.fullName && a.fullName.trim().length > 0
+          ? a.fullName
+          : guestReader
+            ? 'Member'
+            : a.username,
       ]),
     );
     return {

@@ -58,6 +58,8 @@ describe('assertMayHaveGuest', () => {
   it('reads the cap from GRATIS_GUEST_CAP', () => {
     process.env.GRATIS_GUEST_CAP = '3';
     expect(guestCap()).toBe(3);
+    process.env.GRATIS_GUEST_CAP = '';
+    expect(guestCap()).toBe(DEFAULT_GUEST_CAP);
     process.env.GRATIS_GUEST_CAP = 'x';
     expect(guestCap()).toBe(DEFAULT_GUEST_CAP);
   });

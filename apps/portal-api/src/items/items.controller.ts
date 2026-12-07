@@ -552,6 +552,7 @@ export class ItemsController {
    *
    * MUST stay above `@Get(':id')`; see the note on /items/trash.
    */
+  @GuestAllowed()
   @Get('permissions')
   async permissionsBatch(
     @CurrentUser() user: AuthUser,
@@ -775,6 +776,7 @@ export class ItemsController {
     }
   }
 
+  @GuestAllowed()
   @Get(':id/permissions')
   async permissions(
     @CurrentUser() user: AuthUser,
