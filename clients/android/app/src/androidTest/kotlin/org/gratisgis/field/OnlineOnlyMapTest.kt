@@ -73,28 +73,20 @@ class OnlineOnlyMapTest {
   }
 
   @Test
-  fun theNoticeCanBePutAwayAndTheMapStaysUsable() {
+  fun theLivePillSitsAtTheTopAndNotOverTheThumbStack() {
     start(online = true)
     flow.waitForTag("map.online_only")
-    flow.tap("map.online_only.dismiss")
-    flow.waitFor(what = "the notice to go") { !flow.hasTag("map.online_only") }
-    assertTrue(flow.hasTag("map.view"))
-  }
-
-  @Test
-  fun theNoticeSitsAboveTheWholeThumbStackIncludingTheCompass() {
-    start(online = true)
-    flow.waitForTag("map.online_only")
-    val notice = compose.onNodeWithTag("map.online_only").fetchSemanticsNode().boundsInRoot
+    val pill = compose.onNodeWithTag("map.online_only").fetchSemanticsNode().boundsInRoot
     val compass = compose.onNodeWithTag("map.compass").fetchSemanticsNode().boundsInRoot
-    assertTrue("the notice is above the compass", notice.bottom <= compass.top)
+    assertTrue("the pill is above the compass", pill.bottom <= compass.top)
+    assertTrue("the map is still there", flow.hasTag("map.view"))
   }
 
   @Test
-  fun theNoticeOpensTheCollectionPageToDownloadIt() {
+  fun tappingTheLivePillOpensTheCollectionPageToDownloadIt() {
     start(online = true)
     flow.waitForTag("map.online_only")
-    flow.tap("map.online_only.open")
+    flow.tap("map.online_only")
     flow.waitForTag("collection.status")
     flow.waitForTag("collection.download")
   }
