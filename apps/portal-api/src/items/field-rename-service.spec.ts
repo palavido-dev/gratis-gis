@@ -147,4 +147,51 @@ describe('renameFieldInReferences', () => {
     expect(out.updated.map((u) => u.id)).toEqual([D1, MAP_A]);
     expect(((update.mock.calls[1]![2] as any).data.layers[0].renderer.field)).toBe('condition');
   });
+
+  it('saves a derived layer that does not name the field before the one chained on it', async () => {
+    const D = '00000000-0000-4000-8000-0000000000d1';
+    const D2 = '00000000-0000-4000-8000-0000000000d2';
+    const first = row(D, 'derived_layer', {
+      version: 1,
+      source: { kind: 'data_layer', itemId: LAYER, layerKey: 'L1' },
+      pipeline: [{ tool: 'centroid', params: {} }],
+    });
+    const second = row(D2, 'derived_layer', {
+      version: 1,
+      source: { kind: 'derived_layer', itemId: D },
+      pipeline: [{ tool: 'filter', params: { expression: '{{status}} == 1' } }],
+    });
+    const prisma = {
+      item: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([second, first])
+          .mockResolvedValueOnce([{ id: D }])
+          .mockResolvedValueOnce([{ id: D2 }]),
+        findFirst: jest.fn(async () => null),
+      },
+    };
+    const sharing = new SharingService(prisma as never, new PolicyService());
+    jest.spyOn(sharing, 'visibleWhere').mockReturnValue({} as never);
+    const svc = new ItemsService(prisma as never, sharing, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
+    const update = jest.spyOn(svc, 'update').mockResolvedValue({} as never);
+    const out = await svc.renameFieldInReferences(user, args);
+    expect(update.mock.calls.map((c) => c[1])).toEqual([D, D2]);
+    expect(out.updated.find((u) => u.id === D)!.changes).toEqual(['output refreshed']);
+    expect(((update.mock.calls[1]![2] as any).data.pipeline[0].params.expression)).toBe('{{condition}} == 1');
+  });
+
+  it('lists a derived layer it cannot save once, with a reason that says to re-save it', async () => {
+    const D = '00000000-0000-4000-8000-0000000000d1';
+    const first = row(D, 'derived_layer', {
+      version: 1,
+      source: { kind: 'data_layer', itemId: LAYER, layerKey: 'L1' },
+      pipeline: [{ tool: 'centroid', params: {} }],
+    });
+    const { svc, update } = make([first], [D]);
+    update.mockRejectedValue(new ForbiddenException('no'));
+    const out = await svc.renameFieldInReferences(user, args);
+    expect(out.skipped).toHaveLength(1);
+    expect(out.skipped[0]!.reason).toMatch(/owner should open and save/);
+  });
 });

@@ -37,11 +37,12 @@ export interface FieldRenameOutcome {
   /** True when `data` differs from the input. */
   changed: boolean;
   /**
-   * For a derived layer built on the renamed layer: its output still has
-   * the field, under the new name, so what reads the derived layer must
-   * follow too. Absent for every other item.
+   * For a derived layer built on the renamed layer: the columns of its
+   * output that changed name (the field itself when it passes through, and
+   * a joined copy of it), so what reads the derived layer must follow too.
+   * Absent for every other item.
    */
-  passesThrough?: boolean;
+  carryOn?: Array<{ from: string; to: string }>;
 }
 
 type Json = Record<string, unknown>;
@@ -161,6 +162,9 @@ function renameFilter(filter: unknown, t: FieldRenameTarget, tally: Tally, label
 /** Does a layer reference (an item id plus an optional layer key) point at the renamed layer? */
 function pointsAtLayer(itemId: unknown, layerKey: unknown, t: FieldRenameTarget): boolean {
   if (typeof itemId !== 'string' || itemId.toLowerCase() !== t.itemId.toLowerCase()) return false;
+  // A derived layer has one output and no layer id of its own; whatever key a
+  // reader names for it (a report template must name one) is that output.
+  if (t.layerId === '') return true;
   if (typeof layerKey === 'string' && layerKey.length > 0) return layerKey === t.layerId;
   return t.onlyLayer;
 }
@@ -495,30 +499,56 @@ function rewriteGeocoder(data: Json, t: FieldRenameTarget, tally: Tally): void {
 // ---------------------------------------------------------------------------
 
 /**
- * Walks a derived layer's steps in order. Until a step defines the old
- * name afresh (a calculated or aggregated column that reuses it), the
- * name in a step means the source column and follows the rename. Returns
- * whether the output still carries the field.
+ * Walks a derived layer's steps in order. While `renaming` holds, the old
+ * name in a step means the source column and follows the rename. A step
+ * that defines the old name afresh (recalculating a field in place) ends
+ * `renaming` but not `live`: the source column still flows through, under
+ * the new name. A step that defines the NEW name, or drops attributes,
+ * ends both. Returns the output columns that changed name.
  */
-function rewriteDerivedLayer(data: Json, t: FieldRenameTarget, tally: Tally): boolean {
+function rewriteDerivedLayer(
+  data: Json,
+  t: FieldRenameTarget,
+  tally: Tally,
+): Array<{ from: string; to: string }> {
   const source = data.source;
   const pipeline = Array.isArray(data.pipeline) ? data.pipeline : [];
   let live = isRecord(source) && pointsAtLayer(source.itemId, source.layerKey, t);
-  const expr = (params: Json, label: string) => {
+  let renaming = live;
+  const extra: Array<{ from: string; to: string }> = [];
+  const expr = (params: Json) => {
     if (typeof params.expression !== 'string') return;
     const next = renameInExpression(params.expression, t.from, t.to);
     if (next !== params.expression) {
       params.expression = next;
-      tally.add(label);
+      tally.add('derived layer steps');
+    }
+  };
+  // A step that writes a column of this name: returns whether it was the old or the new one.
+  const defines = (name: unknown) => {
+    if (name === t.from) renaming = false;
+    else if (name === t.to) {
+      renaming = false;
+      live = false;
     }
   };
   for (const step of pipeline) {
     if (!isRecord(step) || !isRecord(step.params)) continue;
     const params = step.params;
     // A join keeps columns of ANOTHER layer; those follow only when that
-    // layer is the renamed one.
-    if (step.tool === 'spatial-join' && isRecord(params.otherSource) &&
-        pointsAtLayer(params.otherSource.itemId, params.otherSource.layerKey, t)) {
+    // layer is the renamed one, and the joined copy is named with a prefix.
+    if (
+      step.tool === 'spatial-join' &&
+      isRecord(params.otherSource) &&
+      pointsAtLayer(params.otherSource.itemId, params.otherSource.layerKey, t)
+    ) {
+      if (Array.isArray(params.attrsToKeep) && params.attrsToKeep.includes(t.from)) {
+        const prefix =
+          typeof params.attrPrefix === 'string' && params.attrPrefix.length > 0
+            ? params.attrPrefix
+            : 'joined_';
+        extra.push({ from: `${prefix}${t.from}`, to: `${prefix}${t.to}` });
+      }
       renameStringList(params, 'attrsToKeep', t, tally, 'derived layer steps');
     }
     if (!live) continue;
@@ -526,39 +556,47 @@ function rewriteDerivedLayer(data: Json, t: FieldRenameTarget, tally: Tally): bo
       case 'buffer':
       case 'top-n':
       case 'contour':
-        renameString(params, 'field', t, tally, 'derived layer steps');
+        if (renaming) renameString(params, 'field', t, tally, 'derived layer steps');
         break;
       case 'filter':
-        expr(params, 'derived layer steps');
+        if (renaming) expr(params);
         break;
       case 'calculate-field':
-        expr(params, 'derived layer steps');
-        if (params.outputName === t.to) live = false;
+        if (renaming) expr(params);
+        defines(params.outputName);
         break;
       case 'calculate-geometry':
-        if (params.fieldName === t.to) live = false;
+        defines(params.fieldName);
         break;
       case 'aggregate': {
         const groupBy = Array.isArray(params.groupBy) ? params.groupBy : [];
-        const keeps = groupBy.includes(t.from);
-        renameStringList(params, 'groupBy', t, tally, 'derived layer steps');
-        if (Array.isArray(params.aggs)) {
-          for (const a of params.aggs) {
-            if (isRecord(a)) renameString(a, 'field', t, tally, 'derived layer steps');
+        const keeps = renaming && groupBy.includes(t.from);
+        if (renaming) {
+          renameStringList(params, 'groupBy', t, tally, 'derived layer steps');
+          if (Array.isArray(params.aggs)) {
+            for (const a of params.aggs) {
+              if (isRecord(a)) renameString(a, 'field', t, tally, 'derived layer steps');
+            }
           }
         }
         // An aggregate keeps only its group-by columns and its outputs.
         const outputs = Array.isArray(params.aggs)
           ? params.aggs.map((a) => (isRecord(a) ? a.outputName : undefined))
           : [];
-        live = keeps && !outputs.includes(t.to);
+        live = live && keeps && !outputs.includes(t.to);
+        renaming = live && !outputs.includes(t.from);
         break;
       }
+      case 'dissolve':
+        // Drops every attribute.
+        live = false;
+        renaming = false;
+        break;
       default:
         break;
     }
   }
-  return live;
+  return [...(live ? [{ from: t.from, to: t.to }] : []), ...extra];
 }
 
 function rewriteReportTemplate(data: Json, t: FieldRenameTarget, tally: Tally): void {
@@ -602,10 +640,10 @@ export function rewriteFieldReferences(
   }
   const data = clone(item.data);
   const tally = new Tally();
-  let passesThrough: boolean | undefined;
+  let carryOn: Array<{ from: string; to: string }> | undefined;
   switch (item.type) {
     case 'derived_layer':
-      passesThrough = rewriteDerivedLayer(data, target, tally);
+      carryOn = rewriteDerivedLayer(data, target, tally);
       break;
     case 'report_template':
       rewriteReportTemplate(data, target, tally);
@@ -631,7 +669,7 @@ export function rewriteFieldReferences(
       break;
     }
   }
-  const through = passesThrough === undefined ? {} : { passesThrough };
+  const through = carryOn === undefined ? {} : { carryOn };
   if (tally.total === 0) return { data: item.data, changes: [], changed: false, ...through };
   return { data, changes: tally.notes(), changed: true, ...through };
 }

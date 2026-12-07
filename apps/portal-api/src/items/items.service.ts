@@ -5776,11 +5776,12 @@ export class ItemsService {
     const handled = new Set<string>();
     // A derived layer that passes the field through has it under the new
     // name too, so what reads the derived layer is carried the same way.
-    const queue: Array<{ itemId: string; layerId: string; onlyLayer: boolean }> = [
-      { itemId: args.itemId, layerId: args.layerId, onlyLayer: args.onlyLayer },
+    const queue: Array<{ itemId: string; layerId: string; onlyLayer: boolean; from: string; to: string }> = [
+      { itemId: args.itemId, layerId: args.layerId, onlyLayer: args.onlyLayer, from: args.from, to: args.to },
     ];
+    const skippedIds = new Set<string>();
     for (let q = 0; q < queue.length && q < 20; q += 1) {
-      const target = { ...queue[q]!, from: args.from, to: args.to };
+      const target = queue[q]!;
       const wanted = target.itemId.toLowerCase();
       const referencing = rows.filter(
         (r) => r.id !== target.itemId && referencedItemIds(r).includes(wanted),
@@ -5818,10 +5819,20 @@ export class ItemsService {
         let done = false;
         for (let attempt = 0; attempt < 2 && !done; attempt += 1) {
           const out = rewriteFieldReferences({ type: String(row.type), data: row.data }, target);
-          if (out.passesThrough && !queue.some((x) => x.itemId === row.id)) {
-            queue.push({ itemId: row.id, layerId: '', onlyLayer: true });
+          // Whatever reads this derived layer sees the column under its new name.
+          if (attempt === 0) {
+            for (const c of out.carryOn ?? []) {
+              if (!queue.some((x) => x.itemId === row.id && x.from === c.from)) {
+                queue.push({ itemId: row.id, layerId: '', onlyLayer: true, from: c.from, to: c.to });
+              }
+            }
           }
-          if (!out.changed) break;
+          // A derived layer keeps its output columns in its saved data, which only
+          // a save recomputes, and a layer chained on it validates against that.
+          // So one that carries the field on is saved even when its steps do not
+          // name it.
+          const refresh = !out.changed && (out.carryOn?.length ?? 0) > 0;
+          if (!out.changed && !refresh) break;
           try {
             await this.update(
               user,
@@ -5829,8 +5840,9 @@ export class ItemsService {
               { data: out.data as Prisma.InputJsonValue, expectedUpdatedAt: row.updatedAt.toISOString() },
               { snapshotNote: `before field "${args.from}" was renamed to "${args.to}"` },
             );
-            if (prior) prior.changes.push(...out.changes);
-            else updated.push({ ...brief, changes: out.changes });
+            const notes = out.changed ? out.changes : ['output refreshed'];
+            if (prior) prior.changes.push(...notes);
+            else updated.push({ ...brief, changes: notes });
             done = true;
           } catch (err) {
             if (err instanceof ConflictException && attempt === 0) {
@@ -5841,17 +5853,20 @@ export class ItemsService {
                 continue;
               }
             }
-            skipped.push({
+            if (!skippedIds.has(row.id)) skipped.push({
               ...brief,
               reason:
                 err instanceof ForbiddenException
-                  ? 'You cannot edit it.'
+                  ? refresh
+                    ? 'Its output still lists the old name; its owner should open and save it.'
+                    : 'You cannot edit it.'
                   : err instanceof ConflictException
                     ? 'It changed while the field was being renamed.'
                     : err instanceof Error
                       ? err.message
                       : 'It could not be saved.',
             });
+            skippedIds.add(row.id);
             done = true;
           }
         }
