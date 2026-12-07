@@ -2662,6 +2662,8 @@ export const de: Partial<CatalogShape> = {
     structureTitle: 'Layer-Struktur',
     structureIntro:
       'Bearbeiten Sie hier Layer, Felder, Domänen und Einschränkungen. Speichern sichert das Schema und startet den Import der gerade hinzugefügten Datei. Zeilen bleiben auf dem Tab Daten.',
+    renameNote:
+      "Beim Speichern werden {names} umbenannt. Die Werte wandern zum neuen Namen. Karten, Popups, Filter und Formulare, die den alten Namen nennen, müssen angepasst werden.",
     pendingImportNote:
       'Speichern Sie das Schema, um die Objekte aus der Datei zu laden. Bis dahin hat der Layer keine Zeilen.',
     dataTitle: 'Layer-Daten',

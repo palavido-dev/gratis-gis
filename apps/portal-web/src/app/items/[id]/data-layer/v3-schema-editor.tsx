@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { pendingRenames, stripRenameTags, tagRenames } from '@/lib/field-rename-tags';
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Loader2, Plus, Save, X } from 'lucide-react';
@@ -120,6 +121,8 @@ export function V3StructureSection({
     };
   }, [itemId, countsTick]);
 
+  const renames = pendingRenames(data, initial);
+
   async function save() {
     setError(null);
 
@@ -147,10 +150,27 @@ export function V3StructureSection({
 
     setSaving(true);
     try {
+      // A renamed field is moved on the server first, values and all.
+      // Saving the new name alone would leave every stored value under
+      // the old name and show an empty field with the new one.
+      for (const r of renames) {
+        const moved = await fetch(
+          `/api/portal/items/${itemId}/layers/${encodeURIComponent(r.layerId)}/features/rename-field`,
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ from: r.from, to: r.to }),
+          },
+        );
+        if (!moved.ok) {
+          setError(await parseApiError(moved, `Could not rename ${r.from}`));
+          return;
+        }
+      }
       const res = await fetch(`/api/portal/items/${itemId}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ data }),
+        body: JSON.stringify({ data: stripRenameTags(data) }),
       });
       if (!res.ok) {
         setError(await parseApiError(res, 'Save failed'));
@@ -215,9 +235,16 @@ export function V3StructureSection({
         disabled={!canEdit}
         className={canEdit ? undefined : 'pointer-events-none opacity-60'}
       >
+        {renames.length > 0 ? (
+          <p className="mb-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-xs text-ink-1">
+            {t('v3Editor.renameNote', {
+              names: renames.map((r) => `${r.from} → ${r.to}`).join(', '),
+            })}
+          </p>
+        ) : null}
         <DataLayerBuilder
           value={data}
-          onChange={setData}
+          onChange={(next) => setData(tagRenames(data, next, initial))}
           attachmentCounts={attachmentCounts}
           renderAttachmentActions={(layer) => {
             // Download-all and delete-all act on the saved layer, so

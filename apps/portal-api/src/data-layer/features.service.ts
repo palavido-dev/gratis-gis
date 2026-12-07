@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { moveFieldValue } from './field-rename.js';
 import {
   BadRequestException,
   ConflictException,
@@ -2957,6 +2958,120 @@ export class DataLayerFeaturesService {
   }
 
   /**
+   * Move every row's value from one attribute name to another, as one
+   * new `update` observation per row that holds the old name (history
+   * keeps the old name, current reads see the new one). Used by the
+   * field rename: the schema changes name in the item data, and this
+   * carries the stored values along so nothing is left under a name
+   * the layer no longer declares.
+   *
+   * Rows that changed between the read and the write are re-read and
+   * tried again; a row still in conflict after that fails the call.
+   */
+  async renameFieldValues(args: {
+    itemId: string;
+    layerId: string;
+    from: string;
+    to: string;
+    user: AuthUser;
+    isTable?: boolean;
+    /** Resuming a stopped rename: a row already holding the new name keeps it. */
+    keepExisting?: boolean;
+  }): Promise<{ rewritten: number }> {
+    let moved = 0;
+    try {
+      return await this.renameFieldValuesOnce(args, (n) => { moved = n; });
+    } catch (err) {
+      if (moved > 0) throw new PartialRenameException(moved, err);
+      throw err;
+    }
+  }
+
+  private async renameFieldValuesOnce(
+    args: {
+      itemId: string;
+      layerId: string;
+      from: string;
+      to: string;
+      user: AuthUser;
+      isTable?: boolean;
+      keepExisting?: boolean;
+    },
+    progress: (rewritten: number) => void,
+  ): Promise<{ rewritten: number }> {
+    if (!FIELD_NAME_RE.test(args.to) || !FIELD_NAME_RE.test(args.from)) {
+      throw new BadRequestException(
+        'Field names use letters, digits and underscores, and do not start with a digit.',
+      );
+    }
+    const principal = { sub: args.user.id, displayName: args.user.username ?? '' };
+    let rewritten = 0;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const all = await this.dataLayer.listFeatures({
+        itemId: args.itemId,
+        layerId: args.layerId,
+        ...(args.isTable === true ? { isTable: true } : {}),
+        limit: RENAME_FIELD_MAX_ROWS + 1,
+      });
+      if (all.features.length > RENAME_FIELD_MAX_ROWS) {
+        throw new BadRequestException(
+          `Renaming a field is limited to layers of ${RENAME_FIELD_MAX_ROWS} features or fewer for now.`,
+        );
+      }
+      const todo = all.features.filter((f) => {
+        const props = f.properties as Record<string, unknown>;
+        return Object.prototype.hasOwnProperty.call(props, args.from) &&
+          typeof props._observation_id === 'string';
+      });
+      if (todo.length === 0) return { rewritten };
+      let conflicts = 0;
+      for (let i = 0; i < todo.length; i += RENAME_FIELD_BATCH) {
+        const batch = todo.slice(i, i + RENAME_FIELD_BATCH);
+        const rows = batch.map((f) => {
+          const props = stripUnderscoreKeys(f.properties as Record<string, unknown>);
+          const moved = moveFieldValue(props, args.from, args.to, args.keepExisting === true);
+          return {
+            itemId: args.itemId,
+            layerId: args.layerId,
+            globalId: String(f.id),
+            principal,
+            source: { kind: 'data_layer:write', details: { syncVersion: 0 } },
+            properties: moved,
+            geometry: (f.geometry ?? null) as GeoJsonGeometry | null,
+            expectedHeadObservationId: (f.properties as Record<string, unknown>)
+              ._observation_id as string,
+          };
+        });
+        const committed = await this.dataLayer.commitLayerSync(
+          args.itemId,
+          args.layerId,
+          async ({ tx, source }) => {
+            const written = await this.dataLayer.writeFeaturesUpdate(
+              rows.map((row) => ({ ...row, source })),
+              tx,
+            );
+            return { wrote: written.applied.length > 0, value: written };
+          },
+        );
+        rewritten += committed.value.applied.length;
+        progress(rewritten);
+        conflicts += committed.value.conflicts.length;
+        if (committed.value.applied.length > 0) {
+          void this.cacheRefresh.notifySourceWrite(
+            args.itemId,
+            args.layerId,
+            rows.map((r) => r.properties),
+          );
+        }
+      }
+      if (conflicts === 0) return { rewritten };
+    }
+    throw new ConflictException(
+      'Some features kept changing while the field was renamed. Try again in a moment.',
+    );
+  }
+
+  /**
    * Delta pull for field / QGIS sync. Returns observation rows after
    * the cursor `(since, after)`, under the same geo / own-rows clips
    * the caller already resolved. `syncVersion` in the response is the
@@ -3031,7 +3146,21 @@ export class DataLayerFeaturesService {
 }
 
 const FIELD_NAME_RE = /^[a-z_][a-z0-9_]*$/i;
+/** A rename moved some rows and then stopped; the new schema stays so a second save can finish. */
+export class PartialRenameException extends ConflictException {
+  constructor(
+    readonly rewritten: number,
+    cause: unknown,
+  ) {
+    super(
+      `The rename moved ${rewritten} feature(s) and then stopped (${cause instanceof Error ? cause.message : 'unknown error'}). The new name is kept; save again to finish moving the rest.`,
+    );
+  }
+}
+
 const MAX_CALC_FIELD_ROWS = 10_000;
+const RENAME_FIELD_MAX_ROWS = 100_000;
+const RENAME_FIELD_BATCH = 2_000;
 
 function coerceOutputValue(
   raw: unknown,

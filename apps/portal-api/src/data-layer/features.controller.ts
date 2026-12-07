@@ -78,6 +78,7 @@ import type { ItemWithShares } from '../expressions/expression-data.js';
 import type { TileComputed } from '../engine/data-layer.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { isValidNewFieldName, NEW_NAME_RULE, renameProblem, withFieldRenamed } from './field-rename.js';
 import { newCalculatedField, withFieldAdded, withFieldRemoved } from './calculate-new-field.js';
 import { ItemsService } from '../items/items.service.js';
 import {
@@ -90,6 +91,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { resolveClipBoundaryGeometry } from '../items/clip-boundary.js';
 import {
   DataLayerFeaturesService,
+  PartialRenameException,
   type EngineVia,
   type CascadeScopeResolver,
 } from './features.service.js';
@@ -159,6 +161,11 @@ export class CalculateFieldDto {
    */
   @IsOptional() @IsBoolean() createField?: boolean;
   @IsOptional() @IsString() fieldLabel?: string;
+}
+
+export class RenameFieldDto {
+  @IsString() from!: string;
+  @IsString() to!: string;
 }
 
 class AppendFeaturesBodyDto {
@@ -2191,6 +2198,74 @@ export class DataLayerFeaturesController {
           data: withFieldRemoved(fresh.data, layerId, field.name) as Prisma.InputJsonValue,
         })
         .catch(() => undefined);
+      throw err;
+    }
+  }
+
+  /**
+   * Rename a field: the layer's schema and every stored value move to
+   * the new name together, so nothing is left under a name the layer
+   * no longer declares. The schema change goes through the item update
+   * (which decides who may change structure) before any row is
+   * touched, and is put back if the rows cannot be rewritten.
+   */
+  @Post('features/rename-field')
+  async renameField(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: RenameFieldDto,
+  ) {
+    const { isTable, item, layer, scope } = await this.assertV3Layer(user, itemId, layerId, 'write');
+    // A rename rewrites every row of the layer, so it is for people whose
+    // write access is not limited to their own rows or to an area.
+    if (scope.rowScope === 'own' || scope.geoLimit) {
+      throw new ForbiddenException(
+        'Renaming a field changes every row, so it needs unrestricted edit access to the layer.',
+      );
+    }
+    const layerFields = layer.fields ?? [];
+    // A save that stopped partway leaves the new name in the schema and
+    // some rows under the old one; the same request then finishes the job.
+    if (!isValidNewFieldName(body.to) || !isValidNewFieldName(body.from.replace(/^_+/, 'x'))) {
+      throw new BadRequestException(NEW_NAME_RULE);
+    }
+    const resuming =
+      layerFields.some((f) => f.name === body.to) && !layerFields.some((f) => f.name === body.from);
+    if (!resuming) {
+      const problem = renameProblem(layerFields, body.from, body.to);
+      if (problem) throw new BadRequestException(problem);
+      if (gpsReviewFieldNames(layerFields as FeatureField[]).has(body.from)) {
+        throw new BadRequestException('The GPS accuracy columns cannot be renamed.');
+      }
+      if (layer.parentFkColumn === body.from) {
+        throw new BadRequestException('This field links the table to its parent and cannot be renamed.');
+      }
+      await this.items.update(user, itemId, {
+        data: withFieldRenamed(item.data, layerId, body.from, body.to) as Prisma.InputJsonValue,
+      });
+    }
+    try {
+      return await this.v3.renameFieldValues({
+        itemId,
+        layerId,
+        from: body.from,
+        to: body.to,
+        user,
+        isTable,
+        keepExisting: resuming,
+      });
+    } catch (err) {
+      // Once any row has moved the new name has to stay: putting the
+      // old schema back would hide the values already moved.
+      if (!resuming && !(err instanceof PartialRenameException)) {
+        const fresh = await this.items.get(user, itemId);
+        await this.items
+          .update(user, itemId, {
+            data: withFieldRenamed(fresh.data, layerId, body.to, body.from) as Prisma.InputJsonValue,
+          })
+          .catch(() => undefined);
+      }
       throw err;
     }
   }
