@@ -128,6 +128,7 @@ class QueueDrain(
             // The row is gone, so the feature has to stay on the phone as a cached copy: the map
             // and the details sheet read it from there until the next pull replaces it.
             cacheInserted(record, outcome.sent, scope)
+            pruneUndownloaded(record.collectionId)
             // Only the files this insert sent. A photo released by a later edit of the feature (its
             // own update row) must survive, and an insert that had already landed sent none now.
             runCatching { blobDrain.deleteBlobs(outcome.photoIds) }
@@ -392,6 +393,20 @@ class QueueDrain(
           ),
         ),
       )
+    } catch (_: Throwable) {
+      currentCoroutineContext().ensureActive()
+    }
+  }
+
+  /**
+   * A collection that was provisioned for form capture but never downloaded keeps only what this
+   * phone sent, so the copies would pile up. Drop those older than the 30 day submission log.
+   * A downloaded collection is left alone: its copy is the offline data. Best effort.
+   */
+  private suspend fun pruneUndownloaded(collectionId: String) {
+    try {
+      if (db.collections().get(collectionId)?.downloadedAt != null) return
+      db.features().deleteCachedBefore(collectionId, Instant.now().minus(java.time.Duration.ofDays(30)).toString())
     } catch (_: Throwable) {
       currentCoroutineContext().ensureActive()
     }

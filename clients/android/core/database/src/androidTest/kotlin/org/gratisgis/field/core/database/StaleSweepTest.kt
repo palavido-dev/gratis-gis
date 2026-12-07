@@ -47,4 +47,18 @@ class StaleSweepTest {
     val left = db.features().forLayer("c1", "dl1", "points").map { it.globalId }.sorted()
     assertEquals(listOf("sent-during-pull", "written-by-pull"), left)
   }
+
+  @Test
+  fun pruneDropsOnlyOldCopiesOfThatCollection() = runBlocking {
+    db.features().insertAll(
+      listOf(
+        row("old", "2026-10-01T10:00:00Z"),
+        row("recent", "2026-12-06T10:00:00Z"),
+        FeatureEntity("c2", "dl1", "points", "other-old", "{}", "2026-10-01T10:00:00Z"),
+      ),
+    )
+    db.features().deleteCachedBefore("c1", "2026-11-07T00:00:00Z")
+    assertEquals(listOf("recent"), db.features().forLayer("c1", "dl1", "points").map { it.globalId })
+    assertEquals(listOf("other-old"), db.features().forLayer("c2", "dl1", "points").map { it.globalId })
+  }
 }

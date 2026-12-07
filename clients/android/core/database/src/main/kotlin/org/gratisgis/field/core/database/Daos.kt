@@ -73,6 +73,12 @@ interface FeatureDao {
     globalIds: List<String>,
   )
   @Query("DELETE FROM feature WHERE collectionId = :collectionId") suspend fun deleteForCollection(collectionId: String)
+  /** Cached copies stamped before [cutoff] (an ISO instant), except any a queue row still refers to. */
+  @Query(
+    "DELETE FROM feature WHERE collectionId = :collectionId AND julianday(cachedAt) < julianday(:cutoff) " +
+      "AND globalId NOT IN (SELECT globalId FROM queue WHERE collectionId = :collectionId)",
+  )
+  suspend fun deleteCachedBefore(collectionId: String, cutoff: String): Int
   /** The layers that have cached rows, for pruning layers the map no
    *  longer has. */
   @Query("SELECT DISTINCT dataLayerId, layerKey FROM feature WHERE collectionId = :collectionId")
