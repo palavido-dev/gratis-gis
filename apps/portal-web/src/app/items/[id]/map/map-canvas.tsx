@@ -1683,6 +1683,21 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
             .setHTML(html)
             .addTo(m!);
           hoverPopupFeatureRef.current = featureKey;
+          // Swap stored codes for pick-list labels once they are known
+          // (cached per layer, so only the first hover waits).
+          if (layerForHover.source.kind === 'data-layer') {
+            const hoverProps = hit.properties ?? {};
+            void loadPopupCodeLabels(
+              layerForHover.source.itemId,
+              layerForHover.source.layerKey,
+            ).then((labels) => {
+              if (hoverPopupFeatureRef.current !== featureKey) return;
+              if (Object.keys(labels).length === 0) return;
+              hoverPopupRef.current?.setHTML(
+                renderPopupHtml(layerForHover, hoverProps, localeRef.current, labels),
+              );
+            });
+          }
           // Add a stable class so CSS can distinguish hover
           // popups (e.g. subtler styling) from click popups.
           const el = hoverPopupRef.current.getElement();

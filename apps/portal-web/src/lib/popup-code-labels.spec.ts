@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { describe, expect, it } from 'vitest';
 
-import { applyPopupCodeLabels } from './popup-code-labels';
+import { applyPopupCodeLabels } from '../app/items/[id]/map/popup-code-labels';
 
 describe('applyPopupCodeLabels', () => {
   const labels = { franchise_name: { goodwill: 'Goodwill', st_vinnies: 'St. Vincent de Paul' } };
