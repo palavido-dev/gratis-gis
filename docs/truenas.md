@@ -232,6 +232,11 @@ line. In TrueNAS, add them to the app's environment. Then restart.
   less, set `1536m` and `1024`, and keep the heap about 512 MB below
   the limit. An import that stops partway and then fails with "The
   import worker stopped partway through" ran out of this memory.
+- `GEOCODER_BUILD_MEMORY_MB` (`1024`) sets how much memory the address
+  index build may use. If a build stops with "insufficient resources
+  for this build ... raise --memory-budget-mb", raise it, for example
+  to `2048`. It runs inside the worker, so keep it well below
+  `GRATIS_WORKER_MEMORY` (imports use that memory too).
 - Travel time (the travel time mode in What's Here) is off until you
   turn it on, and needs GratisGIS 2.0 or newer (or the `edge`
   channel). The routing container is already in this file behind a
