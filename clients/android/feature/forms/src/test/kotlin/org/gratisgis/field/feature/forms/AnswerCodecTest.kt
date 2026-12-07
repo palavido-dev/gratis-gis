@@ -68,6 +68,7 @@ class AnswerCodecTest {
     assertEquals("2026-07-06T14:40:00-04:00", (AnswerCodec.dateTimeWithOffset("2026-07-06", "14:40", ny) as JsonPrimitive).content)
     assertEquals("2026-12-06" to "14:40", AnswerCodec.localDateTimeParts("2026-12-06T19:40:00Z", ny))
     assertEquals("2026-12-06" to "09:05", AnswerCodec.localDateTimeParts("2026-12-06T09:05", ny))
+    assertEquals("2026-11-30" to "00:00", AnswerCodec.localDateTimeParts("2026-11-30", ny))
     assertTrue(Regex("^\\d{4}-\\d{2}-\\d{2}$").matches((AnswerCodec.date(5, 1, 2) as JsonPrimitive).content))
   }
 

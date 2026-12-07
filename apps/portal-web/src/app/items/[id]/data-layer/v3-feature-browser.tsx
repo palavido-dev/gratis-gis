@@ -28,7 +28,7 @@ import { fetchLayerFeaturesForExport } from '@/lib/layer-export-fetch';
 import { exportBundle } from '@/lib/bundle-export';
 import { parseApiError } from '@/lib/api-error';
 import { toast } from '@/lib/toast';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
 import { useFormat } from '@/lib/i18n/format';
 import type {
   FeatureRecord,
@@ -99,6 +99,7 @@ export function V3FeatureBrowser({
   canDownload,
   onRefreshCounts,
 }: Props) {
+  const locale = useLocale();
   const t = useT();
   const fmt = useFormat();
   const [features, setFeatures] = useState<FeatureRecord[]>([]);
@@ -472,7 +473,7 @@ export function V3FeatureBrowser({
                             />
                           ) : (
                             <span className="text-ink-1">
-                              {formatCellValue(raw)}
+                              {formatCellValue(raw, locale)}
                             </span>
                           )}
                         </td>
@@ -1210,11 +1211,11 @@ function FieldEditor({
   );
 }
 
-function formatCellValue(v: unknown): string {
+function formatCellValue(v: unknown, locale?: string): string {
   if (v === null || v === undefined) return '-';
   if (typeof v === 'boolean') return v ? 'true' : 'false';
   if (typeof v === 'object') return JSON.stringify(v);
-  const timed = formatTimedValue(v, undefined);
+  const timed = formatTimedValue(v, locale);
   if (timed !== null) return timed;
   const s = String(v);
   return s.length > 80 ? `${s.slice(0, 80)}…` : s;

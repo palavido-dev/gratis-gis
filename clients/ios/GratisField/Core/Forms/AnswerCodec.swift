@@ -67,7 +67,8 @@ enum AnswerCodec {
         .string(String(format: "%02d:%02d", hour, minute))
     }
 
-    /// `YYYY-MM-DDTHH:MM`, local wall-clock, no zone.
+    /// `YYYY-MM-DDTHH:MM`, local wall-clock, no zone. The date and time picker writes an offset
+    /// instead (`YYYY-MM-DDTHH:MM:00-05:00`); this form is read as local time.
     static func dateTime(date: String, time: String) -> JSONValue { .string("\(date)T\(time)") }
 
     static func toText(_ value: JSONValue?) -> String {

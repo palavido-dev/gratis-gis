@@ -93,6 +93,8 @@ object AnswerCodec {
    * were stamped) is shown as written.
    */
   fun localDateTimeParts(value: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Pair<String, String> {
+    // A day stored before the field had a time is that day at midnight.
+    if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(value)) return value to "00:00"
     val odt = runCatching { java.time.OffsetDateTime.parse(value) }.getOrNull()
     if (odt == null) return value.substringBefore('T', "") to value.substringAfter('T', "").take(5)
     val local = odt.atZoneSameInstant(zone).toLocalDateTime()

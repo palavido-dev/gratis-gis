@@ -1878,7 +1878,7 @@ export function AttributeTable({
                                   />
                                 );
                               })()
-                            : formatCell(v, field)}
+                            : formatCell(v, field, fmt.locale)}
                         </td>
                       );
                     })}
@@ -3045,7 +3045,7 @@ function compareValues(a: unknown, b: unknown): number {
   return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 
-function formatCell(v: unknown, fieldName?: string): string {
+function formatCell(v: unknown, fieldName?: string, locale?: string): string {
   if (v === null || v === undefined) return '';
   // multi_select values land here as arrays of codes. Render as a
   // human-friendly comma-separated list rather than the raw
@@ -3060,7 +3060,7 @@ function formatCell(v: unknown, fieldName?: string): string {
       .join(', ');
   }
   if (typeof v === 'object') return JSON.stringify(v);
-  const timed = formatTimedValue(v, undefined);
+  const timed = formatTimedValue(v, locale);
   if (timed !== null) return timed;
   // #355: route user-id-shaped fields through the cached name
   // resolver. Any field whose name matches the known

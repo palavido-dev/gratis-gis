@@ -10,6 +10,7 @@
 
 const HAS_ZONE = /(Z|[+-]\d{2}:?\d{2})$/;
 const NAIVE = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/;
+const BARE_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 function pad(n: number): string {
   return String(Math.trunc(Math.abs(n))).padStart(2, '0');
@@ -19,6 +20,8 @@ function pad(n: number): string {
 export function toLocalInputValue(stored: unknown): string {
   if (typeof stored !== 'string' || stored.trim() === '') return '';
   const raw = stored.trim();
+  // A day stored before the field had a time is that day at midnight.
+  if (BARE_DAY.test(raw)) return `${raw}T00:00`;
   if (!HAS_ZONE.test(raw)) {
     const m = NAIVE.exec(raw);
     return m ? `${m[1]}T${m[2]}` : '';
@@ -37,7 +40,10 @@ export function fromLocalInputValue(input: string): string | null {
   // getTimezoneOffset is minutes behind UTC, so UTC-5 gives +300.
   const off = -d.getTimezoneOffset();
   const sign = off >= 0 ? '+' : '-';
-  return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00${sign}${pad(off / 60)}:${pad(off % 60)}`;
+  // Built from the resolved Date, not the typed text, so a time inside a
+  // spring-forward gap (02:30 that never happened) is stored as the
+  // moment the clock really showed (03:30), as the Android app does.
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00${sign}${pad(off / 60)}:${pad(off % 60)}`;
 }
 
 const TIMED_VALUE =
@@ -59,6 +65,11 @@ export function formatTimedValue(
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return null;
   try {
+    // Exactly midnight UTC is a plain date written as an instant (an ArcGIS
+    // import, applyEdits): show that day, not the evening before.
+    if (d.getTime() % 86_400_000 === 0) {
+      return new Intl.DateTimeFormat(locale, { dateStyle: options.dateStyle ?? 'medium', timeZone: 'UTC' }).format(d);
+    }
     return new Intl.DateTimeFormat(locale, options).format(d);
   } catch {
     return null;

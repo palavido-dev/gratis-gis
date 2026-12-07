@@ -21,6 +21,10 @@ describe('local-datetime', () => {
     expect(toLocalInputValue('2026-12-06T14:40')).toBe('2026-12-06T14:40');
   });
 
+  it('shows a bare day as that day at midnight', () => {
+    expect(toLocalInputValue('2026-11-30')).toBe('2026-11-30T00:00');
+  });
+
   it('returns blanks for empty and bad input', () => {
     expect(toLocalInputValue(null)).toBe('');
     expect(toLocalInputValue('nonsense')).toBe('');
@@ -39,5 +43,12 @@ describe('formatTimedValue', () => {
     expect(formatTimedValue('2026-12-06T14:40', 'en')).toBeNull();
     expect(formatTimedValue('hello', 'en')).toBeNull();
     expect(formatTimedValue(5, 'en')).toBeNull();
+  });
+});
+
+describe('midnight UTC values', () => {
+  it('shows the day, not the evening before, and no time', () => {
+    const out = formatTimedValue('2026-12-06T00:00:00.000Z', 'en', { dateStyle: 'medium', timeStyle: 'short' });
+    expect(out).toBe('Dec 6, 2026');
   });
 });
