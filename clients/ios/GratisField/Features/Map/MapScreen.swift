@@ -197,7 +197,8 @@ struct MapScreen: View {
                 FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location) {
                     let queued = form.submitted
                     formModel = nil
-                    if queued { showQueuedNote() }
+                    // Online, the record goes out at once and the point draws: no note. Offline it says it is waiting.
+                    if queued && !connectivity.online { showQueuedNote() }
                     Task { await refreshAfterForm(queued: queued) }
                 }
             }
