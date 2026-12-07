@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { RenameReport, mergeRenameReferences, type RenameReferences } from './rename-report';
 import { pendingRenames, stripRenameTags, tagRenames } from '@/lib/field-rename-tags';
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -93,6 +94,7 @@ export function V3StructureSection({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [renameReport, setRenameReport] = useState<RenameReferences | null>(null);
   const [, startTransition] = useTransition();
   // Saved attachment counts per layer, so switching attachments off
   // on a layer that has some can say plainly that they are kept.
@@ -153,6 +155,7 @@ export function V3StructureSection({
       // A renamed field is moved on the server first, values and all.
       // Saving the new name alone would leave every stored value under
       // the old name and show an empty field with the new one.
+      let report: RenameReferences | null = null;
       for (const r of renames) {
         const moved = await fetch(
           `/api/portal/items/${itemId}/layers/${encodeURIComponent(r.layerId)}/features/rename-field`,
@@ -166,7 +169,10 @@ export function V3StructureSection({
           setError(await parseApiError(moved, `Could not rename ${r.from}`));
           return;
         }
+        const body = (await moved.json().catch(() => null)) as { references?: RenameReferences | null } | null;
+        if (body?.references) report = mergeRenameReferences(report, body.references);
       }
+      setRenameReport(report);
       const res = await fetch(`/api/portal/items/${itemId}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
@@ -242,6 +248,7 @@ export function V3StructureSection({
             })}
           </p>
         ) : null}
+        {renameReport ? <RenameReport report={renameReport} /> : null}
         <DataLayerBuilder
           value={data}
           onChange={(next) => setData(tagRenames(data, next, initial))}

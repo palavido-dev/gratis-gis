@@ -74,6 +74,7 @@ import {
   withLockedItem,
 } from './item-data-lock.js';
 import { redactItemData } from './item-data-redact.js';
+import { mentionsOldName, REWRITTEN_TYPES, rewriteFieldReferences } from './field-rename-references.js';
 
 /** Allow-list of types a smart folder's saved query can filter to.
  *  Just the runtime ITEM_TYPES set as a plain string array so we
@@ -121,6 +122,18 @@ function redactDerivedExtent<T extends { bbox?: unknown; data: unknown }>(
 
 /** How many times update() recomputes after a concurrent save. */
 const UPDATE_STALE_RETRIES = 3;
+
+/** Item types that can name a layer's fields; see renameFieldInReferences. */
+const FIELD_REFERENCE_ITEM_TYPES = [
+  'map',
+  'form',
+  'editor',
+  'web_app',
+  'dashboard',
+  'derived_layer',
+  'report_template',
+  'print_template',
+] as const;
 
 /** update() read the row, then someone else saved before the write. */
 class StaleItemRead extends Error {
@@ -5720,6 +5733,70 @@ export class ItemsService {
     }
 
     return publicDeps.filter((d) => !stillNeeded.has(d.id));
+  }
+
+  /**
+   * Carry a layer field rename into the items that name the field: maps,
+   * forms, editors and apps. Each is saved through the ordinary update, so
+   * it needs edit access to that item, keeps a snapshot to undo from, and
+   * goes through the same checks as any save. What the caller cannot edit
+   * is returned in `skipped`; items of a kind this does not follow, which
+   * still seem to use the old name, come back in `review`.
+   *
+   * Safe to run twice: once the names have moved, nothing matches.
+   */
+  async renameFieldInReferences(
+    user: AuthUser,
+    args: { itemId: string; layerId: string; from: string; to: string; onlyLayer: boolean },
+  ): Promise<{
+    updated: Array<{ id: string; title: string; type: string; changes: string[] }>;
+    skipped: Array<{ id: string; title: string; type: string; reason: string }>;
+    review: Array<{ id: string; title: string; type: string }>;
+  }> {
+    const rows = await this.prisma.item.findMany({
+      where: {
+        orgId: user.orgId,
+        deletedAt: null,
+        type: { in: [...FIELD_REFERENCE_ITEM_TYPES] },
+        NOT: { id: args.itemId },
+      },
+      select: { id: true, type: true, title: true, data: true },
+    });
+    const updated: Array<{ id: string; title: string; type: string; changes: string[] }> = [];
+    const skipped: Array<{ id: string; title: string; type: string; reason: string }> = [];
+    const review: Array<{ id: string; title: string; type: string }> = [];
+    const wanted = args.itemId.toLowerCase();
+    for (const row of rows) {
+      if (!referencedItemIds(row).includes(wanted)) continue;
+      const brief = { id: row.id, title: row.title, type: String(row.type) };
+      if (!REWRITTEN_TYPES.has(String(row.type))) {
+        if (mentionsOldName(row.data, args.from)) review.push(brief);
+        continue;
+      }
+      const out = rewriteFieldReferences(
+        { type: String(row.type), data: row.data },
+        args,
+      );
+      if (!out.changed) continue;
+      try {
+        await this.update(
+          user,
+          row.id,
+          { data: out.data as Prisma.InputJsonValue },
+          { snapshotNote: `before field "${args.from}" was renamed to "${args.to}"` },
+        );
+        updated.push({ ...brief, changes: out.changes });
+      } catch (err) {
+        const reason =
+          err instanceof ForbiddenException || err instanceof NotFoundException
+            ? 'You cannot edit this item.'
+            : err instanceof Error
+              ? err.message
+              : 'It could not be saved.';
+        skipped.push({ ...brief, reason });
+      }
+    }
+    return { updated, skipped, review };
   }
 
   /**

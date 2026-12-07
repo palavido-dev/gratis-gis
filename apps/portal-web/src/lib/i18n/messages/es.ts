@@ -2666,7 +2666,13 @@ export const es: Partial<CatalogShape> = {
     structureIntro:
       'Edita aquí capas, campos, dominios y restricciones. Guardar almacena el esquema e inicia la importación del archivo que acabas de añadir. Explorar filas sigue en la pestaña Datos.',
     renameNote:
-      "Al guardar se renombra {names}. Los valores pasan al nombre nuevo. Los mapas, ventanas emergentes, filtros y formularios que usen el nombre anterior deben actualizarse.",
+      "Al guardar se renombra {names}. Los valores pasan al nombre nuevo, y los mapas, formularios, editores y aplicaciones que usan el nombre anterior se actualizan.",
+    renameDone:
+      "También se actualizó {list}.",
+    renameSkipped:
+      "No se pudo actualizar {list}. No tienes permiso para editarlos, así que cambia el nombre anterior allí a mano.",
+    renameReview:
+      "Puede que aún usen el nombre anterior: {list}. Revísalos.",
     pendingImportNote:
       'Guarda el esquema para cargar las entidades del archivo. Hasta que termine, la capa no tiene filas.',
     dataTitle: 'Datos de la capa',
