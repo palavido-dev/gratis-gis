@@ -86,7 +86,7 @@ export class AdminCapabilitiesController {
       throw new NotFoundException('User not found.');
     }
     const user = await this.prisma.user.findFirst({
-      where: { username: kcUser.username },
+      where: { username: kcUser.username, orgId: actorOrgId },
       select: { id: true, orgId: true, orgRole: true, isProtected: true },
     });
     // The same words as a missing user, so the answer does not tell
