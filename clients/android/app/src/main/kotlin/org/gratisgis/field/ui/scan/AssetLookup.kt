@@ -101,6 +101,14 @@ object AssetLookup {
    */
   fun canPrefilter(code: String): Boolean = code.none { it == '"' || it == '\\' || it.code < 0x20 || it.code > 0x7e }
 
+  /**
+   * The text to look for in stored JSON before the exact check. A 13-digit code with a leading zero is also how a
+   * UPC-A code can be reported, so it is searched without the zero: that finds the record whichever form it stores
+   * (the 13-digit one contains the 12-digit one).
+   */
+  fun searchText(code: String): String =
+    if (code.length == 13 && code.all { it in '0'..'9' } && code[0] == '0') code.drop(1) else code
+
   /** [code] with LIKE's own characters escaped (the query declares `\` as the escape). */
   fun likeEscaped(code: String): String = code.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -120,7 +128,7 @@ object AssetLookup {
       if (ids.isEmpty()) continue
       val rowsByFeature = queue.filter { it.dataLayerId == layer.dataLayerId && it.layerKey == layer.layerKey }.groupBy { it.globalId }
       val cached = if (canPrefilter(code)) {
-        app.db.features().forLayerMentioning(collectionId, layer.dataLayerId, layer.layerKey, likeEscaped(code))
+        app.db.features().forLayerMentioning(collectionId, layer.dataLayerId, layer.layerKey, likeEscaped(searchText(code)))
       } else {
         app.db.features().forLayer(collectionId, layer.dataLayerId, layer.layerKey)
       }
@@ -138,7 +146,7 @@ object AssetLookup {
       for (row in cached) consider(row.featureJson, row.globalId)
       // A feature this phone added, or whose code it just changed, is only in the queue.
       for ((globalId, rows) in rowsByFeature) {
-        if (globalId in seen || rows.none { it.propertiesJson?.contains(code, ignoreCase = true) == true || !canPrefilter(code) }) continue
+        if (globalId in seen || rows.none { it.propertiesJson?.contains(searchText(code), ignoreCase = true) == true || !canPrefilter(code) }) continue
         val base = app.db.features().get(collectionId, layer.dataLayerId, layer.layerKey, globalId)?.featureJson
           ?: rows.firstOrNull { it.op == "insert" && it.syncStatus != "rejected" }
             ?.let { QueuedEdits.featureFromInsert(it, allowNoGeometry = layer.geometryType == null) }

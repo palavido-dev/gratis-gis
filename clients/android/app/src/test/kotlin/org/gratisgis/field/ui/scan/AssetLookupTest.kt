@@ -69,4 +69,20 @@ class AssetLookupTest {
     assertFalse(AssetLookup.canPrefilter("a\"b"))
     assertFalse(AssetLookup.canPrefilter("café"))
   }
+
+  @Test fun `a 13-digit code with a leading zero is searched as the 12-digit form so either stored form is found`() {
+    assertEquals("012345678905", AssetLookup.searchText("0012345678905"))
+    assertTrue("0012345678905".contains(AssetLookup.searchText("0012345678905")))
+    assertEquals("1012345678905", AssetLookup.searchText("1012345678905"))
+    assertEquals("MH-0042", AssetLookup.searchText("MH-0042"))
+    assertEquals("012345678905", AssetLookup.searchText("012345678905"))
+  }
+
+  @Test fun `a value submitted through a bound form is found: the answer key is the property name`() {
+    val schema = obj("""{"questions":[{"id":"asset_tag","type":"barcode"},{"id":"notes","type":"text"}]}""")
+    // What a submitted feature looks like in the cache: the form's answers are its properties.
+    val feature = obj("""{"type":"Feature","geometry":{"type":"Point","coordinates":[-81.6,38.3]},"properties":{"asset_tag":"MH-0042","notes":"ok","_global_id":"g1"}}""")
+    val props = feature["properties"] as JsonObject
+    assertTrue(AssetLookup.matches(props, AssetLookup.barcodeQuestionIds(schema), "mh-0042 "))
+  }
 }
