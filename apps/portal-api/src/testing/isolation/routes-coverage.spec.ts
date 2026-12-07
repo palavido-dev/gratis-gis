@@ -92,6 +92,8 @@ describe('isolation route table', () => {
       'GET /api/items/:itemId/comments',
       'GET /api/items/permissions',
       'GET /api/items/shared-with-me',
+      'GET /api/map-icons',
+      'GET /api/org-state',
       'GET /api/storage/private/:kind/:key',
       'GET /api/storage/private/:kind/o/:org/:key',
       'GET /api/users/me',
