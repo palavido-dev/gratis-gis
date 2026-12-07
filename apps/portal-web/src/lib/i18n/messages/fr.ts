@@ -2671,7 +2671,17 @@ export const fr: Partial<CatalogShape> = {
     structureIntro:
       'Modifiez ici les couches, les champs, les domaines et les contraintes. Enregistrer stocke le schéma et lance l’import du fichier que vous venez d’ajouter. La consultation des lignes reste dans l’onglet Données.',
     renameNote:
-      "L'enregistrement renomme {names}. Les valeurs passent au nouveau nom. Les cartes, fenêtres contextuelles, filtres et formulaires qui citent l'ancien nom doivent être mis à jour.",
+      "L'enregistrement renomme {names}. Les valeurs passent au nouveau nom, et les cartes, formulaires, éditeurs, applications et géocodeurs qui utilisent l'ancien nom sont mis à jour. Fermez d'abord les autres éditeurs ouverts de ces éléments, sinon un enregistrement ultérieur peut rétablir l'ancien nom.",
+    renameDone:
+      "Également mis à jour : {list}.",
+    renameSkipped:
+      "Impossible de mettre à jour {list}. Ouvrez-les et changez l'ancien nom à la main.",
+    renameReview:
+      "Utilisent peut-être encore l'ancien nom : {list}. À vérifier (un nom court comme « id » peut correspondre à autre chose).",
+    renameHidden:
+      "D'autres éléments que vous ne pouvez pas voir utilisent aussi cette couche ({n}). Demandez à leurs propriétaires de les mettre à jour.",
+    renameFailed:
+      "Les valeurs ont été déplacées, mais les autres éléments qui utilisent ce champ n'ont pas pu être vérifiés. Cherchez l'ancien nom à la main dans vos cartes, formulaires et applications.",
     pendingImportNote:
       'Enregistrez le schéma pour charger les entités du fichier. Tant que ce n’est pas fini, la couche n’a pas de lignes.',
     dataTitle: 'Données de la couche',

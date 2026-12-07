@@ -2660,7 +2660,17 @@ export const ptBR: Partial<CatalogShape> = {
     structureIntro:
       'Edite camadas, campos, domínios e restrições aqui. Salvar grava o esquema e inicia a importação do arquivo que você acabou de adicionar. Explorar as linhas continua na aba Dados.',
     renameNote:
-      "Salvar renomeia {names}. Os valores passam para o novo nome. Mapas, pop-ups, filtros e formulários que citam o nome antigo precisam ser atualizados.",
+      "Salvar renomeia {names}. Os valores passam para o novo nome, e os mapas, formulários, editores, aplicativos e geocodificadores que usam o nome antigo são atualizados. Feche antes outros editores abertos desses itens, ou um salvamento posterior pode restaurar o nome antigo.",
+    renameDone:
+      "Também atualizado: {list}.",
+    renameSkipped:
+      "Não foi possível atualizar {list}. Abra-os e troque o nome antigo manualmente.",
+    renameReview:
+      "Podem ainda usar o nome antigo: {list}. Verifique (um nome curto como \"id\" pode coincidir com algo não relacionado).",
+    renameHidden:
+      "Outros itens que você não pode ver também usam esta camada ({n}). Peça aos donos que os atualizem.",
+    renameFailed:
+      "Os valores foram movidos, mas os outros itens que usam este campo não puderam ser verificados. Procure o nome antigo manualmente em seus mapas, formulários e aplicativos.",
     pendingImportNote:
       'Salve o esquema para carregar as feições do arquivo. Até isso terminar, a camada não tem linhas.',
     dataTitle: 'Dados da camada',

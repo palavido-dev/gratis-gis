@@ -2246,7 +2246,7 @@ export class DataLayerFeaturesController {
       });
     }
     try {
-      return await this.v3.renameFieldValues({
+      const moved = await this.v3.renameFieldValues({
         itemId,
         layerId,
         from: body.from,
@@ -2255,6 +2255,19 @@ export class DataLayerFeaturesController {
         isTable,
         keepExisting: resuming,
       });
+      // Only once the values have moved: the schema change above is put
+      // back when they cannot, and anything already pointed at the new
+      // name would then be left pointing at nothing.
+      const references = await this.items
+        .renameFieldInReferences(user, {
+          itemId,
+          layerId,
+          from: body.from,
+          to: body.to,
+          onlyLayer: ((item.data as { layers?: unknown[] } | null)?.layers ?? []).length === 1,
+        })
+        .catch(() => null);
+      return { ...moved, references };
     } catch (err) {
       // Once any row has moved the new name has to stay: putting the
       // old schema back would hide the values already moved.

@@ -39,4 +39,9 @@ describe('field rename', () => {
     expect(moveFieldValue({ a: 1, b: 2 }, 'a', 'b', true)).toEqual({ b: 2 });
     expect(moveFieldValue({ a: 1 }, 'a', 'b', true)).toEqual({ b: 1 });
   });
+  it('follows the layer\'s own tile field list', () => {
+    const data = { layers: [{ id: 'L', fields: [{ name: 'old_name' }], tiles: { fields: ['old_name', 'other'], minZoom: 3 } }] };
+    const out = withFieldRenamed(data, 'L', 'old_name', 'new_name') as { layers: Array<{ tiles: { fields: string[]; minZoom: number } }> };
+    expect(out.layers[0]!.tiles).toEqual({ fields: ['new_name', 'other'], minZoom: 3 });
+  });
 });
