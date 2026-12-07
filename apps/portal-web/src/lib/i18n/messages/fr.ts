@@ -2769,6 +2769,13 @@ export const fr: Partial<CatalogShape> = {
     calculateModalTitle: 'Calculer le champ',
     calculateUpdatesPrefix: 'Met à jour',
     calculateUpdatesSuffix: 'sur chaque ligne de la portée.',
+    calculateDestExisting: 'Mettre à jour un champ existant',
+    calculateDestNew: 'Créer un nouveau champ',
+    calculateNewName: 'Nom du nouveau champ',
+    calculateNewNameHint: 'Lettres minuscules, chiffres et tirets bas, comme densite_pop.',
+    calculateNewLabel: 'Libellé affiché (facultatif)',
+    calculateNewType: 'Type de champ',
+    calculateNewNote: "Le champ n'est ajouté à la couche qu'à l'exécution du calcul, et retiré s'il échoue.",
     expression: 'Expression',
     resultTypeTitle:
       'Le type de résultat vient de la définition de la colonne.',
