@@ -53,7 +53,7 @@ class ShellNavigationTest {
   @Test
   fun signedInShowsTheCollectionsHomeAndReachesTheMapAndOutbox() {
     FixtureSession.install(signedIn = true)
-    // The map is opened online only from the collection's page, which needs a connection.
+    // A collection that is not on the device is drawn live, which needs a connection.
     ApplicationProvider.getApplicationContext<FieldApplication>().connectivity.setOverride(true)
     scenario = ActivityScenario.launch(MainActivity::class.java)
 
@@ -65,11 +65,8 @@ class ShellNavigationTest {
     }
     shot("shell-collections")
 
-    // Nothing is on the device yet, so the row opens the collection's page; from there the map, online only.
+    // Nothing is on the device yet; online, the row opens the map straight away, drawn live from the portal.
     compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
-    waitForTag("collection.open_online")
-    shot("shell-collection-page")
-    compose.onNodeWithTag("collection.open_online").performClick()
     waitForTag("screen.map")
     shot("shell-map")
 

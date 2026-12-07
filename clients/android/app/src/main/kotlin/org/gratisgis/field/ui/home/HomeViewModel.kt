@@ -141,22 +141,52 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
    * the device (read now, not from the list, which may be a moment old),
    * otherwise its page, where it is downloaded.
    */
-  fun openTarget(item: ItemSummary, onMap: () -> Unit, onPage: () -> Unit) {
+  fun openTarget(
+    item: ItemSummary,
+    onMap: () -> Unit,
+    onForm: (org.gratisgis.field.core.database.LayerEntity) -> Unit,
+    onPage: () -> Unit,
+  ) {
     // A second tap while the first is being worked out would push the page twice.
     if (opening) return
     opening = true
     viewModelScope.launch {
       try {
-        val scope = app.accountScope()
-        val (downloaded, formFirst) = withContext(Dispatchers.IO) {
+        val online = app.connectivity.online.value
+        suspend fun read(): Triple<Boolean, Boolean, List<org.gratisgis.field.core.database.LayerEntity>> = withContext(Dispatchers.IO) {
+          val scope = app.accountScope()
           val row = app.db.collections().get(item.id)?.takeIf { scope != null && scope.ownsCollection(it) }
           val layers = if (row != null) app.db.layers().forCollection(item.id) else emptyList()
           val data = item.data ?: row?.dataJson?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
           val links = if (row != null) org.gratisgis.field.feature.sync.RelatedLinks.load(app.db, item.id) else emptyList()
-          (row?.downloadedAt != null) to (CollectionEntryRules.resolve(data, layers, links) == CollectionEntry.Form)
+          Triple(
+            row?.downloadedAt != null,
+            CollectionEntryRules.resolve(data, layers, links) == CollectionEntry.Form,
+            CollectionEntryRules.formTargets(layers, links),
+          )
         }
-        // A form-first collection opens on its start screen (its page), downloaded or not.
-        if (downloaded && !formFirst) onMap() else onPage()
+        val first = read()
+        val downloaded = first.first
+        val formFirst = first.second
+        var targets = first.third
+        if (!formFirst) {
+          // A map collection opens its map: live while there is a connection, the copy on the phone otherwise.
+          if (downloaded || online) onMap() else onPage()
+          return@launch
+        }
+        // A form-first collection opens a new survey. Online, its forms are refreshed from the portal first
+        // (no records, the downloaded stamp is kept); offline, the copy on the phone is used.
+        if (online) {
+          val account = app.accountScope()
+          val client = app.portal
+          val downloader = app.offlineEnvironment.downloader()
+          if (account != null && client != null && downloader != null) {
+            runCatching { withContext(Dispatchers.IO) { downloader.provision(client.getItem(item.id), account) } }
+            targets = read().third
+          }
+        }
+        // One form goes straight in; several (or none to be had) need the start screen to choose.
+        if (targets.size == 1) onForm(targets.first()) else onPage()
       } finally {
         opening = false
       }

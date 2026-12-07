@@ -139,6 +139,18 @@ fun MapScreen(
   var content by remember { mutableStateOf<MapContent?>(null) }
   // The selected collection is one the portal draws, and it could not be loaded.
   var onlineLoadFailed by remember { mutableStateOf(false) }
+  // A collection that is not on the phone is live. A downloaded one opens on its copy (it shows unsent edits and
+  // opens at once); the pill at the top flips it to live and back.
+  var viewLive by rememberSaveable(selectedId) { mutableStateOf(false) }
+  // The connection was lost on this visit and the map moved to the copy on the phone. When it returns the map
+  // stays on the copy (never jumps mid-edit) and the pill offers to go back live.
+  var lostConnection by rememberSaveable(selectedId) { mutableStateOf(false) }
+  LaunchedEffect(online, selectedId) {
+    if (!online) {
+      viewLive = false
+      lostConnection = true
+    }
+  }
 
   // The downloaded collections, and while online the others, drawn from the portal.
   LaunchedEffect(repository, online) { collections = repository.pickerCollections(online) }
@@ -157,13 +169,23 @@ fun MapScreen(
   LaunchedEffect(selectedId) { onCollectionChangedNow(selectedId) }
   // Reload when the collection changes and when the network comes or goes:
   // the web map's order and basemap are only fetched while online.
-  LaunchedEffect(selectedId, online, list) {
+  LaunchedEffect(selectedId, online, list, viewLive) {
     val id = selectedId
     val entry = list?.firstOrNull { it.id == id }
     onlineLoadFailed = false
     content = when {
       id == null -> null
-      entry != null && !entry.downloaded -> repository.loadOnline(id).also { onlineLoadFailed = it == null }
+      entry != null && (!entry.downloaded || (viewLive && online)) -> {
+        val live = repository.loadOnline(id)
+        if (live == null && entry.downloaded) {
+          // The portal did not answer: stay on the copy on this phone.
+          viewLive = false
+          repository.load(id)
+        } else {
+          onlineLoadFailed = live == null
+          live
+        }
+      }
       else -> repository.load(id)
     }
   }
@@ -198,6 +220,9 @@ fun MapScreen(
         onIdentify = onIdentify,
         onLocate = onLocate,
         onOpenCollection = onOpenCollection,
+        viewingLive = viewLive,
+        lostConnection = lostConnection,
+        onViewLive = { viewLive = it; if (it) lostConnection = false },
         onBack = onBack,
         headerActions = headerActions,
         offlineInActions = offlineInActions,
@@ -220,6 +245,9 @@ private fun MapContentView(
   onIdentify: (IdentifiedFeature) -> Unit,
   onLocate: () -> Unit,
   onOpenCollection: (String) -> Unit,
+  viewingLive: Boolean,
+  lostConnection: Boolean,
+  onViewLive: (Boolean) -> Unit,
   onBack: (() -> Unit)?,
   headerActions: @Composable RowScope.(compact: Boolean) -> Unit,
   offlineInActions: Boolean,
@@ -459,14 +487,52 @@ private fun MapContentView(
       modifier = Modifier.align(Alignment.TopCenter),
     )
 
-    // The notice can be put away for this visit; the map underneath is the same either way.
-    var noticeDismissed by rememberSaveable(content.collectionId) { mutableStateOf(false) }
-    if (content.onlineOnly && !noticeDismissed) {
-      OnlineOnlyNotice(
-        onOpen = { onOpenCollection(content.collectionId) },
-        onDismiss = { noticeDismissed = true },
-        // Above the thumb stack (Add, Locate, Layers), which would otherwise cover its button.
-        modifier = Modifier.align(Alignment.BottomCenter).padding(start = Spacing.s12, end = Spacing.s12, bottom = ThumbStackTop + Spacing.s8),
+    // Live or offline copy, under the location pill. Tapping a live collection that is not on this phone
+    // opens its page, where the download (and its progress) lives; a downloaded one flips between the two views.
+    val downloadedHere = collections.firstOrNull { it.id == content.collectionId }?.downloaded == true
+    // Offline with a copy on the phone: the map moved to the copy by itself, and the pill says so.
+    val onCopyOffline = !online && downloadedHere && !content.onlineOnly
+    if (content.onlineOnly || (downloadedHere && (online || onCopyOffline))) {
+      val live = content.onlineOnly
+      val backOnline = online && !live && lostConnection
+      val label = stringResource(
+        when {
+          live -> R.string.map_pill_live
+          backOnline -> R.string.map_pill_back_online
+          else -> R.string.map_pill_copy
+        },
+      )
+      val hint = stringResource(
+        when {
+          onCopyOffline -> R.string.map_pill_copy_lost
+          backOnline -> R.string.map_pill_back_online_hint
+          live && downloadedHere -> R.string.map_pill_live_to_copy
+          live -> R.string.map_pill_live_to_download
+          else -> R.string.map_pill_copy_to_live
+        },
+      )
+      StatusChip(
+        label = label,
+        tone = when {
+          live || backOnline -> FieldTone.Info
+          onCopyOffline -> FieldTone.Warn
+          else -> FieldTone.Success
+        },
+        icon = if (live) FieldIcons.cloudDownload else FieldIcons.cloudOff,
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          // One row under the location pill (its 48dp tap box), clear of the zoom column.
+          .padding(top = headerBottom() + Spacing.s8 + 48.dp)
+          .testTag(if (live) "map.online_only" else "map.copy_pill"),
+        // Nothing to switch to while offline.
+        onClick = if (onCopyOffline) null else ({
+          when {
+            live && downloadedHere -> onViewLive(false)
+            live -> onOpenCollection(content.collectionId)
+            else -> onViewLive(true)
+          }
+        }),
+        description = "$label. $hint",
       )
     }
 
@@ -547,32 +613,6 @@ private fun MapContentView(
         tonalElevation = 2.dp,
       ) {
         Text(stringResource(R.string.map_no_basemap_here), Modifier.padding(Spacing.s12))
-      }
-    }
-  }
-}
-
-/** The collection on screen is not on the device: it is drawn from the portal and needs a connection. */
-@Composable
-private fun OnlineOnlyNotice(onOpen: () -> Unit, onDismiss: () -> Unit, modifier: Modifier) {
-  Surface(
-    modifier.testTag("map.online_only"),
-    shape = MaterialTheme.shapes.small,
-    color = MaterialTheme.colorScheme.surface,
-    tonalElevation = 3.dp,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-  ) {
-    Row(
-      Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
-    ) {
-      Text(stringResource(R.string.map_online_only_banner), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-      TextButton(onClick = onOpen, modifier = Modifier.testTag("map.online_only.open")) {
-        Text(stringResource(R.string.map_online_only_open))
-      }
-      IconButton(onClick = onDismiss, modifier = Modifier.size(Spacing.touchTarget).testTag("map.online_only.dismiss")) {
-        FieldIcon(FieldIcons.close, stringResource(R.string.map_online_only_dismiss), tint = MaterialTheme.colorScheme.onSurfaceVariant)
       }
     }
   }
