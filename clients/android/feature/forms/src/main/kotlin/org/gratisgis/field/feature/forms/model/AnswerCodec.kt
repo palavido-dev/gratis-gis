@@ -75,6 +75,34 @@ object AnswerCodec {
   /** `YYYY-MM-DDTHH:MM`, local wall-clock, no zone. */
   fun dateTime(date: String, time: String): JsonElement = JsonPrimitive("${date}T$time")
 
+  /**
+   * `YYYY-MM-DDTHH:MM:00-05:00`: the picked local wall-clock time with the
+   * zone's offset on that date, so the stored answer names one moment.
+   * A time that does not exist (a spring-forward gap) moves forward, as
+   * java.time resolves it.
+   */
+  fun dateTimeWithOffset(date: String, time: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): JsonElement {
+    val local = runCatching { java.time.LocalDateTime.parse("${date}T${time.take(5)}") }.getOrNull()
+      ?: return dateTime(date, time)
+    return JsonPrimitive(local.atZone(zone).toOffsetDateTime().format(OFFSET_FORMAT))
+  }
+
+  /**
+   * The local date and time (`YYYY-MM-DD`, `HH:MM`) a stored date-and-time
+   * answer shows in [zone]. A value with no offset (answered before offsets
+   * were stamped) is shown as written.
+   */
+  fun localDateTimeParts(value: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Pair<String, String> {
+    // A day stored before the field had a time is that day at midnight.
+    if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(value)) return value to "00:00"
+    val odt = runCatching { java.time.OffsetDateTime.parse(value) }.getOrNull()
+    if (odt == null) return value.substringBefore('T', "") to value.substringAfter('T', "").take(5)
+    val local = odt.atZoneSameInstant(zone).toLocalDateTime()
+    return local.toLocalDate().toString() to String.format(Locale.ROOT, "%02d:%02d", local.hour, local.minute)
+  }
+
+  private val OFFSET_FORMAT = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:00xxx", Locale.ROOT)
+
   fun toText(el: JsonElement?): String = when (el) {
     null, JsonNull -> ""
     is JsonPrimitive -> el.contentOrNull.orEmpty()

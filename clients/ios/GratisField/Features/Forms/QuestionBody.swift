@@ -298,20 +298,42 @@ struct DateTimeView: View {
         switch kind {
         case .date: return "yyyy-MM-dd"
         case .time: return "HH:mm"
-        default: return "yyyy-MM-dd'T'HH:mm"
+        // The local wall-clock time with this device's UTC offset, so the answer names one moment.
+        default: return "yyyy-MM-dd'T'HH:mm:00xxx"
         }
     }
 
     private var formatter: DateFormatter {
         let f = DateFormatter()
         f.locale = Self.posix
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = .current
         f.dateFormat = format
         return f
     }
 
-    private var date: Date? { formatter.date(from: stored) }
+    private var date: Date? {
+        guard kind == .dateTime else { return formatter.date(from: stored) }
+        // An offset value (what this app writes), then a value with no offset (an older answer,
+        // read as local wall-clock), then a bare day (a day stored before the field had a time:
+        // that day at 00:00).
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        if let d = iso.date(from: stored) { return d }
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = iso.date(from: stored) { return d }
+        for pattern in ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd"] {
+            let f = DateFormatter()
+            f.locale = Self.posix
+            f.calendar = Calendar(identifier: .gregorian)
+            f.timeZone = .current
+            f.dateFormat = pattern
+            if let d = f.date(from: stored) { return d }
+        }
+        return nil
+    }
 
-    /// Local wall-clock text, no zone, as the engine's date, time and datetime answers are.
+    /// A date or time as local text; a date and time as local wall-clock text with this device's offset.
     private func set(_ d: Date) {
         onChange(.string(formatter.string(from: d)))
     }

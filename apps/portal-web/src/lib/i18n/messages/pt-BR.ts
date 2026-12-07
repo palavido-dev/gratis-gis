@@ -500,6 +500,8 @@ export const ptBR: Partial<CatalogShape> = {
     maxLengthLabel: 'Max length',
     maxLengthHint: 'characters: leave blank for unlimited',
     placeholderNone: 'none',
+    withTimeLabel: 'Incluir a hora',
+    withTimeHint: 'Também registra a hora do dia, exibida no fuso horário de cada pessoa.',
     numberKindLabel: 'Number kind',
     numberKindHint:
       'integer = whole numbers only; decimal keeps fractional precision',

@@ -504,6 +504,8 @@ export const es: Partial<CatalogShape> = {
     maxLengthLabel: 'Max length',
     maxLengthHint: 'characters: leave blank for unlimited',
     placeholderNone: 'none',
+    withTimeLabel: 'Incluir la hora',
+    withTimeHint: 'También guarda la hora del día, que se muestra en la zona horaria de cada persona.',
     numberKindLabel: 'Number kind',
     numberKindHint:
       'integer = whole numbers only; decimal keeps fractional precision',

@@ -46,6 +46,9 @@ export interface LayerFieldForGeneration {
   /** When false, the field is required (NOT NULL in the underlying
    *  table). Default true (nullable). */
   nullable?: boolean;
+  /** Storage hints. Only `withTime` matters here: a `date` field that
+   *  holds a time becomes a date-and-time question. */
+  storage?: { withTime?: boolean };
   /** Optional value-constraint domain. Inline coded-value lists
    *  generate select-one questions with embedded choices; coded-
    *  value-ref forwards the pick_list reference and the runtime
@@ -394,6 +397,15 @@ function fieldToQuestion(
         bindTo: { layerKey, column: f.name },
       };
     case 'date':
+      if (f.storage?.withTime === true) {
+        return {
+          type: 'datetime',
+          id: f.name,
+          label,
+          ...(required ? { required: true } : {}),
+          bindTo: { layerKey, column: f.name },
+        };
+      }
       return {
         type: 'date',
         id: f.name,

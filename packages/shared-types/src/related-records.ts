@@ -151,7 +151,11 @@ function nonEmpty(v: unknown): boolean {
 
 /** Order related records newest first: by `field` when set, then by
  *  created time. Numbers compare as numbers, everything else as text
- *  (ISO dates sort correctly as text); blanks go last. */
+ *  (ISO dates sort correctly as text); blanks go last. Two values that
+ *  both look like dates compare as moments, because offset values do not
+ *  sort as text when they mix `Z` and `-05:00` or cross a daylight change. */
+const DATE_SHAPED = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?$/;
+
 export function compareRelatedNewestFirst(
   field: string | undefined,
 ): (a: { properties: Record<string, unknown> }, b: { properties: Record<string, unknown> }) => number {
@@ -162,6 +166,11 @@ export function compareRelatedNewestFirst(
     if (typeof x === 'number' && typeof y === 'number') return y - x;
     const sx = String(x);
     const sy = String(y);
+    if (DATE_SHAPED.test(sx) && DATE_SHAPED.test(sy)) {
+      const tx = Date.parse(sx);
+      const ty = Date.parse(sy);
+      if (!Number.isNaN(tx) && !Number.isNaN(ty) && tx !== ty) return ty - tx;
+    }
     return sx < sy ? 1 : sx > sy ? -1 : 0;
   };
   return (a, b) =>

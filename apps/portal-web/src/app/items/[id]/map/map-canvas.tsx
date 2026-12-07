@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { formatTimedValue } from '@/lib/local-datetime';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   forwardRef,
@@ -4512,7 +4513,7 @@ export function renderPopupHtml(
         return `
           <div class="gg-popup-row">
             <dt>${escapeHtml(exprLabels.get(k) ?? k)}</dt>
-            <dd>${escapeHtml(String(v))}</dd>
+            <dd>${escapeHtml(formatTimedValue(v, locale) ?? String(v))}</dd>
           </div>
         `;
       })
