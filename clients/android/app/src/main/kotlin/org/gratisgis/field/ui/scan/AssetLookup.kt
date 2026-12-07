@@ -34,8 +34,11 @@ sealed interface LookupResult {
   /** Downloaded, but nothing carries this code. */
   data object NotFound : LookupResult
 
-  /** The collection is not on the phone, so there is nothing to look in. */
+  /** The collection is not on the phone and the portal cannot be asked (no signal, or its layers were never fetched). */
   data object NotDownloaded : LookupResult
+
+  /** The collection is looked up on the portal, and the portal did not answer. */
+  data object Unavailable : LookupResult
 }
 
 /**
@@ -112,11 +115,36 @@ object AssetLookup {
   /** [code] with LIKE's own characters escaped (the query declares `\` as the escape). */
   fun likeEscaped(code: String): String = code.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
+  /** One feature of a portal search answer, as a feature JSON the matching code reads. */
+  data class LiveResult(val globalId: String, val featureJson: String)
+
+  /** The features in a `features-search` answer: `results[]` with `id`, `properties` and `point` (`[lon, lat]`). */
+  fun liveResults(body: String): List<LiveResult> {
+    val results = runCatching { (json.parseToJsonElement(body) as? JsonObject)?.get("results") as? JsonArray }.getOrNull() ?: return emptyList()
+    return results.mapNotNull { el ->
+      val o = el as? JsonObject ?: return@mapNotNull null
+      val id = (o["id"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+      val props = o["properties"] as? JsonObject ?: return@mapNotNull null
+      val point = o["point"] as? JsonArray
+      val geometry: kotlinx.serialization.json.JsonElement = if (point != null && point.size == 2) {
+        JsonObject(mapOf("type" to JsonPrimitive("Point"), "coordinates" to point))
+      } else {
+        JsonNull
+      }
+      LiveResult(id, JsonObject(mapOf("type" to JsonPrimitive("Feature"), "geometry" to geometry, "properties" to props)).toString())
+    }
+  }
+
   suspend fun find(app: FieldApplication, collectionId: String, scanned: String): LookupResult = withContext(Dispatchers.IO) {
     val code = scanned.trim()
     val account = app.accountScope()
     val collection = app.db.collections().get(collectionId)
-    if (account == null || collection == null || collection.downloadedAt == null || !account.ownsCollection(collection)) {
+    if (account == null || collection == null || !account.ownsCollection(collection)) return@withContext LookupResult.NotDownloaded
+    // A collection drawn live has its layers and forms on the phone (made ready each time its map opens) but not its
+    // features: the portal is asked, which also applies the person's own scope. A downloaded one is searched here.
+    val live = collection.downloadedAt == null
+    val client = app.portal
+    if (live && (client == null || !app.connectivity.online.value || app.db.layers().forCollection(collectionId).isEmpty())) {
       return@withContext LookupResult.NotDownloaded
     }
     val queue = app.db.queue().forCollection(collectionId).filter { account.ownsQueueRow(it) }
@@ -127,10 +155,10 @@ object AssetLookup {
       val ids = runCatching { barcodeQuestionIds(json.parseToJsonElement(form.schemaJson) as JsonObject) }.getOrDefault(emptyList())
       if (ids.isEmpty()) continue
       val rowsByFeature = queue.filter { it.dataLayerId == layer.dataLayerId && it.layerKey == layer.layerKey }.groupBy { it.globalId }
-      val cached = if (canPrefilter(code)) {
-        app.db.features().forLayerMentioning(collectionId, layer.dataLayerId, layer.layerKey, likeEscaped(searchText(code)))
-      } else {
-        app.db.features().forLayer(collectionId, layer.dataLayerId, layer.layerKey)
+      val cached = when {
+        live -> emptyList()
+        canPrefilter(code) -> app.db.features().forLayerMentioning(collectionId, layer.dataLayerId, layer.layerKey, likeEscaped(searchText(code)))
+        else -> app.db.features().forLayer(collectionId, layer.dataLayerId, layer.layerKey)
       }
       val seen = HashSet<String>()
       fun consider(featureJson: String?, globalId: String) {
@@ -144,6 +172,19 @@ object AssetLookup {
         hits += AssetHit(layer.dataLayerId, layer.layerKey, globalId, layer.label, RelatedRows.title(props) ?: layer.label, at?.first, at?.second)
       }
       for (row in cached) consider(row.featureJson, row.globalId)
+      if (live && client != null) {
+        val body = try {
+          client.findByCode(layer.dataLayerId, layer.layerKey, code, ids, collectionId)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          return@withContext LookupResult.Unavailable
+        }
+        for (hit in liveResults(body)) {
+          // The portal's copy, with this phone's unsent edits over it (a delete hides it).
+          consider(hit.featureJson, hit.globalId)
+        }
+      }
       // A feature this phone added, or whose code it just changed, is only in the queue.
       for ((globalId, rows) in rowsByFeature) {
         if (globalId in seen || rows.none { it.propertiesJson?.contains(searchText(code), ignoreCase = true) == true || !canPrefilter(code) }) continue

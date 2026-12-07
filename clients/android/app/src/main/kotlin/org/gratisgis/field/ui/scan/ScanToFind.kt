@@ -43,7 +43,7 @@ private sealed interface ScanStage {
 
 /**
  * Scan to find. A full-screen scanner reads a tag, [AssetLookup] looks the code up on the phone, and then:
- * one match opens (the caller zooms to it and shows its details), several are listed to pick from, and none
+ * one match opens (the caller zooms to it and shows its details; a collection drawn live is asked of the portal), several are listed to pick from, and none
  * offers to add a new feature with the code already in its barcode question.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -121,6 +121,13 @@ fun ScanToFind(
             TextButton(onClick = onClose) { Text(stringResource(R.string.scan_close)) }
           }
         },
+      )
+      LookupResult.Unavailable -> AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(stringResource(R.string.scan_unavailable_title)) },
+        text = { Text(stringResource(R.string.scan_unavailable_body), modifier = Modifier.testTag("scan.unavailable")) },
+        confirmButton = { TextButton(onClick = { stage = ScanStage.Scanning }) { Text(stringResource(R.string.scan_again)) } },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.scan_close)) } },
       )
       LookupResult.NotDownloaded -> AlertDialog(
         onDismissRequest = onClose,

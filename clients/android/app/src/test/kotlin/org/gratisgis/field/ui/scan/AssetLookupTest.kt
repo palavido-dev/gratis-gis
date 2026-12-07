@@ -85,4 +85,24 @@ class AssetLookupTest {
     val props = feature["properties"] as JsonObject
     assertTrue(AssetLookup.matches(props, AssetLookup.barcodeQuestionIds(schema), "mh-0042 "))
   }
+
+  @Test fun `a portal search answer is read into features, skipping malformed entries`() {
+    val body = """{"results":[
+      {"id":"g1","properties":{"tag":"MH-1"},"point":[-81.6,38.3],"bbox":null},
+      {"id":"g2","properties":{"tag":"MH-1"},"point":null},
+      {"properties":{"tag":"no id"}},
+      {"id":"g4"}
+    ],"truncated":false}"""
+    val out = AssetLookup.liveResults(body)
+    assertEquals(listOf("g1", "g2"), out.map { it.globalId })
+    val first = obj(out[0].featureJson)
+    assertEquals(
+      listOf(-81.6, 38.3),
+      (first["geometry"] as JsonObject)["coordinates"]!!.let { c -> (c as kotlinx.serialization.json.JsonArray).map { (it as kotlinx.serialization.json.JsonPrimitive).content.toDouble() } },
+    )
+    assertTrue(AssetLookup.matches(first["properties"] as JsonObject, listOf("tag"), "mh-1"))
+    assertEquals(kotlinx.serialization.json.JsonNull, obj(out[1].featureJson)["geometry"])
+    assertEquals(emptyList<AssetLookup.LiveResult>(), AssetLookup.liveResults("not json"))
+    assertEquals(emptyList<AssetLookup.LiveResult>(), AssetLookup.liveResults("{}"))
+  }
 }

@@ -131,7 +131,9 @@
     <string name="scan_again">Erneut scannen</string>
     <string name="scan_close">Schließen</string>
     <string name="scan_not_downloaded_title">Nicht auf diesem Telefon</string>
-    <string name="scan_not_downloaded_body">Die Suche per Scan durchsucht die Kopie auf diesem Telefon. Laden Sie zuerst diese Sammlung herunter und scannen Sie dann erneut.</string>
+    <string name="scan_not_downloaded_body">Die Suche per Scan fragt das Portal, wenn Sie Empfang haben. Ohne Empfang durchsucht sie die Kopie auf diesem Telefon. Laden Sie diese Sammlung daher vorher herunter.</string>
+    <string name="scan_unavailable_title">Portal nicht erreichbar</string>
+    <string name="scan_unavailable_body">Prüfen Sie Ihren Empfang und scannen Sie erneut.</string>
     <string name="recent_title">Heute gespeichert</string>
     <string name="recent_empty">Auf diesem Telefon wurde heute nichts gespeichert.</string>
     <string name="recent_op_insert">Hinzugefügt</string>

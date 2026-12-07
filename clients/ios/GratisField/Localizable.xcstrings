@@ -17981,31 +17981,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scan to find looks in the copy on this phone. Download this collection first, then scan again."
+            "value": "Scan to find asks the portal when you have a signal. Offline, it looks in the copy on this phone, so download this collection first to scan without one."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scanner pour trouver cherche dans la copie de ce téléphone. Téléchargez d'abord cette collection, puis scannez de nouveau."
+            "value": "Scanner pour trouver interroge le portail quand vous avez du réseau. Sans réseau, il cherche dans la copie de ce téléphone : téléchargez donc d'abord cette collection."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escanear para buscar usa la copia de este teléfono. Descargue primero esta colección y vuelva a escanear."
+            "value": "Escanear para buscar consulta el portal cuando hay señal. Sin señal usa la copia de este teléfono, así que descargue antes esta colección."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Suche per Scan durchsucht die Kopie auf diesem Telefon. Laden Sie zuerst diese Sammlung herunter und scannen Sie dann erneut."
+            "value": "Die Suche per Scan fragt das Portal, wenn Sie Empfang haben. Ohne Empfang durchsucht sie die Kopie auf diesem Telefon. Laden Sie diese Sammlung daher vorher herunter."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escanear para encontrar usa a cópia deste telefone. Baixe esta coleção primeiro e escaneie de novo."
+            "value": "Escanear para encontrar consulta o portal quando há sinal. Sem sinal, usa a cópia deste telefone, então baixe esta coleção antes."
           }
         }
       }
@@ -18076,6 +18076,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vários itens têm %1$@"
+          }
+        }
+      }
+    },
+    "scan_unavailable_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check your signal and scan again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez votre réseau et scannez de nouveau."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compruebe la señal y vuelva a escanear."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfen Sie Ihren Empfang und scannen Sie erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique o sinal e escaneie de novo."
+          }
+        }
+      }
+    },
+    "scan_unavailable_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not reach the portal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portail injoignable"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conectar con el portal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portal nicht erreichbar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível acessar o portal"
           }
         }
       }

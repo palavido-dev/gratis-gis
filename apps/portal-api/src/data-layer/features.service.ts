@@ -1536,12 +1536,14 @@ export class DataLayerFeaturesService {
       geoLimit?: unknown;
       boundaryClip?: unknown;
       ownRowsOnly?: { userId: string };
+      exact?: boolean;
     },
   ) {
     return this.dataLayer.searchFeatures({
       itemId,
       layerId,
       q: args.q,
+      ...(args.exact === true ? { exact: true } : {}),
       ...(args.fields !== undefined ? { fields: args.fields } : {}),
       limit: args.limit ?? 8,
       ...(args.geoLimit !== undefined
