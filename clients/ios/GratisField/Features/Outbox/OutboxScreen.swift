@@ -27,8 +27,7 @@ struct OutboxScreen: View {
             footer
         }
         .background(Contour.surface0)
-        .navigationTitle(Text("screen_outbox"))
-        .navigationBarTitleDisplayMode(.inline)
+        .fieldScreen(title: String(localized: "screen_outbox"))
         .task { await model.load() }
         .onChange(of: app.syncGeneration) { _ in Task { await model.load() } }
     }

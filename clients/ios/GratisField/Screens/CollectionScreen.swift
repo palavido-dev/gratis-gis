@@ -69,8 +69,7 @@ private struct CollectionContent: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Contour.surface0)
-        .navigationTitle("screen_collections")
-        .navigationBarTitleDisplayMode(.inline)
+        .fieldScreen(title: item?.title ?? String(localized: "screen_collections"))
         .task { await download.loadLocal() }
     }
 

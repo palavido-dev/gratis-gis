@@ -146,12 +146,12 @@ struct MapScreen: View {
                     }
                     VStack(spacing: Spacing.s8) {
                         if choice == .noBasemapHere {
-                            Banner("map_no_basemap_here", tone: .info, systemImage: "map")
+                            Banner("map_no_basemap_here", tone: .info, systemImage: FieldIcons.map)
                         }
                     }
                     .padding(Spacing.s12)
                     if let captureError {
-                        Banner(verbatim: captureError, tone: .danger, systemImage: "exclamationmark.triangle")
+                        Banner(verbatim: captureError, tone: .danger, systemImage: FieldIcons.alertTriangle)
                             .padding(Spacing.s12).frame(maxHeight: .infinity, alignment: .center)
                     }
                     if savedNote {

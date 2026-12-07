@@ -15,7 +15,7 @@ struct OfflineAreasScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s12) {
                 if !model.portalReachable {
-                    Banner("offline_no_connection", tone: .warn, systemImage: "wifi.slash")
+                    Banner("offline_no_connection", tone: .warn, systemImage: FieldIcons.wifiOff)
                 }
                 if let failure = model.failure {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),
@@ -41,8 +41,7 @@ struct OfflineAreasScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Contour.surface0)
-        .navigationTitle("offline_areas_title")
-        .navigationBarTitleDisplayMode(.inline)
+        .fieldScreen(title: String(localized: "offline_areas_title"))
         .task { await model.load() }
         .confirmationDialog("offline_delete_title", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
                             titleVisibility: .visible) {
