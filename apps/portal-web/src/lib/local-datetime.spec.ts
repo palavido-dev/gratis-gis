@@ -27,3 +27,17 @@ describe('local-datetime', () => {
     expect(fromLocalInputValue('')).toBeNull();
   });
 });
+
+import { formatTimedValue } from './local-datetime';
+
+describe('formatTimedValue', () => {
+  it('formats an offset value and leaves everything else alone', () => {
+    const out = formatTimedValue('2026-12-06T19:40:00Z', 'en');
+    expect(out).toContain('2026');
+    expect(out).toMatch(/\d{1,2}:\d{2}/);
+    expect(formatTimedValue('2026-12-06', 'en')).toBeNull();
+    expect(formatTimedValue('2026-12-06T14:40', 'en')).toBeNull();
+    expect(formatTimedValue('hello', 'en')).toBeNull();
+    expect(formatTimedValue(5, 'en')).toBeNull();
+  });
+});

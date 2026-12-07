@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { formatTimedValue } from '@/lib/local-datetime';
 import { fromLocalInputValue, toLocalInputValue } from '@/lib/local-datetime';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -1213,6 +1214,8 @@ function formatCellValue(v: unknown): string {
   if (v === null || v === undefined) return '-';
   if (typeof v === 'boolean') return v ? 'true' : 'false';
   if (typeof v === 'object') return JSON.stringify(v);
+  const timed = formatTimedValue(v, undefined);
+  if (timed !== null) return timed;
   const s = String(v);
   return s.length > 80 ? `${s.slice(0, 80)}…` : s;
 }

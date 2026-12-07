@@ -39,3 +39,28 @@ export function fromLocalInputValue(input: string): string | null {
   const sign = off >= 0 ? '+' : '-';
   return `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00${sign}${pad(off / 60)}:${pad(off % 60)}`;
 }
+
+const TIMED_VALUE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+
+/**
+ * A stored date-and-time value (ISO 8601 with an offset) as text in the
+ * viewer's own time zone, or null when the value is anything else. Used
+ * by popups, tables and labels, which know a value only by its shape.
+ */
+export function formatTimedValue(
+  value: unknown,
+  locale: string | undefined,
+  options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' },
+): string | null {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim();
+  if (!TIMED_VALUE.test(raw)) return null;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return null;
+  try {
+    return new Intl.DateTimeFormat(locale, options).format(d);
+  } catch {
+    return null;
+  }
+}

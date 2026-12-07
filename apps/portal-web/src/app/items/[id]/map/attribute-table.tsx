@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { formatTimedValue } from '@/lib/local-datetime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -3059,6 +3060,8 @@ function formatCell(v: unknown, fieldName?: string): string {
       .join(', ');
   }
   if (typeof v === 'object') return JSON.stringify(v);
+  const timed = formatTimedValue(v, undefined);
+  if (timed !== null) return timed;
   // #355: route user-id-shaped fields through the cached name
   // resolver. Any field whose name matches the known
   // user-tracking columns (#39 / #329) and whose value is a

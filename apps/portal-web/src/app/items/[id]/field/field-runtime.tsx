@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { formatTimedValue } from '@/lib/local-datetime';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -5726,7 +5727,7 @@ function FieldFeaturePopupSheet({
                           )
                         : typeof v === 'object'
                           ? JSON.stringify(v)
-                          : String(v)}
+                          : (formatTimedValue(v, locale) ?? String(v))}
                     </dd>
                   </div>
                 ))}
