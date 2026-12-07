@@ -4290,6 +4290,32 @@ export const de: Partial<CatalogShape> = {
     wrongHostRestart:
       'Behalten Sie die Volumes. Der nächste Start aktualisiert Keycloak. Für Tailscale-HTTPS nutzen Sie den MagicDNS-Namen mit https:// und Tailscale Serve. Eine Tailnet-IP bleibt bei http:// mit Port.',
   },
+  /** Inviting people by e-mail, and accepting an invitation. */
+  orgInvites: {
+    title: 'Personen in diese Organisation einladen',
+    body: 'Sie erhalten eine E-Mail mit einem Link. Sie melden sich mit dieser Adresse an und treten mit der gewählten Rolle bei. Der Link gilt 14 Tage.',
+    email: 'E-Mail-Adresse',
+    role: 'Rolle',
+    roleViewer: 'Betrachter',
+    roleContributor: 'Mitwirkende',
+    roleAdmin: 'Administrator',
+    send: 'Einladung senden',
+    sending: 'Wird gesendet ...',
+    sent: 'Einladung gesendet, sofern die Person nicht bereits Mitglied ist.',
+    failed: 'Die Einladung ist nicht durchgegangen. Prüfen Sie, ob E-Mail eingerichtet ist, und versuchen Sie es erneut.',
+    pendingTitle: 'Warten auf Annahme',
+    pendingExpires: 'Läuft ab am {date}',
+    revoke: 'Widerrufen',
+    revokeFailed: 'Die Einladung konnte nicht widerrufen werden. Versuchen Sie es erneut.',
+    acceptTitleGeneric: 'Dieser Organisation beitreten',
+    acceptBody: 'Sie wurden eingeladen, dieser Organisation beizutreten. Mit der Annahme wird Ihr Konto hinzugefügt. Melden Sie sich mit der E-Mail-Adresse an, an die die Einladung gesendet wurde.',
+    acceptButton: 'Einladung annehmen',
+    acceptWorking: 'Beitritt läuft ...',
+    acceptDone: 'Sie sind beigetreten. Weiterleitung ...',
+    acceptInvalid: 'Diese Einladung ist ungültig. Sie ist möglicherweise abgelaufen oder bereits verwendet worden, oder sie wurde an eine andere E-Mail-Adresse gesendet. Bitten Sie die einladende Person, eine neue zu senden.',
+    acceptError: 'Etwas ist schiefgelaufen. Versuchen Sie es gleich noch einmal.',
+    acceptNoToken: 'Diesem Link fehlt der Einladungscode. Öffnen Sie den Link aus der E-Mail erneut.',
+  },
   /** Addresses that belong to one organization each. */
   orgAddress: {
     mismatchTitle:

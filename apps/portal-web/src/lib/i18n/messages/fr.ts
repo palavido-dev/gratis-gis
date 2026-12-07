@@ -4282,6 +4282,32 @@ export const fr: Partial<CatalogShape> = {
     wrongHostRestart:
       'Conservez les volumes. Le prochain démarrage met Keycloak à jour. Pour le HTTPS Tailscale, utilisez le nom MagicDNS avec https:// et Tailscale Serve. Une IP du tailnet reste en http:// avec le port.',
   },
+  /** Inviting people by e-mail, and accepting an invitation. */
+  orgInvites: {
+    title: 'Inviter des personnes dans cette organisation',
+    body: 'Elles reçoivent un e-mail avec un lien. Elles se connectent avec cette adresse et rejoignent l\'organisation avec le rôle choisi. Le lien est valable 14 jours.',
+    email: 'Adresse e-mail',
+    role: 'Rôle',
+    roleViewer: 'Lecteur',
+    roleContributor: 'Contributeur',
+    roleAdmin: 'Administrateur',
+    send: 'Envoyer l\'invitation',
+    sending: 'Envoi...',
+    sent: 'Invitation envoyée, sauf si cette personne est déjà membre.',
+    failed: 'L\'invitation n\'a pas abouti. Vérifiez que l\'envoi d\'e-mails est configuré, puis réessayez.',
+    pendingTitle: 'En attente d\'acceptation',
+    pendingExpires: 'Expire le {date}',
+    revoke: 'Révoquer',
+    revokeFailed: 'L\'invitation n\'a pas pu être révoquée. Réessayez.',
+    acceptTitleGeneric: 'Rejoindre cette organisation',
+    acceptBody: 'Vous avez été invité à rejoindre cette organisation. En acceptant, votre compte y est ajouté. Connectez-vous avec l\'adresse e-mail à laquelle l\'invitation a été envoyée.',
+    acceptButton: 'Accepter l\'invitation',
+    acceptWorking: 'Adhésion...',
+    acceptDone: 'Vous avez rejoint l\'organisation. Redirection...',
+    acceptInvalid: 'Cette invitation n\'est pas valide. Elle a peut-être expiré, déjà servi, ou été envoyée à une autre adresse e-mail. Demandez à la personne qui vous a invité d\'en envoyer une nouvelle.',
+    acceptError: 'Un problème est survenu. Réessayez dans un instant.',
+    acceptNoToken: 'Ce lien n\'a pas de code d\'invitation. Rouvrez le lien depuis l\'e-mail.',
+  },
   /** Addresses that belong to one organization each. */
   orgAddress: {
     mismatchTitle:

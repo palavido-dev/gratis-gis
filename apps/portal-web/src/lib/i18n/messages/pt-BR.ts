@@ -4272,6 +4272,32 @@ export const ptBR: Partial<CatalogShape> = {
     wrongHostRestart:
       'Mantenha os volumes. A próxima inicialização atualiza o Keycloak. Para HTTPS no Tailscale, use o nome MagicDNS com https:// e o Tailscale Serve. Um IP da tailnet continua em http:// com a porta.',
   },
+  /** Inviting people by e-mail, and accepting an invitation. */
+  orgInvites: {
+    title: 'Convidar pessoas para esta organização',
+    body: 'Elas recebem um e-mail com um link. Entram com esse endereço e ingressam com o papel que você escolher. O link vale por 14 dias.',
+    email: 'Endereço de e-mail',
+    role: 'Papel',
+    roleViewer: 'Leitor',
+    roleContributor: 'Colaborador',
+    roleAdmin: 'Administrador',
+    send: 'Enviar convite',
+    sending: 'Enviando...',
+    sent: 'Convite enviado, a menos que a pessoa já seja membro.',
+    failed: 'O convite não foi enviado. Verifique se o e-mail está configurado e tente novamente.',
+    pendingTitle: 'Aguardando aceitação',
+    pendingExpires: 'Expira em {date}',
+    revoke: 'Revogar',
+    revokeFailed: 'Não foi possível revogar o convite. Tente novamente.',
+    acceptTitleGeneric: 'Ingressar nesta organização',
+    acceptBody: 'Você foi convidado a ingressar nesta organização. Ao aceitar, sua conta é adicionada a ela. Entre com o endereço de e-mail para o qual o convite foi enviado.',
+    acceptButton: 'Aceitar convite',
+    acceptWorking: 'Ingressando...',
+    acceptDone: 'Você ingressou. Redirecionando...',
+    acceptInvalid: 'Este convite não é válido. Ele pode ter expirado, já ter sido usado ou ter sido enviado para outro endereço de e-mail. Peça a quem convidou que envie um novo.',
+    acceptError: 'Algo deu errado. Tente novamente em instantes.',
+    acceptNoToken: 'Este link está sem o código do convite. Abra novamente o link do e-mail.',
+  },
   /** Addresses that belong to one organization each. */
   orgAddress: {
     mismatchTitle:

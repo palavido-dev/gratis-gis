@@ -4431,6 +4431,32 @@ export const en = {
     wrongHostRestart:
       'Keep the existing volumes. The next start updates Keycloak. For Tailscale HTTPS, use the MagicDNS name with https:// and Tailscale Serve. A tailnet IP keeps http:// and the port.',
   },
+  /** Inviting people by e-mail, and accepting an invitation. */
+  orgInvites: {
+    title: 'Invite people to this organization',
+    body: 'They get an e-mail with a link. They sign in with that address and join as the role you pick. The link works for 14 days.',
+    email: 'E-mail address',
+    role: 'Role',
+    roleViewer: 'Viewer',
+    roleContributor: 'Contributor',
+    roleAdmin: 'Admin',
+    send: 'Send invitation',
+    sending: 'Sending...',
+    sent: 'Invitation sent, unless that person is already a member.',
+    failed: 'The invitation did not go through. Check that e-mail is set up, then try again.',
+    pendingTitle: 'Waiting to be accepted',
+    pendingExpires: 'Expires {date}',
+    revoke: 'Revoke',
+    revokeFailed: 'The invitation could not be revoked. Try again.',
+    acceptTitleGeneric: 'Join this organization',
+    acceptBody: 'You were invited to join this organization. Accepting adds your account to it. Sign in with the e-mail address the invitation was sent to.',
+    acceptButton: 'Accept invitation',
+    acceptWorking: 'Joining...',
+    acceptDone: 'You have joined. Taking you there...',
+    acceptInvalid: 'This invitation is not valid. It may have expired or been used, or it was sent to a different e-mail address. Ask the person who invited you to send a new one.',
+    acceptError: 'Something went wrong. Try again in a moment.',
+    acceptNoToken: 'This link is missing its invitation code. Open the link from the e-mail again.',
+  },
   /** Addresses that belong to one organization each. */
   orgAddress: {
     mismatchTitle:

@@ -25,6 +25,7 @@ import { ReassignOwnerDialog } from '@/components/reassign-owner-dialog';
 import { ShareExpiryPicker } from '@/components/share-expiry-picker';
 import { UserAccessDialog } from './user-access-dialog';
 import { ImportedPeoplePanel } from './imported-people-panel';
+import { OrgInvitesPanel } from './org-invites-panel';
 import { useAlert, useConfirm } from '@/components/dialog-provider';
 import {
   Dialog,
@@ -458,6 +459,7 @@ export function AdminUsersView({ initialUsers, currentUserId }: Props) {
         </button>
       </div>
 
+      <OrgInvitesPanel />
       <ImportedPeoplePanel onInvited={() => void refresh()} />
 
       {error ? (
