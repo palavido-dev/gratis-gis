@@ -58,6 +58,8 @@ import org.gratisgis.field.core.network.ItemSummary
 import org.gratisgis.field.feature.outbox.CollectionOutbox
 import org.gratisgis.field.feature.outbox.observeBadge
 import org.gratisgis.field.feature.outbox.observeByCollection
+import org.gratisgis.field.feature.sync.CollectionEntry
+import org.gratisgis.field.feature.sync.CollectionEntryRules
 
 /**
  * The home screen (the PWA's catalog): a large title, the account button at
@@ -73,6 +75,8 @@ fun CollectionsScreen(
   onOpen: (ItemSummary) -> Unit,
   onManage: (ItemSummary) -> Unit,
   onOpenDrafts: (ItemSummary) -> Unit,
+  /** A form-only collection lists what this phone submitted. */
+  onOpenSubmissions: (ItemSummary) -> Unit = {},
   onOpenAccount: () -> Unit,
   onOpenOutbox: () -> Unit,
   modifier: Modifier = Modifier,
@@ -147,6 +151,7 @@ fun CollectionsScreen(
             onOpen = { onOpen(item) },
             onManage = { onManage(item) },
             onOpenDrafts = { onOpenDrafts(item) },
+            onOpenSubmissions = if (CollectionEntryRules.resolve(item.data, emptyList()) == CollectionEntry.Form) ({ onOpenSubmissions(item) }) else null,
           )
           HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         }
@@ -172,6 +177,7 @@ private fun CollectionCard(
   onOpen: () -> Unit,
   onManage: () -> Unit,
   onOpenDrafts: () -> Unit,
+  onOpenSubmissions: (() -> Unit)? = null,
 ) {
   Row(
     Modifier
@@ -228,6 +234,17 @@ private fun CollectionCard(
           description = stringResource(R.string.collections_manage),
           evenHeight = true,
         )
+        if (onOpenSubmissions != null) {
+          StatusChip(
+            stringResource(R.string.submissions_chip),
+            FieldTone.Neutral,
+            FieldIcons.clipboardList,
+            modifier = Modifier.testTag("collections.submissions"),
+            onClick = onOpenSubmissions,
+            description = stringResource(R.string.submissions_title),
+            evenHeight = true,
+          )
+        }
         if (unsent != null && unsent.total > 0) {
           // Unsent edits, as the web card's "Sync N" chip: amber when something needs the person.
           val count = pluralStringResource(R.plurals.collections_unsent, unsent.total, unsent.total)

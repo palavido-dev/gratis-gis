@@ -167,4 +167,9 @@
     <string name="details_delete_blocked_title">Can\'t delete this feature yet</string>
     <string name="details_delete_blocked_body">It has %2$d records in %1$s, and that table does not let a feature go while it has records. Delete them first.</string>
     <string name="related_need_place">Waiting for a GPS fix to place it. Try again in a moment.</string>
+    <string name="submissions_title">My submissions</string>
+    <string name="submissions_chip">Submissions</string>
+    <string name="submissions_today">Today</string>
+    <string name="submissions_yesterday">Yesterday</string>
+    <string name="submissions_empty">Nothing submitted from this phone in the last two weeks.</string>
 </resources>

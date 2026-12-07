@@ -374,8 +374,9 @@ class QueueDrain(
    */
   private suspend fun cacheInserted(landed: QueueEntity, sent: JsonObject?, scope: AccountScope) {
     try {
-      val geometry = landed.geometryJson?.let { runCatching { json.parseToJsonElement(it) }.getOrNull() } ?: return
-      if (geometry is JsonNull) return
+      // A record on a table has no geometry; it is kept too, so the form-only start screen can list what was sent.
+      val geometry: kotlinx.serialization.json.JsonElement =
+        if (landed.geometryJson == null) JsonNull else (runCatching { json.parseToJsonElement(landed.geometryJson!!) }.getOrNull() ?: return)
       if (db.features().get(landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId) != null) return
       // The server's own copy first: it has the observation id and who created it, which the
       // next edit and the own-edit window need.

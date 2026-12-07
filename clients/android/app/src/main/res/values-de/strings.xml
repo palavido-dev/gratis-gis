@@ -166,4 +166,9 @@
     <string name="details_delete_blocked_title">Dieses Objekt kann noch nicht gelöscht werden</string>
     <string name="details_delete_blocked_body">Es hat %2$d Datensätze in %1$s, und diese Tabelle lässt kein Objekt mit Datensätzen löschen. Löschen Sie diese zuerst.</string>
     <string name="related_need_place">Für die Platzierung wird auf eine GPS-Position gewartet. Versuchen Sie es gleich noch einmal.</string>
+    <string name="submissions_title">Meine Einsendungen</string>
+    <string name="submissions_chip">Einsendungen</string>
+    <string name="submissions_today">Heute</string>
+    <string name="submissions_yesterday">Gestern</string>
+    <string name="submissions_empty">In den letzten zwei Wochen wurde nichts von diesem Telefon eingesendet.</string>
 </resources>

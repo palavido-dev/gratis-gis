@@ -169,4 +169,9 @@
     <string name="details_delete_blocked_title">Ainda não é possível excluir esta feição</string>
     <string name="details_delete_blocked_body">Ela tem %2$d registros em %1$s, e essa tabela não permite excluir uma feição que ainda os tenha. Exclua-os primeiro.</string>
     <string name="related_need_place">Aguardando uma posição de GPS para posicioná-lo. Tente novamente em instantes.</string>
+    <string name="submissions_title">Meus envios</string>
+    <string name="submissions_chip">Envios</string>
+    <string name="submissions_today">Hoje</string>
+    <string name="submissions_yesterday">Ontem</string>
+    <string name="submissions_empty">Nada foi enviado deste telefone nas últimas duas semanas.</string>
 </resources>

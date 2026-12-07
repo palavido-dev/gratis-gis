@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import org.gratisgis.field.feature.map.LatLon
 import org.gratisgis.field.ui.recent.RecentSheet
+import org.gratisgis.field.ui.recent.SubmissionsScreen
 import org.gratisgis.field.ui.formcapture.FormLocationBar
 import org.gratisgis.field.core.location.GpsBanners
 import org.gratisgis.field.feature.capture.Reticle
@@ -182,6 +183,7 @@ fun FieldApp(viewModel: HomeViewModel) {
               onOpenOfflineAreas = { backStack.add(OfflineAreasDestination(item.id)) },
               onNewRecord = { layer -> backStack.add(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
               onOpenOutbox = { backStack.add(OutboxDestination) },
+              onOpenSubmissions = { backStack.add(SubmissionsDestination(item.id)) },
               onResumeDraft = { draft: DraftEntity ->
                 val tableKey = draft.dataLayerId?.let { dl -> draft.layerKey?.let { lk -> dl to lk } }
                 if (draft.geometryJson == null && tableKey != null) {
@@ -194,6 +196,35 @@ fun FieldApp(viewModel: HomeViewModel) {
                   pop()
                 }
               },
+            )
+          }
+        }
+      }
+      entry<SubmissionsDestination> { key ->
+        PushedScreen(stringResource(R.string.submissions_title), pop) {
+          SubmissionsScreen(
+            app = app,
+            collectionId = key.collectionId,
+            onOpen = { row -> backStack.add(SubmissionDestination(key.collectionId, row.dataLayerId, row.layerKey, row.globalId)) },
+            onOpenOutbox = { backStack.add(OutboxDestination) },
+          )
+        }
+      }
+      entry<SubmissionDestination> { key ->
+        // A table record has no map. The details sheet needs a controller only for a vertex move or a zoom,
+        // which a record with no geometry never asks for, so a bare one stands in.
+        val controller = remember { org.gratisgis.field.feature.map.MapController() }
+        var ref by remember(key) {
+          mutableStateOf<FeatureRef?>(FeatureRef(key.collectionId, key.dataLayerId, key.layerKey, key.globalId))
+        }
+        PushedScreen("", pop) {
+          ref?.let { current ->
+            FeatureHost(
+              ref = current,
+              controller = controller,
+              onChange = { next -> if (next == null) pop() else ref = next },
+              onTakePhoto = { target -> backStack.add(CameraDestination.from(target)) },
+              onAddRelated = { backStack.add(it) },
             )
           }
         }
@@ -329,6 +360,7 @@ private fun MainTabs(
         viewModel.select(item)
         open(CollectionDestination(item.id, showDrafts = true))
       },
+      onOpenSubmissions = { item -> open(SubmissionsDestination(item.id)) },
       onOpenAccount = { open(AccountDestination) },
       onOpenOutbox = { open(OutboxDestination) },
       modifier = modifier,
