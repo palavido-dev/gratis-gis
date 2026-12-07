@@ -137,12 +137,14 @@ fun FormCaptureScreen(
       embedded = embedded,
       // A related record says which feature it is for, where the map form shows its place.
       locationBar = s.parentTitle.let { title ->
-        if (title == null) locationBar
-        else {
-          {
+        if (title == null) {
+          locationBar
+        } else {
+          val withBanner: @Composable () -> Unit = {
             RelatedParentBanner(title)
-            locationBar?.invoke()
+            if (locationBar != null) locationBar()
           }
+          withBanner
         }
       },
       attachments = FormAttachments(s.attachments, s.canAttach),
