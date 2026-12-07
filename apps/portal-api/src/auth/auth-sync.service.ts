@@ -751,13 +751,14 @@ export class AuthSyncService {
     if (!member) {
       // By id first. By username only when Keycloak says the e-mail is
       // verified (an absent claim is not a refusal: older tokens omit it).
-      const where = { orgId: org.id, subject: null };
       member =
-        (await this.prisma.user.findFirst({ where: { ...where, id: claims.sub } })) ??
+        (await this.prisma.user.findFirst({
+          where: { orgId: org.id, subject: null, id: claims.sub },
+        })) ??
         (claims.email_verified === false
           ? null
           : await this.prisma.user.findFirst({
-              where: { ...where, username: claims.preferred_username },
+              where: { orgId: org.id, subject: null, username: claims.preferred_username },
             }));
     }
     if (!member) throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
