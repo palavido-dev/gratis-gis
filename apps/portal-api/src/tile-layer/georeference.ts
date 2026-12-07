@@ -22,11 +22,17 @@ import {
 import { rasterMagicMatches } from '../ingest/gdal-open-guard.js';
 import { runCommand, runCommandCapture } from './tile-conversion.js';
 
+/** A problem with the picture or pins that the user can act on. Its
+ *  message is shown as written; anything else becomes a generic one. */
+export class PlacementError extends Error {}
+
 export type PictureKind = 'png' | 'jpeg' | 'tiff';
 
-/** Largest picture we will place, in pixels per side. A gdalwarp of a
- *  larger scan runs the box out of memory. */
+/** Largest picture we will place: pixels per side, and in total (a small
+ *  file can declare a huge canvas). Beyond this gdalwarp runs the box out
+ *  of memory or disk. */
 export const GEOREF_MAX_SIDE_PX = 40_000;
+export const GEOREF_MAX_PIXELS = 400_000_000;
 
 const DRIVER: Record<PictureKind, string> = {
   png: 'PNG',
@@ -68,9 +74,12 @@ export function translateArgs(
   output: string,
 ): string[] {
   const [w, h] = info.size;
-  const args: string[] = ['-if', DRIVER[kind], '-of', 'GTiff'];
+  // A VRT only names our own local file, so no pixels are written here.
+  const args: string[] = ['-if', DRIVER[kind], '-of', 'VRT'];
   const first = info.bands?.[0];
   if (first?.colorTable) args.push('-expand', 'rgba');
+  // More than four bands cannot be tiled; keep the first three.
+  else if ((info.bands?.length ?? 0) > 4) args.push('-b', '1', '-b', '2', '-b', '3');
   const bandType = first?.type ?? 'Byte';
   if (bandType !== 'Byte') args.push('-ot', 'Byte', '-scale');
   for (const [px, py] of [
@@ -88,6 +97,7 @@ export function translateArgs(
 /** Arguments for the second step: first-order fit through those points. */
 export function warpArgs(input: string, output: string): string[] {
   return [
+    '-if', 'VRT',
     '-order', '1',
     '-t_srs', 'EPSG:3857',
     // Transparent outside the picture, so a turned picture shows no black wedge.
@@ -114,7 +124,7 @@ export interface GeoreferencedPicture {
 export function assertPinsInside(pins: readonly GeorefPin[], w: number, h: number): void {
   for (const p of pins) {
     if (p.px < -1 || p.py < -1 || p.px > w + 1 || p.py > h + 1) {
-      throw new Error('A pin sits outside the picture. Re-place it and save again.');
+      throw new PlacementError('A pin sits outside the picture. Re-place it and save again.');
     }
   }
 }
@@ -139,21 +149,21 @@ export async function georeferencePicture(
   }
   const kind = sniffPicture(head);
   if (!kind) {
-    throw new Error('This file is not a PNG, JPEG or TIFF picture.');
+    throw new PlacementError('This file is not a PNG, JPEG or TIFF picture.');
   }
 
   const info = JSON.parse(
     await runCommandCapture('gdalinfo', ['-if', DRIVER[kind], '-json', inputPath]),
   ) as PictureInfo;
   const [w, h] = info.size ?? [0, 0];
-  if (!(w > 0) || !(h > 0)) throw new Error('The picture could not be read.');
-  if (w > GEOREF_MAX_SIDE_PX || h > GEOREF_MAX_SIDE_PX) {
-    throw new Error('This picture is too large to place. Shrink it and try again.');
+  if (!(w > 0) || !(h > 0)) throw new PlacementError('The picture could not be read.');
+  if (w > GEOREF_MAX_SIDE_PX || h > GEOREF_MAX_SIDE_PX || w * h > GEOREF_MAX_PIXELS) {
+    throw new PlacementError('This picture is too large to place. Shrink it and try again.');
   }
   assertPinsInside(pins, w, h);
 
   const { affine } = solvePlacement(pins);
-  const gcpPath = join(workDir, 'gcp.tif');
+  const gcpPath = join(workDir, 'gcp.vrt');
   const outPath = join(workDir, 'placed.tif');
   await runCommand('gdal_translate', translateArgs(kind, info, affine, inputPath, gcpPath));
   await runCommand('gdalwarp', warpArgs(gcpPath, outPath));

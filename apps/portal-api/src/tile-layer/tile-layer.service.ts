@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
-import { statfs } from 'node:fs/promises';
+import { copyFile, mkdtemp, stat, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import {
   BadRequestException,
@@ -16,6 +16,7 @@ import { PMTiles, Source, RangeResponse, Header, TileType } from 'pmtiles';
 import { Prisma } from '@prisma/client';
 import type {
   TileLayerData,
+  TileLayerGeoref,
   TileLayerSource,
   ISODateString,
   MergeCostCoefficients,
@@ -45,14 +46,13 @@ import {
   mosaicCostModel,
   validateMosaicSources,
 } from './mosaic-sources.js';
-import { mkdtemp, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   MAX_GEOREF_PINS,
   pinsProblem,
   type GeorefPin,
 } from '@gratis-gis/shared-types';
-import { georeferencePicture } from './georeference.js';
+import { georeferencePicture, PlacementError } from './georeference.js';
 import {
   cleanupConversion,
   convertUpload,
@@ -188,6 +188,21 @@ export class TileLayerService {
     }
   }
 
+  /** One finalize-class job per item at a time, held for the whole body. */
+  private async withFinalizeLock<T>(itemId: string, fn: () => Promise<T>): Promise<T> {
+    if (this.finalizing.has(itemId)) {
+      throw new ConflictException(
+        'A file for this layer is already being processed. Wait for it to finish, then reload.',
+      );
+    }
+    this.finalizing.add(itemId);
+    try {
+      return await fn();
+    } finally {
+      this.finalizing.delete(itemId);
+    }
+  }
+
   private async finalizeUploadOnce(
     user: AuthUser,
     itemId: string,
@@ -197,6 +212,10 @@ export class TileLayerService {
       fileName: string;
       sizeBytes: number;
     },
+    /** Server-made file to convert instead of a client upload (a
+     *  hand-placed image). Skips the upload-key checks, which are about
+     *  client-supplied keys, and keeps `georef` in the same write. */
+    local?: { path: string; georef: TileLayerGeoref },
   ): Promise<TileLayerData> {
     const item = await this.items.get(user, itemId);
     if (item.type !== 'tile_layer') {
@@ -207,28 +226,30 @@ export class TileLayerService {
         'Only the owner or an org admin can attach a tile file to this item.',
       );
     }
-    if (typeof input.storageKey !== 'string' || input.storageKey.length === 0) {
-      throw new BadRequestException('storageKey is required');
+    if (!local) {
+      if (typeof input.storageKey !== 'string' || input.storageKey.length === 0) {
+        throw new BadRequestException('storageKey is required');
+      }
+      // Only accept keys under our own prefix: the finalize body is
+      // client-supplied, and a key pointing into another prefix
+      // (attachments, file items) must not become readable through
+      // the public tile-layer proxy.
+      if (!isKeyOfKind(input.storageKey, TILE_LAYER_KIND)) {
+        throw new BadRequestException('storageKey is not a tile-layer upload');
+      }
+      // The prefix alone does not make the key this caller's: another
+      // item's key is readable by anyone who can read that item, and
+      // finalize deletes the source once it converts.
+      await assertKeysAttachable(
+        this.prisma,
+        user,
+        [input.storageKey],
+        itemDataStorageKeys(item.data),
+      );
     }
-    // Only accept keys under our own prefix: the finalize body is
-    // client-supplied, and a key pointing into another prefix
-    // (attachments, file items) must not become readable through
-    // the public tile-layer proxy.
-    if (!isKeyOfKind(input.storageKey, TILE_LAYER_KIND)) {
-      throw new BadRequestException('storageKey is not a tile-layer upload');
-    }
-    // The prefix alone does not make the key this caller's: another
-    // item's key is readable by anyone who can read that item, and
-    // finalize deletes the source once it converts.
-    await assertKeysAttachable(
-      this.prisma,
-      user,
-      [input.storageKey],
-      itemDataStorageKeys(item.data),
-    );
     // Every object this finalize reads or writes belongs to the item's org.
     const owner = { orgId: item.orgId };
-    if (typeof input.storageUrl !== 'string' || input.storageUrl.length === 0) {
+    if (!local && (typeof input.storageUrl !== 'string' || input.storageUrl.length === 0)) {
       throw new BadRequestException('storageUrl is required');
     }
     if (typeof input.fileName !== 'string' || input.fileName.length === 0) {
@@ -267,7 +288,9 @@ export class TileLayerService {
         // round-trip through the public-base hostname when MINIO_
         // PUBLIC_BASE is a CDN-fronted URL.
         (destPath) =>
-          this.storage.streamObjectToDisk(input.storageKey, owner, destPath),
+          local
+            ? copyFile(local.path, destPath)
+            : this.storage.streamObjectToDisk(input.storageKey, owner, destPath),
         input.fileName,
       );
     } catch (err) {
@@ -310,7 +333,7 @@ export class TileLayerService {
         // source TIFF / JP2 once the COG has landed.  A failed
         // delete leaks bytes but doesn't break the item.
         try {
-          await deleteIfUnreferenced(
+          if (!local) await deleteIfUnreferenced(
             this.prisma,
             this.storage,
             input.storageKey,
@@ -378,6 +401,7 @@ export class TileLayerService {
       // MapLibre's cog-protocol plugin keys off the `cog://`
       // prefix and treats the rest as the HTTP URL to range-read.
       data.tileUrl = `cog:///api/portal/tile-layer/${itemId}/file`;
+      if (local) data.georef = local.georef;
       await this.items.update(user, itemId, {
         data: data as unknown as Prisma.JsonObject,
       });
@@ -1153,50 +1177,57 @@ export class TileLayerService {
     );
     const owner = { orgId: item.orgId };
 
-    const workDir = await mkdtemp(join(tmpdir(), 'georef-'));
-    try {
-      const sourcePath = join(workDir, 'source.bin');
-      await this.storage.streamObjectToDisk(input.storageKey, owner, sourcePath);
-      let placed;
-      try {
-        placed = await georeferencePicture(sourcePath, points, workDir);
-      } catch (err) {
-        throw new BadRequestException(err instanceof Error ? err.message : String(err));
-      }
-      const bytes = (await stat(placed.outputPath)).size;
-      const uploaded = await this.storage.uploadLocalFile(
-        'item-tile-layer',
-        owner,
-        placed.outputPath,
-        'image/tiff',
-        { itemId },
-      );
-      const base = input.fileName.replace(/\.[^.]+$/, '') || 'image';
-      const data = await this.finalizeUpload(user, itemId, {
-        storageKey: uploaded.key,
-        storageUrl: uploaded.publicUrl,
-        fileName: `${base}.tif`,
-        sizeBytes: bytes,
-      });
-      const withGeoref = {
-        ...data,
-        georef: {
-          sourceKey: input.storageKey,
-          sourceFileName: input.fileName,
-          width: placed.width,
-          height: placed.height,
-          points,
-          solvedAt: new Date().toISOString(),
-        },
-      } as unknown as TileLayerData;
-      await this.items.update(user, itemId, {
-        data: withGeoref as unknown as Prisma.JsonObject,
-      });
-      return withGeoref;
-    } finally {
-      await cleanupConversion(workDir);
+    // Count the kept picture against the org's storage before any work,
+    // so an over-limit picture is refused early (hosted mode). The
+    // client's size is not trusted: the stored object is measured.
+    const size = await this.storage.headObjectSize(input.storageKey, owner);
+    if (size === null) {
+      throw new BadRequestException('The picture has not finished uploading.');
     }
+    await this.storage.settleUpload(input.storageKey, owner, size);
+    await this.storage.recordStoredSize(input.storageKey, owner, size, itemId);
+
+    return this.withFinalizeLock(itemId, async () => {
+      const workDir = await mkdtemp(join(tmpdir(), 'georef-'));
+      try {
+        const sourcePath = join(workDir, 'source.bin');
+        await this.storage.streamObjectToDisk(input.storageKey, owner, sourcePath);
+        let placed;
+        try {
+          placed = await georeferencePicture(sourcePath, points, workDir);
+        } catch (err) {
+          if (err instanceof PlacementError) throw new BadRequestException(err.message);
+          this.log.warn(
+            `Placing image failed for item ${itemId}: ${err instanceof Error ? err.message : err}`,
+          );
+          throw new BadRequestException(
+            'The picture could not be placed. Try a different file, or save it as a PNG or JPEG first.',
+          );
+        }
+        const bytes = (await stat(placed.outputPath)).size;
+        const base = input.fileName.replace(/\.[^.]+$/, '') || 'image';
+        return await this.finalizeUploadOnce(
+          user,
+          itemId,
+          { storageKey: '', storageUrl: '', fileName: `${base}.tif`, sizeBytes: bytes },
+          {
+            path: placed.outputPath,
+            georef: {
+              sourceKey: input.storageKey,
+              sourceFileName: input.fileName,
+              width: placed.width,
+              height: placed.height,
+              points,
+              solvedAt: new Date().toISOString() as ISODateString,
+            },
+          },
+        );
+      } finally {
+        await cleanupConversion(workDir);
+      }
+    });
   }
+
 
   /**
    * Pre-upload space check.  The frontend calls this when the

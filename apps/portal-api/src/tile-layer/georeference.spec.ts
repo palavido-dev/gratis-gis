@@ -32,7 +32,7 @@ describe('translateArgs', () => {
 
   it('pins the driver and stamps three corner points in web mercator', () => {
     const args = translateArgs('png', { size: [1000, 500] }, affine, 'in.png', 'out.tif');
-    expect(args.slice(0, 4)).toEqual(['-if', 'PNG', '-of', 'GTiff']);
+    expect(args.slice(0, 4)).toEqual(['-if', 'PNG', '-of', 'VRT']);
     expect(args.filter((a) => a === '-gcp')).toHaveLength(3);
     expect(args).toContain('EPSG:3857');
     expect(args.slice(-2)).toEqual(['in.png', 'out.tif'].slice(0, 2));
@@ -47,12 +47,21 @@ describe('translateArgs', () => {
     expect(pal).toContain('-expand');
     const deep = translateArgs('tiff', { size: [10, 10], bands: [{ type: 'UInt16' }] }, affine, 'a', 'b');
     expect(deep).toEqual(expect.arrayContaining(['-ot', 'Byte', '-scale']));
+    const many = translateArgs(
+      'tiff',
+      { size: [10, 10], bands: [{}, {}, {}, {}, {}, {}] },
+      affine,
+      'a',
+      'b',
+    );
+    expect(many).toEqual(expect.arrayContaining(['-b', '1', '-b', '2', '-b', '3']));
   });
 });
 
 describe('warpArgs', () => {
   it('fits through the three points and leaves the outside clear', () => {
     const args = warpArgs('a.tif', 'b.tif');
+    expect(args.slice(0, 2)).toEqual(['-if', 'VRT']);
     expect(args).toEqual(expect.arrayContaining(['-order', '1', '-dstalpha']));
     expect(args.slice(-2)).toEqual(['a.tif', 'b.tif']);
   });
