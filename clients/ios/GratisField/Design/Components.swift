@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
+import UIKit
 
 /// The shared kit, the same parts as the Android `Components.kt`: 48pt targets,
 /// 56pt for the actions used on every record, 13pt the smallest text, status
@@ -118,12 +119,20 @@ struct StatusChip: View {
     let text: LocalizedStringKey
     let tone: FieldTone
     var systemImage: String?
+    /// A Lucide icon from `FieldIcons`, used in place of a system symbol.
+    var icon: String?
+    /// Show the icon alone (the word is still read by VoiceOver), as the header does beside other chips on a phone.
+    var iconOnly = false
+    /// Text that is shown as it is (a count), never looked up as a string key.
+    var verbatim: String?
 
     var body: some View {
         HStack(spacing: Spacing.s4) {
-            if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
-            Text(text)
+            if let icon { FieldIcon(icon, size: 18) } else if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
+            if !iconOnly { if let verbatim { Text(verbatim: verbatim) } else { Text(text) } }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(verbatim.map { Text(verbatim: $0) } ?? Text(text))
         .font(FieldFont.caption.weight(.medium))
         .foregroundStyle(tone.text)
         .padding(.horizontal, Spacing.s8).padding(.vertical, Spacing.s4)
@@ -153,5 +162,146 @@ struct FieldListRow: View {
         .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s12)
         .frame(minHeight: 72)
         .contentShape(Rectangle())
+    }
+}
+
+/// The bar at the top of a screen, as Android's `FieldHeader`: a teal back arrow, a bold one-line title, then the
+/// actions (chips, buttons), with a hairline below. It draws under the status bar and replaces the system bar.
+struct FieldHeader<Actions: View>: View {
+    let title: String
+    var onBack: (() -> Void)?
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Spacing.s8) {
+                if let onBack {
+                    Button(action: onBack) {
+                        FieldIcon(FieldIcons.arrowLeft).foregroundStyle(Contour.accent)
+                            .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+                    }
+                    .accessibilityLabel(Text("nav_back"))
+                } else {
+                    Spacer().frame(width: Spacing.s12)
+                }
+                Text(verbatim: title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                    .lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                actions()
+            }
+            .padding(.horizontal, Spacing.s4)
+            .frame(minHeight: 56)
+            Rectangle().fill(Contour.border).frame(height: 1)
+        }
+        .background(Contour.surface1.ignoresSafeArea(edges: .top))
+    }
+}
+
+extension View {
+    /// Put the field header above this screen in place of the system navigation bar. The swipe-back gesture still works.
+    func fieldScreen<Actions: View>(title: String, onBack: (() -> Void)? = nil, @ViewBuilder actions: @escaping () -> Actions) -> some View {
+        VStack(spacing: 0) {
+            FieldHeader(title: title, onBack: onBack, actions: actions)
+            self.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .background(SwipeBackEnabler())
+    }
+
+    func fieldScreen(title: String, onBack: (() -> Void)? = nil) -> some View {
+        fieldScreen(title: title, onBack: onBack) { EmptyView() }
+    }
+}
+
+/// Hiding the system bar turns off the edge-swipe to go back. This puts it back for the navigation controller this
+/// screen sits in, and only that one: it takes over the pop gesture's delegate while the screen is showing and hands
+/// the old one back when it goes. The gesture starts only with something to go back to and no push or pop running.
+private struct SwipeBackEnabler: UIViewControllerRepresentable {
+    func makeCoordinator() -> Gate { Gate() }
+
+    func makeUIViewController(context: Context) -> Probe { Probe(gate: context.coordinator) }
+
+    func updateUIViewController(_ uiViewController: Probe, context: Context) {}
+
+    final class Gate: NSObject, UIGestureRecognizerDelegate {
+        weak var nav: UINavigationController?
+        weak var original: UIGestureRecognizerDelegate?
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let nav else { return false }
+            return nav.viewControllers.count > 1 && nav.transitionCoordinator == nil
+        }
+    }
+
+    final class Probe: UIViewController {
+        let gate: Gate
+        init(gate: Gate) {
+            self.gate = gate
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let nav = navigationController, let gesture = nav.interactivePopGestureRecognizer else { return }
+            if gesture.delegate !== gate {
+                gate.nav = nav
+                gate.original = gesture.delegate
+                gesture.delegate = gate
+            }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            if let gesture = gate.nav?.interactivePopGestureRecognizer, gesture.delegate === gate {
+                gesture.delegate = gate.original
+            }
+        }
+    }
+}
+
+/// A control floating on the map: Layers, Locate, the compass, zoom. 48 pt, opaque (never translucent over the
+/// map), with a border and a small shadow.
+struct MapControl: View {
+    let icon: String
+    let label: LocalizedStringKey
+    var round = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            FieldIcon(icon)
+                .foregroundStyle(Contour.accent)
+                .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+                .background(Contour.surface1, in: controlShape)
+                .overlay(controlShape.stroke(Contour.border, lineWidth: 1))
+                .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+        }
+        .accessibilityLabel(Text(label))
+    }
+
+    private var controlShape: AnyShape { round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: Radius.md)) }
+}
+
+/// The Add button on the map: a 56 pt circle in the accent with a white ring and a heavy plus, as in the PWA.
+struct AddFab: View {
+    let label: LocalizedStringKey
+    var enabled = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            FieldIcon(FieldIcons.plus, size: 32)
+                .foregroundStyle(Contour.accentInk)
+                .frame(width: Spacing.fab, height: Spacing.fab)
+                .background(Contour.accent, in: Circle())
+                .overlay(Circle().stroke(Color.white, lineWidth: 3))
+                .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+                .opacity(enabled ? 1 : 0.4)
+        }
+        .disabled(!enabled)
+        .accessibilityLabel(Text(label))
     }
 }

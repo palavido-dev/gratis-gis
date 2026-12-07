@@ -26,7 +26,8 @@ object FieldIcons {
   val crosshair = R.drawable.ic_lucide_crosshair
   val plus = R.drawable.ic_lucide_plus
   val minus = R.drawable.ic_lucide_minus
-  val compass = R.drawable.ic_lucide_compass
+  // The needle points straight up, so a map turned by its bearing shows where north is.
+  val compass = R.drawable.ic_lucide_navigation_2
   val moreVertical = R.drawable.ic_lucide_ellipsis_vertical
   val cloudOff = R.drawable.ic_lucide_cloud_off
   val cloudDownload = R.drawable.ic_lucide_cloud_download

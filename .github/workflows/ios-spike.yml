@@ -56,6 +56,9 @@ jobs:
       - name: The iOS string catalog matches the Android strings
         run: python3 clients/ios/tools/android_strings_to_xcstrings.py --check
 
+      - name: The iOS icons match the Android icons
+        run: python3 clients/ios/tools/android_icons_to_assets.py --check
+
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
