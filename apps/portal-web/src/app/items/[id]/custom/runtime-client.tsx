@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { loadPopupCodeLabels } from '../map/popup-code-labels';
 import {
   createContext,
   useCallback,
@@ -5961,9 +5962,13 @@ function FeatureListWidgetRender({ widget }: { widget: CustomWidget }) {
         popupRef.current?.remove();
         popupRef.current = null;
         if (map && layer.popup.enabled && layer.effective?.query !== false) {
+          const labels =
+            layer.source.kind === 'data-layer'
+              ? await loadPopupCodeLabels(layer.source.itemId, layer.source.layerKey)
+              : undefined;
           popupRef.current = new maplibregl.Popup({ closeOnClick: true, maxWidth: '320px' })
             .setLngLat([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2])
-            .setHTML(renderPopupHtml(layer, feature.properties, locale))
+            .setHTML(renderPopupHtml(layer, feature.properties, locale, labels))
             .addTo(map);
         }
       } catch (err) {
