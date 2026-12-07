@@ -154,7 +154,9 @@ export const NOT_ATTACHED_MESSAGE = 'This account is not attached to an organiza
  * when it has one; it grants nothing.
  */
 export class NotAMemberHereException extends UnauthorizedException {
-  constructor(hostOrg: string, hint: string | undefined) {
+  /** The verified token's claims, for a route that accepts a login with no row (an invitation). */
+  readonly claims: KeycloakClaims | undefined;
+  constructor(hostOrg: string, hint: string | undefined, claims?: KeycloakClaims) {
     super({
       statusCode: 401,
       code: 'org_mismatch',
@@ -163,6 +165,7 @@ export class NotAMemberHereException extends UnauthorizedException {
       ...(hint !== undefined ? { signedInOrg: hint } : {}),
       ...(hint !== undefined && hostRoutingEnabled() ? { signedInOrgUrl: orgBaseUrl(hint) } : {}),
     });
+    this.claims = claims;
   }
 }
 
@@ -773,16 +776,18 @@ export class AuthSyncService {
       // By id first. By username only when Keycloak says the e-mail is
       // verified (an absent claim is not a refusal: older tokens omit it).
       member =
-        (await this.prisma.user.findFirst({
-          where: { orgId: org.id, subject: null, id: claims.sub },
-        })) ??
+        (isUuid(claims.sub)
+          ? await this.prisma.user.findFirst({
+              where: { orgId: org.id, subject: null, id: claims.sub },
+            })
+          : null) ??
         (claims.email_verified === false
           ? null
           : await this.prisma.user.findFirst({
               where: { orgId: org.id, subject: null, username: claims.preferred_username },
             }));
     }
-    if (!member) throw new NotAMemberHereException(host.slug, claims.org);
+    if (!member) throw new NotAMemberHereException(host.slug, claims.org, claims);
 
     if (member.deletedAt !== null) {
       throw new UnauthorizedException('This account is deleted. Contact your organization admin.');
@@ -819,7 +824,7 @@ export class AuthSyncService {
           where: { id: member.id, subject: null },
           data,
         });
-        if (done.count !== 1) throw new NotAMemberHereException(host.slug, claims.org);
+        if (done.count !== 1) throw new NotAMemberHereException(host.slug, claims.org, claims);
         row = { ...member, ...data };
       } else {
         row = await this.prisma.user.update({ where: { id: member.id }, data });
@@ -1218,6 +1223,12 @@ export class AuthSyncService {
       skipDuplicates: true,
     });
   }
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Ids are uuids; a lookup by an id that is not one would fail in the database. */
+function isUuid(s: string): boolean {
+  return UUID_RE.test(s);
 }
 
 /** One cached principal and what has to still hold for it to be served. */

@@ -122,6 +122,7 @@ const RULES: Record<string, Rule> = {
   'admin/admin-integrations.controller.ts': { kind: 'org', why: 'organization row of the caller' },
   'admin/admin-themes.controller.ts': { kind: 'org', why: 'scoped by user.orgId' },
   'admin/admin-users.controller.ts': { kind: 'org', why: 'target user checked against user.orgId' },
+  'org-invite/org-invite-admin.controller.ts': { kind: 'org', why: 'invitations of the caller organization only' },
   'admin/diagnostics.controller.ts': {
     kind: 'org',
     why: 'the service splits install and org sections itself',

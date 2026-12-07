@@ -95,7 +95,8 @@ fun FeatureHost(
             refreshMap()
             onChange(parent)
           },
-          modifier = Modifier.align(Alignment.BottomCenter),
+          onBackToParent = parent?.let { p -> { onChange(p) } },
+          onCoveredHeightChange = onPanelHeightChange,
           onOpenRelated = { link, row ->
             onChange(
               FeatureRef(

@@ -57,6 +57,13 @@
     <string name="details_close">Fermer</string>
     <string name="details_loading">Chargement</string>
     <string name="details_missing">Cet élément n\'est plus sur cet appareil.</string>
+    <string name="details_last_edited">Dernière modification : %1$s</string>
+    <string name="details_last_edited_by">Dernière modification par %1$s le %2$s</string>
+    <string name="details_back_to">Retour à %1$s</string>
+    <string name="details_sheet_handle">Redimensionner les détails</string>
+    <string name="details_fields">Champs</string>
+    <string name="details_collapse">Réduire</string>
+    <string name="details_expand">Développer</string>
     <string name="details_coordinates">Coordonnées</string>
     <string name="details_queued_note">Pas encore envoyé. Il sera transmis dès qu\'il y aura du réseau.</string>
     <string name="details_edit">Modifier</string>

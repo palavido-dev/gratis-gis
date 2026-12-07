@@ -303,6 +303,7 @@ model Organization {
   usageEvents           OrgUsageEvent[]
   formSubmissions       FormSubmission[]
   provisioningSteps     OrgProvisioning[]
+  orgInvites            OrgInvite[]
 
   @@map("organization")
 }
@@ -2680,4 +2681,31 @@ model AgoExportMap {
 
   @@unique([orgId, targetKey, kind, sourceId])
   @@map("ago_export_map")
+}
+
+/// An invitation to join one organization, sent to an e-mail address.
+/// The person accepts it with their own login (their verified e-mail
+/// must equal `email`), which creates their member row here. Nothing
+/// is created in the login system when an invitation is sent, so the
+/// sender's answer never depends on whether the address has a login.
+/// Only a hash of the link's token is kept.
+model OrgInvite {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String    @map("org_id") @db.Uuid
+  /// Lower case.
+  email           String
+  orgRole         OrgRole   @default(viewer) @map("org_role")
+  tokenHash       String    @unique @map("token_hash")
+  invitedBy       String?   @map("invited_by") @db.Uuid
+  /// pending | accepted | revoked
+  state           String    @default("pending")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  acceptedAt      DateTime? @map("accepted_at") @db.Timestamptz(6)
+  acceptedSubject String?   @map("accepted_subject")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, state])
+  @@map("org_invite")
 }

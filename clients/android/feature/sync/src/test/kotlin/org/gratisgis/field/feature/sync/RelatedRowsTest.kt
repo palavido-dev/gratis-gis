@@ -57,6 +57,33 @@ class RelatedRowsTest {
   }
 
   @Test
+  fun aNumberOrAYesNoIsNeverATitle() {
+    val p = Json.parseToJsonElement("""{"flow":7,"ok":true,"weather":"None"}""").jsonObject
+    assertEquals("None", RelatedRows.title(p))
+    assertNull(RelatedRows.title(Json.parseToJsonElement("""{"flow":7,"ok":true}""").jsonObject))
+  }
+
+  @Test
+  fun aNameFieldWinsOverAnEarlierValue() {
+    val p = Json.parseToJsonElement("""{"code":"S-04","name":"Potrero Bridge"}""").jsonObject
+    assertEquals("Potrero Bridge", RelatedRows.title(p))
+  }
+
+  @Test
+  fun aVisitIsTitledByItsDateWithTheSamplerUnder() {
+    val r = row("a", """{"weather":"None","flow":7,"visit_at":"2026-11-30T14:40:00Z","sampler":"I. Nguyen"}""")
+    val fmt = { s: String -> if (s.startsWith("2026-11-30")) "Nov 30, 2:40 PM" else null }
+    assertEquals("Nov 30, 2:40 PM", RelatedRows.rowTitle(r, "visit_at", "Sampling visit", fmt))
+    assertEquals("I. Nguyen", RelatedRows.rowSubtitle(r, "visit_at", "sampler", fmt))
+    // The summary is the date itself: it is not said twice.
+    assertNull(RelatedRows.rowSubtitle(r, "visit_at", "visit_at", fmt))
+    // No sort field: the row's first date still names it; with no date, its own first text, else its name.
+    assertEquals("Nov 30, 2:40 PM", RelatedRows.rowTitle(r, null, "Sampling visit", fmt))
+    assertEquals("None", RelatedRows.rowTitle(row("c", """{"weather":"None"}"""), null, "Sampling visit", fmt))
+    assertEquals("Sampling visit", RelatedRows.rowTitle(row("b", """{"flow":7}"""), null, "Sampling visit", fmt))
+  }
+
+  @Test
   fun theSummaryShowsDatesInTheDevicesWords() {
     val r = row("a", """{"sampler":"Dana","at":"2026-06-01T10:00:00Z","none":null}""")
     assertEquals("Dana", RelatedRows.summary(r, "sampler"))

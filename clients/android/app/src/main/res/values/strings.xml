@@ -57,6 +57,13 @@
     <string name="details_close">Close</string>
     <string name="details_loading">Loading</string>
     <string name="details_missing">This feature is no longer on this device.</string>
+    <string name="details_last_edited">Last edited %1$s</string>
+    <string name="details_last_edited_by">Last edited by %1$s on %2$s</string>
+    <string name="details_back_to">Back to %1$s</string>
+    <string name="details_sheet_handle">Resize the details</string>
+    <string name="details_fields">Fields</string>
+    <string name="details_collapse">Collapse</string>
+    <string name="details_expand">Expand</string>
     <string name="details_coordinates">Coordinates</string>
     <string name="details_queued_note">Not sent yet. It uploads when there is signal.</string>
     <string name="details_edit">Edit</string>
