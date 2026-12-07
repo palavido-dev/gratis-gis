@@ -50,7 +50,13 @@ export function buildEntityStore(args: {
 
   const userRef: PolicyEntityRef = { type: 'User', id: user.id };
   const ownerRef: PolicyEntityRef = { type: 'User', id: item.ownerId };
-  const userOrgRef: PolicyEntityRef = { type: 'Org', id: user.orgId };
+  // A guest belongs to no organization as far as the policy goes: an
+  // item shared with the whole organization, or owned by it, must not
+  // match. Shares to the guest and public items still work.
+  const userOrgRef: PolicyEntityRef = {
+    type: 'Org',
+    id: user.orgRole === 'guest' ? `guest:${user.id}` : user.orgId,
+  };
   const itemOrgRef: PolicyEntityRef = { type: 'Org', id: item.orgId };
 
   const entities: PolicyEntity[] = [
@@ -63,7 +69,7 @@ export function buildEntityStore(args: {
       parents: [userOrgRef],
     },
     {
-      uid: { type: 'Org', id: user.orgId },
+      uid: userOrgRef,
       attrs: {},
       parents: [],
     },
@@ -79,7 +85,7 @@ export function buildEntityStore(args: {
   }
 
   // Item's org entity, if distinct from the calling user's.
-  if (item.orgId !== user.orgId) {
+  if (item.orgId !== userOrgRef.id) {
     entities.push({
       uid: { type: 'Org', id: item.orgId },
       attrs: {},

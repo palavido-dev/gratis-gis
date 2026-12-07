@@ -24,7 +24,8 @@ import {
   type SuiteState,
 } from './suite.js';
 import { HostOrgResolver, isHostExemptPath } from '../../common/host-context.middleware.js';
-import { api, hostOf } from './seed.js';
+import { randomUUID } from 'node:crypto';
+import { api, hostOf, tokenFor } from './seed.js';
 import { signTestToken } from './harness.js';
 import { hashInviteToken } from '../../org-invite/org-invite.service.js';
 import { topicsFor } from './topics.js';
@@ -250,6 +251,84 @@ d(
       it('gives the shared address nothing else', async () => {
         const r = await api(state.app.baseUrl, state.fx.A.users.admin, 'GET', '/api/items', undefined, { 'x-forwarded-host': hostOf('app') });
         expect(r.status).toBe(404);
+      });
+    });
+
+    describe('a guest, a member row with the guest role', () => {
+      const at = () => ({ 'x-forwarded-host': hostOf(state.fx.A.slug) });
+      let guest: { token: string; rowId: string };
+
+      beforeAll(async () => {
+        const subject = randomUUID();
+        const rowId = randomUUID();
+        await state.pool.query(
+          `INSERT INTO "user" (id, org_id, username, email, full_name, org_role, subject)
+           VALUES ($1, $2, 'outside-guest', 'outside-guest@example.test', 'Outside Guest', 'guest', $3)`,
+          [rowId, state.fx.A.orgId, subject],
+        );
+        guest = {
+          rowId,
+          token: tokenFor(
+            { id: subject, username: 'outside-guest', email: 'outside-guest@example.test', role: 'viewer', orgKey: 'A' },
+            state.fx.A.slug,
+          ),
+        };
+      });
+
+      const get = (who: { token: string }, path: string) =>
+        api(state.app.baseUrl, who, 'GET', path, undefined, at());
+
+      it('is a member at the address and can read its own profile', async () => {
+        const me = await get(guest, '/api/users/me');
+        expect(me.status).toBe(200);
+      });
+
+      it('cannot reach what is shared with the whole organization, though a member can', async () => {
+        const orgLayer = state.fx.A.items['data_layer:org']!;
+        const orgMap = state.fx.A.items['map:org'];
+        const viewer = state.fx.A.users.viewer;
+        expect((await get(viewer, `/api/items/${orgLayer}`)).status).toBe(200);
+        expect((await get(guest, `/api/items/${orgLayer}`)).status).toBe(404);
+        expect((await get(guest, `/api/items/${orgLayer}/layers/${state.fx.A.layerId}/features`)).status).toBe(404);
+        expect((await get(guest, `/api/items/${orgLayer}/geojson`)).status).toBe(404);
+        if (orgMap) {
+          expect((await get(viewer, `/api/items/${orgMap}/web-map.json`)).status).toBe(200);
+          expect((await get(guest, `/api/items/${orgMap}/web-map.json`)).status).toBe(404);
+        }
+      });
+
+      it('cannot reach a private item, and cannot write to one shared with the organization', async () => {
+        const priv = state.fx.A.items['data_layer:private']!;
+        expect((await get(guest, `/api/items/${priv}`)).status).toBe(404);
+        const orgLayer = state.fx.A.items['data_layer:org']!;
+        const write = await api(
+          state.app.baseUrl, guest, 'POST', `/api/items/${orgLayer}/layers/${state.fx.A.layerId}/features`,
+          { features: [] }, at(),
+        );
+        expect([403, 404]).toContain(write.status);
+      });
+
+      it('reads a public item, and an item shared with the guest', async () => {
+        expect((await get(guest, `/api/items/${state.fx.A.items['data_layer:public']!}`)).status).toBe(200);
+        const priv = state.fx.A.items['data_layer:private']!;
+        await state.pool.query(
+          `INSERT INTO item_share (item_id, principal_type, principal_id, permission) VALUES ($1, 'user', $2, 'view')`,
+          [priv, guest.rowId],
+        );
+        try {
+          // A fresh request: the person's cached view may hold for a moment.
+          const shared = await get(guest, `/api/items/${priv}`);
+          expect(shared.status).toBe(200);
+        } finally {
+          await state.pool.query(`DELETE FROM item_share WHERE item_id = $1 AND principal_id = $2`, [priv, guest.rowId]);
+        }
+      });
+
+      it('gets 404 on routes that are not marked for guests, and sees no lists', async () => {
+        for (const path of ['/api/items', '/api/groups', '/api/admin/users', '/api/users', '/api/users/me/api-keys']) {
+          const r = await get(guest, path);
+          expect([404]).toContain(r.status);
+        }
       });
     });
 
