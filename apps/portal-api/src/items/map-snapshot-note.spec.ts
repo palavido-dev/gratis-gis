@@ -43,12 +43,13 @@ const row = {
   owner: null,
 };
 
-function makeService() {
+function makeService(type = 'map') {
+  const item = { ...row, type };
   const prisma: Record<string, unknown> = {
     item: {
       findMany: jest.fn(async () => []),
-      findFirst: jest.fn(async () => row),
-      update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...row, ...data })),
+      findFirst: jest.fn(async () => item),
+      update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...item, ...data })),
     },
     itemShare: { findMany: jest.fn(async () => []) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(prisma)),
@@ -80,6 +81,20 @@ describe('snapshots of a map', () => {
 
   it('takes none on an ordinary editor save', async () => {
     const { svc, snapshots } = makeService();
+    await svc.update(user, MAP_ID, { data: MAP_DATA } as never);
+    expect(snapshots.snapshot).not.toHaveBeenCalled();
+  });
+});
+
+describe('snapshots of any other item', () => {
+  it('takes one for a form when the save is named, as a field rename does', async () => {
+    const { svc, snapshots } = makeService('form');
+    await svc.update(user, MAP_ID, { data: MAP_DATA } as never, { snapshotNote: 'rename' });
+    expect(snapshots.snapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes none for an unnamed editor save', async () => {
+    const { svc, snapshots } = makeService('form');
     await svc.update(user, MAP_ID, { data: MAP_DATA } as never);
     expect(snapshots.snapshot).not.toHaveBeenCalled();
   });

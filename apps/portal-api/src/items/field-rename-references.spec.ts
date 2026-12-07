@@ -187,6 +187,32 @@ describe('rewriteFieldReferences: editors and apps', () => {
   });
 });
 
+describe('more places', () => {
+  it('follows chart group-by, weight-by and the Arcade spellings', () => {
+    const app = {
+      type: 'web_app',
+      data: { pages: [{ id: 'p', title: 'P', widgets: [{ id: 'c', config: { sourceId: 's1', groupBy: 'status', weightBy: 'status' } }] }], sources: [{ id: 's1', layer: { dataLayerId: ITEM, layerKey: 'L1' } }] },
+    };
+    const d = rewriteFieldReferences(app, t).data as any;
+    expect(d.pages[0].widgets[0].config).toMatchObject({ groupBy: 'condition', weightBy: 'condition' });
+    const m = mapWith(base({ expressions: [{ name: 'e', expression: '$feature.status + $feature["status"] + $feature[\'status\'] + {{status}} + $feature.status_x' }] }));
+    const e = (rewriteFieldReferences(m, t).data as any).layers[0].expressions[0].expression;
+    expect(e).toBe('$feature.condition + $feature["condition"] + $feature[\'condition\'] + {{condition}} + $feature.status_x');
+  });
+
+  it('follows a geocoder built on the layer', () => {
+    const g = {
+      type: 'geocoding_service',
+      data: { sourceLayerId: ITEM, sourceSublayerId: 'L1', searchFields: [{ name: 'status' }, { name: 'x' }], resultFields: ['status'], labelTemplate: '{status}, {x} {{status}}' },
+    };
+    const d = rewriteFieldReferences(g, t).data as any;
+    expect(d.searchFields[0].name).toBe('condition');
+    expect(d.resultFields).toEqual(['condition']);
+    expect(d.labelTemplate).toBe('{condition}, {x} {{status}}');
+    expect(rewriteFieldReferences({ ...g, data: { ...g.data, sourceSublayerId: 'L2' } }, t).changed).toBe(false);
+  });
+});
+
 describe('mentionsOldName', () => {
   it('sees a value, a key and a template, not a longer name', () => {
     expect(mentionsOldName({ a: { field: 'status' } }, 'status')).toBe(true);

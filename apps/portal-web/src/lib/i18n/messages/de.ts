@@ -2670,13 +2670,17 @@ export const de: Partial<CatalogShape> = {
     structureIntro:
       'Bearbeiten Sie hier Layer, Felder, Domänen und Einschränkungen. Speichern sichert das Schema und startet den Import der gerade hinzugefügten Datei. Zeilen bleiben auf dem Tab Daten.',
     renameNote:
-      "Beim Speichern werden {names} umbenannt. Die Werte wandern zum neuen Namen, und Karten, Formulare, Editoren und Apps, die den alten Namen nutzen, werden angepasst.",
+      "Beim Speichern werden {names} umbenannt. Die Werte wandern zum neuen Namen, und Karten, Formulare, Editoren, Apps und Geocoder, die den alten Namen nutzen, werden angepasst. Schließen Sie zuvor andere offene Editoren dieser Elemente, sonst kann ein späteres Speichern den alten Namen zurückbringen.",
     renameDone:
       "Außerdem angepasst: {list}.",
     renameSkipped:
-      "Nicht angepasst werden konnten {list}. Sie dürfen sie nicht bearbeiten, ändern Sie den alten Namen dort von Hand.",
+      "Nicht angepasst werden konnten {list}. Öffnen Sie sie und ändern Sie den alten Namen von Hand.",
     renameReview:
-      "Nutzen möglicherweise noch den alten Namen: {list}. Bitte prüfen.",
+      "Nutzen möglicherweise noch den alten Namen: {list}. Bitte prüfen (ein kurzer Name wie \"id\" kann auf Unzusammenhängendes passen).",
+    renameHidden:
+      "{n} weitere Elemente, die Sie nicht sehen können, nutzen diese Ebene ebenfalls. Bitten Sie deren Eigentümer um Anpassung.",
+    renameFailed:
+      "Die Werte wurden verschoben, aber die anderen Elemente mit diesem Feld konnten nicht geprüft werden. Speichern Sie erneut.",
     pendingImportNote:
       'Speichern Sie das Schema, um die Objekte aus der Datei zu laden. Bis dahin hat der Layer keine Zeilen.',
     dataTitle: 'Layer-Daten',

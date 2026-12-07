@@ -2809,13 +2809,17 @@ export const en = {
     structureIntro:
       'Edit layers, fields, domains and constraints here. Saving stores the schema and starts a file import you just added. Browsing rows stays on the Data tab.',
     renameNote:
-      "Saving renames {names}. The values move to the new name, and the maps, forms, editors and apps that use the old name are updated to follow.",
+      "Saving renames {names}. The values move to the new name, and the maps, forms, editors, apps and geocoders that use the old name are updated to follow. Close other open editors of those first, or a later save from them can put the old name back.",
     renameDone:
       "Also updated {list}.",
     renameSkipped:
-      "Could not update {list}. You cannot edit them, so change the old name there by hand.",
+      "Could not update {list}. Open them and change the old name by hand.",
     renameReview:
-      "May still use the old name: {list}. Check them.",
+      "May still use the old name: {list}. Check them (a short name such as \"id\" can match something unrelated).",
+    renameHidden:
+      "{n} more items you cannot see also use this layer. Ask their owners to update them.",
+    renameFailed:
+      "The values moved, but the other items that use this field could not be checked. Save again to retry.",
     pendingImportNote:
       'Save schema to load the features from the file you added. Until that finishes, the layer has no rows.',
     dataTitle: 'Layer data',

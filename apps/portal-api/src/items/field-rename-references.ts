@@ -60,6 +60,26 @@ export function renameInTemplate(text: string, from: string, to: string): string
   return text.replace(re, (_m, a: string, b: string, pipe?: string) => `{{${a}${to}${b}${pipe ?? ''}}}`);
 }
 
+/**
+ * An expression field's text: `{{name}}` placeholders and the Arcade
+ * spellings `$feature.name` and `$feature["name"]` / `$feature['name']`.
+ */
+export function renameInExpression(text: string, from: string, to: string): string {
+  const f = escapeRegExp(from);
+  let out = renameInTemplate(text, from, to);
+  out = out.replace(new RegExp(`(\\$feature\\s*\\.\\s*)${f}(?![A-Za-z0-9_])`, 'g'), (_m, a: string) => `${a}${to}`);
+  out = out.replace(
+    new RegExp(`(\\$feature\\s*\\[\\s*)(["'])${f}\\2(\\s*\\])`, 'g'),
+    (_m, a: string, q: string, c: string) => `${a}${q}${to}${q}${c}`,
+  );
+  return out;
+}
+
+/** Single-brace `{name}` placeholders, as a geocoder's label template uses. */
+export function renameInBraces(text: string, from: string, to: string): string {
+  return text.replace(new RegExp(`(?<!\\{)\\{(\\s*)${escapeRegExp(from)}(\\s*)\\}(?!\\})`, 'g'), (_m, a: string, b: string) => `{${a}${to}${b}}`);
+}
+
 /** Does a template or expression string read the field? */
 export function templateMentions(text: string, name: string): boolean {
   return renameInTemplate(text, name, `${name}\u0000`) !== text;
@@ -187,7 +207,13 @@ function rewriteMap(data: Json, t: FieldRenameTarget, tally: Tally): void {
       }
       if (Array.isArray(layer.expressions)) {
         for (const e of layer.expressions) {
-          if (isRecord(e)) renameTemplateKey(e, 'expression', t, tally, 'expression fields');
+          if (isRecord(e) && typeof e.expression === 'string') {
+            const next = renameInExpression(e.expression, t.from, t.to);
+            if (next !== e.expression) {
+              e.expression = next;
+              tally.add('expression fields');
+            }
+          }
         }
       }
       if (isRecord(source.via)) renameString(source.via, 'myField', t, tally, 'relates');
@@ -322,6 +348,8 @@ const WIDGET_FIELD_KEYS: ReadonlySet<string> = new Set([
   'labelField',
   'categoryField',
   'timeField',
+  'groupBy',
+  'weightBy',
 ]);
 
 /** Widget config keys that hold a list of field names. */
@@ -436,6 +464,27 @@ function findCustomApps(node: unknown, out: Json[], depth: number): void {
 }
 
 // ---------------------------------------------------------------------------
+// Geocoders
+// ---------------------------------------------------------------------------
+
+function rewriteGeocoder(data: Json, t: FieldRenameTarget, tally: Tally): void {
+  if (!pointsAtLayer(data.sourceLayerId, data.sourceSublayerId, t)) return;
+  if (Array.isArray(data.searchFields)) {
+    for (const f of data.searchFields) {
+      if (isRecord(f)) renameString(f, 'name', t, tally, 'search fields');
+    }
+  }
+  renameStringList(data, 'resultFields', t, tally, 'result fields');
+  if (typeof data.labelTemplate === 'string') {
+    const next = renameInBraces(data.labelTemplate, t.from, t.to);
+    if (next !== data.labelTemplate) {
+      data.labelTemplate = next;
+      tally.add('result labels');
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Entry points
 // ---------------------------------------------------------------------------
 
@@ -446,6 +495,7 @@ export const REWRITTEN_TYPES: ReadonlySet<string> = new Set([
   'editor',
   'web_app',
   'dashboard',
+  'geocoding_service',
 ]);
 
 /**
@@ -471,6 +521,9 @@ export function rewriteFieldReferences(
       break;
     case 'editor':
       walkTargets(data, target, tally, 0);
+      break;
+    case 'geocoding_service':
+      rewriteGeocoder(data, target, tally);
       break;
     case 'web_app':
     case 'dashboard': {

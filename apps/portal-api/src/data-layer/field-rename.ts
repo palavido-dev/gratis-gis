@@ -46,6 +46,12 @@ export function withFieldRenamed(data: unknown, layerId: string, from: string, t
         ...l,
         fields: (l.fields ?? []).map((f) => (f.name === from ? { ...f, name: to } : f)),
       };
+      // The layer's own vector tile field list follows the rename too, or
+      // the renamed field would drop out of the tiles as undeclared.
+      const tiles = next.tiles as { fields?: unknown } | undefined;
+      if (tiles && Array.isArray(tiles.fields)) {
+        next.tiles = { ...tiles, fields: tiles.fields.map(follow) };
+      }
       // A related table's sort and summary fields follow the rename.
       for (const k of ['relatedSortField', 'relatedSummaryField']) {
         if (k in next) next[k] = follow(next[k]);

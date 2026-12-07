@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { RenameReport, mergeRenameReferences, type RenameReferences } from './rename-report';
+import { RenameCheckFailed, RenameReport, mergeRenameReferences, type RenameReferences } from './rename-report';
 import { pendingRenames, stripRenameTags, tagRenames } from '@/lib/field-rename-tags';
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -95,6 +95,7 @@ export function V3StructureSection({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [renameReport, setRenameReport] = useState<RenameReferences | null>(null);
+  const [renameUnchecked, setRenameUnchecked] = useState(false);
   const [, startTransition] = useTransition();
   // Saved attachment counts per layer, so switching attachments off
   // on a layer that has some can say plainly that they are kept.
@@ -156,6 +157,7 @@ export function V3StructureSection({
       // Saving the new name alone would leave every stored value under
       // the old name and show an empty field with the new one.
       let report: RenameReferences | null = null;
+      let unchecked = false;
       for (const r of renames) {
         const moved = await fetch(
           `/api/portal/items/${itemId}/layers/${encodeURIComponent(r.layerId)}/features/rename-field`,
@@ -167,12 +169,16 @@ export function V3StructureSection({
         );
         if (!moved.ok) {
           setError(await parseApiError(moved, `Could not rename ${r.from}`));
+          // Renames that already went through keep their report.
+          setRenameReport(report);
           return;
         }
         const body = (await moved.json().catch(() => null)) as { references?: RenameReferences | null } | null;
         if (body?.references) report = mergeRenameReferences(report, body.references);
+        else unchecked = true;
       }
       setRenameReport(report);
+      setRenameUnchecked(unchecked);
       const res = await fetch(`/api/portal/items/${itemId}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
@@ -249,6 +255,7 @@ export function V3StructureSection({
           </p>
         ) : null}
         {renameReport ? <RenameReport report={renameReport} /> : null}
+        {renameUnchecked ? <RenameCheckFailed /> : null}
         <DataLayerBuilder
           value={data}
           onChange={(next) => setData(tagRenames(data, next, initial))}
