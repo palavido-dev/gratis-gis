@@ -192,11 +192,8 @@ final class AppModel: ObservableObject {
     /// Give a form's photos the live position, the receiver and the gallery copy switch.
     private func withPhotoEnvironment(_ model: FormCaptureModel, settings: AppSettings) -> FormCaptureModel {
         model.photos?.environment = PhotoSupport.Environment(
-            liveFix: { [location] in
-                // Never an old fix: it would put the wrong site on the picture.
-                guard let fix = location.fix, fix.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
-                return fix
-            },
+            // Never an old or a coarse fix: it would put the wrong site on the picture.
+            liveFix: { [location] in PhotoSupport.usableFix(location.fix, permission: location.permission) },
             hold: { [location] in
                 location.requestPermission()
                 return location.hold()

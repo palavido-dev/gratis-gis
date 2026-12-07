@@ -51,6 +51,13 @@ final class PhotoSupport {
 
     var environment = Environment()
 
+    /// The fix a picture may carry: a live one (10 s) from a precise grant. A coarse fix can be kilometres off, and
+    /// the app does not capture from one anywhere else either.
+    static func usableFix(_ fix: GpsFix?, permission: LocationPermission, nowElapsedMs: Int64 = GpsFix.nowElapsedMs()) -> GpsFix? {
+        guard permission == .granted, let fix, fix.ageMs(nowElapsedMs) <= CaptureModel.staleAfterMs else { return nil }
+        return fix
+    }
+
     /// Shrink, straighten and keep a picture for `questionKey`, with its time and position in EXIF. Throws
     /// `UnreadablePhotoError` for bytes that are not an image. The new row is held. A camera shot is also copied to
     /// the gallery when the person turned that on, after the app's own copy is safe; a failure of the copy never
@@ -67,9 +74,12 @@ final class PhotoSupport {
             takenAt = at
             copyFix = fix
         case .library:
-            meta = PhotoProcessing.metadata(in: image)
+            var own = PhotoProcessing.metadata(in: image)
+            // A pick with no time of its own gets the import time, as on Android.
+            if own.takenAt == nil { own.takenAt = takenAt }
+            meta = own
             lines = []
-            takenAt = meta.takenAt ?? takenAt
+            takenAt = own.takenAt ?? takenAt
         }
         guard let jpeg = await Task.detached(priority: .userInitiated, operation: { PhotoProcessing.jpeg(from: image, metadata: meta, stampLines: lines) }).value else {
             throw UnreadablePhotoError()
@@ -82,7 +92,8 @@ final class PhotoSupport {
                              ownerUserId: scope.userId, portal: scope.portal, state: BlobStates.held)
         let saved = try await store.save(row, data: jpeg)
         if case .camera = source, await environment.copyToGallery() {
-            await GalleryCopy.save(jpeg, takenAt: takenAt, fix: copyFix)
+            // Off to the side: the copy never holds the shutter, and its failure loses nothing.
+            Task.detached(priority: .utility) { [jpeg, takenAt, copyFix] in await GalleryCopy.save(jpeg, takenAt: takenAt, fix: copyFix) }
         }
         return (saved, BlobFacts(fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes))
     }

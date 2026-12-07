@@ -133,6 +133,17 @@ final class BlobTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(kept.lon), 40.25, accuracy: 0.0001)
     }
 
+    func testOnlyAPreciseLiveFixReachesAPhoto() {
+        let now: Int64 = 100_000
+        let fresh = GpsFix(lat: 1, lon: 2, accuracyM: 5, fixAtMs: 0, elapsedMs: now - 2_000)
+        let old = GpsFix(lat: 1, lon: 2, accuracyM: 5, fixAtMs: 0, elapsedMs: now - 20_000)
+        XCTAssertEqual(PhotoSupport.usableFix(fresh, permission: .granted, nowElapsedMs: now), fresh)
+        XCTAssertNil(PhotoSupport.usableFix(old, permission: .granted, nowElapsedMs: now), "too old")
+        XCTAssertNil(PhotoSupport.usableFix(fresh, permission: .approximateOnly, nowElapsedMs: now), "a coarse fix can be kilometres off")
+        XCTAssertNil(PhotoSupport.usableFix(fresh, permission: .denied, nowElapsedMs: now))
+        XCTAssertNil(PhotoSupport.usableFix(nil, permission: .granted, nowElapsedMs: now))
+    }
+
     func testAStampPutsTimeAndPositionOnThePicture() throws {
         let fix = GpsFix(lat: 33.5, lon: -117.25, accuracyM: 4.2, fixAtMs: 0, elapsedMs: 0)
         let lines = PhotoStamp.lines(capturedAt: Date(timeIntervalSince1970: 0), fix: fix)

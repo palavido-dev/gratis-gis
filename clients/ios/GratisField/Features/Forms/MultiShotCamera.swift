@@ -179,6 +179,7 @@ struct MultiShotCamera: View {
             Button(String(localized: "camera_done"), action: done)
                 .buttonStyle(.borderedProminent)
                 .tint(Contour.accent)
+                .disabled(busy)
             Spacer()
             Text(verbatim: String(format: String(localized: "camera_photo_count"), ids.count))
                 .font(FieldFont.rowTitle).foregroundStyle(.white)
@@ -225,7 +226,7 @@ struct MultiShotCamera: View {
 
     private var stampText: String {
         guard let fix else { return String(localized: "camera_stamp_no_fix") }
-        var t = String(format: "%.6f, %.6f", locale: Locale(identifier: "en_US_POSIX"), fix.lat, fix.lon)
+        var t = String(format: "%.5f, %.5f", locale: Locale(identifier: "en_US_POSIX"), fix.lat, fix.lon)
         if let a = fix.accuracyM { t += String(format: "  ±%.0f m", locale: Locale(identifier: "en_US_POSIX"), a) }
         return t
     }

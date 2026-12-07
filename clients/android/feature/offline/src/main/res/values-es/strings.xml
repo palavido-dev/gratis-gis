@@ -70,7 +70,8 @@
     <string name="account_keep_awake">Mantener la pantalla encendida</string>
     <string name="account_keep_awake_hint">La pantalla sigue encendida mientras la app está abierta. Gasta más batería.</string>
     <string name="account_save_gallery">Guardar también las fotos en la galería</string>
-    <string name="account_save_gallery_hint">Las fotos que tomes en la app se copian además, con su ubicación, a la galería del teléfono, en un álbum GratisGIS. La app conserva su propia copia en cualquier caso. Requiere Android 10 o posterior.</string>
+    <string name="account_save_gallery_hint">Las fotos que tomes en la app se copian además, con su ubicación, a la galería del teléfono. La app conserva su propia copia en cualquier caso.</string>
+    <string name="account_save_gallery_hint_android">Van a un álbum GratisGIS. Requiere Android 10 o posterior.</string>
     <string name="offline_free_space">%1$s libres en este dispositivo. Compruébalo antes de descargar.</string>
     <string name="account_snap">Ajustar a objetos</string>
     <string name="account_snap_hint">El pin salta a un vértice o borde cercano de otro objeto, y su anillo se vuelve magenta cuando se va a ajustar.</string>
