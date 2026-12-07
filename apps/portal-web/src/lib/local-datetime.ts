@@ -46,6 +46,10 @@ export function fromLocalInputValue(input: string): string | null {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00${sign}${pad(off / 60)}:${pad(off % 60)}`;
 }
 
+// Midnight UTC by its text. A 4 PM Pacific visit ("T16:00:00-08:00") is the
+// same moment, but it is a time someone typed, not a day written as an instant.
+const MIDNIGHT_UTC_TEXT = /T00:00(:00(\.0+)?)?(Z|[+-]00:?00)$/;
+
 const TIMED_VALUE =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
 
@@ -67,7 +71,7 @@ export function formatTimedValue(
   try {
     // Exactly midnight UTC is a plain date written as an instant (an ArcGIS
     // import, applyEdits): show that day, not the evening before.
-    if (d.getTime() % 86_400_000 === 0) {
+    if (MIDNIGHT_UTC_TEXT.test(raw)) {
       return new Intl.DateTimeFormat(locale, { dateStyle: options.dateStyle ?? 'medium', timeZone: 'UTC' }).format(d);
     }
     return new Intl.DateTimeFormat(locale, options).format(d);

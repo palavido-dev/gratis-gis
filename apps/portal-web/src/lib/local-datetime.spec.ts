@@ -51,4 +51,9 @@ describe('midnight UTC values', () => {
     const out = formatTimedValue('2026-12-06T00:00:00.000Z', 'en', { dateStyle: 'medium', timeStyle: 'short' });
     expect(out).toBe('Dec 6, 2026');
   });
+
+  it('keeps the time on a 4 PM Pacific value, which is midnight UTC as a moment', () => {
+    const out = formatTimedValue('2026-12-06T16:00:00-08:00', 'en');
+    expect(out).toMatch(/\d{1,2}:\d{2}/);
+  });
 });
