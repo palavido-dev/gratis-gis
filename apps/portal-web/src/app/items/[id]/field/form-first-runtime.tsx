@@ -19,7 +19,7 @@ import { useT } from '@/lib/i18n/locale-context';
 import { useIsOnline } from '@/lib/use-is-online';
 import { listQueue } from '@/lib/offline-store';
 import { newGlobalId, syncQueue } from '@/lib/offline-sync';
-import { addToLog, groupByDay, readLog, writeLog } from '@/lib/submission-log';
+import { addToLog, groupByDay, mergeLogs, readLog, writeLog } from '@/lib/submission-log';
 import { type EditableLayer, FormModal } from './field-runtime';
 import type { FormModalState } from './field-surfaces';
 import { formAfterClose, formAfterSubmit, relatedParentOf } from './related-parent';
@@ -129,7 +129,14 @@ export function FormFirstRuntime({
 
   // What this person submitted in the last two weeks, kept on this device across visits.
   useEffect(() => {
-    if (currentUserId) setSent(readLog(currentUserId, dataCollectionId, Date.now()));
+    if (!currentUserId) return;
+    // Merge, so a submission made before the user id loaded is not dropped.
+    const now = Date.now();
+    setSent((rows) => {
+      const merged = mergeLogs(readLog(currentUserId, dataCollectionId, now), rows, now);
+      writeLog(currentUserId, dataCollectionId, merged);
+      return merged;
+    });
   }, [currentUserId, dataCollectionId]);
 
   // A sent record opens in its form to view, or to edit where the collection allows it.
@@ -484,7 +491,11 @@ export function FormFirstRuntime({
               at: Date.now(),
             };
             setSent((rows) => {
-              const next = addToLog(rows, entry, entry.at);
+              // Re-read storage first so another tab's entries are not overwritten.
+              const base = currentUserId
+                ? mergeLogs(readLog(currentUserId, dataCollectionId, entry.at), rows, entry.at)
+                : rows;
+              const next = addToLog(base, entry, entry.at);
               if (currentUserId) writeLog(currentUserId, dataCollectionId, next);
               return next;
             });

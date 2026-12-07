@@ -41,6 +41,16 @@ export function addToLog(
   return pruneLog([entry, ...entries.filter((e) => e.featureId !== entry.featureId)], now);
 }
 
+/** Two logs combined; for a feature in both, the newer entry wins. Pruned. */
+export function mergeLogs(a: SubmissionLogEntry[], b: SubmissionLogEntry[], now: number): SubmissionLogEntry[] {
+  const byId = new Map<string, SubmissionLogEntry>();
+  for (const e of [...a, ...b]) {
+    const cur = byId.get(e.featureId);
+    if (!cur || e.at > cur.at) byId.set(e.featureId, e);
+  }
+  return pruneLog([...byId.values()], now);
+}
+
 export function parseLog(text: string | null): SubmissionLogEntry[] {
   if (!text) return [];
   try {
@@ -77,7 +87,9 @@ export interface SubmissionDay {
 /** [entries] grouped by local day, newest day first and newest entry first within it. */
 export function groupByDay(entries: SubmissionLogEntry[], now: number): SubmissionDay[] {
   const today = localDate(now);
-  const yesterday = localDate(now - DAY_MS);
+  const t = new Date(now);
+  // Calendar yesterday, not now minus 24h, which is an hour off around a DST change.
+  const yesterday = localDate(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1, 12).getTime());
   const days = new Map<string, SubmissionLogEntry[]>();
   for (const e of [...entries].sort((a, b) => b.at - a.at)) {
     const key = localDate(e.at);
