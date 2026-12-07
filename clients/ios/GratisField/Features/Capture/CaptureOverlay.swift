@@ -181,6 +181,7 @@ struct CaptureOverlay: View {
         }
         .padding(Spacing.s12)
         .background(.regularMaterial)
+        .background(GeometryReader { Color.clear.preference(key: PlacingBarHeightKey.self, value: $0.size.height) })
     }
 
     @ViewBuilder

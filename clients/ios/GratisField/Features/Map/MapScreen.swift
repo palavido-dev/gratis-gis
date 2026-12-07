@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import MapLibre
+import Combine
 import SwiftUI
 
 /// What the map screen binds to: the loaded collection, which layers are on, and the basemap in force.
@@ -16,8 +17,8 @@ final class MapViewModel: ObservableObject {
     @Published var center: LatLon?
     /// A request to move the camera to a box; the view acts on each new one once.
     @Published private(set) var zoomRequest: ZoomRequest?
-    /// The map's heading in degrees, for the compass.
-    @Published var bearing: Double = 0
+    /// The map's heading, for the compass. Its own object, so turning the map redraws only the compass.
+    let compass = CompassModel()
     /// A one-off camera move from a control (Locate, the compass); the view acts on each new one once.
     @Published private(set) var cameraCommand: CameraCommand?
 
@@ -100,6 +101,9 @@ struct MapScreen: View {
     @StateObject private var model: MapViewModel
     @StateObject private var connectivity = ConnectivityMonitor()
     @State private var showLayers = false
+    @State private var pendingLocate = false
+    @State private var locateDialog: LocateDialog?
+    @State private var placingBarHeight: CGFloat = 0
     @State private var capture: CaptureModel?
     @State private var formModel: FormCaptureModel?
     @State private var captureError: String?
@@ -134,7 +138,7 @@ struct MapScreen: View {
                 ZStack(alignment: .top) {
                     MapLibreView(content: content, choice: choice, visible: model.visible, zoomRequest: model.zoomRequest,
                                  command: model.cameraCommand, leftHanded: settings.leftHanded, sketchJSON: sketchJSON,
-                                 onBearingChange: { model.bearing = $0 }) { model.center = $0 }
+                                 onBearingChange: { model.compass.bearing = $0 }) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
                     if let capture, let support {
@@ -162,14 +166,25 @@ struct MapScreen: View {
                 }
             }
         }
+        .onPreferenceChange(PlacingBarHeightKey.self) { placingBarHeight = $0 }
+        .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { finishPendingLocate($0) }
+        .alert(String(localized: "capture_settings_title"), isPresented: Binding(get: { locateDialog != nil }, set: { if !$0 { locateDialog = nil } })) {
+            if locateDialog == .settings {
+                Button(String(localized: "capture_settings_open")) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+            }
+            Button(String(localized: "capture_permission_not_now"), role: .cancel) {}
+        } message: { Text("capture_settings_body") }
         .fieldScreen(title: title, onBack: { dismiss() }) {
             // Chips shrink to an icon and a number on a phone, as on Android, so the title keeps its room.
             if !connectivity.online {
-                StatusChip(text: "map_offline", tone: .warn, icon: FieldIcons.wifiOff, iconOnly: true)
+                // Spelled out while it stands alone, as on Android: the one status to read at a glance in sun.
+                StatusChip(text: "map_offline", tone: .warn, icon: FieldIcons.wifiOff, iconOnly: false)
             }
             if case .ready = model.state, !drafts.isEmpty {
                 Button { showDrafts = true } label: {
-                    StatusChip(text: LocalizedStringKey(String(drafts.count)), tone: .neutral, icon: FieldIcons.clipboardList)
+                    StatusChip(text: "", tone: .neutral, icon: FieldIcons.clipboardList, verbatim: String(drafts.count))
                         .frame(minHeight: Spacing.touchTarget)
                 }
                 .accessibilityLabel(Text("collection_drafts_title"))
@@ -246,40 +261,43 @@ struct MapScreen: View {
         }
     }
 
-    /// Compass, Layers and Locate, just above the Add button on the hand's side (Android's thumb stack). Hidden while a
-    /// feature is being placed, when the placing bar owns the bottom of the screen.
-    @ViewBuilder private var thumbStack: some View {
-        if let capture {
-            PhaseWatcher(model: capture) { phase in
-                if phase == .idle { stack }
-            }
-        } else {
-            stack
-        }
-    }
-
-    private var stack: some View {
+    /// Compass, Layers and Locate, just above the Add button on the hand's side (Android's thumb stack). While a feature
+    /// is being placed they lift above the placing bar, so Locate is there when placing at the crosshair.
+    private var thumbStack: some View {
         VStack(spacing: Spacing.s8) {
-            MapControl(icon: FieldIcons.compass, label: "map_compass") { model.send(.resetNorth) }
-                .rotationEffect(.degrees(-model.bearing))
+            CompassControl(compass: model.compass) { model.send(.resetNorth) }
             MapControl(icon: FieldIcons.layers, label: "map_layers") { showLayers = true }
             MapControl(icon: FieldIcons.locateFixed, label: "map_locate") { locate() }
         }
         .padding(.horizontal, Spacing.s16 + (Spacing.fab - Spacing.touchTarget) / 2)
-        .padding(.bottom, Spacing.s16 + Spacing.fab + Spacing.s12)
+        .padding(.bottom, placingBarHeight > 0 ? placingBarHeight + Spacing.s8 : Spacing.s16 + Spacing.fab + Spacing.s12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: settings.leftHanded ? .bottomLeading : .bottomTrailing)
     }
 
-    /// Centre the map on the phone. A permission still to answer is asked for; a refused one goes to Settings.
+    /// Centre the map on the phone. With no fresh fix yet it waits for the next one (a tap right after the map opens
+    /// still works). A permission to ask for is asked for; a refused or coarse one is explained before Settings.
     private func locate() {
         guard let support else { return }
         switch support.location.permission {
-        case .notDetermined: support.location.requestPermission()
-        case .denied, .restricted, .approximateOnly:
-            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        case .notDetermined:
+            support.location.requestPermission()
+            pendingLocate = true
+        case .denied, .approximateOnly: locateDialog = .settings
+        case .restricted: locateDialog = .restricted
         case .granted:
-            if let fix = PhotoSupport.usableFix(support.location.fix, permission: .granted) { model.send(.center(LatLon(lat: fix.lat, lon: fix.lon))) }
+            if let fix = PhotoSupport.usableFix(support.location.fix, permission: .granted) {
+                model.send(.center(LatLon(lat: fix.lat, lon: fix.lon)))
+            } else {
+                pendingLocate = true
+            }
         }
+    }
+
+    /// The next fix, or the answer to the permission prompt, finishes a Locate that was waiting.
+    private func finishPendingLocate(_ fix: GpsFix?) {
+        guard pendingLocate, let support, let fix = PhotoSupport.usableFix(fix, permission: support.location.permission) else { return }
+        pendingLocate = false
+        model.send(.center(LatLon(lat: fix.lat, lon: fix.lon)))
     }
 
     private func takeLocation() {
@@ -674,10 +692,27 @@ extension DraftSummary {
     }
 }
 
-/// Redraws when a capture model changes phase, which the map screen itself does not observe.
-private struct PhaseWatcher<Content: View>: View {
-    @ObservedObject var model: CaptureModel
-    @ViewBuilder let content: (CapturePhase) -> Content
+/// What Locate says when it cannot centre the map.
+private enum LocateDialog { case settings, restricted }
 
-    var body: some View { content(model.phase) }
+/// The compass, in its own view so only it redraws as the map turns.
+private struct CompassControl: View {
+    @ObservedObject var compass: CompassModel
+    let action: () -> Void
+
+    var body: some View {
+        MapControl(icon: FieldIcons.compass, label: "map_compass", action: action)
+            .rotationEffect(.degrees(-compass.bearing))
+    }
+}
+
+/// The map's heading in degrees.
+final class CompassModel: ObservableObject {
+    @Published var bearing: Double = 0
+}
+
+/// How tall the placing bar is while a feature is being placed (0 otherwise), so the thumb stack can sit above it.
+struct PlacingBarHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

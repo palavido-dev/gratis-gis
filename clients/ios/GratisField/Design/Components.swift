@@ -121,16 +121,18 @@ struct StatusChip: View {
     var systemImage: String?
     /// A Lucide icon from `FieldIcons`, used in place of a system symbol.
     var icon: String?
-    /// Show the icon alone (the word is still read by VoiceOver), as the header does on a phone.
+    /// Show the icon alone (the word is still read by VoiceOver), as the header does beside other chips on a phone.
     var iconOnly = false
+    /// Text that is shown as it is (a count), never looked up as a string key.
+    var verbatim: String?
 
     var body: some View {
         HStack(spacing: Spacing.s4) {
             if let icon { FieldIcon(icon, size: 18) } else if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
-            if !iconOnly { Text(text) }
+            if !iconOnly { if let verbatim { Text(verbatim: verbatim) } else { Text(text) } }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(text))
+        .accessibilityLabel(verbatim.map { Text(verbatim: $0) } ?? Text(text))
         .font(FieldFont.caption.weight(.medium))
         .foregroundStyle(tone.text)
         .padding(.horizontal, Spacing.s8).padding(.vertical, Spacing.s4)
@@ -204,7 +206,7 @@ extension View {
             self.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .toolbar(.hidden, for: .navigationBar)
-        .navigationBarBackButtonHidden(true)
+        .background(SwipeBackEnabler())
     }
 
     func fieldScreen(title: String, onBack: (() -> Void)? = nil) -> some View {
@@ -212,33 +214,68 @@ extension View {
     }
 }
 
-// Hiding the system bar turns off the edge-swipe to go back; this brings it back.
-extension UINavigationController: UIGestureRecognizerDelegate {
-    override open func viewDidLoad() {
-        super.viewDidLoad()
-        interactivePopGestureRecognizer?.delegate = self
+/// Hiding the system bar turns off the edge-swipe to go back. This puts it back for the navigation controller this
+/// screen sits in, and only that one: it takes over the pop gesture's delegate while the screen is showing and hands
+/// the old one back when it goes. The gesture starts only with something to go back to and no push or pop running.
+private struct SwipeBackEnabler: UIViewControllerRepresentable {
+    func makeCoordinator() -> Gate { Gate() }
+
+    func makeUIViewController(context: Context) -> Probe { Probe(gate: context.coordinator) }
+
+    func updateUIViewController(_ uiViewController: Probe, context: Context) {}
+
+    final class Gate: NSObject, UIGestureRecognizerDelegate {
+        weak var nav: UINavigationController?
+        weak var original: UIGestureRecognizerDelegate?
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let nav else { return false }
+            return nav.viewControllers.count > 1 && nav.transitionCoordinator == nil
+        }
     }
 
-    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        viewControllers.count > 1
+    final class Probe: UIViewController {
+        let gate: Gate
+        init(gate: Gate) {
+            self.gate = gate
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard let nav = navigationController, let gesture = nav.interactivePopGestureRecognizer else { return }
+            if gesture.delegate !== gate {
+                gate.nav = nav
+                gate.original = gesture.delegate
+                gesture.delegate = gate
+            }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            if let gesture = gate.nav?.interactivePopGestureRecognizer, gesture.delegate === gate {
+                gesture.delegate = gate.original
+            }
+        }
     }
 }
 
 /// A control floating on the map: Layers, Locate, the compass, zoom. 48 pt, opaque (never translucent over the
-/// map), with a border and a small shadow. `active` fills it with the accent, for Locate while following.
+/// map), with a border and a small shadow.
 struct MapControl: View {
     let icon: String
     let label: LocalizedStringKey
-    var active = false
     var round = true
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             FieldIcon(icon)
-                .foregroundStyle(active ? Contour.accentInk : Contour.accent)
+                .foregroundStyle(Contour.accent)
                 .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
-                .background(active ? Contour.accent : Contour.surface1, in: controlShape)
+                .background(Contour.surface1, in: controlShape)
                 .overlay(controlShape.stroke(Contour.border, lineWidth: 1))
                 .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
         }

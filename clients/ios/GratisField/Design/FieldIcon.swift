@@ -8,7 +8,8 @@ enum FieldIcons {
     static let arrowLeft = "lucide_arrow_left"
     static let chevronDown = "lucide_chevron_down"
     static let chevronRight = "lucide_chevron_right"
-    static let compass = "lucide_compass"
+    /// The needle points straight up, so the turned control shows where north is.
+    static let compass = "lucide_navigation_2"
     static let crosshair = "lucide_crosshair"
     static let layers = "lucide_layers"
     static let locateFixed = "lucide_locate_fixed"

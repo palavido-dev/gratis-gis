@@ -5,9 +5,12 @@
 Reads clients/android/core/design/src/main/res/drawable/ic_lucide_*.xml and writes one template SVG image set per
 icon under GratisField/Assets.xcassets/Lucide/. The asset name is `lucide_<name>` (underscores, as in the Android file).
 Run it after the Android icons change: python3 clients/ios/tools/android_icons_to_assets.py
+CI runs it with --check, which exits 1 when the catalog differs from what the Android drawables give.
 """
 import json
 import shutil
+import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -40,7 +43,17 @@ def svg_of(root) -> str:
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:g}" height="{h:g}" viewBox="0 0 {w:g} {h:g}">\n{body}\n</svg>\n'
 
 
+def same_tree(a: Path, b: Path) -> bool:
+    files_a = sorted(p.relative_to(a) for p in a.rglob('*') if p.is_file())
+    files_b = sorted(p.relative_to(b) for p in b.rglob('*') if p.is_file())
+    return files_a == files_b and all((a / f).read_bytes() == (b / f).read_bytes() for f in files_a)
+
+
 def main():
+    global OUT
+    real = OUT
+    if '--check' in sys.argv:
+        OUT = Path(tempfile.mkdtemp()) / 'Lucide'
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
@@ -57,6 +70,11 @@ def main():
             'properties': {'preserves-vector-representation': True, 'template-rendering-intent': 'template'},
         }, indent=2) + '\n')
         count += 1
+    if '--check' in sys.argv:
+        if not real.exists() or not same_tree(OUT, real):
+            sys.exit('Lucide icon assets are out of date: run python3 clients/ios/tools/android_icons_to_assets.py')
+        print(f'{count} icons up to date')
+        return
     print(f'wrote {count} icons to {OUT}')
 
 
