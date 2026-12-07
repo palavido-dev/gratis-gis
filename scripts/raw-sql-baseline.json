@@ -86,13 +86,18 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/data-layer/observation-ddl.ts": {
+      "prisma": 2,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/data-layer/search-index-jobs.service.ts": {
       "prisma": 1,
       "pg": 0,
       "raw": 0
     },
     "apps/portal-api/src/data-layer/search-index.service.ts": {
-      "prisma": 8,
+      "prisma": 4,
       "pg": 0,
       "raw": 0
     },
@@ -172,12 +177,12 @@
       "raw": 0
     },
     "apps/portal-api/src/geocoding/geocoder-indexes.ts": {
-      "prisma": 2,
+      "prisma": 1,
       "pg": 0,
       "raw": 0
     },
     "apps/portal-api/src/geocoding/geocoding.service.ts": {
-      "prisma": 11,
+      "prisma": 8,
       "pg": 0,
       "raw": 0
     },

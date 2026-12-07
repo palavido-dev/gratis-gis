@@ -17,6 +17,7 @@ import type { Pool, PoolClient } from 'pg';
  */
 export const POOL_TEST_ROLES = {
   tests: { app: 'gg_tp_app', system: 'gg_tp_system' },
+  ownerDdl: { app: 'gg_od_app', system: 'gg_od_system' },
 } as const;
 
 export type PoolTestRoleSet = (typeof POOL_TEST_ROLES)[keyof typeof POOL_TEST_ROLES];

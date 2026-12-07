@@ -36,6 +36,8 @@
 // and per-partition planning are actually exercised.
 
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { Pool, type PoolClient } from 'pg';
 import { Prisma } from '@prisma/client';
@@ -206,6 +208,17 @@ d('per-searchable-field trigram indexes against real PostGIS', () => {
     );
     await pool.query(
       `CREATE INDEX observation_tx_time_idx ON observation (tx_time DESC)`,
+    );
+
+    // The index DDL runs inside the owner-rights functions from the
+    // real migration (RB-06 step 7). This database is hand-built, so
+    // install them from the migration file. The login is a superuser
+    // with no stamp, the same shape as a self-hosted owner.
+    await pool.query(
+      readFileSync(
+        join(__dirname, '../../prisma/migrations/20261207100000_owner_rights_observation_index_ddl/migration.sql'),
+        'utf8',
+      ),
     );
 
     // 50k live entities split across both partitions, plus 20k rows
