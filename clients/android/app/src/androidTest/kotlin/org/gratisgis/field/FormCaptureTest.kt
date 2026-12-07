@@ -56,6 +56,18 @@ class FormCaptureTest {
     flow.goOnline()
   }
 
+  /** The activity is not recreated on a light/dark flip (manifest configChanges), so wait for it to see the new mode. */
+  private fun waitForNight() {
+    compose.waitUntil(20_000) {
+      var night = false
+      scenario?.onActivity {
+        night = (it.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+          android.content.res.Configuration.UI_MODE_NIGHT_YES
+      }
+      night
+    }
+  }
+
   private fun nightMode(on: Boolean) {
     val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
     android.os.ParcelFileDescriptor.AutoCloseInputStream(
@@ -270,6 +282,7 @@ class FormCaptureTest {
     compose.waitForIdle()
     Screenshots.captureScreen("form-light")
     nightMode(true)
+    waitForNight()
     compose.waitForIdle()
     waitForTag("form.submit")
     Screenshots.captureScreen("form-dark")

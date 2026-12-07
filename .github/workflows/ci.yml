@@ -565,6 +565,19 @@ jobs:
             fi
           done
 
+      - name: Row-level security rollback on the project image
+        # Switches the lock off and on again, and drops the policies, on
+        # a copy of the migrated database, so the steps after this one
+        # still see the lock. Read from the catalog, so a table locked
+        # by a later migration is covered without editing the script.
+        run: |
+          docker compose -f infra/docker-compose.yml exec -T postgres \
+            createdb -U gratisgis -T gratisgis gratisgis_rls
+          OWNER_DATABASE_URL=postgresql://gratisgis:devpassword@localhost:5432/gratisgis_rls \
+          APP_DATABASE_URL=postgresql://gratisgis_app:app-ci-pw@localhost:5432/gratisgis_rls \
+          SYSTEM_DATABASE_URL=postgresql://gratisgis_system:system-ci-pw@localhost:5432/gratisgis_rls \
+            bash infra/postgres/rls-rollback.test.sh
+
       - name: Prisma schema matches the migrations
         # Migrations are hand-lifted from `prisma migrate diff`, so a
         # schema that drifts from them invites a migration that renames
