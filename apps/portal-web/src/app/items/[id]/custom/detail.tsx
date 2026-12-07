@@ -10262,7 +10262,9 @@ function stampWidget(kind: CustomWidgetKind, layout: CustomLayout): CustomWidget
         config: {
           kind: 'legend',
           mapWidgetId: '',
-          displayMode: 'tool',
+          // Panel, not tool: a tool-mode legend is just an icon button
+          // that looks like an empty widget until it is clicked (#1191).
+          displayMode: 'panel',
           panelArrangement: defaultPanelArrangement('legend'),
         },
       };
