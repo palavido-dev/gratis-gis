@@ -16,6 +16,7 @@ import type { PrismaService } from '../prisma/prisma.service.js';
 const ORG_A = { id: 'org-a', slug: 'acme', name: 'Acme', state: 'active' };
 const ORG_B = { id: 'org-b', slug: 'beta', name: 'Beta', state: 'active' };
 const HOST_A = { slug: 'acme', orgId: 'org-a', host: 'acme.example.test' };
+const UUID = '3f2b8a1e-9c4d-4e6a-8b7f-1a2b3c4d5e6f';
 const HOST_B = { slug: 'beta', orgId: 'org-b', host: 'beta.example.test' };
 
 type Row = {
@@ -144,9 +145,9 @@ describe('principal by address', () => {
     const byUsername = build([row({ id: 'seed-1', subject: null })]);
     await runWithHost(HOST_A, () => byUsername.svc.upsertFromClaims(claims()));
     expect(byUsername.rows[0]!.subject).toBe('sub-pat');
-    const byId = build([row({ id: 'sub-pat', username: 'other', subject: null })]);
-    await runWithHost(HOST_A, () => byId.svc.upsertFromClaims(claims()));
-    expect(byId.rows[0]!.subject).toBe('sub-pat');
+    const byId = build([row({ id: UUID, username: 'other', subject: null })]);
+    await runWithHost(HOST_A, () => byId.svc.upsertFromClaims(claims({ sub: UUID })));
+    expect(byId.rows[0]!.subject).toBe(UUID);
   });
 
   it('does not take over by username when the e-mail is not verified, but still by id', async () => {
@@ -154,10 +155,10 @@ describe('principal by address', () => {
     await expect(
       runWithHost(HOST_A, () => byName.svc.upsertFromClaims(claims({ email_verified: false }))),
     ).rejects.toThrow(NOT_ATTACHED_MESSAGE);
-    const byId = build([row({ id: 'sub-pat', username: 'other', subject: null })]);
+    const byId = build([row({ id: UUID, username: 'other', subject: null })]);
     await expect(
-      runWithHost(HOST_A, () => byId.svc.upsertFromClaims(claims({ email_verified: false }))),
-    ).resolves.toMatchObject({ id: 'sub-pat' });
+      runWithHost(HOST_A, () => byId.svc.upsertFromClaims(claims({ sub: UUID, email_verified: false }))),
+    ).resolves.toMatchObject({ id: UUID });
   });
 
   it('loses a takeover race: the row was taken by another login between the read and the write', async () => {

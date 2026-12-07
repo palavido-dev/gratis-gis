@@ -140,9 +140,15 @@ class MapRepository(
         val overlay = layers.associate { spec ->
           spec.id to featureCollection(queuedInserts(account, collectionId, spec, emptySet()))
         }
-        val bounds = OnlineLayers.union(
-          layers.mapNotNull { OnlineLayers.sublayerBounds(layerItems[it.dataLayerId], it.layerKey) },
-        ) ?: offlineAreas(item.data?.toString().orEmpty()).values.firstOrNull { it.bbox.size == 4 }?.bbox
+        // A layer made through the API can carry no stored extent; the portal still knows it (TileJSON), so the
+        // map opens on the data, not on the whole world.
+        val layerBoxes = layers.mapNotNull { spec ->
+          (OnlineLayers.sublayerBounds(layerItems[spec.dataLayerId], spec.layerKey)
+            ?: runCatching { client.getLayerBounds(spec.dataLayerId, spec.layerKey) }.getOrNull())
+            ?.let { spec.id to it }
+        }.toMap()
+        val bounds = OnlineLayers.union(layerBoxes.values.toList())
+          ?: offlineAreas(item.data?.toString().orEmpty()).values.firstOrNull { it.bbox.size == 4 }?.bbox
         MapContent(
           collectionId = collectionId,
           title = item.title,
@@ -156,9 +162,7 @@ class MapRepository(
           bounds = bounds,
           vectorTiles = layers.associate { it.id to OnlineLayers.tileUrl(client.apiBaseUrl, it.dataLayerId, it.layerKey) },
           onlineOnly = true,
-          layerBounds = layers.mapNotNull { spec ->
-            OnlineLayers.sublayerBounds(layerItems[spec.dataLayerId], spec.layerKey)?.let { spec.id to it }
-          }.toMap(),
+          layerBounds = layerBoxes,
         )
       }.getOrNull()
     }

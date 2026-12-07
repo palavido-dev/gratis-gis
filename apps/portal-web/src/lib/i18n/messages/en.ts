@@ -2913,6 +2913,13 @@ export const en = {
     calculateModalTitle: 'Calculate Field',
     calculateUpdatesPrefix: 'Updates',
     calculateUpdatesSuffix: 'across every row in scope.',
+    calculateDestExisting: 'Update an existing field',
+    calculateDestNew: 'Create a new field',
+    calculateNewName: 'New field name',
+    calculateNewNameHint: 'Lower case letters, digits and underscores, such as pop_density.',
+    calculateNewLabel: 'Display label (optional)',
+    calculateNewType: 'Field type',
+    calculateNewNote: 'The field is added to the layer only when the calculation runs, and removed again if it fails.',
     expression: 'Expression',
     resultTypeTitle:
       "The result type comes from the column's own definition.",

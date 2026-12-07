@@ -2759,6 +2759,13 @@ export const ptBR: Partial<CatalogShape> = {
     calculateModalTitle: 'Calcular campo',
     calculateUpdatesPrefix: 'Atualiza',
     calculateUpdatesSuffix: 'em todas as linhas do escopo.',
+    calculateDestExisting: 'Atualizar um campo existente',
+    calculateDestNew: 'Criar um novo campo',
+    calculateNewName: 'Nome do novo campo',
+    calculateNewNameHint: 'Letras minúsculas, dígitos e sublinhados, como densidade_pop.',
+    calculateNewLabel: 'Rótulo de exibição (opcional)',
+    calculateNewType: 'Tipo de campo',
+    calculateNewNote: 'O campo só é adicionado à camada quando o cálculo é executado, e removido de novo se falhar.',
     expression: 'Expressão',
     resultTypeTitle:
       'O tipo do resultado vem da definição da coluna.',

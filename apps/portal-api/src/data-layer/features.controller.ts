@@ -79,6 +79,7 @@ import type { TileComputed } from '../engine/data-layer.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { isValidNewFieldName, NEW_NAME_RULE, renameProblem, withFieldRenamed } from './field-rename.js';
+import { newCalculatedField, withFieldAdded, withFieldRemoved } from './calculate-new-field.js';
 import { ItemsService } from '../items/items.service.js';
 import {
   SharingService,
@@ -153,6 +154,13 @@ export class CalculateFieldDto {
   @IsIn(['all', 'selection']) scope!: 'all' | 'selection';
   @IsOptional() @IsArray() @IsString({ each: true }) selectedIds?: string[];
   @IsOptional() dryRun?: boolean;
+  /**
+   * Create the destination field on the layer instead of requiring it
+   * to exist. Its type follows outputType. Needs the same right as
+   * editing the layer's structure.
+   */
+  @IsOptional() @IsBoolean() createField?: boolean;
+  @IsOptional() @IsString() fieldLabel?: string;
 }
 
 export class RenameFieldDto {
@@ -2140,20 +2148,58 @@ export class DataLayerFeaturesController {
         'The GPS accuracy columns can be changed in bulk only by the layer owner or an admin.',
       );
     }
-    return this.v3.calculateField({
-      itemId,
-      orgId: item.orgId,
-      layerId,
-      expression: body.expression,
-      outputName: body.outputName,
-      outputType: body.outputType,
-      scope: body.scope,
-      ...(body.selectedIds ? { selectedIds: body.selectedIds } : {}),
-      dryRun: body.dryRun === true,
-      user,
-      shareScope: featureScopeFilter(scope),
-      isTable,
+    const run = (extra: { dryRun: boolean; virtualField?: FeatureField }) =>
+      this.v3.calculateField({
+        itemId,
+        orgId: item.orgId,
+        layerId,
+        expression: body.expression,
+        outputName: body.outputName,
+        outputType: body.outputType,
+        scope: body.scope,
+        ...(body.selectedIds ? { selectedIds: body.selectedIds } : {}),
+        dryRun: extra.dryRun,
+        user,
+        shareScope: featureScopeFilter(scope),
+        isTable,
+        ...(extra.virtualField ? { virtualField: extra.virtualField } : {}),
+      });
+    if (body.createField !== true) {
+      return run({ dryRun: body.dryRun === true });
+    }
+
+    // Destination is a new field. Check and preview first, so a bad
+    // expression or name never touches the schema; only then add the
+    // field (through the item update, which enforces who may change
+    // structure) and write the values. If the write fails, take the
+    // field back out so no empty column is left behind.
+    if ((layer.fields ?? []).some((f) => f.name === body.outputName)) {
+      throw new BadRequestException(
+        `This layer already has a field called "${body.outputName}". Pick it as the destination instead.`,
+      );
+    }
+    const field = newCalculatedField(body.outputName, body.outputType, body.fieldLabel);
+    const preview = await run({ dryRun: true, virtualField: field });
+    if (body.dryRun === true) return preview;
+    if (preview.totalRows > 0 && preview.errors >= preview.totalRows) {
+      throw new BadRequestException(
+        'The expression failed on every row, so the new field was not created.',
+      );
+    }
+    await this.items.update(user, itemId, {
+      data: withFieldAdded(item.data, layerId, field) as Prisma.InputJsonValue,
     });
+    try {
+      return await run({ dryRun: false });
+    } catch (err) {
+      const fresh = await this.items.get(user, itemId);
+      await this.items
+        .update(user, itemId, {
+          data: withFieldRemoved(fresh.data, layerId, field.name) as Prisma.InputJsonValue,
+        })
+        .catch(() => undefined);
+      throw err;
+    }
   }
 
   /**
