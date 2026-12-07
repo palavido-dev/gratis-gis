@@ -523,7 +523,7 @@ private fun MapContentView(
           .align(Alignment.TopCenter)
           // One row under the location pill (its 48dp tap box), clear of the zoom column.
           .padding(top = headerBottom() + Spacing.s8 + 48.dp)
-          .testTag("map.online_only"),
+          .testTag(if (live) "map.online_only" else "map.copy_pill"),
         // Nothing to switch to while offline.
         onClick = if (onCopyOffline) null else ({
           when {
