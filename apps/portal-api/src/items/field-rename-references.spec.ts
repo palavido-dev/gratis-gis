@@ -213,6 +213,116 @@ describe('more places', () => {
   });
 });
 
+describe('derived layers and report templates', () => {
+  const derived = (pipeline: unknown[], source: unknown = { kind: 'data_layer', itemId: ITEM, layerKey: 'L1' }) => ({
+    type: 'derived_layer',
+    data: { version: 1, source, pipeline, featureLimit: 10, outputSchema: [], bbox: [] },
+  });
+
+  it('follows the source column through the steps that read it', () => {
+    const out = rewriteFieldReferences(
+      derived([
+        { tool: 'filter', params: { expression: '{{status}} == \'a\'' } },
+        { tool: 'buffer', params: { mode: 'field', field: 'status', unit: 'meters', cachedMaxMeters: 1 } },
+        { tool: 'top-n', params: { field: 'status', n: 3, direction: 'desc' } },
+      ]),
+      t,
+    );
+    const p = (out.data as any).pipeline;
+    expect(p[0].params.expression).toBe("{{condition}} == 'a'");
+    expect(p[1].params.field).toBe('condition');
+    expect(p[2].params.field).toBe('condition');
+    expect(out.carryOn).toEqual([{ from: 'status', to: 'condition' }]);
+  });
+
+  it('stops following the name once a step defines it afresh', () => {
+    const out = rewriteFieldReferences(
+      derived([
+        { tool: 'calculate-field', params: { outputName: 'condition', outputType: 'number', expression: '{{status}} + 1' } },
+        { tool: 'top-n', params: { field: 'status', n: 3, direction: 'desc' } },
+      ]),
+      t,
+    );
+    const p = (out.data as any).pipeline;
+    expect(p[0].params.expression).toBe('{{condition}} + 1');
+    expect(p[1].params.field).toBe('status');
+    expect(out.carryOn).toEqual([]);
+  });
+
+  it('keeps later references to a name a step recalculated in place', () => {
+    const out = rewriteFieldReferences(
+      derived([
+        { tool: 'filter', params: { expression: '{{status}} > 1' } },
+        { tool: 'calculate-field', params: { outputName: 'status', outputType: 'number', expression: '{{status}} * 2' } },
+        { tool: 'top-n', params: { field: 'status', n: 3, direction: 'desc' } },
+      ]),
+      t,
+    );
+    const p = (out.data as any).pipeline;
+    expect(p[0].params.expression).toBe('{{condition}} > 1');
+    expect(p[1].params.expression).toBe('{{condition}} * 2');
+    expect(p[2].params.field).toBe('status');
+    expect(out.carryOn).toEqual([{ from: 'status', to: 'condition' }]);
+  });
+
+  it('ends the walk at a dissolve', () => {
+    const out = rewriteFieldReferences(
+      derived([{ tool: 'dissolve', params: {} }, { tool: 'top-n', params: { field: 'status', n: 3, direction: 'desc' } }]),
+      t,
+    );
+    expect(out.changed).toBe(false);
+    expect(out.carryOn).toEqual([]);
+  });
+
+  it('names the joined column that changes when the renamed layer is joined in', () => {
+    const join = { tool: 'spatial-join', params: { otherSource: { kind: 'data_layer', itemId: ITEM, layerKey: 'L1' }, predicate: 'within', attributeStrategy: 'first', attrsToKeep: ['status'], attrPrefix: 'j_' } };
+    const out = rewriteFieldReferences(derived([join], { kind: 'data_layer', itemId: OTHER }), t);
+    expect(out.carryOn).toEqual([{ from: 'j_status', to: 'j_condition' }]);
+  });
+
+  it('follows an aggregate group-by but not its outputs', () => {
+    const out = rewriteFieldReferences(
+      derived([
+        { tool: 'aggregate', params: { groupBy: ['status'], aggs: [{ field: 'status', op: 'count', outputName: 'n' }] } },
+        { tool: 'top-n', params: { field: 'status', n: 3, direction: 'desc' } },
+      ]),
+      t,
+    );
+    const p = (out.data as any).pipeline;
+    expect(p[0].params.groupBy).toEqual(['condition']);
+    expect(p[0].params.aggs[0].field).toBe('condition');
+    expect(p[1].params.field).toBe('condition');
+    expect(out.carryOn).toEqual([{ from: 'status', to: 'condition' }]);
+    const dropped = rewriteFieldReferences(
+      derived([{ tool: 'aggregate', params: { groupBy: ['name'], aggs: [{ field: 'status', op: 'sum', outputName: 'n' }] } }]),
+      t,
+    );
+    expect(dropped.carryOn).toEqual([]);
+    expect((dropped.data as any).pipeline[0].params.aggs[0].field).toBe('condition');
+  });
+
+  it('follows the columns a join keeps from the renamed layer, and leaves other sources alone', () => {
+    const join = { tool: 'spatial-join', params: { otherSource: { kind: 'data_layer', itemId: ITEM, layerKey: 'L1' }, predicate: 'within', attributeStrategy: 'first', attrsToKeep: ['status', 'x'] } };
+    const out = rewriteFieldReferences(derived([join], { kind: 'data_layer', itemId: OTHER }), t);
+    expect((out.data as any).pipeline[0].params.attrsToKeep).toEqual(['condition', 'x']);
+    expect(rewriteFieldReferences(derived([{ tool: 'top-n', params: { field: 'status', n: 1, direction: 'asc' } }], { kind: 'data_layer', itemId: OTHER }), t).changed).toBe(false);
+  });
+
+  it('matches a report on a derived layer whatever key it names', () => {
+    const r = { type: 'report_template', data: { sources: [{ itemId: ITEM, layerKey: 'out' }], body: '{{status}}', page: {} } };
+    expect(rewriteFieldReferences(r, { ...t, layerId: '', onlyLayer: true }).changed).toBe(true);
+  });
+
+  it('follows a report template\'s placeholders and expressions', () => {
+    const r = {
+      type: 'report_template',
+      data: { sources: [{ itemId: ITEM, layerKey: 'L1' }], body: 'A {{status}} B {{= upper({{status}}) + $feature.status }} C {{status_x}}', page: {} },
+    };
+    expect((rewriteFieldReferences(r, t).data as any).body).toBe('A {{condition}} B {{= upper({{condition}}) + $feature.condition }} C {{status_x}}');
+    expect(rewriteFieldReferences({ ...r, data: { ...r.data, sources: [{ itemId: OTHER, layerKey: 'L1' }] } }, t).changed).toBe(false);
+  });
+});
+
 describe('mentionsOldName', () => {
   it('sees a value, a key and a template, not a longer name', () => {
     expect(mentionsOldName({ a: { field: 'status' } }, 'status')).toBe(true);
