@@ -4309,6 +4309,7 @@ export const de: Partial<CatalogShape> = {
     roleViewer: 'Betrachter',
     roleContributor: 'Mitwirkende',
     roleAdmin: 'Administrator',
+    roleGuest: 'Gast (sieht nur, was mit ihnen geteilt wird)',
     send: 'Einladung senden',
     sending: 'Wird gesendet ...',
     sent: 'Einladung gesendet, sofern die Person nicht bereits Mitglied ist.',

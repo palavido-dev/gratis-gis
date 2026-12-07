@@ -12,7 +12,7 @@ interface PendingInvite {
   expiresAt: string;
 }
 
-type Role = 'viewer' | 'contributor' | 'admin';
+type Role = 'viewer' | 'contributor' | 'admin' | 'guest';
 
 /**
  * Invite people to this organization by e-mail, and list the invitations
@@ -87,7 +87,9 @@ export function OrgInvitesPanel() {
       ? t('orgInvites.roleAdmin')
       : r === 'contributor'
         ? t('orgInvites.roleContributor')
-        : t('orgInvites.roleViewer');
+        : r === 'guest'
+          ? t('orgInvites.roleGuest')
+          : t('orgInvites.roleViewer');
 
   return (
     <div className="mb-3 rounded-md border border-border bg-surface-1 px-3 py-3 text-sm">
@@ -115,6 +117,7 @@ export function OrgInvitesPanel() {
             <option value="viewer">{t('orgInvites.roleViewer')}</option>
             <option value="contributor">{t('orgInvites.roleContributor')}</option>
             <option value="admin">{t('orgInvites.roleAdmin')}</option>
+            <option value="guest">{t('orgInvites.roleGuest')}</option>
           </select>
         </label>
         <button
