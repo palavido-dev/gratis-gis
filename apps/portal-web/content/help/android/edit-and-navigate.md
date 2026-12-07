@@ -2,7 +2,7 @@
 id: android-edit-and-navigate
 title: Edit, move, delete and navigate
 seoTitle: "Edit, move, delete and navigate to features in the GratisGIS Field app"
-summary: Change a feature's attributes or position, delete it, see the own-edit time limit, and walk to a feature with a live distance and arrow.
+summary: Change a feature's attributes or position, add and open its related records, delete it, see the own-edit time limit, and walk to a feature with a live distance and arrow.
 category: android
 order: 8
 complexity: basic
@@ -45,6 +45,25 @@ editing, your changes and photos are still there when you open it again.
   **Start over** discards the lot.
 
 The length or area updates as you move.
+
+## Related records
+
+When the feature has related tables (sampling visits under a site, for
+example), its details show one card per table with the count and the
+newest three records. **See all** lists the rest. A record you added on
+this phone and has not been sent yet comes first, marked **Not sent**.
+
+The button under each card is named for what you add, such as **Add
+sampling visit**. The form that opens says which feature the record is
+for (**For SW-03 Outfall**), and the link to the feature is filled in
+for you, offline too. When you submit you are back on the feature and
+the new record is in its card.
+
+Tap a related record to open its details; **Back** returns to the
+feature. Related tables are only added from their feature, so they are
+not offered as forms of their own. A related layer that has a shape is
+listed but cannot be added from the details yet: use the browser for
+those.
 
 ## Delete
 

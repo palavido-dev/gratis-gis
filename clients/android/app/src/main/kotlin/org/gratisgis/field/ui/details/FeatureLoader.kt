@@ -39,7 +39,7 @@ class FeatureLoader(private val app: FieldApplication) {
     val rows = app.db.queue().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
       .filter { account.ownsQueueRow(it) }
     val cached = app.db.features().get(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
-    val queuedInsert = rows.firstOrNull { it.op == "insert" && it.syncStatus != "rejected" }?.let { QueuedEdits.featureFromInsert(it) }
+    val queuedInsert = rows.firstOrNull { it.op == "insert" && it.syncStatus != "rejected" }?.let { QueuedEdits.featureFromInsert(it, allowNoGeometry = layer.geometryType == null) }
     // A feature of a collection drawn live from the portal is not in Room: read it from the portal now.
     val live = if (cached == null && queuedInsert == null) fetchLive(ref) else null
     val base = cached?.featureJson ?: queuedInsert ?: live ?: return@withContext null

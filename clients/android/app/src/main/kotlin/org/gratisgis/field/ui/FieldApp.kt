@@ -97,6 +97,8 @@ import org.gratisgis.field.feature.outbox.observeBadge
 import org.gratisgis.field.feature.capture.FilePlacementCheckpoints
 import org.gratisgis.field.ui.capture.PendingPlacement
 import org.gratisgis.field.ui.details.FeatureHost
+import org.gratisgis.field.feature.sync.RelatedLinks
+import org.gratisgis.field.feature.sync.RelatedParent
 import org.gratisgis.field.ui.details.FeatureMode
 import org.gratisgis.field.ui.details.FeatureRef
 import org.gratisgis.field.ui.formcapture.FormCaptureScreen
@@ -409,7 +411,8 @@ private fun MapTab(
       val account = app.accountScope()
       val row = app.db.collections().get(id)
       if (account != null && row != null && account.ownsCollection(row)) {
-        val rows = app.db.layers().forCollection(id)
+        // A related layer is added from its parent's details, never from + on its own.
+        val rows = RelatedLinks.withoutChildren(app.db.layers().forCollection(id), RelatedLinks.load(app.db, id))
         if (rows.isNotEmpty()) requiredM = GpsRequirement.requiredM(row.dataJson)
         title = row.title
         rows
@@ -571,6 +574,7 @@ private fun MapTab(
         onChange = { next -> onFeature(next?.toJson()) },
         onTakePhoto = { target -> open(CameraDestination.from(target)) },
         onPanelHeightChange = { panelHeight = it },
+        onAddRelated = { open(it) },
       )
     }
 
@@ -772,7 +776,7 @@ private fun PushedScreen(title: String?, onBack: () -> Unit, content: @Composabl
 private fun FormEntry(app: FieldApplication, key: FormEntryDestination, layer: LayerEntity, pop: () -> Unit, open: (NavKey) -> Unit) {
   val scope = rememberCoroutineScope()
   val formVm: FormCaptureViewModel = viewModel(
-    key = "form-entry:${key.collectionId}:${key.dataLayerId}:${key.layerKey}:${key.draftId}",
+    key = "form-entry:${key.collectionId}:${key.dataLayerId}:${key.layerKey}:${key.draftId}:${key.parentId}",
     factory = viewModelFactory {
       initializer {
         FormCaptureViewModel(
@@ -782,6 +786,7 @@ private fun FormEntry(app: FieldApplication, key: FormEntryDestination, layer: L
           layer = layer,
           existingDraftId = key.draftId,
           geometry = null,
+          parent = key.parentId?.let { RelatedParent(it, key.parentTitle.orEmpty()) },
         )
       }
     },

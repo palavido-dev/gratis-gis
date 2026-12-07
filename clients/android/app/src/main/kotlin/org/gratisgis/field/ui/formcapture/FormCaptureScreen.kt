@@ -7,6 +7,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -129,7 +135,8 @@ fun FormCaptureScreen(
       driftWarning = s.driftWarning,
       onDismissDrift = viewModel::dismissDrift,
       embedded = embedded,
-      locationBar = locationBar,
+      // A related record says which feature it is for, where the map form shows its place.
+      locationBar = locationBar ?: s.parentTitle?.let { title -> { RelatedParentBanner(title) } },
       attachments = FormAttachments(s.attachments, s.canAttach),
     )
     val open = overlay
@@ -163,5 +170,21 @@ fun FormCaptureScreen(
         }
       }
     }
+  }
+}
+
+/** "For Outfall 12": the feature a related record is being added under, so a crew never files it under the wrong one. */
+@Composable
+private fun RelatedParentBanner(title: String) {
+  Surface(
+    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+    modifier = Modifier.fillMaxWidth().testTag("form.related_parent"),
+  ) {
+    Text(
+      stringResource(org.gratisgis.field.R.string.related_parent_banner, title),
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+    )
   }
 }

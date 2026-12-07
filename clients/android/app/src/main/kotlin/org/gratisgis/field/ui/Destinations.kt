@@ -30,6 +30,10 @@ data class FormEntryDestination(
   val dataLayerId: String,
   val layerKey: String,
   val draftId: String? = null,
+  /** A related record added from its parent's details: the parent's global id, which the record's key column is set to. */
+  val parentId: String? = null,
+  /** The parent's title, for the "For …" banner over the form. */
+  val parentTitle: String? = null,
 ) : NavKey
 
 /**

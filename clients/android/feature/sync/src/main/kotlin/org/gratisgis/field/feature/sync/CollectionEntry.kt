@@ -19,7 +19,9 @@ enum class CollectionEntry { Map, Form }
  * form-first otherwise.
  */
 object CollectionEntryRules {
-  fun resolve(data: JsonObject?, layers: List<LayerEntity>): CollectionEntry {
+  fun resolve(data: JsonObject?, all: List<LayerEntity>, links: List<RelatedLink> = emptyList()): CollectionEntry {
+    // A related table is added from its parent's details, so it never makes a collection form-first.
+    val layers = RelatedLinks.withoutChildren(all, links)
     val entry = (data?.get("entry") as? JsonPrimitive)?.takeIf { it.isString }?.content
     val hasMap = (data?.get("mapId") as? JsonPrimitive)?.let { it.isString && it.content.isNotEmpty() } == true
     if (entry == "map") return if (hasMap) CollectionEntry.Map else CollectionEntry.Form
@@ -30,6 +32,10 @@ object CollectionEntryRules {
     return if (spatial || !anyAddable) CollectionEntry.Map else CollectionEntry.Form
   }
 
-  /** The layers the start screen offers a new record on: addable tables. A spatial layer needs a place and is added on the map. */
-  fun formTargets(layers: List<LayerEntity>): List<LayerEntity> = layers.filter { it.addable && it.geometryType == null }
+  /**
+   * The layers the start screen offers a new record on: addable tables. A spatial layer needs a place and is
+   * added on the map; a related table is added from its parent's details.
+   */
+  fun formTargets(layers: List<LayerEntity>, links: List<RelatedLink> = emptyList()): List<LayerEntity> =
+    RelatedLinks.withoutChildren(layers, links).filter { it.addable && it.geometryType == null }
 }

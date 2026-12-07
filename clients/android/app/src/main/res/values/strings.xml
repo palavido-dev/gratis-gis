@@ -144,4 +144,14 @@
     <string name="collections_state_off">Not on device</string>
     <string name="location_bar_tap_hint">Tap the map or drag it to place</string>
     <string name="capture_live_unavailable">Could not get this collection ready for adding. Check the connection and pick it again.</string>
+
+    <!-- Related records under a feature (its details sheet) and the "For ..." banner over a related record's form. -->
+    <string name="related_none">None yet.</string>
+    <string name="related_unavailable">Can\'t load these offline. Records added on this phone still show.</string>
+    <string name="related_unsent">Not sent</string>
+    <string name="related_see_all">See all %1$d</string>
+    <string name="related_see_fewer">Show fewer</string>
+    <string name="related_add">Add %1$s</string>
+    <string name="related_parent_banner">For %1$s</string>
+    <string name="related_link_gone">This table is no longer linked to the record it was added under. Refresh the collection and try again.</string>
 </resources>
