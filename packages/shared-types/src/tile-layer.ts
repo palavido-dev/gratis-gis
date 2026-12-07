@@ -148,24 +148,7 @@ export interface TileLayerGeoref {
   solvedAt: ISODateString;
 }
 
-/**
- * Present on tile layers made with "Place an image on the map". Keeps the
- * original picture and the user's pins so the placement can be adjusted
- * later without starting over. `points` use picture pixels (top-left
- * corner is 0,0) at the picture's full size.
- */
-export interface TileLayerGeoref {
-  sourceKey: string;
-  sourceFileName: string;
-  width: number;
-  height: number;
-  points: { px: number; py: number; lng: number; lat: number }[];
-  solvedAt: ISODateString;
-}
-
 export interface TileLayerData {
-  /** Set when this layer came from an image placed by hand. */
-  georef?: TileLayerGeoref;
   /** Set when this layer came from an image placed by hand. */
   georef?: TileLayerGeoref;
   version: TileLayerDataVersion;
