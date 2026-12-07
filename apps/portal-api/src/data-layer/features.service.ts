@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { isUuidShape } from '../common/uuid-shape.js';
 import { moveFieldValue } from './field-rename.js';
 import {
   BadRequestException,
@@ -3006,66 +3007,85 @@ export class DataLayerFeaturesService {
     }
     const principal = { sub: args.user.id, displayName: args.user.username ?? '' };
     let rewritten = 0;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const all = await this.dataLayer.listFeatures({
-        itemId: args.itemId,
-        layerId: args.layerId,
-        ...(args.isTable === true ? { isTable: true } : {}),
-        limit: RENAME_FIELD_MAX_ROWS + 1,
+
+    // Moves the value in one batch of rows and returns the entities whose
+    // row changed since it was read (they are read again and retried).
+    const moveBatch = async (batch: DataLayerFeatureOut[]): Promise<string[]> => {
+      const rows = batch.map((f) => {
+        const props = stripUnderscoreKeys(f.properties as Record<string, unknown>);
+        const moved = moveFieldValue(props, args.from, args.to, args.keepExisting === true);
+        return {
+          itemId: args.itemId,
+          layerId: args.layerId,
+          globalId: String(f.id),
+          principal,
+          source: { kind: 'data_layer:write', details: { syncVersion: 0 } },
+          properties: moved,
+          geometry: (f.geometry ?? null) as GeoJsonGeometry | null,
+          expectedHeadObservationId: (f.properties as Record<string, unknown>)
+            ._observation_id as string,
+        };
       });
-      if (all.features.length > RENAME_FIELD_MAX_ROWS) {
-        throw new BadRequestException(
-          `Renaming a field is limited to layers of ${RENAME_FIELD_MAX_ROWS} features or fewer for now.`,
-        );
-      }
-      const todo = all.features.filter((f) => {
-        const props = f.properties as Record<string, unknown>;
-        return Object.prototype.hasOwnProperty.call(props, args.from) &&
-          typeof props._observation_id === 'string';
-      });
-      if (todo.length === 0) return { rewritten };
-      let conflicts = 0;
-      for (let i = 0; i < todo.length; i += RENAME_FIELD_BATCH) {
-        const batch = todo.slice(i, i + RENAME_FIELD_BATCH);
-        const rows = batch.map((f) => {
-          const props = stripUnderscoreKeys(f.properties as Record<string, unknown>);
-          const moved = moveFieldValue(props, args.from, args.to, args.keepExisting === true);
-          return {
-            itemId: args.itemId,
-            layerId: args.layerId,
-            globalId: String(f.id),
-            principal,
-            source: { kind: 'data_layer:write', details: { syncVersion: 0 } },
-            properties: moved,
-            geometry: (f.geometry ?? null) as GeoJsonGeometry | null,
-            expectedHeadObservationId: (f.properties as Record<string, unknown>)
-              ._observation_id as string,
-          };
-        });
-        const committed = await this.dataLayer.commitLayerSync(
+      const committed = await this.dataLayer.commitLayerSync(
+        args.itemId,
+        args.layerId,
+        async ({ tx, source }) => {
+          const written = await this.dataLayer.writeFeaturesUpdate(
+            rows.map((row) => ({ ...row, source })),
+            tx,
+          );
+          return { wrote: written.applied.length > 0, value: written };
+        },
+      );
+      rewritten += committed.value.applied.length;
+      progress(rewritten);
+      if (committed.value.applied.length > 0) {
+        void this.cacheRefresh.notifySourceWrite(
           args.itemId,
           args.layerId,
-          async ({ tx, source }) => {
-            const written = await this.dataLayer.writeFeaturesUpdate(
-              rows.map((row) => ({ ...row, source })),
-              tx,
-            );
-            return { wrote: written.applied.length > 0, value: written };
-          },
+          rows.map((r) => r.properties),
         );
-        rewritten += committed.value.applied.length;
-        progress(rewritten);
-        conflicts += committed.value.conflicts.length;
-        if (committed.value.applied.length > 0) {
-          void this.cacheRefresh.notifySourceWrite(
-            args.itemId,
-            args.layerId,
-            rows.map((r) => r.properties),
-          );
-        }
       }
-      if (conflicts === 0) return { rewritten };
+      return committed.value.conflicts.map((c) => String((c as { globalId?: unknown }).globalId ?? ''));
+    };
+    const holdsOldName = (f: DataLayerFeatureOut) => {
+      const props = f.properties as Record<string, unknown>;
+      return (
+        Object.prototype.hasOwnProperty.call(props, args.from) &&
+        typeof props._observation_id === 'string'
+      );
+    };
+
+    // One walk over the layer in pages, so a layer of any size is read a
+    // page at a time and only the rows that hold the old name are written.
+    let conflicted: string[] = [];
+    for await (const page of this.dataLayer.iterateFeatures({
+      itemId: args.itemId,
+      layerId: args.layerId,
+      ...(args.isTable === true ? { isTable: true } : {}),
+    })) {
+      const todo = page.filter(holdsOldName);
+      for (let i = 0; i < todo.length; i += RENAME_FIELD_BATCH) {
+        conflicted.push(...(await moveBatch(todo.slice(i, i + RENAME_FIELD_BATCH))));
+      }
     }
+
+    // Rows that changed under the walk are read again, a few at a time.
+    for (let attempt = 0; attempt < 3 && conflicted.length > 0; attempt += 1) {
+      const again = conflicted.filter((id) => isUuidShape(id));
+      conflicted = [];
+      for (let i = 0; i < again.length; i += RENAME_FIELD_BATCH) {
+        const fresh = await this.dataLayer.listFeatures({
+          itemId: args.itemId,
+          layerId: args.layerId,
+          ...(args.isTable === true ? { isTable: true } : {}),
+          entityIds: again.slice(i, i + RENAME_FIELD_BATCH),
+        });
+        const todo = fresh.features.filter(holdsOldName);
+        if (todo.length > 0) conflicted.push(...(await moveBatch(todo)));
+      }
+    }
+    if (conflicted.length === 0) return { rewritten };
     throw new ConflictException(
       'Some features kept changing while the field was renamed. Try again in a moment.',
     );
@@ -3159,7 +3179,6 @@ export class PartialRenameException extends ConflictException {
 }
 
 const MAX_CALC_FIELD_ROWS = 10_000;
-const RENAME_FIELD_MAX_ROWS = 100_000;
 const RENAME_FIELD_BATCH = 2_000;
 
 function coerceOutputValue(
