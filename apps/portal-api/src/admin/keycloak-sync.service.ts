@@ -215,7 +215,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
       // Multi mode: the org each page user's local row is in now, read
       // once per page, so a realm attribute never moves a user to
       // another org (see the check before the upsert below).
-      const localByUsername = multi ? await this.localRowsFor(page) : null;
+      const localByUsername = await this.localRowsFor(page);
 
       for (const kcUser of page) {
         seenInRealm.add(kcUser.username.toLowerCase());
@@ -273,7 +273,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
         // moved and not updated. A disable made in Keycloak still
         // reaches it, so the mismatch cannot keep a user enabled.
         const local = localByUsername?.get(kcUser.username);
-        if (local && local.orgId !== orgId) {
+        if (multi && local && local.orgId !== orgId) {
           skippedOrgMismatch++;
           this.log.error(
             `reconcileAll: not moving user ${local.id} (${JSON.stringify(kcUser.username)}) from org ${local.orgId} to org ${orgId} named by its Keycloak attribute`,
@@ -287,7 +287,9 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
         let result: Awaited<ReturnType<typeof this.prisma.user.upsert>>;
         try {
           result = await this.prisma.user.upsert({
-            where: { username: kcUser.username },
+            // Found by username first (a seeded row keeps its own id);
+            // a new person is created with the Keycloak id.
+            where: { id: local?.id ?? kcUser.id },
             update: {
               email,
               fullName,
@@ -304,6 +306,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
             },
             create: {
               id: kcUser.id,
+              subject: kcUser.id,
               orgId,
               username: kcUser.username,
               email,
@@ -447,7 +450,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
 
   /**
    * The local rows for one page of realm users, by exact username (the
-   * same match the upsert uses). Multi mode only.
+   * same match the sign-in path uses).
    */
   private async localRowsFor(
     page: KeycloakUserRep[],

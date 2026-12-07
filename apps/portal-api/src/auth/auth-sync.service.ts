@@ -517,7 +517,8 @@ export class AuthSyncService {
       existing.email !== email ||
       (claims.name !== undefined && existing.fullName !== claims.name) ||
       existing.orgRole !== normalisedRole ||
-      existing.orgId !== org.id;
+      existing.orgId !== org.id ||
+      existing.subject !== claims.sub;
 
     const user =
       existing !== null && !claimsChanged && !writeLastSeen
@@ -528,13 +529,17 @@ export class AuthSyncService {
             // parallel) can't race two creates into a unique-violation
             // on username; the race loser just lands in the update
             // branch.
-            where: { username: claims.preferred_username },
+            // The row found by username above, or the Keycloak id for a
+            // new person (create below uses the same id), so a race
+            // between two first requests still lands in the update.
+            where: { id: existing?.id ?? claims.sub },
             update: {
               ...(claimsChanged
                 ? {
                     email,
                     fullName: claims.name,
                     orgRole: normalisedRole,
+                    subject: claims.sub,
                     // Multi mode never writes orgId on an update: the
                     // check above refuses a mismatch, and this keeps a
                     // row created by a racing request where it is.
@@ -548,6 +553,7 @@ export class AuthSyncService {
               // New users (not seeded) adopt Keycloak's sub as their local id, so
               // the two systems stay aligned when there's no prior record.
               id: claims.sub,
+              subject: claims.sub,
               orgId: org.id,
               username: claims.preferred_username,
               email,

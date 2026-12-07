@@ -56,6 +56,7 @@ function makeUserRow(overrides: Record<string, unknown> = {}) {
     id: 'user-1',
     orgId: ORG.id,
     username: 'matt',
+    subject: 'sub-1',
     email: 'matt@example.org',
     fullName: 'Matt P',
     orgRole: 'contributor' as const,
@@ -345,14 +346,14 @@ describe('AuthSyncService.upsertFromClaims principal cache', () => {
     // Two people; the stub hands back whichever row matches the username.
     const rows: Record<string, ReturnType<typeof makeUserRow>> = {
       matt: makeUserRow(),
-      ann: makeUserRow({ id: 'user-2', username: 'ann', email: 'ann@example.org' }),
+      ann: makeUserRow({ id: 'user-2', username: 'ann', subject: 'sub-2', email: 'ann@example.org' }),
     };
     prisma.user.findFirst.mockImplementation(
       async (args: { where: { username: string } }) => rows[args.where.username]!,
     );
     prisma.user.upsert.mockImplementation(
-      async (args: { where: { username: string }; update: Record<string, unknown> }) => ({
-        ...rows[args.where.username]!,
+      async (args: { where: { id: string }; update: Record<string, unknown> }) => ({
+        ...Object.values(rows).find((r) => r.id === args.where.id)!,
         ...args.update,
       }),
     );
