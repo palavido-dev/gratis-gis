@@ -95,9 +95,12 @@ to zoom.
   with the pin, follows your GPS position; the point and vertex
   buttons then use the fix itself. Move the map by hand, or tap a spot
   to bring it under the pin, and the pin stays where you put it until
-  you tap **Locate** again.
+  you tap **Locate** again. Dragging the map stops following GPS at
+  any time, with or without a form open.
 - **Snapping.** The pin snaps to the nearest vertex, or failing that
-  the nearest edge, of a feature already on the map; its ring turns
+  the nearest edge, of a feature already on the map, or of the line
+  or polygon you are drawing (so a line can end on its first vertex);
+  its ring turns
   magenta when it would. Turn it off with **Snap to features** in the
   **⋮** menu; the choice is kept on the device. A GPS position is
   never snapped.

@@ -189,4 +189,20 @@ describe('MapFeatureSnapper', () => {
     const s = new MapFeatureSnapper(map, 6, 5);
     expect(s.snap({ containerX: 11, containerY: -11 }, { currentId: 'f1' })).toBeUndefined();
   });
+
+  it('snaps onto an extra geometry, such as the shape being drawn', () => {
+    const { map } = fakeMap([]);
+    const s = new MapFeatureSnapper(map, 6, 5);
+    const drawing: GeoJSON.Geometry = { type: 'MultiPoint', coordinates: [[2, 2]] };
+    expect(s.snap({ containerX: 21, containerY: -21 })).toBeUndefined();
+    expect(s.snap({ containerX: 21, containerY: -21 }, { extra: [drawing] })).toEqual([2, 2]);
+  });
+
+  it('snaps onto an extra geometry when no map layer can be snapped to', () => {
+    const { map } = fakeMap([]);
+    (map as { getStyle: SnapMap['getStyle'] }).getStyle = () => ({ layers: [] });
+    const s = new MapFeatureSnapper(map, 6, 5);
+    const line: GeoJSON.Geometry = { type: 'LineString', coordinates: [[0, 1], [4, 1]] };
+    expect(s.snap({ containerX: 20, containerY: -8 }, { extra: [line] })).toEqual([2, 1]);
+  });
 });
