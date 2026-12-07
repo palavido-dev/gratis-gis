@@ -2,6 +2,7 @@
 package org.gratisgis.field.feature.sync
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -27,7 +28,6 @@ object RelatedRows {
   const val PREVIEW = 3
 
   private val UUID = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
-  private val DATE_TIME = Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}.*")
 
   /** Records waiting on this device first (just captured), then newest by [sortField], then by created time. */
   fun order(rows: List<RelatedRow>, sortField: String?): List<RelatedRow> {
@@ -73,21 +73,67 @@ object RelatedRows {
   }
 
   /**
-   * A short label for a record: its first plain value. Skips system keys
-   * (leading underscore), objects and lists (a photo list is not a
-   * title) and GUIDs (the parent key is the same on every row). Null
-   * when nothing fits.
+   * A short label for a feature or record from its own values: a field called name, title or label when
+   * there is one, else the first text value. Skips system keys (leading underscore), objects and lists (a
+   * photo list is not a title), numbers and yes/no values (a bare "7" names nothing) and GUIDs (the parent
+   * key is the same on every row). Null when nothing fits.
    */
   fun title(properties: JsonObject): String? {
-    for ((k, v) in properties) {
-      if (k.startsWith("_")) continue
-      val p = v as? JsonPrimitive ?: continue
-      if (p is JsonNull) continue
+    fun usable(v: JsonElement?): String? {
+      val p = v as? JsonPrimitive ?: return null
+      if (p is JsonNull || !p.isString) return null
       val s = p.content.trim()
-      if (s.isEmpty() || UUID.matches(s)) continue
+      if (s.isEmpty() || UUID.matches(s)) return null
       return if (s.length > 60) s.take(57) + "..." else s
     }
+    for ((k, v) in properties) {
+      if (k.lowercase() in NAME_KEYS) usable(v)?.let { return it }
+    }
+    for ((k, v) in properties) {
+      if (k.startsWith("_")) continue
+      usable(v)?.let { return it }
+    }
     return null
+  }
+
+  private val NAME_KEYS = setOf("name", "title", "label", "site_name", "sitename")
+
+  /**
+   * What a related row is called in the list: its [sortField] value when that is a date ("Nov 30, 2:40 PM",
+   * through [formatMoment]), because a visit is best known by when it happened; else its own title; else the
+   * record name. The table's sort field is the date field the owner picked (see related-records-design.md).
+   */
+  fun rowTitle(row: RelatedRow, sortField: String?, recordName: String, formatMoment: (String) -> String? = { null }): String {
+    val v = sortField?.let { row.properties[it] } as? JsonPrimitive
+    if (v != null && v !is JsonNull && v.isString && DATE_SHAPED.matches(v.content)) {
+      formatMoment(v.content)?.let { return it }
+    }
+    // No usable sort date: the row's first date-shaped value, so a table whose owner set no sort field still
+    // reads "Nov 30, 2:40 PM" and not whichever answer happens to come first.
+    for ((k, p) in row.properties) {
+      if (k.startsWith("_")) continue
+      val q = p as? JsonPrimitive ?: continue
+      if (q is JsonNull || !q.isString || !DATE_SHAPED.matches(q.content)) continue
+      formatMoment(q.content)?.let { return it }
+    }
+    return title(row.properties) ?: recordName
+  }
+
+  /**
+   * The line under a row's title: the summary field's value, unless the summary field is the very value the
+   * title already shows (a table whose summary is its date).
+   */
+  fun rowSubtitle(
+    row: RelatedRow,
+    sortField: String?,
+    summaryField: String?,
+    formatMoment: (String) -> String? = { null },
+  ): String? {
+    if (summaryField != null && summaryField == sortField) {
+      val v = row.properties[summaryField] as? JsonPrimitive
+      if (v != null && v.isString && DATE_SHAPED.matches(v.content)) return null
+    }
+    return summary(row, summaryField, formatMoment)
   }
 
   /**
@@ -103,7 +149,7 @@ object RelatedRows {
     val p = v as JsonPrimitive
     val s = p.content
     if (s.isEmpty()) return null
-    if (p.isString && DATE_TIME.matches(s)) formatDateTime(s)?.let { return it }
+    if (p.isString && DATE_SHAPED.matches(s)) formatDateTime(s)?.let { return it }
     return p.contentOrNull
   }
 

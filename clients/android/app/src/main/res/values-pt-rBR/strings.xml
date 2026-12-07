@@ -57,6 +57,13 @@
     <string name="details_close">Fechar</string>
     <string name="details_loading">Carregando</string>
     <string name="details_missing">Esta feição não está mais neste aparelho.</string>
+    <string name="details_last_edited">Última edição: %1$s</string>
+    <string name="details_last_edited_by">Última edição por %1$s em %2$s</string>
+    <string name="details_back_to">Voltar para %1$s</string>
+    <string name="details_sheet_handle">Redimensionar os detalhes</string>
+    <string name="details_fields">Campos</string>
+    <string name="details_collapse">Recolher</string>
+    <string name="details_expand">Expandir</string>
     <string name="details_coordinates">Coordenadas</string>
     <string name="details_queued_note">Ainda não enviada. Será enviada quando houver sinal.</string>
     <string name="details_edit">Editar</string>
