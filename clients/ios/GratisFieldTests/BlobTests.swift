@@ -110,6 +110,48 @@ final class BlobTests: XCTestCase {
         XCTAssertEqual(ok.facts.mimeType, "application/pdf")
     }
 
+    func testACameraPhotoCarriesItsFixAndTimeInExifAndALibraryPickKeepsItsOwn() async throws {
+        let (db, c, l, store) = try await world()
+        let m = try await FormCaptureModel.prepare(setup(c, l), db: db, engine: try engine(), blobs: store)
+        let support = try XCTUnwrap(m.photos)
+        let fix = GpsFix(lat: 33.5, lon: -117.25, accuracyM: 4.2, fixAtMs: 0, elapsedMs: 0)
+        let at = Date(timeIntervalSince1970: 1_796_000_000)
+        let shot = try await support.add(questionKey: "pics", image: picture(300, 200), source: .camera(fix: fix, takenAt: at))
+        let meta = PhotoProcessing.metadata(in: try XCTUnwrap(store.data(shot.record.id)))
+        XCTAssertEqual(try XCTUnwrap(meta.lat), 33.5, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(meta.lon), -117.25, accuracy: 0.0001, "west is negative again after the round trip")
+        XCTAssertEqual(meta.takenAt, Date(timeIntervalSince1970: at.timeIntervalSince1970.rounded(.down)))
+        XCTAssertTrue(shot.record.fileName.hasPrefix("photo-"))
+        XCTAssertTrue(shot.record.fileName.hasSuffix(".jpg"))
+        let noFix = try await support.add(questionKey: "pics", image: picture(300, 200), source: .camera(fix: nil, takenAt: at))
+        XCTAssertNil(PhotoProcessing.metadata(in: try XCTUnwrap(store.data(noFix.record.id))).lat, "no fix, no position claimed")
+        // A picture that already has a time and position (a library pick) keeps them.
+        let own = try XCTUnwrap(PhotoProcessing.jpeg(from: picture(300, 200), metadata: PhotoMetadata(lat: -12.5, lon: 40.25, takenAt: at)))
+        let picked = try await support.add(questionKey: "pics", image: own)
+        let kept = PhotoProcessing.metadata(in: try XCTUnwrap(store.data(picked.record.id)))
+        XCTAssertEqual(try XCTUnwrap(kept.lat), -12.5, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(kept.lon), 40.25, accuracy: 0.0001)
+    }
+
+    func testAStampPutsTimeAndPositionOnThePicture() throws {
+        let fix = GpsFix(lat: 33.5, lon: -117.25, accuracyM: 4.2, fixAtMs: 0, elapsedMs: 0)
+        let lines = PhotoStamp.lines(capturedAt: Date(timeIntervalSince1970: 0), fix: fix)
+        XCTAssertEqual(lines, ["1970-01-01 00:00:00 UTC", "33.500000, -117.250000", "±4 m"])
+        XCTAssertEqual(PhotoStamp.lines(capturedAt: Date(timeIntervalSince1970: 0), fix: nil).count, 1)
+        let plain = try XCTUnwrap(PhotoProcessing.jpeg(from: picture(400, 300), metadata: PhotoMetadata()))
+        let burned = try XCTUnwrap(PhotoProcessing.jpeg(from: picture(400, 300), metadata: PhotoMetadata(), stampLines: lines))
+        XCTAssertNotEqual(plain, burned)
+        let size = try XCTUnwrap(PhotoProcessing.downsample(data: burned, maxEdge: 4000))
+        XCTAssertEqual(size.width, 400)
+    }
+
+    func testTheCameraTurnsTheDeviceOrientationIntoThePicturesOwn() {
+        XCTAssertEqual(CameraModel.orientation(.portrait), .portrait)
+        XCTAssertEqual(CameraModel.orientation(.landscapeLeft), .landscapeRight)
+        XCTAssertEqual(CameraModel.orientation(.landscapeRight), .landscapeLeft)
+        XCTAssertEqual(CameraModel.orientation(.faceUp), .portrait)
+    }
+
     func testBarcodeFormatsMapToTheSystemsTypes() {
         XCTAssertEqual(BarcodeFormats.types(for: ["qr"]), [.qr])
         XCTAssertEqual(Set(BarcodeFormats.types(for: ["EAN13", "qr", "nonsense"])), [.ean13, .qr])

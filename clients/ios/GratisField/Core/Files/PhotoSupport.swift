@@ -35,19 +35,55 @@ final class PhotoSupport {
         self.featureId = featureId
     }
 
-    /// Shrink, straighten and keep a picture for `questionKey`. Throws `UnreadablePhotoError` for bytes that are not
-    /// an image. The new row is held.
-    func add(questionKey: String, image: Data) async throws -> (record: BlobRecord, facts: BlobFacts) {
-        guard let jpeg = await Task.detached(priority: .userInitiated, operation: { PhotoProcessing.jpeg(from: image) }).value else {
+    /// Where a picture came from. A camera shot carries the live fix and the time it was taken; a library pick keeps
+    /// whatever time and position it already has, and is never copied back to the gallery.
+    enum Source {
+        case camera(fix: GpsFix?, takenAt: Date)
+        case library
+    }
+
+    /// What the device offers a photo: the live fix, the receiver, and the gallery copy switch. Set by the app.
+    struct Environment {
+        var liveFix: @MainActor () -> GpsFix? = { nil }
+        var hold: @MainActor () -> LocationHold? = { nil }
+        var copyToGallery: @MainActor () -> Bool = { false }
+    }
+
+    var environment = Environment()
+
+    /// Shrink, straighten and keep a picture for `questionKey`, with its time and position in EXIF. Throws
+    /// `UnreadablePhotoError` for bytes that are not an image. The new row is held. A camera shot is also copied to
+    /// the gallery when the person turned that on, after the app's own copy is safe; a failure of the copy never
+    /// loses the photo.
+    func add(questionKey: String, image: Data, source: Source = .library, stamp: Bool = false) async throws -> (record: BlobRecord, facts: BlobFacts) {
+        let meta: PhotoMetadata
+        let lines: [String]
+        var takenAt = Date()
+        var copyFix: GpsFix?
+        switch source {
+        case .camera(let fix, let at):
+            meta = PhotoMetadata(lat: fix?.lat, lon: fix?.lon, takenAt: at)
+            lines = stamp ? PhotoStamp.lines(capturedAt: at, fix: fix) : []
+            takenAt = at
+            copyFix = fix
+        case .library:
+            meta = PhotoProcessing.metadata(in: image)
+            lines = []
+            takenAt = meta.takenAt ?? takenAt
+        }
+        guard let jpeg = await Task.detached(priority: .userInitiated, operation: { PhotoProcessing.jpeg(from: image, metadata: meta, stampLines: lines) }).value else {
             throw UnreadablePhotoError()
         }
         let id = UUID().uuidString
         let now = QueueDrain.stamp(Date())
-        let name = "photo-\(String(id.prefix(8))).jpg"
+        let name = PhotoStamp.fileName(at: takenAt, id: id)
         let row = BlobRecord(id: id, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId,
                              fieldKey: questionKey, fileName: name, mimeType: "image/jpeg", sizeBytes: Int64(jpeg.count), capturedAt: now,
                              ownerUserId: scope.userId, portal: scope.portal, state: BlobStates.held)
         let saved = try await store.save(row, data: jpeg)
+        if case .camera = source, await environment.copyToGallery() {
+            await GalleryCopy.save(jpeg, takenAt: takenAt, fix: copyFix)
+        }
         return (saved, BlobFacts(fileName: saved.fileName, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes))
     }
 

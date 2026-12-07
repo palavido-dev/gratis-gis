@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import AVFoundation
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -10,6 +11,8 @@ struct PhotoQuestionView: View {
     let enabled: Bool
     let photos: PhotoSupport
     let questionKey: String
+    /// The most pictures the question takes; nil is no limit.
+    var maxCount: Int?
     /// The new list of ids and the device's facts about them.
     let onChange: ([String], [String: BlobFacts]) -> Void
 
@@ -32,9 +35,9 @@ struct PhotoQuestionView: View {
                 }
             }
             if let message { Text(verbatim: message).font(FieldFont.caption).foregroundStyle(Contour.danger) }
-            if enabled {
+            if enabled && remaining != 0 {
                 HStack(spacing: Spacing.s12) {
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    if AVCaptureDevice.default(for: .video) != nil {
                         Button { showCamera = true } label: { Label(String(localized: "form_add_photo"), systemImage: "camera") }
                             .buttonStyle(.bordered)
                     }
@@ -45,19 +48,20 @@ struct PhotoQuestionView: View {
         }
         .task(id: ids) { await loadThumbs() }
         .fullScreenCover(isPresented: $showCamera) {
-            CameraPicker { data in
-                showCamera = false
-                if let data { Task { await add([data]) } }
-            }
-            .ignoresSafeArea()
+            MultiShotCamera(initial: ids, maxCount: maxCount, photos: photos, questionKey: questionKey,
+                            onChange: { newIds, newFacts in onChange(newIds, newFacts) },
+                            done: { showCamera = false })
         }
         .sheet(isPresented: $showLibrary) {
-            LibraryPicker { datas in
+            LibraryPicker(selectionLimit: remaining ?? 0) { results in
                 showLibrary = false
-                if !datas.isEmpty { Task { await add(datas) } }
+                if !results.isEmpty { Task { await addPicked(results) } }
             }
         }
     }
+
+    /// How many more pictures fit; nil when the question has no limit.
+    private var remaining: Int? { maxCount.flatMap { $0 > 0 ? max(0, $0 - ids.count) : nil } }
 
     private func tile(_ id: String) -> some View {
         ZStack(alignment: .topTrailing) {
@@ -86,19 +90,24 @@ struct PhotoQuestionView: View {
         }
     }
 
-    private func add(_ images: [Data]) async {
+    /// Library picks are read and kept one at a time, so a dozen large pictures are never in memory together, and a
+    /// picture that cannot be read is reported instead of dropped silently.
+    private func addPicked(_ results: [PHPickerResult]) async {
         message = nil
         var next = ids
         var facts: [String: BlobFacts] = [:]
-        for data in images {
+        var failed = 0
+        for result in results {
+            guard let data = await LibraryPicker.load(result) else { failed += 1; continue }
             do {
                 let added = try await photos.add(questionKey: questionKey, image: data)
                 next.append(added.record.id)
                 facts[added.record.id] = added.facts
             } catch {
-                message = error.localizedDescription
+                failed += 1
             }
         }
+        if failed > 0 { message = String(localized: "form_photo_unreadable") }
         if next != ids { onChange(next, facts) }
     }
 
@@ -109,43 +118,18 @@ struct PhotoQuestionView: View {
     }
 }
 
-/// The camera, as the system's own picker. A cancelled capture returns nil.
-struct CameraPicker: UIViewControllerRepresentable {
-    let done: (Data?) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(done) }
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
-
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let done: (Data?) -> Void
-        init(_ done: @escaping (Data?) -> Void) { self.done = done }
-
-        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            done((info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 1))
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
-    }
-}
-
 /// The photo library, several pictures at once. Needs no permission: the system shows only what the person picks.
 struct LibraryPicker: UIViewControllerRepresentable {
-    let done: ([Data]) -> Void
+    /// 0 is no limit.
+    let selectionLimit: Int
+    let done: ([PHPickerResult]) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(done) }
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var config = PHPickerConfiguration()
         config.filter = .images
-        config.selectionLimit = 0
+        config.selectionLimit = selectionLimit
         let picker = PHPickerViewController(configuration: config)
         picker.delegate = context.coordinator
         return picker
@@ -153,22 +137,17 @@ struct LibraryPicker: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
 
-    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
-        let done: ([Data]) -> Void
-        init(_ done: @escaping ([Data]) -> Void) { self.done = done }
-
-        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            let group = DispatchGroup()
-            var datas: [(Int, Data)] = []
-            let lock = NSLock()
-            for (i, r) in results.enumerated() {
-                group.enter()
-                r.itemProvider.loadDataRepresentation(forTypeIdentifier: "public.image") { data, _ in
-                    if let data { lock.lock(); datas.append((i, data)); lock.unlock() }
-                    group.leave()
-                }
-            }
-            group.notify(queue: .main) { [done] in done(datas.sorted { $0.0 < $1.0 }.map(\.1)) }
+    /// The bytes of one pick, nil when it cannot be read.
+    static func load(_ result: PHPickerResult) async -> Data? {
+        await withCheckedContinuation { cont in
+            result.itemProvider.loadDataRepresentation(forTypeIdentifier: "public.image") { data, _ in cont.resume(returning: data) }
         }
+    }
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let done: ([PHPickerResult]) -> Void
+        init(_ done: @escaping ([PHPickerResult]) -> Void) { self.done = done }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) { done(results) }
     }
 }

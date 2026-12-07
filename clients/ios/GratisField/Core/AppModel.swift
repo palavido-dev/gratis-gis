@@ -150,7 +150,8 @@ final class AppModel: ObservableObject {
                       }) else { throw FormEngineError(message: "This layer is no longer on the device.") }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: placed.id,
                                              geometry: placed.geometry, fix: placed.fix)
-                return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                return await self.withPhotoEnvironment(model, settings: settings)
             },
             drafts: { [weak self] collectionId in
                 guard let self, let scope = await self.accountScope() else { return [] }
@@ -174,7 +175,8 @@ final class AppModel: ObservableObject {
                     collection: collection, layer: layer, scope: scope, featureId: draft.id,
                     geometry: draft.geometryJson.flatMap { JSONValue.parse($0) },
                     fix: draft.gpsFixJson.flatMap { JSONValue.parse($0) }.flatMap { GpsFix(engineJSON: $0) })
-                return try await FormCaptureModel.prepare(setup, db: db, engine: engine, draft: draft, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, draft: draft, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                return await self.withPhotoEnvironment(model, settings: settings)
             },
             discardDraft: { id in
                 // The files held for the feature go with it.
@@ -185,6 +187,22 @@ final class AppModel: ObservableObject {
             },
             syncSoon: { [weak self] in self?.syncSoon() },
             userRequiredM: { settings.gpsRequiredM })
+    }
+
+    /// Give a form's photos the live position, the receiver and the gallery copy switch.
+    private func withPhotoEnvironment(_ model: FormCaptureModel, settings: AppSettings) -> FormCaptureModel {
+        model.photos?.environment = PhotoSupport.Environment(
+            liveFix: { [location] in
+                // Never an old fix: it would put the wrong site on the picture.
+                guard let fix = location.fix, fix.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
+                return fix
+            },
+            hold: { [location] in
+                location.requestPermission()
+                return location.hold()
+            },
+            copyToGallery: { [settings] in settings.saveToGallery })
+        return model
     }
 
     /// The offline areas screen's model for one collection.

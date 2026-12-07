@@ -59,6 +59,10 @@ SPEC = re.compile(r'%(?:(\d+)\$)?([-#+ 0,(]*\d*(?:\.\d+)?)([sdf%])')
 LONE_PERCENT = re.compile(r'%(?!(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[sdf%])')
 
 
+# Strings whose last sentence is about Android only (the version it needs). iOS shows the rest.
+DROP_LAST_SENTENCE = {'account_save_gallery_hint'}
+
+
 def convert_specs(text: str) -> str:
     """%1$s -> %1$@, %2$d -> %2$lld, %.1f stays, %% stays. Anything else is an error."""
     if LONE_PERCENT.search(text.replace('%%', '')):
@@ -109,6 +113,8 @@ def load() -> dict:
             name = el.get('name')
             if el.tag == 'string':
                 value = text_of(el)
+                if name in DROP_LAST_SENTENCE:
+                    value = value.rsplit('. ', 1)[0] + '.'
             elif el.tag == 'plurals':
                 value = {i.get('quantity'): text_of(i) for i in el.findall('item')}
                 if 'other' not in value:
