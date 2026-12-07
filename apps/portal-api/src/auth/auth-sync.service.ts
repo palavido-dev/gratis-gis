@@ -10,7 +10,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { parseIntEnv } from '../common/env.js';
 import { isMultiTenant } from '../common/tenancy.js';
-import { currentHost, type RequestHost } from '../common/tenant-host.js';
+import { currentHost, hostRoutingEnabled, orgBaseUrl, type RequestHost } from '../common/tenant-host.js';
 import { normalizeOrgState, orgStateAllows } from '../org-state/org-state.js';
 import type { KeycloakClaims } from './jwt.strategy.js';
 import {
@@ -144,6 +144,27 @@ export function isMasterAdminAccount(
  * caller that some other org exists.
  */
 export const NOT_ATTACHED_MESSAGE = 'This account is not attached to an organization.';
+
+/**
+ * A signed-in login with no member row in the organization at this
+ * address. It is its own type because the guard must refuse it on a
+ * public route too (a credential of another org is never quietly
+ * treated as signed out), and the answer says which address to use.
+ * `signedInOrg` is only a hint taken from the token's own `org` claim
+ * when it has one; it grants nothing.
+ */
+export class NotAMemberHereException extends UnauthorizedException {
+  constructor(hostOrg: string, hint: string | undefined) {
+    super({
+      statusCode: 401,
+      code: 'org_mismatch',
+      message: NOT_ATTACHED_MESSAGE,
+      hostOrg,
+      ...(hint !== undefined ? { signedInOrg: hint } : {}),
+      ...(hint !== undefined && hostRoutingEnabled() ? { signedInOrgUrl: orgBaseUrl(hint) } : {}),
+    });
+  }
+}
 
 /** Sign-in refused because the org's state does not allow it (RB-12). */
 export const ORG_UNUSABLE_MESSAGE = 'This organization is not available right now.';
@@ -761,7 +782,7 @@ export class AuthSyncService {
               where: { orgId: org.id, subject: null, username: claims.preferred_username },
             }));
     }
-    if (!member) throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+    if (!member) throw new NotAMemberHereException(host.slug, claims.org);
 
     if (member.deletedAt !== null) {
       throw new UnauthorizedException('This account is deleted. Contact your organization admin.');
@@ -798,7 +819,7 @@ export class AuthSyncService {
           where: { id: member.id, subject: null },
           data,
         });
-        if (done.count !== 1) throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+        if (done.count !== 1) throw new NotAMemberHereException(host.slug, claims.org);
         row = { ...member, ...data };
       } else {
         row = await this.prisma.user.update({ where: { id: member.id }, data });

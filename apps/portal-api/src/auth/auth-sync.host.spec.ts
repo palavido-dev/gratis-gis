@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { UnauthorizedException } from '@nestjs/common';
 
-import { AuthSyncService, NOT_ATTACHED_MESSAGE } from './auth-sync.service.js';
+import { AuthSyncService, NOT_ATTACHED_MESSAGE, NotAMemberHereException } from './auth-sync.service.js';
 import { resetTenancyModeForTests } from '../common/tenancy.js';
 import { runWithHost } from '../common/tenant-host.js';
 import type { KeycloakClaims } from './jwt.strategy.js';
@@ -125,7 +125,13 @@ describe('principal by address', () => {
 
   it('refuses a login that has no member row here, with the unknown-org words', async () => {
     const { svc } = build([row({ orgId: 'org-a' })]);
-    await expect(runWithHost(HOST_B, () => svc.upsertFromClaims(claims()))).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+    const err = await runWithHost(HOST_B, () => svc.upsertFromClaims(claims())).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(NotAMemberHereException);
+    expect((err as NotAMemberHereException).getResponse()).toMatchObject({
+      code: 'org_mismatch',
+      hostOrg: 'beta',
+      message: NOT_ATTACHED_MESSAGE,
+    });
   });
 
   it('never creates a member row on sign-in', async () => {
