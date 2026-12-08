@@ -33,6 +33,12 @@ final class EngineTests: XCTestCase {
         return String(data: data, encoding: .utf8) ?? "?"
     }
 
+    private func sortingUnknownFields(_ value: Any) -> Any {
+        guard var o = value as? [String: Any], let list = o["unknownFields"] as? [String] else { return value }
+        o["unknownFields"] = list.sorted()
+        return o
+    }
+
     func testEngineReportsItself() throws {
         let e = try engine()
         XCTAssertGreaterThanOrEqual(e.info.engineVersion, 1)
@@ -101,7 +107,10 @@ final class EngineTests: XCTestCase {
             if let options = c["options"] { args["options"] = options }
             let actual = try ok(e.callBlocking("feature.validate", json(args)), "feature.validate (\(file.lastPathComponent))")
             let expected = try XCTUnwrap(c["expected"])
-            if canonical(expected) != canonical(actual) {
+            // Foundation reads a JSON object into an unordered dictionary, so the order the keys went into the engine
+            // in is lost here; `unknownFields` follows that order, so it is compared as a set (the other three engines
+            // read the case's own text and keep the order).
+            if canonical(sortingUnknownFields(expected)) != canonical(sortingUnknownFields(actual)) {
                 failures.append("\(file.lastPathComponent) differs\n  expected \((try? json(expected)) ?? "?")\n  actual   \((try? json(actual)) ?? "?")")
             }
         }
