@@ -21,6 +21,7 @@
     <string name="map_pill_back_online">Back online</string>
     <string name="map_pill_back_online_hint">Back online. Tap to see it live.</string>
     <string name="map_pill_copy_lost">Connection lost. Using the copy on this phone.</string>
+    <string name="map_live_unreachable">Couldn\'t reach the portal. Staying on the copy on this phone.</string>
     <string name="map_online_only_failed">Could not load this collection from the portal. Check the connection and pick it again.</string>
     <string name="map_more">More</string>
 </resources>

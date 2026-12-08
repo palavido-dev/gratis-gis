@@ -21,6 +21,14 @@ final class MapViewModel: ObservableObject {
     let compass = CompassModel()
     /// A one-off camera move from a control (Locate, the compass); the view acts on each new one once.
     @Published private(set) var cameraCommand: CameraCommand?
+    /// A downloaded collection is shown from the portal instead of its copy on the phone.
+    @Published private(set) var viewLive = false
+    /// The connection was lost on this visit and the map moved to the copy by itself. When it returns the map stays on
+    /// the copy (it never jumps mid-edit) and the pill offers to go back live.
+    @Published private(set) var lostConnection = false
+    /// Going live was tried and the portal did not answer; the map stayed on the copy.
+    @Published private(set) var liveUnreachable = false
+    private var wasOnline: Bool?
 
     struct CameraCommand: Equatable {
         enum Kind: Equatable { case center(LatLon), resetNorth }
@@ -39,11 +47,15 @@ final class MapViewModel: ObservableObject {
     private let repository: MapRepository
     /// Fetch a collection's layers and forms when it is not on the device, so it can be captured into live.
     private let provision: (String) async -> Void
+    /// Asks whether the portal answers before the map goes live.
+    private let reachPortal: (String) async -> Bool
 
-    init(collectionId: String, repository: MapRepository, provision: @escaping (String) async -> Void = { _ in }) {
+    init(collectionId: String, repository: MapRepository, provision: @escaping (String) async -> Void = { _ in },
+         reachPortal: ((String) async -> Bool)? = nil) {
         self.collectionId = collectionId
         self.repository = repository
         self.provision = provision
+        self.reachPortal = reachPortal ?? { id in await repository.canReachPortal(collectionId: id) }
     }
 
     func load() async {
@@ -63,8 +75,33 @@ final class MapViewModel: ObservableObject {
 
     /// Read the collection again (a queued insert now draws) without touching which layers are on.
     func reloadContent() async {
-        guard let content = await repository.load(collectionId: collectionId) else { return }
+        guard let content = await repository.load(collectionId: collectionId, viewLive: viewLive) else { return }
         state = .ready(content)
+    }
+
+    /// The pill's flip between the portal's live data and the copy on the phone.
+    func setViewLive(_ on: Bool) async {
+        guard viewLive != on else { return }
+        liveUnreachable = false
+        if on {
+            // A signal is not a data path: stay on the copy, and say so, when the portal does not answer.
+            guard await reachPortal(collectionId) else {
+                liveUnreachable = true
+                return
+            }
+            lostConnection = false
+        }
+        viewLive = on
+        await reloadContent()
+    }
+
+    /// The network came or went. Only a drop during this visit counts as a loss (one that starts offline does not); the
+    /// map goes to the copy on the phone by itself and stays there when the connection returns.
+    func connectionChanged(online: Bool) async {
+        defer { wasOnline = online }
+        guard !online else { return }
+        if wasOnline == true { lostConnection = true }
+        if viewLive { await setViewLive(false) }
     }
 
     /// Pick a basemap from the library. Picking the web map's own clears the pick: it is what draws when
@@ -162,14 +199,9 @@ struct MapScreen: View {
                     thumbStack
                     captureLayer
                     VStack(spacing: Spacing.s8) {
-                        if content.onlineOnly {
-                            // Drawn from the portal: a tap goes to the collection page, where it can be taken offline.
-                            Button { router.push(.collection(id: content.collectionId)) } label: {
-                                StatusChip(text: "map_pill_live", tone: .info, icon: FieldIcons.cloudDownload)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint(Text("map_pill_live_to_download"))
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        modePill(content)
+                        if model.liveUnreachable {
+                            Banner("map_live_unreachable", tone: .warn, icon: FieldIcons.cloudOff)
                         }
                         if choice == .noBasemapHere {
                             Banner("map_no_basemap_here", tone: .info, icon: FieldIcons.map)
@@ -309,6 +341,10 @@ struct MapScreen: View {
             await model.load()
             await startCapture()
             await loadDrafts()
+            await model.connectionChanged(online: connectivity.online)
+        }
+        .onChange(of: connectivity.online) { online in
+            Task { await model.connectionChanged(online: online) }
         }
         // The receiver is read only while the map is on screen and the app is in front.
         .onAppear { takeLocation() }
@@ -319,6 +355,31 @@ struct MapScreen: View {
         // A pass of the outbox finished: sent features are now cached ones, so the map reads again.
         .onChange(of: app.syncGeneration) { _ in
             Task { await model.reloadContent() }
+        }
+    }
+
+    /// Live or offline copy: what the map is drawn from, and a tap flips it (or opens the page that downloads it).
+    @ViewBuilder
+    private func modePill(_ content: MapContent) -> some View {
+        let pill = MapPill.of(online: connectivity.online, live: content.onlineOnly, downloaded: content.downloaded,
+                              lostConnection: model.lostConnection)
+        if let pill {
+            Button { pillTapped(pill, content) } label: {
+                StatusChip(text: LocalizedStringKey(pill.label), tone: pill.tone, icon: pill.live ? FieldIcons.cloudDownload : FieldIcons.cloudOff)
+            }
+            .buttonStyle(.plain)
+            .disabled(pill.tap == .none)
+            .accessibilityHint(Text(LocalizedStringKey(pill.hint)))
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func pillTapped(_ pill: MapPill, _ content: MapContent) {
+        switch pill.tap {
+        case .openCollection: router.push(.collection(id: content.collectionId))
+        case .showCopy: Task { await model.setViewLive(false) }
+        case .showLive: Task { await model.setViewLive(true) }
+        case .none: break
         }
     }
 

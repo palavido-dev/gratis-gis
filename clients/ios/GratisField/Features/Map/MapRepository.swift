@@ -32,7 +32,8 @@ final class MapRepository {
         return rows.filter { $0.downloadedAt != nil && account.ownsCollection($0) }
     }
 
-    func load(collectionId: String) async -> MapContent? {
+    /// `viewLive` shows a downloaded collection from the portal's tiles instead of its copy on the phone.
+    func load(collectionId: String, viewLive: Bool = false) async -> MapContent? {
         guard let account = await scope(), let collection = try? await db.collection(id: collectionId),
               account.ownsCollection(collection) else { return nil }
         let layerRows = (try? await db.layers(collectionId: collectionId)) ?? []
@@ -59,7 +60,7 @@ final class MapRepository {
         var geoJson: [String: String] = [:]
         var sampled: [JSONValue] = []
         // Never downloaded (only provisioned for capture): the layers draw from the portal's tiles, not the database.
-        let live = collection.downloadedAt == nil && apiBase() != nil
+        let live = (collection.downloadedAt == nil || viewLive) && apiBase() != nil
         for spec in layers {
             let stored = live ? [] : ((try? await db.features(collectionId: collectionId, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey)) ?? [])
             let rows = stored.filter { !deleted.contains($0.globalId) }
@@ -95,7 +96,17 @@ final class MapRepository {
         }
         return MapContent(collectionId: collectionId, title: collection.title, layers: layers, geoJson: geoJson, packages: packages,
                           onlineBasemap: descriptor.basemap, onlineBasemapId: descriptor.basemapItemId, mapId: collection.mapId,
-                          basemapOptions: descriptor.options, bounds: bounds, vectorTiles: tiles)
+                          basemapOptions: descriptor.options, bounds: bounds, vectorTiles: tiles,
+                          downloaded: collection.downloadedAt != nil)
+    }
+
+    /// Whether the portal answers, asked with one quick authed read of the collection's first data layer. Going live
+    /// shows nothing but blank layers when the phone has a signal and no data path, so the switch asks first.
+    func canReachPortal(collectionId: String) async -> Bool {
+        guard let api = portal(), let layers = try? await db.layers(collectionId: collectionId),
+              let dataLayerId = layers.first?.dataLayerId else { return false }
+        let item: ItemSummary? = await Self.withTimeout(Self.fetchTimeout) { try await api.getItem(id: dataLayerId) }
+        return item != nil
     }
 
     /// `GET /api/items/{id}/layers/{key}/tile/{z}/{x}/{y}.mvt`, the portal's per-layer vector tile route. The ids are

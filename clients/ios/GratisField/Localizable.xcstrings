@@ -12465,6 +12465,41 @@
         }
       }
     },
+    "map_live_unreachable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't reach the portal. Staying on the copy on this phone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de joindre le portail. La copie de ce téléphone reste utilisée."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo conectar con el portal. Se sigue usando la copia de este teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Portal ist nicht erreichbar. Die Kopie auf diesem Telefon bleibt in Gebrauch."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível alcançar o portal. Continuando com a cópia neste telefone."
+          }
+        }
+      }
+    },
     "map_loading": {
       "extractionState": "manual",
       "localizations": {
