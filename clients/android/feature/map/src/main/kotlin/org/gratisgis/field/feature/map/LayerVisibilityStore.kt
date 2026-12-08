@@ -12,6 +12,9 @@ interface LayerVisibilityStore {
   fun overrides(collectionId: String): Map<String, Boolean>
 
   fun save(collectionId: String, overrides: Map<String, Boolean>)
+
+  /** Forgets every collection's choices, for sign-out: the next person on this device starts from the defaults. */
+  fun clearAll()
 }
 
 /** The starting state of a collection's layers: each layer's default, then the user's remembered choices on top. */
@@ -36,6 +39,10 @@ class PrefsLayerVisibilityStore(context: Context) : LayerVisibilityStore {
     if (overrides.isEmpty()) edit.remove(key(collectionId))
     else edit.putStringSet(key(collectionId), overrides.map { (id, on) -> "$id=${if (on) 1 else 0}" }.toSet())
     edit.apply()
+  }
+
+  override fun clearAll() {
+    prefs.edit().clear().apply()
   }
 
   private fun key(collectionId: String) = "c.$collectionId"
