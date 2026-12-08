@@ -65,7 +65,8 @@ fun SubmissionsScreen(
   val blobs by remember { app.db.blobs().observeEvery() }.collectAsStateWithLifecycle(initialValue = emptyList())
   val labels by produceState(emptyMap<String, String>(), collectionId) {
     value = withContext(Dispatchers.IO) {
-      app.db.layers().forCollection(collectionId).associate { "${it.dataLayerId}/${it.layerKey}" to it.label }
+      val mapNames = app.mapRepository.layerNames(collectionId)
+      app.db.layers().forCollection(collectionId).associate { "${it.dataLayerId}/${it.layerKey}" to (mapNames["${it.dataLayerId}/${it.layerKey}"] ?: it.label) }
     }
   }
   // Only what was added: an edit or a delete of a record is not a submission.

@@ -61,7 +61,10 @@ fun RecentSheet(
   val blobs by remember { app.db.blobs().observeEvery() }.collectAsStateWithLifecycle(initialValue = emptyList())
   val labels by produceState(emptyMap<String, String>(), collectionId) {
     value = withContext(Dispatchers.IO) {
-      collectionId?.let { id -> app.db.layers().forCollection(id).associate { "${it.dataLayerId}/${it.layerKey}" to it.label } }.orEmpty()
+      collectionId?.let { id ->
+        val mapNames = app.mapRepository.layerNames(id)
+        app.db.layers().forCollection(id).associate { "${it.dataLayerId}/${it.layerKey}" to (mapNames["${it.dataLayerId}/${it.layerKey}"] ?: it.label) }
+      }.orEmpty()
     }
   }
   val plain = remember(saved, queue, blobs, labels) {
