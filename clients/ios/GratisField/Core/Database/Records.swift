@@ -241,13 +241,13 @@ struct SubmissionRecord: Codable, Equatable, FetchableRecord, PersistableRecord 
         let id = idOf(row.collectionId, row.dataLayerId, row.layerKey, row.globalId)
         let before = try SubmissionRecord.fetchOne(db, key: id)
         let middle = Self.centre(of: row.geometryJson.flatMap { JSONValue.parse($0) })
-        let stamp = stamp(now)
+        let at = Self.stamp(now)
         try SubmissionRecord(
             id: id, collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId,
             // An insert edited again is still an insert: it is new work.
-            op: before?.op == "insert" && row.op == "update" ? "insert" : row.op, at: stamp,
+            op: before?.op == "insert" && row.op == "update" ? "insert" : row.op, at: at,
             lat: middle?.lat ?? before?.lat, lon: middle?.lon ?? before?.lon, ownerUserId: row.ownerUserId, portal: row.portal).save(db)
-        let cutoff = stamp(now.addingTimeInterval(-Double(keepDays) * 86_400))
+        let cutoff = Self.stamp(now.addingTimeInterval(-Double(keepDays) * 86_400))
         try db.execute(sql: "DELETE FROM submission WHERE at < ?", arguments: [cutoff])
     }
 }
