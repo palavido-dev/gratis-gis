@@ -63,8 +63,13 @@ struct MoveOverlay: View {
             let hasVertex = model.edit.selected != nil
             HStack(spacing: Spacing.s8) {
                 if !model.isPoint {
-                    Button { model.pick(at: center) } label: { Text("move_pick").frame(maxWidth: .infinity) }
-                        .buttonStyle(hasVertex ? .bordered : .borderedProminent)
+                    if hasVertex {
+                        Button { model.pick(at: center) } label: { Text("move_pick").frame(maxWidth: .infinity) }
+                            .buttonStyle(.bordered)
+                    } else {
+                        Button { model.pick(at: center) } label: { Text("move_pick").frame(maxWidth: .infinity) }
+                            .buttonStyle(.borderedProminent)
+                    }
                 }
                 Button { model.moveHere(at: center) } label: { Text("move_here").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).disabled(!hasVertex)
