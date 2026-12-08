@@ -420,6 +420,17 @@ final class OfflineDownloader {
                 }
             }
         }
+        // The collection's related-table links, kept for the details sheet. An item that could not be read leaves what
+        // is stored alone, so a poor link never forgets a relationship.
+        if unreachable.isEmpty {
+            var links: [RelatedLink] = []
+            for item in refs.compactMap({ items[$0.dataLayerId] }).uniqueIds() {
+                guard let data = item.data, data["version"]?.intValue == 3, let sublayers = data["layers"]?.arrayValue else { continue }
+                links += RelatedLinks.fromDataLayer(dataLayerId: item.id, sublayers: sublayers)
+            }
+            try await db.upsert(FormRecord(id: RelatedLinks.key(collection.id), schemaJson: RelatedLinks.encode(links),
+                                           requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
+        }
         var out: [LayerRecord] = []
         var seen = Set<String>()
         for ref in refs {
@@ -454,5 +465,13 @@ final class OfflineDownloader {
                 attachmentsEnabled: sub["attachmentsEnabled"]?.boolValue != false))
         }
         return out
+    }
+}
+
+private extension Array where Element == ItemSummary {
+    /// The items once each, in order.
+    func uniqueIds() -> [ItemSummary] {
+        var seen = Set<String>()
+        return filter { seen.insert($0.id).inserted }
     }
 }

@@ -230,7 +230,12 @@ final class AppModel: ObservableObject {
                                                  properties: props, geometry: geometry, queued: queued != nil)
                 built.layerId = layerId
                 if let scope = await self?.accountScope() {
-                    built.canDelete = EditRules.mayEdit(layer: layer, properties: props, queued: queued != nil, userId: scope.userId)
+                    let collectionRow = try? await db.collection(id: collectionId)
+                    let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
+                    let linkRow = try? await db.form(id: RelatedLinks.key(collectionId))
+                    let links = RelatedLinks.decode(linkRow)
+                    built.canDelete = EditRules.mayDelete(layer: layer, properties: props, queued: queued != nil, userId: scope.userId,
+                                                          collectionData: collectionData, links: links)
                 }
                 return built
             },

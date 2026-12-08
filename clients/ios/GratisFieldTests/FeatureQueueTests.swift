@@ -113,18 +113,79 @@ final class FeatureQueueTests: XCTestCase {
         XCTAssertEqual(result, .queued)
     }
 
+    private func layer(_ policy: String, addable: Bool = true, layerKey: String = "pts") -> LayerRecord {
+        LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: layerKey, label: "Pts", geometryType: "Point", fieldsJson: "[]",
+                    schemaHash: "h", editingPolicy: policy, addable: addable, boundFormItemId: nil, syncVersion: nil, syncBboxJson: nil)
+    }
+
     func testOwnRowsOnlyLayersOfferEditsOnlyOnTheUsersOwnFeatures() {
-        func layer(_ policy: String, addable: Bool = true) -> LayerRecord {
-            LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", label: "Pts", geometryType: "Point", fieldsJson: "[]",
-                        schemaHash: "h", editingPolicy: policy, addable: addable, boundFormItemId: nil, syncVersion: nil, syncBboxJson: nil)
-        }
-        let mine = JSONValue.parse(#"{"_created_by":"u1"}"#)
-        let theirs = JSONValue.parse(#"{"_created_by":"u2"}"#)
+        let mine = JSONValue.parse(#"{"_created_by":"u1","_created_at":"2026-12-09T12:00:00Z"}"#)
+        let theirs = JSONValue.parse(#"{"_created_by":"u2","_created_at":"2026-12-09T12:00:00Z"}"#)
         XCTAssertTrue(EditRules.mayEdit(layer: layer("all-rows"), properties: theirs, queued: false, userId: "u1"))
         XCTAssertFalse(EditRules.mayEdit(layer: layer("all-rows", addable: false), properties: mine, queued: false, userId: "u1"))
         XCTAssertTrue(EditRules.mayEdit(layer: layer("own-rows-only"), properties: mine, queued: false, userId: "u1"))
         XCTAssertFalse(EditRules.mayEdit(layer: layer("own-rows-only"), properties: theirs, queued: false, userId: "u1"))
         XCTAssertTrue(EditRules.mayEdit(layer: layer("own-rows-only"), properties: nil, queued: true, userId: "u1"))
+    }
+
+    func testACollectionsOwnEditWindowClosesEditsOnceItHasRunOut() {
+        let now = Date(timeIntervalSince1970: 1_796_000_000) // 2026-11-30
+        let old = JSONValue.parse(#"{"_created_by":"u1","_created_at":"2026-11-01T00:00:00Z"}"#)
+        let fresh = JSONValue.parse(#"{"_created_by":"u1","_created_at":"2026-11-29T12:00:00Z"}"#)
+        let week = JSONValue.parse(#"{"ownEditWindow":"P7D"}"#)
+        XCTAssertFalse(EditRules.mayEdit(layer: layer("own-rows-only"), properties: old, queued: false, userId: "u1", collectionData: week, now: now))
+        XCTAssertTrue(EditRules.mayEdit(layer: layer("own-rows-only"), properties: fresh, queued: false, userId: "u1", collectionData: week, now: now))
+        XCTAssertTrue(EditRules.mayEdit(layer: layer("own-rows-only"), properties: old, queued: false, userId: "u1", collectionData: JSONValue.parse("{}"), now: now),
+                      "no window set means no limit")
+    }
+
+    func testDeleteIsNotOfferedOnTheParentEndOfARelationshipOrWhenNoLinksAreKnown() {
+        let parent = layer("all-rows", layerKey: "sites")
+        let cascade = [RelatedLink(dataLayerId: "dl", childLayerKey: "visits", parentLayerKey: "sites", fkColumn: "site", recordName: "Visit", label: "Visits")]
+        let keep = [RelatedLink(dataLayerId: "dl", childLayerKey: "visits", parentLayerKey: "sites", fkColumn: "site", recordName: "Visit", label: "Visits",
+                                onParentDelete: "keep")]
+        func may(_ links: [RelatedLink]?) -> Bool {
+            EditRules.mayDelete(layer: parent, properties: nil, queued: true, userId: "u1", collectionData: nil, links: links)
+        }
+        XCTAssertFalse(may(cascade))
+        XCTAssertTrue(may(keep), "a keep rule leaves the records alone")
+        XCTAssertTrue(may([]))
+        XCTAssertFalse(may(nil), "a collection downloaded before links were kept: nothing is known")
+    }
+
+    func testRelatedLinksComeFromTheDataLayersSublayers() throws {
+        let sublayers = try XCTUnwrap(JSONValue.parse("""
+        [{"id":"sites","geometryType":"Point","label":"Sites"},
+         {"id":"visits","label":"Visits","parentFkColumn":"site","parentLayerId":"sites","recordName":"Visit","onParentDelete":"block"},
+         {"id":"odd","parentFkColumn":"bad column"}]
+        """)?.arrayValue)
+        let links = RelatedLinks.fromDataLayer(dataLayerId: "dl", sublayers: sublayers)
+        XCTAssertEqual(links.count, 1)
+        XCTAssertEqual(links[0].childLayerKey, "visits")
+        XCTAssertEqual(links[0].parentLayerKey, "sites")
+        XCTAssertEqual(links[0].onParentDelete, "block")
+        XCTAssertEqual(RelatedLinks.cascadesFrom(links, dataLayerId: "dl", layerKey: "sites").count, 1)
+        XCTAssertEqual(RelatedLinks.cascadesFrom(links, dataLayerId: "dl", layerKey: "visits").count, 0)
+        XCTAssertEqual(RelatedLinks.decode(FormRecord(id: "related:c1", schemaJson: RelatedLinks.encode(links), requiredEngineVersion: nil, cachedAt: "t")), links)
+        XCTAssertNil(RelatedLinks.decode(nil))
+    }
+
+    func testTheOwnEditWindowReadsLikeAndroids() {
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        func props(_ text: String) -> [String: JSONValue] { JSONValue.parse(text)?.objectValue ?? [:] }
+        XCTAssertEqual(OwnEditWindow.windowOf(JSONValue.parse("{}")), OwnEditWindow.unlimited)
+        XCTAssertEqual(OwnEditWindow.windowOf(JSONValue.parse(#"{"ownEditWindow":"P7D"}"#)), "P7D")
+        XCTAssertNil(OwnEditWindow.windowOf(JSONValue.parse(#"{"ownEditWindow":null}"#)))
+        XCTAssertEqual(OwnEditWindow.windowOf(JSONValue.parse(#"{"ownEditWindow":"soon"}"#)), OwnEditWindow.unlimited)
+        XCTAssertEqual(OwnEditWindow.of(properties: props(#"{"_edit_window_remaining_ms":0}"#), window: "P30D", layerLimitsToOwnRows: false, now: now), .closed)
+        XCTAssertEqual(OwnEditWindow.of(properties: props(#"{"_created_at":"2020-01-01T00:00:00Z"}"#), window: "P7D", layerLimitsToOwnRows: false, now: now), .unlimited)
+        XCTAssertEqual(OwnEditWindow.of(properties: props("{}"), window: "P7D", layerLimitsToOwnRows: true, now: now, userId: "u1"), .closed)
+        XCTAssertEqual(OwnEditWindow.of(properties: props(#"{"_created_at":"2026-11-29T12:00:00Z"}"#), window: nil, layerLimitsToOwnRows: true, now: now), .closed)
+        XCTAssertEqual(OwnEditWindow.of(properties: props(#"{"_edit_window_remaining_ms":5}"#), window: "P7D", layerLimitsToOwnRows: false, now: now), .unlimited,
+                       "a marked feature with no creation time is left to the server")
+        let jan31 = SubmissionRecord.stampDate("2027-01-31T00:00:00Z")!
+        XCTAssertEqual(OwnEditWindow.end(from: jan31, "P1M"), SubmissionRecord.stampDate("2027-02-28T00:00:00Z"), "months clamp to the end of a short month")
+        XCTAssertNil(OwnEditWindow.end(from: jan31, "soon"))
     }
 
     // MARK: the drain
