@@ -338,7 +338,7 @@ struct MapScreen: View {
                               },
                               onClose: { previewDraft = nil })
                 .presentationDetents([.height(220), .medium])
-                .presentationBackgroundInteraction(.enabled(upThrough: .height(220)))
+                .mapStaysTouchable(upThrough: .height(220))
         }
         .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } }), onDismiss: { detailsSheetLeft() }) { phase in
             switch phase {
@@ -1125,4 +1125,13 @@ final class CompassModel: ObservableObject {
 struct PlacingBarHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+
+private extension View {
+    /// Lets the map behind a short sheet keep taking touches, where the system allows it (iOS 16.4 and later).
+    @ViewBuilder
+    func mapStaysTouchable(upThrough detent: PresentationDetent) -> some View {
+        if #available(iOS 16.4, *) { presentationBackgroundInteraction(.enabled(upThrough: detent)) } else { self }
+    }
 }
