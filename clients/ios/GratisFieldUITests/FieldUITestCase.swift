@@ -93,6 +93,17 @@ class FieldUITestCase: XCTestCase {
 
     // MARK: evidence
 
+    /// A line for `result.txt` (the CI summary appends `notes.txt`), for things a green run should still show.
+    func note(_ line: String) {
+        let url = URL(fileURLWithPath: "\(Self.shotsDir)/notes.txt")
+        let text = "\(String(describing: type(of: self))): \(line)\n"
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile(); handle.write(Data(text.utf8)); try? handle.close()
+        } else {
+            try? text.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
     /// Save the screen as `NN-<name>.png` plus a text dump of the element tree beside it, and attach it to the result.
     func shot(_ name: String) {
         shotCount += 1

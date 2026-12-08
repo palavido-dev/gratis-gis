@@ -280,6 +280,9 @@ jobs:
             echo "iOS UI tests, $(date -u +%Y-%m-%dT%H:%M:%SZ), commit ${GITHUB_SHA}"
             grep -E "Test Case .* (passed|failed)|error:|Executed [0-9]+ tests" "$RUNNER_TEMP/ui-test.log" || true
             echo
+            echo "Notes from the tests (a green run can still carry warnings):"
+            cat /tmp/gratisgis-ui-shots/notes.txt 2>/dev/null || echo "(none)"
+            echo
             echo "Portal requests seen:"
             curl -sS --cacert "$RUNNER_TEMP/fixture/cert.pem" https://localhost:8443/__fixture/requests | head -c 6000 || true
           } > /tmp/gratisgis-ui-shots/result.txt

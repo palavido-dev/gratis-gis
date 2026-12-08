@@ -42,13 +42,17 @@ final class FieldFlowTests: FieldUITestCase {
         // window it sits at about (30, 408) when the map shows the whole world.
         let point = app.coordinate(withNormalizedOffset: CGVector(dx: 30.0 / 402.0, dy: 408.0 / 874.0))
         var opened = false
+        var tapsNeeded = 0
         // The point may not be drawn yet on a slow runner: tap, wait, and tap again.
         for attempt in 1...3 where !opened {
+            tapsNeeded = attempt
             point.tap()
             opened = app.staticTexts["Pool A"].waitForExistence(timeout: 10)
             shot("after-tap-\(attempt)")
         }
         XCTAssertTrue(opened, "the details sheet for Pool A did not open")
+        // A pass that needed a second tap is not a clean pass: say so in result.txt, so a "taps do nothing" bug cannot hide here.
+        if tapsNeeded > 1 { note("WARNING: the feature tap needed \(tapsNeeded) attempts to open the details sheet. The first tap did nothing; check whether the point was drawn yet or whether taps are broken.") }
     }
 
     /// Known bug: the form does not show the layer's Attachments section when the layer allows attachments.
