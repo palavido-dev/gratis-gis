@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import XCTest
+
+/// The field flows a person walks, driven through the real app in the simulator against the fixture portal.
+///
+/// A test that covers a bug we know about is wrapped in `XCTExpectFailure(strict: false)`: while the bug is open
+/// the failure is expected and the run stays green, and when the fix lands the test simply passes. Delete the
+/// wrapper then. Each wrapper names the bug, so the list of known gaps is greppable.
+///
+/// The simulator has no camera and no real GPS, so photos and receiver accuracy still need a phone.
+final class FieldFlowTests: FieldUITestCase {
+
+    func testSignInReachesTheCollectionsList() {
+        launchAndSignIn()
+        // Discovery, the token exchange and the collections list all went through the portal.
+        let paths = FixtureHooks.requests().map(\.path)
+        XCTAssertTrue(paths.contains { $0.hasSuffix("/openid-connect/token") }, "no token request reached the portal: \(paths)")
+        XCTAssertTrue(paths.contains("/api/items"), "the collections list was never requested: \(paths)")
+    }
+
+    func testOpeningACollectionThatIsNotDownloadedShowsTheLiveMap() {
+        launchAndSignIn()
+        openMap()
+        XCTAssertTrue(waitFor(app.buttons["Live"], 15), "the map should say it is live from the portal")
+        // The layer tiles are requested from the portal, not read from the phone.
+        let tiles = FixtureHooks.requests().filter { $0.path.contains("/tile/") }
+        XCTAssertFalse(tiles.isEmpty, "the live map never asked the portal for a tile")
+    }
+
+    /// Known bug: on a phone, tapping a feature on the live map does nothing (PR #1273).
+    func testTappingAFeatureOnTheLiveMapOpensItsDetails() {
+        launchAndSignIn()
+        openMap()
+        // Centre the camera on the one point, so the tap goes where it is drawn.
+        app.buttons["Layers"].tap()
+        let zoom = app.buttons["Zoom to Sample points"]
+        XCTAssertTrue(waitFor(zoom, 10), "the Layers sheet has no zoom button for Sample points")
+        zoom.tap()
+        sleep(5)
+        shot("centred-on-point")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        shot("after-tap")
+        XCTExpectFailure("Tapping a feature on the live map shows nothing on a phone (PR #1273)", strict: false) {
+            XCTAssertTrue(app.staticTexts["Pool A"].waitForExistence(timeout: 10), "the details sheet for Pool A did not open")
+        }
+    }
+
+    /// Known bug: the form does not show the layer's Attachments section when the layer allows attachments.
+    func testTheFormShowsTheAttachmentsSectionWhenTheLayerAllowsAttachments() {
+        launchAndSignIn()
+        openMap()
+        startPointForm()
+        XCTExpectFailure("The form has no Attachments (Photos) section for a layer whose attachments flag is on", strict: false) {
+            XCTAssertTrue(app.staticTexts["Photos"].waitForExistence(timeout: 5), "no Photos section in the form")
+        }
+    }
+
+    func testALayerSwitchedOffStaysOffAfterATripToTheOutbox() {
+        launchAndSignIn()
+        openMap()
+        app.buttons["Layers"].tap()
+        let lines = app.switches["Sample lines"]
+        XCTAssertTrue(waitFor(lines, 10), "the Layers sheet has no switch for Sample lines")
+        XCTAssertEqual(lines.value as? String, "1", "Sample lines should start on")
+        lines.tap()
+        XCTAssertEqual(lines.value as? String, "0", "the switch did not turn off")
+        shot("lines-off")
+        app.buttons["OK"].tap()
+
+        app.buttons["More"].tap()
+        let outbox = app.buttons["Outbox"]
+        XCTAssertTrue(waitFor(outbox, 10), "the More menu has no Outbox")
+        outbox.tap()
+        XCTAssertTrue(waitFor(app.staticTexts["Nothing waiting"], 15), "the Outbox did not open")
+        shot("outbox")
+        app.buttons["Back"].firstMatch.tap()
+
+        XCTAssertTrue(waitFor(element("capture.add"), 15), "did not return to the map")
+        app.buttons["Layers"].tap()
+        let after = app.switches["Sample lines"]
+        XCTAssertTrue(waitFor(after, 10))
+        shot("lines-after-outbox")
+        XCTAssertEqual(after.value as? String, "0", "Sample lines came back on after a trip to the Outbox")
+    }
+
+    func testAFeatureSubmittedWhileTheOutboxCannotSendWaitsThereAndGoesOutOnSync() {
+        launchAndSignIn()
+        openMap()
+        // The portal refuses the first insert, so the record has to wait in the Outbox.
+        FixtureHooks.call("fail", query: "path=/layers/points/features&status=503&times=1")
+        startPointForm()
+        let name = app.textFields.firstMatch
+        if name.exists { name.tap(); name.typeText("UI test point") }
+        shot("form-filled")
+        app.buttons["Submit"].tap()
+        XCTAssertTrue(waitFor(element("capture.add"), 30), "the form did not close after Submit")
+        shot("after-submit")
+
+        app.buttons["More"].tap()
+        app.buttons["Outbox"].tap()
+        XCTAssertTrue(waitFor(app.staticTexts["Outbox"], 15))
+        sleep(2)
+        shot("outbox-waiting")
+        XCTAssertFalse(app.staticTexts["Nothing waiting"].exists, "the refused record should be waiting in the Outbox")
+
+        // Send it (Sync now when it is waiting, Retry when the refusal parked it).
+        let sync = button(startingWith: "Sync now")
+        let retry = app.buttons["Retry"]
+        if sync.exists && sync.isEnabled { sync.tap() } else if retry.exists { retry.tap() }
+        XCTAssertTrue(waitFor(app.staticTexts["Nothing waiting"], 45), "the record never left the Outbox")
+        shot("outbox-sent")
+        XCTAssertGreaterThanOrEqual(FixtureHooks.featurePosts().accepted, 1, "the portal never accepted the record")
+    }
+}

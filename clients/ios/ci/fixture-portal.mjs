@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The fixture portal for the iOS simulator UI tests: a tiny HTTPS server that answers the routes the
+// field app uses with the same recorded JSON the Android emulator tests use
+// (clients/android/core/testing/src/main/resources/fixtures). It mirrors FixturePortal.kt, so the two
+// clients are tested against one portal. No dependencies; plain Node.
+//
+//   node fixture-portal.mjs --cert cert.pem --key key.pem [--port 8443]
+//
+// Test hooks, for the XCUITest runner (not part of the portal):
+//   GET  /__fixture/requests   every portal request so far, as JSON
+//   POST /__fixture/reset      clear that log
+//   POST /__fixture/fail?path=<fragment>&status=500&times=1   refuse the next matching requests
+//   POST /__fixture/set?attachments=<n>   how many attachments every feature reports having
+import { createServer } from 'node:https';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const args = Object.fromEntries(
+  process.argv.slice(2).reduce((out, a, i, all) => (a.startsWith('--') ? [...out, [a.slice(2), all[i + 1]]] : out), []),
+);
+const port = Number(args.port ?? 8443);
+const base = args.base ?? `https://localhost:${port}`;
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtures = join(here, '..', '..', 'android', 'core', 'testing', 'src', 'main', 'resources', 'fixtures');
+
+const IDS = {
+  collection: '00000000-0000-4000-8000-0000000000c1',
+  map: '00000000-0000-4000-8000-0000000000a1',
+  dataLayer: '00000000-0000-4000-8000-0000000000d1',
+  form: '00000000-0000-4000-8000-0000000000f1',
+};
+const LAYER_KEYS = ['points', 'lines', 'polygons'];
+const issuer = `${base}/auth/realms/gratis-gis`;
+
+const text = (name) => readFileSync(join(fixtures, name), 'utf8').replaceAll('{{BASE}}', base);
+const bytes = (name) => readFileSync(join(fixtures, name));
+
+let log = [];
+let failures = [];
+let attachments = 0;
+let uploads = 0;
+
+const b64 = (s) => Buffer.from(s).toString('base64url');
+function accessToken() {
+  const header = b64('{"alg":"none","typ":"JWT"}');
+  const payload = b64(JSON.stringify({
+    iss: issuer, sub: 'fixture-user-1', preferred_username: 'fixture.user', org_role: 'editor', exp: 4102444800,
+  }));
+  return `${header}.${payload}.fixture`;
+}
+
+
+// --- The portal's per-layer vector tiles (GET .../layers/{key}/tile/{z}/{x}/{y}.mvt), made on the fly from the
+// recorded GeoJSON. The live (not downloaded) map draws from these. Minimal MVT: one layer, `features`.
+const EXTENT = 4096;
+const varint = (n) => {
+  const out = [];
+  let v = BigInt(n);
+  while (v > 127n) { out.push(Number((v & 127n) | 128n)); v >>= 7n; }
+  out.push(Number(v));
+  return Buffer.from(out);
+};
+const tag = (field, wire) => varint((field << 3) | wire);
+const lenField = (field, buf) => Buffer.concat([tag(field, 2), varint(buf.length), buf]);
+const strField = (field, s) => lenField(field, Buffer.from(s, 'utf8'));
+const packed = (field, nums) => lenField(field, Buffer.concat(nums.map((n) => varint(n))));
+const zigzag = (n) => (n << 1) ^ (n >> 31);
+
+function worldPixel(lon, lat, z) {
+  const n = 2 ** z;
+  const x = ((lon + 180) / 360) * n;
+  const rad = (lat * Math.PI) / 180;
+  const y = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n;
+  return [x, y];
+}
+
+function geometryCommands(geometry, z, tx, ty) {
+  const toTile = ([lon, lat]) => {
+    const [x, y] = worldPixel(lon, lat, z);
+    return [Math.round((x - tx) * EXTENT), Math.round((y - ty) * EXTENT)];
+  };
+  const cmds = [];
+  let cx = 0;
+  let cy = 0;
+  const move = (pt) => { const [x, y] = toTile(pt); cmds.push(9, zigzag(x - cx), zigzag(y - cy)); cx = x; cy = y; };
+  const lines = (pts) => {
+    cmds.push((pts.length << 3) | 2);
+    for (const pt of pts) { const [x, y] = toTile(pt); cmds.push(zigzag(x - cx), zigzag(y - cy)); cx = x; cy = y; }
+  };
+  switch (geometry.type) {
+    case 'Point': move(geometry.coordinates); return { type: 1, cmds };
+    case 'LineString': move(geometry.coordinates[0]); lines(geometry.coordinates.slice(1)); return { type: 2, cmds };
+    case 'Polygon':
+      for (const ring of geometry.coordinates) {
+        const open = ring.slice(0, -1);
+        move(open[0]); lines(open.slice(1)); cmds.push(15);
+      }
+      return { type: 3, cmds };
+    default: return null;
+  }
+}
+
+function coordsOf(geometry) {
+  const c = geometry.coordinates;
+  return geometry.type === 'Point' ? [c] : geometry.type === 'LineString' ? c : c.flat();
+}
+
+function tileFor(key, z, tx, ty) {
+  const collection = JSON.parse(text(`layer-${key}-geojson.json`));
+  const keys = [];
+  const values = [];
+  const feats = [];
+  for (const f of collection.features) {
+    const pts = coordsOf(f.geometry).map(([lon, lat]) => worldPixel(lon, lat, z));
+    const lo = [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1]))];
+    const hi = [Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))];
+    // Keep a feature in every tile its box touches, with a quarter tile of margin.
+    if (hi[0] < tx - 0.25 || lo[0] > tx + 1.25 || hi[1] < ty - 0.25 || lo[1] > ty + 1.25) continue;
+    const g = geometryCommands(f.geometry, z, tx, ty);
+    if (!g) continue;
+    const tags = [];
+    for (const [k, v] of Object.entries(f.properties ?? {})) {
+      if (v === null || v === undefined) continue;
+      let ki = keys.indexOf(k);
+      if (ki < 0) { ki = keys.length; keys.push(k); }
+      const value = typeof v === 'number' ? Buffer.concat([tag(3, 1), (() => { const b = Buffer.alloc(8); b.writeDoubleLE(v); return b; })()])
+        : strField(1, String(v));
+      const vi = values.length;
+      values.push(value);
+      tags.push(ki, vi);
+    }
+    feats.push(Buffer.concat([packed(2, tags), tag(3, 0), varint(g.type), packed(4, g.cmds)]));
+  }
+  if (feats.length === 0) return Buffer.alloc(0);
+  const layer = Buffer.concat([
+    tag(15, 0), varint(2), strField(1, 'features'),
+    ...feats.map((f) => lenField(2, f)),
+    ...keys.map((k) => strField(3, k)),
+    ...values.map((v) => lenField(4, v)),
+    tag(5, 0), varint(EXTENT),
+  ]);
+  return lenField(3, layer);
+}
+
+function send(res, status, body, type = 'application/json') {
+  res.writeHead(status, { 'content-type': type });
+  res.end(body);
+}
+const ok = (res, body) => send(res, 200, body);
+const refuse = (res, status, message) => send(res, status, JSON.stringify({ statusCode: status, message }));
+
+function route(req, res, url, body) {
+  const { pathname: path } = url;
+  const method = req.method;
+  const realm = '/auth/realms/gratis-gis/';
+  if (method === 'GET' && path === '/api/portal-info') return ok(res, text('portal-info.json'));
+  if (method === 'GET' && path === `${realm}.well-known/openid-configuration`) return ok(res, text('openid-configuration.json'));
+  if (method === 'POST' && path === `${realm}protocol/openid-connect/token`) {
+    return ok(res, JSON.stringify({
+      access_token: accessToken(), refresh_token: 'fixture-refresh-token', expires_in: 300, token_type: 'Bearer',
+      scope: 'openid offline_access',
+    }));
+  }
+  if (method === 'GET' && path === '/api/items') {
+    return ok(res, text(url.searchParams.get('type') === 'basemap' ? 'items-basemaps.json' : 'items-collections.json'));
+  }
+  if (path.startsWith('/api/items/')) return itemsRoute(req, res, url, body, path.slice('/api/items/'.length).split('/'));
+  if (method === 'POST' && path === '/api/storage/presign-upload') {
+    uploads += 1;
+    return ok(res, JSON.stringify({
+      uploadUrl: `${base}/storage/upload/${uploads}`, key: `fixture/${uploads}`, publicUrl: `${base}/storage/public/${uploads}`,
+      maxBytes: 20000000,
+    }));
+  }
+  if (method === 'PUT' && path.startsWith('/storage/upload/')) return send(res, 200, '', 'text/plain');
+  if (method === 'POST' && path === '/api/field/queue-manifest') return send(res, 204, '', 'text/plain');
+  return refuse(res, 404, `fixture has no route for ${method} ${path}`);
+}
+
+function itemsRoute(req, res, url, body, parts) {
+  const method = req.method;
+  const [id, second, key, ...tail] = parts;
+  if (parts.length === 1 && method === 'GET') {
+    const files = { [IDS.collection]: 'item-collection.json', [IDS.map]: 'item-map.json', [IDS.dataLayer]: 'item-datalayer.json', [IDS.form]: 'item-form.json' };
+    return files[id] ? ok(res, text(files[id])) : refuse(res, 404, `No item ${id}`);
+  }
+  if (method === 'GET' && parts.length === 2 && second === 'offline-areas' && id === IDS.collection) return ok(res, text('offline-areas.json'));
+  if (method === 'GET' && parts.length === 4 && second === 'offline-packages' && parts[3] === 'file' && id === IDS.collection) {
+    res.writeHead(200, { 'content-type': 'application/octet-stream' });
+    return res.end(bytes('basemap.pmtiles'));
+  }
+  if (id === IDS.dataLayer && second === 'layers' && parts.length >= 4) {
+    if (!LAYER_KEYS.includes(key)) return refuse(res, 404, `No layer ${key}`);
+    if (method === 'GET' && tail.join('/') === 'geojson') return ok(res, text(`layer-${key}-geojson.json`));
+    if (method === 'GET' && tail[0] === 'tile' && tail.length === 4) {
+      const [z, x, yMvt] = [Number(tail[1]), Number(tail[2]), Number(tail[3].replace('.mvt', ''))];
+      res.writeHead(200, { 'content-type': 'application/vnd.mapbox-vector-tile' });
+      return res.end(tileFor(key, z, x, yMvt));
+    }
+    if (method === 'GET' && tail.join('/') === 'delta') return ok(res, text('layer-delta.json'));
+    if (method === 'POST' && tail.join('/') === 'features') {
+      let globalIds = [];
+      try { globalIds = (JSON.parse(body).features ?? []).map((f) => f.globalId); } catch { /* answer an empty insert */ }
+      return ok(res, JSON.stringify({ inserted: globalIds.length, deduplicated: 0, globalIds }));
+    }
+    if (method === 'GET' && tail.join('/') === 'features') return ok(res, '{"type":"FeatureCollection","features":[]}');
+    if ((method === 'PATCH' || method === 'DELETE') && tail[0] === 'features' && tail.length === 2) {
+      return ok(res, JSON.stringify({ properties: { _global_id: tail[1], _observation_id: `obs-after-${tail[1]}` } }));
+    }
+    if (method === 'GET' && tail[0] === 'features' && tail[2] === 'attachments') {
+      return ok(res, JSON.stringify(Array.from({ length: attachments }, (_, i) => ({ id: `att-${i + 1}` }))));
+    }
+    if (method === 'POST' && tail[0] === 'features' && tail[2] === 'attachments') return send(res, 201, '{"id":"attachment-1"}');
+  }
+  return refuse(res, 404, `fixture has no route for ${method} /api/items/${parts.join('/')}`);
+}
+
+const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(args.key) }, (req, res) => {
+  const chunks = [];
+  req.on('data', (c) => chunks.push(c));
+  req.on('end', () => {
+    const url = new URL(req.url, base);
+    const body = Buffer.concat(chunks).toString('utf8');
+    if (url.pathname.startsWith('/__fixture/')) {
+      if (url.pathname === '/__fixture/requests') return ok(res, JSON.stringify(log));
+      if (url.pathname === '/__fixture/reset') { log = []; failures = []; attachments = 0; return ok(res, '{}'); }
+      if (url.pathname === '/__fixture/fail') {
+        failures.push({ path: url.searchParams.get('path') ?? '', status: Number(url.searchParams.get('status') ?? 500), times: Number(url.searchParams.get('times') ?? 1) });
+        return ok(res, '{}');
+      }
+      if (url.pathname === '/__fixture/set') { attachments = Number(url.searchParams.get('attachments') ?? attachments); return ok(res, '{}'); }
+      return refuse(res, 404, 'no such hook');
+    }
+    const entry = { method: req.method, path: url.pathname, query: url.search.slice(1), authorization: req.headers.authorization ?? null, body: body.slice(0, 4000), status: 0 };
+    log.push(entry);
+    res.on('finish', () => { entry.status = res.statusCode; });
+    const failure = failures.find((f) => f.times > 0 && url.pathname.includes(f.path));
+    if (failure) { failure.times -= 1; return refuse(res, failure.status, `fixture refused with ${failure.status}`); }
+    return route(req, res, url, body);
+  });
+});
+server.listen(port, '127.0.0.1', () => console.log(`fixture portal on ${base}`));
