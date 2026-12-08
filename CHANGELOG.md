@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Download all attachments on a layer now streams the zip to the browser as it is built. The download starts at once and the server no longer needs temp disk space equal to the whole zip (#1078).
 - Form designer: a question whose "visible if" leads back to itself through other questions (for example A shows when B is filled, B shows when A is filled) now shows a warning in its properties. Which of them shows in such a ring is arbitrary.
 - Uploads: a person can now hold at most 100 upload URLs they have not used yet in an hour (they are told to retry after a minute). Before, someone with only view rights (a guest included) could request upload URLs without limit and leave files that were never attached. Uploads that were registered do not count, so syncing a large batch of photos is never slowed.
 - Attachments: registering the same uploaded file for the same feature twice (a phone retrying after a lost response) now returns the attachment that already exists instead of recording a second one.

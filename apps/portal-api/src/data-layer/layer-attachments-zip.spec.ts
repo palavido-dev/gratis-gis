@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 
 import { HttpException } from '@nestjs/common';
 
@@ -11,9 +11,9 @@ import { DataLayerAttachmentsService } from './attachments.service.js';
 import { DataLayerLayerAttachmentsController } from './layer-attachments.controller.js';
 
 /**
- * Download-all builds a zip on the server's temp disk, so it is capped:
- * a size limit, a few at a time per process and per organization, and a
- * slot given back however the request ends.
+ * Download-all streams a zip to the response, so it is capped: a size
+ * limit, a few at a time per process and per organization, and a slot
+ * given back however the request ends.
  */
 
 const KEY = 'feature-attachment/o/0a1b2c3d-0000-4000-8000-0000000000bb/f1';
@@ -168,6 +168,28 @@ describe('layer attachment size and zip', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it('streams the zip into a writable instead of a file', async () => {
+    const { svc } = makeService(
+      [
+        { id: 'a1', featureId: 'f1', fileName: 'one.jpg', storageKey: KEY + '1' },
+        { id: 'a2', featureId: 'f1', fileName: 'two.jpg', storageKey: KEY + 'gone' },
+      ],
+      10,
+    );
+    const chunks: Buffer[] = [];
+    const sink = new Writable({
+      write(chunk: Buffer, _enc, cb) {
+        chunks.push(chunk);
+        cb();
+      },
+    });
+    await expect(svc.zipForLayer('item', 'lyr', sink)).resolves.toBe(1);
+    const text = Buffer.concat(chunks).toString('latin1');
+    expect(text).toContain('f1/a1-one.jpg');
+    expect(text).toContain('MISSING.txt');
+    expect(sink.writableEnded).toBe(true);
   });
 
   it('stops when the caller has gone away', async () => {

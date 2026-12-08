@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 
 import { ZipWriter, methodFor } from './zip-writer.js';
 
@@ -40,6 +40,50 @@ describe('ZipWriter', () => {
     );
     // Info-ZIP agrees.
     execFileSync('unzip', ['-tq', path]);
+  });
+
+  it('streams into a writable stream, with backpressure, and the archive is valid', async () => {
+    const path = join(dir, 'streamed.zip');
+    const chunks: Buffer[] = [];
+    // A slow sink with a tiny buffer, so the writer has to wait for drain.
+    const sink = new Writable({
+      highWaterMark: 1024,
+      write(chunk: Buffer, _enc, cb) {
+        chunks.push(chunk);
+        setImmediate(cb);
+      },
+    });
+    const zip = new ZipWriter(sink);
+    await zip.addStream('big.bin', Readable.from([Buffer.alloc(200_000, 3)]), { size: 200_000 });
+    await zip.addBuffer('MISSING.txt', 'one\ntwo\n');
+    const total = await zip.finish();
+    const bytes = Buffer.concat(chunks);
+    expect(bytes.length).toBe(total);
+    writeFileSync(path, bytes);
+    const out = python(
+      'import sys,zipfile\nz=zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\n' +
+        'print("|".join(f"{i.filename}:{len(z.read(i))}" for i in z.infolist()))',
+      path,
+    );
+    expect(out.trim()).toBe('big.bin:200000|MISSING.txt:8');
+  });
+
+  it('fails instead of hanging when the stream it writes to is closed under it', async () => {
+    const sink = new Writable({
+      highWaterMark: 16,
+      write() {
+        // Never calls back: the buffer stays full, as for a stalled client.
+      },
+    });
+    const zip = new ZipWriter(sink);
+    const pending = zip.addStream('big.bin', Readable.from([Buffer.alloc(100_000, 1)]), {
+      size: 100_000,
+    });
+    pending.catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 50));
+    sink.destroy();
+    await expect(pending).rejects.toThrow();
+    zip.abort();
   });
 
   it('writes ZIP64 fields for large or numerous entries and readers still accept them', async () => {
