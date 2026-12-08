@@ -331,11 +331,14 @@ struct MapScreen: View {
                 VStack(spacing: Spacing.s16) {
                     Text(phase == .loading ? "details_loading" : "details_missing").font(FieldFont.body).foregroundStyle(Contour.ink)
                         .multilineTextAlignment(.center)
+                    if phase == .missing, let why = support?.detailsFailure() {
+                        Text(verbatim: why).font(FieldFont.caption).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
+                    }
                     Button { shown = nil } label: { Text("details_close") }
                 }
                 .padding(Spacing.s24).frame(maxWidth: .infinity)
                 .background(Contour.surface1.ignoresSafeArea())
-                .presentationDetents([.height(180)])
+                .presentationDetents([.height(220)])
             }
         }
         .sheet(isPresented: $showLayers) {
@@ -585,6 +588,8 @@ struct CaptureSupport {
     let makeForm: (PlacedFeature, String) async throws -> FormCaptureModel
     /// The details of a tapped feature, read from the device (a sent one or one still in the outbox).
     let details: (_ collectionId: String, _ layerId: String, _ globalId: String) async -> FeatureDetails?
+    /// Why the last `details` call found nothing, when the portal said.
+    let detailsFailure: () -> String?
     /// Queue the delete of a feature (sent, or still in the outbox).
     let delete: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> Void
     /// The form to edit a feature's answers (sent, or still in the outbox).
