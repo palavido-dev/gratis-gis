@@ -178,7 +178,7 @@ final class AppModel: ObservableObject {
     }
 
     /// This account's unsent writes (not deletes) of one feature. Another account's rows on the same phone are left out.
-    static func ownEdits(_ rows: [QueueRecord], of globalId: String, dataLayerId: String, layerKey: String, account: AccountScope?) -> [QueueRecord] {
+    nonisolated static func ownEdits(_ rows: [QueueRecord], of globalId: String, dataLayerId: String, layerKey: String, account: AccountScope?) -> [QueueRecord] {
         guard let account else { return [] }
         return rows.filter {
             $0.globalId == globalId && $0.dataLayerId == dataLayerId && $0.layerKey == layerKey && $0.op != "delete" && account.ownsQueueRow($0)

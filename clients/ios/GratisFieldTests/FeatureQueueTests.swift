@@ -219,7 +219,7 @@ final class FeatureQueueTests: XCTestCase {
 
     func testASendLeavesAnotherAccountsCopyAlone() async throws {
         let db = try FieldDatabase()
-        try await db.upsert(CollectionRecord(id: "c1", title: "T", mapId: nil, dataJson: "{}", downloadedAt: "2026-12-05T00:00:00Z",
+        try await db.upsert(CollectionRecord(id: "c1", title: "T", mapId: "m1", dataJson: "{}", downloadedAt: "2026-12-05T00:00:00Z",
                                              ownerUserId: "someone-else", portal: scope.portal))
         try await db.insertFeatures([FeatureRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1",
                                                    featureJson: #"{"type":"Feature","properties":{}}"#, cachedAt: "t")])
