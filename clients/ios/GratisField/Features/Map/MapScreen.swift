@@ -471,8 +471,6 @@ struct MapScreen: View {
         }
     }
 
-    /// What the details sheet shows for a tap: the feature, or why there is none.
-    @ViewBuilder
     @ViewBuilder
     private func draftSheet(_ draft: DraftSummary) -> some View {
         let discard = {
@@ -493,6 +491,8 @@ struct MapScreen: View {
         }
     }
 
+    /// What the details sheet shows for a tap: the feature, or why there is none.
+    @ViewBuilder
     private func detailsContent(_ phase: DetailsPhase) -> some View {
         switch phase {
         case .found(let details):
