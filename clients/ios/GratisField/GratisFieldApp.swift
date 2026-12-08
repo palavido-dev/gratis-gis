@@ -13,7 +13,8 @@ struct GratisFieldApp: App {
         _model = StateObject(wrappedValue: live)
         _list = StateObject(wrappedValue: live.makeCollectionsViewModel())
         // Map tiles of a collection that is not downloaded come from the portal and need the sign-in.
-        PortalTileAuth.install { url in await live.tileToken(for: url) }
+        PortalTileAuth.install { await live.tileToken() }
+        PortalTileAuth.setApiBase(live.client?.apiBaseUrl)
     }
 
     var body: some Scene {

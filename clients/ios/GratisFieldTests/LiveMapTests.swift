@@ -37,3 +37,24 @@ final class LiveMapTests: XCTestCase {
         XCTAssertEqual(pending.kind, spec.kind)
     }
 }
+
+final class TileAuthTests: XCTestCase {
+    private let base = "https://p.example/api"
+
+    func testOnlyThePortalsApiIsTheirs() {
+        XCTAssertTrue(PortalTileAuth.isApiUrl(URL(string: "https://p.example/api/items/x/layers/y/tile/1/2/3.mvt")!, base: base))
+        XCTAssertFalse(PortalTileAuth.isApiUrl(URL(string: "https://p.example/api-other/x")!, base: base))
+        XCTAssertFalse(PortalTileAuth.isApiUrl(URL(string: "https://tiles.other.example/api/x")!, base: base))
+        XCTAssertFalse(PortalTileAuth.isApiUrl(URL(string: "http://p.example/api/x")!, base: base), "another scheme is another place")
+        XCTAssertFalse(PortalTileAuth.isApiUrl(URL(string: "https://p.example/api/x")!, base: nil))
+    }
+
+    func testARedirectOffTheApiLosesTheTokenAndOneWithinItKeepsIt() {
+        var away = URLRequest(url: URL(string: "https://storage.other.example/tile")!)
+        away.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
+        XCTAssertNil(PortalTileAuth.redirected(away, apiBase: base).value(forHTTPHeaderField: "Authorization"))
+        var within = URLRequest(url: URL(string: "https://p.example/api/other")!)
+        within.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
+        XCTAssertEqual(PortalTileAuth.redirected(within, apiBase: base).value(forHTTPHeaderField: "Authorization"), "Bearer secret")
+    }
+}

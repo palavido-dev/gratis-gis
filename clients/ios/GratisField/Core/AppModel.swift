@@ -64,6 +64,7 @@ final class AppModel: ObservableObject {
     /// Point the client at a portal. Called with the cached portal at launch and again after discovery.
     func connect(to info: PortalInfo) {
         client = PortalClient(apiBaseUrl: info.api.baseUrl, tokens: auth, session: session)
+        PortalTileAuth.setApiBase(client?.apiBaseUrl)
     }
 
     /// The signed-in user and the portal they signed in to, or nil when signed out.
@@ -115,11 +116,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The access token for a map tile request, only when the URL is the portal's own API (Android `MapTileAuth`).
-    func tileToken(for url: URL) async -> String? {
-        guard client?.isApiUrl(url) == true else { return nil }
-        return await auth.accessToken()
-    }
+    /// The access token for a portal map tile request (Android `MapTileAuth`). Whether a URL is the portal's is decided by `PortalTileAuth`.
+    func tileToken() async -> String? { await auth.accessToken() }
 
     /// Live capture's provisioning: the layers, forms and pick lists of a collection that is not on the device, so it can be
     /// captured into without a download. Nothing is fetched when this account already holds the collection. Waits for any
