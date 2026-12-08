@@ -5650,6 +5650,7 @@ export const fr: Partial<CatalogShape> = {
       },
     },
     dependents: {
+      cycle: "Ces questions s'affichent ou se masquent les unes les autres en boucle : {ids}. Laquelle apparaît est arbitraire. Modifiez l'une de leurs conditions « visible si » pour rompre la boucle.",
       heading: "Referenced by ({count})",
       usage: {
         visibleIf: "visible if",
