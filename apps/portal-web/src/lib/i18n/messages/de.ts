@@ -5658,6 +5658,7 @@ export const de: Partial<CatalogShape> = {
       },
     },
     dependents: {
+      cycle: "Diese Fragen blenden sich gegenseitig im Kreis ein oder aus: {ids}. Welche erscheint, ist willkürlich. Ändern Sie eine der Bedingungen „sichtbar wenn“, um den Kreis zu durchbrechen.",
       heading: "Referenced by ({count})",
       usage: {
         visibleIf: "visible if",

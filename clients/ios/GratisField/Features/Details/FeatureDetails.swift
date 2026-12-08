@@ -24,6 +24,10 @@ struct FeatureDetails: Equatable {
     /// an id, who did it. Read from `_edited_at` / `_created_at`, as Android does; nil for a record not yet sent.
     var lastEditedAt: String?
     var lastEditedBy: String?
+    /// This account may delete it: the layer takes edits and, when it limits edits to a person's own rows, it is theirs.
+    var canDelete = false
+    /// `dataLayerId/layerKey` of the layer it is on, for the actions on the sheet.
+    var layerId: String?
 
     /// Property names that are plumbing, not answers (used only when no form can read the record).
     static let hiddenKeys: Set<String> = ["gps_accuracy_m", "gps_below_requirement", "global_id", "globalid", "objectid", "id"]

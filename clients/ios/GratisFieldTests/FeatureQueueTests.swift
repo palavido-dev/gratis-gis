@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import XCTest
+@testable import GratisField
+
+/// A fold with the engine's rule for the two cases that matter here: an insert then a delete cancels out, anything
+/// else keeps the last edit's op (an insert then an update stays an insert).
+private struct RuleFold: FoldEngine {
+    func foldChain(_ chain: [FoldLink]) async throws -> FoldLink? {
+        guard let first = chain.first, let last = chain.last else { return nil }
+        if first.op == "insert", last.op == "delete" { return nil }
+        var merged = last
+        if first.op == "insert" { merged.op = "insert" }
+        return merged
+    }
+}
+
+private final class WriteLog: FeatureWriteAPI {
+    private(set) var calls: [String] = []
+    var deleteError: Error?
+    private(set) var bases: [String?] = []
+
+    func insertFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, geometry: JSONValue?, properties: JSONValue) async throws {}
+    func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data {
+        throw PortalError.notFound(message: "none")
+    }
+    func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload { throw PortalError.server(status: 500, message: "no") }
+    func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws {}
+
+    func patchFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, properties: JSONValue,
+                      geometry: JSONValue?, baseObservationId: String?, checkOnly: Bool) async throws -> Data? {
+        calls.append("patch:\(globalId):\(checkOnly ? "check" : "write")")
+        bases.append(baseObservationId)
+        return nil
+    }
+
+    func deleteFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
+                       baseObservationId: String?, checkOnly: Bool) async throws {
+        calls.append("delete:\(globalId):\(checkOnly ? "check" : "write")")
+        bases.append(baseObservationId)
+        if let deleteError, !checkOnly { throw deleteError }
+    }
+}
+
+final class FeatureQueueTests: XCTestCase {
+    private let scope = AccountScope(userId: "u1", portal: "https://portal.test/api")
+
+    private func edit(_ op: String, _ id: String = "f1", base: String? = nil, props: String? = #"{"name":"A"}"#) -> FeatureEdit {
+        FeatureEdit(collectionId: "c1", op: op, dataLayerId: "dl", layerKey: "pts", globalId: id,
+                    geometry: JSONValue.parse(#"{"type":"Point","coordinates":[-117.2,33.5]}"#),
+                    properties: props.flatMap { JSONValue.parse($0) }, schemaHash: "h", scope: scope, baseObservationId: base)
+    }
+
+    private func queue(_ db: FieldDatabase) -> FeatureQueue { FeatureQueue(db: db, engine: RuleFold()) }
+
+    func testADeleteOfASentFeatureIsQueuedWithItsBase() async throws {
+        let db = try FieldDatabase()
+        let result = try await queue(db).enqueue(edit("delete", base: "obs-7", props: nil))
+        XCTAssertEqual(result, .queued)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows[0].op, "delete")
+        XCTAssertEqual(rows[0].baseObservationId, "obs-7")
+        XCTAssertEqual(rows[0].ownerUserId, "u1")
+        XCTAssertEqual(rows[0].syncStatus, "pending")
+    }
+
+    func testAnUnsentInsertThatIsDeletedLeavesNothingToSend() async throws {
+        let db = try FieldDatabase()
+        try await queue(db).enqueue(edit("insert"))
+        let log = try await db.submissions(collectionId: "c1", since: "2000-01-01T00:00:00.000Z")
+        XCTAssertEqual(log.count, 1)
+        let result = try await queue(db).enqueue(edit("delete", props: nil))
+        XCTAssertEqual(result, .annihilated)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertTrue(rows.isEmpty)
+        let after = try await db.submissions(collectionId: "c1", since: "2000-01-01T00:00:00.000Z")
+        XCTAssertTrue(after.isEmpty, "a feature that never left the phone is not a submission")
+    }
+
+    func testAnEditFoldsIntoTheOutstandingRowAndKeepsItsIdAndBase() async throws {
+        let db = try FieldDatabase()
+        try await queue(db).enqueue(edit("update", base: "obs-1", props: #"{"name":"B"}"#))
+        let first = try await db.queuedRows(collectionId: "c1")
+        let result = try await queue(db).enqueue(edit("update", base: "obs-2", props: #"{"name":"C"}"#))
+        XCTAssertEqual(result, .folded)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows[0].id, first[0].id)
+        XCTAssertEqual(rows[0].baseObservationId, "obs-1", "the chain was captured against what the oldest row read")
+        XCTAssertEqual(JSONValue.parse(rows[0].propertiesJson ?? "")?["name"]?.stringValue, "C")
+    }
+
+    func testARowADrainHasSentIsNeverFoldedInto() async throws {
+        let db = try FieldDatabase()
+        try await queue(db).enqueue(edit("update", base: "obs-1"))
+        var sent = try await db.queuedRows(collectionId: "c1")[0]
+        sent.mayHaveReachedServer = true
+        sent.syncStatus = "syncing"
+        try await db.saveQueueRow(sent)
+        let result = try await queue(db).enqueue(edit("delete", props: nil))
+        XCTAssertEqual(result, .queued)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(rows.count, 2)
+    }
+
+    func testAnotherAccountsRowIsNotFoldedInto() async throws {
+        let db = try FieldDatabase()
+        try await queue(db).enqueue(edit("update"))
+        let other = AccountScope(userId: "u2", portal: scope.portal)
+        var theirs = edit("update")
+        theirs.scope = other
+        let result = try await queue(db).enqueue(theirs)
+        XCTAssertEqual(result, .queued)
+    }
+
+    private func layer(_ policy: String, addable: Bool = true, layerKey: String = "pts") -> LayerRecord {
+        LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: layerKey, label: "Pts", geometryType: "Point", fieldsJson: "[]",
+                    schemaHash: "h", editingPolicy: policy, addable: addable, boundFormItemId: nil, syncVersion: nil, syncBboxJson: nil)
+    }
+
+    func testOwnRowsOnlyLayersOfferEditsOnlyOnTheUsersOwnFeatures() {
+        let mine = JSONValue.parse(#"{"_created_by":"u1","_created_at":"2026-12-09T12:00:00Z"}"#)
+        let theirs = JSONValue.parse(#"{"_created_by":"u2","_created_at":"2026-12-09T12:00:00Z"}"#)
+        XCTAssertTrue(EditRules.mayEdit(layer: layer("all-rows"), properties: theirs, queued: false, userId: "u1"))
+        XCTAssertFalse(EditRules.mayEdit(layer: layer("all-rows", addable: false), properties: mine, queued: false, userId: "u1"))
+        XCTAssertTrue(EditRules.mayEdit(layer: layer("own-rows-only"), properties: mine, queued: false, userId: "u1"))
+        XCTAssertFalse(EditRules.mayEdit(layer: layer("own-rows-only"), properties: theirs, queued: false, userId: "u1"))
+        XCTAssertTrue(EditRules.mayEdit(layer: layer("own-rows-only"), properties: nil, queued: true, userId: "u1"))
+    }
+
+    func testACollectionsOwnEditWindowClosesEditsOnceItHasRunOut() {
+        let now = Date(timeIntervalSince1970: 1_796_000_000) // 2026-11-30
+        let old = JSONValue.parse(#"{"_created_by":"u1","_created_at":"2026-11-01T00:00:00Z"}"#)
+        let fresh = JSONValue.parse(#"{"_created_by":"u1","_created_at":"2026-11-29T12:00:00Z"}"#)
+        let week = JSONValue.parse(#"{"ownEditWindow":"P7D"}"#)
+        XCTAssertFalse(EditRules.mayEdit(layer: layer("own-rows-only"), properties: old, queued: false, userId: "u1", collectionData: week, now: now))
+        XCTAssertTrue(EditRules.mayEdit(layer: layer("own-rows-only"), properties: fresh, queued: false, userId: "u1", collectionData: week, now: now))
+        XCTAssertTrue(EditRules.mayEdit(layer: layer("own-rows-only"), properties: old, queued: false, userId: "u1", collectionData: JSONValue.parse("{}"), now: now),
+                      "no window set means no limit")
+    }
+
+    func testDeleteIsNotOfferedOnTheParentEndOfARelationshipOrWhenNoLinksAreKnown() {
+        let parent = layer("all-rows", layerKey: "sites")
+        let cascade = [RelatedLink(dataLayerId: "dl", childLayerKey: "visits", parentLayerKey: "sites", fkColumn: "site", recordName: "Visit", label: "Visits")]
+        let keep = [RelatedLink(dataLayerId: "dl", childLayerKey: "visits", parentLayerKey: "sites", fkColumn: "site", recordName: "Visit", label: "Visits",
+                                onParentDelete: "keep")]
+        func may(_ links: [RelatedLink]?) -> Bool {
+            EditRules.mayDelete(layer: parent, properties: nil, queued: true, userId: "u1", collectionData: nil, links: links)
+        }
+        XCTAssertFalse(may(cascade))
+        XCTAssertTrue(may(keep), "a keep rule leaves the records alone")
+        XCTAssertTrue(may([]))
+        XCTAssertFalse(may(nil), "a collection downloaded before links were kept: nothing is known")
+    }
+
+    func testRelatedLinksComeFromTheDataLayersSublayers() throws {
+        let sublayers = try XCTUnwrap(JSONValue.parse("""
+        [{"id":"sites","geometryType":"Point","label":"Sites"},
+         {"id":"visits","label":"Visits","parentFkColumn":"site","parentLayerId":"sites","recordName":"Visit","onParentDelete":"block"},
+         {"id":"odd","parentFkColumn":"bad column"}]
+        """)?.arrayValue)
+        let links = RelatedLinks.fromDataLayer(dataLayerId: "dl", sublayers: sublayers)
+        XCTAssertEqual(links.count, 1)
+        XCTAssertEqual(links[0].childLayerKey, "visits")
+        XCTAssertEqual(links[0].parentLayerKey, "sites")
+        XCTAssertEqual(links[0].onParentDelete, "block")
+        XCTAssertEqual(RelatedLinks.cascadesFrom(links, dataLayerId: "dl", layerKey: "sites").count, 1)
+        XCTAssertEqual(RelatedLinks.cascadesFrom(links, dataLayerId: "dl", layerKey: "visits").count, 0)
+        XCTAssertEqual(RelatedLinks.decode(FormRecord(id: "related:c1", schemaJson: RelatedLinks.encode(links), requiredEngineVersion: nil, cachedAt: "t")), links)
+        XCTAssertNil(RelatedLinks.decode(nil))
+    }
+
+    func testTheOwnEditWindowReadsLikeAndroids() {
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        func props(_ text: String) -> [String: JSONValue] { JSONValue.parse(text)?.objectValue ?? [:] }
+        XCTAssertEqual(OwnEditWindow.windowOf(JSONValue.parse("{}")), OwnEditWindow.unlimited)
+        XCTAssertEqual(OwnEditWindow.windowOf(JSONValue.parse(#"{"ownEditWindow":"P7D"}"#)), "P7D")
+        XCTAssertNil(OwnEditWindow.windowOf(JSONValue.parse(#"{"ownEditWindow":null}"#)))
+        XCTAssertEqual(OwnEditWindow.windowOf(JSONValue.parse(#"{"ownEditWindow":"soon"}"#)), OwnEditWindow.unlimited)
+        XCTAssertEqual(OwnEditWindow.of(properties: props(#"{"_edit_window_remaining_ms":0}"#), window: "P30D", layerLimitsToOwnRows: false, now: now), .closed)
+        XCTAssertEqual(OwnEditWindow.of(properties: props(#"{"_created_at":"2020-01-01T00:00:00Z"}"#), window: "P7D", layerLimitsToOwnRows: false, now: now), .unlimited)
+        XCTAssertEqual(OwnEditWindow.of(properties: props("{}"), window: "P7D", layerLimitsToOwnRows: true, now: now, userId: "u1"), .closed)
+        XCTAssertEqual(OwnEditWindow.of(properties: props(#"{"_created_at":"2026-11-29T12:00:00Z"}"#), window: nil, layerLimitsToOwnRows: true, now: now), .closed)
+        XCTAssertEqual(OwnEditWindow.of(properties: props(#"{"_edit_window_remaining_ms":5}"#), window: "P7D", layerLimitsToOwnRows: false, now: now), .unlimited,
+                       "a marked feature with no creation time is left to the server")
+        let jan31 = SubmissionRecord.stampDate("2027-01-31T00:00:00Z")!
+        XCTAssertEqual(OwnEditWindow.end(from: jan31, "P1M"), SubmissionRecord.stampDate("2027-02-28T00:00:00Z"), "months clamp to the end of a short month")
+        XCTAssertNil(OwnEditWindow.end(from: jan31, "soon"))
+    }
+
+    // MARK: the drain
+
+    private func drain(_ db: FieldDatabase, _ api: WriteLog) async throws -> SyncResult {
+        let engine = FieldEngineDrain(engine: try FieldEngine.load(from: Bundle(for: FieldEngine.self)))
+        return try await QueueDrain(db: db, engine: engine, api: api).drain(collectionId: "c1", scope: scope, manual: true)
+    }
+
+    func testADeleteIsCheckedThenSentAndTheCachedCopyGoes() async throws {
+        let db = try FieldDatabase()
+        try await db.insertFeatures([FeatureRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1",
+                                                   featureJson: #"{"type":"Feature","properties":{}}"#, cachedAt: "t")])
+        try await queue(db).enqueue(edit("delete", base: "obs-7", props: nil))
+        let api = WriteLog()
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertEqual(api.calls, ["delete:f1:check", "delete:f1:write"])
+        XCTAssertEqual(api.bases.compactMap { $0 }, ["obs-7", "obs-7"])
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertTrue(rows.isEmpty)
+        let cached = try await db.feature(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1")
+        XCTAssertNil(cached)
+    }
+
+    func testAnUpdateIsCheckedThenWritten() async throws {
+        let db = try FieldDatabase()
+        try await queue(db).enqueue(edit("update", base: "obs-1", props: #"{"name":"B"}"#))
+        let api = WriteLog()
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertEqual(api.calls, ["patch:f1:check", "patch:f1:write"])
+    }
+
+    func testAConflictOnADeleteParksTheRowForAPerson() async throws {
+        let db = try FieldDatabase()
+        try await queue(db).enqueue(edit("delete", base: "obs-7", props: nil))
+        let api = WriteLog()
+        api.deleteError = PortalError.conflict(message: "Edited by someone else", code: "feature-conflict")
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.rejected, 1)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(rows[0].syncStatus, "rejected")
+    }
+}
