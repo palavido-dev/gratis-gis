@@ -125,7 +125,7 @@ function makePrisma(fields: unknown[] | null) {
   return { item: { findFirst, findMany, updateMany } };
 }
 
-function makeService(fields: unknown[] | null = null) {
+function makeService(fields: unknown[] | null = null, formPhotos?: { reconcileFormPhotos: jest.Mock }) {
   const listFeatures = jest.fn(
     async (args: { entityIds?: string[]; entity?: string }) => ({
       type: 'FeatureCollection' as const,
@@ -190,6 +190,8 @@ function makeService(fields: unknown[] | null = null) {
     bboxRefresh as unknown as ItemBboxRefreshService,
     SHARING_STUB,
     AUTH_SYNC_STUB,
+    undefined,
+    formPhotos as never,
   );
   return {
     service,
@@ -1299,5 +1301,55 @@ describe('DataLayerFeaturesService.listDelta idle poll', () => {
     expect(listDeltaSince).not.toHaveBeenCalled();
     await service.listDelta(ITEM_ID, LAYER_ID, -1);
     expect(listDeltaSince).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('form photo registry hooks (#1135)', () => {
+  const SCHEMA = [{ name: 'photos', type: 'string', label: 'Photos', nullable: true }];
+  const KEY = 'feature-attachment/o/0a1b2c3d-0000-4000-8000-0000000000bb/f1';
+
+  it('an update hands the registry the saved attributes and the ones before', async () => {
+    const formPhotos = { reconcileFormPhotos: jest.fn(async (_a: unknown) => ({ added: 0, removed: 0 })) };
+    const { service } = makeService(SCHEMA, formPhotos);
+    const user = makeUser();
+    await service.updateFeature(ITEM_ID, LAYER_ID, E1, { properties: { photos: JSON.stringify([{ key: KEY }]) } }, user);
+    expect(formPhotos.reconcileFormPhotos).toHaveBeenCalledTimes(1);
+    const arg = formPhotos.reconcileFormPhotos.mock.calls[0]![0] as {
+      itemId: string;
+      layerId: string;
+      userId: string;
+      features: Array<{ featureId: string; properties: Record<string, unknown>; previous: Record<string, unknown> }>;
+    };
+    expect(arg).toMatchObject({ itemId: ITEM_ID, layerId: LAYER_ID, userId: user.id });
+    expect(arg.features[0]).toMatchObject({ featureId: E1 });
+    expect(arg.features[0]!.properties.photos).toContain(KEY);
+    expect(arg.features[0]!.previous).toBeDefined();
+  });
+
+  it('an insert registers only the rows it wrote, not a deduplicated retry', async () => {
+    const formPhotos = { reconcileFormPhotos: jest.fn(async (_a: unknown) => ({ added: 0, removed: 0 })) };
+    const { service, writeFeaturesCreateIdempotent } = makeService(SCHEMA, formPhotos);
+    writeFeaturesCreateIdempotent.mockImplementationOnce(async () => [
+      { globalId: 'g1', deduplicated: false },
+      { globalId: 'g2', deduplicated: true },
+    ]);
+    await service.insertFeatures(
+      ITEM_ID,
+      LAYER_ID,
+      [
+        { geometry: null, properties: { photos: 'a' } },
+        { geometry: null, properties: { photos: 'b' } },
+      ] as never,
+      makeUser(),
+    );
+    const arg = formPhotos.reconcileFormPhotos.mock.calls[0]![0] as { features: Array<{ featureId: string }> };
+    expect(arg.features.map((f) => f.featureId)).toEqual(['g1']);
+  });
+
+  it('a registry failure never fails the save (it never throws, and a service without it works)', async () => {
+    const { service } = makeService(SCHEMA);
+    await expect(
+      service.updateFeature(ITEM_ID, LAYER_ID, E1, { properties: { photos: 'x' } }, makeUser()),
+    ).resolves.toBeDefined();
   });
 });
