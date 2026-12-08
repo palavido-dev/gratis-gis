@@ -191,7 +191,9 @@ struct MapScreen: View {
         self.support = support
     }
 
-    var body: some View {
+    /// The screen and its first sheets. The rest of the chain is in `body`: one long chain of modifiers is more than the
+    /// type checker will take in one expression.
+    private var screen: some View {
         Group {
             switch model.state {
             case .loading:
@@ -343,27 +345,12 @@ struct MapScreen: View {
                 .presentationDetents([.height(220), .medium])
                 .mapStaysTouchable(upThrough: .height(220))
         }
+    }
+
+    var body: some View {
+        screen
         .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } }), onDismiss: { detailsSheetLeft() }) { phase in
-            switch phase {
-            case .found(let details):
-                FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) },
-                                    onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil },
-                                    onAddRelated: { link in addRelatedRequest = (details, link); shown = nil },
-                                    onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil })
-                    .presentationDetents([.medium, .large])
-            case .loading, .missing:
-                VStack(spacing: Spacing.s16) {
-                    Text(phase == .loading ? "details_loading" : "details_missing").font(FieldFont.body).foregroundStyle(Contour.ink)
-                        .multilineTextAlignment(.center)
-                    if phase == .missing, let why = support?.detailsFailure() {
-                        Text(verbatim: why).font(FieldFont.caption).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
-                    }
-                    Button { shown = nil } label: { Text("details_close") }
-                }
-                .padding(Spacing.s24).frame(maxWidth: .infinity)
-                .background(Contour.surface1.ignoresSafeArea())
-                .presentationDetents([.height(220)])
-            }
+            detailsContent(phase)
         }
         .sheet(isPresented: $showLayers) {
             if case .ready(let content) = model.state {
@@ -490,6 +477,31 @@ struct MapScreen: View {
                 captureError = error.localizedDescription
             }
         }
+    }
+
+    /// What the details sheet shows for a tap: the feature, or why there is none.
+    @ViewBuilder
+    private func detailsContent(_ phase: DetailsPhase) -> some View {
+        switch phase {
+        case .found(let details):
+                FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) },
+                                    onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil },
+                                    onAddRelated: { link in addRelatedRequest = (details, link); shown = nil },
+                                    onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil })
+                    .presentationDetents([.medium, .large])
+            case .loading, .missing:
+                VStack(spacing: Spacing.s16) {
+                    Text(phase == .loading ? "details_loading" : "details_missing").font(FieldFont.body).foregroundStyle(Contour.ink)
+                        .multilineTextAlignment(.center)
+                    if phase == .missing, let why = support?.detailsFailure() {
+                        Text(verbatim: why).font(FieldFont.caption).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
+                    }
+                    Button { shown = nil } label: { Text("details_close") }
+                }
+                .padding(Spacing.s24).frame(maxWidth: .infinity)
+                .background(Contour.surface1.ignoresSafeArea())
+                .presentationDetents([.height(220)])
+            }
     }
 
     /// After a related record's form closes: back on the feature it was for, with the record on top.
