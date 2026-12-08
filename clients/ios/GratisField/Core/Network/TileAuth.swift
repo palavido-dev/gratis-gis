@@ -77,7 +77,7 @@ final class PortalTileAuth: URLProtocol {
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
-    private var task: URLSessionDataTask?
+    private var portalTask: URLSessionDataTask?
 
     override func startLoading() {
         guard let provider = Self.state().0 else {
@@ -95,16 +95,16 @@ final class PortalTileAuth: URLProtocol {
     }
 
     private func send(_ outgoing: URLRequest) {
-        task = Self.session.dataTask(with: outgoing) { [weak self] data, response, error in
+        portalTask = Self.session.dataTask(with: outgoing) { [weak self] data, response, error in
             guard let self else { return }
             if let response { self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .allowed) }
             if let data { self.client?.urlProtocol(self, didLoad: data) }
             if let error { self.client?.urlProtocol(self, didFailWithError: error) } else { self.client?.urlProtocolDidFinishLoading(self) }
         }
-        task?.resume()
+        portalTask?.resume()
     }
 
-    override func stopLoading() { task?.cancel() }
+    override func stopLoading() { portalTask?.cancel() }
 }
 
 /// Drops the Authorization header from a redirect that leaves the portal's API. Apple does not promise to strip it on a
