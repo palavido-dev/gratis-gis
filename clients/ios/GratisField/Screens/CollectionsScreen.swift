@@ -34,7 +34,7 @@ struct CollectionsScreen: View {
                     }
                     ForEach(list.catalogue.collections) { item in
                         CollectionCard(item: item,
-                                       open: { router.push(item.downloaded ? .map(collectionId: item.id) : .collection(id: item.id)) },
+                                       open: { router.push(item.opensMap(portalReachable: !list.catalogue.offline && list.catalogue.error == nil) ? .map(collectionId: item.id) : .collection(id: item.id)) },
                                        manage: { router.push(.collection(id: item.id)) })
                         Rectangle().fill(Contour.border).frame(height: 1)
                     }

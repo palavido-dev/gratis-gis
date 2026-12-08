@@ -37,13 +37,17 @@ final class MapViewModel: ObservableObject {
 
     private let collectionId: String
     private let repository: MapRepository
+    /// Fetch a collection's layers and forms when it is not on the device, so it can be captured into live.
+    private let provision: (String) async -> Void
 
-    init(collectionId: String, repository: MapRepository) {
+    init(collectionId: String, repository: MapRepository, provision: @escaping (String) async -> Void = { _ in }) {
         self.collectionId = collectionId
         self.repository = repository
+        self.provision = provision
     }
 
     func load() async {
+        if await repository.load(collectionId: collectionId) == nil { await provision(collectionId) }
         guard let content = await repository.load(collectionId: collectionId) else {
             state = .noCollection
             return
@@ -127,8 +131,9 @@ struct MapScreen: View {
     private let previews = BasemapPreviews()
     private let support: CaptureSupport?
 
-    init(collectionId: String, repository: MapRepository, capture support: CaptureSupport? = nil) {
-        _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository))
+    init(collectionId: String, repository: MapRepository, capture support: CaptureSupport? = nil,
+         provision: @escaping (String) async -> Void = { _ in }) {
+        _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository, provision: provision))
         self.support = support
     }
 
@@ -154,6 +159,15 @@ struct MapScreen: View {
                         CaptureOverlay(model: capture, location: support.location, center: model.center)
                     }
                     VStack(spacing: Spacing.s8) {
+                        if content.onlineOnly {
+                            // Drawn from the portal: a tap goes to the collection page, where it can be taken offline.
+                            Button { router.push(.collection(id: content.collectionId)) } label: {
+                                StatusChip(text: "map_pill_live", tone: .info, icon: FieldIcons.cloudDownload)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint(Text("map_pill_live_to_download"))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         if choice == .noBasemapHere {
                             Banner("map_no_basemap_here", tone: .info, icon: FieldIcons.map)
                         }
@@ -546,7 +560,8 @@ struct MapLibreView: UIViewRepresentable {
         func refreshData(on style: MLNStyle) {
             drawnData = parent.content.geoJson
             for spec in parent.content.layers {
-                guard let text = parent.content.geoJson[spec.id], let source = style.source(withIdentifier: spec.sourceId) as? MLNShapeSource,
+                let sourceId = parent.content.onlineOnly ? MapLayerInstaller.pendingSpec(spec).sourceId : spec.sourceId
+                guard let text = parent.content.geoJson[spec.id], let source = style.source(withIdentifier: sourceId) as? MLNShapeSource,
                       let shape = try? MLNShape(data: Data(text.utf8), encoding: String.Encoding.utf8.rawValue) else { continue }
                 source.shape = shape
             }
@@ -589,6 +604,9 @@ struct MapLibreView: UIViewRepresentable {
             for spec in parent.content.layers {
                 let on = parent.visible.contains(spec.id)
                 for id in spec.styleLayerIds { style.layer(withIdentifier: id)?.isVisible = on }
+                if parent.content.onlineOnly {
+                    for id in MapLayerInstaller.pendingSpec(spec).styleLayerIds { style.layer(withIdentifier: id)?.isVisible = on }
+                }
             }
         }
     }

@@ -90,7 +90,10 @@ final class OfflineDownloader {
     }
 
     @discardableResult
-    func download(_ collection: ItemSummary, scope: AccountScope, onProgress: @escaping (DownloadProgress) -> Void) async throws -> DownloadProgress {
+    /// `schemasOnly` is live capture's provisioning: the layers, forms and pick lists a capture needs, and no records or
+    /// basemap packages. The collection is stored as not downloaded, so it is still drawn live from the portal.
+    func download(_ collection: ItemSummary, scope: AccountScope, schemasOnly: Bool = false,
+                  onProgress: @escaping (DownloadProgress) -> Void) async throws -> DownloadProgress {
         var progress = DownloadProgress()
         func report(_ change: (inout DownloadProgress) -> Void) { change(&progress); onProgress(progress) }
         var shortfalls: [String] = []
@@ -141,7 +144,7 @@ final class OfflineDownloader {
         var layersPulled = 0
         var layersAfter = layers
         var limited: [String] = []
-        for (index, layer) in layers.enumerated() {
+        for (index, layer) in (schemasOnly ? [] : layers).enumerated() {
             report { $0.detail = layer.label }
             do {
                 let count = featureCounts["\(layer.dataLayerId):\(layer.layerKey)"]
@@ -223,7 +226,7 @@ final class OfflineDownloader {
         report { $0.phase = .packages }
         var areas: [OfflineAreaWithPackage] = []
         do {
-            areas = try await api.listOfflineAreas(collectionId: collection.id).areas
+            areas = schemasOnly ? [] : try await api.listOfflineAreas(collectionId: collection.id).areas
         } catch {
             // Same as any other step: a shortfall, not the end of the run. Packages already on the device stay.
             try Task.checkCancellation()
@@ -246,7 +249,7 @@ final class OfflineDownloader {
             }
         }
 
-        let fetchedAny = layers.isEmpty || layersPulled > 0
+        let fetchedAny = !schemasOnly && (layers.isEmpty || layersPulled > 0)
         try await db.upsert(record(downloadedAt: fetchedAny ? runStamp : priorDownloadedAt))
         // Features of layers the map no longer has cannot be opened from this collection.
         if fetchedAny {

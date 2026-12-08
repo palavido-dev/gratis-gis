@@ -10,6 +10,17 @@ struct CollectionSummary: Identifiable, Equatable {
     let downloaded: Bool
     /// The item's `data` as JSON text, for the fields the list does not model.
     let dataJson: String?
+
+    /// False for a collection that is explicitly mapless (a form-first one); unknown data counts as mapped.
+    var hasMap: Bool {
+        guard let dataJson, let data = JSONValue.parse(dataJson) else { return true }
+        guard let id = data["mapId"]?.stringValue else { return false }
+        return !id.isEmpty
+    }
+
+    /// A card opens the map when the collection is on the device, or when the portal can be reached (it then draws
+    /// live and can be captured into without a download). Otherwise it opens the collection page, where Download is.
+    func opensMap(portalReachable: Bool) -> Bool { hasMap && (downloaded || portalReachable) }
 }
 
 struct Catalogue: Equatable {

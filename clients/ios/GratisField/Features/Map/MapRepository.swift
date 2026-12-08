@@ -11,11 +11,14 @@ final class MapRepository {
     private let cacheDir: URL
     private let scope: () async -> AccountScope?
     private let portal: () -> DownloadAPI?
+    private let apiBase: () -> String?
 
     static let fetchTimeout: TimeInterval = 5
     private static let boundsSample = 2_000
 
-    init(db: FieldDatabase, supportDir: URL, cacheDir: URL, scope: @escaping () async -> AccountScope?, portal: @escaping () -> DownloadAPI?) {
+    init(db: FieldDatabase, supportDir: URL, cacheDir: URL, scope: @escaping () async -> AccountScope?, portal: @escaping () -> DownloadAPI?,
+         apiBase: @escaping () -> String? = { nil }) {
+        self.apiBase = apiBase
         self.db = db
         self.supportDir = supportDir
         self.cacheDir = cacheDir
@@ -44,8 +47,10 @@ final class MapRepository {
         }
         var geoJson: [String: String] = [:]
         var sampled: [JSONValue] = []
+        // Never downloaded (only provisioned for capture): the layers draw from the portal's tiles, not the database.
+        let live = collection.downloadedAt == nil && apiBase() != nil
         for spec in layers {
-            let rows = (try? await db.features(collectionId: collectionId, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey)) ?? []
+            let rows = live ? [] : ((try? await db.features(collectionId: collectionId, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey)) ?? [])
             let pending = queued.filter { $0.dataLayerId == spec.dataLayerId && $0.layerKey == spec.layerKey }
             geoJson[spec.id] = Self.featureCollection(rows.map(\.featureJson) + pending.compactMap(Self.pendingFeature))
             if sampled.count < Self.boundsSample {
@@ -64,10 +69,47 @@ final class MapRepository {
             return PackageExtent(areaId: pkg.areaId, areaName: pkg.areaName, filePath: url.path,
                                  bbox: area?.bbox ?? [], minZoom: area?.minZoom ?? 0, maxZoom: area?.maxZoom ?? 22)
         }
+        var tiles: [String: String] = [:]
+        var bounds = GeoBounds.ofFeatures(sampled) ?? packages.first(where: { $0.bbox.count == 4 })?.bbox
+        if live, let base = apiBase() {
+            for spec in layers { tiles[spec.id] = Self.tileUrl(apiBase: base, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey) }
+            bounds = await liveBounds(layers)
+        }
         return MapContent(collectionId: collectionId, title: collection.title, layers: layers, geoJson: geoJson, packages: packages,
                           onlineBasemap: descriptor.basemap, onlineBasemapId: descriptor.basemapItemId, mapId: collection.mapId,
-                          basemapOptions: descriptor.options,
-                          bounds: GeoBounds.ofFeatures(sampled) ?? packages.first(where: { $0.bbox.count == 4 })?.bbox)
+                          basemapOptions: descriptor.options, bounds: bounds, vectorTiles: tiles)
+    }
+
+    /// `GET /api/items/{id}/layers/{key}/tile/{z}/{x}/{y}.mvt`, the portal's per-layer vector tile route. The ids are
+    /// percent-encoded; `{z}` `{x}` `{y}` are left for MapLibre to fill in.
+    static func tileUrl(apiBase: String, dataLayerId: String, layerKey: String) -> String {
+        "\(apiBase.trimmingTrailingSlashes())/items/\(PortalClient.pathSegment(dataLayerId))/layers/\(PortalClient.pathSegment(layerKey))/tile/{z}/{x}/{y}.mvt"
+    }
+
+    /// The box around the layers' stored extents (`bbox` on each sublayer of its data layer item), nil when none is known.
+    /// Best effort and quick: a slow portal leaves the map unframed rather than late.
+    private func liveBounds(_ layers: [MapLayerSpec]) async -> [Double]? {
+        guard let api = portal() else { return nil }
+        var boxes: [[Double]] = []
+        for dataLayerId in Set(layers.map(\.dataLayerId)).sorted() {
+            guard let item = await Self.withTimeout(Self.fetchTimeout, { try await api.getItem(id: dataLayerId) }) else { continue }
+            for spec in layers where spec.dataLayerId == dataLayerId {
+                if let box = Self.sublayerBounds(item.data, layerKey: spec.layerKey) { boxes.append(box) }
+            }
+        }
+        return Self.union(boxes)
+    }
+
+    static func sublayerBounds(_ data: JSONValue?, layerKey: String) -> [Double]? {
+        let sub = (data?["layers"]?.arrayValue ?? []).first { $0["id"]?.stringValue == layerKey }
+        let box = (sub?["bbox"]?.arrayValue ?? []).compactMap(\.doubleValue)
+        return box.count == 4 ? box : nil
+    }
+
+    static func union(_ boxes: [[Double]]) -> [Double]? {
+        let valid = boxes.filter { $0.count == 4 }
+        guard !valid.isEmpty else { return nil }
+        return [valid.map { $0[0] }.min()!, valid.map { $0[1] }.min()!, valid.map { $0[2] }.max()!, valid.map { $0[3] }.max()!]
     }
 
     /// The org's basemap library for the picker, read after the map is already showing so it never delays
