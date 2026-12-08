@@ -564,10 +564,12 @@ export class DataLayerFeaturesService {
     mode: 'create' | 'patch',
     user: AuthUser,
     context?: string,
+    roundComputed?: readonly string[],
   ): Promise<Record<string, unknown> | undefined> {
     if (properties === undefined) return undefined;
     const [out] = await this.validateAll(itemId, layerId, [{ properties }], mode, user, {
       ...(context ? { context } : {}),
+      ...(roundComputed && roundComputed.length > 0 ? { roundComputed } : {}),
     });
     return out;
   }
@@ -1768,6 +1770,9 @@ export class DataLayerFeaturesService {
        *  created. Set for everyone but the layer owner and admins; on
        *  another person's row these keys are dropped from the patch. */
       ownRowOnlyFields?: ReadonlySet<string>;
+      /** Fields the bound form computes: a number written to a scaled
+       *  decimal is rounded to the scale, not refused (#1263). */
+      roundComputed?: readonly string[];
     } = {},
   ): Promise<
     | DataLayerFeatureOut
@@ -1835,6 +1840,8 @@ export class DataLayerFeaturesService {
                   patchProps,
                   'patch',
                   user,
+                  undefined,
+                  opts.roundComputed,
                 )) ?? patchProps,
               ),
             }

@@ -12,6 +12,7 @@ import {
 import { Prisma } from '@prisma/client';
 import type { Item } from '@prisma/client';
 import { validate, withEvaluationClock } from '@gratis-gis/form-schema';
+import { calculatedQuestionIds } from '../data-layer/calculated-questions.js';
 import type { FormSchema, Response as FormResponse } from '@gratis-gis/form-schema';
 
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -1451,30 +1452,6 @@ function pickFormGeometryBinding(
   const questions = (formData as { questions?: unknown }).questions;
   if (!Array.isArray(questions)) return null;
   return pickGeoBindingInQuestions(questions);
-}
-
-/**
- * Ids of the questions whose answer the form computes (`calculate`), top
- * level and inside non-repeat groups. A computed number going into a
- * decimal field with a declared scale is rounded to it (#1263); a typed
- * answer is refused if it does not fit.
- */
-function calculatedQuestionIds(formData: Prisma.JsonValue | null | undefined): string[] {
-  const out: string[] = [];
-  const walk = (questions: unknown): void => {
-    if (!Array.isArray(questions)) return;
-    for (const qRaw of questions) {
-      if (!qRaw || typeof qRaw !== 'object') continue;
-      const q = qRaw as { type?: unknown; id?: unknown; repeat?: unknown; children?: unknown; calculate?: unknown };
-      if (q.type === 'group') {
-        if (!q.repeat) walk(q.children);
-        continue;
-      }
-      if (typeof q.id === 'string' && q.calculate !== undefined && q.calculate !== null) out.push(q.id);
-    }
-  };
-  if (formData && typeof formData === 'object') walk((formData as { questions?: unknown }).questions);
-  return out;
 }
 
 /**
