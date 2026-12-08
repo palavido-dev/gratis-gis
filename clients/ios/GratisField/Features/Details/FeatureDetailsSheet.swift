@@ -9,6 +9,8 @@ struct FeatureDetailsSheet: View {
     let onClose: () -> Void
     /// Queue the delete; nil where the sheet cannot (a list that only reads).
     var onDelete: (() -> Void)?
+    /// Open the edit form; nil where the sheet cannot.
+    var onEdit: (() -> Void)?
     @State private var fieldsOpen = true
     @State private var confirmDelete = false
 
@@ -20,6 +22,16 @@ struct FeatureDetailsSheet: View {
                     if details.queued {
                         Text("details_queued_note").font(FieldFont.secondary).foregroundStyle(Contour.muted)
                             .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                    }
+                    if details.canEdit, let onEdit {
+                        Button(action: onEdit) {
+                            HStack(spacing: Spacing.s8) {
+                                FieldIcon(FieldIcons.pencil)
+                                Text("details_edit")
+                            }
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
                     }
                     section
                     if let line = lastEdited {

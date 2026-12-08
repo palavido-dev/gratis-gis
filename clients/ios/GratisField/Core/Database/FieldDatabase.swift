@@ -546,3 +546,20 @@ extension FieldDatabase {
         }
     }
 }
+
+extension FieldDatabase {
+    /// After an update landed: this account's other queued rows of the same feature that were queued after it and still
+    /// wait, and that carry a base, were authored on top of it, so they now carry the version it wrote. A row queued
+    /// earlier, by another account or without a base keeps its own (Android `FeatureHeadRebase.rowsToRebase`).
+    func rebaseQueuedRows(after landed: QueueRecord, head: String) async throws {
+        guard let owner = landed.ownerUserId else { return }
+        try await queue.write { db in
+            try db.execute(sql: """
+                UPDATE queue SET baseObservationId = ?
+                WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND ownerUserId = ? AND portal IS ?
+                  AND queuedAt > ? AND baseObservationId IS NOT NULL AND syncStatus IN ('pending', 'failed') AND id != ?
+                """, arguments: [head, landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId, owner, landed.portal,
+                                 landed.queuedAt, landed.id])
+        }
+    }
+}

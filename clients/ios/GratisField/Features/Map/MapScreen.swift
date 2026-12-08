@@ -115,6 +115,7 @@ struct MapScreen: View {
     @State private var drafts: [DraftSummary] = []
     @State private var showDrafts = false
     @State private var shown: DetailsPhase?
+    @State private var editRequest: FeatureDetails?
     @State private var detailsTap = 0
     @State private var showMore = false
     @State private var moreChoice: MoreChoice?
@@ -280,10 +281,19 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } })) { phase in
+        .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } }), onDismiss: {
+            // The form opens once the sheet has left, so a cover is never presented over one that is still leaving.
+            guard let details = editRequest, let support, case .ready(let content) = model.state, let layerId = details.layerId else { return }
+            editRequest = nil
+            Task {
+                captureError = nil
+                do { formModel = try await support.makeEdit(content.collectionId, layerId, details.globalId) } catch { captureError = error.localizedDescription }
+            }
+        }) { phase in
             switch phase {
             case .found(let details):
-                FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) })
+                FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) },
+                                    onEdit: { editRequest = details; shown = nil })
                     .presentationDetents([.medium, .large])
             case .loading, .missing:
                 VStack(spacing: Spacing.s16) {
@@ -464,6 +474,8 @@ struct CaptureSupport {
     let details: (_ collectionId: String, _ layerId: String, _ globalId: String) async -> FeatureDetails?
     /// Queue the delete of a feature (sent, or still in the outbox).
     let delete: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> Void
+    /// The form to edit a feature's answers (sent, or still in the outbox).
+    let makeEdit: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> FormCaptureModel
     /// This account's unfinished features on the collection, newest first.
     let drafts: (String) async -> [DraftSummary]
     /// The form for a saved draft, with its answers, shape and fix.
