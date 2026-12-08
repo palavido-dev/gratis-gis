@@ -492,6 +492,8 @@ export function WhatsHereTool({
         if (!point || point.id === undefined) return;
         const { lng, lat } = e.lngLat;
         draw.updateFeatureGeometry(point.id, { type: 'Point', coordinates: [lng, lat] });
+        // Keep it selected so it stays draggable.
+        draw.selectFeature(point.id);
         setTravelOrigin({ lon: lng, lat });
       } catch {
         /* tool closed in the meantime */
