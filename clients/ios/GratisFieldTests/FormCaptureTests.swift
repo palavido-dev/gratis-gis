@@ -86,6 +86,11 @@ final class FormCaptureTests: XCTestCase {
         XCTAssertEqual(feature["type"]?.stringValue, "Feature")
         XCTAssertEqual(feature["id"]?.stringValue, "feat-1")
         XCTAssertEqual(feature["properties"]?["name"]?.stringValue, "A")
+        XCTAssertEqual(feature["properties"]?["_global_id"]?.stringValue, "feat-1")
+        let plain = try XCTUnwrap(JSONValue.parse(MapRepository.withGlobalId(#"{"type":"Feature","properties":{"a":1}}"#, "g9")))
+        XCTAssertEqual(plain["properties"]?["_global_id"]?.stringValue, "g9")
+        XCTAssertEqual(plain["properties"]?["a"]?.intValue, 1)
+        XCTAssertEqual(MapRepository.withGlobalId(#"{"properties":{"_global_id":"x"}}"#, "g9"), #"{"properties":{"_global_id":"x"}}"#)
         var noShape = row
         noShape.geometryJson = nil
         XCTAssertNil(MapRepository.pendingFeature(noShape))

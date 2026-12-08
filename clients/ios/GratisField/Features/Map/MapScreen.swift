@@ -114,7 +114,8 @@ struct MapScreen: View {
     @State private var savedNote = false
     @State private var drafts: [DraftSummary] = []
     @State private var showDrafts = false
-    @State private var shown: FeatureDetails?
+    @State private var shown: DetailsPhase?
+    @State private var detailsTap = 0
     @State private var showMore = false
     @State private var moreChoice: MoreChoice?
     @State private var showRecent = false
@@ -279,9 +280,21 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .sheet(item: Binding(get: { shown.map { DetailsItem(details: $0) } }, set: { if $0 == nil { shown = nil } })) { item in
-            FeatureDetailsSheet(details: item.details) { shown = nil }
-                .presentationDetents([.medium, .large])
+        .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } })) { phase in
+            switch phase {
+            case .found(let details):
+                FeatureDetailsSheet(details: details) { shown = nil }
+                    .presentationDetents([.medium, .large])
+            case .loading, .missing:
+                VStack(spacing: Spacing.s16) {
+                    Text(phase == .loading ? "details_loading" : "details_missing").font(FieldFont.body).foregroundStyle(Contour.ink)
+                        .multilineTextAlignment(.center)
+                    Button { shown = nil } label: { Text("details_close") }
+                }
+                .padding(Spacing.s24).frame(maxWidth: .infinity)
+                .background(Contour.surface1.ignoresSafeArea())
+                .presentationDetents([.height(180)])
+            }
         }
         .sheet(isPresented: $showLayers) {
             if case .ready(let content) = model.state {
@@ -309,7 +322,15 @@ struct MapScreen: View {
     /// A tap on a feature, unless a new one is being placed (the map is for placing then).
     private func openDetails(layerId: String, globalId: String) {
         guard capture?.phase == .idle || capture == nil, let support, case .ready(let content) = model.state else { return }
-        Task { shown = await support.details(content.collectionId, layerId, globalId) }
+        detailsTap += 1
+        let mine = detailsTap
+        shown = .loading
+        Task {
+            let found = await support.details(content.collectionId, layerId, globalId)
+            // A quicker second tap wins; a late answer to the first is dropped.
+            guard mine == detailsTap else { return }
+            shown = found.map { .found($0) } ?? .missing
+        }
     }
 
     private func loadDrafts() async {
@@ -470,8 +491,12 @@ struct MapLibreView: UIViewRepresentable {
         Self.placeOrnaments(on: view, atLeft: !leftHanded)
         context.coordinator.apply(choice: choice, to: view)
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
-        // MapLibre's own single-tap recogniser (for its annotations) must not swallow ours.
-        for other in view.gestureRecognizers ?? [] where other is UITapGestureRecognizer { tap.require(toFail: other) }
+        // Ours waits only for MapLibre's double tap (zoom). Its single tap always succeeds, so waiting on it would starve
+        // ours; the two may recognise together.
+        tap.delegate = context.coordinator
+        for other in view.gestureRecognizers ?? [] {
+            if let t = other as? UITapGestureRecognizer, t.numberOfTapsRequired >= 2 { tap.require(toFail: t) }
+        }
         view.addGestureRecognizer(tap)
         return view
     }
@@ -513,7 +538,9 @@ struct MapLibreView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, MLNMapViewDelegate {
+    final class Coordinator: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
         var parent: MapLibreView
         var appliedChoiceKey: String?
         var handledZoomId: UUID?
@@ -573,10 +600,19 @@ struct MapLibreView: UIViewRepresentable {
             let at = gesture.location(in: view)
             let box = CGRect(x: at.x - 22, y: at.y - 22, width: 44, height: 44)
             for spec in parent.content.layers where parent.visible.contains(spec.id) {
-                let hits = view.visibleFeatures(in: box, styleLayerIdentifiers: Set(spec.styleLayerIds))
-                if let hit = hits.first(where: { $0.identifier != nil }), let id = hit.identifier {
-                    parent.onFeatureTap(spec.id, "\(id)")
-                    return
+                var ids = Set(spec.styleLayerIds)
+                if parent.content.onlineOnly { ids.formUnion(MapLayerInstaller.pendingSpec(spec).styleLayerIds) }
+                let hits = view.visibleFeatures(in: box, styleLayerIdentifiers: ids)
+                // A tile feature carries its id as `_global_id`; a drawn (cached or queued) one has a feature identifier.
+                for hit in hits {
+                    if let global = hit.attribute(forKey: "_global_id") as? String, !global.isEmpty {
+                        parent.onFeatureTap(spec.id, global)
+                        return
+                    }
+                    if let id = hit.identifier {
+                        parent.onFeatureTap(spec.id, "\(id)")
+                        return
+                    }
                 }
             }
         }
@@ -792,6 +828,14 @@ struct MapMoreSheet: View {
 }
 
 struct DetailsItem: Identifiable { let details: FeatureDetails; var id: String { details.globalId } }
+
+/// What the map's details sheet is showing: the wait for a record, the record, or the note that it cannot be read.
+enum DetailsPhase: Identifiable, Equatable {
+    case loading, missing
+    case found(FeatureDetails)
+    /// One id for every phase, so the sheet stays up and its content changes in place.
+    var id: String { "details" }
+}
 
 struct DraftsSheet: View {
     let drafts: [DraftSummary]
