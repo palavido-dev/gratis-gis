@@ -40,10 +40,15 @@ final class FieldFlowTests: FieldUITestCase {
         shot("centred-on-point")
         // The camera does not move to the point on the runner, so tap where the one point is drawn: in the 402 x 874 pt
         // window it sits at about (30, 408) when the map shows the whole world.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 30.0 / 402.0, dy: 408.0 / 874.0)).tap()
-        sleep(2)
-        shot("after-tap")
-        XCTAssertTrue(app.staticTexts["Pool A"].waitForExistence(timeout: 10), "the details sheet for Pool A did not open")
+        let point = app.coordinate(withNormalizedOffset: CGVector(dx: 30.0 / 402.0, dy: 408.0 / 874.0))
+        var opened = false
+        // The point may not be drawn yet on a slow runner: tap, wait, and tap again.
+        for attempt in 1...3 where !opened {
+            point.tap()
+            opened = app.staticTexts["Pool A"].waitForExistence(timeout: 10)
+            shot("after-tap-\(attempt)")
+        }
+        XCTAssertTrue(opened, "the details sheet for Pool A did not open")
     }
 
     /// Known bug: the form does not show the layer's Attachments section when the layer allows attachments.

@@ -55,21 +55,23 @@ class FieldUITestCase: XCTestCase {
     func launchAndSignIn() {
         app.launch()
         let field = element("signin.portal_url")
-        XCTAssertTrue(waitFor(field, 40), "the sign-in screen did not appear")
+        XCTAssertTrue(waitFor(field, 90), "the sign-in screen did not appear")
         shot("sign-in-screen")
         field.tap()
         field.typeText(Self.portal)
         let go = element("signin.button")
         if go.isHittable { go.tap() } else { app.typeText("\n") }
-        XCTAssertTrue(waitFor(app.staticTexts["Fixture field survey"], 40), "signing in did not reach the collections list")
+        XCTAssertTrue(waitFor(app.staticTexts["Fixture field survey"], 90), "signing in did not reach the collections list")
         shot("collections")
     }
 
     /// From the collections list into the map of the fixture collection.
     func openMap() {
         app.staticTexts["Fixture field survey"].tap()
-        XCTAssertTrue(waitFor(element("capture.add"), 40), "the map screen with the Add button did not appear")
-        // Let the first tiles arrive.
+        XCTAssertTrue(waitFor(element("capture.add"), 90), "the map screen with the Add button did not appear")
+        // Let the first tiles arrive (a slow runner can take a while), then a moment to draw them.
+        let deadline = Date().addingTimeInterval(45)
+        while Date() < deadline, !FixtureHooks.requests().contains(where: { $0.path.contains("/layers/points/tile/") }) { sleep(1) }
         sleep(4)
         shot("map")
     }
