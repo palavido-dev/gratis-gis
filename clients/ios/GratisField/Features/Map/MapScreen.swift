@@ -370,6 +370,8 @@ struct CaptureSupport {
     let makeModel: @MainActor (@escaping (PlacedFeature) -> Void) -> CaptureModel
     /// The form for a placed feature on this collection.
     let makeForm: (PlacedFeature, String) async throws -> FormCaptureModel
+    /// The details of a tapped feature, read from the device (a sent one or one still in the outbox).
+    let details: (_ collectionId: String, _ layerId: String, _ globalId: String) async -> FeatureDetails?
     /// This account's unfinished features on the collection, newest first.
     let drafts: (String) async -> [DraftSummary]
     /// The form for a saved draft, with its answers, shape and fix.
@@ -378,8 +380,6 @@ struct CaptureSupport {
     /// Send the outbox in the background (a capture was just queued).
     let syncSoon: () -> Void
     let userRequiredM: @MainActor () -> Double?
-    /// The details of a tapped feature, read from the device (a sent one or one still in the outbox).
-    let details: (_ collectionId: String, _ layerId: String, _ globalId: String) async -> FeatureDetails?
 }
 
 /// One row of the Drafts list.
