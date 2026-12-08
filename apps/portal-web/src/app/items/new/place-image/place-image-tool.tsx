@@ -829,6 +829,7 @@ function MapPane({
       <div
         ref={elRef}
         data-testid="place-image-map"
+        data-ready={ready ? 'true' : 'false'}
         className="h-[28rem] overflow-hidden rounded-md border border-border"
         style={{ cursor: pendingActive ? 'crosshair' : 'grab' }}
       />
