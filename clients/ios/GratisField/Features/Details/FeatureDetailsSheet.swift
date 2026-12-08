@@ -59,7 +59,7 @@ struct FeatureDetailsSheet: View {
                     }
                     if details.canDelete, onDelete != nil {
                         // Apart from the rest and quiet: it is the one action that cannot be taken back.
-                        Button { if details.isDraft { onDelete?() } else { confirmDelete = true } } label: {
+                        Button { confirmDelete = true } label: {
                             Text(details.isDraft ? "collection_draft_discard" : "details_delete").font(FieldFont.body).foregroundStyle(Contour.danger)
                                 .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
                         }
@@ -69,11 +69,11 @@ struct FeatureDetailsSheet: View {
             }
         }
         .background(Contour.surface1.ignoresSafeArea())
-        .confirmationDialog("details_delete_title", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("details_delete", role: .destructive) { onDelete?() }
+        .confirmationDialog(details.isDraft ? "discard_title" : "details_delete_title", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button(details.isDraft ? "collection_draft_discard" : "details_delete", role: .destructive) { onDelete?() }
             Button("details_close", role: .cancel) {}
         } message: {
-            Text("details_delete_body")
+            if !details.isDraft { Text("details_delete_body") }
         }
     }
 

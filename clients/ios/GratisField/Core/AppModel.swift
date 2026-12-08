@@ -164,7 +164,7 @@ final class AppModel: ObservableObject {
             var rows = RecentModel.rows(saved: saved, queue: queue, blobs: blobs, labels: labels, scope: scope, since: since)
             for i in rows.indices where rows[i].op != "delete" {
                 let r = rows[i]
-                guard let record = await self.loadRecord(collectionId: collectionId, layerId: "\(r.dataLayerId)/\(r.layerKey)", globalId: r.globalId) else { continue }
+                guard let record = await self.loadRecord(collectionId: collectionId, layerId: "\(r.dataLayerId)/\(r.layerKey)", globalId: r.globalId, remote: false, layers: layers) else { continue }
                 let props = record.properties?.objectValue ?? [:]
                 rows[i].title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: record.layer.fieldsJson, properties: props))
             }
@@ -249,12 +249,16 @@ final class AppModel: ObservableObject {
         return LatLon(lat: (b[1] + b[3]) / 2, lon: (b[0] + b[2]) / 2)
     }
 
-    func loadRecord(collectionId: String, layerId: String, globalId: String) async -> LoadedRecord? {
+    /// `remote: false` reads only this phone (the copy and the outbox): no portal call, no scan for another layer, and the
+    /// last failure note is left alone. The lists use it, so a row never waits on the network. `layers` are the
+    /// collection's layers already read with their map titles, when the caller has them.
+    func loadRecord(collectionId: String, layerId: String, globalId: String, remote: Bool = true, layers: [LayerRecord]? = nil) async -> LoadedRecord? {
         let db = database
-        detailsFailure = nil
+        if remote { detailsFailure = nil }
         guard let slash = layerId.lastIndex(of: "/") else { return nil }
         let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
-        let allLayers = await Self.titledLayers(db, makeMapRepository(), collectionId)
+        let allLayers: [LayerRecord]
+        if let layers { allLayers = layers } else { allLayers = await Self.titledLayers(db, makeMapRepository(), collectionId) }
         guard var layer = allLayers.first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey }) else { return nil }
         let account = await self.accountScope()
         // Only this account's own unsent edits count: another account's on the same phone are neither shown nor a reason
@@ -268,7 +272,7 @@ final class AppModel: ObservableObject {
         if readable { cached = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId) }
         // The tap's layer and id found no row. The copy may hold it under another layer or another form of the id; the
         // map draws from this copy, so a drawn point is in it somewhere.
-        if readable, cached == nil, let found = try? await db.locateFeature(collectionId: collectionId, globalId: globalId) {
+        if remote, readable, cached == nil, let found = try? await db.locateFeature(collectionId: collectionId, globalId: globalId) {
             cached = found
             let how = found.dataLayerId != dataLayerId || found.layerKey != layerKey ? "another layer" : (found.globalId == globalId ? "same key" : "other form of the id")
             Logger(subsystem: "org.gratisgis.field", category: "details").notice("tap id \(globalId, privacy: .public) found by fallback: \(how, privacy: .public)")
@@ -277,12 +281,12 @@ final class AppModel: ObservableObject {
         let resolvedId = cached?.globalId ?? globalId
         var feature = cached.flatMap { JSONValue.parse($0.featureJson) }
         // A live collection keeps no records on the device: ask the portal for the one that was tapped.
-        if feature == nil, rows.isEmpty, let client {
+        if remote, feature == nil, rows.isEmpty, let client {
             feature = await fetchLiveFeature(client, dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId)
         }
         if rows.isEmpty && feature == nil {
             // Say where it was looked for, so a report of this names the cause.
-            if let why = detailsFailure { detailsFailure = why + (readable ? " Not in this phone's copy either." : " No copy of this collection on this phone is yours.") }
+            if remote, let why = detailsFailure { detailsFailure = why + (readable ? " Not in this phone's copy either." : " No copy of this collection on this phone is yours.") }
             return nil
         }
         var props = feature?["properties"]?.objectValue ?? [:]
