@@ -372,6 +372,24 @@ text / scale / matrix / identity / image work could land first.
     palette. Categories already shipped in slice 1 so the flat
     list is no longer a problem; search is a nice-to-have.
 
+## Known limits
+
+  - **Calculated questions read hidden answers (#1006).** A calculated
+    question reads the real response, so a stale answer to a question
+    that is now hidden still feeds it. Example: `iswater = kind ==
+    'water'` with `depth` shown only when `iswater` is true: an answer of
+    `kind = 'water'` keeps `depth` shown and required even after `kind`
+    is hidden. Web, the field apps and the server all behave the same
+    today. Changing it would change calculation semantics (calculated
+    values feed visibility, which decides which answers count) and
+    needs its own design and an engine version, so it is left as is.
+    Base a calculation on questions that stay visible, or clear the
+    answer when its question is hidden.
+  - **Visibility cycles (#1007).** `a` visible if `b`, `b` visible if
+    `a` ends after a fixed number of rounds and gives the same answer
+    everywhere, but which question shows is arbitrary. The designer
+    warns on a question that sits on such a cycle.
+
 ## Suggested rollout order
 
   - Slice 1 (1 PR): `matrix-single` and `matrix-multi`. The headline
