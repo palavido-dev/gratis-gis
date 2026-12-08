@@ -78,6 +78,14 @@ final class NavigationTests: XCTestCase {
         XCTAssertFalse(Navigation.compassUnsteady((0..<20).map { 90 + Double($0) * 0.5 }))
     }
 
+    func testHeadingOrientationFollowsTheScreenWithLandscapeSidesSwapped() {
+        XCTAssertEqual(CompassService.deviceOrientation(for: .portrait), .portrait)
+        XCTAssertEqual(CompassService.deviceOrientation(for: .portraitUpsideDown), .portraitUpsideDown)
+        XCTAssertEqual(CompassService.deviceOrientation(for: .landscapeLeft), .landscapeRight)
+        XCTAssertEqual(CompassService.deviceOrientation(for: .landscapeRight), .landscapeLeft)
+        XCTAssertEqual(CompassService.deviceOrientation(for: .unknown), .portrait)
+    }
+
     func testThePanelTurnsTheArrowTowardTheFeature() throws {
         // Standing at the origin facing north (compass 0), the feature due east: turn right 90.
         let state = NavigationState.make(fix: fix(at: 1000), nowElapsedMs: 1500, geometry: geo(#"{"type":"Point","coordinates":[0.001,0]}"#), compass: 0)
