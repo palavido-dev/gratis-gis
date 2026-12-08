@@ -50,6 +50,11 @@ const OSM_STYLE: maplibregl.StyleSpecification = {
   layers: [{ id: 'osm', type: 'raster', source: 'osm' }],
 };
 
+/** Only a blob URL made in this page is ever shown as the picture. */
+function blobUrlOnly(url: string): string {
+  return url.startsWith('blob:') ? url : '';
+}
+
 interface Loaded {
   /** What gets uploaded. */
   blob: Blob;
@@ -500,7 +505,7 @@ function PicturePane({
           }}
         >
           <img
-            src={picture.previewUrl}
+            src={blobUrlOnly(picture.previewUrl)}
             alt={t('placeImage.pictureAlt')}
             draggable={false}
             style={{ width: '100%', height: '100%', display: 'block' }}
@@ -690,7 +695,7 @@ function MapPane({
       return;
     }
     if (!src) {
-      m.addSource('placed', { type: 'image', url: previewUrl, coordinates: corners });
+      m.addSource('placed', { type: 'image', url: blobUrlOnly(previewUrl), coordinates: corners });
       m.addLayer({ id: 'placed', type: 'raster', source: 'placed', paint: { 'raster-opacity': opacity } });
     } else {
       src.setCoordinates(corners);
