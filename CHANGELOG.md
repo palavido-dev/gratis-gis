@@ -6,7 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
-- Uploads: a person can now be issued at most 300 upload URLs an hour. Before, someone with only view rights (a guest included) could request upload URLs without limit and leave files that were never attached. Normal field use stays far under it.
+- Uploads: a person can now hold at most 100 upload URLs they have not used yet in an hour (they are told to retry after a minute). Before, someone with only view rights (a guest included) could request upload URLs without limit and leave files that were never attached. Uploads that were registered do not count, so syncing a large batch of photos is never slowed.
 
 - Renaming a layer field now also carries into derived layers and report templates. A derived layer's filter and calculate expressions, buffer, top-n and contour fields, aggregate group-by and measured fields, and the columns a join keeps follow the new name, up to a step that defines that name afresh. A derived layer that passes the field through carries the rename on to the maps, apps and further derived layers built on it. A report template's `{{field}}` placeholders and expressions follow too. Tools and scripts that still seem to use the old name are listed for you to check; print templates carry no field names.
 - Renaming a layer field no longer stops at 100,000 features. The layer is read and rewritten a page at a time, so a layer of any size can be renamed; a very large one takes a while, and if the request times out the rename keeps going, and saving again finishes any rows left.

@@ -86,16 +86,21 @@ export async function assertLargeGrantRoom(
   }
 }
 
-/** Upload URLs one person may be issued in an hour, whatever the kind. */
-export const MAX_GRANTS_PER_HOUR = 300;
+/** Presigned URLs one person may hold in the last hour that were never used. */
+export const MAX_UNUSED_GRANTS_PER_HOUR = 100;
+
+/** Seconds a refused client is told to wait (Retry-After). */
+export const GRANT_RETRY_AFTER_SECONDS = 60;
 
 /**
- * Refuse a presign when the caller was already issued MAX_GRANTS_PER_HOUR
- * in the last hour. A person with only view rights on a feature can
- * request upload URLs that are never registered (guests too, since
- * attachment uploads were opened to them); without a cap each request
- * leaves an object a later cleanup has to find. Honest field use, even
- * several hundred photos in an hour, stays well under it.
+ * Refuse a presign when the caller has MAX_UNUSED_GRANTS_PER_HOUR grants
+ * from the last hour that no stored object answers to. A person with
+ * only view rights on a feature can request upload URLs that are never
+ * registered (guests too, since attachment uploads were opened to
+ * them). Only the unused ones count: a grant whose upload was
+ * registered has a storage_object row (its key is the primary key), so
+ * a phone syncing hundreds of photos is never held back, however many
+ * it sends.
  */
 export async function assertGrantRate(
   prisma: PrismaService,
@@ -103,12 +108,19 @@ export async function assertGrantRate(
   userId: string,
 ): Promise<void> {
   if (!GRANTED_KINDS.has(kind)) return;
-  const recent = await prisma.storageUploadGrant.count({
-    where: { userId, createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } },
-  });
-  if (recent >= MAX_GRANTS_PER_HOUR) {
+  const since = new Date(Date.now() - 60 * 60 * 1000);
+  const rows = await runAsSystem('upload-grant-rate', async () =>
+    await prisma.$queryRaw<{ n: number }[]>(Prisma.sql`
+    SELECT count(*)::int AS n
+      FROM storage_upload_grant g
+     WHERE g.user_id = ${userId}::uuid
+       AND g.created_at >= ${since}
+       AND NOT EXISTS (SELECT 1 FROM storage_object o WHERE o.key = g.key)
+  `),
+  );
+  if ((rows[0]?.n ?? 0) >= MAX_UNUSED_GRANTS_PER_HOUR) {
     throw new HttpException(
-      'Too many uploads started in the last hour. Wait a little and try again.',
+      'Too many uploads started and not finished. Wait a minute and try again.',
       HttpStatus.TOO_MANY_REQUESTS,
     );
   }

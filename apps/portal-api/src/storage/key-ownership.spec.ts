@@ -34,11 +34,10 @@ function prismaWith(opts: { grants?: Record<string, string>; referenced?: boolea
           .filter((k) => grants[k] === args.where.userId)
           .map((key) => ({ key })),
       ),
-      count: jest.fn(async () => 0),
       create: jest.fn(async () => ({})),
       deleteMany: jest.fn(async () => ({ count: 0 })),
     },
-    $queryRaw: jest.fn(async () => [{ found: opts.referenced ?? false }]),
+    $queryRaw: jest.fn(async () => [{ found: opts.referenced ?? false, n: 0 }]),
     // The org an item's objects belong to (purge and attachments look it up).
     item: { findFirst: jest.fn(async () => ({ orgId: 'o1' })) },
   };
