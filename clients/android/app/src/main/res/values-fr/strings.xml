@@ -134,7 +134,9 @@
     <string name="scan_again">Scanner de nouveau</string>
     <string name="scan_close">Fermer</string>
     <string name="scan_not_downloaded_title">Pas sur ce téléphone</string>
-    <string name="scan_not_downloaded_body">Scanner pour trouver cherche dans la copie de ce téléphone. Téléchargez d\'abord cette collection, puis scannez de nouveau.</string>
+    <string name="scan_not_downloaded_body">Scanner pour trouver interroge le portail quand vous avez du réseau. Sans réseau, il cherche dans la copie de ce téléphone : téléchargez donc d\'abord cette collection.</string>
+    <string name="scan_unavailable_title">Portail injoignable</string>
+    <string name="scan_unavailable_body">Vérifiez votre réseau et scannez de nouveau.</string>
     <string name="recent_title">Enregistré aujourd\'hui</string>
     <string name="recent_empty">Rien n\'a été enregistré sur ce téléphone aujourd\'hui.</string>
     <string name="recent_op_insert">Ajouté</string>

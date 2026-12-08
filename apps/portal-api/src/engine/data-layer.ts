@@ -55,6 +55,7 @@ import { validateGeoJson } from '../common/geometry-validation.js';
 import { currentTenant } from '../common/tenant-context.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { isUuidShape } from '../common/uuid-shape.js';
+import { codeVariants } from './code-variants.js';
 
 /** Expression columns for a tile; see mvtTile. */
 export interface TileComputed {
@@ -4181,6 +4182,13 @@ export class DataLayerEngine {
      *  features anywhere in the layer, so without this it was the
      *  widest of the row-scope bypasses. */
     ownRowsOnly?: { userId: string };
+    /**
+     * Scan to find: `q` is a whole barcode value, not a fragment. Each of
+     * `fields` must equal it (case and end spaces ignored, UPC-A and its
+     * EAN-13 form counted as one) instead of containing it. Needs `fields`;
+     * with none, nothing matches.
+     */
+    exact?: boolean;
   }): Promise<{
     results: Array<{
       id: string;
@@ -4208,7 +4216,33 @@ export class DataLayerEngine {
 
     const filters: Prisma.Sql[] = [];
     const fields = (args.fields ?? []).filter((f) => f.length > 0);
-    if (fields.length === 0) {
+    if (args.exact === true) {
+      const variants = codeVariants(q);
+      if (fields.length === 0 || variants.length === 0) {
+        return { results: [], truncated: false };
+      }
+      // Candidate discovery on the shortest variant, which both forms contain,
+      // as one ILIKE per field: the same `(attrs->>'field')` arm the per-field
+      // trigram indexes serve (see the note above). `->>` returns unescaped
+      // text, so a quote or backslash in a code needs no special case. The
+      // exact check below decides.
+      const shortest = variants.reduce((a, b) => (b.length < a.length ? b : a));
+      const prefilter = `%${shortest
+        .replace(/\\/g, '\\\\')
+        .replace(/%/g, '\\%')
+        .replace(/_/g, '\\_')}%`;
+      filters.push(
+        Prisma.sql`AND (${Prisma.join(
+          fields.map((f) => Prisma.sql`(attrs->>${f}) ILIKE ${prefilter}`),
+          ' OR ',
+        )})`,
+      );
+      const perField = fields.map(
+        (f) =>
+          Prisma.sql`lower(btrim(attrs->>${f})) = ANY(${variants}::text[])`,
+      );
+      filters.push(Prisma.sql`AND (${Prisma.join(perField, ' OR ')})`);
+    } else if (fields.length === 0) {
       // No configured fields: search every value, but only values.
       // The whole-blob `attrs::text` match also hit key names.
       filters.push(Prisma.sql`AND ${attrValuesIlike(pattern)}`);
@@ -4216,7 +4250,7 @@ export class DataLayerEngine {
       // Cheap whole-blob prefilter; the per-field arms below decide.
       filters.push(Prisma.sql`AND attrs::text ILIKE ${pattern}`);
     }
-    if (fields.length > 0) {
+    if (args.exact !== true && fields.length > 0) {
       // Each field name is a bound parameter to `->>`, so an arbitrary
       // attribute key can't be smuggled into the SQL text. The caller
       // also whitelists field names against the layer schema.

@@ -1181,6 +1181,11 @@ export class DataLayerFeaturesController {
    * `limit`: hard cap, defaulted and clamped engine-side.
    * `clip`: optional geo_boundary item id, same layer-author content
    *   clip the other reads honor.
+   * `exact`: `1` for scan to find. `q` is then a whole barcode value
+   *   and `fields` (required) its barcode questions; each must equal
+   *   it, ignoring case, spaces at the ends and the UPC-A / EAN-13
+   *   form. The Android app and later iOS use it to find an asset on
+   *   a collection that is not downloaded.
    *
    * Read access, the share's geo-limit, and its row-scope are all
    * enforced by assertV3Layer + the engine filters, identical to
@@ -1207,6 +1212,7 @@ export class DataLayerFeaturesController {
     @Query('fields') fields?: string,
     @Query('limit') limit?: string,
     @Query('clip') clip?: string,
+    @Query('exact') exact?: string,
   ) {
     const { geoLimit, rowScope, layer } = await this.assertV3Layer(
       user,
@@ -1224,8 +1230,12 @@ export class DataLayerFeaturesController {
       geoLimit?: unknown;
       boundaryClip?: unknown;
       ownRowsOnly?: { userId: string };
+      exact?: boolean;
     } = { q: text };
     if (rowScope === 'own') opts.ownRowsOnly = { userId: user.id };
+    // Scan to find: `q` is a whole barcode value and `fields` its barcode
+    // questions, matched whole (case, end spaces and UPC/EAN form ignored).
+    if (exact === '1' || exact === 'true') opts.exact = true;
 
     if (fields) {
       const wanted = fields

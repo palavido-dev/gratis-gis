@@ -131,7 +131,9 @@
     <string name="scan_again">Scan again</string>
     <string name="scan_close">Close</string>
     <string name="scan_not_downloaded_title">Not on this phone</string>
-    <string name="scan_not_downloaded_body">Scan to find looks in the copy on this phone. Download this collection first, then scan again.</string>
+    <string name="scan_not_downloaded_body">Scan to find asks the portal when you have a signal. Offline, it looks in the copy on this phone, so download this collection first to scan without one.</string>
+    <string name="scan_unavailable_title">Could not reach the portal</string>
+    <string name="scan_unavailable_body">Check your signal and scan again.</string>
     <string name="recent_title">Saved today</string>
     <string name="recent_empty">Nothing saved on this phone today.</string>
     <string name="recent_op_insert">Added</string>

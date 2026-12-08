@@ -399,6 +399,45 @@ d('observation-log read paths against real PostGIS', () => {
       expect(hit.results[0]!.point).toEqual(HERE);
     });
 
+    it('searchFeatures exact matches a whole value only, ignoring case and end spaces', async () => {
+      const engine = makeEngine();
+      const whole = await engine.searchFeatures({
+        itemId,
+        layerId,
+        q: '  cLOSED ',
+        fields: ['STATUS'],
+        limit: 8,
+        exact: true,
+      });
+      expect(whole.results.map((r) => r.id)).toEqual([entity]);
+      const part = await engine.searchFeatures({
+        itemId,
+        layerId,
+        q: 'Clos',
+        fields: ['STATUS'],
+        limit: 8,
+        exact: true,
+      });
+      expect(part.results).toHaveLength(0);
+      const old = await engine.searchFeatures({
+        itemId,
+        layerId,
+        q: 'Open',
+        fields: ['STATUS'],
+        limit: 8,
+        exact: true,
+      });
+      expect(old.results).toHaveLength(0);
+      const noFields = await engine.searchFeatures({
+        itemId,
+        layerId,
+        q: 'Closed',
+        limit: 8,
+        exact: true,
+      });
+      expect(noFields.results).toHaveLength(0);
+    });
+
     it('unfiltered listFeatures returns exactly the Closed version', async () => {
       const out = await makeEngine().listFeatures({ itemId, layerId });
       expect(out.features).toHaveLength(1);

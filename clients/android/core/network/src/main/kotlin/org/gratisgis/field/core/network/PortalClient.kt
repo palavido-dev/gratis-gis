@@ -245,6 +245,21 @@ class PortalClient(
     }.bodyAsText()
 
   /**
+   * `GET .../features-search?exact=1`: the features of one sublayer whose [fields] (its barcode questions)
+   * hold exactly [code], ignoring case, spaces at the ends and the UPC-A or EAN-13 form. For scan to find on
+   * a collection that is not downloaded. The portal applies the caller's own scope, so this only returns what
+   * they may see. Returns the response body: `results` with `id`, `properties` and `point` as `[lon, lat]`.
+   */
+  suspend fun findByCode(dataLayerId: String, layerKey: String, code: String, fields: List<String>, dataCollectionId: String? = null): String =
+    http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features-search") {
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
+      parameter("q", code)
+      parameter("fields", fields.joinToString(","))
+      parameter("exact", "1")
+      parameter("limit", 50)
+    }.bodyAsText()
+
+  /**
    * `GET .../features/{globalId}/related`: per related table of the feature, its count under the caller's
    * own scope, the newest few records and whether the caller may add one. For a collection that is not
    * downloaded; a downloaded one lists its related records from Room.

@@ -77,7 +77,8 @@ the right.
    map zooms to that feature and opens its details. Scan a code nothing
    carries: it says nothing was found and offers Add new feature, which
    starts a placement and opens its form with the code already in the
-   barcode question.
+   barcode question. Try it once on a collection you have not
+   downloaded (online), too: it asks the portal and finds the same feature.
 9. Still in airplane mode, swipe the app away from the recent apps list and
    open it again.
 

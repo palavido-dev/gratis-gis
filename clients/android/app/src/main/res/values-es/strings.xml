@@ -134,7 +134,9 @@
     <string name="scan_again">Escanear de nuevo</string>
     <string name="scan_close">Cerrar</string>
     <string name="scan_not_downloaded_title">No está en este teléfono</string>
-    <string name="scan_not_downloaded_body">Escanear para buscar usa la copia de este teléfono. Descargue primero esta colección y vuelva a escanear.</string>
+    <string name="scan_not_downloaded_body">Escanear para buscar consulta el portal cuando hay señal. Sin señal usa la copia de este teléfono, así que descargue antes esta colección.</string>
+    <string name="scan_unavailable_title">No se pudo conectar con el portal</string>
+    <string name="scan_unavailable_body">Compruebe la señal y vuelva a escanear.</string>
     <string name="recent_title">Guardado hoy</string>
     <string name="recent_empty">Hoy no se ha guardado nada en este teléfono.</string>
     <string name="recent_op_insert">Añadido</string>
