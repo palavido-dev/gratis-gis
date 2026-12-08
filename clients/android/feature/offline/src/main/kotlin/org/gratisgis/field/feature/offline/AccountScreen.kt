@@ -47,11 +47,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.CollectionBytes
+import org.gratisgis.field.core.database.OwnedBytes
 import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.ContourMono
 import org.gratisgis.field.core.design.Spacing
 import org.gratisgis.field.core.design.ThemeMode
 import java.time.Instant
+
+/**
+ * Work waiting to send that this account queued stays on its collection;
+ * another account's on the same device moves to a collection id nobody
+ * owns, so it counts under "Other" and not in this account's "waiting to send".
+ */
+internal fun AccountScope?.ownWork(rows: List<OwnedBytes>): List<CollectionBytes> =
+  rows.map { r ->
+    if (this != null && ownsWork(r.ownerUserId, r.portal)) CollectionBytes(r.collectionId, r.bytes)
+    else CollectionBytes("other:" + r.collectionId, r.bytes)
+  }
 
 /** The numbers behind the storage card, read from Room. */
 object StorageReader {
@@ -64,8 +78,8 @@ object StorageReader {
       packages = db.storage().packageBytes(),
       features = db.storage().featureBytes(),
       schema = db.storage().schemaBytes(),
-      queued = db.storage().queuedBytes(),
-      blobs = db.storage().blobBytes(),
+      queued = account.ownWork(db.storage().queuedBytesByOwner()),
+      blobs = account.ownWork(db.storage().blobBytesByOwner()),
     )
   }
 

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.map
 
+import org.gratisgis.field.core.network.PortalClient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import java.net.URI
 import java.net.URLEncoder
 
 /**
@@ -59,21 +59,8 @@ object OnlineLayers {
     return listOf(valid.minOf { it[0] }, valid.minOf { it[1] }, valid.maxOf { it[2] }, valid.maxOf { it[3] })
   }
 
-  /**
-   * Whether [url] is under the portal's API: same scheme, host and port,
-   * and a path equal to the API path or below it. A string prefix would
-   * also match `https://host/api-other/`, which is not the API.
-   */
-  fun isApiUrl(apiBaseUrl: String, url: String): Boolean {
-    val base = runCatching { URI(apiBaseUrl.trimEnd('/')) }.getOrNull() ?: return false
-    val u = runCatching { URI(url) }.getOrNull() ?: return false
-    fun port(x: URI) = if (x.port != -1) x.port else if (x.scheme.equals("https", true)) 443 else 80
-    if (!base.scheme.equals(u.scheme, ignoreCase = true) || !base.host.equals(u.host, ignoreCase = true)) return false
-    if (port(base) != port(u)) return false
-    val basePath = base.rawPath.orEmpty().trimEnd('/')
-    val path = u.rawPath.orEmpty()
-    return path == basePath || path.startsWith("$basePath/")
-  }
+  /** Whether [url] is under the portal's API (one rule, shared with the network client). */
+  fun isApiUrl(apiBaseUrl: String, url: String): Boolean = PortalClient.isApiUrl(apiBaseUrl, url)
 
   private fun encode(part: String): String = URLEncoder.encode(part, "UTF-8").replace("+", "%20")
 }
