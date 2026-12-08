@@ -1,5 +1,4 @@
-iOS UI tests, 2026-12-08T21:46:53Z, commit 52867c7b541789639fc362e72f5d2d0e182fc4a7
-    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+iOS UI tests, 2026-12-08T22:03:43Z, commit 5961d309e2c3149578b2fb7307a30a8254e31a5c
 
 Notes from the tests (a green run can still carry warnings):
 (none)
