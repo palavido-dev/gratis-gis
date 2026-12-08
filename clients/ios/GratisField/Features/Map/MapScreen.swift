@@ -156,6 +156,8 @@ struct MapScreen: View {
     @State private var moveRequest: FeatureDetails?
     /// A feature's shape being moved, and which feature it is.
     @State private var moving: MoveSession?
+    /// Walking to a feature: its name and shape.
+    @State private var navigating: NavigateSession?
     @State private var detailsTap = 0
     @State private var showMore = false
     @State private var moreChoice: MoreChoice?
@@ -200,6 +202,10 @@ struct MapScreen: View {
                     captureLayer
                     VStack(spacing: Spacing.s8) {
                         modePill(content)
+                        if let session = navigating, let support {
+                            NavigateOverlay(location: support.location, geometry: session.geometry, title: session.title,
+                                            onClose: { navigating = nil })
+                        }
                         if model.liveUnreachable {
                             Banner("map_live_unreachable", tone: .warn, icon: FieldIcons.cloudOff)
                         }
@@ -318,7 +324,8 @@ struct MapScreen: View {
             switch phase {
             case .found(let details):
                 FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) },
-                                    onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil })
+                                    onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil },
+                                    onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil })
                     .presentationDetents([.medium, .large])
             case .loading, .missing:
                 VStack(spacing: Spacing.s16) {
@@ -964,6 +971,12 @@ struct MapMoreSheet: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+/// A feature being walked to.
+struct NavigateSession: Equatable {
+    let title: String
+    let geometry: JSONValue?
 }
 
 /// A shape being moved: its model and the feature it belongs to.

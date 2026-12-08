@@ -13,6 +13,8 @@ struct FeatureDetailsSheet: View {
     var onEdit: (() -> Void)?
     /// Start moving its shape; nil where the sheet cannot.
     var onMove: (() -> Void)?
+    /// Start walking to it; nil where the sheet cannot.
+    var onNavigate: (() -> Void)?
     @State private var fieldsOpen = true
     @State private var confirmDelete = false
 
@@ -37,6 +39,11 @@ struct FeatureDetailsSheet: View {
                     }
                     if details.canMove, let onMove {
                         Button(action: onMove) { Text("details_move") }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                    }
+                    if details.canNavigate, let onNavigate {
+                        Button(action: onNavigate) { Text("details_navigate") }
                             .buttonStyle(SecondaryButtonStyle())
                             .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
                     }
