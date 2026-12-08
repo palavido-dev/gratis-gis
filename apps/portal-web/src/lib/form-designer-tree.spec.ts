@@ -10,6 +10,7 @@ import {
   savedFormLink,
   shareRowInTree,
   unboundRepeatGroups,
+  visibilityCycleOf,
   uniquifyQuestionIds,
   withFormLink,
   withFormSettings,
@@ -181,5 +182,36 @@ describe('unboundRepeatGroups', () => {
         'facilities',
       ),
     ).toEqual(['A', 'B', 'C']);
+  });
+});
+
+describe('visibilityCycleOf (#1007)', () => {
+  const graph = (o: Record<string, string[]>) =>
+    new Map(Object.entries(o).map(([k, v]) => [k, new Set(v)]));
+
+  it('finds a two-question cycle from either end', () => {
+    const g = graph({ a: ['b'], b: ['a'] });
+    expect(visibilityCycleOf(g, 'a')).toEqual(['a', 'b']);
+    expect(visibilityCycleOf(g, 'b')).toEqual(['b', 'a']);
+  });
+
+  it('finds a longer ring', () => {
+    expect(visibilityCycleOf(graph({ a: ['b'], b: ['c'], c: ['a'] }), 'b')).toEqual(['b', 'c', 'a']);
+  });
+
+  it('finds a self reference', () => {
+    expect(visibilityCycleOf(graph({ a: ['a'] }), 'a')).toEqual(['a']);
+  });
+
+  it('reports nothing for a chain, and for a question that only leads into a cycle', () => {
+    const g = graph({ a: ['b'], b: ['c'], c: [], x: ['a'], p: ['q'], q: ['p'], z: ['p'] });
+    expect(visibilityCycleOf(g, 'a')).toBeNull();
+    expect(visibilityCycleOf(g, 'z')).toBeNull();
+    expect(visibilityCycleOf(g, 'p')).toEqual(['p', 'q']);
+  });
+
+  it('ignores branches that do not lead back', () => {
+    const g = graph({ a: ['b', 'c'], b: [], c: ['a'] });
+    expect(visibilityCycleOf(g, 'a')).toEqual(['a', 'c']);
   });
 });

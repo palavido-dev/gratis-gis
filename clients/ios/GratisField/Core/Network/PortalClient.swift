@@ -157,6 +157,31 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
                            headers: ["x-data-collection-id": collectionId], method: "POST", body: Data(body.utf8))
     }
 
+    /// `PATCH .../features/{globalId}`: the changed properties and, when the shape moved, the new geometry. With
+    /// `checkOnly` the server only says whether it would accept the change (a conflict or schema refusal comes back
+    /// without anything written). The answer is the written feature, when the server sends one.
+    func patchFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, properties: JSONValue,
+                      geometry: JSONValue?, baseObservationId: String?, checkOnly: Bool) async throws -> Data? {
+        var body: JSONObject = ["properties": properties]
+        if let geometry, geometry != .null { body["geometry"] = geometry }
+        if let baseObservationId { body["baseObservationId"] = .string(baseObservationId) }
+        if checkOnly { body["checkOnly"] = .bool(true) }
+        let path = "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))"
+        return try await send(path: path, query: [], headers: ["x-data-collection-id": collectionId], method: "PATCH",
+                              body: Data(JSONValue.object(body).jsonString.utf8)).0
+    }
+
+    /// `DELETE .../features/{globalId}`, with the same optional guard and dry run.
+    func deleteFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
+                       baseObservationId: String?, checkOnly: Bool) async throws {
+        var body: JSONObject = [:]
+        if let baseObservationId { body["baseObservationId"] = .string(baseObservationId) }
+        if checkOnly { body["checkOnly"] = .bool(true) }
+        let path = "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))"
+        _ = try await send(path: path, query: [], headers: ["x-data-collection-id": collectionId], method: "DELETE",
+                           body: body.isEmpty ? nil : Data(JSONValue.object(body).jsonString.utf8))
+    }
+
     /// `GET ...features?entity=`: the feature with this global id as the server has it (a GeoJSON collection).
     func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data {
         try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features",

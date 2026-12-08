@@ -5640,6 +5640,7 @@ export const ptBR: Partial<CatalogShape> = {
       },
     },
     dependents: {
+      cycle: "Estas perguntas se mostram ou se ocultam em círculo: {ids}. Qual aparece é arbitrário. Altere uma das condições \"visível se\" para quebrar o círculo.",
       heading: "Referenced by ({count})",
       usage: {
         visibleIf: "visible if",
