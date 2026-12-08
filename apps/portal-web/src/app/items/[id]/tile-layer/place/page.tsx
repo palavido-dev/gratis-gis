@@ -18,6 +18,13 @@ export default async function AdjustPlacementPage({
   const { id } = await params;
   const locale = await getServerLocale();
   const item = await apiFetch<Item>(`/api/items/${id}`).catch(() => null);
+  const me = await apiFetch<{ id: string; orgId?: string; orgRole?: string }>('/api/users/me');
+  // Owner, or an admin of the item's own org: the same rule the item page
+  // uses for its management buttons. The server enforces it too.
+  const canManage =
+    item !== null &&
+    (me.id === item.ownerId || (me.orgRole === 'admin' && me.orgId === item.orgId));
+  if (!canManage) notFound();
   const georef = (item?.data as { georef?: TileLayerGeoref } | undefined)?.georef;
   if (!item || item.type !== 'tile_layer' || !georef) notFound();
   return (
