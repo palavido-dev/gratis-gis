@@ -37,3 +37,29 @@ final class FindFeatureTests: XCTestCase {
         XCTAssertNil(none)
     }
 }
+
+final class ResolvedLayerTests: XCTestCase {
+    private func layer(_ key: String) -> LayerRecord {
+        LayerRecord(collectionId: "c", dataLayerId: "dl", layerKey: key, label: key, geometryType: "Point",
+                    fieldsJson: "[]", schemaHash: "h", editingPolicy: "open", addable: true, boundFormItemId: nil)
+    }
+
+    func testAFoundCopyBringsItsOwnLayer() {
+        let found = FeatureRecord(collectionId: "c", dataLayerId: "dl", layerKey: "b", globalId: "X", featureJson: "{}", cachedAt: "t")
+        XCTAssertEqual(AppModel.layer(of: found, in: [layer("a"), layer("b")], else: layer("a")).layerKey, "b")
+        XCTAssertEqual(AppModel.layer(of: found, in: [layer("a")], else: layer("a")).layerKey, "a")
+    }
+
+    func testTheIdItselfIsFoundBeforeRowsThatMentionIt() async throws {
+        let db = try FieldDatabase()
+        var rows = (0..<30).map {
+            FeatureRecord(collectionId: "c", dataLayerId: "dl", layerKey: "kids", globalId: "kid\($0)",
+                          featureJson: "{\"properties\":{\"parent\":\"P1\"}}", cachedAt: "t")
+        }
+        rows.append(FeatureRecord(collectionId: "c", dataLayerId: "dl", layerKey: "parents", globalId: "p1", featureJson: "{}", cachedAt: "t"))
+        try await db.insertFeatures(rows)
+        let found = try await db.locateFeature(collectionId: "c", globalId: "P1")
+        XCTAssertEqual(found?.layerKey, "parents")
+        XCTAssertEqual(found?.globalId, "p1")
+    }
+}

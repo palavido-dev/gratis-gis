@@ -170,6 +170,8 @@ final class AppModel: ObservableObject {
     /// queued for it laid over, so a pending edit shows and a pending insert still reads. Nil when it is nowhere.
     struct LoadedRecord {
         let layer: LayerRecord
+        /// The id the copy holds it under: the tap's own, unless the lookup had to find it another way.
+        let globalId: String
         let properties: JSONValue?
         let geometry: JSONValue?
         /// Something is waiting in the outbox for it.
@@ -184,6 +186,11 @@ final class AppModel: ObservableObject {
         return rows.filter {
             $0.globalId == globalId && $0.dataLayerId == dataLayerId && $0.layerKey == layerKey && $0.op != "delete" && account.ownsQueueRow($0)
         }
+    }
+
+    /// The layer a found copy belongs to, or `fallback` when that layer is not on the device.
+    nonisolated static func layer(of found: FeatureRecord, in layers: [LayerRecord], else fallback: LayerRecord) -> LayerRecord {
+        layers.first { $0.dataLayerId == found.dataLayerId && $0.layerKey == found.layerKey } ?? fallback
     }
 
     /// The middle of a stored shape's box, nil when there is no shape.
@@ -216,10 +223,9 @@ final class AppModel: ObservableObject {
             cached = found
             let how = found.dataLayerId != dataLayerId || found.layerKey != layerKey ? "another layer" : (found.globalId == globalId ? "same key" : "other form of the id")
             Logger(subsystem: "org.gratisgis.field", category: "details").notice("tap id \(globalId, privacy: .public) found by fallback: \(how, privacy: .public)")
-            if let other = allLayers.first(where: { $0.dataLayerId == found.dataLayerId && $0.layerKey == found.layerKey }) {
-                layer = other
-            }
+            layer = Self.layer(of: found, in: allLayers, else: layer)
         }
+        let resolvedId = cached?.globalId ?? globalId
         var feature = cached.flatMap { JSONValue.parse($0.featureJson) }
         // A live collection keeps no records on the device: ask the portal for the one that was tapped.
         if feature == nil, rows.isEmpty, let client {
@@ -237,7 +243,7 @@ final class AppModel: ObservableObject {
             if let changed = row.propertiesJson.flatMap({ JSONValue.parse($0) })?.objectValue { for (k, v) in changed { props[k] = v } }
             if let g = row.geometryJson.flatMap({ JSONValue.parse($0) }) { geometry = g }
         }
-        return LoadedRecord(layer: layer, properties: .object(props), geometry: geometry, queued: !rows.isEmpty,
+        return LoadedRecord(layer: layer, globalId: resolvedId, properties: .object(props), geometry: geometry, queued: !rows.isEmpty,
                             observationId: feature?["properties"]?["_observation_id"]?.stringValue)
     }
 
@@ -326,9 +332,9 @@ final class AppModel: ObservableObject {
             details: { [weak self] collectionId, layerId, globalId in
                 guard let self, let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else { return nil }
                 let fields = await FeatureReadout.fields(layer: record.layer, properties: record.properties, db: db, engine: engine)
-                var built = FeatureDetails.build(globalId: globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
+                var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
-                built.layerId = layerId
+                built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
                 if let scope = await self.accountScope() {
                     let collectionRow = try? await db.collection(id: collectionId)
                     let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
@@ -349,7 +355,7 @@ final class AppModel: ObservableObject {
                     throw FormEngineError(message: "This feature is no longer on the device.")
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
-                                       globalId: globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
+                                       globalId: record.globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
                                        baseObservationId: record.observationId)
                 try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             },
@@ -361,7 +367,7 @@ final class AppModel: ObservableObject {
                 }
                 // The record as the form opens: its answers, without the service columns.
                 let original = (record.properties?.objectValue ?? [:]).filter { !$0.key.hasPrefix("_") }
-                let setup = FormCaptureSetup(collection: collection, layer: record.layer, scope: scope, featureId: globalId, geometry: record.geometry, fix: nil,
+                let setup = FormCaptureSetup(collection: collection, layer: record.layer, scope: scope, featureId: record.globalId, geometry: record.geometry, fix: nil,
                                              editing: FormEditContext(original: original, baseObservationId: record.observationId))
                 return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
             },
@@ -376,7 +382,7 @@ final class AppModel: ObservableObject {
                     throw FormEngineError(message: "This feature is no longer on the device.")
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "update", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
-                                       globalId: globalId, geometry: shape, properties: .object([:]), schemaHash: record.layer.schemaHash, scope: scope,
+                                       globalId: record.globalId, geometry: shape, properties: .object([:]), schemaHash: record.layer.schemaHash, scope: scope,
                                        baseObservationId: record.observationId)
                 try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             },

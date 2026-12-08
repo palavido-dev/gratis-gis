@@ -438,8 +438,12 @@ final class FieldDatabase {
     /// layer of the collection, in any letter case, or named inside the stored feature itself (`_global_id` or `id`).
     func locateFeature(collectionId: String, globalId: String) async throws -> FeatureRecord? {
         try await queue.read { db in
-            let rows = try FeatureRecord.filter(Column("collectionId") == collectionId
-                && (Column("globalId").collating(.nocase) == globalId || Column("featureJson").like("%" + globalId + "%"))).limit(20).fetchAll(db)
+            // The id itself first, so rows that merely mention it (children carrying their parent's id) cannot crowd it out.
+            let exact = try FeatureRecord.filter(Column("collectionId") == collectionId && Column("globalId").collating(.nocase) == globalId)
+                .limit(1).fetchOne(db)
+            if let exact { return exact }
+            let rows = try FeatureRecord.filter(Column("collectionId") == collectionId && Column("featureJson").like("%" + globalId + "%"))
+                .limit(200).fetchAll(db)
             return rows.first { Self.names(globalId, in: $0) }
         }
     }
