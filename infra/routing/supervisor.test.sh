@@ -121,13 +121,30 @@ rm -f "$data"/input/*.osm.pbf
 echo '{"id":"req-3","regions":[],"requestedAt":"2026-11-30T02:00:00Z"}' > "$data/request.json"
 wait_for 20 status_is req-3 failed && ok "fails clearly with no map data" || bad "fails clearly with no map data"
 
-# 5. A restart during a build is reported, not left as "building".
+# 5. A restart during a build is reported, not left as "building". A
+# container restart takes every process with it, so stop the heartbeat
+# too and let its last beat go stale.
+pkill -P "$sup_pid" 2>/dev/null
 kill "$sup_pid" 2>/dev/null; wait "$sup_pid" 2>/dev/null
+echo $(( $(date -u +%s) - 3600 )) > "$data/heartbeat"
 echo '{"requestId":"req-9","state":"building","message":"Building travel time data"}' > "$data/status.json"
 ROUTING_DIR="$data" PATH="$bin:$PATH" bash "$root/infra/routing/supervisor.sh" > "$work/sup2.log" 2>&1 &
 sup_pid=$!
 wait_for 10 status_is req-9 failed && ok "reports a build cut short by a restart" || bad "reports a build cut short by a restart"
 grep -q "restarted during the build" "$data/status.json" && ok "says the container restarted" || bad "says the container restarted"
+
+# 6. A build that another live supervisor is running is not marked failed
+# by a restarting one (its heartbeat is fresh).
+pkill -P "$sup_pid" 2>/dev/null
+kill "$sup_pid" 2>/dev/null; wait "$sup_pid" 2>/dev/null
+echo '{"requestId":"req-10","state":"building","message":"Building travel time data"}' > "$data/status.json"
+date -u +%s > "$data/heartbeat"
+ROUTING_DIR="$data" PATH="$bin:$PATH" bash "$root/infra/routing/supervisor.sh" > "$work/sup3.log" 2>&1 &
+sup_pid=$!
+sleep 4
+grep -q '"state":"building"' "$data/status.json" && grep -q req-10 "$data/status.json" \
+  && ok "leaves a build alone while another supervisor's heartbeat is fresh" \
+  || bad "leaves a build alone while another supervisor's heartbeat is fresh"
 
 if [[ "$fails" -gt 0 ]]; then echo "$fails failed"; exit 1; fi
 echo "all passed"

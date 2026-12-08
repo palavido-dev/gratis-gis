@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Travel time: a routing container that restarts no longer marks a build failed while another routing process on the same volume is still running it (it checks the heartbeat first). The API also stops sending a `search_cutoff` the routing engine ignores; the start-point check is unchanged.
+
 - Attachments: registering the same uploaded file for the same feature twice (a phone retrying after a lost response) now returns the attachment that already exists instead of recording a second one.
 
 - Renaming a layer field now also carries into derived layers and report templates. A derived layer's filter and calculate expressions, buffer, top-n and contour fields, aggregate group-by and measured fields, and the columns a join keeps follow the new name, up to a step that defines that name afresh. A derived layer that passes the field through carries the rename on to the maps, apps and further derived layers built on it. A report template's `{{field}}` placeholders and expressions follow too. Tools and scripts that still seem to use the old name are listed for you to check; print templates carry no field names.

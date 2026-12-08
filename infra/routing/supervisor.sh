@@ -178,8 +178,19 @@ trap 'stop_service; exit 0' TERM INT
 
 # A restart in the middle of a build leaves status.json saying "building"
 # for a request that will not be retried (it is already in last-request).
-# Say so now, so the worker does not wait hours for it.
-if grep -q '"state":"building"' "$STATUS" 2>/dev/null; then
+# Say so now, so the worker does not wait hours for it. But only when the
+# build is really dead: a heartbeat written in the last HEARTBEAT_LIVE_S
+# seconds means another supervisor on this volume is alive and may be
+# mid-build, and marking its build failed would be wrong (#946).
+HEARTBEAT_LIVE_S="${ROUTING_HEARTBEAT_LIVE_S:-30}"
+heartbeat_is_live() {
+  local beat now
+  beat="$(cat "$DIR/heartbeat" 2>/dev/null || true)"
+  case "$beat" in ''|*[!0-9]*) return 1 ;; esac
+  now="$(date -u +%s)"
+  [ $(( now - beat )) -lt "$HEARTBEAT_LIVE_S" ]
+}
+if grep -q '"state":"building"' "$STATUS" 2>/dev/null && ! heartbeat_is_live; then
   stale_id="$(sed -n 's/.*"requestId":"\([^"]*\)".*/\1/p' "$STATUS" | head -n 1)"
   rm -rf "$DIR/tiles-new" "$DIR/tiles-new.tar"
   write_status "$stale_id" failed "The routing container restarted during the build. Build again."
