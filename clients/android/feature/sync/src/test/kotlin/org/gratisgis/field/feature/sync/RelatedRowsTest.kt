@@ -64,6 +64,25 @@ class RelatedRowsTest {
   }
 
   @Test
+  fun theFormsFieldOrderDecidesTheFirstTextAnswer() {
+    // Stored keys come back shortest first ("ok" before "culvert_state"); the form asks culvert_state first.
+    val p = Json.parseToJsonElement("""{"ok":"Open","culvert_state":"Culvert clear","zz":"Last"}""").jsonObject
+    val fields = """[{"name":"culvert_state"},{"name":"ok"}]"""
+    assertEquals("Culvert clear", RelatedRows.title(p, fields))
+    assertEquals("Open", RelatedRows.title(p))
+    // A name field still wins, and a property not in the field list follows the declared ones.
+    val q = Json.parseToJsonElement("""{"ok":"Open","name":"SW-03"}""").jsonObject
+    assertEquals("SW-03", RelatedRows.title(q, fields))
+  }
+
+  @Test
+  fun aDateIsNeverATitle() {
+    val p = Json.parseToJsonElement("""{"visit":"2026-12-08T14:40:00Z","day":"2026-12-08","notes":"Culvert clear"}""").jsonObject
+    assertEquals("Culvert clear", RelatedRows.title(p))
+    assertNull(RelatedRows.title(Json.parseToJsonElement("""{"visit":"2026-12-08 14:40"}""").jsonObject))
+  }
+
+  @Test
   fun aNameFieldWinsOverAnEarlierValue() {
     val p = Json.parseToJsonElement("""{"code":"S-04","name":"Potrero Bridge"}""").jsonObject
     assertEquals("Potrero Bridge", RelatedRows.title(p))

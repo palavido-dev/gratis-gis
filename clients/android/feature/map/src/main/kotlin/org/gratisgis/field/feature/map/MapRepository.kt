@@ -329,6 +329,19 @@ class MapRepository(
       .getOrDefault(MapDescriptor(emptyList(), null, null))
   }
 
+  /**
+   * What the collection's map calls each of its layers ("Issue reports"), keyed `dataLayerId/layerKey`, read from the
+   * map saved on this phone and never from the network. The data layer's own name ("Submissions") is not what the
+   * map's layer list shows, so lists and the details sheet use this to say the same name the person sees on the map.
+   * Empty when the collection has no saved map; a layer the map does not name is missing, and the caller falls back.
+   */
+  suspend fun layerNames(collectionId: String): Map<String, String> = withContext(Dispatchers.IO) {
+    val mapId = db.collections().get(collectionId)?.mapId?.takeIf { it.isNotEmpty() } ?: return@withContext emptyMap()
+    val file = File(cacheDir, "map-${mapId.filter { it.isLetterOrDigit() || it == '-' }}.json")
+    val refs = runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject).layers }.getOrDefault(emptyList())
+    refs.mapNotNull { r -> r.title?.takeIf { it.isNotBlank() }?.let { "${r.dataLayerId}/${r.layerKey}" to it } }.toMap()
+  }
+
   private fun cachedOptions(file: File): List<BasemapOption> =
     runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject).options }.getOrDefault(emptyList())
 

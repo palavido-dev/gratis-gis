@@ -25,6 +25,8 @@ data class RecentRow(
   val lat: Double?,
   val lon: Double?,
   val state: RecentState,
+  /** A name for the record from its own answers (the details sheet's title rule); null when none reads as a name. */
+  val title: String? = null,
 )
 
 object RecentModel {

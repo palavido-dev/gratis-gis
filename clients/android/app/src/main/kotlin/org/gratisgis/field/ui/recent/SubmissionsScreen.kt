@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -64,13 +65,15 @@ fun SubmissionsScreen(
   val blobs by remember { app.db.blobs().observeEvery() }.collectAsStateWithLifecycle(initialValue = emptyList())
   val labels by produceState(emptyMap<String, String>(), collectionId) {
     value = withContext(Dispatchers.IO) {
-      app.db.layers().forCollection(collectionId).associate { "${it.dataLayerId}/${it.layerKey}" to it.label }
+      val mapNames = app.mapRepository.layerNames(collectionId)
+      app.db.layers().forCollection(collectionId).associate { "${it.dataLayerId}/${it.layerKey}" to (mapNames["${it.dataLayerId}/${it.layerKey}"] ?: it.label) }
     }
   }
   // Only what was added: an edit or a delete of a record is not a submission.
-  val rows = remember(saved, queue, blobs, labels) {
+  val plain = remember(saved, queue, blobs, labels) {
     app.accountScope()?.let { RecentModel.rows(saved, queue, blobs, labels, it, since) }.orEmpty().filter { it.op == "insert" }
   }
+  val rows by produceState(plain, plain, collectionId) { value = RecentTitles.fill(app, collectionId, plain) }
   val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(zone) }
   val day = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(zone) }
   val today = remember { LocalDate.ofInstant(now, zone) }
@@ -112,8 +115,9 @@ fun SubmissionsScreen(
             horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
           ) {
             Column(Modifier.weight(1f)) {
-              Text(row.layerLabel, style = MaterialTheme.typography.bodyLarge)
-              Text(time.format(row.at), style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
+              Text(row.title ?: row.layerLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+              // With a record title as the headline, the layer moves down so it is still clear which one this is.
+              Text(if (row.title == null) time.format(row.at) else "${row.layerLabel} · ${time.format(row.at)}", style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
             }
             val (label, tone, icon) = when (row.state) {
               RecentState.Sent -> Triple(R.string.recent_state_sent, FieldTone.Success, FieldIcons.checkCircle)

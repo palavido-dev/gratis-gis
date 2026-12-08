@@ -108,12 +108,14 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
       val layers = if (own) app.db.layers().forCollection(id) else emptyList()
       val links = if (own) org.gratisgis.field.feature.sync.RelatedLinks.load(app.db, id) else emptyList()
       val data = _state.value.collection.data ?: stored?.dataJson?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? kotlinx.serialization.json.JsonObject }.getOrNull() }
+      // Shown under the name the map's layer list uses, not the data layer's own ('Issue reports', not 'Submissions').
+      val mapNames = if (own) app.mapRepository.layerNames(id) else emptyMap()
       _state.update {
         it.copy(
           opens = CollectionEntryRules.resolve(data, layers, links),
           hasMap = _state.value.collection.hasMap(),
           formLayers = CollectionEntryRules.formTargets(layers, links),
-          layers = layers,
+          layers = layers.map { l -> mapNames["${l.dataLayerId}/${l.layerKey}"]?.let { n -> l.copy(label = n) } ?: l },
           featureCount = if (own) app.db.features().countForCollection(id) else 0,
           downloadedAt = if (own) stored?.downloadedAt else null,
           drafts = if (scope == null) emptyList()

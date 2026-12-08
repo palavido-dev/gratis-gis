@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -60,12 +61,16 @@ fun RecentSheet(
   val blobs by remember { app.db.blobs().observeEvery() }.collectAsStateWithLifecycle(initialValue = emptyList())
   val labels by produceState(emptyMap<String, String>(), collectionId) {
     value = withContext(Dispatchers.IO) {
-      collectionId?.let { id -> app.db.layers().forCollection(id).associate { "${it.dataLayerId}/${it.layerKey}" to it.label } }.orEmpty()
+      collectionId?.let { id ->
+        val mapNames = app.mapRepository.layerNames(id)
+        app.db.layers().forCollection(id).associate { "${it.dataLayerId}/${it.layerKey}" to (mapNames["${it.dataLayerId}/${it.layerKey}"] ?: it.label) }
+      }.orEmpty()
     }
   }
-  val rows = remember(saved, queue, blobs, labels) {
+  val plain = remember(saved, queue, blobs, labels) {
     app.accountScope()?.let { RecentModel.rows(saved, queue, blobs, labels, it, since) }.orEmpty()
   }
+  val rows by produceState(plain, plain, collectionId) { value = RecentTitles.fill(app, collectionId, plain) }
   val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(zone) }
 
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
@@ -112,8 +117,9 @@ private fun RecentLine(row: RecentRow, timeText: String, onClick: () -> Unit) {
     horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
   ) {
     Column(Modifier.weight(1f)) {
-      Text(row.layerLabel, style = MaterialTheme.typography.bodyLarge)
-      Text("$op · $timeText", style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
+      Text(row.title ?: row.layerLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      // With a record title as the headline, the layer moves down so it is still clear which one this is.
+      Text(if (row.title == null) "$op · $timeText" else "${row.layerLabel} · $op · $timeText", style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
     }
     val (label, tone, icon) = when (row.state) {
       RecentState.Sent -> Triple(R.string.recent_state_sent, FieldTone.Success, FieldIcons.checkCircle)

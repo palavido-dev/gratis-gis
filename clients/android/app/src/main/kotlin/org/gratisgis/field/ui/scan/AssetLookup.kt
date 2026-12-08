@@ -169,7 +169,7 @@ object AssetLookup {
         val props = feature["properties"] as? JsonObject ?: return
         if (!matches(props, ids, code)) return
         val at = center(feature["geometry"] as? JsonObject)
-        hits += AssetHit(layer.dataLayerId, layer.layerKey, globalId, layer.label, RelatedRows.title(props) ?: layer.label, at?.first, at?.second)
+        hits += AssetHit(layer.dataLayerId, layer.layerKey, globalId, layer.label, RelatedRows.title(props, layer.fieldsJson) ?: layer.label, at?.first, at?.second)
       }
       for (row in cached) consider(row.featureJson, row.globalId)
       if (live && client != null) {

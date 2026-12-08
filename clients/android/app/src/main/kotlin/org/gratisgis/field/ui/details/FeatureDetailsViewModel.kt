@@ -132,18 +132,20 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
       val open = feature.layer.addable && window != EditWindow.Closed
       // A related record (a visit) is named by its date, as its row in the parent's list is; a feature by its own name.
       val link = RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, ref.collectionId), ref.dataLayerId, ref.layerKey)
+      // The name the map's layer list shows, not the data layer's own.
+      val layerName = app.mapRepository.layerNames(ref.collectionId)["${ref.dataLayerId}/${ref.layerKey}"] ?: feature.layer.label
       val title = if (link != null) {
         RelatedRows.rowTitle(RelatedRow(ref.globalId, feature.properties), link.sortField, link.recordName, ::formatDateTime)
       } else {
-        RelatedRows.title(feature.properties) ?: feature.layer.label
+        RelatedRows.title(feature.properties, feature.layer.fieldsJson) ?: layerName
       }
       val parentTitle = ref.parentRef()?.let { p -> runCatching { parentTitleOf(p) }.getOrNull() }
       _state.update {
         it.copy(
           loading = false,
-          layerLabel = feature.layer.label,
+          layerLabel = layerName,
           title = title,
-          subtitle = link?.recordName ?: feature.layer.label,
+          subtitle = link?.recordName ?: layerName,
           parentTitle = parentTitle,
           lastEdited = lastEditedText(feature.properties),
           rows = rows,
@@ -212,7 +214,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
     val f = loader.load(parent) ?: return null
     val link = RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, parent.collectionId), parent.dataLayerId, parent.layerKey)
     return if (link != null) RelatedRows.rowTitle(RelatedRow(parent.globalId, f.properties), link.sortField, link.recordName, ::formatDateTime)
-    else RelatedRows.title(f.properties) ?: f.layer.label
+    else RelatedRows.title(f.properties, f.layer.fieldsJson) ?: (app.mapRepository.layerNames(parent.collectionId)["${parent.dataLayerId}/${parent.layerKey}"] ?: f.layer.label)
   }
 
   /** The language the record name is written into "Add …" with. */
