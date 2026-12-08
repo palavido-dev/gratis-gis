@@ -70,7 +70,6 @@
   "pnpm": {
     "auditConfig": {
       "ignoreGhsas": [
-        "GHSA-25mm-r35j-6hgm",
         "GHSA-3wwj-8j6r-q339",
         "GHSA-4pf9-5fpx-xmr6",
         "GHSA-6wwr-g865-f46r",
