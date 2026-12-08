@@ -50,9 +50,11 @@ final class MapRepository {
             .filter { $0.op == "delete" && $0.ownerUserId == account.userId && $0.portal == account.portal }.map(\.globalId))
         // A shape moved on this phone draws where it was moved to, before the portal has it.
         var moved: [String: JSONValue] = [:]
-        for row in ((try? await db.queuedRows(collectionId: collectionId)) ?? []).sorted(by: { $0.queuedAt < $1.queuedAt })
-        where row.op == "update" && row.ownerUserId == account.userId && row.portal == account.portal {
-            if let g = row.geometryJson.flatMap({ JSONValue.parse($0) }) { moved[row.globalId] = g }
+        let allRows = (try? await db.queuedRows(collectionId: collectionId)) ?? []
+        let ordered = allRows.sorted { $0.queuedAt < $1.queuedAt }
+        for row in ordered where row.op == "update" {
+            guard row.ownerUserId == account.userId, row.portal == account.portal else { continue }
+            if let text = row.geometryJson, let g = JSONValue.parse(text) { moved[row.globalId] = g }
         }
         var geoJson: [String: String] = [:]
         var sampled: [JSONValue] = []

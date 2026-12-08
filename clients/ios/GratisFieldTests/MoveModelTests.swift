@@ -13,6 +13,11 @@ final class MoveModelTests: XCTestCase {
         VertexEdit.of(JSONValue.parse(#"{"type":"LineString","coordinates":[[-117.0,34.0],[-117.1,34.1],[-117.2,34.2]]}"#))
     }
 
+    private func nums(_ v: JSONValue?) -> [Double] {
+        let list: [JSONValue] = v?.arrayValue ?? []
+        return list.compactMap { $0.doubleValue }
+    }
+
     private func point() -> VertexEdit? {
         VertexEdit.of(JSONValue.parse(#"{"type":"Point","coordinates":[-117.0,34.0]}"#))
     }
@@ -23,7 +28,7 @@ final class MoveModelTests: XCTestCase {
         m.moveHere(at: LatLon(lat: 34.5, lon: -117.5))
         XCTAssertTrue(m.changed)
         let shape = await m.finish()
-        XCTAssertEqual(shape?["coordinates"]?.arrayValue?.compactMap(\.doubleValue), [-117.5, 34.5])
+        XCTAssertEqual(nums(shape?["coordinates"]), [-117.5, 34.5])
     }
 
     func testALinePicksTheNearestVertexThenMovesItAndLetsGo() throws {
@@ -89,18 +94,19 @@ final class MoveModelTests: XCTestCase {
 
     func testTheSketchRingsThePickedVertexOnly() throws {
         let json = CaptureSketch.moving(.line, try XCTUnwrap(line()).vertices, picked: 1)
-        let features = JSONValue.parse(json)?["features"]?.arrayValue ?? []
+        let features: [JSONValue] = JSONValue.parse(json)?["features"]?.arrayValue ?? []
         let ringed = features.filter { $0["properties"]?["last"]?.boolValue == true }
         XCTAssertEqual(ringed.count, 1)
-        XCTAssertEqual(ringed.first?["geometry"]?["coordinates"]?.arrayValue?.compactMap(\.doubleValue), [-117.1, 34.1])
-        let none = JSONValue.parse(CaptureSketch.moving(.line, try XCTUnwrap(line()).vertices, picked: nil))?["features"]?.arrayValue ?? []
+        XCTAssertEqual(nums(ringed.first?["geometry"]?["coordinates"]), [-117.1, 34.1])
+        let bare = CaptureSketch.moving(.line, try XCTUnwrap(line()).vertices, picked: nil)
+        let none: [JSONValue] = JSONValue.parse(bare)?["features"]?.arrayValue ?? []
         XCTAssertTrue(none.allSatisfy { $0["properties"]?["last"]?.boolValue != true })
     }
 
     func testAMovedShapeReplacesTheStoredOneOnTheMap() throws {
         let stored = #"{"type":"Feature","id":"a","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"x":1}}"#
         let moved = MapRepository.withGeometry(stored, JSONValue.parse(#"{"type":"Point","coordinates":[3,4]}"#))
-        XCTAssertEqual(JSONValue.parse(moved)?["geometry"]?["coordinates"]?.arrayValue?.compactMap(\.doubleValue), [3, 4])
+        XCTAssertEqual(nums(JSONValue.parse(moved)?["geometry"]?["coordinates"]), [3, 4])
         XCTAssertEqual(JSONValue.parse(moved)?["properties"]?["x"]?.doubleValue, 1)
         XCTAssertEqual(MapRepository.withGeometry(stored, nil), stored)
     }
