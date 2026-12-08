@@ -60,31 +60,55 @@ struct MoveOverlay: View {
 
     private var bottomBar: some View {
         VStack(spacing: Spacing.s8) {
-            let hasVertex = model.edit.selected != nil
-            HStack(spacing: Spacing.s8) {
-                if !model.isPoint {
-                    if hasVertex {
-                        Button { model.pick(at: center) } label: { Text("move_pick").frame(maxWidth: .infinity) }
-                            .buttonStyle(.bordered)
-                    } else {
-                        Button { model.pick(at: center) } label: { Text("move_pick").frame(maxWidth: .infinity) }
-                            .buttonStyle(.borderedProminent)
-                    }
-                }
-                Button { model.moveHere(at: center) } label: { Text("move_here").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent).disabled(!hasVertex)
-            }
-            Button { model.moveToFix(location.fix) } label: { Text("capture_my_location").frame(maxWidth: .infinity) }
-                .buttonStyle(.bordered).disabled(!hasVertex || location.permission != .granted)
-            HStack(spacing: Spacing.s8) {
-                Button("capture_cancel", role: .cancel, action: onCancel)
-                Spacer()
-                Button("move_start_over") { model.startOver() }.disabled(!model.changed)
-                Button("move_done", action: onDone).buttonStyle(.borderedProminent).disabled(!model.changed || model.busy)
-            }
+            placeRow
+            fixButton
+            footerRow
         }
         .padding(Spacing.s12)
         .background(.regularMaterial)
         .background(GeometryReader { Color.clear.preference(key: PlacingBarHeightKey.self, value: $0.size.height) })
+    }
+
+    private var hasVertex: Bool { model.edit.selected != nil }
+
+    /// Pick (a line or polygon) and Move here, side by side.
+    private var placeRow: some View {
+        HStack(spacing: Spacing.s8) {
+            if !model.isPoint { pickButton }
+            moveHereButton
+        }
+    }
+
+    @ViewBuilder
+    private var pickButton: some View {
+        if hasVertex {
+            Button { model.pick(at: center) } label: { Text("move_pick").frame(maxWidth: .infinity) }
+                .buttonStyle(.bordered)
+        } else {
+            Button { model.pick(at: center) } label: { Text("move_pick").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    private var moveHereButton: some View {
+        Button { model.moveHere(at: center) } label: { Text("move_here").frame(maxWidth: .infinity) }
+            .buttonStyle(.borderedProminent)
+            .disabled(!hasVertex)
+    }
+
+    private var fixButton: some View {
+        let off = !hasVertex || location.permission != .granted
+        return Button { model.moveToFix(location.fix) } label: { Text("capture_my_location").frame(maxWidth: .infinity) }
+            .buttonStyle(.bordered)
+            .disabled(off)
+    }
+
+    private var footerRow: some View {
+        HStack(spacing: Spacing.s8) {
+            Button("capture_cancel", role: .cancel, action: onCancel)
+            Spacer()
+            Button("move_start_over") { model.startOver() }.disabled(!model.changed)
+            Button("move_done", action: onDone).buttonStyle(.borderedProminent).disabled(!model.changed || model.busy)
+        }
     }
 }
