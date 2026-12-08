@@ -142,6 +142,58 @@ describe('StorageService.presignUploadPart', () => {
   });
 });
 
+describe('unused upload grant cap (#1236)', () => {
+  const asked = (n: number) => ({ $queryRaw: jest.fn(async () => [{ n }]) });
+
+  it('refuses a presign once a person holds the cap of unused grants', async () => {
+    const { assertGrantRate, MAX_UNUSED_GRANTS_PER_HOUR } = await import('./key-ownership.js');
+    await expect(
+      assertGrantRate(asked(MAX_UNUSED_GRANTS_PER_HOUR) as never, 'feature-attachment', 'u1'),
+    ).rejects.toThrow(/Too many uploads/);
+  });
+
+  it('allows a presign under the cap, and skips kinds that hold no grant', async () => {
+    const { assertGrantRate, MAX_UNUSED_GRANTS_PER_HOUR } = await import('./key-ownership.js');
+    await expect(
+      assertGrantRate(asked(MAX_UNUSED_GRANTS_PER_HOUR - 1) as never, 'feature-attachment', 'u1'),
+    ).resolves.toBeUndefined();
+    const full = asked(MAX_UNUSED_GRANTS_PER_HOUR);
+    await expect(assertGrantRate(full as never, 'map-icon' as never, 'u1')).resolves.toBeUndefined();
+    expect(full.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('counts only grants no stored object answers to, so registered uploads never add up', async () => {
+    const { assertGrantRate } = await import('./key-ownership.js');
+    const db = asked(0);
+    await assertGrantRate(db as never, 'feature-attachment', 'u1');
+    const sql = (db.$queryRaw.mock.calls[0] as unknown as [{ sql?: string; strings?: string[] }])[0];
+    const text = (sql.sql ?? (sql.strings ?? []).join('?')).replace(/\s+/g, ' ');
+    expect(text).toMatch(/NOT EXISTS \(SELECT 1 FROM storage_object o WHERE o\.key = g\.key\)/);
+    expect(text).toMatch(/g\.created_at >=/);
+  });
+
+  it('tells a refused client when to retry', async () => {
+    const { StorageController } = await import('./storage.controller.js');
+    const { MAX_UNUSED_GRANTS_PER_HOUR, GRANT_RETRY_AFTER_SECONDS } = await import('./key-ownership.js');
+    const c = new StorageController(
+      {} as never,
+      asked(MAX_UNUSED_GRANTS_PER_HOUR) as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const res = { setHeader: jest.fn() };
+    await expect(
+      c.presignUpload(
+        { id: 'u1', orgRole: 'viewer', capabilities: new Set() } as never,
+        { kind: 'feature-attachment', contentType: 'image/jpeg', sizeBytes: 10 } as never,
+        res as never,
+      ),
+    ).rejects.toThrow(/Too many uploads/);
+    expect(res.setHeader).toHaveBeenCalledWith('Retry-After', String(GRANT_RETRY_AFTER_SECONDS));
+  });
+});
+
 describe('large upload presign gate', () => {
   it('refuses a fifth open large upload for one user', async () => {
     const { assertLargeGrantRoom, MAX_OPEN_LARGE_GRANTS } = await import('./key-ownership.js');
