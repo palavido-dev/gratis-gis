@@ -55,8 +55,12 @@ class MapScreenTest {
   private val linesSpec get() = "${ids.DATA_LAYER}/lines"
   private val polygonsSpec get() = "${ids.DATA_LAYER}/polygons"
 
+  @org.junit.Before
+  fun clearLayerChoices() = clearLayerMemory()
+
   @After
   fun tearDown() {
+    clearLayerMemory()
     scenario?.close()
     ApplicationProvider.getApplicationContext<FieldApplication>().connectivity.setOverride(null)
   }
