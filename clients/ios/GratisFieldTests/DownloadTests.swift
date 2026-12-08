@@ -182,6 +182,30 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(row?.portal, "https://p/api")
     }
 
+    func testProvisioningFetchesSchemasAndFormsButNoRecordsAndIsNotADownload() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        let final = try await downloader(api, db).download(collection, scope: scope, schemasOnly: true) { _ in }
+
+        XCTAssertEqual(final.phase, .done)
+        XCTAssertEqual(final.layers, 1)
+        XCTAssertEqual(final.features, 0)
+        XCTAssertEqual(final.forms, 1)
+        XCTAssertTrue(api.geoJsonCalls.isEmpty, "no records are fetched")
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(layers.map(\.layerKey), ["pts"])
+        XCTAssertTrue(layers[0].addable)
+        let form = try await db.form(id: "f1")
+        XCTAssertNotNil(form)
+        let pl1 = try await db.form(id: "picklist:pl1")
+        XCTAssertNotNil(pl1)
+        let features = try await db.features(collectionId: "c1", dataLayerId: "dl1", layerKey: "pts")
+        XCTAssertTrue(features.isEmpty)
+        let row = try await db.collection(id: "c1")
+        XCTAssertNil(row?.downloadedAt, "still drawn live from the portal")
+        XCTAssertEqual(row?.ownerUserId, "u1")
+    }
+
     func testAFullRefreshDropsFeaturesTheServerNoLongerHas() async throws {
         let db = try FieldDatabase()
         let api = makeAPI()

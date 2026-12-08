@@ -23,20 +23,48 @@ enum MapLayerInstaller {
     /// Layers bottom of the stack first (index 0 is the top of the web map's stack).
     static func install(_ content: MapContent, on style: MLNStyle) {
         for spec in content.layers.reversed() {
-            let text = content.geoJson[spec.id] ?? #"{"type":"FeatureCollection","features":[]}"#
-            let source: MLNShapeSource
-            if let shape = try? MLNShape(data: Data(text.utf8), encoding: String.Encoding.utf8.rawValue) {
-                source = MLNShapeSource(identifier: spec.sourceId, shape: shape, options: nil)
-            } else {
-                source = MLNShapeSource(identifier: spec.sourceId, features: [], options: nil)
+            if let tiles = content.vectorTiles[spec.id] {
+                // Not downloaded: the layer's features are the portal's vector tiles, in the tile's `features` layer.
+                let source = MLNVectorTileSource(identifier: spec.sourceId, tileURLTemplates: [tiles], options: [
+                    .minimumZoomLevel: 0, .maximumZoomLevel: 22,
+                ])
+                style.addSource(source)
+                for layer in makeLayers(for: spec, source: source) {
+                    (layer as? MLNVectorStyleLayer)?.sourceLayerIdentifier = vectorSourceLayer
+                    style.addLayer(layer)
+                }
+                // What this phone queued and the portal has not served yet, over the tiles.
+                let pending = pendingSpec(spec)
+                let overlay = shapeSource(id: pending.sourceId, text: content.geoJson[spec.id])
+                style.addSource(overlay)
+                for layer in makeLayers(for: pending, source: overlay) { style.addLayer(layer) }
+                continue
             }
+            let source = shapeSource(id: spec.sourceId, text: content.geoJson[spec.id])
             style.addSource(source)
             for layer in makeLayers(for: spec, source: source) { style.addLayer(layer) }
         }
     }
 
+    /// The layer inside each tile that carries the features (portal-api's MVT writer).
+    static let vectorSourceLayer = "features"
+
+    /// The same look under other ids, for the queued features drawn over a layer's tiles.
+    static func pendingSpec(_ spec: MapLayerSpec) -> MapLayerSpec {
+        MapLayerSpec(dataLayerId: "queued:" + spec.dataLayerId, layerKey: spec.layerKey, title: spec.title, kind: spec.kind,
+                     visible: spec.visible, color: spec.color, look: spec.look)
+    }
+
+    private static func shapeSource(id: String, text: String?) -> MLNShapeSource {
+        let json = text ?? #"{"type":"FeatureCollection","features":[]}"#
+        if let shape = try? MLNShape(data: Data(json.utf8), encoding: String.Encoding.utf8.rawValue) {
+            return MLNShapeSource(identifier: id, shape: shape, options: nil)
+        }
+        return MLNShapeSource(identifier: id, features: [], options: nil)
+    }
+
     /// The MapLibre layers for one spec, bottom first, not yet on a style (so a test can build them anywhere).
-    static func makeLayers(for spec: MapLayerSpec, source: MLNShapeSource) -> [MLNStyleLayer] {
+    static func makeLayers(for spec: MapLayerSpec, source: MLNSource) -> [MLNStyleLayer] {
         var layers: [MLNStyleLayer] = []
         let paint = spec.paint
         let opacity = NSExpression(forConstantValue: paint.opacity)

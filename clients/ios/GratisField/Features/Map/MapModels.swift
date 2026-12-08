@@ -193,4 +193,9 @@ struct MapContent: Equatable {
     var basemapOptions: [BasemapOption] = []
     /// `[west, south, east, north]` around the cached features, or around the packages.
     var bounds: [Double]?
+    /// A collection that is not on the device draws from the portal's vector tiles: the tile URL template per
+    /// `MapLayerSpec.id`. Empty for a downloaded collection. `geoJson` then holds only what this phone queued.
+    var vectorTiles: [String: String] = [:]
+
+    var onlineOnly: Bool { !vectorTiles.isEmpty }
 }

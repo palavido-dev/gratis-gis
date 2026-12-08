@@ -64,6 +64,7 @@ final class AppModel: ObservableObject {
     /// Point the client at a portal. Called with the cached portal at launch and again after discovery.
     func connect(to info: PortalInfo) {
         client = PortalClient(apiBaseUrl: info.api.baseUrl, tokens: auth, session: session)
+        PortalTileAuth.setApiBase(client?.apiBaseUrl)
     }
 
     /// The signed-in user and the portal they signed in to, or nil when signed out.
@@ -112,6 +113,37 @@ final class AppModel: ObservableObject {
                 schemaHash: { try await engine.schemaHash(fields: $0) },
                 deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
             return try await downloader.download(item, scope: scope, onProgress: onProgress)
+        }
+    }
+
+    /// The access token for a portal map tile request (Android `MapTileAuth`). Whether a URL is the portal's is decided by `PortalTileAuth`.
+    func tileToken() async -> String? { await auth.accessToken() }
+
+    /// Live capture's provisioning: the layers, forms and pick lists of a collection that is not on the device, so it can be
+    /// captured into without a download. Nothing is fetched when this account already holds the collection. Waits for any
+    /// download or area package of the same collection (same lock). Returns false when it could not be done.
+    @discardableResult
+    func provision(collectionId: String) async -> Bool {
+        guard let client, let scope = await accountScope() else { return false }
+        if let stored = try? await database.collection(id: collectionId), scope.ownsCollection(stored) { return true }
+        if engine == nil { engine = try? FieldEngine.load() }
+        guard let engine, let supportDir = try? FieldDatabase.supportDirectory() else { return false }
+        do {
+            try await collectionLocks.withLock(collectionId) {
+                // A download that held the lock may have stored it.
+                if let stored = try? await self.database.collection(id: collectionId), scope.ownsCollection(stored) { return }
+                let end = self.beginBackgroundWork("collection-provision")
+                defer { end() }
+                let item = try await client.getItem(id: collectionId)
+                let downloader = OfflineDownloader(
+                    api: client, db: self.database, supportDir: supportDir,
+                    schemaHash: { try await engine.schemaHash(fields: $0) },
+                    deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+                _ = try await downloader.download(item, scope: scope, schemasOnly: true) { _ in }
+            }
+            return true
+        } catch {
+            return false
         }
     }
 
@@ -306,7 +338,8 @@ final class AppModel: ObservableObject {
             supportDir: (try? FieldDatabase.supportDirectory()) ?? FileManager.default.temporaryDirectory,
             cacheDir: caches.appendingPathComponent("maps", isDirectory: true),
             scope: { [weak self] in await self?.accountScope() },
-            portal: { [weak self] in self?.client })
+            portal: { [weak self] in self?.client },
+            apiBase: { [weak self] in self?.client?.apiBaseUrl })
     }
 
     /// The app's own wiring: the Keychain store, the system sign-in sheet.

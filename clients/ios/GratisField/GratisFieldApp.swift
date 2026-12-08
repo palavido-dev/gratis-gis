@@ -12,6 +12,9 @@ struct GratisFieldApp: App {
         let live = AppModel.live()
         _model = StateObject(wrappedValue: live)
         _list = StateObject(wrappedValue: live.makeCollectionsViewModel())
+        // Map tiles of a collection that is not downloaded come from the portal and need the sign-in.
+        PortalTileAuth.install { await live.tileToken() }
+        PortalTileAuth.setApiBase(live.client?.apiBaseUrl)
     }
 
     var body: some Scene {
@@ -56,7 +59,8 @@ struct RootView: View {
                     case .account: AccountScreen()
                     case .outbox: OutboxScreen(model: model.makeOutboxViewModel())
                     case .collection(let id, _): CollectionScreen(collectionId: id)
-                    case .map(let id): MapScreen(collectionId: id, repository: model.makeMapRepository(), capture: model.makeCaptureSupport(settings: settings))
+                    case .map(let id): MapScreen(collectionId: id, repository: model.makeMapRepository(), capture: model.makeCaptureSupport(settings: settings),
+                                                      provision: { id in await model.provision(collectionId: id) })
                     case .submissions(let id): SubmissionsScreen(collectionId: id, load: model.recentLoader(), details: model.makeCaptureSupport(settings: settings)?.details)
                     case .offlineAreas(let id): OfflineAreasScreen(model: model.makeOfflineAreasModel(collectionId: id))
                     case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I8")
