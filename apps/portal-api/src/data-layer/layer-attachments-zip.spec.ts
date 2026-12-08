@@ -132,13 +132,13 @@ describe('layer attachment size and zip', () => {
       },
     };
     const storage = {
-      streamObject: jest.fn(async (key: string) => {
+      streamObject: jest.fn(async (key: string): Promise<{ body: Readable; contentLength: number }> => {
         if (key.endsWith('gone')) throw new Error('NoSuchKey');
         return { body: Readable.from([Buffer.from('hello')]), contentLength: 5 };
       }),
     };
     const svc = new DataLayerAttachmentsService(prisma as never, storage as never, {} as never);
-    return { svc, prisma };
+    return { svc, prisma, storage };
   }
 
   it('adds up the stored bytes, and says 0 for an empty layer', async () => {
@@ -190,6 +190,35 @@ describe('layer attachment size and zip', () => {
     expect(text).toContain('f1/a1-one.jpg');
     expect(text).toContain('MISSING.txt');
     expect(sink.writableEnded).toBe(true);
+  });
+
+  it('fails the whole download when a storage stream breaks partway, instead of listing it as missing', async () => {
+    const { svc, storage } = makeService(
+      [{ id: 'a1', featureId: 'f1', fileName: 'one.jpg', storageKey: KEY + '1' }],
+      5,
+    );
+    storage.streamObject.mockImplementation(async () => {
+      let sent = false;
+      const body = new Readable({
+        read() {
+          if (sent) return;
+          sent = true;
+          this.push(Buffer.from('partial'));
+          setImmediate(() => this.destroy(new Error('socket hang up')));
+        },
+      });
+      return { body, contentLength: 100 };
+    });
+    const chunks: Buffer[] = [];
+    const sink = new Writable({
+      write(chunk: Buffer, _enc, cb) {
+        chunks.push(chunk);
+        cb();
+      },
+    });
+    await expect(svc.zipForLayer('item', 'lyr', sink)).rejects.toThrow();
+    expect(sink.destroyed).toBe(true);
+    expect(Buffer.concat(chunks).toString('latin1')).not.toContain('MISSING.txt');
   });
 
   it('stops when the caller has gone away', async () => {

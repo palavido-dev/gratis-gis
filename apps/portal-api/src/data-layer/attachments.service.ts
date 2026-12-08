@@ -569,18 +569,14 @@ export class DataLayerAttachmentsService {
             missing.push(entry);
             continue;
           }
+          // Only failing to open the object counts as missing. Once the
+          // entry's local header is written, any error (a stalled
+          // client, a storage stream that drops partway) fails the
+          // whole download, because the archive already holds a
+          // partial entry and cannot be finished honestly.
+          let up: Awaited<ReturnType<StorageService['streamObject']>>;
           try {
-            const up = await this.storage.streamObject(
-              row.storageKey,
-              owner,
-            );
-            current = up.body;
-            await zip.addStream(entry, up.body, {
-              ...(up.contentLength !== undefined
-                ? { size: up.contentLength }
-                : {}),
-            });
-            added += 1;
+            up = await this.storage.streamObject(row.storageKey, owner);
           } catch (err) {
             this.log.warn(
               `Attachment ${row.id} left out of the zip: ${
@@ -588,7 +584,15 @@ export class DataLayerAttachmentsService {
               }`,
             );
             missing.push(entry);
+            continue;
           }
+          current = up.body;
+          await zip.addStream(entry, up.body, {
+            ...(up.contentLength !== undefined
+              ? { size: up.contentLength }
+              : {}),
+          });
+          added += 1;
         }
       }
       if (missing.length > 0) {
