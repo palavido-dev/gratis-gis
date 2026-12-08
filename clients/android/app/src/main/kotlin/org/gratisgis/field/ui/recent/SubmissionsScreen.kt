@@ -15,6 +15,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,14 +75,16 @@ fun SubmissionsScreen(
   val plain = remember(saved, queue, blobs, labels) {
     app.accountScope()?.let { RecentModel.rows(saved, queue, blobs, labels, it, since) }.orEmpty().filter { it.op == "insert" }
   }
-  val rows by produceState(plain, plain, collectionId) { value = RecentTitles.fill(app, collectionId, plain) }
+  val allRows by produceState(plain, plain, collectionId) { value = RecentTitles.fill(app, collectionId, plain) }
+  var layerFilter by remember(collectionId) { mutableStateOf<String?>(null) }
+  val rows = RecentModel.filtered(allRows, layerFilter)
   val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(zone) }
   val day = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(zone) }
   val today = remember { LocalDate.ofInstant(now, zone) }
   val todayLabel = stringResource(R.string.submissions_today)
   val yesterdayLabel = stringResource(R.string.submissions_yesterday)
 
-  if (rows.isEmpty()) {
+  if (allRows.isEmpty()) {
     Text(
       stringResource(R.string.submissions_empty),
       style = MaterialTheme.typography.bodyLarge,
@@ -90,6 +94,9 @@ fun SubmissionsScreen(
   }
   val groups = rows.groupBy { LocalDate.ofInstant(it.at, zone) }.toSortedMap(compareByDescending { it })
   LazyColumn(modifier.fillMaxSize().testTag("submissions.list")) {
+    item(key = "layer-filter") {
+      LayerFilterChips(RecentModel.layersOf(allRows), layerFilter, { layerFilter = it })
+    }
     groups.forEach { (date, list) ->
       item(key = "day-$date") {
         Text(
@@ -114,10 +121,11 @@ fun SubmissionsScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
           ) {
+            SymbolSwatch(row.symbol)
             Column(Modifier.weight(1f)) {
-              Text(row.title ?: row.layerLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-              // With a record title as the headline, the layer moves down so it is still clear which one this is.
-              Text(if (row.title == null) time.format(row.at) else "${row.layerLabel} · ${time.format(row.at)}", style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
+              Text(RecentModel.headline(row), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+              // What the headline does not say: the record's title under a class, the layer, then the time.
+              Text(RecentModel.subline(row, time.format(row.at)), style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             val (label, tone, icon) = when (row.state) {
               RecentState.Sent -> Triple(R.string.recent_state_sent, FieldTone.Success, FieldIcons.checkCircle)

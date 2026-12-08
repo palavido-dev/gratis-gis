@@ -156,14 +156,18 @@ fun CollectionScreen(
           ?: stringResource(R.string.collection_draft_unknown_layer)
         Card(onClick = { onResumeDraft(d) }, modifier = Modifier.fillMaxWidth().testTag("collection.draft")) {
           Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            val draftTitle = androidx.compose.runtime.remember(d.responseJson) { org.gratisgis.field.ui.recent.RecentTitles.ofResponse(d.responseJson, s.layers.firstOrNull { it.dataLayerId == d.dataLayerId && it.layerKey == d.layerKey }?.fieldsJson) }
-            val rowText = stringResource(R.string.collection_draft_row, layerLabel, stamp(d.updatedAt))
+            val draftLayer = s.layers.firstOrNull { it.dataLayerId == d.dataLayerId && it.layerKey == d.layerKey }
+            val draftTitle = androidx.compose.runtime.remember(d.responseJson) { org.gratisgis.field.ui.recent.RecentTitles.ofResponse(d.responseJson, draftLayer?.fieldsJson) }
+            val symbol = androidx.compose.runtime.remember(d.responseJson, s.layerSpecs) { org.gratisgis.field.ui.recent.RecentTitles.symbolOfResponse(s.layerSpecs["${d.dataLayerId}/${d.layerKey}"], d.responseJson) }
+            // The class value heads a classified layer's draft; the name from its answers and the layer sit under it.
+            val headline = symbol?.classValue ?: draftTitle
+            val subline = listOfNotNull(draftTitle?.takeIf { it != headline }, stringResource(R.string.collection_draft_row, layerLabel, stamp(d.updatedAt))).joinToString(" · ")
+            org.gratisgis.field.ui.recent.SymbolSwatch(symbol, Modifier.align(androidx.compose.ui.Alignment.CenterVertically).padding(end = 12.dp))
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-              // A name from the draft's own answers heads the row; the layer moves down with the time.
-              if (draftTitle != null) {
-                Text(draftTitle, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+              if (headline != null) {
+                Text(headline, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
               }
-              Text(rowText, style = MaterialTheme.typography.bodyMedium)
+              Text(subline, style = MaterialTheme.typography.bodyMedium)
             }
             TextButton(onClick = { viewModel.askDiscard(d) }, modifier = Modifier.testTag("collection.draft.discard")) {
               Text(stringResource(R.string.collection_draft_discard))

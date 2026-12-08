@@ -183,4 +183,5 @@
     <string name="submissions_today">Today</string>
     <string name="submissions_yesterday">Yesterday</string>
     <string name="submissions_empty">Nothing submitted from this phone in the last two weeks.</string>
+    <string name="submissions_filter_all">All</string>
 </resources>

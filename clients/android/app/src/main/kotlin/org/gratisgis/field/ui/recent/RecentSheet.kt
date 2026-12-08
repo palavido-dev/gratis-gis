@@ -17,6 +17,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +72,9 @@ fun RecentSheet(
   val plain = remember(saved, queue, blobs, labels) {
     app.accountScope()?.let { RecentModel.rows(saved, queue, blobs, labels, it, since) }.orEmpty()
   }
-  val rows by produceState(plain, plain, collectionId) { value = RecentTitles.fill(app, collectionId, plain) }
+  val allRows by produceState(plain, plain, collectionId) { value = RecentTitles.fill(app, collectionId, plain) }
+  var layerFilter by remember(collectionId) { mutableStateOf<String?>(null) }
+  val rows = RecentModel.filtered(allRows, layerFilter)
   val time = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(zone) }
 
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
@@ -80,7 +84,8 @@ fun RecentSheet(
         style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
       )
-      if (rows.isEmpty()) {
+      LayerFilterChips(RecentModel.layersOf(allRows), layerFilter, { layerFilter = it })
+      if (allRows.isEmpty()) {
         Text(
           stringResource(R.string.recent_empty),
           style = MaterialTheme.typography.bodyLarge,
@@ -116,10 +121,11 @@ private fun RecentLine(row: RecentRow, timeText: String, onClick: () -> Unit) {
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
   ) {
+    SymbolSwatch(row.symbol)
     Column(Modifier.weight(1f)) {
-      Text(row.title ?: row.layerLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-      // With a record title as the headline, the layer moves down so it is still clear which one this is.
-      Text(if (row.title == null) "$op · $timeText" else "${row.layerLabel} · $op · $timeText", style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
+      Text(RecentModel.headline(row), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      // What the headline does not say: the record's title under a class, the layer, what was done, then the time.
+      Text(RecentModel.subline(row, timeText, op), style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     val (label, tone, icon) = when (row.state) {
       RecentState.Sent -> Triple(R.string.recent_state_sent, FieldTone.Success, FieldIcons.checkCircle)

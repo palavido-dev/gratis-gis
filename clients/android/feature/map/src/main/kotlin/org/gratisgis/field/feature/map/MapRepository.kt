@@ -342,6 +342,19 @@ class MapRepository(
     refs.mapNotNull { r -> r.title?.takeIf { it.isNotBlank() }?.let { "${r.dataLayerId}/${r.layerKey}" to it } }.toMap()
   }
 
+  /**
+   * The collection's layers as the map draws them (shape, colours, renderer), keyed `dataLayerId/layerKey`, from the map
+   * saved on this phone and never from the network, so a list can show a record's map symbol offline.
+   */
+  suspend fun layerSpecs(collectionId: String): Map<String, MapLayerSpec> = withContext(Dispatchers.IO) {
+    val row = db.collections().get(collectionId) ?: return@withContext emptyMap()
+    val file = File(cacheDir, "map-${row.mapId.filter { it.isLetterOrDigit() || it == '-' }}.json")
+    val refs = if (row.mapId.isEmpty()) emptyList()
+    else runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject).layers }.getOrDefault(emptyList())
+    val local = db.layers().forCollection(collectionId).map { LocalLayer(it.dataLayerId, it.layerKey, it.label, it.geometryType) }
+    MapDescriptors.orderLayers(refs, local).associateBy { it.id }
+  }
+
   private fun cachedOptions(file: File): List<BasemapOption> =
     runCatching { MapDescriptors.decode(json.parseToJsonElement(file.readText()).jsonObject).options }.getOrDefault(emptyList())
 

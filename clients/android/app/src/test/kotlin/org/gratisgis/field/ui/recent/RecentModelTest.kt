@@ -105,3 +105,42 @@ class RecentModelTest {
     assertEquals(RecentState.Waiting, RecentModel.stateOf(listOf(queued("a", "pending")), listOf(photo("a", "pending"))))
   }
 }
+
+class RecentRowLinesTest {
+  private fun row(layer: String, label: String, title: String? = null, cls: String? = null) = RecentRow(
+    id = "$layer-$title", dataLayerId = "dl", layerKey = layer, globalId = "g", layerLabel = label, op = "insert",
+    at = Instant.parse("2026-12-08T20:00:00Z"), lat = null, lon = null, state = RecentState.Sent, title = title,
+    symbol = cls?.let { org.gratisgis.field.feature.map.RecordSymbol(org.gratisgis.field.feature.map.GeometryKind.Point, "#ff0000", "#ffffff", 1.0, it) },
+  )
+
+  @Test
+  fun aClassValueHeadsTheRowAndTheTitleMovesDown() {
+    val r = row("issues", "Issue reports", title = "Oak St", cls = "Downed tree")
+    assertEquals("Downed tree", RecentModel.headline(r))
+    assertEquals("Oak St · Issue reports · 12:08 PM", RecentModel.subline(r, "12:08 PM"))
+  }
+
+  @Test
+  fun withoutAClassTheTitleHeadsAndTheLayerFollows() {
+    val r = row("issues", "Issue reports", title = "Oak St")
+    assertEquals("Oak St", RecentModel.headline(r))
+    assertEquals("Issue reports · Added · 12:08 PM", RecentModel.subline(r, "12:08 PM", "Added"))
+  }
+
+  @Test
+  fun withNeitherTheLayerNameHeadsAndIsNotRepeated() {
+    val r = row("issues", "Issue reports")
+    assertEquals("Issue reports", RecentModel.headline(r))
+    assertEquals("12:08 PM", RecentModel.subline(r, "12:08 PM"))
+  }
+
+  @Test
+  fun filterChipsNeedTwoLayersAndAStaleFilterShowsEverything() {
+    val a = row("a", "A", title = "1")
+    val b = row("b", "B", title = "2")
+    assertEquals(listOf("dl/a" to "A", "dl/b" to "B"), RecentModel.layersOf(listOf(a, b, a)))
+    assertEquals(listOf(b), RecentModel.filtered(listOf(a, b), "dl/b"))
+    assertEquals(listOf(a, b), RecentModel.filtered(listOf(a, b), "dl/gone"))
+    assertEquals(listOf(a, b), RecentModel.filtered(listOf(a, b), null))
+  }
+}
