@@ -222,6 +222,10 @@ export async function isKeyReferencedElsewhere(
              OR data_json @> jsonb_build_object('pmtilesStorageKey', ${key}::text)
              OR data_json @> jsonb_build_object('publicImageKey', ${key}::text)
              OR data_json @> jsonb_build_object(
+                  'georef',
+                  jsonb_build_object('sourceKey', ${key}::text)
+                )
+             OR data_json @> jsonb_build_object(
                   'sources',
                   jsonb_build_array(jsonb_build_object('storageKey', ${key}::text))
                 )

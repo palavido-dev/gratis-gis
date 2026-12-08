@@ -781,6 +781,10 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/items/:itemId/tile-layer/georeference': write({
     params: { itemId: 'tile_layer:private' },
   }),
+  'GET /api/items/:itemId/tile-layer/georef-source': read({
+    params: { itemId: 'tile_layer:private' },
+    ...NO_CONTROL('no placed image seeded'),
+  }),
   'POST /api/items/:itemId/tile-layer/mosaic-add-sources': write({
     params: { itemId: 'tile_layer:private' },
     expect: [404, 503],

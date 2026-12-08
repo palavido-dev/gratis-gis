@@ -1128,6 +1128,26 @@ export class TileLayerService {
   }
 
   /**
+   * The original picture of a hand-placed image, for the adjust screen.
+   * Owner or org admin only: it is the editor's working copy, not part
+   * of what the layer serves.
+   */
+  async resolveGeorefSource(
+    user: AuthUser,
+    itemId: string,
+  ): Promise<{ storageKey: string; owner: ObjectOwner }> {
+    const item = await this.items.get(user, itemId);
+    if (item.type !== 'tile_layer' || !this.sharing.canAdmin(user, item)) {
+      throw new NotFoundException('No picture to adjust.');
+    }
+    const key = (item.data as { georef?: { sourceKey?: unknown } } | null)?.georef?.sourceKey;
+    if (!isKeyOfKind(key, TILE_LAYER_KIND)) {
+      throw new NotFoundException('No picture to adjust.');
+    }
+    return { storageKey: key, owner: orgOwner(item.orgId) };
+  }
+
+  /**
    * "Place an image on the map": build a georeferenced GeoTIFF from an
    * uploaded picture and the user's pins, then run it through the normal
    * finalize path (COG, then pyramid). The original picture stays in
@@ -1176,6 +1196,8 @@ export class TileLayerService {
       itemDataStorageKeys(item.data),
     );
     const owner = { orgId: item.orgId };
+    const prevSourceKey =
+      (item.data as { georef?: { sourceKey?: unknown } } | null)?.georef?.sourceKey;
 
     // Count the kept picture against the org's storage before any work,
     // so an over-limit picture is refused early (hosted mode). The
@@ -1206,7 +1228,7 @@ export class TileLayerService {
         }
         const bytes = (await stat(placed.outputPath)).size;
         const base = input.fileName.replace(/\.[^.]+$/, '') || 'image';
-        return await this.finalizeUploadOnce(
+        const saved = await this.finalizeUploadOnce(
           user,
           itemId,
           { storageKey: '', storageUrl: '', fileName: `${base}.tif`, sizeBytes: bytes },
@@ -1222,6 +1244,18 @@ export class TileLayerService {
             },
           },
         );
+        // Adjusting with a different picture: the old one is no longer
+        // named by the item, so let it go (unless something else holds it).
+        if (typeof prevSourceKey === 'string' && prevSourceKey !== input.storageKey) {
+          try {
+            await deleteIfUnreferenced(this.prisma, this.storage, prevSourceKey, owner, { itemId });
+          } catch (err) {
+            this.log.warn(
+              `Failed to delete replaced picture ${prevSourceKey}: ${err instanceof Error ? err.message : err}`,
+            );
+          }
+        }
+        return saved;
       } finally {
         await cleanupConversion(workDir);
       }

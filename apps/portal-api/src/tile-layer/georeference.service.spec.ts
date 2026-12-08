@@ -44,8 +44,13 @@ function png(w: number, h: number): Buffer {
   ]);
 }
 
-function build(opts: { sourceSize?: number | null } = {}) {
-  const item = { id: 'item-1', type: 'tile_layer', orgId: ORG, data: {} };
+function build(opts: { sourceSize?: number | null; oldSource?: string } = {}) {
+  const item = {
+    id: 'item-1',
+    type: 'tile_layer',
+    orgId: ORG,
+    data: opts.oldSource ? { georef: { sourceKey: opts.oldSource } } : {},
+  };
   const updates: unknown[] = [];
   const items = {
     get: jest.fn(async () => item),
@@ -62,9 +67,11 @@ function build(opts: { sourceSize?: number | null } = {}) {
       await writeFile(dest, png(200, 100));
     }),
     uploadLocalFile: jest.fn(async () => ({ key: OUT, publicUrl: '/x' })),
+    deleteObject: jest.fn(async () => undefined),
   };
   const prisma = {
     storageUploadGrant: { findMany: jest.fn(async () => [{ key: SRC }]) },
+    $queryRaw: jest.fn(async () => [{ found: false }]),
   };
   const svc = new TileLayerService(
     items as never,
@@ -106,6 +113,19 @@ d('TileLayerService.georeference', () => {
     expect((updates[0] as { georef?: unknown }).georef).toBeDefined();
     // The source picture is never deleted by finalize.
     expect(storage.uploadLocalFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets go of the old picture when a different one replaces it', async () => {
+    const OLD = `item-tile-layer/o/${ORG}/44444444-4444-4444-8444-444444444444`;
+    const { svc, storage } = build({ oldSource: OLD });
+    await svc.georeference(user, 'item-1', { storageKey: SRC, fileName: 'new.png', points: pins });
+    expect(storage.deleteObject).toHaveBeenCalledWith(OLD, { orgId: ORG });
+  });
+
+  it('keeps the picture when adjusting with the same one', async () => {
+    const { svc, storage } = build({ oldSource: SRC });
+    await svc.georeference(user, 'item-1', { storageKey: SRC, fileName: 'a.png', points: pins });
+    expect(storage.deleteObject).not.toHaveBeenCalled();
   });
 
   it('refuses a picture that has not finished uploading, before any work', async () => {
