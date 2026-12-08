@@ -26,11 +26,31 @@ final class LayerVisibilityTests: XCTestCase {
 
     func testChoicesAreKeptPerCollection() {
         let d = freshDefaults()
-        LayerVisibility.save("c1", id: "d/a", on: false, defaults: d)
-        LayerVisibility.save("c1", id: "d/b", on: true, defaults: d)
-        LayerVisibility.save("c2", id: "d/a", on: true, defaults: d)
+        LayerVisibility.save("c1", id: "d/a", on: false, isDefault: false, defaults: d)
+        LayerVisibility.save("c1", id: "d/b", on: true, isDefault: false, defaults: d)
+        LayerVisibility.save("c2", id: "d/a", on: true, isDefault: false, defaults: d)
         XCTAssertEqual(LayerVisibility.saved("c1", defaults: d), ["d/a": false, "d/b": true])
         XCTAssertEqual(LayerVisibility.saved("c2", defaults: d), ["d/a": true])
         XCTAssertEqual(LayerVisibility.saved("c3", defaults: d), [:])
+    }
+
+    func testSwitchingBackToTheDefaultRemovesTheEntry() {
+        let d = freshDefaults()
+        // Default on: off pins it off, on again hands it back to the web map.
+        LayerVisibility.save("c1", id: "d/a", on: false, isDefault: false, defaults: d)
+        XCTAssertEqual(LayerVisibility.saved("c1", defaults: d), ["d/a": false])
+        LayerVisibility.save("c1", id: "d/a", on: true, isDefault: true, defaults: d)
+        XCTAssertEqual(LayerVisibility.saved("c1", defaults: d), [:])
+        XCTAssertNil(d.dictionary(forKey: LayerVisibility.key)?["c1"], "an empty collection leaves no entry")
+    }
+
+    func testClearAllForgetsEveryCollection() {
+        let d = freshDefaults()
+        LayerVisibility.save("c1", id: "d/a", on: false, isDefault: false, defaults: d)
+        LayerVisibility.save("c2", id: "d/b", on: true, isDefault: false, defaults: d)
+        LayerVisibility.clearAll(defaults: d)
+        XCTAssertEqual(LayerVisibility.saved("c1", defaults: d), [:])
+        XCTAssertEqual(LayerVisibility.saved("c2", defaults: d), [:])
+        XCTAssertNil(d.object(forKey: LayerVisibility.key))
     }
 }
