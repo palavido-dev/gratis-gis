@@ -148,6 +148,7 @@ import {
   shareRowInTree,
   uniquifyQuestionIds,
   updateInTree,
+  visibilityCycleOf,
   type ShareRowSource,
 } from '@/lib/form-designer-tree';
 
@@ -3061,10 +3062,43 @@ function Properties({
               }
             />
           )}
+          <VisibilityCycleNotice form={form} questionId={question.id} />
           <ReverseDependentsPanel form={form} questionId={question.id} />
         </div>
       </details>
     </aside>
+  );
+}
+
+/**
+ * Warns when the selected question sits on a visibility cycle (#1007):
+ * a "visible if" that reads a question whose own "visible if" leads
+ * back to this one. The form still works the same everywhere, but which
+ * of them shows is arbitrary, so the author should break the ring.
+ */
+function VisibilityCycleNotice({
+  form,
+  questionId,
+}: {
+  form: FormSchema;
+  questionId: QuestionId;
+}) {
+  const t = useT();
+  const cycle = useMemo(() => {
+    const edges = new Map<string, Set<string>>();
+    for (const q of walkAllQuestions(form.questions)) {
+      edges.set(q.id, expressionRefs(q.visibleIf));
+    }
+    return visibilityCycleOf(edges, questionId);
+  }, [form, questionId]);
+  if (!cycle) return null;
+  return (
+    <div
+      role="alert"
+      className="rounded border border-amber-500/50 bg-amber-500/10 p-2 text-2xs text-ink-1"
+    >
+      {t('formDesigner.dependents.cycle', { ids: cycle.join(', ') })}
+    </div>
   );
 }
 

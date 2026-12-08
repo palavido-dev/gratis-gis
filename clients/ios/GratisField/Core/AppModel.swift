@@ -226,8 +226,30 @@ final class AppModel: ObservableObject {
                     geometry = geometry ?? feature?["geometry"]
                 }
                 let fields = await FeatureReadout.fields(layer: layer, properties: props, db: db, engine: engine)
-                return FeatureDetails.build(globalId: globalId, layerLabel: layer.label, fieldsJson: layer.fieldsJson, fields: fields,
-                                            properties: props, geometry: geometry, queued: queued != nil)
+                var built = FeatureDetails.build(globalId: globalId, layerLabel: layer.label, fieldsJson: layer.fieldsJson, fields: fields,
+                                                 properties: props, geometry: geometry, queued: queued != nil)
+                built.layerId = layerId
+                if let scope = await self?.accountScope() {
+                    let collectionRow = try? await db.collection(id: collectionId)
+                    let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
+                    let linkRow = try? await db.form(id: RelatedLinks.key(collectionId))
+                    let links = RelatedLinks.decode(linkRow)
+                    built.canDelete = EditRules.mayDelete(layer: layer, properties: props, queued: queued != nil, userId: scope.userId,
+                                                          collectionData: collectionData, links: links)
+                }
+                return built
+            },
+            delete: { [weak self] collectionId, layerId, globalId in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to delete this feature.") }
+                guard let slash = layerId.lastIndex(of: "/") else { return }
+                let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
+                guard let layer = try await db.layers(collectionId: collectionId).first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey })
+                else { throw FormEngineError(message: "This layer is no longer on the device.") }
+                let cached = try await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
+                let base = cached.flatMap { JSONValue.parse($0.featureJson) }?["properties"]?["_observation_id"]?.stringValue
+                let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId,
+                                       geometry: nil, properties: nil, schemaHash: layer.schemaHash, scope: scope, baseObservationId: base)
+                try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             },
             drafts: { [weak self] collectionId in
                 guard let self, let scope = await self.accountScope() else { return [] }
