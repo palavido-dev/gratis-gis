@@ -335,15 +335,7 @@ struct MapScreen: View {
             }
         }
         .sheet(item: $previewDraft, onDismiss: { resumeAfterSheet() }) { draft in
-            DraftPreviewSheet(draft: draft,
-                              onContinue: { reopen.request(draft.id); previewDraft = nil },
-                              onDiscard: {
-                                  previewDraft = nil
-                                  Task { await support?.discardDraft(draft.id); await loadDrafts() }
-                              },
-                              onClose: { previewDraft = nil })
-                .presentationDetents([.height(220), .medium])
-                .mapStaysTouchable(upThrough: .height(220))
+            draftSheet(draft)
         }
     }
 
@@ -481,6 +473,26 @@ struct MapScreen: View {
 
     /// What the details sheet shows for a tap: the feature, or why there is none.
     @ViewBuilder
+    @ViewBuilder
+    private func draftSheet(_ draft: DraftSummary) -> some View {
+        let discard = {
+            previewDraft = nil
+            Task { await support?.discardDraft(draft.id); await loadDrafts() }
+        }
+        if let details = draft.details {
+            // The same sheet as a saved feature: where it is, its fields, and Edit to carry on filling it in.
+            FeatureDetailsSheet(details: details, onClose: { previewDraft = nil }, onDelete: discard,
+                                onEdit: { reopen.request(draft.id); previewDraft = nil })
+                .presentationDetents([.height(320), .large])
+                .mapStaysTouchable(upThrough: .height(320))
+        } else {
+            DraftPreviewSheet(draft: draft, onContinue: { reopen.request(draft.id); previewDraft = nil },
+                              onDiscard: discard, onClose: { previewDraft = nil })
+                .presentationDetents([.height(220), .medium])
+                .mapStaysTouchable(upThrough: .height(220))
+        }
+    }
+
     private func detailsContent(_ phase: DetailsPhase) -> some View {
         switch phase {
         case .found(let details):
@@ -610,6 +622,10 @@ struct MapScreen: View {
     }
 
     private var sketchJSON: String {
+        if let shape = previewDraft?.geometry {
+            let feature = JSONValue.object(["type": .string("Feature"), "properties": .object([:]), "geometry": shape])
+            return JSONValue.object(["type": .string("FeatureCollection"), "features": .array([feature])]).jsonString
+        }
         if let m = moving?.model { return CaptureSketch.moving(m.edit.kind, m.edit.vertices, picked: m.edit.selected) }
         guard let capture, let t = capture.template else { return CaptureSketch.empty }
         return CaptureSketch.geoJSON(t.kind, capture.vertices)
@@ -682,6 +698,10 @@ struct DraftSummary: Identifiable, Equatable {
     let updatedAt: String
     /// Where the draft's shape is (the middle of its box), nil when it has none yet.
     var center: LatLon? = nil
+    /// What the details sheet shows for it (answers read through the form), nil when its layer is not on the device.
+    var details: FeatureDetails? = nil
+    /// Its shape, drawn on the map while it is open.
+    var geometry: JSONValue? = nil
 }
 
 /// A draft's place on the map with what it is, and the choice to carry on with it or throw it away. The map stays

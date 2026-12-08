@@ -26,9 +26,10 @@ final class FeatureDetailsTests: XCTestCase {
         XCTAssertEqual(FeatureDetails.title(properties: props(#"{"sitename":"Outfall 3","issue":"x"}"#), order: ["issue", "sitename"]), "Outfall 3")
     }
 
-    func testTheTitleIsElseTheFirstTextValueEvenADate() {
+    func testTheTitleIsElseTheFirstTextValueButNeverARawDate() {
         XCTAssertEqual(title(#"{"issue":"Washout"}"#), "Washout")
-        XCTAssertEqual(title(#"{"issue":"2026-12-02T10:00:00Z"}"#), "2026-12-02T10:00:00Z")
+        XCTAssertNil(title(#"{"issue":"2026-12-02T10:00:00Z"}"#))
+        XCTAssertEqual(title(#"{"when":"2026-12-02T10:00:00Z","issue":"Washout"}"#), "Washout")
     }
 
     func testTheTitleSkipsGuidsNumbersAndSystemKeys() {

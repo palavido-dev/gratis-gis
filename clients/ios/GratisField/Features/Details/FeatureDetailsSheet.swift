@@ -59,8 +59,8 @@ struct FeatureDetailsSheet: View {
                     }
                     if details.canDelete, onDelete != nil {
                         // Apart from the rest and quiet: it is the one action that cannot be taken back.
-                        Button { confirmDelete = true } label: {
-                            Text("details_delete").font(FieldFont.body).foregroundStyle(Contour.danger)
+                        Button { if details.isDraft { onDelete?() } else { confirmDelete = true } } label: {
+                            Text(details.isDraft ? "collection_draft_discard" : "details_delete").font(FieldFont.body).foregroundStyle(Contour.danger)
                                 .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
                         }
                         .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s24).padding(.bottom, Spacing.s16)
@@ -89,6 +89,9 @@ struct FeatureDetailsSheet: View {
                     }
                     if details.queued {
                         StatusChip(text: "details_queued", tone: .warn).padding(.top, Spacing.s4)
+                    }
+                    if details.isDraft {
+                        StatusChip(text: "Draft", tone: .warn).padding(.top, Spacing.s4)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -55,6 +55,8 @@ struct FeatureDetails: Equatable {
     var geometry: JSONValue?
     /// The related tables under it, in layer order; empty when it has none.
     var related: [RelatedCard] = []
+    /// A form still being filled in, not yet a record: the sheet offers Edit (carry on) and Discard.
+    var isDraft = false
 
     /// There is a place to walk to.
     var canNavigate: Bool { Navigation.target(geometry, from: LatLon(lat: 0, lon: 0)) != nil }
@@ -71,7 +73,8 @@ struct FeatureDetails: Equatable {
         func usable(_ v: JSONValue?) -> String? {
             guard case .string(let raw)? = v else { return nil }
             let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            if s.isEmpty || isGuid(s) { return nil }
+            // A date or time is an answer, not a name: it would read as a raw timestamp.
+            if s.isEmpty || isGuid(s) || RelatedRows.isDateShaped(s) { return nil }
             return s.count > 60 ? String(s.prefix(57)) + "..." : s
         }
         for key in order where nameKeys.contains(key.lowercased()) {

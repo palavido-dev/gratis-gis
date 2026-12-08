@@ -444,11 +444,27 @@ final class AppModel: ObservableObject {
                 guard let self, let scope = await self.accountScope() else { return [] }
                 let layers = (try? await db.layers(collectionId: collectionId)) ?? []
                 let rows = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }
-                return rows.map { row in
-                    let label = layers.first(where: { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey })?.label
+                var out: [DraftSummary] = []
+                for row in rows {
+                    let layer = layers.first(where: { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey })
                     let at = Self.center(ofGeometry: row.geometryJson)
-                    return DraftSummary(id: row.id, layerLabel: label, updatedAt: row.updatedAt, center: at)
+                    var summary = DraftSummary(id: row.id, layerLabel: layer?.label, updatedAt: row.updatedAt, center: at)
+                    if let layer, at != nil {
+                        let answers = JSONValue.parse(row.responseJson)
+                        let shape = row.geometryJson.flatMap { JSONValue.parse($0) }
+                        let fields = await FeatureReadout.fields(layer: layer, properties: answers, db: db, engine: engine)
+                        var built = FeatureDetails.build(globalId: row.id, layerLabel: layer.label, fieldsJson: layer.fieldsJson, fields: fields,
+                                                         properties: answers, geometry: shape, queued: false)
+                        built.layerId = "\(layer.dataLayerId)/\(layer.layerKey)"
+                        built.isDraft = true
+                        built.canEdit = true
+                        built.canDelete = true
+                        summary.details = built
+                        summary.geometry = shape
+                    }
+                    out.append(summary)
                 }
+                return out
             },
             resumeDraft: { [weak self] id in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }
