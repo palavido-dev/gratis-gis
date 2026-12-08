@@ -486,8 +486,8 @@ struct MapScreen: View {
         case .found(let details):
                 FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) },
                                     onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil },
-                                    onAddRelated: { link in addRelatedRequest = (details, link); shown = nil },
-                                    onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil })
+                                    onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil },
+                                    onAddRelated: { link in addRelatedRequest = (details, link); shown = nil })
                     .presentationDetents([.medium, .large])
             case .loading, .missing:
                 VStack(spacing: Spacing.s16) {
