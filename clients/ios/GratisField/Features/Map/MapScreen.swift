@@ -472,10 +472,10 @@ struct CaptureSupport {
     let makeForm: (PlacedFeature, String) async throws -> FormCaptureModel
     /// The details of a tapped feature, read from the device (a sent one or one still in the outbox).
     let details: (_ collectionId: String, _ layerId: String, _ globalId: String) async -> FeatureDetails?
-    /// The form to edit a feature's answers (sent, or still in the outbox).
-    let makeEdit: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> FormCaptureModel
     /// Queue the delete of a feature (sent, or still in the outbox).
     let delete: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> Void
+    /// The form to edit a feature's answers (sent, or still in the outbox).
+    let makeEdit: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> FormCaptureModel
     /// This account's unfinished features on the collection, newest first.
     let drafts: (String) async -> [DraftSummary]
     /// The form for a saved draft, with its answers, shape and fix.
