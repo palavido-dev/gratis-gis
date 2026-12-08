@@ -72,6 +72,54 @@ final class QueueDrainTests: XCTestCase {
         XCTAssertEqual(feature["properties"]?["_created_by"]?.stringValue, "u1")
     }
 
+    private func child(_ id: String, parent: String) -> QueueRecord {
+        var r = row(id)
+        r.layerKey = "visits"
+        r.geometryJson = nil
+        r.propertiesJson = #"{"site":"\#(parent)"}"#
+        r.queuedAt = "2026-12-06T10:00:05.000Z"
+        return r
+    }
+
+    private func linkRow(_ db: FieldDatabase) async throws {
+        let link = RelatedLink(dataLayerId: "dl", childLayerKey: "visits", parentLayerKey: "pts", fkColumn: "site", recordName: "Visit", label: "Visits")
+        try await db.upsert(FormRecord(id: RelatedLinks.key("c1"), schemaJson: RelatedLinks.encode([link]), requiredEngineVersion: nil, cachedAt: "t"))
+    }
+
+    func testAChildGoesAfterItsParentInTheSamePass() async throws {
+        let db = try FieldDatabase()
+        try await linkRow(db)
+        try await db.saveQueueRow(row("site1"))
+        try await db.saveQueueRow(child("v1", parent: "site1"))
+        let api = FakeWriteAPI()
+        let r = try await drain(db, api)
+        XCTAssertEqual(api.inserts, ["site1", "v1"])
+        XCTAssertEqual(r.remaining, 0)
+    }
+
+    func testAChildWaitsWhileItsParentIsStillInTheQueue() async throws {
+        let db = try FieldDatabase()
+        try await linkRow(db)
+        try await db.saveQueueRow(row("site1"))
+        try await db.saveQueueRow(child("v1", parent: "site1"))
+        let api = FakeWriteAPI()
+        api.insertError = PortalError.server(status: 503, message: "busy")
+        let r = try await drain(db, api)
+        XCTAssertEqual(api.inserts, ["site1"], "the child is not sent while its parent is not on the portal")
+        XCTAssertEqual(r.remaining, 2)
+        let kept = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(kept.first { $0.globalId == "v1" }?.syncStatus, "pending", "waiting is not a failure")
+    }
+
+    func testAChildOfAParentAlreadyOnThePortalIsSent() async throws {
+        let db = try FieldDatabase()
+        try await linkRow(db)
+        try await db.saveQueueRow(child("v1", parent: "site-on-portal"))
+        let api = FakeWriteAPI()
+        _ = try await drain(db, api)
+        XCTAssertEqual(api.inserts, ["v1"])
+    }
+
     func testNoAnswerPutsTheRowBackWithoutCountingAnAttempt() async throws {
         let db = try FieldDatabase()
         try await db.saveQueueRow(row("f1"))

@@ -177,10 +177,16 @@ final class QueueDrain {
         let heads = try await engine.chainHeads(rows: sendable, nowMs: now().timeIntervalSince1970 * 1000, ignoreBackoff: manual)
         let byId = Dictionary(uniqueKeysWithValues: sendable.map { ($0.id, $0) })
 
+        // A related record waits for its parent: the portal refuses a child whose parent is not there. Its parent is
+        // either still in this queue (unsent, failed or refused) or already on the portal.
+        let links = RelatedLinks.decode(try await db.form(id: RelatedLinks.key(collectionId))) ?? []
+        var unsentInserts = Set(sendable.filter { $0.op == "insert" }.map { RelatedLinks.normalizeKey($0.globalId) })
+
         for id in heads {
             guard let record = byId[id] else { continue }
             if await !sessionMatches(scope) { break }
             try Task.checkCancellation()
+            if Self.waitsForParent(record, links: links, unsentInserts: unsentInserts) { continue }
             let attemptAt = Self.stamp(now())
             guard try await db.claimQueueRow(collectionId: collectionId, id: record.id, expectedStatus: record.syncStatus,
                                              expectedAttemptAt: record.lastAttemptAt, attemptAt: attemptAt) else { continue }
@@ -188,6 +194,7 @@ final class QueueDrain {
             switch await replay(record, scope: scope) {
             case .done(let sent, let photoIds, let head):
                 try await db.deleteQueueRow(collectionId: collectionId, id: record.id)
+                if record.op == "insert" { unsentInserts.remove(RelatedLinks.normalizeKey(record.globalId)) }
                 if record.op == "insert" {
                     // Only the files this insert sent: they are on the server with the feature now.
                     for id in photoIds { await blobs?.delete(id) }
@@ -237,6 +244,14 @@ final class QueueDrain {
         result.remaining = after.filter { $0.syncStatus != "rejected" }.count + attachments.remaining
         result.rejected = after.filter { $0.syncStatus == "rejected" }.count
         return result
+    }
+
+    /// True when `record` is an insert into a related table whose parent is an insert still waiting in the queue.
+    static func waitsForParent(_ record: QueueRecord, links: [RelatedLink], unsentInserts: Set<String>) -> Bool {
+        guard record.op == "insert", !links.isEmpty,
+              let link = RelatedLinks.parentLinkOf(links, dataLayerId: record.dataLayerId, layerKey: record.layerKey),
+              case .string(let parent)? = record.propertiesJson.flatMap({ JSONValue.parse($0) })?[link.fkColumn] else { return false }
+        return unsentInserts.contains(RelatedLinks.normalizeKey(parent))
     }
 
     private enum Replay {
