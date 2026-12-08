@@ -1,7 +1,6 @@
-iOS UI tests, 2026-12-08T22:48:33Z, commit caadeb9913ffdaf39280a8fdd16eaf011a65804c
+iOS UI tests, 2026-12-08T22:50:08Z, commit 5fd2a4d32effd540d7880d185145bed5ceaaa2b0
 
 Notes from the tests (a green run can still carry warnings):
 (none)
 
 Portal requests seen:
-[{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200}]
