@@ -60,6 +60,13 @@ targets:
         buildPhase: resources
       - path: ../../packages/form-schema/conformance/cases.lock.json
         buildPhase: resources
+      # The frozen feature.validate cases (a layer's fields and attributes in, the answer out), run in
+      # JavaScriptCore like Android's QuickJS test does.
+      - path: ../../packages/form-schema/conformance/feature-cases
+        type: folder
+        buildPhase: resources
+      - path: ../../packages/form-schema/conformance/feature-cases.lock.json
+        buildPhase: resources
       # The tiny vector basemap Android's tests use, to check an offline package draws.
       - path: ../android/core/testing/src/main/resources/fixtures/basemap.pmtiles
         buildPhase: resources

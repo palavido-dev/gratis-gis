@@ -77,6 +77,39 @@ final class EngineTests: XCTestCase {
         XCTAssertTrue(failures.isEmpty, "\(failures.count) difference(s) in \(files.count) cases:\n" + failures.joined(separator: "\n"))
     }
 
+    /// `feature.validate` cases: a layer's fields and attributes in, the accepted or refused answer, the violations and the
+    /// coerced values out. Text to number, text to boolean, dates, domains and string length (UTF-16 units, so three
+    /// emoji count as six) are where JavaScriptCore could differ from the server's V8.
+    func testEveryFeatureCaseGivesTheRecordedAnswer() throws {
+        let e = try engine()
+        let dir = try XCTUnwrap(Bundle(for: EngineTests.self).url(forResource: "feature-cases", withExtension: nil), "feature-cases folder not in test bundle")
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        XCTAssertGreaterThanOrEqual(files.count, 8)
+
+        var failures: [String] = []
+        for file in files {
+            let c = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            var args: [String: Any] = ["fields": c["fields"] as Any, "properties": c["properties"] as Any]
+            if let options = c["options"] { args["options"] = options }
+            let actual = try ok(e.callBlocking("feature.validate", json(args)), "feature.validate (\(file.lastPathComponent))")
+            let expected = try XCTUnwrap(c["expected"])
+            // NSObject equality treats 1 and 1.0 as equal, like JSON does.
+            if !(expected as AnyObject).isEqual(actual as AnyObject) {
+                failures.append("\(file.lastPathComponent) differs\n  expected \((try? json(expected)) ?? "?")\n  actual   \((try? json(actual)) ?? "?")")
+            }
+        }
+        XCTAssertTrue(failures.isEmpty, "\(failures.count) difference(s) in \(files.count) feature cases:\n" + failures.joined(separator: "\n"))
+    }
+
+    func testEngineIsNotOlderThanTheFeatureCasesRequire() throws {
+        let e = try engine()
+        let url = try XCTUnwrap(Bundle(for: EngineTests.self).url(forResource: "feature-cases.lock", withExtension: "json"))
+        let lock = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let required = try XCTUnwrap(lock["engineVersion"] as? Int)
+        XCTAssertGreaterThanOrEqual(e.info.engineVersion, required)
+    }
+
     func testEngineIsNotOlderThanTheCasesRequire() throws {
         let e = try engine()
         let url = try XCTUnwrap(Bundle(for: EngineTests.self).url(forResource: "cases.lock", withExtension: "json"))
