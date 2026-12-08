@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- What's Here: on a map with no data layers the Area figure now shows the size of the area you drew instead of a dash, and in Travel time a click elsewhere on the map now moves the start point instead of doing nothing until Start over.
 - Attachments: registering the same uploaded file for the same feature twice (a phone retrying after a lost response) now returns the attachment that already exists instead of recording a second one.
 
 - Renaming a layer field now also carries into derived layers and report templates. A derived layer's filter and calculate expressions, buffer, top-n and contour fields, aggregate group-by and measured fields, and the columns a join keeps follow the new name, up to a step that defines that name afresh. A derived layer that passes the field through carries the rename on to the maps, apps and further derived layers built on it. A report template's `{{field}}` placeholders and expressions follow too. Tools and scripts that still seem to use the old name are listed for you to check; print templates carry no field names.

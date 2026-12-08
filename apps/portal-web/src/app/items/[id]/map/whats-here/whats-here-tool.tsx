@@ -478,6 +478,31 @@ export function WhatsHereTool({
     if (draw && drawing) setDrawMode(draw, mode === 'draw' ? DRAW_MODE[shape] : 'point');
   }, [draw, drawing, mode, shape]);
 
+  // In Travel time, once the start point is placed, a click elsewhere on
+  // the map moves it there. The point can still be dragged; without this
+  // a new click did nothing until Start over was pressed (#946).
+  useEffect(() => {
+    if (!open || !map || !draw || !ready) return;
+    if (mode !== 'travel' || travelOriginBy !== 'map' || !finished) return;
+    const onClick = (e: maplibregl.MapMouseEvent) => {
+      try {
+        const point = draw
+          .getSnapshot()
+          .find((f) => f.geometry.type === 'Point' && f.properties?.mode !== 'select');
+        if (!point || point.id === undefined) return;
+        const { lng, lat } = e.lngLat;
+        draw.updateFeatureGeometry(point.id, { type: 'Point', coordinates: [lng, lat] });
+        setTravelOrigin({ lon: lng, lat });
+      } catch {
+        /* tool closed in the meantime */
+      }
+    };
+    map.on('click', onClick);
+    return () => {
+      map.off('click', onClick);
+    };
+  }, [open, map, draw, ready, mode, travelOriginBy, finished]);
+
   // ---- Picking features ----------------------------------------------
 
   const pickedRef = useRef(picked);
@@ -661,6 +686,8 @@ export function WhatsHereTool({
   const screenAll = useCallback(
     async (resolved: ResolvedArea, run: number, signal: AbortSignal) => {
       const current = layersRef.current;
+      // A map with no data layers has nothing to screen; the area is still measured.
+      if (current.length === 0) return;
       // Keep the last answer on screen while the new one comes in, so
       // dragging a vertex does not blank every card on each step.
       setResults((cur) =>
@@ -717,7 +744,7 @@ export function WhatsHereTool({
       setResults({});
       return;
     }
-    if (layers.length === 0) return;
+    // No data layers still has an area to measure (it showed a dash, #946); screenAll over no layers does nothing.
     const run = ++runRef.current;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
