@@ -1,0 +1,101 @@
+{
+  "name": "booleans-and-lists",
+  "description": "yes/no values in their accepted spellings, one that is neither, and a multi-select value as a list and as the wrong type.",
+  "fields": [
+    {
+      "name": "a",
+      "type": "boolean",
+      "label": "A",
+      "nullable": true
+    },
+    {
+      "name": "b",
+      "type": "boolean",
+      "label": "B",
+      "nullable": true
+    },
+    {
+      "name": "c",
+      "type": "boolean",
+      "label": "C",
+      "nullable": true
+    },
+    {
+      "name": "d",
+      "type": "boolean",
+      "label": "D",
+      "nullable": true
+    },
+    {
+      "name": "e",
+      "type": "boolean",
+      "label": "E",
+      "nullable": true
+    },
+    {
+      "name": "f",
+      "type": "boolean",
+      "label": "F",
+      "nullable": true
+    },
+    {
+      "name": "tags",
+      "type": "multi_select",
+      "label": "Tags",
+      "nullable": true
+    },
+    {
+      "name": "tags_bad",
+      "type": "multi_select",
+      "label": "Tags Bad",
+      "nullable": true
+    }
+  ],
+  "properties": {
+    "a": "Yes",
+    "b": "0",
+    "c": 1,
+    "d": "maybe",
+    "e": true,
+    "f": 2,
+    "tags": [
+      "x",
+      "y"
+    ],
+    "tags_bad": "x"
+  },
+  "options": {
+    "mode": "patch"
+  },
+  "expected": {
+    "ok": false,
+    "violations": [
+      {
+        "field": "d",
+        "code": "type",
+        "message": "D is a yes/no field; \"maybe\" is neither."
+      },
+      {
+        "field": "f",
+        "code": "type",
+        "message": "F is a yes/no field; \"2\" is neither."
+      }
+    ],
+    "unknownFields": [],
+    "value": {
+      "a": true,
+      "b": false,
+      "c": true,
+      "d": "maybe",
+      "e": true,
+      "f": 2,
+      "tags": [
+        "x",
+        "y"
+      ],
+      "tags_bad": [
+        "x"
+      ]
+    }
+  }
+}

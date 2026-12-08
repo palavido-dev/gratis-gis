@@ -1,0 +1,105 @@
+{
+  "name": "text-length-non-ascii",
+  "description": "the length limit counts characters as JavaScript does: accented letters, a combining mark, emoji and CJK text against a limit of five.",
+  "fields": [
+    {
+      "name": "accent_ok",
+      "type": "string",
+      "label": "Accent Ok",
+      "nullable": true,
+      "storage": {
+        "maxLength": 5
+      }
+    },
+    {
+      "name": "accent_over",
+      "type": "string",
+      "label": "Accent Over",
+      "nullable": true,
+      "storage": {
+        "maxLength": 5
+      }
+    },
+    {
+      "name": "combining",
+      "type": "string",
+      "label": "Combining",
+      "nullable": true,
+      "storage": {
+        "maxLength": 5
+      }
+    },
+    {
+      "name": "emoji",
+      "type": "string",
+      "label": "Emoji",
+      "nullable": true,
+      "storage": {
+        "maxLength": 5
+      }
+    },
+    {
+      "name": "cjk",
+      "type": "string",
+      "label": "Cjk",
+      "nullable": true,
+      "storage": {
+        "maxLength": 5
+      }
+    },
+    {
+      "name": "number_as_text",
+      "type": "string",
+      "label": "Number As Text",
+      "nullable": true,
+      "storage": {
+        "maxLength": 5
+      }
+    }
+  ],
+  "properties": {
+    "accent_ok": "héllo",
+    "accent_over": "héllos",
+    "combining": "ééé",
+    "emoji": "😀😀😀",
+    "cjk": "地图数据库",
+    "number_as_text": 123456
+  },
+  "options": {
+    "mode": "patch"
+  },
+  "expected": {
+    "ok": false,
+    "violations": [
+      {
+        "field": "accent_over",
+        "code": "max-length",
+        "message": "Accent Over is limited to 5 characters; received 6."
+      },
+      {
+        "field": "combining",
+        "code": "max-length",
+        "message": "Combining is limited to 5 characters; received 6."
+      },
+      {
+        "field": "emoji",
+        "code": "max-length",
+        "message": "Emoji is limited to 5 characters; received 6."
+      },
+      {
+        "field": "number_as_text",
+        "code": "max-length",
+        "message": "Number As Text is limited to 5 characters; received 6."
+      }
+    ],
+    "unknownFields": [],
+    "value": {
+      "accent_ok": "héllo",
+      "accent_over": "héllos",
+      "combining": "ééé",
+      "emoji": "😀😀😀",
+      "cjk": "地图数据库",
+      "number_as_text": "123456"
+    }
+  }
+}

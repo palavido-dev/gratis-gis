@@ -1,0 +1,35 @@
+{
+  "name": "undeclared-keys",
+  "description": "keys the layer does not declare are reported but kept, and underscore keys the server owns are left out of the report.",
+  "fields": [
+    {
+      "name": "name",
+      "type": "string",
+      "label": "Name",
+      "nullable": true
+    }
+  ],
+  "properties": {
+    "name": "ok",
+    "location": "somewhere",
+    "_created_at": "x",
+    "extra_number": 4
+  },
+  "options": {
+    "mode": "patch"
+  },
+  "expected": {
+    "ok": true,
+    "violations": [],
+    "unknownFields": [
+      "location",
+      "extra_number"
+    ],
+    "value": {
+      "name": "ok",
+      "location": "somewhere",
+      "_created_at": "x",
+      "extra_number": 4
+    }
+  }
+}

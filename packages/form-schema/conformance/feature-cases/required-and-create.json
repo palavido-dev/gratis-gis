@@ -1,0 +1,62 @@
+{
+  "name": "required-and-create",
+  "description": "a field that may not be empty, on create (omitted counts) and patch (omitted is ignored), with blank text and null.",
+  "fields": [
+    {
+      "name": "name",
+      "type": "string",
+      "label": "Name",
+      "nullable": false
+    },
+    {
+      "name": "code",
+      "type": "string",
+      "label": "Code",
+      "nullable": false
+    },
+    {
+      "name": "note",
+      "type": "string",
+      "label": "Note",
+      "nullable": true
+    },
+    {
+      "name": "flag",
+      "type": "boolean",
+      "label": "Flag",
+      "nullable": false
+    }
+  ],
+  "properties": {
+    "code": "  ",
+    "note": null
+  },
+  "options": {
+    "mode": "create"
+  },
+  "expected": {
+    "ok": false,
+    "violations": [
+      {
+        "field": "name",
+        "code": "required",
+        "message": "Name is required."
+      },
+      {
+        "field": "code",
+        "code": "required",
+        "message": "Code is required and cannot be cleared."
+      },
+      {
+        "field": "flag",
+        "code": "required",
+        "message": "Flag is required."
+      }
+    ],
+    "unknownFields": [],
+    "value": {
+      "code": "  ",
+      "note": null
+    }
+  }
+}

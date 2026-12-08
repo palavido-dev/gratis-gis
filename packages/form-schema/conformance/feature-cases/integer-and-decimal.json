@@ -1,0 +1,94 @@
+{
+  "name": "integer-and-decimal",
+  "description": "whole-number storage against whole, fractional and text values, and decimal precision and scale.",
+  "fields": [
+    {
+      "name": "count",
+      "type": "number",
+      "label": "Count",
+      "nullable": true,
+      "storage": {
+        "numberKind": "integer"
+      }
+    },
+    {
+      "name": "count_text",
+      "type": "number",
+      "label": "Count Text",
+      "nullable": true,
+      "storage": {
+        "numberKind": "integer"
+      }
+    },
+    {
+      "name": "count_frac",
+      "type": "number",
+      "label": "Count Frac",
+      "nullable": true,
+      "storage": {
+        "numberKind": "integer"
+      }
+    },
+    {
+      "name": "count_zero_frac",
+      "type": "number",
+      "label": "Count Zero Frac",
+      "nullable": true,
+      "storage": {
+        "numberKind": "integer"
+      }
+    },
+    {
+      "name": "money",
+      "type": "number",
+      "label": "Money",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 6,
+        "scale": 2
+      }
+    },
+    {
+      "name": "money_long",
+      "type": "number",
+      "label": "Money Long",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 6,
+        "scale": 2
+      }
+    }
+  ],
+  "properties": {
+    "count": 3,
+    "count_text": "4",
+    "count_frac": 2.5,
+    "count_zero_frac": "5.0",
+    "money": 1234.5,
+    "money_long": 12345.678
+  },
+  "options": {
+    "mode": "patch"
+  },
+  "expected": {
+    "ok": false,
+    "violations": [
+      {
+        "field": "count_frac",
+        "code": "precision",
+        "message": "Count Frac is a whole-number field; received 2.5."
+      }
+    ],
+    "unknownFields": [],
+    "value": {
+      "count": 3,
+      "count_text": 4,
+      "count_frac": 2.5,
+      "count_zero_frac": 5,
+      "money": 1234.5,
+      "money_long": 12345.678
+    }
+  }
+}

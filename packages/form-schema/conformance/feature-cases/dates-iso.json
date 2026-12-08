@@ -1,0 +1,110 @@
+{
+  "name": "dates-iso",
+  "description": "date fields: day, full timestamp, unreadable text, an epoch number, and a field with a time of day with and without a UTC offset.",
+  "fields": [
+    {
+      "name": "day",
+      "type": "date",
+      "label": "Day",
+      "nullable": true
+    },
+    {
+      "name": "stamp",
+      "type": "date",
+      "label": "Stamp",
+      "nullable": true
+    },
+    {
+      "name": "bad",
+      "type": "date",
+      "label": "Bad",
+      "nullable": true
+    },
+    {
+      "name": "epoch",
+      "type": "date",
+      "label": "Epoch",
+      "nullable": true
+    },
+    {
+      "name": "with_offset",
+      "type": "date",
+      "label": "With Offset",
+      "nullable": true,
+      "storage": {
+        "withTime": true
+      }
+    },
+    {
+      "name": "with_z",
+      "type": "date",
+      "label": "With Z",
+      "nullable": true,
+      "storage": {
+        "withTime": true
+      }
+    },
+    {
+      "name": "no_offset",
+      "type": "date",
+      "label": "No Offset",
+      "nullable": true,
+      "storage": {
+        "withTime": true
+      }
+    },
+    {
+      "name": "bare_day",
+      "type": "date",
+      "label": "Bare Day",
+      "nullable": true,
+      "storage": {
+        "withTime": true
+      }
+    }
+  ],
+  "properties": {
+    "day": "2026-12-06",
+    "stamp": "2026-12-06T10:00:00Z",
+    "bad": "not a date",
+    "epoch": 1765000000,
+    "with_offset": "2026-12-06T14:40:00-05:00",
+    "with_z": "2026-12-06 14:40:00Z",
+    "no_offset": "2026-12-06T14:40:00",
+    "bare_day": "2026-12-06"
+  },
+  "options": {
+    "mode": "patch"
+  },
+  "expected": {
+    "ok": false,
+    "violations": [
+      {
+        "field": "bad",
+        "code": "type",
+        "message": "Bad is a date field; \"not a date\" is not a date we can read."
+      },
+      {
+        "field": "epoch",
+        "code": "type",
+        "message": "Epoch is a date field but received a number."
+      },
+      {
+        "field": "no_offset",
+        "code": "type",
+        "message": "No Offset has a time, so it needs a UTC offset (for example 2026-12-06T14:40:00-05:00 or ...Z); \"2026-12-06T14:40:00\" has none."
+      }
+    ],
+    "unknownFields": [],
+    "value": {
+      "day": "2026-12-06",
+      "stamp": "2026-12-06T10:00:00Z",
+      "bad": "not a date",
+      "epoch": 1765000000,
+      "with_offset": "2026-12-06T14:40:00-05:00",
+      "with_z": "2026-12-06T14:40:00Z",
+      "no_offset": "2026-12-06T14:40:00",
+      "bare_day": "2026-12-06"
+    }
+  }
+}

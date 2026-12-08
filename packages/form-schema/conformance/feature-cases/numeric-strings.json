@@ -1,0 +1,106 @@
+{
+  "name": "numeric-strings",
+  "description": "numbers typed as text: plain, padded, signed, leading dot, exponent, junk, blank and an integer too big to hold exactly.",
+  "fields": [
+    {
+      "name": "plain",
+      "type": "number",
+      "label": "Plain",
+      "nullable": true
+    },
+    {
+      "name": "padded",
+      "type": "number",
+      "label": "Padded",
+      "nullable": true
+    },
+    {
+      "name": "signed",
+      "type": "number",
+      "label": "Signed",
+      "nullable": true
+    },
+    {
+      "name": "lead_dot",
+      "type": "number",
+      "label": "Lead Dot",
+      "nullable": true
+    },
+    {
+      "name": "exponent",
+      "type": "number",
+      "label": "Exponent",
+      "nullable": true
+    },
+    {
+      "name": "junk",
+      "type": "number",
+      "label": "Junk",
+      "nullable": true
+    },
+    {
+      "name": "blank",
+      "type": "number",
+      "label": "Blank",
+      "nullable": true
+    },
+    {
+      "name": "big",
+      "type": "number",
+      "label": "Big",
+      "nullable": true
+    },
+    {
+      "name": "real",
+      "type": "number",
+      "label": "Real",
+      "nullable": true
+    }
+  ],
+  "properties": {
+    "plain": "3.25",
+    "padded": "  7 ",
+    "signed": "+4",
+    "lead_dot": ".5",
+    "exponent": "1e3",
+    "junk": "twelve",
+    "blank": "",
+    "big": "9007199254740993",
+    "real": 2.5
+  },
+  "options": {
+    "mode": "patch"
+  },
+  "expected": {
+    "ok": false,
+    "violations": [
+      {
+        "field": "exponent",
+        "code": "type",
+        "message": "Exponent is a number field; \"1e3\" is not a number."
+      },
+      {
+        "field": "junk",
+        "code": "type",
+        "message": "Junk is a number field; \"twelve\" is not a number."
+      },
+      {
+        "field": "big",
+        "code": "type",
+        "message": "Big is a number field; \"9007199254740993\" is not a number."
+      }
+    ],
+    "unknownFields": [],
+    "value": {
+      "plain": 3.25,
+      "padded": 7,
+      "signed": 4,
+      "lead_dot": 0.5,
+      "exponent": "1e3",
+      "junk": "twelve",
+      "blank": null,
+      "big": "9007199254740993",
+      "real": 2.5
+    }
+  }
+}
