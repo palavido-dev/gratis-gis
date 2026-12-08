@@ -130,21 +130,23 @@ echo $(( $(date -u +%s) - 3600 )) > "$data/heartbeat"
 echo '{"requestId":"req-9","state":"building","message":"Building travel time data"}' > "$data/status.json"
 ROUTING_DIR="$data" PATH="$bin:$PATH" bash "$root/infra/routing/supervisor.sh" > "$work/sup2.log" 2>&1 &
 sup_pid=$!
-wait_for 10 status_is req-9 failed && ok "reports a build cut short by a restart" || bad "reports a build cut short by a restart"
+wait_for 20 status_is req-9 failed && ok "reports a build cut short by a restart" || bad "reports a build cut short by a restart"
 grep -q "restarted during the build" "$data/status.json" && ok "says the container restarted" || bad "says the container restarted"
 
 # 6. A build that another live supervisor is running is not marked failed
-# by a restarting one (its heartbeat is fresh).
+# by a restarting one: its heartbeat keeps advancing.
 pkill -P "$sup_pid" 2>/dev/null
 kill "$sup_pid" 2>/dev/null; wait "$sup_pid" 2>/dev/null
 echo '{"requestId":"req-10","state":"building","message":"Building travel time data"}' > "$data/status.json"
-date -u +%s > "$data/heartbeat"
-ROUTING_DIR="$data" PATH="$bin:$PATH" bash "$root/infra/routing/supervisor.sh" > "$work/sup3.log" 2>&1 &
+( while true; do date +%s%N > "$data/heartbeat"; sleep 0.5; done ) &
+writer_pid=$!
+ROUTING_DIR="$data" ROUTING_HEARTBEAT_WAIT_S=2 PATH="$bin:$PATH" bash "$root/infra/routing/supervisor.sh" > "$work/sup3.log" 2>&1 &
 sup_pid=$!
-sleep 4
+sleep 6
+kill "$writer_pid" 2>/dev/null
 grep -q '"state":"building"' "$data/status.json" && grep -q req-10 "$data/status.json" \
-  && ok "leaves a build alone while another supervisor's heartbeat is fresh" \
-  || bad "leaves a build alone while another supervisor's heartbeat is fresh"
+  && ok "leaves a build alone while another supervisor's heartbeat advances" \
+  || bad "leaves a build alone while another supervisor's heartbeat advances"
 
 if [[ "$fails" -gt 0 ]]; then echo "$fails failed"; exit 1; fi
 echo "all passed"
