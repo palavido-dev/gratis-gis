@@ -149,8 +149,10 @@ object AssetLookup {
     }
     val queue = app.db.queue().forCollection(collectionId).filter { account.ownsQueueRow(it) }
     val hits = mutableListOf<AssetHit>()
+    val mapNames = app.mapRepository.layerNames(collectionId)
     for (layer in app.db.layers().forCollection(collectionId)) {
       val formId = layer.boundFormItemId ?: continue
+      val layerName = mapNames["${layer.dataLayerId}/${layer.layerKey}"] ?: layer.label
       val form = app.db.forms().get(formId) ?: continue
       val ids = runCatching { barcodeQuestionIds(json.parseToJsonElement(form.schemaJson) as JsonObject) }.getOrDefault(emptyList())
       if (ids.isEmpty()) continue
@@ -169,7 +171,7 @@ object AssetLookup {
         val props = feature["properties"] as? JsonObject ?: return
         if (!matches(props, ids, code)) return
         val at = center(feature["geometry"] as? JsonObject)
-        hits += AssetHit(layer.dataLayerId, layer.layerKey, globalId, layer.label, RelatedRows.title(props, layer.fieldsJson) ?: layer.label, at?.first, at?.second)
+        hits += AssetHit(layer.dataLayerId, layer.layerKey, globalId, layerName, RelatedRows.title(props, layer.fieldsJson) ?: layerName, at?.first, at?.second)
       }
       for (row in cached) consider(row.featureJson, row.globalId)
       if (live && client != null) {

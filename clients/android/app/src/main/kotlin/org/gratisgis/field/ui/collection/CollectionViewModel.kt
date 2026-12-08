@@ -114,7 +114,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
         it.copy(
           opens = CollectionEntryRules.resolve(data, layers, links),
           hasMap = _state.value.collection.hasMap(),
-          formLayers = CollectionEntryRules.formTargets(layers, links),
+          formLayers = CollectionEntryRules.formTargets(layers, links).map { l -> mapNames["${l.dataLayerId}/${l.layerKey}"]?.let { n -> l.copy(label = n) } ?: l },
           layers = layers.map { l -> mapNames["${l.dataLayerId}/${l.layerKey}"]?.let { n -> l.copy(label = n) } ?: l },
           featureCount = if (own) app.db.features().countForCollection(id) else 0,
           downloadedAt = if (own) stored?.downloadedAt else null,
