@@ -34,7 +34,7 @@ const d = TEST_URL && SERVE ? describe : describe.skip;
 const PROXY_PORT = Number(process.env.E2E_HOSTS_PORT ?? 3100);
 const WEB_PORT = PROXY_PORT + 1;
 const BASE_DOMAIN = `cloud.test:${PROXY_PORT}`;
-const FIXTURES = process.env.E2E_HOSTS_FIXTURES ?? '/tmp/gg-e2e-hosts/fixtures.json';
+const FIXTURES = process.env.E2E_HOSTS_FIXTURES ?? join(__dirname, '../../../../../e2e/hosts/.run/fixtures.json');
 const SESSION_SECRET = 'e2e-hosts-session-secret-not-for-production';
 
 jest.setTimeout(24 * 60 * 60 * 1000);
@@ -191,7 +191,9 @@ d('serve the hosted shape for the browser journeys', () => {
         }),
         `${title} features`,
       );
-      const featureId = (feats as { globalIds?: string[] }).globalIds?.[0];
+      const rawId = (feats as { globalIds?: string[] }).globalIds?.[0];
+      // Only an id of the expected shape goes on into the fixtures file.
+      const featureId = typeof rawId === 'string' && /^[0-9a-f-]{36}$/.test(rawId) ? rawId : undefined;
       if (!featureId) throw new Error(`no feature id in ${JSON.stringify(feats).slice(0, 200)}`);
       return { id: created.id, featureId };
     };
