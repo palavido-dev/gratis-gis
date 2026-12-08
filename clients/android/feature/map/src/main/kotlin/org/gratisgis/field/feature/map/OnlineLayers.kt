@@ -80,6 +80,9 @@ object MapTileAuth {
   @Volatile
   private var token: (suspend () -> String?)? = null
 
+  @Volatile
+  private var refreshedToken: (suspend (rejected: String) -> String?)? = null
+
   private val lock = Any()
   private var installed = false
 
@@ -89,9 +92,14 @@ object MapTileAuth {
    * reconnected after sign-in is followed. Call before the first
    * `MapView` is made; later calls only update the two lambdas.
    */
-  fun use(apiBaseUrl: () -> String?, accessToken: suspend () -> String?) {
+  fun use(
+    apiBaseUrl: () -> String?,
+    accessToken: suspend () -> String?,
+    refreshAccessToken: suspend (rejected: String) -> String? = { null },
+  ) {
     apiBase = apiBaseUrl
     token = accessToken
+    refreshedToken = refreshAccessToken
     synchronized(lock) {
       if (installed) return
       installed = true
@@ -105,6 +113,14 @@ object MapTileAuth {
     }
   }
 
+  /**
+   * [request] with the Bearer header, when it is for the portal's API (and only then); otherwise as it was.
+   * The one place that decides which hosts see the token.
+   */
+  internal fun signed(request: okhttp3.Request, apiBaseUrl: String?, bearer: String?): okhttp3.Request =
+    if (apiBaseUrl == null || bearer == null || !OnlineLayers.isApiUrl(apiBaseUrl, request.url.toString())) request
+    else request.newBuilder().header("Authorization", "Bearer $bearer").build()
+
   private fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
     val request = chain.request()
     val base = apiBase?.invoke()
@@ -113,7 +129,15 @@ object MapTileAuth {
     // OkHttp calls this on its own worker thread, where waiting is fine.
     val bearer = runCatching { kotlinx.coroutines.runBlocking { provider() } }.getOrNull()
       ?: return chain.proceed(request)
-    return chain.proceed(request.newBuilder().header("Authorization", "Bearer $bearer").build())
+    val response = chain.proceed(signed(request, base, bearer))
+    // An expired token that was not caught in time: refresh once and ask again, so the tile does
+    // not stay blank until the next pan.
+    val refresh = refreshedToken
+    if (response.code != 401 || refresh == null) return response
+    val fresh = runCatching { kotlinx.coroutines.runBlocking { refresh(bearer) } }.getOrNull()
+    if (fresh == null || fresh == bearer) return response
+    response.close()
+    return chain.proceed(signed(request, base, fresh))
   }
 
 }

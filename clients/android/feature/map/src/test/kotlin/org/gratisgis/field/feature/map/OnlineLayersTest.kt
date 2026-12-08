@@ -65,6 +65,25 @@ class OnlineLayersTest {
   }
 
   @Test
+  fun theBearerHeaderIsSentToThePortalsApiHostAndNoOther() {
+    val base = "https://portal.example.org/api"
+    fun req(url: String) = okhttp3.Request.Builder().url(url).build()
+    val api = MapTileAuth.signed(req("https://portal.example.org/api/items/d1/layers/p/tile/3/1/2.mvt"), base, "tok")
+    assertEquals("Bearer tok", api.header("Authorization"))
+    for (other in listOf(
+      "https://tiles.example.org/api/items/d1/tile/3/1/2.mvt",
+      "https://portal.example.org/api-other/x",
+      "http://portal.example.org/api/x",
+      "https://portal.example.org:8443/api/x",
+    )) {
+      assertNull(other, MapTileAuth.signed(req(other), base, "tok").header("Authorization"))
+    }
+    // No token, or no portal yet: nothing is added.
+    assertNull(MapTileAuth.signed(req("https://portal.example.org/api/x"), base, null).header("Authorization"))
+    assertNull(MapTileAuth.signed(req("https://portal.example.org/api/x"), null, "tok").header("Authorization"))
+  }
+
+  @Test
   fun theTokenGoesOnlyToThePortalsApi() {
     val base = "https://portal.example.org/api"
     assertTrue(OnlineLayers.isApiUrl(base, "https://portal.example.org/api/items/d1/layers/p/tile/3/1/2.mvt"))

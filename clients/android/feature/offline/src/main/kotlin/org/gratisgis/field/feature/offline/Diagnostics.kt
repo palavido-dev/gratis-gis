@@ -92,6 +92,10 @@ object Diagnostics {
     .replace(Regex("(?i)bearer\\s+[A-Za-z0-9._~+/=-]+"), "Bearer [removed]")
     .replace(Regex("(?i)(access_token|refresh_token|id_token|code|client_secret)=[^&\\s\"]+"), "$1=[removed]")
     .replace(Regex("eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*"), "[token removed]")
+    // A URL's query string can carry names, ids or search text; the path is enough to diagnose.
+    .replace(Regex("(https?://[^\\s?\"]+)\\?[^\\s\"]*"), "$1?[query removed]")
+    .replace(Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"), "[email removed]")
+    .replace(Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"), "[id removed]")
 
   /** Write [text] to a new file in [dir] and drop all but the newest [KEEP_FILES]. */
   fun write(dir: File, text: String, now: Instant): File {
