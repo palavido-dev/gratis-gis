@@ -4,12 +4,14 @@ import Foundation
 /// Which layers the person turned on or off on a collection's map, kept on the device. Only a layer whose state
 /// differs from the web map's own is stored (Android's `visibilityOverrides`), so a layer switched back to its default
 /// follows the web map again and a layer added later starts with its own default. One dictionary under one key,
-/// `[collectionId: [layerId: Bool]]`, so signing out clears it with one call.
+/// `[collectionId: [layerId: Bool]]` (JSON), so signing out clears it with one call.
 enum LayerVisibility {
     static let key = "map.layers"
 
+    /// Kept as JSON text: a nested dictionary of Bools does not survive a property-list round trip reliably.
     private static func all(_ defaults: UserDefaults) -> [String: [String: Bool]] {
-        defaults.dictionary(forKey: key) as? [String: [String: Bool]] ?? [:]
+        guard let data = defaults.data(forKey: key) else { return [:] }
+        return (try? JSONDecoder().decode([String: [String: Bool]].self, from: data)) ?? [:]
     }
 
     static func saved(_ collectionId: String, defaults: UserDefaults = .standard) -> [String: Bool] {
@@ -22,7 +24,7 @@ enum LayerVisibility {
         var mine = everything[collectionId] ?? [:]
         if on == isDefault { mine.removeValue(forKey: id) } else { mine[id] = on }
         everything[collectionId] = mine.isEmpty ? nil : mine
-        defaults.set(everything, forKey: key)
+        defaults.set(try? JSONEncoder().encode(everything), forKey: key)
     }
 
     /// Forget every choice (the person signed out).

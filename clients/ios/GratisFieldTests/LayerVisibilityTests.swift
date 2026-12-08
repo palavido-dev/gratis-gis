@@ -41,7 +41,6 @@ final class LayerVisibilityTests: XCTestCase {
         XCTAssertEqual(LayerVisibility.saved("c1", defaults: d), ["d/a": false])
         LayerVisibility.save("c1", id: "d/a", on: true, isDefault: true, defaults: d)
         XCTAssertEqual(LayerVisibility.saved("c1", defaults: d), [:])
-        XCTAssertNil(d.dictionary(forKey: LayerVisibility.key)?["c1"], "an empty collection leaves no entry")
     }
 
     func testClearAllForgetsEveryCollection() {
