@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   fitWithin,
+  fitWithinArea,
+  CANVAS_MAX_PIXELS,
   screenToPicture,
   titleFromFileName,
   viewPlacement,
@@ -12,6 +14,17 @@ describe('fitWithin', () => {
   it('leaves small pictures alone and shrinks big ones keeping shape', () => {
     expect(fitWithin({ w: 800, h: 600 }, 2048)).toEqual({ w: 800, h: 600 });
     expect(fitWithin({ w: 16000, h: 8000 }, 8000)).toEqual({ w: 8000, h: 4000 });
+  });
+});
+
+describe('fitWithinArea', () => {
+  it('keeps a 24 MP phone photo inside the canvas area limit', () => {
+    const out = fitWithinArea({ w: 6000, h: 4000 }, 8000, CANVAS_MAX_PIXELS);
+    expect(out.w * out.h).toBeLessThanOrEqual(CANVAS_MAX_PIXELS);
+    expect(Math.abs(out.w / out.h - 1.5)).toBeLessThan(0.01);
+  });
+  it('leaves a picture under both limits alone', () => {
+    expect(fitWithinArea({ w: 4000, h: 3000 }, 8000, CANVAS_MAX_PIXELS)).toEqual({ w: 4000, h: 3000 });
   });
 });
 

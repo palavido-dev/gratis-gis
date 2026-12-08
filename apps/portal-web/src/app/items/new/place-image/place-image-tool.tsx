@@ -26,6 +26,8 @@ import {
   PREVIEW_MAX_SIDE,
   UPLOAD_MAX_SIDE,
   fitWithin,
+  fitWithinArea,
+  CANVAS_MAX_PIXELS,
   screenToPicture,
   titleFromFileName,
   viewPlacement,
@@ -74,7 +76,7 @@ async function loadPicture(file: File): Promise<Loaded> {
     await img.decode();
     const natural = { w: img.naturalWidth, h: img.naturalHeight };
     if (!natural.w || !natural.h) throw new Error('empty');
-    const target = fitWithin(natural, UPLOAD_MAX_SIDE);
+    const target = fitWithinArea(natural, UPLOAD_MAX_SIDE, CANVAS_MAX_PIXELS);
     const isPng = file.type === 'image/png';
     const keepOriginal = isPng && target.w === natural.w && target.h === natural.h;
 
@@ -102,7 +104,11 @@ async function loadPicture(file: File): Promise<Loaded> {
       fileName = file.name.replace(/\.[^.]+$/, '') + (asJpeg ? '.jpg' : '.png');
     }
     const small = fitWithin(target, PREVIEW_MAX_SIDE);
-    const previewBlob = await toBlob(draw(small), 'image/jpeg', 0.85).catch(() => blob);
+    // PNG sources keep a PNG preview so transparent areas stay transparent.
+    const previewBlob = await (isPng
+      ? toBlob(draw(small), 'image/png')
+      : toBlob(draw(small), 'image/jpeg', 0.85)
+    ).catch(() => blob);
     return { blob, fileName, size: target, previewUrl: URL.createObjectURL(previewBlob) };
   } finally {
     URL.revokeObjectURL(srcUrl);

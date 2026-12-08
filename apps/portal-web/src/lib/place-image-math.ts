@@ -15,6 +15,9 @@ export const UPLOAD_MAX_SIDE = 8000;
 /** Longest side of the copy shown on screen. */
 export const PREVIEW_MAX_SIDE = 2048;
 
+/** Most pixels we will draw on a canvas. iOS Safari refuses beyond ~16.7 million. */
+export const CANVAS_MAX_PIXELS = 16_000_000;
+
 export interface Size {
   w: number;
   h: number;
@@ -26,6 +29,21 @@ export function fitWithin(s: Size, maxSide: number): Size {
   if (longest <= maxSide) return { w: s.w, h: s.h };
   const k = maxSide / longest;
   return { w: Math.max(1, Math.round(s.w * k)), h: Math.max(1, Math.round(s.h * k)) };
+}
+
+/**
+ * Like fitWithin, and also keeps width x height within `maxPixels`
+ * (a canvas has an area limit as well as a side limit).
+ */
+export function fitWithinArea(s: Size, maxSide: number, maxPixels: number): Size {
+  const side = fitWithin(s, maxSide);
+  const area = side.w * side.h;
+  if (area <= maxPixels) return side;
+  const k = Math.sqrt(maxPixels / area);
+  return {
+    w: Math.max(1, Math.floor(side.w * k)),
+    h: Math.max(1, Math.floor(side.h * k)),
+  };
 }
 
 /** One placed spot: where it is on the picture and where it is on the map. */
