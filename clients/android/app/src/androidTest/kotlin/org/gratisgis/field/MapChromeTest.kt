@@ -36,8 +36,12 @@ class MapChromeTest {
   private var scenario: ActivityScenario<MainActivity>? = null
   private val flow by lazy { FieldFlow(compose) }
 
+  @org.junit.Before
+  fun clearLayerChoices() = clearLayerMemory()
+
   @After
   fun tearDown() {
+    clearLayerMemory()
     scenario?.close()
     org.gratisgis.field.feature.map.MapTestHooks.zoomButtons = null
     flow.app.connectivity.setOverride(null)

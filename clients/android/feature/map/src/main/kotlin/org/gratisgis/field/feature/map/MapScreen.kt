@@ -38,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
@@ -268,8 +269,17 @@ private fun MapContentView(
     MapView(context)
   }
   var map by remember { mutableStateOf<MapLibreMap?>(null) }
+  val layerStore = remember { PrefsLayerVisibilityStore(context) }
   val visibility: SnapshotStateMap<String, Boolean> = remember(content.collectionId) {
-    mutableStateMapOf<String, Boolean>().also { m -> content.layers.forEach { m[it.id] = it.visible } }
+    val defaults = content.layers.associate { it.id to it.visible }
+    mutableStateMapOf<String, Boolean>().also { m ->
+      m.putAll(initialVisibility(defaults, layerStore.overrides(content.collectionId)))
+    }
+  }
+  // Remember the user's on/off choices per collection, so leaving the map (the outbox, the camera) or a restart keeps them.
+  LaunchedEffect(content.collectionId) {
+    val defaults = content.layers.associate { it.id to it.visible }
+    snapshotFlow { visibility.toMap() }.collect { layerStore.save(content.collectionId, visibilityOverrides(defaults, it)) }
   }
   var center by remember(content.collectionId) {
     mutableStateOf(content.bounds?.takeIf { it.size == 4 }?.let { LatLon((it[1] + it[3]) / 2, (it[0] + it[2]) / 2) })
