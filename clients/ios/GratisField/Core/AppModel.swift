@@ -255,6 +255,7 @@ final class AppModel: ObservableObject {
                     let links = RelatedLinks.decode(linkRow)
                     built.canEdit = EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
                                                       collectionData: collectionData)
+                    built.canMove = built.canEdit && VertexEdit.of(record.geometry) != nil
                     built.canDelete = EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
                                                           collectionData: collectionData, links: links)
                 }
@@ -281,6 +282,21 @@ final class AppModel: ObservableObject {
                 let setup = FormCaptureSetup(collection: collection, layer: record.layer, scope: scope, featureId: globalId, geometry: record.geometry, fix: nil,
                                              editing: FormEditContext(original: original, baseObservationId: record.observationId))
                 return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+            },
+            makeMove: { [weak self] collectionId, layerId, globalId in
+                guard let self, let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId),
+                      let edit = VertexEdit.of(record.geometry) else { return nil }
+                return MoveModel(edit: edit, geometry: FieldEngineGeometry(engine: engine))
+            },
+            saveMove: { [weak self] collectionId, layerId, globalId, shape in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to move this feature.") }
+                guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else {
+                    throw FormEngineError(message: "This feature is no longer on the device.")
+                }
+                let edit = FeatureEdit(collectionId: collectionId, op: "update", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
+                                       globalId: globalId, geometry: shape, properties: .object([:]), schemaHash: record.layer.schemaHash, scope: scope,
+                                       baseObservationId: record.observationId)
+                try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             },
             drafts: { [weak self] collectionId in
                 guard let self, let scope = await self.accountScope() else { return [] }

@@ -22,6 +22,7 @@ import { ImportedInviteService } from '../admin/imported-invite.service.js';
 import { ArchiveImportService } from '../org-archive/archive-importer.js';
 import { runAsOrg } from '../common/tenant-context.js';
 import { isMultiTenant } from '../common/tenancy.js';
+import { FormPhotoBackfillService } from '../data-layer/form-photo-backfill.service.js';
 import { createInputFrom } from './create-input.js';
 import { CreateOrgDto } from './operator.dto.js';
 import { OperatorError } from './operator-error.js';
@@ -34,8 +35,15 @@ const USAGE = `Usage:
                       [--time-zone <IANA zone>] [--start-state trial|active] [--key <idempotency key>]
   operator org:list
   operator org:get <org id>
+  operator photos:register [--apply] [--again] [--max-items <n>]
   operator org:import --archive <file.zip> [--into-org <org id>] [--apply] [--again] [--resume] [--json] [--work-dir <dir>]
                      [--invite [--no-setup-email]]
+
+photos:register gives form photos saved before the registry existed (#1135)
+their attachment rows. The server does this once by itself after an upgrade;
+use this to check it (a dry run counts what is missing and writes nothing),
+to re-run it, or to do it in steps with --max-items. Add --again to walk
+every layer from the start instead of resuming. Works on any install.
 
 org:create, org:list and org:get need GRATIS_TENANCY=multi and the same
 environment as the API. org:import works on any install, including a
@@ -88,12 +96,14 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return command ? 0 : 2;
   }
-  if (!isMultiTenant() && command !== 'org:import') {
+  if (!isMultiTenant() && command !== 'org:import' && command !== 'photos:register') {
     console.error('This install is not set to serve many organizations (GRATIS_TENANCY=multi).');
     return 2;
   }
   // No schedules or workers: this is a one-off command.
   process.env.ENABLE_CRONS = 'false';
+  // The server's own one-time form photo job must not start beside this command.
+  process.env.FORM_PHOTO_BACKFILL = 'off';
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   try {
     if (command === 'org:create') {
@@ -148,6 +158,30 @@ async function main(): Promise<number> {
         return 2;
       }
       console.log(JSON.stringify(await app.get(OperatorOrgsService).detail(id), null, 2));
+      return 0;
+    }
+    if (command === 'photos:register') {
+      const { values } = parseArgs({
+        args: rest,
+        options: {
+          apply: { type: 'boolean' },
+          again: { type: 'boolean' },
+          'max-items': { type: 'string' },
+        },
+      });
+      const maxItems = values['max-items'] === undefined ? undefined : Number(values['max-items']);
+      if (maxItems !== undefined && (!Number.isInteger(maxItems) || maxItems < 1)) {
+        console.error('--max-items needs a positive whole number');
+        return 2;
+      }
+      const summary = await app.get(FormPhotoBackfillService).run({
+        dryRun: values.apply !== true,
+        ...(values.again === true ? { force: true } : {}),
+        ...(maxItems !== undefined ? { maxItems } : {}),
+        log: (m) => console.error(m),
+      });
+      console.log(JSON.stringify(summary, null, 2));
+      if (values.apply !== true) console.error('Dry run: nothing was written. Add --apply to register the photos.');
       return 0;
     }
     if (command === 'org:import') {

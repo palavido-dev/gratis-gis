@@ -53,7 +53,7 @@ describe('removing attachments a form submission references', () => {
       submissionHit: true,
       rows: [{ id: 'att1', storageKey: KEY, featureId: SUB }],
     });
-    await expect(svc.removeAllForLayer('item', 'lyr')).resolves.toBe(1);
+    await expect(svc.removeAllForLayer('item', 'lyr')).resolves.toEqual({ deleted: 1, keptFormPhotos: 0 });
     expect(storage.deleteObject).not.toHaveBeenCalled();
   });
 
@@ -73,7 +73,7 @@ describe('removing attachments a form submission references', () => {
   it('looks the item owner up once for the whole layer, and not at all when every file is kept', async () => {
     const rows = [1, 2, 3, 4].map((n) => ({ id: `a${n}`, storageKey: `${KEY}${n}`, featureId: SUB }));
     const many = make({ submissionHit: false, rows });
-    await expect(many.svc.removeAllForLayer('item', 'lyr')).resolves.toBe(4);
+    await expect(many.svc.removeAllForLayer('item', 'lyr')).resolves.toEqual({ deleted: 4, keptFormPhotos: 0 });
     expect(many.prisma.item.findFirst).toHaveBeenCalledTimes(1);
     expect(many.storage.deleteObject).toHaveBeenCalledTimes(4);
 
@@ -88,10 +88,10 @@ describe('removing attachments a form submission references', () => {
     expect(storage.deleteObject).toHaveBeenCalledWith(KEY, { orgId: 'o' });
   });
 
-  it('keeps the file when the feature own attributes still name it', async () => {
+  it('refuses to delete a form photo, and delete-all keeps those and says how many', async () => {
     const one = make({ submissionHit: false, attrKeys: [KEY] });
-    await one.svc.remove('item', 'lyr', SUB, 'att1');
-    expect(one.prisma.featureAttachment.delete).toHaveBeenCalled();
+    await expect(one.svc.remove('item', 'lyr', SUB, 'att1')).rejects.toThrow(/answer on the form/);
+    expect(one.prisma.featureAttachment.delete).not.toHaveBeenCalled();
     expect(one.storage.deleteObject).not.toHaveBeenCalled();
 
     const all = make({
@@ -99,7 +99,11 @@ describe('removing attachments a form submission references', () => {
       attrKeys: [KEY],
       rows: [{ id: 'att1', storageKey: KEY, featureId: SUB }],
     });
-    await expect(all.svc.removeAllForLayer('item', 'lyr')).resolves.toBe(1);
+    await expect(all.svc.removeAllForLayer('item', 'lyr')).resolves.toEqual({
+      deleted: 0,
+      keptFormPhotos: 1,
+    });
+    expect(all.prisma.featureAttachment.delete).not.toHaveBeenCalled();
     expect(all.storage.deleteObject).not.toHaveBeenCalled();
   });
 

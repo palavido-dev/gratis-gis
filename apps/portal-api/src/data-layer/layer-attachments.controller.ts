@@ -228,7 +228,7 @@ export class DataLayerLayerAttachmentsController {
     @Param('id') itemId: string,
     @Param('layerId') layerId: string,
     @Body() dto: DeleteLayerAttachmentsDto,
-  ): Promise<{ deleted: number }> {
+  ): Promise<{ deleted: number; keptFormPhotos: number }> {
     const layer = await this.adminLayer(user, itemId, layerId);
     if (layer.attachmentsEnabled !== false) {
       throw new BadRequestException(
@@ -240,9 +240,9 @@ export class DataLayerLayerAttachmentsController {
         'Type the layer name exactly to confirm',
       );
     }
-    let deleted: number;
+    let result: { deleted: number; keptFormPhotos: number };
     try {
-      deleted = await this.attachments.removeAllForLayer(itemId, layerId);
+      result = await this.attachments.removeAllForLayer(itemId, layerId);
     } catch (err) {
       // Some attachments may already be gone; say so in the log.
       await this.audit.record({
@@ -263,9 +263,9 @@ export class DataLayerLayerAttachmentsController {
       targetType: 'data_layer',
       targetId: itemId,
       outcome: 'succeeded',
-      detail: { layerId, deleted },
+      detail: { layerId, deleted: result.deleted, keptFormPhotos: result.keptFormPhotos },
     });
-    return { deleted };
+    return { deleted: result.deleted, keptFormPhotos: result.keptFormPhotos };
   }
 }
 

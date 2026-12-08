@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import { Client as PgClient } from 'pg';
 
+import { leaderClientConfig } from './leader-client.js';
+
 /**
  * Leader election for the polling job workers in portal-worker (the
  * managed geocoder, travel time and web address refreshes).
@@ -84,7 +86,7 @@ export class JobLeaderService implements OnModuleInit, OnModuleDestroy {
   private async connectAndAcquire(): Promise<void> {
     if (this.stopped || this.connecting || this.client) return;
     this.connecting = true;
-    const client = new PgClient({ connectionString: process.env.DATABASE_URL });
+    const client = new PgClient(leaderClientConfig(process.env.DATABASE_URL));
     // Attached before connect so a failure demotes instead of throwing
     // into the process-level handler.
     client.on('error', (err) => {

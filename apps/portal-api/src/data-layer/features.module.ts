@@ -4,11 +4,13 @@ import { Module } from '@nestjs/common';
 import { DataLayerFeaturesService } from './features.service.js';
 import { DataLayerFeaturesController } from './features.controller.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
+import { FormPhotoBackfillService } from './form-photo-backfill.service.js';
 import { DataLayerAttachmentsController } from './attachments.controller.js';
 import {
   DataLayerAttachmentCountsController,
   DataLayerLayerAttachmentsController,
 } from './layer-attachments.controller.js';
+import { LeaderElectionModule } from '../cron/leader-election.module.js';
 import { ItemsModule } from '../items/items.module.js';
 import { AdminAuditModule } from '../admin/admin-audit.module.js';
 import { StorageModule } from '../storage/storage.module.js';
@@ -36,8 +38,9 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     ExpressionsModule,
     AreaOfInterestModule,
     AdminAuditModule,
+    LeaderElectionModule,
   ],
-  providers: [DataLayerFeaturesService, DataLayerAttachmentsService],
+  providers: [DataLayerFeaturesService, DataLayerAttachmentsService, FormPhotoBackfillService],
   controllers: [
     DataLayerFeaturesController,
     DataLayerAttachmentsController,

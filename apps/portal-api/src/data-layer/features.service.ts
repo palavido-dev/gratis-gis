@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { isUuidShape } from '../common/uuid-shape.js';
+import { DataLayerAttachmentsService } from './attachments.service.js';
 import { moveFieldValue } from './field-rename.js';
 import {
   BadRequestException,
@@ -277,6 +278,7 @@ export class DataLayerFeaturesService {
     private readonly sharing: SharingService,
     private readonly authSync: AuthSyncService,
     @Optional() private readonly expressions?: ExpressionsService,
+    @Optional() private readonly formPhotos?: DataLayerAttachmentsService,
   ) {}
 
   /**
@@ -1139,6 +1141,17 @@ export class DataLayerFeaturesService {
           : ''),
     );
 
+    // #1135: form photos saved as descriptors in the attributes get
+    // their feature_attachment rows.
+    await this.formPhotos?.reconcileFormPhotos({
+      itemId,
+      layerId,
+      userId: user.id,
+      features: written.flatMap((w, i) =>
+        w.deduplicated ? [] : [{ featureId: w.globalId, properties: validated[i] ?? inputs[i]?.properties }],
+      ),
+    });
+
     // Lazy-grow buffer-by-field caches on any derived layer that
     // reads from this source. Best-effort: notifySourceWrite swallows
     // its own errors so an insert that goes through here is never
@@ -1941,6 +1954,12 @@ export class DataLayerFeaturesService {
         throw new Error('Feature update succeeded but read-back returned no rows');
       }
 
+      await this.formPhotos?.reconcileFormPhotos({
+        itemId,
+        layerId,
+        userId: user.id,
+        features: [{ featureId, properties: nextProps, previous: existing.properties }],
+      });
       void this.cacheRefresh.notifySourceWrite(itemId, layerId, [nextProps]);
       this.scheduleBboxRefresh(itemId, {
         kind: 'update',
@@ -2082,6 +2101,7 @@ export class DataLayerFeaturesService {
           properties: { ...stripUnderscoreKeys(cur.properties), ...stripUnderscoreKeys(patch) },
           geometry: isTable ? null : u.geometry !== undefined ? u.geometry : (cur.geometry as GeoJsonGeometry | null),
           before: cur.geometry,
+          previousProperties: cur.properties,
           ...(typeof head === 'string' ? { head } : {}),
         });
       } catch (err) {
@@ -2271,6 +2291,24 @@ export class DataLayerFeaturesService {
       const writtenAdds = p.batch.adds.map((_, i) => i).filter((i) => p.adds[i]!.ok);
       const writtenUpdates = p.updateWrites.filter((u) => p.updates[u.i]!.ok);
       const writtenDeletes = p.deleteWrites.filter((d) => p.deletes[d.i]!.ok);
+      if (this.formPhotos && writtenAdds.length + writtenUpdates.length > 0) {
+        await this.formPhotos.reconcileFormPhotos({
+          itemId,
+          layerId: p.layerId,
+          userId: user.id,
+          features: [
+            ...writtenAdds.flatMap((i) => {
+              const out = p.adds[i]!;
+              return out.ok && out.globalId ? [{ featureId: out.globalId, properties: p.addProps[i] }] : [];
+            }),
+            ...writtenUpdates.map((u) => ({
+              featureId: p.batch.updates[u.i]!.globalId,
+              properties: u.properties,
+              previous: u.previousProperties,
+            })),
+          ],
+        });
+      }
       if (writtenAdds.length + writtenUpdates.length > 0) {
         void this.cacheRefresh.notifySourceWrite(itemId, p.layerId, [
           ...writtenAdds.map((i) => p.addProps[i]),
@@ -3258,6 +3296,8 @@ export interface EditPlan {
     properties: Record<string, unknown>;
     geometry: GeoJsonGeometry | null;
     before: unknown;
+    /** The feature's attributes before this edit. */
+    previousProperties?: Record<string, unknown>;
     head?: string;
   }>;
   deleteWrites: Array<{
