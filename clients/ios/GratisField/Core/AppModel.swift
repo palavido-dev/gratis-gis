@@ -185,13 +185,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The middle of a stored shape's box, nil when there is no shape.
+    nonisolated static func center(ofGeometry text: String?) -> LatLon? {
+        guard let g = text.flatMap({ JSONValue.parse($0) }),
+              let b = GeoBounds.ofFeatures([.object(["geometry": g])]), b.count == 4 else { return nil }
+        return LatLon(lat: (b[1] + b[3]) / 2, lon: (b[0] + b[2]) / 2)
+    }
+
     func loadRecord(collectionId: String, layerId: String, globalId: String) async -> LoadedRecord? {
         let db = database
         detailsFailure = nil
         guard let slash = layerId.lastIndex(of: "/") else { return nil }
         let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
-        guard let layer = try? await db.layers(collectionId: collectionId).first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey })
-        else { return nil }
+        let allLayers = (try? await db.layers(collectionId: collectionId)) ?? []
+        guard var layer = allLayers.first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey }) else { return nil }
         let account = await self.accountScope()
         // Only this account's own unsent edits count: another account's on the same phone are neither shown nor a reason
         // to treat the record as waiting.
@@ -202,12 +209,24 @@ final class AppModel: ObservableObject {
         let readable = account.flatMap { a in collectionRow.map { a.ownsCollection($0) } } ?? false
         var cached: FeatureRecord?
         if readable { cached = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId) }
+        // The tap's layer and id found no row. The copy may hold it under another layer or another form of the id; the
+        // map draws from this copy, so a drawn point is in it somewhere.
+        if readable, cached == nil, let found = try? await db.locateFeature(collectionId: collectionId, globalId: globalId) {
+            cached = found
+            if let other = allLayers.first(where: { $0.dataLayerId == found.dataLayerId && $0.layerKey == found.layerKey }) {
+                layer = other
+            }
+        }
         var feature = cached.flatMap { JSONValue.parse($0.featureJson) }
         // A live collection keeps no records on the device: ask the portal for the one that was tapped.
         if feature == nil, rows.isEmpty, let client {
             feature = await fetchLiveFeature(client, dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId)
         }
-        if rows.isEmpty && feature == nil { return nil }
+        if rows.isEmpty && feature == nil {
+            // Say where it was looked for, so a report of this names the cause.
+            if let why = detailsFailure { detailsFailure = why + (readable ? " Not in this phone's copy either." : " No copy of this collection on this phone is yours.") }
+            return nil
+        }
         var props = feature?["properties"]?.objectValue ?? [:]
         var geometry = feature?["geometry"]
         // Oldest first, so a later row's answers win.
@@ -364,7 +383,8 @@ final class AppModel: ObservableObject {
                 let rows = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }
                 return rows.map { row in
                     let label = layers.first(where: { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey })?.label
-                    return DraftSummary(id: row.id, layerLabel: label, updatedAt: row.updatedAt)
+                    let at = Self.center(ofGeometry: row.geometryJson)
+                    return DraftSummary(id: row.id, layerLabel: label, updatedAt: row.updatedAt, center: at)
                 }
             },
             resumeDraft: { [weak self] id in

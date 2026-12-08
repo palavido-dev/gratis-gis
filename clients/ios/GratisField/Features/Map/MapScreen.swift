@@ -169,6 +169,9 @@ struct MapScreen: View {
     @State private var pickedRecent: RecentRow?
     /// A draft picked in the sheet. The form opens only once the sheet has finished leaving, so the two never overlap.
     @State private var reopen = SheetThenCover()
+    /// A draft picked in the list that has a place: the map goes there and a short sheet offers to carry on.
+    @State private var pickedDraft: DraftSummary?
+    @State private var previewDraft: DraftSummary?
     @State private var locationHold: LocationHold?
     @State private var collectionRequiredM: Double?
     @Environment(\.scenePhase) private var scenePhase
@@ -305,17 +308,18 @@ struct MapScreen: View {
             }
         }
         .sheet(isPresented: $showDrafts, onDismiss: {
-            guard let id = reopen.sheetDismissed(), let support else { return }
-            Task {
-                captureError = nil
-                do { formModel = try await support.resumeDraft(id) } catch { captureError = error.localizedDescription }
-                await loadDrafts()
+            if let picked = pickedDraft {
+                pickedDraft = nil
+                if let at = picked.center { model.send(.center(at)) }
+                previewDraft = picked
+                return
             }
+            resumeAfterSheet()
         }) {
             if let support {
                 DraftsSheet(drafts: drafts,
-                            open: { id in
-                                reopen.request(id)
+                            open: { draft in
+                                if draft.center != nil { pickedDraft = draft } else { reopen.request(draft.id) }
                                 showDrafts = false
                             },
                             discard: { id in
@@ -323,6 +327,17 @@ struct MapScreen: View {
                             })
                     .presentationDetents([.medium, .large])
             }
+        }
+        .sheet(item: $previewDraft, onDismiss: { resumeAfterSheet() }) { draft in
+            DraftPreviewSheet(draft: draft,
+                              onContinue: { reopen.request(draft.id); previewDraft = nil },
+                              onDiscard: {
+                                  previewDraft = nil
+                                  Task { await support?.discardDraft(draft.id); await loadDrafts() }
+                              },
+                              onClose: { previewDraft = nil })
+                .presentationDetents([.height(220), .medium])
+                .presentationBackgroundInteraction(.enabled(upThrough: .height(220)))
         }
         .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } }), onDismiss: { detailsSheetLeft() }) { phase in
             switch phase {
@@ -458,6 +473,16 @@ struct MapScreen: View {
             } catch {
                 captureError = error.localizedDescription
             }
+        }
+    }
+
+    /// Open the form for the draft picked once its sheet has finished leaving.
+    private func resumeAfterSheet() {
+        guard let id = reopen.sheetDismissed(), let support else { return }
+        Task {
+            captureError = nil
+            do { formModel = try await support.resumeDraft(id) } catch { captureError = error.localizedDescription }
+            await loadDrafts()
         }
     }
 
@@ -618,6 +643,37 @@ struct DraftSummary: Identifiable, Equatable {
     /// The layer's label, nil when the layer is no longer on the device.
     let layerLabel: String?
     let updatedAt: String
+    /// Where the draft's shape is (the middle of its box), nil when it has none yet.
+    var center: LatLon? = nil
+}
+
+/// A draft's place on the map with what it is, and the choice to carry on with it or throw it away. The map stays
+/// visible behind it, so the person sees where the record is.
+struct DraftPreviewSheet: View {
+    let draft: DraftSummary
+    let onContinue: () -> Void
+    let onDiscard: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s12) {
+            HStack {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text(verbatim: draft.layerLabel ?? String(localized: "collection_draft_unknown_layer")).font(FieldFont.title)
+                    Text(verbatim: DraftSummary.when(draft.updatedAt)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                }
+                Spacer()
+                Button(action: onClose) { FieldIcon(FieldIcons.x) }.buttonStyle(.plain)
+            }
+            Button(action: onContinue) { Text("Continue this record").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("draft.continue")
+            Button(String(localized: "collection_draft_discard"), role: .destructive, action: onDiscard)
+                .buttonStyle(.borderless)
+        }
+        .padding(Spacing.gutter)
+        .background(Contour.surface1.ignoresSafeArea())
+    }
 }
 
 /// MapLibre Native in SwiftUI. The style (basemap) is replaced when the choice changes; the collection's layers
@@ -1007,14 +1063,14 @@ enum DetailsPhase: Identifiable, Equatable {
 
 struct DraftsSheet: View {
     let drafts: [DraftSummary]
-    let open: (String) -> Void
+    let open: (DraftSummary) -> Void
     let discard: (String) -> Void
 
     var body: some View {
         NavigationStack {
             List(drafts) { d in
                 HStack {
-                    Button { open(d.id) } label: {
+                    Button { open(d) } label: {
                         VStack(alignment: .leading, spacing: Spacing.s4) {
                             Text(verbatim: d.layerLabel ?? String(localized: "collection_draft_unknown_layer")).font(FieldFont.rowTitle)
                             Text(verbatim: DraftSummary.when(d.updatedAt)).font(FieldFont.secondary).foregroundStyle(Contour.muted)

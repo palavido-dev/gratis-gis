@@ -29,7 +29,13 @@ struct AccountScreen: View {
                     }
                 }
                 if let portal = model.portal {
-                    Text("\(portal.name) (v\(portal.version))").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                    Text("\(portal.name) (\(AppVersion.portalLabel(portal.version)))").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                }
+                HStack {
+                    Text("Field app").font(FieldFont.secondary)
+                    Spacer()
+                    Text(AppVersion.current).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        .accessibilityIdentifier("account.app_version")
                 }
                 Button("account_sign_out", role: .destructive) { confirmSignOut = true }
                     .accessibilityIdentifier("account.sign_out")

@@ -434,6 +434,23 @@ final class FieldDatabase {
         }
     }
 
+    /// A copy of a feature found by its id alone, for when the exact key (layer and id) finds nothing: the id in any
+    /// layer of the collection, in any letter case, or named inside the stored feature itself (`_global_id` or `id`).
+    func locateFeature(collectionId: String, globalId: String) async throws -> FeatureRecord? {
+        try await queue.read { db in
+            let rows = try FeatureRecord.filter(Column("collectionId") == collectionId
+                && (Column("globalId").collating(.nocase) == globalId || Column("featureJson").like("%" + globalId + "%"))).limit(20).fetchAll(db)
+            return rows.first { Self.names(globalId, in: $0) }
+        }
+    }
+
+    private static func names(_ id: String, in row: FeatureRecord) -> Bool {
+        if row.globalId.caseInsensitiveCompare(id) == .orderedSame { return true }
+        guard let f = JSONValue.parse(row.featureJson) else { return false }
+        let own = f["properties"]?["_global_id"]?.stringValue ?? f["id"]?.stringValue
+        return own?.caseInsensitiveCompare(id) == .orderedSame
+    }
+
     func feature(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws -> FeatureRecord? {
         try await queue.read { db in
             try FeatureRecord.fetchOne(db, key: ["collectionId": collectionId, "dataLayerId": dataLayerId, "layerKey": layerKey, "globalId": globalId])
