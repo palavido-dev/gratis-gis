@@ -35,7 +35,8 @@ struct FormCaptureScreen: View {
                     title: title,
                     submit: { await model.submit() },
                     onClose: onDone,
-                    onDiscard: { Task { await model.discard(); onDone() } })
+                    // An edit keeps no draft, so it has nothing to discard: Back asks before leaving a changed form.
+                    onDiscard: model.setup.editing == nil ? { Task { await model.discard(); onDone() } } : nil)
             }
         }
         .background(Contour.surface0.ignoresSafeArea())

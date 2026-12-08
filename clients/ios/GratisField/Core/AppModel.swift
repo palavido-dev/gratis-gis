@@ -279,7 +279,7 @@ final class AppModel: ObservableObject {
                 // The record as the form opens: its answers, without the service columns.
                 let original = (record.properties?.objectValue ?? [:]).filter { !$0.key.hasPrefix("_") }
                 let setup = FormCaptureSetup(collection: collection, layer: record.layer, scope: scope, featureId: globalId, geometry: record.geometry, fix: nil,
-                                             editing: FormEditContext(original: original, baseObservationId: record.queued ? nil : record.observationId))
+                                             editing: FormEditContext(original: original, baseObservationId: record.observationId))
                 return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
             },
             drafts: { [weak self] collectionId in

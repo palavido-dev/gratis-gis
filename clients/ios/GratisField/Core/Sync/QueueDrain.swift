@@ -161,7 +161,7 @@ final class QueueDrain {
                                              expectedAttemptAt: record.lastAttemptAt, attemptAt: attemptAt) else { continue }
             result.processed += 1
             switch await replay(record, scope: scope) {
-            case .done(let sent, let photoIds):
+            case .done(let sent, let photoIds, let head):
                 try await db.deleteQueueRow(collectionId: collectionId, id: record.id)
                 if record.op == "insert" {
                     // Only the files this insert sent: they are on the server with the feature now.
@@ -174,7 +174,8 @@ final class QueueDrain {
                 } else {
                     // Later edits of the feature were read against the old version: move them onto the one this wrote, so
                     // they do not conflict with this device's own write.
-                    if let head = await cacheUpdated(record, sent: sent) { try? await db.rebaseQueuedRows(after: record, head: head) }
+                    let fresh = await cacheUpdated(record, sent: sent)
+                    if let landed = head ?? fresh { try? await db.rebaseQueuedRows(after: record, head: landed) }
                 }
                 result.synced += 1
             case .unreachable(let reason):
@@ -208,7 +209,8 @@ final class QueueDrain {
     }
 
     private enum Replay {
-        case done(sent: JSONValue?, photoIds: [String] = [])
+        /// `head` is the `_observation_id` the PATCH wrote, for the rows queued on top of it.
+        case done(sent: JSONValue?, photoIds: [String] = [], head: String? = nil)
         case unreachable(JSONValue)
         /// `current` is the server's copy of a feature somebody else changed first, kept for the person to look at.
         case refused(JSONValue, terminal: Bool, current: String? = nil)
@@ -254,9 +256,15 @@ final class QueueDrain {
     private func replayUpdate(_ r: QueueRecord, geometry: JSONValue?, properties: JSONValue) async throws -> Replay {
         _ = try await api.patchFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
                                        properties: properties, geometry: geometry, baseObservationId: r.baseObservationId, checkOnly: true)
-        _ = try await api.patchFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
-                                       properties: properties, geometry: geometry, baseObservationId: r.baseObservationId, checkOnly: false)
-        return .done(sent: properties)
+        let written = try await api.patchFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
+                                                 properties: properties, geometry: geometry, baseObservationId: r.baseObservationId, checkOnly: false)
+        return .done(sent: properties, head: Self.headOf(written.flatMap { String(data: $0, encoding: .utf8) }.flatMap { JSONValue.parse($0) }))
+    }
+
+    /// The `_observation_id` a PATCH response (or a conflict's current copy) names, if any.
+    static func headOf(_ feature: JSONValue?) -> String? {
+        guard let id = feature?["properties"]?["_observation_id"]?.stringValue, !id.isEmpty else { return nil }
+        return id
     }
 
     /// The server's copy of the feature, a GeoJSON Feature, or nil when it cannot be read now.
@@ -272,7 +280,7 @@ final class QueueDrain {
     private func updateConflict(_ r: QueueRecord, _ e: PortalError, geometry: JSONValue?, properties: JSONValue) async -> Replay {
         let current = await currentFeature(r)
         if let current, (try? await engine.isOwnEditEcho(geometry: geometry, properties: properties, current: current)) == true {
-            return .done(sent: properties)
+            return .done(sent: properties, head: Self.headOf(current))
         }
         if case .refused(let reason, let terminal, _) = await refused(e, op: r.op) {
             return .refused(reason, terminal: terminal, current: current?.jsonString)
@@ -294,7 +302,7 @@ final class QueueDrain {
     @discardableResult
     private func cacheUpdated(_ r: QueueRecord, sent: JSONValue?) async -> String? {
         guard let row = try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId),
-              case .object(var feature)? = JSONValue.parse(row.featureJson) else { return }
+              case .object(var feature)? = JSONValue.parse(row.featureJson) else { return nil }
         // The server's own copy is best: it carries the new `_observation_id` and `_edited_*`.
         if let data = try? await api.featuresByEntity(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId),
            let text = String(data: data, encoding: .utf8), case .array(let list)? = JSONValue.parse(text)?["features"],
