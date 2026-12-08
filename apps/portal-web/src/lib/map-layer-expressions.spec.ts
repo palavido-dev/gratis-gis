@@ -92,6 +92,9 @@ describe('map layer expressions', () => {
     expect(e[0]).toBe('all');
     expect(e).toContainEqual(['<=', ['slice', ['to-string', ['get', 'opened']], 0, 10], '2000-12-31']);
     expect(e).toContainEqual(['==', ['slice', ['to-string', ['get', 'opened']], 4, 5], '-']);
+    // The other characters of the day must be digits (#950).
+    expect(e).toContainEqual(['in', ['slice', ['to-string', ['get', 'opened']], 0, 1], '0123456789']);
+    expect(e).toContainEqual(['in', ['slice', ['to-string', ['get', 'opened']], 9, 10], '0123456789']);
   });
 
   it('keeps a numeric clause numeric, and drops one that is neither', () => {

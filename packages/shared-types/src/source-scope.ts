@@ -303,7 +303,8 @@ export function resolveSourceScope(args: ResolveSourceScopeArgs): SourceScope {
       sel.widgetId !== args.ignoreSelectionFrom,
   );
   const layerOf = (sel: CrossFilterSelection): AppDataSource['layer'] | undefined =>
-    args.selectionSourceLayers && sel.sourceId in args.selectionSourceLayers
+    args.selectionSourceLayers &&
+    Object.hasOwn(args.selectionSourceLayers, sel.sourceId)
       ? args.selectionSourceLayers[sel.sourceId]
       : args.selectionSourceLayer;
 

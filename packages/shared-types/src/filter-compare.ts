@@ -13,6 +13,14 @@
  * approximated with a text inequality that would treat a timestamp on
  * that day as a different day.
  *
+ * A number's "does not equal" is the text inequality, while "equals"
+ * is at least and at most the same number (so a stored 5.0 equals 5).
+ * A row stored as 5.0 therefore matches BOTH "equals 5" and "does not
+ * equal 5". An exact numeric not-equal would be "below or above", an OR,
+ * and a selection's clauses are ANDed, so the mismatch is accepted and
+ * documented here instead (#950). Numbers stored in one format, which
+ * is what a typed number field holds, are not affected.
+ *
  * Returning null is how an empty or unusable value removes the
  * filter: pressing Enter on an empty box clears it, and a half typed
  * number does not filter on anything.
