@@ -165,6 +165,47 @@ final class AppModel: ObservableObject {
 
     /// What the map needs to add features: the receiver, the engine-backed rules, and each collection's layers
     /// that take a new feature. Nil only when the engine bundle cannot be read.
+    /// A feature as the phone can read it now: the cached or (for a collection kept live) fetched copy with what is
+    /// queued for it laid over, so a pending edit shows and a pending insert still reads. Nil when it is nowhere.
+    struct LoadedRecord {
+        let layer: LayerRecord
+        let properties: JSONValue?
+        let geometry: JSONValue?
+        /// Something is waiting in the outbox for it.
+        let queued: Bool
+        /// `_observation_id` of the copy read, the base for an edit or delete. Nil for one only in the outbox.
+        let observationId: String?
+    }
+
+    func loadRecord(collectionId: String, layerId: String, globalId: String) async -> LoadedRecord? {
+        let db = database
+        guard let slash = layerId.lastIndex(of: "/") else { return nil }
+        let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
+        guard let layer = try? await db.layers(collectionId: collectionId).first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey })
+        else { return nil }
+        let rows = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter {
+            $0.globalId == globalId && $0.dataLayerId == dataLayerId && $0.layerKey == layerKey && $0.op != "delete"
+        }
+        let cached = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
+        var feature = cached.flatMap { JSONValue.parse($0.featureJson) }
+        // A live collection keeps no records on the device: ask the portal for the one that was tapped.
+        if feature == nil, rows.isEmpty, let client,
+           let data = await MapRepository.withTimeout(MapRepository.fetchTimeout, { try await client.featuresByEntity(dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId) }),
+           let text = String(data: data, encoding: .utf8), case .array(let list)? = JSONValue.parse(text)?["features"] {
+            feature = list.first
+        }
+        if rows.isEmpty && feature == nil { return nil }
+        var props = feature?["properties"]?.objectValue ?? [:]
+        var geometry = feature?["geometry"]
+        // Oldest first, so a later row's answers win.
+        for row in rows.sorted(by: { $0.queuedAt < $1.queuedAt }) {
+            if let changed = row.propertiesJson.flatMap({ JSONValue.parse($0) })?.objectValue { for (k, v) in changed { props[k] = v } }
+            if let g = row.geometryJson.flatMap({ JSONValue.parse($0) }) { geometry = g }
+        }
+        return LoadedRecord(layer: layer, properties: .object(props), geometry: geometry, queued: !rows.isEmpty,
+                            observationId: feature?["properties"]?["_observation_id"]?.stringValue)
+    }
+
     func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine else { return nil }
@@ -202,54 +243,44 @@ final class AppModel: ObservableObject {
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
             details: { [weak self] collectionId, layerId, globalId in
-                // `layerId` is `dataLayerId/layerKey`; a layer key never holds a slash.
-                guard let slash = layerId.lastIndex(of: "/") else { return nil }
-                let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
-                guard let layer = try? await db.layers(collectionId: collectionId).first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey })
-                else { return nil }
-                let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).last {
-                    $0.globalId == globalId && $0.dataLayerId == dataLayerId && $0.layerKey == layerKey && $0.op != "delete"
-                }
-                var props = queued?.propertiesJson.flatMap { JSONValue.parse($0) }
-                var geometry = queued?.geometryJson.flatMap { JSONValue.parse($0) }
-                if props == nil || geometry == nil {
-                    let row = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
-                    var feature = row.flatMap { JSONValue.parse($0.featureJson) }
-                    // A live collection keeps no records on the device: ask the portal for the one that was tapped.
-                    if feature == nil, queued == nil, let client = await self?.client,
-                       let data = await MapRepository.withTimeout(MapRepository.fetchTimeout, { try await client.featuresByEntity(dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId) }),
-                       let text = String(data: data, encoding: .utf8), case .array(let list)? = JSONValue.parse(text)?["features"] {
-                        feature = list.first
-                    }
-                    if queued == nil && feature == nil { return nil }
-                    props = props ?? feature?["properties"]
-                    geometry = geometry ?? feature?["geometry"]
-                }
-                let fields = await FeatureReadout.fields(layer: layer, properties: props, db: db, engine: engine)
-                var built = FeatureDetails.build(globalId: globalId, layerLabel: layer.label, fieldsJson: layer.fieldsJson, fields: fields,
-                                                 properties: props, geometry: geometry, queued: queued != nil)
+                guard let self, let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else { return nil }
+                let fields = await FeatureReadout.fields(layer: record.layer, properties: record.properties, db: db, engine: engine)
+                var built = FeatureDetails.build(globalId: globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
+                                                 properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = layerId
-                if let scope = await self?.accountScope() {
+                if let scope = await self.accountScope() {
                     let collectionRow = try? await db.collection(id: collectionId)
                     let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
                     let linkRow = try? await db.form(id: RelatedLinks.key(collectionId))
                     let links = RelatedLinks.decode(linkRow)
-                    built.canDelete = EditRules.mayDelete(layer: layer, properties: props, queued: queued != nil, userId: scope.userId,
+                    built.canEdit = EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
+                                                      collectionData: collectionData)
+                    built.canDelete = EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
                                                           collectionData: collectionData, links: links)
                 }
                 return built
             },
             delete: { [weak self] collectionId, layerId, globalId in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to delete this feature.") }
-                guard let slash = layerId.lastIndex(of: "/") else { return }
-                let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
-                guard let layer = try await db.layers(collectionId: collectionId).first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey })
-                else { throw FormEngineError(message: "This layer is no longer on the device.") }
-                let cached = try await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
-                let base = cached.flatMap { JSONValue.parse($0.featureJson) }?["properties"]?["_observation_id"]?.stringValue
-                let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId,
-                                       geometry: nil, properties: nil, schemaHash: layer.schemaHash, scope: scope, baseObservationId: base)
+                guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else {
+                    throw FormEngineError(message: "This feature is no longer on the device.")
+                }
+                let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
+                                       globalId: globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
+                                       baseObservationId: record.observationId)
                 try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
+            },
+            makeEdit: { [weak self] collectionId, layerId, globalId in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to edit this feature.") }
+                guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId),
+                      let collection = try await db.collection(id: collectionId) else {
+                    throw FormEngineError(message: "This feature is no longer on the device.")
+                }
+                // The record as the form opens: its answers, without the service columns.
+                let original = (record.properties?.objectValue ?? [:]).filter { !$0.key.hasPrefix("_") }
+                let setup = FormCaptureSetup(collection: collection, layer: record.layer, scope: scope, featureId: globalId, geometry: record.geometry, fix: nil,
+                                             editing: FormEditContext(original: original, baseObservationId: record.queued ? nil : record.observationId))
+                return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
             },
             drafts: { [weak self] collectionId in
                 guard let self, let scope = await self.accountScope() else { return [] }

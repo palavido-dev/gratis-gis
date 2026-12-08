@@ -54,6 +54,53 @@ final class FormCaptureTests: XCTestCase {
         XCTAssertNil(draftAfter)
     }
 
+    private func editSetup(_ c: CollectionRecord, _ l: LayerRecord, original: String, base: String? = "obs-1") -> FormCaptureSetup {
+        var s = FormCaptureSetup(collection: c, layer: l, scope: scope, featureId: "feat-1", geometry: nil, fix: nil)
+        s.editing = FormEditContext(original: JSONValue.parse(original)?.objectValue ?? [:], baseObservationId: base)
+        return s
+    }
+
+    func testEditingQueuesAnUpdateWithOnlyWhatChangedAndKeepsNoDraft() async throws {
+        let (db, c, l) = try await world()
+        let m = try await FormCaptureModel.prepare(editSetup(c, l, original: #"{"name":"Pool A","depth":3}"#), db: db, engine: try engine())
+        XCTAssertEqual(m.controller.snapshot.response["name"]?.stringValue, "Pool A", "the form opens with the record's answers")
+        let draft = try await db.draft(id: "feat-1")
+        XCTAssertNil(draft, "an edit keeps no draft")
+        m.controller.answer("name", .string("Pool B"), raw: "Pool B")
+        let ok = await m.submit()
+        XCTAssertTrue(ok)
+        XCTAssertTrue(m.submitted)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows[0].op, "update")
+        XCTAssertEqual(rows[0].baseObservationId, "obs-1")
+        let props = try XCTUnwrap(JSONValue.parse(rows[0].propertiesJson ?? "")?.objectValue)
+        XCTAssertEqual(props["name"]?.stringValue, "Pool B")
+        XCTAssertNil(props["depth"], "an answer that did not change is not sent")
+        XCTAssertNil(rows[0].geometryJson)
+    }
+
+    func testEditingAndClearingAnAnswerSendsAnExplicitNull() async throws {
+        let (db, c, l) = try await world()
+        let m = try await FormCaptureModel.prepare(editSetup(c, l, original: #"{"name":"Pool A","depth":3}"#), db: db, engine: try engine())
+        m.controller.answer("depth", nil)
+        let ok = await m.submit()
+        XCTAssertTrue(ok)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        let props = try XCTUnwrap(JSONValue.parse(rows[0].propertiesJson ?? "")?.objectValue)
+        XCTAssertEqual(props["depth"], JSONValue.null)
+    }
+
+    func testAnEditThatChangesNothingQueuesNothing() async throws {
+        let (db, c, l) = try await world()
+        let m = try await FormCaptureModel.prepare(editSetup(c, l, original: #"{"name":"Pool A"}"#), db: db, engine: try engine())
+        let ok = await m.submit()
+        XCTAssertFalse(ok)
+        XCTAssertNotNil(m.message)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertTrue(rows.isEmpty)
+    }
+
     func testAPlacedShapeSurvivesAFormThatCannotOpen() async throws {
         let (db, c, l) = try await world()
         var unbound = l
