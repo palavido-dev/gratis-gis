@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -323,7 +324,9 @@ export class DataLayerAttachmentsService {
    *
    * Never throws: the feature is already saved, so a photo that cannot be
    * registered now (not uploaded yet, a key that is not the caller's) is
-   * skipped and logged, and the backfill job picks it up later.
+   * skipped and logged. The one-time backfill does not run again once it
+   * is done; `operator photos:register --force` catches up what was
+   * skipped.
    * `trustStored` is for that job: the saved record already names the
    * key, so the presign grant, which is pruned after two days, is not
    * asked for.
@@ -458,6 +461,17 @@ export class DataLayerAttachmentsService {
       select: { id: true, storageKey: true },
     });
     if (!row) throw new NotFoundException('Attachment not found');
+    // A map-path form photo is an answer on the record. A row-only
+    // delete would not stick (the next save registers it again) and the
+    // object has to stay for the answer, so refuse and say how.
+    const formKeys = await this.formReferencedKeys(itemId, layerId, [
+      { featureId, storageKey: row.storageKey },
+    ]);
+    if (formKeys.has(row.storageKey)) {
+      throw new ConflictException(
+        'This photo is an answer on the form. Edit the record to remove it.',
+      );
+    }
     const kept = await this.keptKeys(itemId, layerId, [
       { featureId, storageKey: row.storageKey },
     ]);
@@ -542,7 +556,24 @@ export class DataLayerAttachmentsService {
     const uuid =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const pending = rows.filter((r) => !kept.has(r.storageKey) && uuid.test(r.featureId));
-    if (pending.length === 0) return kept;
+    for (const k of await this.formReferencedKeys(itemId, layerId, pending)) kept.add(k);
+    return kept;
+  }
+
+  /**
+   * Of these rows' keys, the ones the feature's own attributes name
+   * (a map-path form photo answer, in the feature's observations).
+   */
+  private async formReferencedKeys(
+    itemId: string,
+    layerId: string,
+    rows: ReadonlyArray<{ featureId: string; storageKey: string }>,
+  ): Promise<Set<string>> {
+    const out = new Set<string>();
+    const uuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const pending = rows.filter((r) => uuid.test(r.featureId));
+    if (pending.length === 0) return out;
     const found = await this.prisma.$queryRaw<Array<{ entity: string; k: string }>>`
       SELECT DISTINCT o.entity::text AS entity, w.k AS k
         FROM observation o
@@ -552,8 +583,8 @@ export class DataLayerAttachmentsService {
          AND o.attrs IS NOT NULL
          AND position(w.k in o.attrs::text) > 0
     `;
-    for (const f of found) if (typeof f.k === 'string') kept.add(f.k);
-    return kept;
+    for (const f of found) if (typeof f.k === 'string') out.add(f.k);
+    return out;
   }
 
   /**
@@ -593,23 +624,35 @@ export class DataLayerAttachmentsService {
   }
 
   /**
-   * Delete every attachment on a layer. Returns how many rows went.
-   * Works in batches so a layer with many photos does not load them
-   * all at once.
+   * Delete every attachment on a layer. Returns how many rows went
+   * and how many were kept because they are form photos, answers on
+   * their records (removing those is an edit of the record). Works in
+   * batches so a layer with many photos does not load them all at once.
    */
-  async removeAllForLayer(itemId: string, layerId: string): Promise<number> {
+  async removeAllForLayer(
+    itemId: string,
+    layerId: string,
+  ): Promise<{ deleted: number; keptFormPhotos: number }> {
     let deleted = 0;
+    let keptFormPhotos = 0;
+    let after: string | undefined;
     const getOwner = this.ownerOnce(itemId);
     for (;;) {
       const rows = await this.prisma.featureAttachment.findMany({
-        where: { itemId, layerId },
+        where: { itemId, layerId, ...(after ? { id: { gt: after } } : {}) },
         select: { id: true, storageKey: true, featureId: true },
         orderBy: { id: 'asc' },
         take: 200,
       });
-      if (rows.length === 0) return deleted;
+      if (rows.length === 0) return { deleted, keptFormPhotos };
+      after = rows[rows.length - 1]!.id;
+      const formKeys = await this.formReferencedKeys(itemId, layerId, rows);
       const kept = await this.keptKeys(itemId, layerId, rows);
       for (const row of rows) {
+        if (formKeys.has(row.storageKey)) {
+          keptFormPhotos += 1;
+          continue;
+        }
         await this.deleteRowAndObject(getOwner, row, kept.has(row.storageKey));
         deleted += 1;
       }

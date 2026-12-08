@@ -147,6 +147,41 @@ d('FeatureServer edit batches', () => {
     expect(after[NOTES]).toBe(before[NOTES]! + 1);
   });
 
+  it('hands the form photo registry the attributes before and after an update (#1135)', async () => {
+    const calls: Array<{ features: Array<{ featureId: string; properties: Record<string, unknown>; previous?: Record<string, unknown> }> }> = [];
+    const prisma = prismaClient as unknown as PrismaService;
+    const engine = new DataLayerEngine(new EngineService(prisma), prisma, new TileCacheService());
+    const withRegistry = new DataLayerFeaturesService(
+      prisma,
+      { notifySourceWrite: async () => undefined } as unknown as DerivedLayerCacheRefreshService,
+      engine,
+      { noteFeatureWrite: () => undefined } as unknown as ItemBboxRefreshService,
+      { visibleWhere: () => ({}) } as unknown as SharingService,
+      { principalForUserId: async () => null } as unknown as AuthSyncService,
+      undefined,
+      {
+        reconcileFormPhotos: async (a: (typeof calls)[number]) => {
+          calls.push(a);
+          return { added: 0, removed: 0 };
+        },
+      } as never,
+    );
+    const seeded = await withRegistry.insertFeatures(ITEM, PTS, [{ geometry: point(7), properties: { name: 'photo-a' } }], alice);
+    const [id] = seeded.globalIds as [string];
+    const plan = await withRegistry.prepareEditBatch(ITEM, PTS, alice, {
+      adds: [],
+      updates: [{ globalId: id, properties: { name: 'photo-b' } }],
+      deletes: [],
+    }, {});
+    calls.length = 0;
+    await withRegistry.commitEditPlans(ITEM, alice, [plan], true);
+    expect(calls).toHaveLength(1);
+    const f = calls[0]!.features[0]!;
+    expect(f.featureId).toBe(id);
+    expect(f.properties.name).toBe('photo-b');
+    expect(f.previous?.name).toBe('photo-a');
+  });
+
   it('writes nothing when one edit fails and rollback is on', async () => {
     const before = await current(PTS);
     const [someId] = [...before.keys()];

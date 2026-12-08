@@ -2101,6 +2101,7 @@ export class DataLayerFeaturesService {
           properties: { ...stripUnderscoreKeys(cur.properties), ...stripUnderscoreKeys(patch) },
           geometry: isTable ? null : u.geometry !== undefined ? u.geometry : (cur.geometry as GeoJsonGeometry | null),
           before: cur.geometry,
+          previousProperties: cur.properties,
           ...(typeof head === 'string' ? { head } : {}),
         });
       } catch (err) {
@@ -2303,6 +2304,7 @@ export class DataLayerFeaturesService {
             ...writtenUpdates.map((u) => ({
               featureId: p.batch.updates[u.i]!.globalId,
               properties: u.properties,
+              previous: u.previousProperties,
             })),
           ],
         });
@@ -3294,6 +3296,8 @@ export interface EditPlan {
     properties: Record<string, unknown>;
     geometry: GeoJsonGeometry | null;
     before: unknown;
+    /** The feature's attributes before this edit. */
+    previousProperties?: Record<string, unknown>;
     head?: string;
   }>;
   deleteWrites: Array<{
