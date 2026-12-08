@@ -13,6 +13,30 @@ struct FormCaptureSetup {
     var fix: GpsFix?
     /// Set when an existing feature is being edited, not a new one made.
     var editing: FormEditContext?
+    /// Set when the record is a related record of a feature: the parent it is for.
+    var relatedTo: RelatedParent?
+}
+
+/// The feature a related record is for. The key column is never a form field: it is written into the record when it
+/// is queued, and kept in the draft so a resumed draft still knows its parent.
+struct RelatedParent: Equatable {
+    var fkColumn: String
+    var parentId: String
+    /// The parent's name, for the banner on the form ("For SW-03 Outfall").
+    var title: String
+    /// `dataLayerId/layerKey` of the parent, to come back to it after the form.
+    var parentLayerId: String
+
+    static let key = "_related"
+
+    var json: JSONValue {
+        .object(["fk": .string(fkColumn), "parent": .string(parentId), "title": .string(title), "layer": .string(parentLayerId)])
+    }
+
+    static func from(_ v: JSONValue?) -> RelatedParent? {
+        guard let fk = v?["fk"]?.stringValue, let id = v?["parent"]?.stringValue else { return nil }
+        return RelatedParent(fkColumn: fk, parentId: id, title: v?["title"]?.stringValue ?? "", parentLayerId: v?["layer"]?.stringValue ?? "")
+    }
 }
 
 /// What an edit of an existing feature starts from.
@@ -80,6 +104,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // The hash the draft was started against rides in its saved answers; a draft from before it was kept
         // cannot be compared and is not warned about.
         let hash = own == nil ? setup.layer.schemaHash : SchemaDrift.capturedHash(saved)
+        var setup = setup
+        if setup.relatedTo == nil, own != nil { setup.relatedTo = RelatedParent.from(saved[RelatedParent.key]) }
+        saved.removeValue(forKey: RelatedParent.key)
         let controller = FormController(session: session)
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
@@ -188,10 +215,18 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let row = DraftRecord(
             id: setup.featureId, collectionId: setup.collection.id, formId: setup.layer.boundFormItemId ?? setup.layer.layerKey,
             layerKey: setup.layer.layerKey, dataLayerId: setup.layer.dataLayerId,
-            responseJson: JSONValue.object(SchemaDrift.stamp(snap.response, hash: capturedHash)).jsonString,
+            responseJson: JSONValue.object(withParent(SchemaDrift.stamp(snap.response, hash: capturedHash))).jsonString,
             updatedAt: Self.now(), ownerUserId: account.userId, portal: account.portal,
             geometryJson: setup.geometry?.jsonString, gpsFixJson: setup.fix?.engineJSON.jsonString)
         do { try await db.saveDraft(row) } catch { message = error.localizedDescription }
+    }
+
+    /// The response with the parent of a related record recorded, for saving.
+    private func withParent(_ response: JSONObject) -> JSONObject {
+        guard let parent = setup.relatedTo else { return response }
+        var out = response
+        out[RelatedParent.key] = parent.json
+        return out
     }
 
     /// The person has read the form change warning: the record now counts as started on this schema.
@@ -234,7 +269,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         do {
             // Files for a question the engine pruned (it was hidden) are not part of the record.
             await photos?.deleteQuestionFiles(notIn: Set(blobs.values.flatMap { $0 }))
-            let stamped = try await stamped(properties)
+            var stamped = try await stamped(properties)
+            // The key column is never a question: the record is for the feature it was opened from.
+            if let parent = setup.relatedTo { stamped[parent.fkColumn] = .string(parent.parentId) }
             let row = QueueRecord(
                 id: UUID().uuidString, collectionId: setup.collection.id, op: "insert", dataLayerId: setup.layer.dataLayerId,
                 layerKey: setup.layer.layerKey, globalId: setup.featureId, geometryJson: setup.geometry?.jsonString,

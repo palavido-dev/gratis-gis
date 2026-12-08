@@ -157,6 +157,9 @@ struct MapScreen: View {
     @State private var showDrafts = false
     @State private var shown: DetailsPhase?
     @State private var editRequest: FeatureDetails?
+    /// A related record being added from a feature's sheet, and the feature to come back to after the form.
+    @State private var addRelatedRequest: (details: FeatureDetails, link: RelatedLink)?
+    @State private var relatedReturn: (layerId: String, globalId: String)?
     @State private var moveRequest: FeatureDetails?
     /// A feature's shape being moved, and which feature it is.
     @State private var moving: MoveSession?
@@ -188,7 +191,9 @@ struct MapScreen: View {
         self.support = support
     }
 
-    var body: some View {
+    /// The screen and its first sheets. The rest of the chain is in `body`: one long chain of modifiers is more than the
+    /// type checker will take in one expression.
+    private var screen: some View {
         Group {
             switch model.state {
             case .loading:
@@ -297,7 +302,7 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .fullScreenCover(item: $formModel) { form in
+        .fullScreenCover(item: $formModel, onDismiss: { reopenParent() }) { form in
             if let support {
                 FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location) {
                     let queued = form.submitted
@@ -330,36 +335,14 @@ struct MapScreen: View {
             }
         }
         .sheet(item: $previewDraft, onDismiss: { resumeAfterSheet() }) { draft in
-            DraftPreviewSheet(draft: draft,
-                              onContinue: { reopen.request(draft.id); previewDraft = nil },
-                              onDiscard: {
-                                  previewDraft = nil
-                                  Task { await support?.discardDraft(draft.id); await loadDrafts() }
-                              },
-                              onClose: { previewDraft = nil })
-                .presentationDetents([.height(220), .medium])
-                .mapStaysTouchable(upThrough: .height(220))
+            draftSheet(draft)
         }
+    }
+
+    var body: some View {
+        screen
         .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } }), onDismiss: { detailsSheetLeft() }) { phase in
-            switch phase {
-            case .found(let details):
-                FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) },
-                                    onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil },
-                                    onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil })
-                    .presentationDetents([.medium, .large])
-            case .loading, .missing:
-                VStack(spacing: Spacing.s16) {
-                    Text(phase == .loading ? "details_loading" : "details_missing").font(FieldFont.body).foregroundStyle(Contour.ink)
-                        .multilineTextAlignment(.center)
-                    if phase == .missing, let why = support?.detailsFailure() {
-                        Text(verbatim: why).font(FieldFont.caption).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
-                    }
-                    Button { shown = nil } label: { Text("details_close") }
-                }
-                .padding(Spacing.s24).frame(maxWidth: .infinity)
-                .background(Contour.surface1.ignoresSafeArea())
-                .presentationDetents([.height(220)])
-            }
+            detailsContent(phase)
         }
         .sheet(isPresented: $showLayers) {
             if case .ready(let content) = model.state {
@@ -440,6 +423,17 @@ struct MapScreen: View {
                 }
                 return
             }
+            if let add = addRelatedRequest, let layerId = add.details.layerId {
+                addRelatedRequest = nil
+                Task {
+                    captureError = nil
+                    do {
+                        formModel = try await support.makeRelated(content.collectionId, add.link, layerId, add.details.globalId, add.details.title)
+                        relatedReturn = (layerId, add.details.globalId)
+                    } catch { captureError = error.localizedDescription }
+                }
+                return
+            }
             guard let details = editRequest, let layerId = details.layerId else { return }
             editRequest = nil
             Task {
@@ -475,6 +469,58 @@ struct MapScreen: View {
                 captureError = error.localizedDescription
             }
         }
+    }
+
+    @ViewBuilder
+    private func draftSheet(_ draft: DraftSummary) -> some View {
+        let discard = {
+            previewDraft = nil
+            Task { await support?.discardDraft(draft.id); await loadDrafts() }
+        }
+        if let details = draft.details {
+            // The same sheet as a saved feature: where it is, its fields, and Edit to carry on filling it in.
+            FeatureDetailsSheet(details: details, onClose: { previewDraft = nil }, onDelete: discard,
+                                onEdit: { reopen.request(draft.id); previewDraft = nil })
+                .presentationDetents([.height(320), .large])
+                .mapStaysTouchable(upThrough: .height(320))
+        } else {
+            DraftPreviewSheet(draft: draft, onContinue: { reopen.request(draft.id); previewDraft = nil },
+                              onDiscard: discard, onClose: { previewDraft = nil })
+                .presentationDetents([.height(220), .medium])
+                .mapStaysTouchable(upThrough: .height(220))
+        }
+    }
+
+    /// What the details sheet shows for a tap: the feature, or why there is none.
+    @ViewBuilder
+    private func detailsContent(_ phase: DetailsPhase) -> some View {
+        switch phase {
+        case .found(let details):
+                FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) },
+                                    onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil },
+                                    onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil },
+                                    onAddRelated: { link in addRelatedRequest = (details, link); shown = nil })
+                    .presentationDetents([.medium, .large])
+            case .loading, .missing:
+                VStack(spacing: Spacing.s16) {
+                    Text(phase == .loading ? "details_loading" : "details_missing").font(FieldFont.body).foregroundStyle(Contour.ink)
+                        .multilineTextAlignment(.center)
+                    if phase == .missing, let why = support?.detailsFailure() {
+                        Text(verbatim: why).font(FieldFont.caption).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
+                    }
+                    Button { shown = nil } label: { Text("details_close") }
+                }
+                .padding(Spacing.s24).frame(maxWidth: .infinity)
+                .background(Contour.surface1.ignoresSafeArea())
+                .presentationDetents([.height(220)])
+            }
+    }
+
+    /// After a related record's form closes: back on the feature it was for, with the record on top.
+    private func reopenParent() {
+        guard let back = relatedReturn else { return }
+        relatedReturn = nil
+        openDetails(layerId: back.layerId, globalId: back.globalId)
     }
 
     /// Open the form for the draft picked once its sheet has finished leaving.
@@ -576,6 +622,10 @@ struct MapScreen: View {
     }
 
     private var sketchJSON: String {
+        if let shape = previewDraft?.geometry {
+            let feature = JSONValue.object(["type": .string("Feature"), "properties": .object([:]), "geometry": shape])
+            return JSONValue.object(["type": .string("FeatureCollection"), "features": .array([feature])]).jsonString
+        }
         if let m = moving?.model { return CaptureSketch.moving(m.edit.kind, m.edit.vertices, picked: m.edit.selected) }
         guard let capture, let t = capture.template else { return CaptureSketch.empty }
         return CaptureSketch.geoJSON(t.kind, capture.vertices)
@@ -622,6 +672,8 @@ struct CaptureSupport {
     let detailsFailure: () -> String?
     /// Queue the delete of a feature (sent, or still in the outbox).
     let delete: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> Void
+    /// The form for a new related record of a feature: the table, the parent's id and its name for the banner.
+    let makeRelated: (_ collectionId: String, _ link: RelatedLink, _ parentLayerId: String, _ parentId: String, _ parentTitle: String) async throws -> FormCaptureModel
     /// The form to edit a feature's answers (sent, or still in the outbox).
     let makeEdit: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> FormCaptureModel
     /// The model for moving a feature's shape, nil when it has none that can be moved.
@@ -646,6 +698,12 @@ struct DraftSummary: Identifiable, Equatable {
     let updatedAt: String
     /// Where the draft's shape is (the middle of its box), nil when it has none yet.
     var center: LatLon? = nil
+    /// What the details sheet shows for it (answers read through the form), nil when its layer is not on the device.
+    var details: FeatureDetails? = nil
+    /// A name for it from its answers, nil when none reads as a name.
+    var title: String? = nil
+    /// Its shape, drawn on the map while it is open.
+    var geometry: JSONValue? = nil
 }
 
 /// A draft's place on the map with what it is, and the choice to carry on with it or throw it away. The map stays
@@ -1073,8 +1131,10 @@ struct DraftsSheet: View {
                 HStack {
                     Button { open(d) } label: {
                         VStack(alignment: .leading, spacing: Spacing.s4) {
-                            Text(verbatim: d.layerLabel ?? String(localized: "collection_draft_unknown_layer")).font(FieldFont.rowTitle)
-                            Text(verbatim: DraftSummary.when(d.updatedAt)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                            let layerName = d.layerLabel ?? String(localized: "collection_draft_unknown_layer")
+                            Text(verbatim: d.title ?? layerName).font(FieldFont.rowTitle)
+                            Text(verbatim: d.title == nil ? DraftSummary.when(d.updatedAt) : "\(layerName) · \(DraftSummary.when(d.updatedAt))")
+                                .font(FieldFont.secondary).foregroundStyle(Contour.muted)
                         }
                     }
                     .buttonStyle(.plain)

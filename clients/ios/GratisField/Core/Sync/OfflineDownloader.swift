@@ -153,7 +153,9 @@ final class OfflineDownloader {
                 // or the layer is no longer limited), pull in full. No count this run (its item could not
                 // be read) keeps the box the cache already has, rather than pulling a large layer whole.
                 let have = DownloadRules.decodeBox(layer.syncBboxJson)
-                let want = (count == nil && have != nil) ? have : DownloadRules.fullPullBox(featureCount: count, envelope: envelope)
+                // A table has no place, so a box cannot limit it: it comes whole (a related table must, or a parent inside
+                // the areas would show none of its records).
+                let want = layer.geometryType == nil ? nil : ((count == nil && have != nil) ? have : DownloadRules.fullPullBox(featureCount: count, envelope: envelope))
                 var pulled: (LayerRecord, Int)
                 if let cursor = layer.syncVersion, DownloadRules.covers(have: have, want: want) {
                     do {
@@ -433,6 +435,22 @@ final class OfflineDownloader {
         }
         var out: [LayerRecord] = []
         var seen = Set<String>()
+        func layerRecord(item: ItemSummary, sub: JSONValue, subId: String, editable: Bool) async throws -> LayerRecord {
+            let fields = sub["fields"] ?? .array([])
+            if let n = sub["featureCount"]?.doubleValue, n.isFinite, n >= 0 { featureCounts["\(item.id):\(subId)"] = Int64(n) }
+            return LayerRecord(
+                collectionId: collection.id, dataLayerId: item.id, layerKey: subId,
+                label: sub["label"]?.stringValue ?? subId,
+                geometryType: sub["geometryType"]?.stringValue,
+                fieldsJson: fields.jsonString,
+                schemaHash: try await schemaHash(fields),
+                editingPolicy: sub["editingPolicy"]?.stringValue ?? "all-rows",
+                addable: sub["editingEnabled"]?.boolValue != false && editable,
+                boundFormItemId: bindings?[subId]?["formItemId"]?.stringValue,
+                syncVersion: nil, syncBboxJson: nil,
+                // Only an explicit false refuses attachments; a missing flag means on.
+                attachmentsEnabled: sub["attachmentsEnabled"]?.boolValue != false)
+        }
         for ref in refs {
             if unreachable.contains(ref.dataLayerId) {
                 for p in prior where p.dataLayerId == ref.dataLayerId {
@@ -449,20 +467,29 @@ final class OfflineDownloader {
                 sub = sublayers.first { $0["geometryType"]?.stringValue != nil }
             }
             guard let sub, let subId = sub["id"]?.stringValue, seen.insert("\(item.id):\(subId)").inserted else { continue }
-            let fields = sub["fields"] ?? .array([])
-            if let n = sub["featureCount"]?.doubleValue, n.isFinite, n >= 0 { featureCounts["\(item.id):\(subId)"] = Int64(n) }
-            out.append(LayerRecord(
-                collectionId: collection.id, dataLayerId: item.id, layerKey: subId,
-                label: sub["label"]?.stringValue ?? subId,
-                geometryType: sub["geometryType"]?.stringValue,
-                fieldsJson: fields.jsonString,
-                schemaHash: try await schemaHash(fields),
-                editingPolicy: sub["editingPolicy"]?.stringValue ?? "all-rows",
-                addable: sub["editingEnabled"]?.boolValue != false && ref.mapLayerEditable,
-                boundFormItemId: bindings?[subId]?["formItemId"]?.stringValue,
-                syncVersion: nil, syncBboxJson: nil,
-                // Only an explicit false refuses attachments; a missing flag means on.
-                attachmentsEnabled: sub["attachmentsEnabled"]?.boolValue != false))
+            out.append(try await layerRecord(item: item, sub: sub, subId: subId, editable: ref.mapLayerEditable))
+        }
+        // Related records: the related tables of every layer taken above come too, whole, so a parent's records can be
+        // listed and added to offline. They are not on the map and are not offered on their own; a table of a table is
+        // followed as far as the links go.
+        for item in refs.compactMap({ items[$0.dataLayerId] }).uniqueIds() {
+            guard let sublayers = item.data?["layers"]?.arrayValue, item.data?["version"]?.intValue == 3,
+                  !unreachable.contains(item.id) else { continue }
+            let found = RelatedLinks.fromDataLayer(dataLayerId: item.id, sublayers: sublayers)
+            var added = true
+            var kept = Set<String>()
+            while added {
+                added = false
+                for link in found where seen.contains("\(item.id):\(link.parentLayerKey)") && kept.insert(link.childLayerKey).inserted {
+                    added = true
+                    guard seen.insert("\(item.id):\(link.childLayerKey)").inserted,
+                          let sub = sublayers.first(where: { $0["id"]?.stringValue == link.childLayerKey }) else { continue }
+                    // A related table can be added to only where its parent can: a parent the map shows for reference
+                    // only offers no Add on its records either.
+                    let parentAddable = out.first { $0.dataLayerId == item.id && $0.layerKey == link.parentLayerKey }?.addable ?? false
+                    out.append(try await layerRecord(item: item, sub: sub, subId: link.childLayerKey, editable: parentAddable))
+                }
+            }
         }
         return out
     }

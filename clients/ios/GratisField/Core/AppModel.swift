@@ -152,15 +152,23 @@ final class AppModel: ObservableObject {
     /// is on its way to the portal.
     func recentLoader() -> RecentLoader {
         let db = database
+        let repo = makeMapRepository()
         return { [weak self] collectionId, since in
             guard let self, let scope = await self.accountScope() else { return [] }
             let stamp = SubmissionRecord.stamp(since)
             let saved = (try? await db.submissions(collectionId: collectionId, since: stamp)) ?? []
             let queue = (try? await db.queuedRows(collectionId: collectionId)) ?? []
             let blobs = (try? await db.blobs(collectionId: collectionId)) ?? []
-            let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+            let layers = await Self.titledLayers(db, repo, collectionId)
             let labels = Dictionary(layers.map { ("\($0.dataLayerId)/\($0.layerKey)", $0.label) }, uniquingKeysWith: { a, _ in a })
-            return RecentModel.rows(saved: saved, queue: queue, blobs: blobs, labels: labels, scope: scope, since: since)
+            var rows = RecentModel.rows(saved: saved, queue: queue, blobs: blobs, labels: labels, scope: scope, since: since)
+            for i in rows.indices where rows[i].op != "delete" {
+                let r = rows[i]
+                guard let record = await self.loadRecord(collectionId: collectionId, layerId: "\(r.dataLayerId)/\(r.layerKey)", globalId: r.globalId, remote: false, layers: layers) else { continue }
+                let props = record.properties?.objectValue ?? [:]
+                rows[i].title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: record.layer.fieldsJson, properties: props))
+            }
+            return rows
         }
     }
 
@@ -193,6 +201,47 @@ final class AppModel: ObservableObject {
         layers.first { $0.dataLayerId == found.dataLayerId && $0.layerKey == found.layerKey } ?? fallback
     }
 
+    /// The related tables under a record, each with its records read from the copy and the unsent inserts, newest first.
+    func relatedCards(collectionId: String, parent: LoadedRecord) async -> [RelatedCard] {
+        let db = database
+        guard let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) else { return [] }
+        let children = RelatedLinks.childrenOf(links, dataLayerId: parent.layer.dataLayerId, parentLayerKey: parent.layer.layerKey)
+        if children.isEmpty { return [] }
+        let account = await accountScope()
+        // The records are read from the copy on the phone. A collection that is not downloaded (or is another account's)
+        // has none here, and a card saying "0" would be wrong, so it shows none until it asks the portal.
+        guard let account, let collection = try? await db.collection(id: collectionId), collection.downloadedAt != nil,
+              account.ownsCollection(collection) else { return [] }
+        let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+        // Rejected and sent rows are not waiting: a sent one is in the copy by now, a rejected one is for the Outbox.
+        let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { row in
+            account.ownsQueueRow(row) && row.syncStatus != "rejected" && row.syncStatus != "synced"
+        }
+        var cards: [RelatedCard] = []
+        for link in children {
+            let rows = (try? await db.relatedRows(collectionId: collectionId, link: link, parentId: parent.globalId, ownQueued: queued)) ?? []
+            let child = layers.first { $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey }
+            let ordered = RelatedRows.order(rows, sortField: link.sortField)
+            let lines = ordered.map { row in
+                RelatedCardRow(globalId: row.globalId,
+                               title: RelatedRows.rowTitle(row, sortField: link.sortField, recordName: link.recordName, formatMoment: Self.formatMoment),
+                               subtitle: RelatedRows.rowSubtitle(row, sortField: link.sortField, summaryField: link.summaryField, formatMoment: Self.formatMoment),
+                               pending: row.pending)
+            }
+            cards.append(RelatedCard(link: link, rows: lines, canAdd: child?.addable ?? false))
+        }
+        return cards
+    }
+
+    /// "Nov 30, 2026, 2:40 PM" in this device's zone for a stored moment; a plain day reads "Dec 2, 2026".
+    nonisolated static func formatMoment(_ text: String) -> String? {
+        guard let seconds = RelatedRows.moment(text) else { return nil }
+        let date = Date(timeIntervalSince1970: seconds)
+        if text.count > 10 { return date.formatted(date: .abbreviated, time: .shortened) }
+        // A plain day names no moment: shown as that day wherever the phone is.
+        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: TimeZone(identifier: "UTC") ?? .current))
+    }
+
     /// The middle of a stored shape's box, nil when there is no shape.
     nonisolated static func center(ofGeometry text: String?) -> LatLon? {
         guard let g = text.flatMap({ JSONValue.parse($0) }),
@@ -200,12 +249,16 @@ final class AppModel: ObservableObject {
         return LatLon(lat: (b[1] + b[3]) / 2, lon: (b[0] + b[2]) / 2)
     }
 
-    func loadRecord(collectionId: String, layerId: String, globalId: String) async -> LoadedRecord? {
+    /// `remote: false` reads only this phone (the copy and the outbox): no portal call, no scan for another layer, and the
+    /// last failure note is left alone. The lists use it, so a row never waits on the network. `layers` are the
+    /// collection's layers already read with their map titles, when the caller has them.
+    func loadRecord(collectionId: String, layerId: String, globalId: String, remote: Bool = true, layers: [LayerRecord]? = nil) async -> LoadedRecord? {
         let db = database
-        detailsFailure = nil
+        if remote { detailsFailure = nil }
         guard let slash = layerId.lastIndex(of: "/") else { return nil }
         let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
-        let allLayers = (try? await db.layers(collectionId: collectionId)) ?? []
+        let allLayers: [LayerRecord]
+        if let layers { allLayers = layers } else { allLayers = await Self.titledLayers(db, makeMapRepository(), collectionId) }
         guard var layer = allLayers.first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey }) else { return nil }
         let account = await self.accountScope()
         // Only this account's own unsent edits count: another account's on the same phone are neither shown nor a reason
@@ -219,7 +272,7 @@ final class AppModel: ObservableObject {
         if readable { cached = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId) }
         // The tap's layer and id found no row. The copy may hold it under another layer or another form of the id; the
         // map draws from this copy, so a drawn point is in it somewhere.
-        if readable, cached == nil, let found = try? await db.locateFeature(collectionId: collectionId, globalId: globalId) {
+        if remote, readable, cached == nil, let found = try? await db.locateFeature(collectionId: collectionId, globalId: globalId) {
             cached = found
             let how = found.dataLayerId != dataLayerId || found.layerKey != layerKey ? "another layer" : (found.globalId == globalId ? "same key" : "other form of the id")
             Logger(subsystem: "org.gratisgis.field", category: "details").notice("tap id \(globalId, privacy: .public) found by fallback: \(how, privacy: .public)")
@@ -228,12 +281,12 @@ final class AppModel: ObservableObject {
         let resolvedId = cached?.globalId ?? globalId
         var feature = cached.flatMap { JSONValue.parse($0.featureJson) }
         // A live collection keeps no records on the device: ask the portal for the one that was tapped.
-        if feature == nil, rows.isEmpty, let client {
+        if remote, feature == nil, rows.isEmpty, let client {
             feature = await fetchLiveFeature(client, dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId)
         }
         if rows.isEmpty && feature == nil {
             // Say where it was looked for, so a report of this names the cause.
-            if let why = detailsFailure { detailsFailure = why + (readable ? " Not in this phone's copy either." : " No copy of this collection on this phone is yours.") }
+            if remote, let why = detailsFailure { detailsFailure = why + (readable ? " Not in this phone's copy either." : " No copy of this collection on this phone is yours.") }
             return nil
         }
         var props = feature?["properties"]?.objectValue ?? [:]
@@ -298,10 +351,11 @@ final class AppModel: ObservableObject {
         guard let engine else { return nil }
         let db = database
         let blobStore = self.blobStore
+        let titles = makeMapRepository()
         return CaptureSupport(
             location: location,
             setup: { collectionId in
-                let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+                let layers = await Self.titledLayers(db, titles, collectionId)
                 let templates: [CaptureTemplate] = layers.compactMap { layer in
                     guard layer.addable, let kind = GeometryKind(layer.geometryType) else { return nil }
                     return CaptureTemplate(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, label: layer.label, kind: kind)
@@ -321,7 +375,7 @@ final class AppModel: ObservableObject {
                     layerKey: placed.template.layerKey, formId: placed.template.layerKey, geometry: placed.geometry,
                     fix: placed.fix, scope: scope, schemaHash: nil, db: db)
                 guard let collection = try await db.collection(id: collectionId),
-                      let layer = try await db.layers(collectionId: collectionId).first(where: {
+                      let layer = try await Self.titledLayers(db, titles, collectionId).first(where: {
                           $0.dataLayerId == placed.template.dataLayerId && $0.layerKey == placed.template.layerKey
                       }) else { throw FormEngineError(message: "This layer is no longer on the device.") }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: placed.id,
@@ -335,6 +389,7 @@ final class AppModel: ObservableObject {
                 var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
+                built.related = await self.relatedCards(collectionId: collectionId, parent: record)
                 if let scope = await self.accountScope() {
                     let collectionRow = try? await db.collection(id: collectionId)
                     let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
@@ -358,6 +413,18 @@ final class AppModel: ObservableObject {
                                        globalId: record.globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
                                        baseObservationId: record.observationId)
                 try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
+            },
+            makeRelated: { [weak self] collectionId, link, parentLayerId, parentId, parentTitle in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to add this record.") }
+                guard let collection = try await db.collection(id: collectionId),
+                      let layer = try await Self.titledLayers(db, titles, collectionId).first(where: {
+                          $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey
+                      }) else { throw FormEngineError(message: "This table is no longer on the device.") }
+                let parent = RelatedParent(fkColumn: link.fkColumn, parentId: parentId, title: parentTitle, parentLayerId: parentLayerId)
+                let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
+                                             geometry: nil, fix: nil, relatedTo: parent)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                return await self.withPhotoEnvironment(model, settings: settings)
             },
             makeEdit: { [weak self] collectionId, layerId, globalId in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to edit this feature.") }
@@ -388,13 +455,33 @@ final class AppModel: ObservableObject {
             },
             drafts: { [weak self] collectionId in
                 guard let self, let scope = await self.accountScope() else { return [] }
-                let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+                let layers = await Self.titledLayers(db, titles, collectionId)
                 let rows = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }
-                return rows.map { row in
-                    let label = layers.first(where: { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey })?.label
+                var out: [DraftSummary] = []
+                for row in rows {
+                    let layer = layers.first(where: { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey })
                     let at = Self.center(ofGeometry: row.geometryJson)
-                    return DraftSummary(id: row.id, layerLabel: label, updatedAt: row.updatedAt, center: at)
+                    var summary = DraftSummary(id: row.id, layerLabel: layer?.label, updatedAt: row.updatedAt, center: at)
+                    if let layer {
+                        let props = JSONValue.parse(row.responseJson)?.objectValue ?? [:]
+                        summary.title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: layer.fieldsJson, properties: props))
+                    }
+                    if let layer, at != nil {
+                        let answers = JSONValue.parse(row.responseJson)
+                        let shape = row.geometryJson.flatMap { JSONValue.parse($0) }
+                        let fields = await FeatureReadout.fields(layer: layer, properties: answers, db: db, engine: engine)
+                        var built = FeatureDetails.build(globalId: row.id, layerLabel: layer.label, fieldsJson: layer.fieldsJson, fields: fields,
+                                                         properties: answers, geometry: shape, queued: false)
+                        built.layerId = "\(layer.dataLayerId)/\(layer.layerKey)"
+                        built.isDraft = true
+                        built.canEdit = true
+                        built.canDelete = true
+                        summary.details = built
+                        summary.geometry = shape
+                    }
+                    out.append(summary)
                 }
+                return out
             },
             resumeDraft: { [weak self] id in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }
@@ -402,7 +489,7 @@ final class AppModel: ObservableObject {
                     throw FormEngineError(message: "This draft is no longer on the device.")
                 }
                 guard let collection = try await db.collection(id: draft.collectionId),
-                      let layer = try await db.layers(collectionId: draft.collectionId).first(where: {
+                      let layer = try await Self.titledLayers(db, titles, draft.collectionId).first(where: {
                           $0.dataLayerId == draft.dataLayerId && $0.layerKey == draft.layerKey
                       }) else { throw FormEngineError(message: "This layer is no longer on the device.") }
                 let setup = FormCaptureSetup(
@@ -493,6 +580,18 @@ final class AppModel: ObservableObject {
         let features = (try? await database.featureBytes()) ?? []
         let schema = (try? await database.schemaBytes()) ?? []
         return StorageModel.build(owned: owned, packages: packages, features: features, schema: schema)
+    }
+
+    /// A collection's layers with each one's name as the map's layer list shows it (the web map's own title for the
+    /// layer), so every list, sheet and form header names a layer the same way. Falls back to the layer's own label.
+    nonisolated static func titledLayers(_ db: FieldDatabase, _ repo: MapRepository, _ collectionId: String) async -> [LayerRecord] {
+        let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+        let titles = await repo.layerTitles(collectionId: collectionId)
+        return layers.map { l in
+            var copy = l
+            if let t = titles["\(l.dataLayerId)/\(l.layerKey)"] { copy.label = t }
+            return copy
+        }
     }
 
     func makeMapRepository() -> MapRepository {
