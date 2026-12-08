@@ -77,7 +77,8 @@ final class FormCaptureTests: XCTestCase {
         let m = try await FormCaptureModel.prepare(s, db: db, engine: try engine())
         m.controller.answer("name", .string("Half done"), raw: "Half done")
         await m.persist()
-        let draft = try await XCTUnwrap(db.draft(id: "visit-2"))
+        let saved = try await db.draft(id: "visit-2")
+        let draft = try XCTUnwrap(saved)
         var again = FormCaptureSetup(collection: c, layer: l, scope: scope, featureId: "visit-2", geometry: nil, fix: nil)
         again.relatedTo = nil
         let resumed = try await FormCaptureModel.prepare(again, db: db, engine: try engine(), draft: draft)
