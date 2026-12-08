@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import os
 import SwiftUI
 import UIKit
 
@@ -213,6 +214,8 @@ final class AppModel: ObservableObject {
         // map draws from this copy, so a drawn point is in it somewhere.
         if readable, cached == nil, let found = try? await db.locateFeature(collectionId: collectionId, globalId: globalId) {
             cached = found
+            let how = found.dataLayerId != dataLayerId || found.layerKey != layerKey ? "another layer" : (found.globalId == globalId ? "same key" : "other form of the id")
+            Logger(subsystem: "org.gratisgis.field", category: "details").notice("tap id \(globalId, privacy: .public) found by fallback: \(how, privacy: .public)")
             if let other = allLayers.first(where: { $0.dataLayerId == found.dataLayerId && $0.layerKey == found.layerKey }) {
                 layer = other
             }
