@@ -141,18 +141,15 @@ final class AttachmentTests: XCTestCase {
         XCTAssertEqual(kept?.retryCount, 0)
     }
 
-    func testAnUploadingPhotoIsLeftAloneUntilItsClaimIsStale() {
-        var row = BlobRecord(id: "b", collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1", fieldKey: nil, fileName: "s.jpg",
-                             mimeType: "image/jpeg", sizeBytes: 1, capturedAt: "t", ownerUserId: "u1", portal: scope.portal, state: "uploading")
-        let now = Date()
-        row.lastAttemptAt = QueueDrain.stamp(now.addingTimeInterval(-60))
-        XCTAssertFalse(QueueDrain.attachmentClaimable(row, now: now))
-        row.lastAttemptAt = QueueDrain.stamp(now.addingTimeInterval(-600))
-        XCTAssertTrue(QueueDrain.attachmentClaimable(row, now: now))
-        row.state = "held"
-        XCTAssertFalse(QueueDrain.attachmentClaimable(row, now: now))
-        row.state = "rejected"
-        XCTAssertFalse(QueueDrain.attachmentClaimable(row, now: now))
+    func testASecondClaimOnTheSameStateAndAttemptFails() async throws {
+        let (db, _, _, store) = try await world()
+        let shot = try await photo(store, state: "pending")
+        let first = try await db.claimBlob(id: shot.id, expectedState: "pending", expectedAttemptAt: nil, attemptAt: "2026-12-08T10:00:00.000Z")
+        XCTAssertTrue(first)
+        let second = try await db.claimBlob(id: shot.id, expectedState: "pending", expectedAttemptAt: nil, attemptAt: "2026-12-08T10:00:01.000Z")
+        XCTAssertFalse(second, "another pass already holds it")
+        let row = try await db.blob(id: shot.id)
+        XCTAssertEqual(row?.state, "uploading")
     }
 
     // MARK: the form

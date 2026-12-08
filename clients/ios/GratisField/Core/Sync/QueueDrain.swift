@@ -54,6 +54,14 @@ protocol DrainEngine {
     /// A 409 on a replayed update whose `current` already holds the queued values is this device's own write whose answer
     /// was lost (`sync.isOwnEditEcho`).
     func isOwnEditEcho(geometry: JSONValue?, properties: JSONValue, current: JSONValue) async throws -> Bool
+    /// `queue.isClaimable` for a captured file shaped like a queued row: the same retry ladder, stale-claim time and
+    /// "Sync now skips the wait" rule (`ignoreBackoff`).
+    func isClaimable(file: BlobRecord, status: String, nowMs: Double, ignoreBackoff: Bool) async throws -> Bool
+}
+
+/// A double that has no engine sends every file the state allows.
+extension DrainEngine {
+    func isClaimable(file: BlobRecord, status: String, nowMs: Double, ignoreBackoff: Bool) async throws -> Bool { true }
 }
 
 struct FieldEngineDrain: DrainEngine {
@@ -93,6 +101,16 @@ struct FieldEngineDrain: DrainEngine {
 }
 
 extension FieldEngineDrain {
+    func isClaimable(file: BlobRecord, status: String, nowMs: Double, ignoreBackoff: Bool) async throws -> Bool {
+        var row: JSONObject = [
+            "dataLayerId": .string(file.dataLayerId), "layerKey": .string(file.layerKey), "globalId": .string(file.globalId),
+            "queuedAt": .string(file.capturedAt), "syncStatus": .string(status), "retryCount": .number(Double(file.retryCount)),
+        ]
+        if let at = file.lastAttemptAt { row["lastAttemptAt"] = .string(at) }
+        let args: JSONValue = .object(["row": .object(row), "nowMs": .number(nowMs), "options": .object(["ignoreBackoff": .bool(ignoreBackoff)])])
+        return try await engine.callJSON("queue.isClaimable", args).boolValue ?? false
+    }
+
     func isOwnEditEcho(geometry: JSONValue?, properties: JSONValue, current: JSONValue) async throws -> Bool {
         let edit: JSONValue = .object(["op": .string("update"), "geometry": geometry ?? .null, "properties": properties])
         return try await engine.callJSON("sync.isOwnEditEcho", .object(["edit": edit, "current": current])).boolValue ?? false
@@ -214,7 +232,7 @@ final class QueueDrain {
 
         let after = try await db.queuedRows(collectionId: collectionId).filter { $0.portal == scope.portal && $0.ownerUserId == scope.userId }
         // The layer's own photos go once their feature is on the server (never while its insert is still queued).
-        let attachments = try await drainAttachments(collectionId: collectionId, scope: scope, waiting: after)
+        let attachments = try await drainAttachments(collectionId: collectionId, scope: scope, waiting: after, manual: manual)
         result.failed += attachments.failed
         result.remaining = after.filter { $0.syncStatus != "rejected" }.count + attachments.remaining
         result.rejected = after.filter { $0.syncStatus == "rejected" }.count
@@ -493,14 +511,11 @@ extension QueueDrain {
         var remaining = 0
     }
 
-    /// How long an `uploading` file is left alone before another pass takes it (a pass killed mid-upload).
-    static let staleUploadSeconds: TimeInterval = 5 * 60
-
     /// Send the files captured as a layer's attachments (no form question), after their feature is on the server.
     /// For one file: store the bytes (skipped when a storage key under a day old is recorded), then register the stored
     /// object against the feature; the file and its row go only after the portal answers 2xx. Mirrors Android's
     /// `BlobDrain`. A refusal the engine calls final parks the file as rejected; no answer puts it back as it was.
-    func drainAttachments(collectionId: String, scope: AccountScope, waiting: [QueueRecord]) async throws -> AttachmentPass {
+    func drainAttachments(collectionId: String, scope: AccountScope, waiting: [QueueRecord], manual: Bool) async throws -> AttachmentPass {
         var pass = AttachmentPass()
         let mine = try await db.blobs(collectionId: collectionId).filter { $0.fieldKey == nil && scope.ownsBlob($0) }
         if mine.isEmpty { return pass }
@@ -510,9 +525,13 @@ extension QueueDrain {
             if await !sessionMatches(scope) { break }
             try Task.checkCancellation()
             if waitingInserts.contains("\(row.dataLayerId)|\(row.layerKey)|\(row.globalId)") { continue }
-            guard Self.attachmentClaimable(row, now: now()) else { continue }
-            try await db.settleBlob(id: row.id, state: BlobStates.uploading, retryCount: row.retryCount, failureJson: row.failureJson,
-                                    attemptAt: Self.stamp(now()))
+            // The engine's own rule: the retry ladder, the stale-claim time and "Sync now skips the wait". A held file is
+            // never sent.
+            guard let status = BlobStates.engineStatus(row.state),
+                  try await engine.isClaimable(file: row, status: status, nowMs: now().timeIntervalSince1970 * 1000, ignoreBackoff: manual)
+            else { continue }
+            // A conditional claim, so two drains cannot both send the same file (and register it twice).
+            guard try await db.claimBlob(id: row.id, expectedState: row.state, expectedAttemptAt: row.lastAttemptAt, attemptAt: Self.stamp(now())) else { continue }
             do {
                 let stored = try await storeBytes(row)
                 try await api.registerAttachment(dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId,
@@ -545,17 +564,5 @@ extension QueueDrain {
             $0.fieldKey == nil && scope.ownsBlob($0) && $0.state != BlobStates.held && $0.state != BlobStates.rejected
         }.count
         return pass
-    }
-
-    /// Whether a layer attachment may be picked up now: not held for an open form, not parked, and an `uploading` one only
-    /// once its claim is stale.
-    static func attachmentClaimable(_ row: BlobRecord, now: Date) -> Bool {
-        switch row.state {
-        case BlobStates.pending, BlobStates.failed: return true
-        case BlobStates.uploading:
-            guard let at = row.lastAttemptAt.flatMap({ parse($0) }) else { return true }
-            return now.timeIntervalSince(at) >= staleUploadSeconds
-        default: return false
-        }
     }
 }

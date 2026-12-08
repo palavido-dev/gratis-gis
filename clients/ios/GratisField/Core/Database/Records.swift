@@ -192,6 +192,17 @@ enum BlobStates {
     static let failed = "failed"
     static let rejected = "rejected"
     static let insertSent = "insert-sent"
+
+    /// The queue's status word for a file's state, nil for a file nothing may send yet (held, or an insert's own).
+    static func engineStatus(_ state: String) -> String? {
+        switch state {
+        case pending: return "pending"
+        case uploading: return "syncing"
+        case failed: return "failed"
+        case rejected: return "rejected"
+        default: return nil
+        }
+    }
 }
 
 /// One thing this phone saved, kept after it is sent (Android `submission`). `id` is

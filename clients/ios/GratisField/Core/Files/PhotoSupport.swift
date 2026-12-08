@@ -58,13 +58,13 @@ final class PhotoSupport {
         return fix
     }
 
+    /// The key a layer's own attachments (no form question) are added under; their row has no `fieldKey`.
+    static let attachmentsKey = "_attachments"
+
     /// Shrink, straighten and keep a picture for `questionKey`, with its time and position in EXIF. Throws
     /// `UnreadablePhotoError` for bytes that are not an image. The new row is held. A camera shot is also copied to
     /// the gallery when the person turned that on, after the app's own copy is safe; a failure of the copy never
     /// loses the photo.
-    /// The key a layer's own attachments (no form question) are added under; their row has no `fieldKey`.
-    static let attachmentsKey = "_attachments"
-
     func add(questionKey: String, image: Data, source: Source = .library, stamp: Bool = false) async throws -> (record: BlobRecord, facts: BlobFacts) {
         let meta: PhotoMetadata
         let lines: [String]
