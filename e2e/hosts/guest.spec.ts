@@ -191,13 +191,16 @@ test.describe('what a map asks for', () => {
     page.on('response', (r) => seen.push({ url: r.url(), status: r.status() }));
     await page.goto(A(`/items/${f.items.mixedMap}?view=configure`));
     await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
-    await page.waitForTimeout(5000);
-    const portal = seen.filter((s) => s.url.includes('/api/portal/'));
+    const portal = (): typeof seen => seen.filter((s) => s.url.includes('/api/portal/'));
     for (const name of ['/org-state', '/map-icons']) {
-      const hit = portal.filter((s) => s.url.includes(name));
-      expect(hit.length, name).toBeGreaterThan(0);
-      expect(hit.every((s) => s.status === 200), name).toBe(true);
+      const hit = (): typeof seen => portal().filter((s) => s.url.includes(name));
+      await expect.poll(() => hit().length, { message: name, timeout: 15000 }).toBeGreaterThan(0);
+      expect(hit().every((s) => s.status === 200), name).toBe(true);
     }
-    expect(portal.filter((s) => s.url.includes('/presence'))).toEqual([]);
+    // Presence beats about every two seconds when it is on; give it a few.
+    await page.waitForTimeout(4000);
+    expect(portal().filter((s) => s.url.includes('/presence'))).toEqual([]);
+    // Markup opens a live room, so the guest's toolbar does not offer it.
+    await expect(page.getByRole('button', { name: 'Markup', exact: true })).toHaveCount(0);
   });
 });
