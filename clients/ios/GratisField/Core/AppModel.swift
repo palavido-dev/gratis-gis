@@ -187,6 +187,7 @@ final class AppModel: ObservableObject {
 
     func loadRecord(collectionId: String, layerId: String, globalId: String) async -> LoadedRecord? {
         let db = database
+        detailsFailure = nil
         guard let slash = layerId.lastIndex(of: "/") else { return nil }
         let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
         guard let layer = try? await db.layers(collectionId: collectionId).first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey })
@@ -203,7 +204,6 @@ final class AppModel: ObservableObject {
         if readable { cached = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId) }
         var feature = cached.flatMap { JSONValue.parse($0.featureJson) }
         // A live collection keeps no records on the device: ask the portal for the one that was tapped.
-        detailsFailure = nil
         if feature == nil, rows.isEmpty, let client {
             feature = await fetchLiveFeature(client, dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId)
         }
@@ -222,13 +222,30 @@ final class AppModel: ObservableObject {
     /// Why the last tap on a live feature found nothing, in the portal's own words, for the sheet to show.
     var detailsFailure: String?
 
+    private struct TimedOut: LocalizedError { var errorDescription: String? { "The portal did not answer in time." } }
+
+    /// `operation`, or a `TimedOut` error when it takes longer than `seconds`.
+    private static func capped<T: Sendable>(seconds: Double, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                throw TimedOut()
+            }
+            defer { group.cancelAll() }
+            return try await group.next()!
+        }
+    }
+
     /// The portal's copy of one feature, tried twice (a phone on a poor link drops the first often). Says why when it
     /// finds none in `detailsFailure`: a feature that is not there and a portal that could not be reached are
     /// different things to the person looking at the map.
     private func fetchLiveFeature(_ client: PortalClient, dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async -> JSONValue? {
         for attempt in 0..<2 {
             do {
-                let data = try await client.featuresByEntity(dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId)
+                let data = try await Self.capped(seconds: 15) {
+                    try await client.featuresByEntity(dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId)
+                }
                 guard let text = String(data: data, encoding: .utf8), let root = JSONValue.parse(text) else {
                     detailsFailure = "The portal's answer could not be read."
                     return nil
@@ -284,7 +301,6 @@ final class AppModel: ObservableObject {
                 let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
-            detailsFailure: { [weak self] in self?.detailsFailure },
             details: { [weak self] collectionId, layerId, globalId in
                 guard let self, let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else { return nil }
                 let fields = await FeatureReadout.fields(layer: record.layer, properties: record.properties, db: db, engine: engine)
@@ -304,6 +320,7 @@ final class AppModel: ObservableObject {
                 }
                 return built
             },
+            detailsFailure: { [weak self] in self?.detailsFailure },
             delete: { [weak self] collectionId, layerId, globalId in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to delete this feature.") }
                 guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else {
