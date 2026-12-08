@@ -1,0 +1,139 @@
+{
+  "name": "domains",
+  "description": "coded-value domains with text and number codes (a number sent as text), a code not in the list, and a numeric range.",
+  "fields": [
+    {
+      "name": "status",
+      "type": "string",
+      "label": "Status",
+      "nullable": true,
+      "domain": {
+        "type": "coded-value",
+        "values": [
+          {
+            "code": "open",
+            "label": "Open"
+          },
+          {
+            "code": "closed",
+            "label": "Closed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "status_bad",
+      "type": "string",
+      "label": "Status Bad",
+      "nullable": true,
+      "domain": {
+        "type": "coded-value",
+        "values": [
+          {
+            "code": "open",
+            "label": "Open"
+          },
+          {
+            "code": "closed",
+            "label": "Closed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "grade",
+      "type": "number",
+      "label": "Grade",
+      "nullable": true,
+      "domain": {
+        "type": "coded-value",
+        "values": [
+          {
+            "code": 1,
+            "label": "Low"
+          },
+          {
+            "code": 2,
+            "label": "High"
+          }
+        ]
+      }
+    },
+    {
+      "name": "grade_text",
+      "type": "number",
+      "label": "Grade Text",
+      "nullable": true,
+      "domain": {
+        "type": "coded-value",
+        "values": [
+          {
+            "code": 1,
+            "label": "Low"
+          },
+          {
+            "code": 2,
+            "label": "High"
+          }
+        ]
+      }
+    },
+    {
+      "name": "depth",
+      "type": "number",
+      "label": "Depth",
+      "nullable": true,
+      "domain": {
+        "type": "range",
+        "min": 0,
+        "max": 10
+      }
+    },
+    {
+      "name": "depth_over",
+      "type": "number",
+      "label": "Depth Over",
+      "nullable": true,
+      "domain": {
+        "type": "range",
+        "min": 0,
+        "max": 10
+      }
+    }
+  ],
+  "properties": {
+    "status": "open",
+    "status_bad": "pending",
+    "grade": 2,
+    "grade_text": "1",
+    "depth": 10,
+    "depth_over": 10.5
+  },
+  "options": {
+    "mode": "patch"
+  },
+  "expected": {
+    "ok": false,
+    "violations": [
+      {
+        "field": "status_bad",
+        "code": "domain",
+        "message": "Status Bad only accepts values from its list; \"pending\" is not one of them (allowed: open, closed)."
+      },
+      {
+        "field": "depth_over",
+        "code": "range",
+        "message": "Depth Over must be between 0 and 10; received 10.5."
+      }
+    ],
+    "unknownFields": [],
+    "value": {
+      "status": "open",
+      "status_bad": "pending",
+      "grade": 2,
+      "grade_text": 1,
+      "depth": 10,
+      "depth_over": 10.5
+    }
+  }
+}

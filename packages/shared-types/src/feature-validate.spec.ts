@@ -381,3 +381,18 @@ describe('date field with a time', () => {
     expect(ok(validateFeatureProperties(plain, { d: '2026-12-06T14:40' })).d).toBe('2026-12-06T14:40');
   });
 });
+
+describe('engine-independent parsing', () => {
+  it('reads ISO-shaped dates by pattern, including an offset without a colon', () => {
+    const f = [field({ name: 'd', type: 'date' })];
+    expect(ok(validateFeatureProperties(f, { d: '2026-12-06 14:40:00+0500' })).d).toBe('2026-12-06 14:40:00+0500');
+    expect(validateFeatureProperties(f, { d: '2026-13-45' }).ok).toBe(false);
+  });
+
+  it('says an integer past 2^53 is too large, not that it is not a number', () => {
+    const f = [field({ name: 'n', type: 'number' })];
+    const r = validateFeatureProperties(f, { n: '9007199254740993' });
+    expect(r.violations[0]!.message).toContain('too large to store exactly');
+    expect(validateFeatureProperties(f, { n: 'twelve' }).violations[0]!.message).toContain('is not a number');
+  });
+});

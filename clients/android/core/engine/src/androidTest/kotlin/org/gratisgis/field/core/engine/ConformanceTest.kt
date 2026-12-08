@@ -73,6 +73,46 @@ class ConformanceTest {
     }
   }
 
+  /** The feature cases are assets of the test APK, under `feature-cases/`. */
+  private fun featureCaseFiles(): List<String> =
+    instrumentation.context.assets.list("feature-cases").orEmpty().filter { it.endsWith(".json") }.sorted()
+
+  /**
+   * `feature.validate` cases (`conformance/feature-cases`): a layer
+   * schema and attributes in, the accepted/refused answer, the violations
+   * and the coerced value out. Text to number, text to boolean, dates,
+   * domains and string length are where QuickJS could differ from the
+   * server's V8.
+   */
+  @Test
+  fun everyFeatureCaseGivesTheRecordedAnswer() = runBlocking<Unit> {
+    val files = featureCaseFiles()
+    assertTrue("expected at least 8 feature cases, found ${files.size}", files.size >= 8)
+    val failures = mutableListOf<String>()
+    FieldEngine.loadFromAssets(instrumentation.targetContext).use { engine ->
+      for (file in files) {
+        val text = instrumentation.context.assets.open("feature-cases/$file")
+          .bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val case = Json.parseToJsonElement(text).jsonObject
+        val args = buildJsonObject {
+          put("fields", case.getValue("fields"))
+          put("properties", case.getValue("properties"))
+          case["options"]?.let { put("options", it) }
+        }
+        val result = when (val r = engine.call("feature.validate", args)) {
+          is CallResult.Ok -> r.result
+          is CallResult.Error -> throw AssertionError("$file: feature.validate failed: ${r.code}: ${r.message}")
+        }
+        val lines = mutableListOf<String>()
+        Conformance.diff("expected", case.getValue("expected"), result, lines)
+        if (lines.isNotEmpty()) failures += "$file:\n  " + lines.joinToString("\n  ")
+      }
+    }
+    if (failures.isNotEmpty()) {
+      fail("${failures.size} of ${files.size} feature cases differ from the recorded answers:\n" + failures.joinToString("\n"))
+    }
+  }
+
   @Test
   fun aDeliberatelyBrokenCaseFails() = runBlocking<Unit> {
     val case = readCase("calculate-arithmetic.json")
@@ -100,10 +140,18 @@ class ConformanceTest {
       .bufferedReader(Charsets.UTF_8).use { it.readText() }
     val lockVersion = Json.parseToJsonElement(lockText).jsonObject
       .getValue("engineVersion").jsonPrimitive.content.toInt()
+    val featureLockText = instrumentation.context.assets.open("feature-cases.lock.json")
+      .bufferedReader(Charsets.UTF_8).use { it.readText() }
+    val featureLockVersion = Json.parseToJsonElement(featureLockText).jsonObject
+      .getValue("engineVersion").jsonPrimitive.content.toInt()
     FieldEngine.loadFromAssets(instrumentation.targetContext).use { engine ->
       assertTrue(
         "the cases were frozen at engine version $lockVersion but the bundle is ${engine.info.engineVersion}",
         engine.info.engineVersion >= lockVersion,
+      )
+      assertTrue(
+        "the feature cases were frozen at engine version $featureLockVersion but the bundle is ${engine.info.engineVersion}",
+        engine.info.engineVersion >= featureLockVersion,
       )
     }
   }

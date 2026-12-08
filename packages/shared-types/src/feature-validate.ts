@@ -229,6 +229,13 @@ function coerceValue(field: FeatureField, raw: unknown): CoerceOk | CoerceFail {
         if (decimal && Number.isFinite(n) && exactInt) {
           return { ok: true, value: n };
         }
+        if (decimal && !exactInt) {
+          return {
+            ok: false,
+            code: 'type',
+            message: `${label} is a number field; "${raw}" is too large to store exactly.`,
+          };
+        }
         return {
           ok: false,
           code: 'type',
@@ -271,7 +278,21 @@ function coerceValue(field: FeatureField, raw: unknown): CoerceOk | CoerceFail {
         return { ok: true, value: raw.toISOString() };
       }
       if (typeof raw === 'string') {
-        if (Number.isNaN(Date.parse(raw))) {
+        // ISO-shaped text is checked by its own pattern first and handed to
+        // Date.parse in the one form every engine reads (a T, a colon in
+        // the offset). Date.parse on other forms is up to the engine, and
+        // the phone's engine is not the server's, so it only decides text
+        // that is not ISO-shaped.
+        const trimmed = raw.trim();
+        const isoShaped = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(trimmed);
+        const parseable = isoShaped
+          ? Date.parse(
+              trimmed
+                .replace(' ', 'T')
+                .replace(/(T.*[+-]\d{2})(\d{2})$/, '$1:$2'),
+            )
+          : Date.parse(raw);
+        if (Number.isNaN(parseable)) {
           return {
             ok: false,
             code: 'type',
