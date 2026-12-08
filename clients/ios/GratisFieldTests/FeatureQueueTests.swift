@@ -26,7 +26,7 @@ private final class WriteLog: FeatureWriteAPI {
 
     func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data {
         guard let currentProperties else { throw PortalError.notFound(message: "none") }
-        return Data(#"{"features":[{"type":"Feature","id":"\#(globalId)","geometry":null,"properties":\#(currentProperties)}]}"#.utf8)
+        return Data(#"{"features":[{"type":"Feature","id":"\#(globalId)","geometry":{"type":"Point","coordinates":[-117.2,33.5]},"properties":\#(currentProperties)}]}"#.utf8)
     }
     func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload { throw PortalError.server(status: 500, message: "no") }
     func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws {}
