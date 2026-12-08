@@ -237,16 +237,11 @@ d('storage hard stop against Postgres (multi mode)', () => {
       ),
     );
     const stored = results.filter((r) => r.status === 'fulfilled').length;
-    // 12 x 4,000 is the most that fits. While one write has its bytes in
-    // the ledger but its hold not yet released they are counted twice
-    // (storage.service.ts recordStoredSize: counted twice, never not at
-    // all), so a write racing with that moment can be refused although
-    // it would have fit once the hold is gone. That is the safe
-    // direction and the retry succeeds, so the test holds the limit and
-    // allows one such refusal instead of demanding exactly 12 (#991).
-    expect(stored).toBeGreaterThanOrEqual(11);
-    expect(stored).toBeLessThanOrEqual(12);
-    expect(await usedOf(ORG_D)).toBe(stored * 4_000);
+    // 12 x 4,000 is the most that fits. recordStoredSize writes the ledger
+    // and drops the hold in one transaction, so a write racing with a
+    // finishing one never sees its bytes twice (#991).
+    expect(stored).toBe(12);
+    expect(await usedOf(ORG_D)).toBe(48_000);
     expect(await usedOf(ORG_D)).toBeLessThanOrEqual(50_000);
     expect(await heldOf(ORG_D)).toBe(0);
   });
@@ -365,6 +360,34 @@ d('storage hard stop against Postgres (multi mode)', () => {
     expect(await heldOf(ORG_B)).toBe(1_000);
     await quota.release(ORG_B, key);
     await quota.release(ORG_B, K.r400);
+  });
+
+  it('the ledger write and the hold release land together, never one without the other (#991)', async () => {
+    await setLimit(ORG_C, (await usedOf(ORG_C)) + 100_000);
+    const signed = await storage.presignUpload('item-file', { orgId: ORG_C }, 'text/plain', 700);
+    s3.put(signed.key, Buffer.alloc(700));
+    await storage.settleUpload(signed.key, { orgId: ORG_C }, 700);
+    expect(await heldOf(ORG_C)).toBe(700);
+    // Hold the org's totals row, the way a reservation does, so the record
+    // step has to wait. While it waits the hold must still be there and the
+    // ledger must not have the bytes yet: no moment shows both.
+    const locker = await pool.connect();
+    let finish: Promise<void> | undefined;
+    try {
+      await locker.query('BEGIN');
+      await locker.query('SELECT 1 FROM org_storage_usage WHERE org_id = $1 FOR UPDATE', [ORG_C]);
+      const usedBefore = await usedOf(ORG_C);
+      finish = storage.recordStoredSize(signed.key, { orgId: ORG_C }, 700);
+      await new Promise((r) => setTimeout(r, 500));
+      expect(await heldOf(ORG_C)).toBe(700);
+      expect(await usedOf(ORG_C)).toBe(usedBefore);
+    } finally {
+      await locker.query('COMMIT');
+      locker.release();
+    }
+    await finish;
+    expect(await heldOf(ORG_C)).toBe(0);
+    expect(await usedOf(ORG_C)).toBeGreaterThanOrEqual(700);
   });
 
   it('a second settle after the ledger has the bytes never refuses, even over the limit', async () => {
