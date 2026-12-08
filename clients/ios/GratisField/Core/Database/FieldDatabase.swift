@@ -546,3 +546,18 @@ extension FieldDatabase {
         }
     }
 }
+
+extension FieldDatabase {
+    /// After an update landed: this account's other queued rows of the same feature that were captured against the
+    /// version it replaced now carry the version it wrote (Android `rebaseAfterUpdate`).
+    func rebaseQueuedRows(after landed: QueueRecord, head: String) async throws {
+        guard let old = landed.baseObservationId else { return }
+        try await queue.write { db in
+            try db.execute(sql: """
+                UPDATE queue SET baseObservationId = ?
+                WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND ownerUserId IS ? AND portal IS ?
+                  AND baseObservationId = ? AND id != ?
+                """, arguments: [head, landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId, landed.ownerUserId, landed.portal, old, landed.id])
+        }
+    }
+}

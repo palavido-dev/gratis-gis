@@ -20,8 +20,13 @@ private final class WriteLog: FeatureWriteAPI {
     private(set) var bases: [String?] = []
 
     func insertFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, geometry: JSONValue?, properties: JSONValue) async throws {}
+    /// What the server holds, as a feature's properties; nil means it has nothing to give.
+    var currentProperties: String?
+    var patchWriteError: Error?
+
     func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data {
-        throw PortalError.notFound(message: "none")
+        guard let currentProperties else { throw PortalError.notFound(message: "none") }
+        return Data(#"{"features":[{"type":"Feature","id":"\#(globalId)","geometry":null,"properties":\#(currentProperties)}]}"#.utf8)
     }
     func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload { throw PortalError.server(status: 500, message: "no") }
     func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws {}
@@ -30,6 +35,7 @@ private final class WriteLog: FeatureWriteAPI {
                       geometry: JSONValue?, baseObservationId: String?, checkOnly: Bool) async throws -> Data? {
         calls.append("patch:\(globalId):\(checkOnly ? "check" : "write")")
         bases.append(baseObservationId)
+        if let patchWriteError, !checkOnly { throw patchWriteError }
         return nil
     }
 
@@ -229,5 +235,54 @@ final class FeatureQueueTests: XCTestCase {
         XCTAssertEqual(r.rejected, 1)
         let rows = try await db.queuedRows(collectionId: "c1")
         XCTAssertEqual(rows[0].syncStatus, "rejected")
+    }
+
+    func testAnUpdateWhoseAnswerWasLostIsDoneNotAConflict() async throws {
+        let db = try FieldDatabase()
+        try await queue(db).enqueue(edit("update", base: "obs-1", props: #"{"name":"B"}"#))
+        let api = WriteLog()
+        api.patchWriteError = PortalError.conflict(message: "changed", code: "feature-conflict")
+        api.currentProperties = #"{"name":"B","_observation_id":"obs-2"}"#
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.synced, 1, "the server already holds this device's own write")
+        XCTAssertEqual(r.rejected, 0)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertTrue(rows.isEmpty)
+    }
+
+    func testAnotherPersonsEditIsKeptBesideTheParkedRow() async throws {
+        let db = try FieldDatabase()
+        try await queue(db).enqueue(edit("update", base: "obs-1", props: #"{"name":"B"}"#))
+        let api = WriteLog()
+        api.patchWriteError = PortalError.conflict(message: "changed", code: "feature-conflict")
+        api.currentProperties = #"{"name":"Somebody else","_observation_id":"obs-2"}"#
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.rejected, 1)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(rows[0].syncStatus, "rejected")
+        XCTAssertTrue(rows[0].conflictCurrentJson?.contains("Somebody else") ?? false)
+    }
+
+    func testALaterEditMovesOntoTheVersionAnEarlierOneWrote() async throws {
+        let db = try FieldDatabase()
+        try await db.insertFeatures([FeatureRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1",
+                                                   featureJson: #"{"type":"Feature","properties":{"name":"A","_observation_id":"obs-1"}}"#, cachedAt: "t")])
+        try await queue(db).enqueue(edit("update", base: "obs-1", props: #"{"name":"B"}"#))
+        var first = try await db.queuedRows(collectionId: "c1")[0]
+        // A second edit made while the first was being sent is its own row, captured against the old version.
+        var second = first
+        second.id = "second"
+        second.queuedAt = "9999-01-01T00:00:00.000Z"
+        second.propertiesJson = #"{"name":"C"}"#
+        try await db.saveQueueRow(second)
+        first.queuedAt = "2026-12-08T00:00:00.000Z"
+        try await db.saveQueueRow(first)
+        let api = WriteLog()
+        api.currentProperties = #"{"name":"B","_observation_id":"obs-2"}"#
+        _ = try await drain(db, api)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(rows.count, 1, "the later row waits for the next pass")
+        XCTAssertEqual(rows[0].id, "second")
+        XCTAssertEqual(rows[0].baseObservationId, "obs-2")
     }
 }
