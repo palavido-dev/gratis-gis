@@ -208,7 +208,8 @@ struct MapScreen: View {
                     thumbStack
                     captureLayer
                     VStack(spacing: Spacing.s8) {
-                        modePill(content)
+                        // The move and placing hints take the top of the map; the pill would sit on them.
+                        if moving == nil && capture?.phase != .placing { modePill(content) }
                         if let session = navigating, let support {
                             NavigateOverlay(location: support.location, geometry: session.geometry, title: session.title,
                                             onClose: { navigating = nil })

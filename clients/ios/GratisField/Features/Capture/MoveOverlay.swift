@@ -14,12 +14,7 @@ struct MoveOverlay: View {
 
     var body: some View {
         ZStack {
-            Image(systemName: "plus")
-                .font(.system(size: 28, weight: .light))
-                .foregroundStyle(Contour.ink)
-                .shadow(color: .white, radius: 2)
-                .accessibilityLabel(Text("capture_reticle"))
-                .allowsHitTesting(false)
+            Reticle()
             VStack(spacing: 0) {
                 topBar
                 Spacer()
