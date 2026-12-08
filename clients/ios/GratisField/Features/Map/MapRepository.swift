@@ -100,6 +100,15 @@ final class MapRepository {
                           downloaded: collection.downloadedAt != nil)
     }
 
+    /// Whether the portal answers, asked with one quick authed read of the collection's first data layer. Going live
+    /// shows nothing but blank layers when the phone has a signal and no data path, so the switch asks first.
+    func canReachPortal(collectionId: String) async -> Bool {
+        guard let api = portal(), let layers = try? await db.layers(collectionId: collectionId),
+              let dataLayerId = layers.first?.dataLayerId else { return false }
+        let item: ItemSummary? = await Self.withTimeout(Self.fetchTimeout) { try await api.getItem(id: dataLayerId) }
+        return item != nil
+    }
+
     /// `GET /api/items/{id}/layers/{key}/tile/{z}/{x}/{y}.mvt`, the portal's per-layer vector tile route. The ids are
     /// percent-encoded; `{z}` `{x}` `{y}` are left for MapLibre to fill in.
     static func tileUrl(apiBase: String, dataLayerId: String, layerKey: String) -> String {

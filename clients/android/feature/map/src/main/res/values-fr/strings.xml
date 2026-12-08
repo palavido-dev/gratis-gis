@@ -21,6 +21,7 @@
     <string name="map_pill_back_online">De nouveau en ligne</string>
     <string name="map_pill_back_online_hint">De nouveau en ligne. Touchez pour la voir en direct.</string>
     <string name="map_pill_copy_lost">Connexion perdue. Copie de ce téléphone utilisée.</string>
+    <string name="map_live_unreachable">Impossible de joindre le portail. La copie de ce téléphone reste utilisée.</string>
     <string name="map_online_only_failed">Impossible de charger cette collection depuis le portail. Vérifiez la connexion et sélectionnez-la à nouveau.</string>
     <string name="map_more">Plus</string>
 </resources>

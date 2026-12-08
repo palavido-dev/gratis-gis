@@ -46,10 +46,29 @@ final class MapPillTests: XCTestCase {
         XCTAssertNil(MapPill.of(online: true, live: false, downloaded: false, lostConnection: false))
     }
 
-    private func model() -> MapViewModel {
+    private func model(reachable: Bool = true) -> MapViewModel {
         MapViewModel(collectionId: "c1", repository: MapRepository(
             db: try! FieldDatabase(), supportDir: FileManager.default.temporaryDirectory,
-            cacheDir: FileManager.default.temporaryDirectory, scope: { nil }, portal: { nil }))
+            cacheDir: FileManager.default.temporaryDirectory, scope: { nil }, portal: { nil }),
+                     reachPortal: { _ in reachable })
+    }
+
+    func testAPortalThatDoesNotAnswerKeepsTheMapOnTheCopyAndSaysSo() async {
+        let m = model(reachable: false)
+        await m.connectionChanged(online: true)
+        await m.setViewLive(true)
+        XCTAssertFalse(m.viewLive)
+        XCTAssertTrue(m.liveUnreachable)
+    }
+
+    func testTheNoticeClearsOnTheNextTryThatWorks() async {
+        let flaky = model(reachable: false)
+        await flaky.setViewLive(true)
+        XCTAssertTrue(flaky.liveUnreachable)
+        let ok = model()
+        await ok.setViewLive(true)
+        XCTAssertTrue(ok.viewLive)
+        XCTAssertFalse(ok.liveUnreachable)
     }
 
     func testADropDuringTheVisitIsALossAndStaysSoWhenTheConnectionReturns() async {
