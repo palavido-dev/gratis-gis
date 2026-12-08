@@ -189,6 +189,15 @@ final class MapTests: XCTestCase {
 
         let other = MapRepository(db: db, supportDir: support, cacheDir: cache, scope: { AccountScope(userId: "u2", portal: scope.portal) }, portal: { nil })
         let none = await other.load(collectionId: "c1")
-        XCTAssertNil(none, "another account's copy is not shown")
+        XCTAssertNil(none, "another account's copy is not shown while offline")
+
+        // With the portal reachable the same copy opens live for the other account: tiles, none of the stored features.
+        let live = MapRepository(db: db, supportDir: support, cacheDir: cache, scope: { AccountScope(userId: "u2", portal: scope.portal) },
+                                 portal: { nil }, apiBase: { "https://p/api" })
+        let liveLoad = await live.load(collectionId: "c1")
+        let shown = try XCTUnwrap(liveLoad)
+        XCTAssertTrue(shown.onlineOnly)
+        XCTAssertFalse(shown.downloaded, "not this account's copy")
+        XCTAssertFalse((shown.geoJson["dl1/pts"] ?? "").contains("-117"), "the other account's stored features are not drawn")
     }
 }

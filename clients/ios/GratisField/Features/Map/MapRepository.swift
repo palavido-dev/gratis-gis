@@ -34,8 +34,10 @@ final class MapRepository {
 
     /// `viewLive` shows a downloaded collection from the portal's tiles instead of its copy on the phone.
     func load(collectionId: String, viewLive: Bool = false) async -> MapContent? {
-        guard let account = await scope(), let collection = try? await db.collection(id: collectionId),
-              account.ownsCollection(collection) else { return nil }
+        guard let account = await scope(), let collection = try? await db.collection(id: collectionId) else { return nil }
+        // Another account's copy on this phone is not this account's to read: it is shown live, as on Android.
+        let owned = account.ownsCollection(collection)
+        guard owned || apiBase() != nil else { return nil }
         let layerRows = (try? await db.layers(collectionId: collectionId)) ?? []
         let local = layerRows.map { LocalLayer(dataLayerId: $0.dataLayerId, layerKey: $0.layerKey, label: $0.label, geometryType: $0.geometryType) }
         let descriptor = await descriptorFor(mapId: collection.mapId)
@@ -60,7 +62,7 @@ final class MapRepository {
         var geoJson: [String: String] = [:]
         var sampled: [JSONValue] = []
         // Never downloaded (only provisioned for capture): the layers draw from the portal's tiles, not the database.
-        let live = (collection.downloadedAt == nil || viewLive) && apiBase() != nil
+        let live = (collection.downloadedAt == nil || viewLive || !owned) && apiBase() != nil
         for spec in layers {
             let stored = live ? [] : ((try? await db.features(collectionId: collectionId, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey)) ?? [])
             let rows = stored.filter { !deleted.contains($0.globalId) }
@@ -97,7 +99,7 @@ final class MapRepository {
         return MapContent(collectionId: collectionId, title: collection.title, layers: layers, geoJson: geoJson, packages: packages,
                           onlineBasemap: descriptor.basemap, onlineBasemapId: descriptor.basemapItemId, mapId: collection.mapId,
                           basemapOptions: descriptor.options, bounds: bounds, vectorTiles: tiles,
-                          downloaded: collection.downloadedAt != nil)
+                          downloaded: owned && collection.downloadedAt != nil)
     }
 
     /// Whether the portal answers, asked with one quick authed read of the collection's first data layer. Going live
