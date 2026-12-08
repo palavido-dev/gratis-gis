@@ -135,7 +135,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
       val title = if (link != null) {
         RelatedRows.rowTitle(RelatedRow(ref.globalId, feature.properties), link.sortField, link.recordName, ::formatDateTime)
       } else {
-        RelatedRows.title(feature.properties) ?: feature.layer.label
+        RelatedRows.title(feature.properties, feature.layer.fieldsJson) ?: feature.layer.label
       }
       val parentTitle = ref.parentRef()?.let { p -> runCatching { parentTitleOf(p) }.getOrNull() }
       _state.update {
@@ -212,7 +212,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
     val f = loader.load(parent) ?: return null
     val link = RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, parent.collectionId), parent.dataLayerId, parent.layerKey)
     return if (link != null) RelatedRows.rowTitle(RelatedRow(parent.globalId, f.properties), link.sortField, link.recordName, ::formatDateTime)
-    else RelatedRows.title(f.properties) ?: f.layer.label
+    else RelatedRows.title(f.properties, f.layer.fieldsJson) ?: f.layer.label
   }
 
   /** The language the record name is written into "Add …" with. */

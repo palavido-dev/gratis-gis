@@ -156,7 +156,7 @@ fun CollectionScreen(
           ?: stringResource(R.string.collection_draft_unknown_layer)
         Card(onClick = { onResumeDraft(d) }, modifier = Modifier.fillMaxWidth().testTag("collection.draft")) {
           Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            val draftTitle = androidx.compose.runtime.remember(d.responseJson) { org.gratisgis.field.ui.recent.RecentTitles.ofResponse(d.responseJson) }
+            val draftTitle = androidx.compose.runtime.remember(d.responseJson) { org.gratisgis.field.ui.recent.RecentTitles.ofResponse(d.responseJson, s.layers.firstOrNull { it.dataLayerId == d.dataLayerId && it.layerKey == d.layerKey }?.fieldsJson) }
             val rowText = stringResource(R.string.collection_draft_row, layerLabel, stamp(d.updatedAt))
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
               // A name from the draft's own answers heads the row; the layer moves down with the time.

@@ -78,7 +78,7 @@ object RelatedRows {
    * photo list is not a title), numbers and yes/no values (a bare "7" names nothing) and GUIDs (the parent
    * key is the same on every row). Null when nothing fits.
    */
-  fun title(properties: JsonObject): String? {
+  fun title(properties: JsonObject, fieldsJson: String? = null): String? {
     fun usable(v: JsonElement?): String? {
       val p = v as? JsonPrimitive ?: return null
       if (p is JsonNull || !p.isString) return null
@@ -87,14 +87,24 @@ object RelatedRows {
       if (s.isEmpty() || UUID.matches(s) || DATE_SHAPED.matches(s)) return null
       return if (s.length > 60) s.take(57) + "..." else s
     }
-    for ((k, v) in properties) {
-      if (k.lowercase() in NAME_KEYS) usable(v)?.let { return it }
+    // With the layer's field list, "first" means first in the form's order (as on iOS), not the order the
+    // stored JSON happens to have (the server's jsonb sorts keys by length, so it can change after a sync).
+    val keys = if (fieldsJson == null) properties.keys.toList() else fieldOrder(fieldsJson, properties)
+    for (k in keys) {
+      if (k.lowercase() in NAME_KEYS) usable(properties[k])?.let { return it }
     }
-    for ((k, v) in properties) {
+    for (k in keys) {
       if (k.startsWith("_")) continue
-      usable(v)?.let { return it }
+      usable(properties[k])?.let { return it }
     }
     return null
+  }
+
+  /** The layer's `FeatureField[]` order, then any other property by name. */
+  internal fun fieldOrder(fieldsJson: String, properties: JsonObject): List<String> {
+    val declared = (runCatching { kotlinx.serialization.json.Json.parseToJsonElement(fieldsJson) }.getOrNull() as? JsonArray)
+      ?.mapNotNull { ((it as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull }.orEmpty()
+    return declared + properties.keys.filter { it !in declared }.sorted()
   }
 
   private val NAME_KEYS = setOf("name", "title", "label", "site_name", "sitename")

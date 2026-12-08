@@ -24,13 +24,13 @@ object RecentTitles {
         if (r.op == "delete") r
         else {
           val loaded = runCatching { loader.load(FeatureRef(collectionId, r.dataLayerId, r.layerKey, r.globalId), allowLive = false) }.getOrNull()
-          r.copy(title = loaded?.let { RelatedRows.title(it.properties) })
+          r.copy(title = loaded?.let { RelatedRows.title(it.properties, it.layer.fieldsJson) })
         }
       }
     }
   }
 
   /** The same name from a draft's saved answers (a JSON object), null when none reads as a name. */
-  fun ofResponse(responseJson: String): String? =
-    (runCatching { Json.parseToJsonElement(responseJson) }.getOrNull() as? JsonObject)?.let { RelatedRows.title(it) }
+  fun ofResponse(responseJson: String, fieldsJson: String? = null): String? =
+    (runCatching { Json.parseToJsonElement(responseJson) }.getOrNull() as? JsonObject)?.let { RelatedRows.title(it, fieldsJson) }
 }
