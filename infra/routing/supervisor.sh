@@ -162,14 +162,18 @@ build() {
   # Swap the new tiles in. The service reads them at start, so it is
   # stopped for the moment the folders change.
   stop_service
-  [ -d "$TILES" ] && mv "$TILES" "$old"
-  mv "$new" "$TILES"
   mv -f "$new_tar" "$TAR"
+  # The service reads only the packed tar, and every build starts from
+  # the map extracts, never from earlier tiles, so the extracted folder
+  # is a second copy of the same data (about the size of the tar, #946).
+  # Drop it and leave an empty folder, since the serving config still
+  # names it.
+  rm -rf "$new" "$old" "$TILES"
+  mkdir -p "$TILES"
   rm -f "$LIVE_CONFIG"
-  rm -rf "$old"
   start_service
   local bytes
-  bytes=$(( $(du -sb "$TILES" 2>/dev/null | cut -f1) + $(stat -c %s "$TAR" 2>/dev/null || echo 0) ))
+  bytes=$(stat -c %s "$TAR" 2>/dev/null || echo 0)
   write_status "$id" ready "" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${bytes:-0}"
   echo "build finished" >> "$LOG"
 }

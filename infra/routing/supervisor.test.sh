@@ -86,7 +86,7 @@ echo '{"id":"req-1","regions":["us/west-virginia"],"requestedAt":"2026-11-30T00:
 wait_for 20 status_is req-1 ready && ok "builds and reports ready" || bad "builds and reports ready"
 grep -q '"tilesBytes":[0-9]' "$data/status.json" && ok "reports the tile size" || bad "reports the tile size"
 grep -q '"builtAt":"20' "$data/status.json" && ok "reports when it was built" || bad "reports when it was built"
-[[ -f "$data/tiles/2/000.gph" ]] && ok "tiles are in place" || bad "tiles are in place"
+[[ ! -e "$data/tiles/2" && -d "$data/tiles" ]] && ok "keeps no second copy of the tiles, only an empty folder" || bad "keeps no second copy of the tiles, only an empty folder"
 [[ -s "$data/tiles.tar" ]] && ok "serves from a packed extract" || bad "serves from a packed extract"
 grep -q "tile_extract\":\"$data/tiles.tar" "$data/valhalla.json" && ok "serving config points at the extract" || bad "serving config points at the extract"
 [[ -f "$data/admins.sqlite" ]] && ok "builds the admin database" || bad "builds the admin database"
@@ -97,7 +97,7 @@ echo "FAIL" > "$data/input/bad.osm.pbf"
 echo '{"id":"req-2","regions":["bad"],"requestedAt":"2026-11-30T01:00:00Z"}' > "$data/request.json"
 wait_for 20 status_is req-2 failed && ok "reports a failed build" || bad "reports a failed build"
 grep -q "bad extract" "$data/status.json" && ok "says why it failed" || bad "says why it failed"
-[[ -f "$data/tiles/2/000.gph" ]] && ok "keeps the old tiles after a failed build" || bad "keeps the old tiles after a failed build"
+[[ -s "$data/tiles.tar" ]] && ok "keeps the old tiles after a failed build" || bad "keeps the old tiles after a failed build"
 [[ ! -d "$data/tiles-new" ]] && ok "cleans up the failed build" || bad "cleans up the failed build"
 
 # 2b. A build killed for memory says so, and the status file stays valid JSON
