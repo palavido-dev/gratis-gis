@@ -237,8 +237,16 @@ d('storage hard stop against Postgres (multi mode)', () => {
       ),
     );
     const stored = results.filter((r) => r.status === 'fulfilled').length;
-    expect(stored).toBe(12);
-    expect(await usedOf(ORG_D)).toBe(48_000);
+    // 12 x 4,000 is the most that fits. While one write has its bytes in
+    // the ledger but its hold not yet released they are counted twice
+    // (storage.service.ts recordStoredSize: counted twice, never not at
+    // all), so a write racing with that moment can be refused although
+    // it would have fit once the hold is gone. That is the safe
+    // direction and the retry succeeds, so the test holds the limit and
+    // allows one such refusal instead of demanding exactly 12 (#991).
+    expect(stored).toBeGreaterThanOrEqual(11);
+    expect(stored).toBeLessThanOrEqual(12);
+    expect(await usedOf(ORG_D)).toBe(stored * 4_000);
     expect(await usedOf(ORG_D)).toBeLessThanOrEqual(50_000);
     expect(await heldOf(ORG_D)).toBe(0);
   });
