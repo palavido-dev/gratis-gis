@@ -30,7 +30,7 @@ struct SignInScreen: View {
                     .accessibilityIdentifier("signin.portal_url")
             }
             if let portal = model.portal {
-                Text("\(portal.name) (v\(portal.version))").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                Text("\(portal.name) (\(AppVersion.portalLabel(portal.version)))").font(FieldFont.secondary).foregroundStyle(Contour.muted)
             }
             Button { Task { await model.signIn() } } label: { Text("signin_button") }
                 .buttonStyle(PrimaryButtonStyle())

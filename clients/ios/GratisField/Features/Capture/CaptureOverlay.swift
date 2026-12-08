@@ -14,12 +14,7 @@ struct CaptureOverlay: View {
     var body: some View {
         ZStack {
             if model.phase == .placing {
-                Image(systemName: "plus")
-                    .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(Contour.ink)
-                    .shadow(color: .white, radius: 2)
-                    .accessibilityLabel(Text("capture_reticle"))
-                    .allowsHitTesting(false)
+                Reticle()
             }
             VStack(spacing: 0) {
                 if model.phase == .placing { topBar }

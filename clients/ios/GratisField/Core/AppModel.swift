@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import os
 import SwiftUI
 import UIKit
 
@@ -169,6 +170,8 @@ final class AppModel: ObservableObject {
     /// queued for it laid over, so a pending edit shows and a pending insert still reads. Nil when it is nowhere.
     struct LoadedRecord {
         let layer: LayerRecord
+        /// The id the copy holds it under: the tap's own, unless the lookup had to find it another way.
+        let globalId: String
         let properties: JSONValue?
         let geometry: JSONValue?
         /// Something is waiting in the outbox for it.
@@ -185,13 +188,25 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The layer a found copy belongs to, or `fallback` when that layer is not on the device.
+    nonisolated static func layer(of found: FeatureRecord, in layers: [LayerRecord], else fallback: LayerRecord) -> LayerRecord {
+        layers.first { $0.dataLayerId == found.dataLayerId && $0.layerKey == found.layerKey } ?? fallback
+    }
+
+    /// The middle of a stored shape's box, nil when there is no shape.
+    nonisolated static func center(ofGeometry text: String?) -> LatLon? {
+        guard let g = text.flatMap({ JSONValue.parse($0) }),
+              let b = GeoBounds.ofFeatures([.object(["geometry": g])]), b.count == 4 else { return nil }
+        return LatLon(lat: (b[1] + b[3]) / 2, lon: (b[0] + b[2]) / 2)
+    }
+
     func loadRecord(collectionId: String, layerId: String, globalId: String) async -> LoadedRecord? {
         let db = database
         detailsFailure = nil
         guard let slash = layerId.lastIndex(of: "/") else { return nil }
         let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
-        guard let layer = try? await db.layers(collectionId: collectionId).first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey })
-        else { return nil }
+        let allLayers = (try? await db.layers(collectionId: collectionId)) ?? []
+        guard var layer = allLayers.first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey }) else { return nil }
         let account = await self.accountScope()
         // Only this account's own unsent edits count: another account's on the same phone are neither shown nor a reason
         // to treat the record as waiting.
@@ -202,12 +217,25 @@ final class AppModel: ObservableObject {
         let readable = account.flatMap { a in collectionRow.map { a.ownsCollection($0) } } ?? false
         var cached: FeatureRecord?
         if readable { cached = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId) }
+        // The tap's layer and id found no row. The copy may hold it under another layer or another form of the id; the
+        // map draws from this copy, so a drawn point is in it somewhere.
+        if readable, cached == nil, let found = try? await db.locateFeature(collectionId: collectionId, globalId: globalId) {
+            cached = found
+            let how = found.dataLayerId != dataLayerId || found.layerKey != layerKey ? "another layer" : (found.globalId == globalId ? "same key" : "other form of the id")
+            Logger(subsystem: "org.gratisgis.field", category: "details").notice("tap id \(globalId, privacy: .public) found by fallback: \(how, privacy: .public)")
+            layer = Self.layer(of: found, in: allLayers, else: layer)
+        }
+        let resolvedId = cached?.globalId ?? globalId
         var feature = cached.flatMap { JSONValue.parse($0.featureJson) }
         // A live collection keeps no records on the device: ask the portal for the one that was tapped.
         if feature == nil, rows.isEmpty, let client {
             feature = await fetchLiveFeature(client, dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId)
         }
-        if rows.isEmpty && feature == nil { return nil }
+        if rows.isEmpty && feature == nil {
+            // Say where it was looked for, so a report of this names the cause.
+            if let why = detailsFailure { detailsFailure = why + (readable ? " Not in this phone's copy either." : " No copy of this collection on this phone is yours.") }
+            return nil
+        }
         var props = feature?["properties"]?.objectValue ?? [:]
         var geometry = feature?["geometry"]
         // Oldest first, so a later row's answers win.
@@ -215,7 +243,7 @@ final class AppModel: ObservableObject {
             if let changed = row.propertiesJson.flatMap({ JSONValue.parse($0) })?.objectValue { for (k, v) in changed { props[k] = v } }
             if let g = row.geometryJson.flatMap({ JSONValue.parse($0) }) { geometry = g }
         }
-        return LoadedRecord(layer: layer, properties: .object(props), geometry: geometry, queued: !rows.isEmpty,
+        return LoadedRecord(layer: layer, globalId: resolvedId, properties: .object(props), geometry: geometry, queued: !rows.isEmpty,
                             observationId: feature?["properties"]?["_observation_id"]?.stringValue)
     }
 
@@ -304,9 +332,9 @@ final class AppModel: ObservableObject {
             details: { [weak self] collectionId, layerId, globalId in
                 guard let self, let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else { return nil }
                 let fields = await FeatureReadout.fields(layer: record.layer, properties: record.properties, db: db, engine: engine)
-                var built = FeatureDetails.build(globalId: globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
+                var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
-                built.layerId = layerId
+                built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
                 if let scope = await self.accountScope() {
                     let collectionRow = try? await db.collection(id: collectionId)
                     let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
@@ -327,7 +355,7 @@ final class AppModel: ObservableObject {
                     throw FormEngineError(message: "This feature is no longer on the device.")
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
-                                       globalId: globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
+                                       globalId: record.globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
                                        baseObservationId: record.observationId)
                 try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             },
@@ -339,7 +367,7 @@ final class AppModel: ObservableObject {
                 }
                 // The record as the form opens: its answers, without the service columns.
                 let original = (record.properties?.objectValue ?? [:]).filter { !$0.key.hasPrefix("_") }
-                let setup = FormCaptureSetup(collection: collection, layer: record.layer, scope: scope, featureId: globalId, geometry: record.geometry, fix: nil,
+                let setup = FormCaptureSetup(collection: collection, layer: record.layer, scope: scope, featureId: record.globalId, geometry: record.geometry, fix: nil,
                                              editing: FormEditContext(original: original, baseObservationId: record.observationId))
                 return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
             },
@@ -354,7 +382,7 @@ final class AppModel: ObservableObject {
                     throw FormEngineError(message: "This feature is no longer on the device.")
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "update", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
-                                       globalId: globalId, geometry: shape, properties: .object([:]), schemaHash: record.layer.schemaHash, scope: scope,
+                                       globalId: record.globalId, geometry: shape, properties: .object([:]), schemaHash: record.layer.schemaHash, scope: scope,
                                        baseObservationId: record.observationId)
                 try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             },
@@ -364,7 +392,8 @@ final class AppModel: ObservableObject {
                 let rows = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }
                 return rows.map { row in
                     let label = layers.first(where: { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey })?.label
-                    return DraftSummary(id: row.id, layerLabel: label, updatedAt: row.updatedAt)
+                    let at = Self.center(ofGeometry: row.geometryJson)
+                    return DraftSummary(id: row.id, layerLabel: label, updatedAt: row.updatedAt, center: at)
                 }
             },
             resumeDraft: { [weak self] id in
