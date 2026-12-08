@@ -164,16 +164,16 @@ final class AppModel: ObservableObject {
                 }
                 var props = queued?.propertiesJson.flatMap { JSONValue.parse($0) }
                 var geometry = queued?.geometryJson.flatMap { JSONValue.parse($0) }
-                if queued == nil || props == nil {
-                    guard let row = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId),
-                          let feature = JSONValue.parse(row.featureJson) else { return queued == nil ? nil : FeatureDetails.build(
-                            globalId: globalId, layerLabel: layer.label, fieldsJson: layer.fieldsJson, properties: nil, geometry: geometry,
-                            queued: true, lastEditedAt: queued?.queuedAt) }
-                    props = feature["properties"]
-                    geometry = geometry ?? feature["geometry"]
+                if props == nil || geometry == nil {
+                    let row = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
+                    let feature = row.flatMap { JSONValue.parse($0.featureJson) }
+                    if queued == nil && feature == nil { return nil }
+                    props = props ?? feature?["properties"]
+                    geometry = geometry ?? feature?["geometry"]
                 }
-                return FeatureDetails.build(globalId: globalId, layerLabel: layer.label, fieldsJson: layer.fieldsJson, properties: props,
-                                            geometry: geometry, queued: queued != nil, lastEditedAt: queued?.queuedAt)
+                let fields = await FeatureReadout.fields(layer: layer, properties: props, db: db, engine: engine)
+                return FeatureDetails.build(globalId: globalId, layerLabel: layer.label, fieldsJson: layer.fieldsJson, fields: fields,
+                                            properties: props, geometry: geometry, queued: queued != nil)
             },
             drafts: { [weak self] collectionId in
                 guard let self, let scope = await self.accountScope() else { return [] }

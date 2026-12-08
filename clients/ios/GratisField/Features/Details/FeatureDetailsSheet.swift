@@ -83,6 +83,8 @@ struct FeatureDetailsSheet: View {
 
     private var lastEdited: String? {
         guard let stamp = details.lastEditedAt, let date = DraftSummary.date(stamp) else { return nil }
-        return String(format: String(localized: "details_last_edited"), date.formatted(date: .abbreviated, time: .shortened))
+        let when = date.formatted(date: .abbreviated, time: .shortened)
+        if let by = details.lastEditedBy { return String(format: String(localized: "details_last_edited_by"), by, when) }
+        return String(format: String(localized: "details_last_edited"), when)
     }
 }

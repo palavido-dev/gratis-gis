@@ -20,24 +20,39 @@ struct FeatureDetails: Equatable {
     var fields: [DetailField]
     /// Waiting in the outbox, not on the portal yet.
     var queued: Bool
-    /// ISO time the record was last changed on this phone or the portal, when known.
+    /// "Last edited ..." line parts: the time the record was last edited (else created) and, when it is a name and not
+    /// an id, who did it. Read from `_edited_at` / `_created_at`, as Android does; nil for a record not yet sent.
     var lastEditedAt: String?
+    var lastEditedBy: String?
 
-    /// Property names that are plumbing, not answers.
+    /// Property names that are plumbing, not answers (used only when no form can read the record).
     static let hiddenKeys: Set<String> = ["gps_accuracy_m", "gps_below_requirement", "global_id", "globalid", "objectid", "id"]
 
-    /// The feature's own name: a field called name, title or label, else the first text value, else the layer name.
-    static func title(properties: [String: JSONValue], order: [String], layerLabel: String) -> String {
-        for wanted in ["name", "title", "label"] {
-            if let key = order.first(where: { $0.lowercased() == wanted }), let text = text(properties[key]), !text.isEmpty { return text }
+    private static let nameKeys: Set<String> = ["name", "title", "label", "site_name", "sitename"]
+
+    /// A short name for a feature from its own values (Android `RelatedRows.title`): a field called name, title, label,
+    /// site_name or sitename, else the first text value. System keys (leading underscore), non-text values and GUIDs
+    /// never name it; more than 60 characters are cut to 57 and "...".
+    static func title(properties: [String: JSONValue], order: [String]) -> String? {
+        func usable(_ v: JSONValue?) -> String? {
+            guard case .string(let raw)? = v else { return nil }
+            let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if s.isEmpty || isGuid(s) { return nil }
+            return s.count > 60 ? String(s.prefix(57)) + "..." : s
         }
-        for key in order {
-            if case .string(let s)? = properties[key], !s.trimmingCharacters(in: .whitespaces).isEmpty, !isDateLike(s) { return s }
+        for key in order where nameKeys.contains(key.lowercased()) {
+            if let t = usable(properties[key]) { return t }
         }
-        return layerLabel
+        for key in order where !key.hasPrefix("_") {
+            if let t = usable(properties[key]) { return t }
+        }
+        return nil
     }
 
-    private static func isDateLike(_ s: String) -> Bool { s.count >= 10 && s.prefix(4).allSatisfy(\.isNumber) && s.dropFirst(4).first == "-" }
+    /// 32 to 36 hex digits and dashes, Android's `UUID` rule for a key that is the same on every row.
+    static func isGuid(_ s: String) -> Bool {
+        (32...36).contains(s.count) && s.allSatisfy { $0.isHexDigit || $0 == "-" }
+    }
 
     static func text(_ v: JSONValue?) -> String? {
         switch v {
@@ -48,27 +63,42 @@ struct FeatureDetails: Equatable {
         }
     }
 
-    /// `fieldsJson` is the layer's `FeatureField[]`: its order gives the field order and `label` the display name.
-    static func build(globalId: String, layerLabel: String, fieldsJson: String, properties: JSONValue?, geometry: JSONValue?,
-                      queued: Bool, lastEditedAt: String?) -> FeatureDetails {
-        let props = properties?.objectValue ?? [:]
-        var order: [String] = []
+    /// Field order: the layer's `FeatureField[]` order, then any other property by name.
+    static func order(fieldsJson: String, properties: [String: JSONValue]) -> [String] {
+        var order = (JSONValue.parse(fieldsJson)?.arrayValue ?? []).compactMap { $0["name"]?.stringValue }
+        for key in properties.keys.sorted() where !order.contains(key) { order.append(key) }
+        return order
+    }
+
+    /// Labelled values straight from the stored properties, for a record whose form cannot be read (a form not on the
+    /// device, too new for this build). The layer's labels and order; empty and plumbing values left out.
+    static func plainFields(fieldsJson: String, properties: [String: JSONValue]) -> [DetailField] {
         var labels: [String: String] = [:]
         for f in JSONValue.parse(fieldsJson)?.arrayValue ?? [] {
             guard let name = f["name"]?.stringValue else { continue }
-            order.append(name)
             let label = f["label"]?.stringValue ?? ""
             labels[name] = label.trimmingCharacters(in: .whitespaces).isEmpty ? name : label
         }
-        for key in props.keys.sorted() where !order.contains(key) { order.append(key) }
-        let shown = order.filter { !hiddenKeys.contains($0.lowercased()) && !$0.hasPrefix("_") }
-        let fields = shown.compactMap { key -> DetailField? in
-            guard let value = text(props[key]), !value.isEmpty else { return nil }
-            return DetailField(label: labels[key] ?? key, value: value)
+        return order(fieldsJson: fieldsJson, properties: properties)
+            .filter { !hiddenKeys.contains($0.lowercased()) && !$0.hasPrefix("_") }
+            .compactMap { key in
+                guard let value = text(properties[key]), !value.isEmpty else { return nil }
+                return DetailField(label: labels[key] ?? key, value: value)
+            }
+    }
+
+    static func build(globalId: String, layerLabel: String, fieldsJson: String, fields: [DetailField], properties: JSONValue?,
+                      geometry: JSONValue?, queued: Bool) -> FeatureDetails {
+        let props = properties?.objectValue ?? [:]
+        func str(_ key: String) -> String? {
+            guard case .string(let s)? = props[key] else { return nil }
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : t
         }
-        return FeatureDetails(globalId: globalId, title: title(properties: props, order: shown, layerLabel: layerLabel),
+        let by = (str("_edited_by") ?? str("_created_by")).flatMap { isGuid($0) ? nil : $0 }
+        return FeatureDetails(globalId: globalId, title: title(properties: props, order: order(fieldsJson: fieldsJson, properties: props)) ?? layerLabel,
                               subtitle: layerLabel, coordinates: pointText(geometry), fields: fields, queued: queued,
-                              lastEditedAt: lastEditedAt)
+                              lastEditedAt: str("_edited_at") ?? str("_created_at"), lastEditedBy: by)
     }
 
     static func pointText(_ geometry: JSONValue?) -> String? {
