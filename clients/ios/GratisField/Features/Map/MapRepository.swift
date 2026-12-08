@@ -48,6 +48,12 @@ final class MapRepository {
         // A feature deleted on this phone leaves the map at once, before the delete reaches the portal.
         let deleted = Set(((try? await db.queuedRows(collectionId: collectionId)) ?? [])
             .filter { $0.op == "delete" && $0.ownerUserId == account.userId && $0.portal == account.portal }.map(\.globalId))
+        // A shape moved on this phone draws where it was moved to, before the portal has it.
+        var moved: [String: JSONValue] = [:]
+        for row in ((try? await db.queuedRows(collectionId: collectionId)) ?? []).sorted(by: { $0.queuedAt < $1.queuedAt })
+        where row.op == "update" && row.ownerUserId == account.userId && row.portal == account.portal {
+            if let g = row.geometryJson.flatMap({ JSONValue.parse($0) }) { moved[row.globalId] = g }
+        }
         var geoJson: [String: String] = [:]
         var sampled: [JSONValue] = []
         // Never downloaded (only provisioned for capture): the layers draw from the portal's tiles, not the database.
@@ -56,7 +62,13 @@ final class MapRepository {
             let stored = live ? [] : ((try? await db.features(collectionId: collectionId, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey)) ?? [])
             let rows = stored.filter { !deleted.contains($0.globalId) }
             let pending = queued.filter { $0.dataLayerId == spec.dataLayerId && $0.layerKey == spec.layerKey }
-            geoJson[spec.id] = Self.featureCollection(rows.map { Self.withGlobalId($0.featureJson, $0.globalId) } + pending.compactMap(Self.pendingFeature))
+            var texts: [String] = []
+            for row in rows {
+                let withId = Self.withGlobalId(row.featureJson, row.globalId)
+                texts.append(Self.withGeometry(withId, moved[row.globalId]))
+            }
+            texts += pending.compactMap(Self.pendingFeature)
+            geoJson[spec.id] = Self.featureCollection(texts)
             if sampled.count < Self.boundsSample {
                 for row in rows.prefix(Self.boundsSample - sampled.count) {
                     if let f = JSONValue.parse(row.featureJson) { sampled.append(f) }
@@ -184,6 +196,13 @@ final class MapRepository {
     }
 
     /// Joins stored Feature texts into one FeatureCollection without re-parsing them.
+    /// The feature with this shape in place of its own, or as it is when there is none (or it cannot be read).
+    static func withGeometry(_ featureJson: String, _ geometry: JSONValue?) -> String {
+        guard let geometry, case .object(var feature)? = JSONValue.parse(featureJson) else { return featureJson }
+        feature["geometry"] = geometry
+        return JSONValue.object(feature).jsonString
+    }
+
     /// A queued insert as a GeoJSON Feature, or nil when it carries no shape.
     static func pendingFeature(_ row: QueueRecord) -> String? {
         guard let geometry = row.geometryJson.flatMap({ JSONValue.parse($0) }) else { return nil }

@@ -116,6 +116,9 @@ struct MapScreen: View {
     @State private var showDrafts = false
     @State private var shown: DetailsPhase?
     @State private var editRequest: FeatureDetails?
+    @State private var moveRequest: FeatureDetails?
+    /// A feature's shape being moved, and which feature it is.
+    @State private var moving: MoveSession?
     @State private var detailsTap = 0
     @State private var showMore = false
     @State private var moreChoice: MoreChoice?
@@ -157,8 +160,11 @@ struct MapScreen: View {
                                  onFeatureTap: { layerId, globalId in openDetails(layerId: layerId, globalId: globalId) }) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
-                    if let capture, let support {
+                    if let capture, let support, moving == nil {
                         CaptureOverlay(model: capture, location: support.location, center: model.center)
+                    }
+                    if let session = moving {
+                        MoveOverlay(model: session.model, center: model.center, onDone: { finishMove(session) }, onCancel: { moving = nil })
                     }
                     VStack(spacing: Spacing.s8) {
                         if content.onlineOnly {
@@ -283,7 +289,20 @@ struct MapScreen: View {
         }
         .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } }), onDismiss: {
             // The form opens once the sheet has left, so a cover is never presented over one that is still leaving.
-            guard let details = editRequest, let support, case .ready(let content) = model.state, let layerId = details.layerId else { return }
+            guard let support, case .ready(let content) = model.state else { return }
+            if let details = moveRequest, let layerId = details.layerId {
+                moveRequest = nil
+                Task {
+                    captureError = nil
+                    if let m = await support.makeMove(content.collectionId, layerId, details.globalId) {
+                        moving = MoveSession(model: m, layerId: layerId, globalId: details.globalId)
+                    } else {
+                        captureError = String(localized: "details_missing")
+                    }
+                }
+                return
+            }
+            guard let details = editRequest, let layerId = details.layerId else { return }
             editRequest = nil
             Task {
                 captureError = nil
@@ -293,7 +312,7 @@ struct MapScreen: View {
             switch phase {
             case .found(let details):
                 FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) },
-                                    onEdit: { editRequest = details; shown = nil })
+                                    onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil })
                     .presentationDetents([.medium, .large])
             case .loading, .missing:
                 VStack(spacing: Spacing.s16) {
@@ -331,7 +350,7 @@ struct MapScreen: View {
 
     /// A tap on a feature, unless a new one is being placed (the map is for placing then).
     private func openDetails(layerId: String, globalId: String) {
-        guard capture?.phase == .idle || capture == nil, let support, case .ready(let content) = model.state else { return }
+        guard moving == nil, capture?.phase == .idle || capture == nil, let support, case .ready(let content) = model.state else { return }
         detailsTap += 1
         let mine = detailsTap
         shown = .loading
@@ -430,7 +449,24 @@ struct MapScreen: View {
         locationHold = nil
     }
 
+    /// Save the moved shape once the engine accepts it, then draw the map with it.
+    private func finishMove(_ session: MoveSession) {
+        guard let support, case .ready(let content) = model.state else { return }
+        Task {
+            guard let shape = await session.model.finish() else { return }
+            do {
+                try await support.saveMove(content.collectionId, session.layerId, session.globalId, shape)
+                moving = nil
+                support.syncSoon()
+                await model.reloadContent()
+            } catch {
+                captureError = error.localizedDescription
+            }
+        }
+    }
+
     private var sketchJSON: String {
+        if let m = moving?.model { return CaptureSketch.moving(m.edit.kind, m.edit.vertices, picked: m.edit.selected) }
         guard let capture, let t = capture.template else { return CaptureSketch.empty }
         return CaptureSketch.geoJSON(t.kind, capture.vertices)
     }
@@ -476,6 +512,10 @@ struct CaptureSupport {
     let delete: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> Void
     /// The form to edit a feature's answers (sent, or still in the outbox).
     let makeEdit: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> FormCaptureModel
+    /// The model for moving a feature's shape, nil when it has none that can be moved.
+    let makeMove: @MainActor (_ collectionId: String, _ layerId: String, _ globalId: String) async -> MoveModel?
+    /// Queue the new shape of a feature (sent, or still in the outbox).
+    let saveMove: (_ collectionId: String, _ layerId: String, _ globalId: String, _ geometry: JSONValue) async throws -> Void
     /// This account's unfinished features on the collection, newest first.
     let drafts: (String) async -> [DraftSummary]
     /// The form for a saved draft, with its answers, shape and fix.
@@ -854,6 +894,13 @@ struct MapMoreSheet: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+/// A shape being moved: its model and the feature it belongs to.
+struct MoveSession {
+    let model: MoveModel
+    let layerId: String
+    let globalId: String
 }
 
 struct DetailsItem: Identifiable { let details: FeatureDetails; var id: String { details.globalId } }
