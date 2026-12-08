@@ -17,8 +17,10 @@ import { withFileLock } from './file-lock.js';
  * Some migrations change cluster-wide state (ALTER ROLE sets the app
  * role's statement_timeout). Each pg spec migrates its own database,
  * but parallel Jest workers on one server then update the same role
- * row and one fails with "tuple concurrently updated". Migrations run
- * one suite at a time under this lock.
+ * row and one fails with "tuple concurrently updated". Only those
+ * migrations run under this lock, one suite at a time. Locking the
+ * whole run made every pg spec queue behind the others (47 specs by
+ * 167 migrations), and a late one timed out waiting.
  */
 // Under the package's own node_modules cache rather than the shared
 // system temp dir, so no other user can create or swap the lock.
@@ -66,7 +68,12 @@ export function applyTestMigrations(
   range: { upTo?: string; from?: string } = {},
 ): void {
   mkdirSync(LOCK_DIR, { recursive: true, mode: 0o700 });
-  withFileLock(MIGRATION_LOCK, () => applyAll(url, migrationsDir, range));
+  applyAll(url, migrationsDir, range);
+}
+
+/** True when a migration changes roles or server settings, which Postgres keeps once per cluster. */
+export function changesClusterState(sql: string): boolean {
+  return /\b(?:ALTER|CREATE|DROP)\s+(?:ROLE|USER)\b|\bALTER\s+SYSTEM\b/i.test(sql);
 }
 
 function applyAll(
@@ -83,14 +90,14 @@ function applyAll(
     const file = join(migrationsDir, dir, 'migration.sql');
     let sql = readFileSync(file, 'utf8');
     if (dir.startsWith('20260508081000')) sql = rewritePartitionMigration(sql);
-    const result = spawnSync('psql', [url, '-v', 'ON_ERROR_STOP=1'], {
-      input: sql,
-      encoding: 'utf8',
-    });
+    const run = () =>
+      spawnSync('psql', [url, '-v', 'ON_ERROR_STOP=1'], {
+        input: sql,
+        encoding: 'utf8',
+      });
+    const result = changesClusterState(sql) ? withFileLock(MIGRATION_LOCK, run) : run();
     if (result.status !== 0) {
-      throw new Error(
-        `migration ${dir} failed\n${result.stderr}\n${result.stdout}`,
-      );
+      throw new Error(`migration ${dir} failed\n${result.stderr}\n${result.stdout}`);
     }
   }
 }
