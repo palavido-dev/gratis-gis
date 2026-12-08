@@ -186,7 +186,12 @@ final class AppModel: ObservableObject {
         let rows = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter {
             $0.globalId == globalId && $0.dataLayerId == dataLayerId && $0.layerKey == layerKey && $0.op != "delete"
         }
-        let cached = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
+        // Another account's downloaded copy is not read; the portal answers for it below.
+        let account = await self.accountScope()
+        let collectionRow = try? await db.collection(id: collectionId)
+        let readable = account.flatMap { a in collectionRow.map { a.ownsCollection($0) } } ?? false
+        var cached: FeatureRecord?
+        if readable { cached = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId) }
         var feature = cached.flatMap { JSONValue.parse($0.featureJson) }
         // A live collection keeps no records on the device: ask the portal for the one that was tapped.
         if feature == nil, rows.isEmpty, let client,
