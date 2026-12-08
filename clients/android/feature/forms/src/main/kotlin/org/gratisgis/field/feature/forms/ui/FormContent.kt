@@ -258,6 +258,7 @@ private fun QuestionBody(
         showImages = true,
         secondaryText = stringResource(R.string.form_add_photo_gallery),
         onSecondary = { cb.onPickPhoto(path) },
+        full = ids.size >= (q.maxCount ?: 1).coerceAtLeast(1),
       )
     }
     QuestionKind.SIGNATURE, QuestionKind.AUDIO, QuestionKind.FILE -> if (cb.filesWebOnly) {

@@ -62,4 +62,5 @@
     <string name="form_entry_remove_message">L’entrée et tout son contenu, photos comprises, est supprimé de ce formulaire.</string>
     <string name="form_date_a11y">%1$s, date : %2$s</string>
     <string name="form_time_a11y">%1$s, heure : %2$s</string>
+    <string name="form_photo_limit">Certaines photos n’ont pas été ajoutées : cette question a atteint sa limite.</string>
 </resources>

@@ -250,16 +250,28 @@ class FeatureEditViewModel(
   }
 
   /** A picture chosen from the gallery for a photo question: shrunk and stored like a camera photo. */
-  fun addGalleryPhoto(questionKey: String, uri: android.net.Uri) {
+  fun addGalleryPhotos(questionKey: String, uris: List<android.net.Uri>) {
     val feature = loaded ?: return
     touched = true
     viewModelScope.launch {
       try {
-        val row = GalleryPhotoImporter(PhotoSaver(app.blobStore))
-          .import(app.contentResolver, photoTarget(questionKey), feature.account, uri)
-        app.photoResults.add(questionKey, row.id)
-      } catch (_: UnreadablePhotoException) {
-        _state.update { it.copy(message = app.getString(org.gratisgis.field.feature.forms.R.string.form_photo_unreadable)) }
+        val importer = GalleryPhotoImporter(PhotoSaver(app.blobStore))
+        // A photo question holds its author's maxCount (one when unset), counting what the record already has.
+        val cap = photoRoom(questionKey)
+        val room = cap?.let { (it - app.photoResults.photos.value[questionKey].orEmpty().size).coerceAtLeast(0) }
+        val take = if (room == null) uris.take(GalleryPhotoImporter.MAX_PICK) else uris.take(room)
+        if (room != null && uris.size > room) {
+          _state.update { it.copy(message = app.getString(org.gratisgis.field.feature.forms.R.string.form_photo_limit)) }
+        }
+        // One unreadable picture does not stop the rest of a multi-pick.
+        for (uri in take) {
+          try {
+            val row = importer.import(app.contentResolver, photoTarget(questionKey), feature.account, uri)
+            app.photoResults.add(questionKey, row.id)
+          } catch (_: UnreadablePhotoException) {
+            _state.update { it.copy(message = app.getString(org.gratisgis.field.feature.forms.R.string.form_photo_unreadable)) }
+          }
+        }
       } catch (t: Throwable) {
         _state.update { it.copy(message = t.message ?: t.toString()) }
       }
@@ -273,7 +285,14 @@ class FeatureEditViewModel(
     layerKey = ref.layerKey,
     globalId = ref.globalId,
     questionKey = questionKey,
+    maxPhotos = photoRoom(questionKey),
   )
+
+  /** How many more photos question [questionKey] takes (its cap less what the record already has), or null for no cap. */
+  private fun photoRoom(questionKey: String): Int? {
+    val cap = _state.value.model?.photoCap(questionKey) ?: return null
+    return (cap - existingPhotos[questionKey].orEmpty().size).coerceAtLeast(0)
+  }
 
   /** A photo question's answer is what the record already has, then the photos taken now. */
   private suspend fun applyPhotos(s: FormSession, held: Map<String, List<String>>) {

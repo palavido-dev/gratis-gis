@@ -48,6 +48,11 @@ object GalleryExif {
  */
 class GalleryPhotoImporter(private val saver: PhotoSaver) {
 
+  companion object {
+    /** Most pictures taken from one multi-pick; a guard against a whole camera roll. */
+    const val MAX_PICK = 50
+  }
+
   suspend fun import(
     resolver: ContentResolver,
     target: PhotoTarget,

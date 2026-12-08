@@ -434,6 +434,7 @@ class FormCaptureViewModel(
     layerKey = layer.layerKey,
     globalId = _state.value.draftId,
     questionKey = questionKey,
+    maxPhotos = _state.value.model?.photoCap(questionKey),
   )
 
   /** Make each photo question's answer the holder's list for it. */
@@ -503,15 +504,27 @@ class FormCaptureViewModel(
   }
 
   /** A picture chosen from the gallery for a photo question: shrunk and stored like a camera photo. */
-  fun addGalleryPhoto(questionKey: String, uri: Uri) {
+  fun addGalleryPhotos(questionKey: String, uris: List<Uri>) {
     viewModelScope.launch {
       try {
         val owner = scope ?: error("Signed out")
-        val row = GalleryPhotoImporter(PhotoSaver(app.blobStore))
-          .import(getApplication<Application>().contentResolver, photoTarget(questionKey), owner, uri)
-        app.photoResults.add(questionKey, row.id)
-      } catch (_: UnreadablePhotoException) {
-        _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_photo_unreadable)) }
+        val importer = GalleryPhotoImporter(PhotoSaver(app.blobStore))
+        // A photo question holds its author's maxCount (one when unset), as the web form does.
+        val cap = _state.value.model?.photoCap(questionKey)
+        val room = cap?.let { (it - app.photoResults.photos.value[questionKey].orEmpty().size).coerceAtLeast(0) }
+        val take = if (room == null) uris.take(GalleryPhotoImporter.MAX_PICK) else uris.take(room)
+        if (room != null && uris.size > room) {
+          _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_photo_limit)) }
+        }
+        // One unreadable picture does not stop the rest of a multi-pick.
+        for (uri in take) {
+          try {
+            val row = importer.import(getApplication<Application>().contentResolver, photoTarget(questionKey), owner, uri)
+            app.photoResults.add(questionKey, row.id)
+          } catch (_: UnreadablePhotoException) {
+            _state.update { it.copy(message = getApplication<Application>().getString(FormsR.string.form_photo_unreadable)) }
+          }
+        }
       } catch (t: Throwable) {
         _state.update { it.copy(message = t.message ?: t.toString()) }
       }

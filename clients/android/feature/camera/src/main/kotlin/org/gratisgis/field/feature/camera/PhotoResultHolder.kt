@@ -90,6 +90,8 @@ data class PhotoTarget(
   val questionKey: String,
   /** Burn time, accuracy and coordinates into the picture (the layer asks for it). */
   val stamp: Boolean = false,
+  /** The most photos this question may hold, or null for no cap. */
+  val maxPhotos: Int? = null,
 )
 
 /**
