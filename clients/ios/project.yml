@@ -78,7 +78,29 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/GratisField.app/GratisField"
         BUNDLE_LOADER: "$(TEST_HOST)"
+  # Scripted taps through the real app in the simulator, against the fixture portal (ci/fixture-portal.mjs).
+  # Not part of the GratisField scheme: it needs the portal running, so only the GratisFieldUI scheme runs it.
+  GratisFieldUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: GratisFieldUITests
+    dependencies:
+      - target: GratisField
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.gratisgis.field.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: GratisField
 schemes:
+  GratisFieldUI:
+    build:
+      targets:
+        GratisField: all
+        GratisFieldUITests: [test]
+    test:
+      targets:
+        - GratisFieldUITests
   GratisField:
     build:
       targets:

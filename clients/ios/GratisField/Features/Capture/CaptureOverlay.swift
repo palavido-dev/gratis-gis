@@ -47,7 +47,11 @@ struct CaptureOverlay: View {
         .onChange(of: model.stream) { mode in
             UIApplication.shared.isIdleTimerDisabled = mode == .running || settings.keepScreenOn
         }
-        .sheet(isPresented: Binding(get: { model.phase == .pickTemplate }, set: { if !$0 { model.cancel() } })) {
+        .sheet(isPresented: Binding(get: { model.phase == .pickTemplate }, set: { shown in
+            // Only a dismissal by the person (swipe down) cancels. Choosing a layer also closes the sheet, because the phase moves
+            // on to placing, and newer iOS reports that close to this setter too: cancelling then threw the choice away.
+            if !shown && model.phase == .pickTemplate { model.cancel() }
+        })) {
             TemplatePicker(model: model).presentationDetents([.medium])
         }
         .alert(String(localized: "capture_accuracy_title"), isPresented: Binding(get: { model.accuracyWarning != nil }, set: { _ in })) {

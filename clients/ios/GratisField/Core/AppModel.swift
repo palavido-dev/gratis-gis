@@ -479,6 +479,11 @@ final class AppModel: ObservableObject {
 
     /// The app's own wiring: the Keychain store, the system sign-in sheet.
     static func live() -> AppModel {
+        #if DEBUG
+        // The simulator UI tests (clients/ios/GratisFieldUITests) launch with GG_UITEST=1. Debug builds only: the
+        // TestFlight archive is a Release build, so none of this is in the app people install.
+        if UITestSeam.isActive { return UITestSeam.makeModel() }
+        #endif
         let store = KeychainTokenStore()
         store.wipeOnFreshInstall()
         do {
