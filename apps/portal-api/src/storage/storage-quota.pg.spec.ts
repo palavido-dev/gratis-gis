@@ -237,6 +237,9 @@ d('storage hard stop against Postgres (multi mode)', () => {
       ),
     );
     const stored = results.filter((r) => r.status === 'fulfilled').length;
+    // 12 x 4,000 is the most that fits. recordStoredSize writes the ledger
+    // and drops the hold in one transaction, so a write racing with a
+    // finishing one never sees its bytes twice (#991).
     expect(stored).toBe(12);
     expect(await usedOf(ORG_D)).toBe(48_000);
     expect(await usedOf(ORG_D)).toBeLessThanOrEqual(50_000);
@@ -357,6 +360,38 @@ d('storage hard stop against Postgres (multi mode)', () => {
     expect(await heldOf(ORG_B)).toBe(1_000);
     await quota.release(ORG_B, key);
     await quota.release(ORG_B, K.r400);
+  });
+
+  it('the ledger write and the hold release land together, never one without the other (#991)', async () => {
+    await setLimit(ORG_C, (await usedOf(ORG_C)) + 100_000);
+    const signed = await storage.presignUpload('item-file', { orgId: ORG_C }, 'text/plain', 700);
+    s3.put(signed.key, Buffer.alloc(700));
+    await storage.settleUpload(signed.key, { orgId: ORG_C }, 700);
+    expect(await heldOf(ORG_C)).toBe(700);
+    // Lock the hold row so the release has to wait. While it waits the
+    // ledger write must not be visible yet: the two commit together, so no
+    // moment shows the bytes both in the ledger and in the hold. (With the
+    // old two-step code the ledger row committed first and this fails.)
+    const locker = await pool.connect();
+    let finish: Promise<void> | undefined;
+    try {
+      await locker.query('BEGIN');
+      await locker.query(
+        'SELECT 1 FROM org_storage_hold WHERE org_id = $1 AND key = $2 FOR UPDATE',
+        [ORG_C, signed.key],
+      );
+      const usedBefore = await usedOf(ORG_C);
+      finish = storage.recordStoredSize(signed.key, { orgId: ORG_C }, 700);
+      await new Promise((r) => setTimeout(r, 500));
+      expect(await heldOf(ORG_C)).toBe(700);
+      expect(await usedOf(ORG_C)).toBe(usedBefore);
+    } finally {
+      await locker.query('COMMIT');
+      locker.release();
+    }
+    await finish;
+    expect(await heldOf(ORG_C)).toBe(0);
+    expect(await usedOf(ORG_C)).toBeGreaterThanOrEqual(700);
   });
 
   it('a second settle after the ledger has the bytes never refuses, even over the limit', async () => {

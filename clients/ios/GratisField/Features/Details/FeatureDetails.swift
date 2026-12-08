@@ -26,6 +26,8 @@ struct FeatureDetails: Equatable {
     var lastEditedBy: String?
     /// This account may delete it: the layer takes edits and, when it limits edits to a person's own rows, it is theirs.
     var canDelete = false
+    /// This account may change its answers.
+    var canEdit = false
     /// `dataLayerId/layerKey` of the layer it is on, for the actions on the sheet.
     var layerId: String?
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { compareKindOf, compareOpsFor, compileCompare, parseTypedNumber, parseTypedYear } from './filter-compare';
-import { filterDateDay } from './filter-date';
+import { filterDateDay, storedDay } from './filter-date';
 import { matchesFilter } from './filter-match';
 import { resolveSourceScope } from './source-scope';
 import type { AppDataSource, CrossFilterSelection } from './custom-app';
@@ -139,6 +139,34 @@ describe('what the compiled clauses mean against rows (#852)', () => {
     expect(filterDateDay('2024-02-30')).toBeNull();
     expect(filterDateDay('15000')).toBeNull();
     expect(filterDateDay(5)).toBeNull();
+  });
+});
+
+describe('stored dates and early years agree across evaluators (#950)', () => {
+  const hits = (stored: unknown) =>
+    matchesFilter(
+      { opened: stored },
+      { combinator: 'all', clauses: [{ field: 'opened', op: '>=', value: '2024-01-01' }] },
+    );
+
+  it('reads a stored day by shape only, as the engine SQL does', () => {
+    expect(storedDay('2024-02-30')).toBe('2024-02-30');
+    expect(storedDay('2024-05-01T09:30:00Z')).toBe('2024-05-01');
+    expect(storedDay(' 2024-05-01')).toBeNull();
+    expect(storedDay('abcd-ef-gh')).toBeNull();
+    expect(storedDay(20240501)).toBeNull();
+  });
+
+  it('matches a stored impossible day and skips one with a leading space', () => {
+    expect(hits('2024-02-30')).toBe(true);
+    expect(hits(' 2024-05-01')).toBe(false);
+    expect(hits('abcd-ef-gh')).toBe(false);
+  });
+
+  it('accepts a year before 100', () => {
+    expect(filterDateDay('0050-01-01')).toBe('0050-01-01');
+    expect(date('year-in', '0050')?.clauses[0]).toEqual({ field: 'opened', op: '>=', value: '0050-01-01' });
+    expect(filterDateDay('0050-02-30')).toBeNull();
   });
 });
 

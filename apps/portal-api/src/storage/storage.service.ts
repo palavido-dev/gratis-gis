@@ -522,19 +522,21 @@ export class StorageService implements OnModuleInit {
     const orgId = StorageService.ledgerOrg(key, owner);
     if (!parsed || !orgId || !isCountedKind(parsed.kind)) return;
     try {
-      await this.ledger.record({ key, orgId, kind: parsed.kind, bytes, itemId: itemId ?? null });
+      await this.ledger.recordAndReleaseHold({
+        key,
+        orgId,
+        kind: parsed.kind,
+        bytes,
+        itemId: itemId ?? null,
+      });
     } catch (err) {
       this.log.warn(
         `Usage ledger record for ${key} failed: ${err instanceof Error ? err.message : err}`,
       );
       return;
     }
-    // The bytes are in the ledger now, so the hold taken for this
-    // upload (if any) is no longer needed.
-    if (this.quota) {
-      await this.quota.release(orgId, key);
-      await this.quota.evaluateThresholds(orgId);
-    }
+    // The ledger write also dropped the upload's hold, atomically.
+    if (this.quota) await this.quota.evaluateThresholds(orgId);
   }
 
   /**

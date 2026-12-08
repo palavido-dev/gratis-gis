@@ -11,6 +11,17 @@ struct FormCaptureSetup {
     var featureId: String
     var geometry: JSONValue?
     var fix: GpsFix?
+    /// Set when an existing feature is being edited, not a new one made.
+    var editing: FormEditContext?
+}
+
+/// What an edit of an existing feature starts from.
+struct FormEditContext {
+    /// The record's answers as the form opens (service columns left out), the base for the diff.
+    var original: JSONObject
+    /// `_observation_id` of the record as read, so the portal can tell when somebody else changed it first. Nil for a
+    /// feature still in the outbox.
+    var baseObservationId: String?
 }
 
 /// A placed feature's form: which form (the layer's bound one, else the one the engine derives from the layer's
@@ -57,7 +68,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                         userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil) async throws -> FormCaptureModel {
         // The placed shape is kept before anything that can fail (a form not on the device, an engine error, the
         // engine-version gate), so a walked line is never lost to a form that would not open.
-        if draft == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
+        if draft == nil, setup.editing == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
         let (rawSchema, requiredVersion) = try await schema(for: setup.layer, db: db, engine: engine)
         let schema = try await resolvePickLists(rawSchema, db: db)
         let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine))
@@ -70,7 +81,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let controller = FormController(session: session)
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
-        if let blobs {
+        if let blobs, setup.editing == nil {
             let support = PhotoSupport(store: blobs, db: db, scope: setup.scope, collectionId: setup.collection.id,
                                        dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, featureId: setup.featureId)
             model.photos = support
@@ -81,9 +92,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             }
         }
         model.driftWarning = own != nil && SchemaDrift.drifted(captured: hash, current: setup.layer.schemaHash)
-        await controller.open(SchemaDrift.strip(saved), requiredEngineVersion: requiredVersion)
-        if controller.ready, own == nil, setup.geometry != nil { await model.persist() }
-        model.watch()
+        await controller.open(setup.editing?.original ?? SchemaDrift.strip(saved), requiredEngineVersion: requiredVersion)
+        // An edit keeps no draft: Back leaves the record as it was.
+        if setup.editing == nil {
+            if controller.ready, own == nil, setup.geometry != nil { await model.persist() }
+            model.watch()
+        }
         return model
     }
 
@@ -153,7 +167,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     }
 
     func persist() async {
-        guard !closed, controller.ready else { return }
+        guard !closed, controller.ready, setup.editing == nil else { return }
         let account = setup.scope
         let snap = controller.snapshot
         // A feature placed on the map is worth keeping even with no answers yet: it carries the place, which is
@@ -180,6 +194,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Leave with the draft written, so what was typed is kept. The camera and the like arrive later.
     func leave() async {
+        if setup.editing != nil { closed = true; return }
         sub?.cancel()
         await persistTask?.value
         await persist()
@@ -189,6 +204,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Throw the feature away: its draft and the answers. The caller has confirmed.
     func discard() async {
         closed = true
+        if setup.editing != nil { return }
         sub?.cancel()
         await persistTask?.value
         await photos?.deleteAll()
@@ -205,6 +221,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         defer { saving = false }
         guard let outcome = await controller.submit() else { return false }
         guard case .valid(_, let properties, let blobs) = outcome else { return false }
+        if let editing = setup.editing { return await submitEdit(editing, properties) }
         do {
             // Files for a question the engine pruned (it was hidden) are not part of the record.
             await photos?.deleteQuestionFiles(notIn: Set(blobs.values.flatMap { $0 }))
@@ -224,6 +241,31 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         } catch {
             closed = false
             watch()
+            message = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Queue an update holding only what the edit changed (Android `FeatureEditViewModel.submit`). A cleared answer goes
+    /// as an explicit null; nothing changed says so and queues nothing.
+    private func submitEdit(_ editing: FormEditContext, _ properties: JSONObject) async -> Bool {
+        let session = controller.session
+        let isAnswer = EditDiff.nullable(isQuestion: { session.model.find($0) != nil }, statesAtOpen: controller.statesAtOpen)
+        let ids = Set(session.blobIds)
+        let changed = EditDiff.changed(original: editing.original, submitted: properties, isAnswer: isAnswer, isFiles: { ids.contains($0) })
+        guard !changed.isEmpty else {
+            message = String(localized: "edit_no_changes")
+            return false
+        }
+        do {
+            let edit = FeatureEdit(collectionId: setup.collection.id, op: "update", dataLayerId: setup.layer.dataLayerId,
+                                   layerKey: setup.layer.layerKey, globalId: setup.featureId, geometry: nil, properties: .object(changed),
+                                   schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId)
+            try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
+            closed = true
+            submitted = true
+            return true
+        } catch {
             message = error.localizedDescription
             return false
         }

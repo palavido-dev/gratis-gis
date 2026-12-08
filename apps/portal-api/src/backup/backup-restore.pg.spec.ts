@@ -95,6 +95,10 @@ d('pg_restore round trip of the migrated schema', () => {
     await admin.end();
     applyTestMigrations(url, join(__dirname, '../../prisma/migrations'));
     pool = new Pool({ connectionString: url, max: 2 });
+    // The restore tests drop and recreate things under this pool. When the
+    // server ends an idle connection (57P01), an unhandled 'error' event
+    // would fail whichever test is running, so it is ignored here.
+    pool.on('error', () => undefined);
     await pool.query(`INSERT INTO organization (id, slug, name) VALUES ($1, 'kept', 'Kept')`, [
       KEEP,
     ]);

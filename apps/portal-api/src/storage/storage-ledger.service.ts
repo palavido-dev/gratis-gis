@@ -245,6 +245,24 @@ export class StorageLedgerService {
   }
 
   /**
+   * `record`, plus dropping the upload's quota hold for the same key, in
+   * one transaction. Done apart, a reservation made between the two steps
+   * sees the bytes both in the ledger and in the hold, so it counts them
+   * twice and can be refused with room to spare.
+   */
+  async recordAndReleaseHold(entry: LedgerEntry): Promise<number> {
+    if (!isCountedKind(entry.kind)) return 0;
+    const bytes = Math.max(0, Math.trunc(entry.bytes));
+    return this.prisma.$transaction(async (tx) => {
+      const delta = await recordInTx(tx, { ...entry, bytes }, this.log);
+      await tx.$executeRaw(Prisma.sql`
+        DELETE FROM org_storage_hold
+         WHERE org_id = ${entry.orgId}::uuid AND key = ${entry.key}`);
+      return delta;
+    });
+  }
+
+  /**
    * Mark `key` deleted and take it off its org's totals. A key that is
    * unknown or already deleted changes nothing. `orgId`, when given,
    * limits the change to that org's row.
