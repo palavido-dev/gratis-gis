@@ -188,6 +188,15 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
                        query: [URLQueryItem(name: "entity", value: globalId)], headers: ["x-data-collection-id": collectionId]).0
     }
 
+    /// `POST .../features/{globalId}/attachments`: register an object already in storage. The feature must exist.
+    func registerAttachment(dataLayerId: String, layerKey: String, globalId: String, fileName: String, mime: String,
+                            sizeBytes: Int64, storageKey: String, storageUrl: String) async throws {
+        let body = JSONValue.object(["fileName": .string(fileName), "mime": .string(mime), "sizeBytes": .number(Double(sizeBytes)),
+                                     "storageKey": .string(storageKey), "storageUrl": .string(storageUrl)])
+        _ = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments",
+                           query: [], method: "POST", body: Data(body.jsonString.utf8))
+    }
+
     func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload {
         let body = JSONValue.object(["kind": .string("feature-attachment"), "contentType": .string(contentType),
                                      "sizeBytes": .number(Double(sizeBytes))]).jsonString

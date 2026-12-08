@@ -484,6 +484,14 @@ final class FieldDatabase {
         try await queue.write { db in try db.execute(sql: "DELETE FROM blob WHERE id = ?", arguments: [id]) }
     }
 
+    /// Set a file's state with its attempt count, last failure and attempt time in one step.
+    func settleBlob(id: String, state: String, retryCount: Int, failureJson: String?, attemptAt: String?) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE blob SET state = ?, retryCount = ?, failureJson = ?, lastAttemptAt = ? WHERE id = ?",
+                           arguments: [state, retryCount, failureJson, attemptAt, id])
+        }
+    }
+
     func setBlobState(id: String, state: String) async throws {
         try await queue.write { db in try db.execute(sql: "UPDATE blob SET state = ? WHERE id = ?", arguments: [state, id]) }
     }

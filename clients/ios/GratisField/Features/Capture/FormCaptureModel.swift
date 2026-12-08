@@ -41,6 +41,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Where this form's photos are made and kept.
     private(set) var photos: PhotoSupport?
+    /// The record's own photos, when its layer takes attachments (or a resumed draft already holds some).
+    private(set) var attachments: LayerAttachments?
     private(set) var setup: FormCaptureSetup
     private let db: FieldDatabase
     private let engine: FieldEngine
@@ -85,6 +87,13 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             let support = PhotoSupport(store: blobs, db: db, scope: setup.scope, collectionId: setup.collection.id,
                                        dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, featureId: setup.featureId)
             model.photos = support
+            // Photos a resumed draft already holds for the record itself (no question key).
+            let held = ((try? await db.blobs(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                                             layerKey: setup.layer.layerKey, globalId: setup.featureId)) ?? [])
+                .filter { $0.fieldKey == nil && setup.scope.ownsBlob($0) }.map(\.id)
+            if setup.layer.attachmentsEnabled || !held.isEmpty {
+                model.attachments = LayerAttachments(photos: support, ids: held, canAdd: setup.layer.attachmentsEnabled)
+            }
             // The engine checks a file's size and type from what the device knows, so a resumed draft's files are read in.
             for id in session.blobIds {
                 let ids = AnswerCodec.toBlobIds(saved[id])

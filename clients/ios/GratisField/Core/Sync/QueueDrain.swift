@@ -14,10 +14,17 @@ protocol FeatureWriteAPI {
     func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload
     /// `PUT` the bytes to the signed URL. The portal's token must never go to the storage host.
     func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws
+    /// `POST .../features/{globalId}/attachments`: register a stored file as a layer attachment of an existing feature.
+    func registerAttachment(dataLayerId: String, layerKey: String, globalId: String, fileName: String, mime: String,
+                            sizeBytes: Int64, storageKey: String, storageUrl: String) async throws
 }
 
-/// A test double that only sends inserts need not know the other two routes.
+/// A test double that only sends inserts need not know the other routes.
 extension FeatureWriteAPI {
+    func registerAttachment(dataLayerId: String, layerKey: String, globalId: String, fileName: String, mime: String,
+                            sizeBytes: Int64, storageKey: String, storageUrl: String) async throws {
+        throw PortalError.server(status: 501, message: "registerAttachment is not available")
+    }
     func patchFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, properties: JSONValue,
                       geometry: JSONValue?, baseObservationId: String?, checkOnly: Bool) async throws -> Data? {
         throw PortalError.server(status: 501, message: "patchFeature is not available")
@@ -206,7 +213,10 @@ final class QueueDrain {
         }
 
         let after = try await db.queuedRows(collectionId: collectionId).filter { $0.portal == scope.portal && $0.ownerUserId == scope.userId }
-        result.remaining = after.filter { $0.syncStatus != "rejected" }.count
+        // The layer's own photos go once their feature is on the server (never while its insert is still queued).
+        let attachments = try await drainAttachments(collectionId: collectionId, scope: scope, waiting: after)
+        result.failed += attachments.failed
+        result.remaining = after.filter { $0.syncStatus != "rejected" }.count + attachments.remaining
         result.rejected = after.filter { $0.syncStatus == "rejected" }.count
         return result
     }
@@ -469,5 +479,83 @@ final class QueueDrain {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.string(from: date)
+    }
+}
+
+// MARK: a layer's own photos
+
+extension QueueDrain {
+    struct AttachmentPass: Equatable {
+        var uploaded = 0
+        var failed = 0
+        var rejected = 0
+        /// Files a later pass can still send: not held for an open form, not parked for a person.
+        var remaining = 0
+    }
+
+    /// How long an `uploading` file is left alone before another pass takes it (a pass killed mid-upload).
+    static let staleUploadSeconds: TimeInterval = 5 * 60
+
+    /// Send the files captured as a layer's attachments (no form question), after their feature is on the server.
+    /// For one file: store the bytes (skipped when a storage key under a day old is recorded), then register the stored
+    /// object against the feature; the file and its row go only after the portal answers 2xx. Mirrors Android's
+    /// `BlobDrain`. A refusal the engine calls final parks the file as rejected; no answer puts it back as it was.
+    func drainAttachments(collectionId: String, scope: AccountScope, waiting: [QueueRecord]) async throws -> AttachmentPass {
+        var pass = AttachmentPass()
+        let mine = try await db.blobs(collectionId: collectionId).filter { $0.fieldKey == nil && scope.ownsBlob($0) }
+        if mine.isEmpty { return pass }
+        // A feature whose insert has not landed has no place for its files yet.
+        let waitingInserts = Set(waiting.filter { $0.op == "insert" }.map { "\($0.dataLayerId)|\($0.layerKey)|\($0.globalId)" })
+        for row in mine {
+            if await !sessionMatches(scope) { break }
+            try Task.checkCancellation()
+            if waitingInserts.contains("\(row.dataLayerId)|\(row.layerKey)|\(row.globalId)") { continue }
+            guard Self.attachmentClaimable(row, now: now()) else { continue }
+            try await db.settleBlob(id: row.id, state: BlobStates.uploading, retryCount: row.retryCount, failureJson: row.failureJson,
+                                    attemptAt: Self.stamp(now()))
+            do {
+                let stored = try await storeBytes(row)
+                try await api.registerAttachment(dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId,
+                                                 fileName: row.fileName, mime: row.mimeType, sizeBytes: row.sizeBytes,
+                                                 storageKey: stored.key, storageUrl: stored.url)
+                if let blobs { await blobs.delete(row.id) } else { try? await db.deleteBlobRow(id: row.id) }
+                pass.uploaded += 1
+            } catch let e as PortalError {
+                var code: String?
+                if case .auth(_, _, let c) = e { code = c }
+                let verdict = (try? await engine.outcome(status: e.status, op: "insert", code: code)) ?? "retry"
+                let reason = Self.message("sync.serverRefusedWithStatus", ["serverMessage": e.message, "status": String(e.status)]).jsonString
+                if verdict == "rejected" {
+                    try await db.settleBlob(id: row.id, state: BlobStates.rejected, retryCount: row.retryCount + 1, failureJson: reason, attemptAt: Self.stamp(now()))
+                    pass.rejected += 1
+                } else {
+                    try await db.settleBlob(id: row.id, state: BlobStates.failed, retryCount: row.retryCount + 1, failureJson: reason, attemptAt: Self.stamp(now()))
+                    pass.failed += 1
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // No answer: not the file's fault, so back to what it was with no attempt counted.
+                try await db.settleBlob(id: row.id, state: row.state == BlobStates.uploading ? BlobStates.pending : row.state,
+                                        retryCount: row.retryCount, failureJson: row.failureJson, attemptAt: row.lastAttemptAt)
+                pass.failed += 1
+            }
+        }
+        pass.remaining = try await db.blobs(collectionId: collectionId).filter {
+            $0.fieldKey == nil && scope.ownsBlob($0) && $0.state != BlobStates.held && $0.state != BlobStates.rejected
+        }.count
+        return pass
+    }
+
+    /// Whether a layer attachment may be picked up now: not held for an open form, not parked, and an `uploading` one only
+    /// once its claim is stale.
+    static func attachmentClaimable(_ row: BlobRecord, now: Date) -> Bool {
+        switch row.state {
+        case BlobStates.pending, BlobStates.failed: return true
+        case BlobStates.uploading:
+            guard let at = row.lastAttemptAt.flatMap({ parse($0) }) else { return true }
+            return now.timeIntervalSince(at) >= staleUploadSeconds
+        default: return false
+        }
     }
 }

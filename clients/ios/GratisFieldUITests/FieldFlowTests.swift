@@ -55,14 +55,14 @@ final class FieldFlowTests: FieldUITestCase {
         if tapsNeeded > 1 { note("WARNING: the feature tap needed \(tapsNeeded) attempts to open the details sheet. The first tap did nothing; check whether the point was drawn yet or whether taps are broken.") }
     }
 
-    /// Known bug: the form does not show the layer's Attachments section when the layer allows attachments.
+    /// The form shows the layer's own Photos section (library pick; the simulator has no camera) when attachments are on.
     func testTheFormShowsTheAttachmentsSectionWhenTheLayerAllowsAttachments() {
         launchAndSignIn()
         openMap()
         startPointForm()
-        XCTExpectFailure("The form has no Attachments (Photos) section for a layer whose attachments flag is on", strict: false) {
-            XCTAssertTrue(app.staticTexts["Photos"].waitForExistence(timeout: 5), "no Photos section in the form")
-        }
+        XCTAssertTrue(app.staticTexts["Photos"].waitForExistence(timeout: 5), "no Photos section in the form")
+        shot("attachments-section")
+        XCTAssertTrue(app.buttons["From gallery"].exists, "the Photos section has no way to add a picture")
     }
 
     func testALayerSwitchedOffStaysOffAfterATripToTheOutbox() {
@@ -93,9 +93,7 @@ final class FieldFlowTests: FieldUITestCase {
         let after = app.switches["Sample lines"]
         XCTAssertTrue(waitFor(after, 10))
         shot("lines-after-outbox")
-        XCTExpectFailure("Layer switches reset to on after a trip to the Outbox (the map screen is rebuilt)", strict: false) {
-            XCTAssertEqual(after.value as? String, "0", "Sample lines came back on after a trip to the Outbox")
-        }
+        XCTAssertEqual(after.value as? String, "0", "Sample lines came back on after a trip to the Outbox")
     }
 
     func testAFeatureSubmittedWhileTheOutboxCannotSendWaitsThereAndGoesOutOnSync() {

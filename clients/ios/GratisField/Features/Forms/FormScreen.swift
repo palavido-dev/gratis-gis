@@ -102,6 +102,7 @@ struct FormScreen: View {
                         .foregroundStyle(Contour.ink)
                 }
                 FormContentView(questions: visibleQuestions, controller: controller, host: host)
+                if isLastPage, let attachments = host.attachments { AttachmentsSection(model: attachments) }
             }
             .padding(.horizontal, Spacing.s24).padding(.vertical, Spacing.s8)
         }
