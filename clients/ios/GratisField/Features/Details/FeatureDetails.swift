@@ -32,6 +32,11 @@ struct FeatureDetails: Equatable {
     var canMove = false
     /// `dataLayerId/layerKey` of the layer it is on, for the actions on the sheet.
     var layerId: String?
+    /// Its shape, for the navigate overlay; nil for a table row.
+    var geometry: JSONValue?
+
+    /// There is a place to walk to.
+    var canNavigate: Bool { Navigation.target(geometry, from: LatLon(lat: 0, lon: 0)) != nil }
 
     /// Property names that are plumbing, not answers (used only when no form can read the record).
     static let hiddenKeys: Set<String> = ["gps_accuracy_m", "gps_below_requirement", "global_id", "globalid", "objectid", "id"]
@@ -104,9 +109,11 @@ struct FeatureDetails: Equatable {
             return t.isEmpty ? nil : t
         }
         let by = (str("_edited_by") ?? str("_created_by")).flatMap { isGuid($0) ? nil : $0 }
-        return FeatureDetails(globalId: globalId, title: title(properties: props, order: order(fieldsJson: fieldsJson, properties: props)) ?? layerLabel,
-                              subtitle: layerLabel, coordinates: pointText(geometry), fields: fields, queued: queued,
-                              lastEditedAt: str("_edited_at") ?? str("_created_at"), lastEditedBy: by)
+        var built = FeatureDetails(globalId: globalId, title: title(properties: props, order: order(fieldsJson: fieldsJson, properties: props)) ?? layerLabel,
+                                   subtitle: layerLabel, coordinates: pointText(geometry), fields: fields, queued: queued,
+                                   lastEditedAt: str("_edited_at") ?? str("_created_at"), lastEditedBy: by)
+        built.geometry = geometry
+        return built
     }
 
     static func pointText(_ geometry: JSONValue?) -> String? {
