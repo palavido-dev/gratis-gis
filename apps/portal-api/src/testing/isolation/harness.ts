@@ -398,6 +398,8 @@ export type HarnessOptions = {
    * X-Forwarded-Host); unset, it does not.
    */
   baseDomain?: string | undefined;
+  /** Scheme of org addresses in links the API builds; `https` when unset. */
+  tenantScheme?: 'http' | 'https' | undefined;
 };
 
 export type IsolationApp = {
@@ -465,7 +467,7 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
   // that sets its own base domain (the operator spec) keeps it.
   if (opts.baseDomain !== undefined) {
     setEnv('CLOUD_BASE_DOMAIN', opts.baseDomain);
-    setEnv('OPERATOR_TENANT_SCHEME', 'https');
+    setEnv('OPERATOR_TENANT_SCHEME', opts.tenantScheme ?? 'https');
   }
   resetTenancyModeForTests();
 
