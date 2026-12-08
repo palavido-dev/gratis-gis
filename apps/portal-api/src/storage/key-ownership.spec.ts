@@ -303,6 +303,7 @@ describe('feature attachments (failure c)', () => {
     const prisma = {
       ...prismaWith({ grants: { [own]: 'attacker' } }),
       featureAttachment: {
+        findFirst: jest.fn(async () => null),
         create: jest.fn(async (args: unknown) => ({
           ...(args as { data: object }).data,
           id: 'a1',

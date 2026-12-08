@@ -257,6 +257,17 @@ export class DataLayerAttachmentsService {
       throw new NotFoundException('Feature not found');
     }
 
+    // #997: registering the same stored object for the same feature
+    // again (the first response was lost and the client retried) hands
+    // back the row that exists instead of recording a second one. After
+    // the feature check so the caller's edit scope still applies.
+    const existing = await this.prisma.featureAttachment.findFirst({
+      where: { itemId, layerId, featureId, storageKey: input.storageKey },
+      orderBy: { createdAt: 'asc' },
+      select: ATTACHMENT_PUBLIC_SELECT,
+    });
+    if (existing) return toPublicAttachment(existing);
+
     // #224: HeadObject for the real size; reject missing / over-cap
     // objects so register cannot invent sizeBytes or point at a key
     // that was never uploaded.
