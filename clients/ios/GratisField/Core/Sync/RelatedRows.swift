@@ -31,7 +31,7 @@ enum RelatedRows {
     }
 
     /// Negative when `x` is newer. Blanks last; numbers as numbers, largest first; two date-shaped values as moments,
-    /// latest first; anything else, or two equal moments, as text, last first.
+    /// latest first (two equal moments tie); anything else as text, last first.
     static func compareNewest(_ x: JSONValue?, _ y: JSONValue?) -> Int {
         func present(_ v: JSONValue?) -> JSONValue? {
             switch v {
@@ -45,7 +45,7 @@ enum RelatedRows {
         }
         if case .number(let nx) = px, case .number(let ny) = py { return ny < nx ? -1 : ny > nx ? 1 : 0 }
         let tx = FeatureDetails.text(px) ?? "", ty = FeatureDetails.text(py) ?? ""
-        if let mx = moment(tx), let my = moment(ty), mx != my { return my < mx ? -1 : 1 }
+        if let mx = moment(tx), let my = moment(ty) { return mx == my ? 0 : (my < mx ? -1 : 1) }
         return ty < tx ? -1 : ty > tx ? 1 : 0
     }
 
