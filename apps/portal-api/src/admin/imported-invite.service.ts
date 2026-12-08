@@ -172,9 +172,15 @@ export class ImportedInviteService {
     const results: ImportedInviteResult[] = [];
     for (const p of people) {
       const base = { id: p.id, username: p.username };
-      const done = (outcome: ImportedInviteOutcome, extra: { emailSent?: boolean } = {}) => {
+      const done = async (
+        outcome: ImportedInviteOutcome,
+        extra: { emailSent?: boolean } = {},
+      ): Promise<void> => {
         results.push({ ...base, outcome, ...extra });
-        void this.audit.record({
+        // record() logs and swallows its own errors, so waiting for it
+        // cannot change the outcome. The row is in the table before
+        // invite() returns. Leaving the write floating let the response win.
+        await this.audit.record({
           orgId: org.id,
           actorUserId: opts.actorUserId,
           action: 'user.invite',
@@ -195,11 +201,11 @@ export class ImportedInviteService {
         continue;
       }
       if (PLACEHOLDER_EMAIL.test(p.email)) {
-        done('no_email');
+        await done('no_email');
         continue;
       }
       if (p.orgRole === 'admin' && isAdminTierLocked()) {
-        done('admin_locked');
+        await done('admin_locked');
         continue;
       }
       try {
@@ -210,7 +216,7 @@ export class ImportedInviteService {
             where: { id: p.id, orgId: org.id },
             data: { pendingInviteAt: null },
           });
-          done('has_account');
+          await done('has_account');
           continue;
         }
         const name = splitName(p.fullName);
@@ -240,13 +246,13 @@ export class ImportedInviteService {
           where: { id: p.id, orgId: org.id },
           data: { disabledAt: null, pendingInviteAt: null },
         });
-        done('invited', { emailSent });
+        await done('invited', { emailSent });
       } catch (err) {
         if (err instanceof AccountExistsException) {
-          done('address_unavailable');
+          await done('address_unavailable');
         } else {
           this.log.warn(`Invite of imported user ${p.id} failed`);
-          done('failed');
+          await done('failed');
         }
       }
     }
