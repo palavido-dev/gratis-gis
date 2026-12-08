@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createWriteStream, type WriteStream } from 'node:fs';
-import { once } from 'node:events';
+import { createWriteStream } from 'node:fs';
 import { Readable, Transform, Writable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { finished, pipeline } from 'node:stream/promises';
 import { constants as zlibConstants, crc32, createDeflateRaw } from 'node:zlib';
 
 /**
@@ -98,17 +97,50 @@ export interface AddOptions {
 }
 
 export class ZipWriter {
-  private readonly out: WriteStream;
+  private readonly out: Writable;
   private readonly entries: Entry[] = [];
   private readonly names = new Set<string>();
   private offset = 0;
   private finished = false;
 
+  /**
+   * `target` is a file path, or any writable stream (an HTTP response,
+   * say) to stream the archive straight into without a temp file. The
+   * writer ends a stream it was given, and destroys it on `abort`.
+   */
   constructor(
-    path: string,
+    target: string | Writable,
     private readonly zip64Threshold: number = ZIP64_ENTRY_THRESHOLD,
   ) {
-    this.out = createWriteStream(path);
+    this.out = typeof target === 'string' ? createWriteStream(target) : target;
+  }
+
+  /**
+   * Resolve when the output has room again. Rejects when the output
+   * closes first (a client that went away), so a write never waits
+   * for a drain that will not come.
+   */
+  private drained(): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const out = this.out;
+      const done = (err?: Error): void => {
+        out.off('drain', onDrain);
+        out.off('close', onClose);
+        out.off('error', onError);
+        if (err) reject(err);
+        else resolve();
+      };
+      const onDrain = (): void => done();
+      const onClose = (): void => done(new Error('The zip output closed before it was finished'));
+      const onError = (err: Error): void => done(err);
+      if (out.destroyed) {
+        done(new Error('The zip output closed before it was finished'));
+        return;
+      }
+      out.once('drain', onDrain);
+      out.once('close', onClose);
+      out.once('error', onError);
+    });
   }
 
   get entryCount(): number {
@@ -117,7 +149,7 @@ export class ZipWriter {
 
   private async write(buf: Buffer): Promise<void> {
     this.offset += buf.length;
-    if (!this.out.write(buf)) await once(this.out, 'drain');
+    if (!this.out.write(buf)) await this.drained();
   }
 
   /** Add a small entry held in memory. */
@@ -169,7 +201,7 @@ export class ZipWriter {
       write: (chunk: Buffer, _enc, cb) => {
         this.offset += chunk.length;
         if (this.out.write(chunk)) cb();
-        else this.out.once('drain', () => cb());
+        else this.drained().then(() => cb(), (err: Error) => cb(err));
       },
     });
     if (method === 8) {
@@ -291,7 +323,7 @@ export class ZipWriter {
     end.writeUInt16LE(0, 20);
     await this.write(end);
     this.out.end();
-    await once(this.out, 'finish');
+    await finished(this.out, { readable: false });
     return this.offset;
   }
 

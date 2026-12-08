@@ -14,11 +14,6 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { mkdtemp, rm, statfs } from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Transform } from 'class-transformer';
@@ -36,15 +31,13 @@ import { DataLayerAttachmentsService } from './attachments.service.js';
 import { AdminAuditService } from '../admin/admin-audit.service.js';
 
 /**
- * Layer-wide zips building at once in this process. Each one writes a
- * full copy of the layer's attachments to the temp disk before it
- * streams, so a few in parallel (or a retrying script) could fill it.
+ * Layer-wide zips streaming at once in this process. Each one holds
+ * storage reads and CPU for as long as the download runs, so a few in
+ * parallel (or a retrying script) could starve everything else.
  * Callers past the limit get a 429 and can retry.
  */
 const ZIP_SLOTS = parseIntEnv('ATTACHMENT_ZIP_CONCURRENCY', 2, { min: 1 });
 let zipsRunning = 0;
-/** Bytes promised to zips that are building, so two cannot both count the same free space. */
-let zipBytesReserved = 0;
 const zipOrgSlots = new OrgSlots(ZIP_SLOTS);
 
 const MIB = 1024 * 1024;
@@ -160,11 +153,11 @@ export class DataLayerLayerAttachmentsController {
   /**
    * Every attachment on the layer as one zip. Owner or admin.
    *
-   * The zip is built on the API server's temp disk before it streams,
-   * so the route is limited: a tight request rate (the `?check=1` preflight the web page makes counts too), a few at a time per
-   * process (and per organization), a cap on the total size, and a
-   * check that the disk has room. A layer over the cap has to be
-   * downloaded in parts.
+   * The zip streams to the response as it is built, with no temp file.
+   * The route is still limited: a tight request rate (the `?check=1`
+   * preflight the web page makes counts too), a few at a time per
+   * process (and per organization), and a cap on the total size. A
+   * layer over the cap has to be downloaded in parts.
    */
   @Get('zip')
   @Throttle({ default: { limit: 6, ttl: 60_000 } })
@@ -199,48 +192,27 @@ export class DataLayerLayerAttachmentsController {
     }
     zipsRunning += 1;
     zipOrgSlots.take(user.orgId);
-    let reserved = 0;
-    let dir: string | undefined;
     try {
-      dir = await mkdtemp(join(tmpdir(), 'layer-attachments-'));
-      // Leave room for the zip and a margin; refuse rather than fill the disk.
-      const fs = await statfs(dir).catch(() => null);
-      if (
-        fs &&
-        fs.bavail * fs.bsize - zipBytesReserved < total * 1.1 + 256 * MIB
-      ) {
-        throw new HttpException(
-          'The server does not have room to build this download right now. Try again later.',
-          HttpStatus.SERVICE_UNAVAILABLE,
-        );
-      }
-      reserved = total;
-      zipBytesReserved += reserved;
-      const zipPath = join(dir, 'attachments.zip');
-      // Stop reading storage and drop the temp file if the browser goes
-      // away before the zip is finished.
+      // Stop reading storage if the browser goes away before the zip is
+      // finished.
       const cancel = new AbortController();
       res.on('close', () => {
         if (!res.writableFinished) cancel.abort();
       });
-      await this.attachments.zipForLayer(
-        itemId,
-        layerId,
-        zipPath,
-        cancel.signal,
-      );
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader(
         'Content-Disposition',
         `attachment; filename="${layerId.replace(/[^A-Za-z0-9_-]/g, '_')}-attachments.zip"`,
       );
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      await pipeline(createReadStream(zipPath), res);
+      // The zip streams straight into the response, so the download
+      // starts at once and nothing is written to the server's disk. A
+      // failure after the first bytes ends the connection, so the
+      // browser shows a failed download rather than a truncated zip.
+      await this.attachments.zipForLayer(itemId, layerId, res, cancel.signal);
     } finally {
       zipsRunning -= 1;
-      zipBytesReserved -= reserved;
       zipOrgSlots.release(user.orgId);
-      if (dir) await rm(dir, { recursive: true, force: true });
     }
   }
 

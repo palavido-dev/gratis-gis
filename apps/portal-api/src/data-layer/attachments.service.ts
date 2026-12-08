@@ -29,6 +29,8 @@ import {
   orgOwner,
   type ObjectOwner,
 } from '../storage/object-keys.js';
+import type { Writable } from 'node:stream';
+
 import { ZipWriter } from '../org-export/zip-writer.js';
 import { photoDescriptors } from '../org-export/photo-descriptors.js';
 import { visibleFeatureIds, type AttachmentAccess } from './attachments-access.js';
@@ -669,7 +671,8 @@ export class DataLayerAttachmentsService {
   }
 
   /**
-   * Write every attachment on a layer into a zip at `destPath`, as
+   * Write every attachment on a layer into a zip, to a file path or
+   * straight into a writable stream (the HTTP response), as
    * `<featureId>/<attachmentId>-<fileName>`. An object that is gone
    * from storage is listed in MISSING.txt instead of failing the
    * whole download. Returns the number of files zipped.
@@ -677,11 +680,11 @@ export class DataLayerAttachmentsService {
   async zipForLayer(
     itemId: string,
     layerId: string,
-    destPath: string,
+    dest: string | Writable,
     signal?: AbortSignal,
   ): Promise<number> {
     const owner = await this.itemOwner(itemId);
-    const zip = new ZipWriter(destPath);
+    const zip = new ZipWriter(dest);
     const missing: string[] = [];
     let added = 0;
     let after: string | undefined;
@@ -718,18 +721,14 @@ export class DataLayerAttachmentsService {
             missing.push(entry);
             continue;
           }
+          // Only failing to open the object counts as missing. Once the
+          // entry's local header is written, any error (a stalled
+          // client, a storage stream that drops partway) fails the
+          // whole download, because the archive already holds a
+          // partial entry and cannot be finished honestly.
+          let up: Awaited<ReturnType<StorageService['streamObject']>>;
           try {
-            const up = await this.storage.streamObject(
-              row.storageKey,
-              owner,
-            );
-            current = up.body;
-            await zip.addStream(entry, up.body, {
-              ...(up.contentLength !== undefined
-                ? { size: up.contentLength }
-                : {}),
-            });
-            added += 1;
+            up = await this.storage.streamObject(row.storageKey, owner);
           } catch (err) {
             this.log.warn(
               `Attachment ${row.id} left out of the zip: ${
@@ -737,7 +736,15 @@ export class DataLayerAttachmentsService {
               }`,
             );
             missing.push(entry);
+            continue;
           }
+          current = up.body;
+          await zip.addStream(entry, up.body, {
+            ...(up.contentLength !== undefined
+              ? { size: up.contentLength }
+              : {}),
+          });
+          added += 1;
         }
       }
       if (missing.length > 0) {
