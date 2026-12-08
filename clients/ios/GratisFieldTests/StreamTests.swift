@@ -102,7 +102,12 @@ private struct NoProblems: GeometryChecking {
 final class StreamCaptureTests: XCTestCase {
     private let lineLayer = CaptureTemplate(dataLayerId: "d", layerKey: "ln", label: "Lines", kind: .line)
     private let pointLayer = CaptureTemplate(dataLayerId: "d", layerKey: "pts", label: "Points", kind: .point)
-    private let base = GpsFix.nowElapsedMs()
+    /// Taken when each test starts: XCTest builds every test case up front, so a stored property would be stale by now.
+    private var base: Int64 = 0
+
+    override func setUp() async throws {
+        base = GpsFix.nowElapsedMs()
+    }
 
     private func make(_ src: StreamSource, keep: FakeKeepAlive? = nil, placed: @escaping (PlacedFeature) -> Void = { _ in }) async -> CaptureModel {
         let m = CaptureModel(source: src, rules: NoRules(), geometry: NoProblems(), keepAlive: keep, onPlaced: placed)
