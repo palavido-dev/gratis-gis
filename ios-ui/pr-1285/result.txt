@@ -1,6 +1,9 @@
-iOS UI tests, 2026-12-08T22:53:27Z, commit cfe1cdf4f45d2b234a56bfbe31e69f46f6acba18
+iOS UI tests, 2026-12-08T23:12:06Z, commit a9c388c5f2adb3744744cf3ceac22d53f98e4157
+/Users/runner/work/gratis-gis/gratis-gis/clients/ios/GratisField/Features/Map/MapScreen.swift:475:5: error: only one result builder attribute can be attached to a declaration
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
 
 Notes from the tests (a green run can still carry warnings):
 (none)
 
 Portal requests seen:
+[{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200}]
