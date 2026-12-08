@@ -183,3 +183,21 @@ test.describe('no leak through the web map document', () => {
     expect(r.text).not.toContain(f.items['data_layer:org']);
   });
 });
+
+test.describe('what a map asks for', () => {
+  test('a guest gets org state and map icons, and does not join presence', async ({ page }) => {
+    const f = fixtures();
+    const seen: Array<{ url: string; status: number }> = [];
+    page.on('response', (r) => seen.push({ url: r.url(), status: r.status() }));
+    await page.goto(A(`/items/${f.items.mixedMap}?view=configure`));
+    await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
+    await page.waitForTimeout(5000);
+    const portal = seen.filter((s) => s.url.includes('/api/portal/'));
+    for (const name of ['/org-state', '/map-icons']) {
+      const hit = portal.filter((s) => s.url.includes(name));
+      expect(hit.length, name).toBeGreaterThan(0);
+      expect(hit.every((s) => s.status === 200), name).toBe(true);
+    }
+    expect(portal.filter((s) => s.url.includes('/presence'))).toEqual([]);
+  });
+});
