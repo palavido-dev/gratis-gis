@@ -91,7 +91,7 @@ class MapRepository(
 
   /** Sign the portal's tile requests with the current session. Before the first map is made. */
   fun useTileAuth() {
-    MapTileAuth.use({ portal()?.apiBaseUrl }) { portal()?.accessToken() }
+    MapTileAuth.use({ portal()?.apiBaseUrl }, { portal()?.accessToken() }) { rejected -> portal()?.refreshedAccessToken(rejected) }
   }
 
   /**

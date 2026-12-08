@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.offline
 
+import org.gratisgis.field.core.database.isPackageCurrent
 import org.gratisgis.field.core.database.OfflinePackageEntity
 import org.gratisgis.field.core.network.OfflineAreaWithPackage
 import java.io.File
@@ -72,7 +73,7 @@ object OfflineAreasModel {
       out += when {
         pkg != null -> onDevice(
           pkg,
-          if (ready != null && ready.id != pkg.packageId) AreaState.UpdateAvailable else AreaState.Ready,
+          if (ready != null && !isPackageCurrent(pkg, ready.id, fileExists)) AreaState.UpdateAvailable else AreaState.Ready,
           entry,
         )
         ready != null -> AreaRow(

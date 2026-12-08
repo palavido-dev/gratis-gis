@@ -77,3 +77,23 @@ commit the cases, the lock and the bump together.
 
 Adding a new case counts as a change. It does not need a real behaviour
 change behind it, but it does need the bump.
+
+## Feature cases
+
+`feature-cases/<name>.json` are the same idea for the layer side: what
+`feature.validate` says about a layer's fields and one set of attributes
+(coercion of text to number, boolean and date, domains, ranges, required
+fields, string length). A case holds `name`, `description`, `fields`,
+`properties`, `options` and `expected`, which is the whole `result` of
+`feature.validate` (`ok`, `violations`, `unknownFields`, `value`).
+
+| Where | What |
+| --- | --- |
+| `packages/field-engine/src/feature-conformance.spec.ts` | The TypeScript against the files, and the freeze (`feature-cases.lock.json`) |
+| `packages/field-engine/src/bundle.spec.ts` | The built bundle in a bare `node:vm` context |
+| `ConformanceTest.kt` (`everyFeatureCaseGivesTheRecordedAnswer`) | The bundle in QuickJS on the emulator |
+
+Add a case the same way as a form case, but run
+`pnpm -C packages/field-engine conformance:write`. A case changes only in
+a commit that bumps `ENGINE_VERSION`. Note that text length counts UTF-16
+code units (an emoji counts as 2), which the cases freeze as it is today.

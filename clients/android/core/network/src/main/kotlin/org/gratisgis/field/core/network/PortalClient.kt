@@ -426,6 +426,13 @@ class PortalClient(
    */
   suspend fun accessToken(): String? = tokens.accessToken()
 
+  /**
+   * A new access token from the refresh token, or null when that fails. For a caller that was refused
+   * with 401 and retries once (the map's vector tiles). Pass the token that was refused, so a burst of
+   * 401s on one expired token refreshes once, not once per request.
+   */
+  suspend fun refreshedAccessToken(rejected: String? = null): String? = tokens.refreshAccessToken(rejected)
+
   override fun close() {
     http.close()
   }
@@ -439,10 +446,18 @@ class PortalClient(
      */
     internal fun isApiUrl(apiBaseUrl: String, url: io.ktor.http.Url): Boolean {
       val base = runCatching { io.ktor.http.Url(apiBaseUrl.trimEnd('/')) }.getOrNull() ?: return false
-      if (url.protocol != base.protocol || url.host != base.host || url.port != base.port) return false
+      if (url.protocol.name != base.protocol.name || !url.host.equals(base.host, ignoreCase = true) || url.port != base.port) return false
       val basePath = base.encodedPath.trimEnd('/')
       val path = url.encodedPath
       return path == basePath || path.startsWith("$basePath/")
+    }
+
+    /** [isApiUrl] for a URL given as text; text that is not an absolute URL is not the API. */
+    fun isApiUrl(apiBaseUrl: String, url: String): Boolean {
+      // Ktor reads a relative string as http://localhost, so insist on an absolute URL.
+      if (!url.contains("://")) return false
+      val parsed = runCatching { io.ktor.http.Url(url) }.getOrNull() ?: return false
+      return isApiUrl(apiBaseUrl, parsed)
     }
 
     /**

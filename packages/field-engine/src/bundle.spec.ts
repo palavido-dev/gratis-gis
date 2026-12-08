@@ -88,7 +88,7 @@ describe('bundle', () => {
   it('stays small', () => {
     // Guard against the bundle silently swallowing something large (a
     // whole package index, a data table). Raise deliberately.
-    expect(Buffer.byteLength(source, 'utf8')).toBeLessThan(200 * 1024);
+    expect(Buffer.byteLength(source, 'utf8')).toBeLessThan(208 * 1024);
   });
 });
 
@@ -424,5 +424,39 @@ describe('conformance cases through the bundle', () => {
         message: e.message,
       })),
     ).toEqual(c.expected.violations);
+  });
+});
+
+/**
+ * The feature conformance cases (`form-schema/conformance/feature-cases`)
+ * through the bundle: `feature.validate` for a layer schema and a set of
+ * attributes. The TypeScript side and the freeze are checked in
+ * `feature-conformance.spec.ts`; the emulator runs the same files through
+ * QuickJS.
+ */
+describe('feature conformance cases through the bundle', () => {
+  const casesDir = join(pkgDir, '..', 'form-schema', 'conformance', 'feature-cases');
+  const files = readdirSync(casesDir)
+    .filter((f) => f.endsWith('.json'))
+    .sort();
+
+  it('finds the cases', () => {
+    expect(files.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it.each(files)('%s', (file) => {
+    const c = JSON.parse(readFileSync(join(casesDir, file), 'utf8')) as {
+      fields: unknown;
+      properties: unknown;
+      options?: unknown;
+      expected: unknown;
+    };
+    const r = viaBundle('feature.validate', {
+      fields: c.fields,
+      properties: c.properties,
+      options: c.options,
+    });
+    if (!r.ok) throw new Error(`${file}: the engine returned an error`);
+    expect(r.result).toEqual(c.expected);
   });
 });

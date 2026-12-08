@@ -197,5 +197,8 @@ struct MapContent: Equatable {
     /// `MapLayerSpec.id`. Empty for a downloaded collection. `geoJson` then holds only what this phone queued.
     var vectorTiles: [String: String] = [:]
 
+    /// A copy of the collection is on this device (a downloaded collection can still be shown live).
+    var downloaded = false
+
     var onlineOnly: Bool { !vectorTiles.isEmpty }
 }

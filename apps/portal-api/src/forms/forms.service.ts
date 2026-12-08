@@ -12,6 +12,7 @@ import {
 import { Prisma } from '@prisma/client';
 import type { Item } from '@prisma/client';
 import { validate, withEvaluationClock } from '@gratis-gis/form-schema';
+import { calculatedQuestionIds } from '../data-layer/calculated-questions.js';
 import type { FormSchema, Response as FormResponse } from '@gratis-gis/form-schema';
 
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -613,7 +614,7 @@ export class FormsService implements OnApplicationBootstrap, OnModuleDestroy {
       // Table sublayer (geometryType=null) skips the geom column
       // entirely (#192). Geo sublayers go through the spatial
       // INSERT branch and pick up the geom from feature.geometry.
-      { isTable },
+      { isTable, roundComputed: calculatedQuestionIds(args.form.data) },
     );
 
     // #326: write per-instance child rows for each top-level repeat

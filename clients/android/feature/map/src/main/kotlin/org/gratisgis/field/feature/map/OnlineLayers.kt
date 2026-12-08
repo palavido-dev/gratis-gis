@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.map
 
+import org.gratisgis.field.core.network.PortalClient
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
-import java.net.URI
 import java.net.URLEncoder
 
 /**
@@ -59,21 +59,8 @@ object OnlineLayers {
     return listOf(valid.minOf { it[0] }, valid.minOf { it[1] }, valid.maxOf { it[2] }, valid.maxOf { it[3] })
   }
 
-  /**
-   * Whether [url] is under the portal's API: same scheme, host and port,
-   * and a path equal to the API path or below it. A string prefix would
-   * also match `https://host/api-other/`, which is not the API.
-   */
-  fun isApiUrl(apiBaseUrl: String, url: String): Boolean {
-    val base = runCatching { URI(apiBaseUrl.trimEnd('/')) }.getOrNull() ?: return false
-    val u = runCatching { URI(url) }.getOrNull() ?: return false
-    fun port(x: URI) = if (x.port != -1) x.port else if (x.scheme.equals("https", true)) 443 else 80
-    if (!base.scheme.equals(u.scheme, ignoreCase = true) || !base.host.equals(u.host, ignoreCase = true)) return false
-    if (port(base) != port(u)) return false
-    val basePath = base.rawPath.orEmpty().trimEnd('/')
-    val path = u.rawPath.orEmpty()
-    return path == basePath || path.startsWith("$basePath/")
-  }
+  /** Whether [url] is under the portal's API (one rule, shared with the network client). */
+  fun isApiUrl(apiBaseUrl: String, url: String): Boolean = PortalClient.isApiUrl(apiBaseUrl, url)
 
   private fun encode(part: String): String = URLEncoder.encode(part, "UTF-8").replace("+", "%20")
 }
@@ -93,6 +80,9 @@ object MapTileAuth {
   @Volatile
   private var token: (suspend () -> String?)? = null
 
+  @Volatile
+  private var refreshedToken: (suspend (rejected: String) -> String?)? = null
+
   private val lock = Any()
   private var installed = false
 
@@ -102,9 +92,14 @@ object MapTileAuth {
    * reconnected after sign-in is followed. Call before the first
    * `MapView` is made; later calls only update the two lambdas.
    */
-  fun use(apiBaseUrl: () -> String?, accessToken: suspend () -> String?) {
+  fun use(
+    apiBaseUrl: () -> String?,
+    accessToken: suspend () -> String?,
+    refreshAccessToken: suspend (rejected: String) -> String? = { null },
+  ) {
     apiBase = apiBaseUrl
     token = accessToken
+    refreshedToken = refreshAccessToken
     synchronized(lock) {
       if (installed) return
       installed = true
@@ -118,6 +113,14 @@ object MapTileAuth {
     }
   }
 
+  /**
+   * [request] with the Bearer header, when it is for the portal's API (and only then); otherwise as it was.
+   * The one place that decides which hosts see the token.
+   */
+  internal fun signed(request: okhttp3.Request, apiBaseUrl: String?, bearer: String?): okhttp3.Request =
+    if (apiBaseUrl == null || bearer == null || !OnlineLayers.isApiUrl(apiBaseUrl, request.url.toString())) request
+    else request.newBuilder().header("Authorization", "Bearer $bearer").build()
+
   private fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
     val request = chain.request()
     val base = apiBase?.invoke()
@@ -126,7 +129,15 @@ object MapTileAuth {
     // OkHttp calls this on its own worker thread, where waiting is fine.
     val bearer = runCatching { kotlinx.coroutines.runBlocking { provider() } }.getOrNull()
       ?: return chain.proceed(request)
-    return chain.proceed(request.newBuilder().header("Authorization", "Bearer $bearer").build())
+    val response = chain.proceed(signed(request, base, bearer))
+    // An expired token that was not caught in time: refresh once and ask again, so the tile does
+    // not stay blank until the next pan.
+    val refresh = refreshedToken
+    if (response.code != 401 || refresh == null) return response
+    val fresh = runCatching { kotlinx.coroutines.runBlocking { refresh(bearer) } }.getOrNull()
+    if (fresh == null || fresh == bearer) return response
+    response.close()
+    return chain.proceed(signed(request, base, fresh))
   }
 
 }

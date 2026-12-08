@@ -319,6 +319,9 @@ interface TrackDao {
 /** Bytes for one collection, as a storage query reports them. */
 data class CollectionBytes(val collectionId: String, val bytes: Long)
 
+/** [CollectionBytes] split by who queued or captured it, for the sums that are one account's own. */
+data class OwnedBytes(val collectionId: String, val ownerUserId: String?, val portal: String?, val bytes: Long)
+
 /**
  * What the device holds, per collection, for the account and storage
  * screen. Sizes of text columns are bytes (cast to a blob first, since
@@ -358,9 +361,24 @@ interface StorageDao {
   )
   suspend fun queuedBytes(): List<CollectionBytes>
 
+  /** [queuedBytes], by owner. */
+  @Query(
+    "SELECT collectionId AS collectionId, ownerUserId AS ownerUserId, portal AS portal, " +
+      "SUM(LENGTH(CAST(COALESCE(propertiesJson, '') || COALESCE(geometryJson, '') AS BLOB))) AS bytes " +
+      "FROM queue WHERE syncStatus != 'synced' GROUP BY collectionId, ownerUserId, portal",
+  )
+  suspend fun queuedBytesByOwner(): List<OwnedBytes>
+
   /** Photos and files waiting to upload. */
   @Query("SELECT collectionId AS collectionId, SUM(sizeBytes) AS bytes FROM blob GROUP BY collectionId")
   suspend fun blobBytes(): List<CollectionBytes>
+
+  /** [blobBytes], by owner. */
+  @Query(
+    "SELECT collectionId AS collectionId, ownerUserId AS ownerUserId, portal AS portal, SUM(sizeBytes) AS bytes " +
+      "FROM blob GROUP BY collectionId, ownerUserId, portal",
+  )
+  suspend fun blobBytesByOwner(): List<OwnedBytes>
 }
 
 @Dao

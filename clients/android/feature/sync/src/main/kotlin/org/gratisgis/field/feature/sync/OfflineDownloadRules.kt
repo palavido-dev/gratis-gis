@@ -52,8 +52,11 @@ internal object OfflineDownloadRules {
 
   /** Whether the stored package for an area is already `packageId`
    *  with its file in place. */
-  fun isPackageCurrent(stored: OfflinePackageEntity?, packageId: String): Boolean =
-    stored != null && stored.packageId == packageId && File(stored.filePath).isFile
+  fun isPackageCurrent(
+    stored: OfflinePackageEntity?,
+    packageId: String,
+    fileExists: (String) -> Boolean = { File(it).isFile },
+  ): Boolean = org.gratisgis.field.core.database.isPackageCurrent(stored, packageId, fileExists)
 
   /**
    * A layer with more features than this is cached only inside the

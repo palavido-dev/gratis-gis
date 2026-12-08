@@ -167,6 +167,8 @@ class AuthSession(
   override suspend fun refreshAccessToken(): String? =
     refresh(rejected = _tokens.value?.accessToken)
 
+  override suspend fun refreshAccessToken(rejected: String?): String? = refresh(rejected)
+
   private suspend fun refresh(rejected: String?): String? = refreshLock.withLock {
     val current = _tokens.value ?: return null
     // Another caller may have refreshed while we waited for the lock.

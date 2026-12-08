@@ -381,3 +381,57 @@ describe('date field with a time', () => {
     expect(ok(validateFeatureProperties(plain, { d: '2026-12-06T14:40' })).d).toBe('2026-12-06T14:40');
   });
 });
+
+describe('engine-independent parsing', () => {
+  it('reads ISO-shaped dates by pattern, including an offset without a colon', () => {
+    const f = [field({ name: 'd', type: 'date' })];
+    expect(ok(validateFeatureProperties(f, { d: '2026-12-06 14:40:00+0500' })).d).toBe('2026-12-06 14:40:00+0500');
+    expect(validateFeatureProperties(f, { d: '2026-13-45' }).ok).toBe(false);
+  });
+
+  it('says an integer past 2^53 is too large, not that it is not a number', () => {
+    const f = [field({ name: 'n', type: 'number' })];
+    const r = validateFeatureProperties(f, { n: '9007199254740993' });
+    expect(r.violations[0]!.message).toContain('too large to store exactly');
+    expect(validateFeatureProperties(f, { n: 'twelve' }).violations[0]!.message).toContain('is not a number');
+  });
+});
+
+describe('decimal precision and scale (#1263)', () => {
+  const money = [field({ name: 'm', type: 'number', storage: { numberKind: 'decimal', precision: 6, scale: 2 } })];
+
+  it('accepts a value that fits, with or without trailing zeros', () => {
+    expect(ok(validateFeatureProperties(money, { m: 1234.5 })).m).toBe(1234.5);
+    expect(ok(validateFeatureProperties(money, { m: '9999.99' })).m).toBe(9999.99);
+    expect(ok(validateFeatureProperties(money, { m: 0 })).m).toBe(0);
+  });
+
+  it('refuses too many decimals and too many whole digits, and never rounds', () => {
+    for (const m of [1.005, 12345.6, -12345.67, 1e-7]) {
+      const r = validateFeatureProperties(money, { m });
+      expect(r.violations.map((v) => v.code)).toEqual(['precision']);
+    }
+  });
+
+  it('enforces nothing unless both precision and scale are declared', () => {
+    const f = [field({ name: 'm', type: 'number', storage: { numberKind: 'decimal', precision: 6 } })];
+    expect(validateFeatureProperties(f, { m: 1234567.891 }).ok).toBe(true);
+  });
+});
+
+describe('computed values into a scaled decimal (#1263)', () => {
+  const money = [field({ name: 'm', type: 'number', storage: { numberKind: 'decimal', precision: 6, scale: 2 } })];
+
+  it('rounds a computed value to the scale, and still refuses one that is too big', () => {
+    const noisy = 0.1 + 0.2;
+    const r = validateFeatureProperties(money, { m: noisy }, { roundComputed: ['m'] });
+    expect(r.ok).toBe(true);
+    expect(r.value.m).toBe(0.3);
+    expect(validateFeatureProperties(money, { m: 12345.678 }, { roundComputed: ['m'] }).ok).toBe(false);
+  });
+
+  it('keeps refusing a typed value, and only rounds the fields it is told are computed', () => {
+    expect(validateFeatureProperties(money, { m: 1.005 }).ok).toBe(false);
+    expect(validateFeatureProperties(money, { m: 1.234 }, { roundComputed: ['other'] }).ok).toBe(false);
+  });
+});

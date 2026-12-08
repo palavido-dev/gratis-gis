@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,6 +74,15 @@ fun OfflineAreasScreen(environment: OfflineEnvironment, collection: ItemSummary,
   var summary by remember(id) { mutableStateOf(DataSummary(null, 0, 0)) }
   var reload by remember(id) { mutableStateOf(0) }
   var toDelete by remember(id) { mutableStateOf<AreaRow?>(null) }
+
+  // A download that ended without an error has been shown here, so leaving the page forgets it:
+  // the next visit does not open on an old "finished" line. A failed one stays until dismissed.
+  DisposableEffect(id) {
+    onDispose {
+      val last = environment.jobs.jobs.value[id]
+      if (last != null && !last.running && last.error == null) environment.jobs.dismiss(id)
+    }
+  }
 
   // What is on the device now, and (online) what the portal lists. Again
   // when the network comes or goes, a download finishes, or a delete lands.

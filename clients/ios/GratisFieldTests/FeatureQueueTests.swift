@@ -217,6 +217,34 @@ final class FeatureQueueTests: XCTestCase {
         XCTAssertNil(cached)
     }
 
+    func testASendLeavesAnotherAccountsCopyAlone() async throws {
+        let db = try FieldDatabase()
+        try await db.upsert(CollectionRecord(id: "c1", title: "T", mapId: "m1", dataJson: "{}", downloadedAt: "2026-12-05T00:00:00Z",
+                                             ownerUserId: "someone-else", portal: scope.portal))
+        try await db.insertFeatures([FeatureRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1",
+                                                   featureJson: #"{"type":"Feature","properties":{}}"#, cachedAt: "t")])
+        try await queue(db).enqueue(edit("delete", base: "obs-7", props: nil))
+        let r = try await drain(db, WriteLog())
+        XCTAssertEqual(r.synced, 1)
+        let kept = try await db.feature(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1")
+        XCTAssertNotNil(kept, "the other account's cached copy is not touched by this account's delete")
+    }
+
+    func testAnotherAccountsUnsentEditsAreNotOnThisAccountsRecord() async throws {
+        let db = try FieldDatabase()
+        let theirs = AccountScope(userId: "someone-else", portal: scope.portal)
+        var other = edit("update", base: "obs-1", props: #"{"name":"X"}"#)
+        other.scope = theirs
+        try await queue(db).enqueue(other)
+        try await queue(db).enqueue(edit("update", base: "obs-1", props: #"{"name":"B"}"#))
+        let all = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(all.count, 2)
+        let mine = AppModel.ownEdits(all, of: "f1", dataLayerId: "dl", layerKey: "pts", account: scope)
+        XCTAssertEqual(mine.count, 1)
+        XCTAssertEqual(mine.first?.ownerUserId, scope.userId)
+        XCTAssertTrue(AppModel.ownEdits(all, of: "f1", dataLayerId: "dl", layerKey: "pts", account: nil).isEmpty)
+    }
+
     func testAnUpdateIsCheckedThenWritten() async throws {
         let db = try FieldDatabase()
         try await queue(db).enqueue(edit("update", base: "obs-1", props: #"{"name":"B"}"#))

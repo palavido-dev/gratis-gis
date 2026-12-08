@@ -2523,7 +2523,7 @@ function CalculateFieldModal({
   );
   const [preview, setPreview] = useState<{
     totalRows: number;
-    sample: Array<{ id: string; oldValue: unknown; newValue: unknown }>;
+    sample: Array<{ id: string; oldValue: unknown; newValue: unknown; reason?: string }>;
     errors: number;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -2564,7 +2564,7 @@ function CalculateFieldModal({
       const data = (await res.json()) as {
         totalRows: number;
         appliedRows: number;
-        sample: Array<{ id: string; oldValue: unknown; newValue: unknown }>;
+        sample: Array<{ id: string; oldValue: unknown; newValue: unknown; reason?: string }>;
         errors: number;
       };
       if (dryRun) {
@@ -2819,7 +2819,13 @@ function CalculateFieldModal({
                         {formatCellValue(row.oldValue)}
                       </td>
                       <td className="text-ink-0">
-                        {formatCellValue(row.newValue)}
+                        {row.reason ? (
+                          <span className="text-danger" title={row.reason}>
+                            {row.reason}
+                          </span>
+                        ) : (
+                          formatCellValue(row.newValue)
+                        )}
                       </td>
                     </tr>
                   ))}
