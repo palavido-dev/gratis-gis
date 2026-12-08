@@ -156,11 +156,15 @@ fun CollectionScreen(
           ?: stringResource(R.string.collection_draft_unknown_layer)
         Card(onClick = { onResumeDraft(d) }, modifier = Modifier.fillMaxWidth().testTag("collection.draft")) {
           Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-              stringResource(R.string.collection_draft_row, layerLabel, stamp(d.updatedAt)),
-              style = MaterialTheme.typography.bodyMedium,
-              modifier = Modifier.weight(1f).padding(vertical = 8.dp),
-            )
+            val draftTitle = androidx.compose.runtime.remember(d.responseJson) { org.gratisgis.field.ui.recent.RecentTitles.ofResponse(d.responseJson) }
+            val rowText = stringResource(R.string.collection_draft_row, layerLabel, stamp(d.updatedAt))
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+              // A name from the draft's own answers heads the row; the layer moves down with the time.
+              if (draftTitle != null) {
+                Text(draftTitle, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+              }
+              Text(rowText, style = MaterialTheme.typography.bodyMedium)
+            }
             TextButton(onClick = { viewModel.askDiscard(d) }, modifier = Modifier.testTag("collection.draft.discard")) {
               Text(stringResource(R.string.collection_draft_discard))
             }

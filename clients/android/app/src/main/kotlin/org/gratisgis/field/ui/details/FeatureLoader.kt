@@ -33,7 +33,7 @@ class FeatureLoader(private val app: FieldApplication) {
   private val json = Json { ignoreUnknownKeys = true }
 
   /** Null when signed out, or the feature is not on the device (or is queued for deletion). */
-  suspend fun load(ref: FeatureRef): LoadedFeature? = withContext(Dispatchers.IO) {
+  suspend fun load(ref: FeatureRef, allowLive: Boolean = true): LoadedFeature? = withContext(Dispatchers.IO) {
     val account = app.accountScope() ?: return@withContext null
     val layer = app.db.layers().get(ref.collectionId, ref.dataLayerId, ref.layerKey) ?: return@withContext null
     val rows = app.db.queue().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
@@ -41,7 +41,7 @@ class FeatureLoader(private val app: FieldApplication) {
     val cached = app.db.features().get(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
     val queuedInsert = rows.firstOrNull { it.op == "insert" && it.syncStatus != "rejected" }?.let { QueuedEdits.featureFromInsert(it, allowNoGeometry = layer.geometryType == null) }
     // A feature of a collection drawn live from the portal is not in Room: read it from the portal now.
-    val live = if (cached == null && queuedInsert == null) fetchLive(ref) else null
+    val live = if (allowLive && cached == null && queuedInsert == null) fetchLive(ref) else null
     val base = cached?.featureJson ?: queuedInsert ?: live ?: return@withContext null
     val applied = QueuedEdits.apply(base, rows.sortedBy { it.queuedAt })
     val featureJson = (applied as? QueuedEdits.Applied.Feature) ?: return@withContext null

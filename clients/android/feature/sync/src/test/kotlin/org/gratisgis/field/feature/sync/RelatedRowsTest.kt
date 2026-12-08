@@ -64,6 +64,13 @@ class RelatedRowsTest {
   }
 
   @Test
+  fun aDateIsNeverATitle() {
+    val p = Json.parseToJsonElement("""{"visit":"2026-12-08T14:40:00Z","day":"2026-12-08","notes":"Culvert clear"}""").jsonObject
+    assertEquals("Culvert clear", RelatedRows.title(p))
+    assertNull(RelatedRows.title(Json.parseToJsonElement("""{"visit":"2026-12-08 14:40"}""").jsonObject))
+  }
+
+  @Test
   fun aNameFieldWinsOverAnEarlierValue() {
     val p = Json.parseToJsonElement("""{"code":"S-04","name":"Potrero Bridge"}""").jsonObject
     assertEquals("Potrero Bridge", RelatedRows.title(p))

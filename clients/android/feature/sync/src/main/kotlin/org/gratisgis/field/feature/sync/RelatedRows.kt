@@ -83,7 +83,8 @@ object RelatedRows {
       val p = v as? JsonPrimitive ?: return null
       if (p is JsonNull || !p.isString) return null
       val s = p.content.trim()
-      if (s.isEmpty() || UUID.matches(s)) return null
+      // A date or time is an answer, not a name: it would read as a raw timestamp.
+      if (s.isEmpty() || UUID.matches(s) || DATE_SHAPED.matches(s)) return null
       return if (s.length > 60) s.take(57) + "..." else s
     }
     for ((k, v) in properties) {
