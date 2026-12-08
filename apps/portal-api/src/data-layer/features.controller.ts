@@ -117,6 +117,7 @@ import {
 import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
+import { calculatedFieldsFor } from './calculated-questions.js';
 import { linkedDataCollection } from './data-collection-link.js';
 import {
   applyAccuracyRequirement,
@@ -1899,12 +1900,13 @@ export class DataLayerFeaturesController {
         );
       }
     }
+    const roundComputed = await calculatedFieldsFor(this.prisma, this.items, user, dataCollectionId, itemId, layerId);
     const { insertedIndices, ...result } = await this.v3.insertFeatures(
       itemId,
       layerId,
       toInsert,
       user,
-      { isTable },
+      { isTable, ...(roundComputed.length > 0 ? { roundComputed } : {}) },
     );
     // Notify only for rows this request actually wrote. A retried
     // batch carries rows that already exist; notifying for the whole
@@ -2358,9 +2360,11 @@ export class DataLayerFeaturesController {
       scope,
       dataCollectionId,
     );
+    const roundComputed = await calculatedFieldsFor(this.prisma, this.items, user, dataCollectionId, itemId, layerId);
     return this.v3.updateFeature(itemId, layerId, featureId, patch, user, {
       shareScope: featureScopeFilter(scope),
       isTable,
+      ...(roundComputed.length > 0 ? { roundComputed } : {}),
       ...(ownEditWindow ? { ownEditWindow } : {}),
       ...(ownRowOnlyFields ? { ownRowOnlyFields } : {}),
       ...(body.baseObservationId !== undefined

@@ -97,6 +97,34 @@ export interface ValidateFeatureOptions {
    */
   mode?: 'create' | 'patch';
   pickLists?: ResolvedPickLists;
+  /**
+   * Field names whose numbers are computed (a calculated form answer, a
+   * Calculate Field result), not typed. A computed number going into a
+   * decimal field with a declared scale is rounded to that scale instead
+   * of refused: the person cannot fix a derived value, and 0.1 + 0.2 has
+   * seventeen decimals. A typed value is still refused, never rounded.
+   * Digits before the point are never touched.
+   */
+  roundComputed?: readonly string[];
+}
+
+/** Whether a field declares both a precision and a scale that [decimalDigits] can enforce. */
+function declaredWidth(field: FeatureField): { precision: number; scale: number } | null {
+  const st = field.storage;
+  if (
+    st &&
+    st.numberKind !== 'integer' &&
+    typeof st.precision === 'number' &&
+    typeof st.scale === 'number' &&
+    Number.isInteger(st.precision) &&
+    Number.isInteger(st.scale) &&
+    st.precision > 0 &&
+    st.scale >= 0 &&
+    st.scale <= st.precision
+  ) {
+    return { precision: st.precision, scale: st.scale };
+  }
+  return null;
 }
 
 /** A value that means "no value here": null, undefined, or blank text. */
@@ -449,9 +477,53 @@ function checkConstraints(
         message: `${label} is a whole-number field; received ${value}.`,
       };
     }
+    // A decimal field that declares both a total number of digits and
+    // the digits after the point (Esri's precision and scale). The
+    // value is refused, never rounded: a silent change of a measured
+    // value is worse than a clear message (#1263).
+    const width = declaredWidth(field);
+    if (typeof value === 'number' && width) {
+      const { whole, fraction } = decimalDigits(value);
+      if (fraction > width.scale || whole > width.precision - width.scale) {
+        return {
+          field: field.name,
+          code: 'precision',
+          message: `${label} holds at most ${width.precision - width.scale} digits before the decimal point and ${width.scale} after it; received ${value}.`,
+        };
+      }
+    }
   }
 
   return null;
+}
+
+/**
+ * How many digits a number has before and after the decimal point, read
+ * from its shortest text form (so 0.1 has one decimal, not the dozens
+ * of its binary expansion). Leading zeros before the point and trailing
+ * zeros after it do not count. The text form of a number is fixed by
+ * the language, so every engine gives the same answer.
+ */
+function decimalDigits(value: number): { whole: number; fraction: number } {
+  const text = String(Math.abs(value));
+  const [mantissa, exponent] = text.split('e');
+  const dot = mantissa!.indexOf('.');
+  const digits = mantissa!.replace('.', '');
+  const pointAt = (dot === -1 ? mantissa!.length : dot) + (exponent ? Number(exponent) : 0);
+  let whole = '';
+  let fraction = '';
+  if (pointAt <= 0) {
+    fraction = '0'.repeat(-pointAt) + digits;
+  } else if (pointAt >= digits.length) {
+    whole = digits + '0'.repeat(pointAt - digits.length);
+  } else {
+    whole = digits.slice(0, pointAt);
+    fraction = digits.slice(pointAt);
+  }
+  return {
+    whole: whole.replace(/^0+/, '').length,
+    fraction: fraction.replace(/0+$/, '').length,
+  };
 }
 
 /**
@@ -497,7 +569,11 @@ export function validateFeatureProperties(
       continue;
     }
     const present = Object.prototype.hasOwnProperty.call(input, field.name);
-    const raw = input[field.name];
+    let raw = input[field.name];
+    if (present && typeof raw === 'number' && Number.isFinite(raw) && options.roundComputed?.includes(field.name)) {
+      const width = declaredWidth(field);
+      if (width) raw = Number(raw.toFixed(width.scale));
+    }
 
     if (!present) {
       // A patch that does not mention a field is not an assertion

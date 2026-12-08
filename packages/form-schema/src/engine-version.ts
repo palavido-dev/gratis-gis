@@ -61,8 +61,12 @@ import type {
  *   4: a repeating group's minimum number of entries (`repeat.min`) is
  *      enforced by `validate`. A v3 evaluator accepts a record with
  *      fewer entries than the owner asked for.
+ *   5: `feature.validate` enforces a decimal field's precision and scale
+ *      (#1263). A v4 engine accepts a value with too many digits that the
+ *      server now refuses. No form is stamped for this: it is a layer
+ *      rule, so nothing is registered in the tables below.
  */
-export const ENGINE_VERSION = 4;
+export const ENGINE_VERSION = 5;
 
 /**
  * Behaviour changes to features that already existed, keyed by a

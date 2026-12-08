@@ -88,7 +88,7 @@ describe('bundle', () => {
   it('stays small', () => {
     // Guard against the bundle silently swallowing something large (a
     // whole package index, a data table). Raise deliberately.
-    expect(Buffer.byteLength(source, 'utf8')).toBeLessThan(200 * 1024);
+    expect(Buffer.byteLength(source, 'utf8')).toBeLessThan(208 * 1024);
   });
 });
 

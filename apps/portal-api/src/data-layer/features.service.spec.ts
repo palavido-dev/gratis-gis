@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { calculatedQuestionIds } from './calculated-questions.js';
 import { BadRequestException } from '@nestjs/common';
 
 import { DataLayerFeaturesService, FeatureConflictException } from './features.service.js';
@@ -1351,5 +1352,55 @@ describe('form photo registry hooks (#1135)', () => {
     await expect(
       service.updateFeature(ITEM_ID, LAYER_ID, E1, { properties: { photos: 'x' } }, makeUser()),
     ).resolves.toBeDefined();
+  });
+});
+
+describe('computed values into a scaled decimal (#1263)', () => {
+  const SCHEMA = [
+    { name: 'm', type: 'number', label: 'M', nullable: true, storage: { numberKind: 'decimal', precision: 6, scale: 2 } },
+  ];
+  const noisy = 0.1 + 0.2;
+
+  it('an insert that names its computed fields stores the rounded value; a typed one is refused', async () => {
+    const { service, writeFeaturesCreateIdempotent } = makeService(SCHEMA);
+    await service.insertFeatures(
+      ITEM_ID,
+      LAYER_ID,
+      [{ geometry: null, properties: { m: noisy } }] as never,
+      makeUser(),
+      { roundComputed: ['m'] },
+    );
+    const written = writeFeaturesCreateIdempotent.mock.calls[0]![0] as Array<{ properties: Record<string, unknown> }>;
+    expect(written[0]!.properties.m).toBe(0.3);
+
+    const second = makeService(SCHEMA);
+    await expect(
+      second.service.insertFeatures(ITEM_ID, LAYER_ID, [{ geometry: null, properties: { m: noisy } }] as never, makeUser()),
+    ).rejects.toThrow(/digits/);
+  });
+
+  it('a patch that names its computed fields rounds; without them it is refused', async () => {
+    const { service, writeFeatureUpdate } = makeService(SCHEMA);
+    await service.updateFeature(ITEM_ID, LAYER_ID, E1, { properties: { m: noisy } }, makeUser(), { roundComputed: ['m'] });
+    const written = writeFeatureUpdate.mock.calls[0]![0] as { properties: Record<string, unknown> };
+    expect(written.properties.m).toBe(0.3);
+    await expect(
+      service.updateFeature(ITEM_ID, LAYER_ID, E1, { properties: { m: noisy } }, makeUser()),
+    ).rejects.toThrow(/digits/);
+  });
+});
+
+describe('calculatedQuestionIds', () => {
+  it('finds calculated questions at the top and in non-repeat groups, not inside repeats', () => {
+    const form = {
+      questions: [
+        { id: 'a', type: 'number', calculate: { op: 'add' } },
+        { id: 'b', type: 'number' },
+        { id: 'g', type: 'group', children: [{ id: 'c', type: 'number', calculate: {} }] },
+        { id: 'r', type: 'group', repeat: { min: 0 }, children: [{ id: 'd', type: 'number', calculate: {} }] },
+      ],
+    };
+    expect(calculatedQuestionIds(form)).toEqual(['a', 'c']);
+    expect(calculatedQuestionIds(null)).toEqual([]);
   });
 });

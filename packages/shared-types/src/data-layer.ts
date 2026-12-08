@@ -82,8 +82,10 @@ export type FieldDomain =
  *
  *   - `maxLength` on a string field: longer text is refused.
  *   - `numberKind: 'integer'`: a value with a fraction is refused.
- *   - `precision` and `scale` on a decimal field are NOT enforced yet
- *     (#1263).
+ *   - `precision` and `scale` on a decimal field, when both are declared:
+ *     a typed value with too many digits is refused, never rounded. A
+ *     computed value (calculated answer, Calculate Field) is rounded to
+ *     the scale.
  */
 export interface FeatureFieldStorage {
   /** Cap on string length in characters. Leave unset for unlimited. */
