@@ -183,6 +183,8 @@ interface Props {
    * case.
    */
   currentUser?: { id: string; displayName: string } | null;
+  /** Join live presence and markup rooms. Off for a guest, who cannot reach them. */
+  showPresence?: boolean;
   /**
    * #187 scratch mode: the builder runs without a backing map item.
    * Save becomes "save as a new map item" (create + redirect), and
@@ -272,6 +274,7 @@ export function MapEditor({
   defaultExtentBoundary = null,
   geoBoundaries = [],
   currentUser = null,
+  showPresence = true,
   scratch = false,
   canCreate = false,
   addItemId,
@@ -2102,12 +2105,15 @@ export function MapEditor({
           to, so scratch mode hides them until the user saves. */}
       {!scratch ? (
         <>
-          <ToolbarIconToggle
-            Icon={PencilLine}
-            label={t('mapEditor.markupButton')}
-            active={markupOpen}
-            onClick={() => setMarkupOpen((v) => !v)}
-          />
+          {/* Markup lives on routes a guest cannot reach (and opens a live room). */}
+          {showPresence ? (
+            <ToolbarIconToggle
+              Icon={PencilLine}
+              label={t('mapEditor.markupButton')}
+              active={markupOpen}
+              onClick={() => setMarkupOpen((v) => !v)}
+            />
+          ) : null}
           <ToolbarIconToggle
             Icon={MessageSquare}
             label={t('mapEditor.commentsButton')}
@@ -2524,7 +2530,7 @@ export function MapEditor({
               <MarkupPanel
                 mapId={itemId}
                 map={mapLibre}
-                open={markupOpen}
+                open={markupOpen && showPresence}
                 onClose={() => setMarkupOpen(false)}
                 currentUser={currentUser}
                 allowAnonymousDrawings={map.allowAnonymousDrawings === true}
@@ -2597,12 +2603,14 @@ export function MapEditor({
               {/* #156 Live presence overlay. Renders avatar chips at
                   top-right of the canvas + per-viewer cursor markers
                   that track the map as it pans. */}
-              <PresenceOverlay
-                mapId={itemId}
-                currentUser={currentUser}
-                mapLibre={mapLibre}
-                chipsContainer={presenceChipsSlot}
-              />
+              {showPresence ? (
+                <PresenceOverlay
+                  mapId={itemId}
+                  currentUser={currentUser}
+                  mapLibre={mapLibre}
+                  chipsContainer={presenceChipsSlot}
+                />
+              ) : null}
               {/* #159 Print this map chooser. */}
               <PrintThisMapDialog
                 open={printOpen}

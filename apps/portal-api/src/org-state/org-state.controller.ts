@@ -5,6 +5,7 @@ import { isMultiTenant } from '../common/tenancy.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 import { AllowWhenSuspended } from './allow-when.decorator.js';
 import { normalizeOrgState, type OrgStateName } from './org-state.js';
 
@@ -25,6 +26,8 @@ export class OrgStateController {
 
   @Get()
   @AllowWhenSuspended()
+  // Only the org's own state, for the banner a guest sees as anyone does.
+  @GuestAllowed()
   async get(@Req() req: { user: AuthUser }): Promise<OrgStateNotice> {
     if (!isMultiTenant()) return { state: 'active', changedAt: null };
     const row = await runAsSystem('org-state', async () =>

@@ -18,6 +18,7 @@ import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import type { Express } from 'express';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -83,6 +84,8 @@ export class MapIconsController {
    * the wider window.
    */
   @Get()
+  // A shared map may draw with the org's uploaded icons.
+  @GuestAllowed()
   async list(@CurrentUser() user: AuthUser): Promise<MapIconUploadDto[]> {
     const rows = await this.prisma.mapIconUpload.findMany({
       where: { orgId: user.orgId },

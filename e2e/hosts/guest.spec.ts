@@ -183,3 +183,24 @@ test.describe('no leak through the web map document', () => {
     expect(r.text).not.toContain(f.items['data_layer:org']);
   });
 });
+
+test.describe('what a map asks for', () => {
+  test('a guest gets org state and map icons, and does not join presence', async ({ page }) => {
+    const f = fixtures();
+    const seen: Array<{ url: string; status: number }> = [];
+    page.on('response', (r) => seen.push({ url: r.url(), status: r.status() }));
+    await page.goto(A(`/items/${f.items.mixedMap}?view=configure`));
+    await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible();
+    const portal = (): typeof seen => seen.filter((s) => s.url.includes('/api/portal/'));
+    for (const name of ['/org-state', '/map-icons']) {
+      const hit = (): typeof seen => portal().filter((s) => s.url.includes(name));
+      await expect.poll(() => hit().length, { message: name, timeout: 15000 }).toBeGreaterThan(0);
+      expect(hit().every((s) => s.status === 200), name).toBe(true);
+    }
+    // Presence beats about every two seconds when it is on; give it a few.
+    await page.waitForTimeout(4000);
+    expect(portal().filter((s) => s.url.includes('/presence'))).toEqual([]);
+    // Markup opens a live room, so the guest's toolbar does not offer it.
+    await expect(page.getByRole('button', { name: 'Markup', exact: true })).toHaveCount(0);
+  });
+});

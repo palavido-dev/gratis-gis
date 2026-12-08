@@ -983,6 +983,8 @@ export default async function ItemDetailPage(props: Props) {
           initial={{ ...DEFAULT_MAP, ...((item.data ?? {}) as Partial<MapData>) }}
           canEdit={mapItemCanEdit}
           canCreate={hasCapability(me, 'can_publish_items')}
+          // A guest is not in the live presence room (its routes are closed to guests).
+          showPresence={me.orgRole !== 'guest'}
           editableLayerItemIds={editableLayerItemIds}
           resolvedPermissionItemIds={resolvedPermissionItemIds}
           {...(searchParams?.add ? { addItemId: searchParams.add } : {})}
