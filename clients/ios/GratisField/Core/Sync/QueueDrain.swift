@@ -166,15 +166,18 @@ final class QueueDrain {
                 if record.op == "insert" {
                     // Only the files this insert sent: they are on the server with the feature now.
                     for id in photoIds { await blobs?.delete(id) }
-                    await cacheInserted(record, sent: sent, scope: scope)
+                    if await ownsCache(record, scope) { await cacheInserted(record, sent: sent, scope: scope) }
                 } else if record.op == "delete" {
                     // Gone on the portal: gone from the map and the details sheet now, not at the next pull.
-                    try? await db.deleteFeature(collectionId: record.collectionId, dataLayerId: record.dataLayerId,
-                                                layerKey: record.layerKey, globalId: record.globalId)
+                    if await ownsCache(record, scope) {
+                        try? await db.deleteFeature(collectionId: record.collectionId, dataLayerId: record.dataLayerId,
+                                                    layerKey: record.layerKey, globalId: record.globalId)
+                    }
                 } else {
                     // Later edits of the feature were read against the old version: move them onto the one this wrote, so
                     // they do not conflict with this device's own write.
-                    let fresh = await cacheUpdated(record, sent: sent)
+                    let ownsIt = await ownsCache(record, scope)
+                    let fresh = ownsIt ? await cacheUpdated(record, sent: sent) : nil
                     if let landed = head ?? fresh { try? await db.rebaseQueuedRows(after: record, head: landed) }
                 }
                 result.synced += 1
@@ -429,6 +432,14 @@ final class QueueDrain {
         let stamp = Self.stamp(now())
         try? await db.insertFeatures([FeatureRecord(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey,
                                                     globalId: r.globalId, featureJson: feature.jsonString, cachedAt: stamp)])
+    }
+
+    /// The cached features of a collection are the account's own only when it downloaded the collection. Another account's
+    /// copy on the same phone is left as it is: what this account sent must not appear in it, or leave it.
+    private func ownsCache(_ r: QueueRecord, _ scope: AccountScope) async -> Bool {
+        // No row at all means no copy of anyone's to disturb.
+        guard let row = try? await db.collection(id: r.collectionId) else { return true }
+        return scope.ownsCollection(row)
     }
 
     /// The cached copy of a sent feature: the server's, or one built from what was sent.
