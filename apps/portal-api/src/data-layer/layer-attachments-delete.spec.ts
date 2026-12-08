@@ -29,7 +29,7 @@ function make(opts: { admin: boolean; attachmentsEnabled?: boolean }) {
   };
   const items = { get: jest.fn(async () => item) };
   const sharing = { canAdmin: jest.fn(() => opts.admin) };
-  const attachments = { removeAllForLayer: jest.fn(async () => 7) };
+  const attachments = { removeAllForLayer: jest.fn(async () => ({ deleted: 7, keptFormPhotos: 2 })) };
   const audit = { record: jest.fn(async () => undefined) };
   const controller = new DataLayerLayerAttachmentsController(
     items as never,
@@ -50,14 +50,14 @@ describe('delete every attachment on a layer', () => {
     });
     await expect(
       controller.removeAll(user, 'item', 'lyr_1', { confirm: 'poles' }),
-    ).resolves.toEqual({ deleted: 7 });
+    ).resolves.toEqual({ deleted: 7, keptFormPhotos: 2 });
     expect(attachments.removeAllForLayer).toHaveBeenCalledWith('item', 'lyr_1');
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'layer.attachments_delete',
         targetId: 'item',
         outcome: 'succeeded',
-        detail: { layerId: 'lyr_1', deleted: 7 },
+        detail: { layerId: 'lyr_1', deleted: 7, keptFormPhotos: 2 },
       }),
     );
   });

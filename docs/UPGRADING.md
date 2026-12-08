@@ -129,6 +129,19 @@ Most releases need nothing beyond `deploy.sh`. The exceptions:
 backup, the Postgres restart, new settings and how to
 turn on travel time.
 
+**Form photos on the map path get attachment rows (#1135).** Photos
+taken in a form on the map used to live only inside the feature's
+attributes. From this release they are also listed as attachments, so
+they count in storage totals, appear in the layer's attachment list and
+download-all zip, and are no longer invisible to cleanup. New saves do
+this by themselves. Photos saved earlier are registered once, in the
+background, a few minutes after the first start on the new version;
+nothing needs doing. To check or repeat it, run
+`node dist/operator/operator.cli.js photos:register` (a dry run that
+counts what is missing), then add `--apply`. Nothing in storage is
+moved or deleted. Set `FORM_PHOTO_BACKFILL=off` to stop the background
+run.
+
 **ArcGIS Pro and QGIS sign-in secret (`GRATIS_SIGNING_SECRET`).**
 Nothing to do by hand. `deploy.sh` adds the secret to `infra/.env.prod`,
 and a NAS adds it on the next start with the current compose file.
