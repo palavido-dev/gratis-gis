@@ -4,7 +4,8 @@ name: Re-run iOS jobs that never got a Mac
 # is cancelled with the annotation "The job was not acquired by Runner of type hosted even after multiple
 # attempts". Nothing in the code is wrong then, so this re-runs those jobs, at most twice per run.
 #
-# It only acts when a cancelled job carries that annotation, so a run cancelled by a newer push (or by a person)
+# A run with a never-acquired job concludes `failure` (or `cancelled` when every job was lost), so both are let
+# through; the step below decides. It only acts when a cancelled job carries that annotation, so a run cancelled by a newer push (or by a person)
 # is left alone. It never touches a pull request from a fork. `workflow_run` workflows run from the default
 # branch, so a change to this file takes effect once it is on main.
 on:
@@ -22,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: >-
-      github.event.workflow_run.conclusion == 'cancelled' &&
+      contains(fromJSON('["cancelled","failure"]'), github.event.workflow_run.conclusion) &&
       github.event.workflow_run.run_attempt <= 2 &&
       github.event.workflow_run.head_repository.full_name == github.repository
     steps:
