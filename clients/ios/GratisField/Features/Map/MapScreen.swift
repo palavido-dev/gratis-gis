@@ -111,6 +111,10 @@ struct MapScreen: View {
     @State private var drafts: [DraftSummary] = []
     @State private var showDrafts = false
     @State private var shown: FeatureDetails?
+    @State private var showMore = false
+    @State private var moreChoice: MoreChoice?
+    @State private var showRecent = false
+    @State private var pickedRecent: RecentRow?
     /// A draft picked in the sheet. The form opens only once the sheet has finished leaving, so the two never overlap.
     @State private var reopen = SheetThenCover()
     @State private var locationHold: LocationHold?
@@ -119,6 +123,7 @@ struct MapScreen: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var router: AppRouter
     private let previews = BasemapPreviews()
     private let support: CaptureSupport?
 
@@ -192,6 +197,41 @@ struct MapScreen: View {
                         .frame(minHeight: Spacing.touchTarget)
                 }
                 .accessibilityLabel(Text("collection_drafts_title"))
+            }
+            if case .ready = model.state {
+                Button { showMore = true } label: {
+                    FieldIcon(FieldIcons.moreVertical).foregroundStyle(Contour.ink)
+                        .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+                }
+                .accessibilityLabel(Text("map_more"))
+            }
+        }
+        .sheet(isPresented: $showMore, onDismiss: {
+            // Opened once the menu has left, so two sheets are never on screen together.
+            let choice = moreChoice
+            moreChoice = nil
+            switch choice {
+            case .recent?: showRecent = true
+            case .outbox?: router.push(.outbox)
+            case nil: break
+            }
+        }) {
+            MapMoreSheet { choice in
+                moreChoice = choice
+                showMore = false
+            }
+            .presentationDetents([.height(176)])
+        }
+        .sheet(isPresented: $showRecent, onDismiss: {
+            guard let row = pickedRecent else { return }
+            pickedRecent = nil
+            if let lat = row.lat, let lon = row.lon { model.send(.center(LatLon(lat: lat, lon: lon))) }
+            openDetails(layerId: "\(row.dataLayerId)/\(row.layerKey)", globalId: row.globalId)
+        }) {
+            if case .ready(let content) = model.state {
+                RecentSheet(collectionId: content.collectionId, load: app.recentLoader(),
+                            onPick: { pickedRecent = $0; showRecent = false }, onClose: { showRecent = false })
+                    .presentationDetents([.medium, .large])
             }
         }
         .fullScreenCover(item: $formModel) { form in
@@ -702,6 +742,35 @@ struct SheetThenCover: Equatable {
     mutating func request(_ id: String) { pending = id }
     /// Call from the sheet's onDismiss: the pick to open now, once.
     mutating func sheetDismissed() -> String? { defer { pending = nil }; return pending }
+}
+
+enum MoreChoice { case recent, outbox }
+
+/// The More menu as a sheet of 56 pt rows (Android `MapMoreSheet`): what the phone saved today, and the Outbox.
+struct MapMoreSheet: View {
+    let choose: (MoreChoice) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            row("more_recent", FieldIcons.listChecks, .recent)
+            row("screen_outbox", FieldIcons.cloudUpload, .outbox)
+            Spacer(minLength: 0)
+        }
+        .padding(.top, Spacing.s8)
+        .background(Contour.surface1.ignoresSafeArea())
+    }
+
+    private func row(_ title: LocalizedStringKey, _ icon: String, _ choice: MoreChoice) -> some View {
+        Button { choose(choice) } label: {
+            HStack(spacing: Spacing.s16) {
+                FieldIcon(icon).foregroundStyle(Contour.accent)
+                Text(title).font(FieldFont.body).foregroundStyle(Contour.ink)
+                Spacer()
+            }
+            .padding(.horizontal, Spacing.gutter).frame(minHeight: 56).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 }
 
 struct DetailsItem: Identifiable { let details: FeatureDetails; var id: String { details.globalId } }

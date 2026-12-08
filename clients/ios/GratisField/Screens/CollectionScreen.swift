@@ -52,6 +52,10 @@ private struct CollectionContent: View {
                     Label { Text("offline_areas_title") } icon: { Image(systemName: "square.and.arrow.down") }
                 }
                 .buttonStyle(.bordered)
+                Button { router.push(.submissions(collectionId: collectionId)) } label: {
+                    Label { Text("submissions_title") } icon: { FieldIcon(FieldIcons.listChecks, size: 20) }
+                }
+                .buttonStyle(.bordered)
                 if let failure = download.failure {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),
                            tone: .danger, icon: FieldIcons.alertTriangle)

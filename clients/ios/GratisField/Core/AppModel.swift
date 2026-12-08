@@ -115,6 +115,22 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The rows of Saved today and My submissions for a collection: this phone's own saves since a time, each with where it
+    /// is on its way to the portal.
+    func recentLoader() -> RecentLoader {
+        let db = database
+        return { [weak self] collectionId, since in
+            guard let self, let scope = await self.accountScope() else { return [] }
+            let stamp = SubmissionRecord.stamp(since)
+            let saved = (try? await db.submissions(collectionId: collectionId, since: stamp)) ?? []
+            let queue = (try? await db.queuedRows(collectionId: collectionId)) ?? []
+            let blobs = (try? await db.blobs(collectionId: collectionId)) ?? []
+            let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+            let labels = Dictionary(layers.map { ("\($0.dataLayerId)/\($0.layerKey)", $0.label) }, uniquingKeysWith: { a, _ in a })
+            return RecentModel.rows(saved: saved, queue: queue, blobs: blobs, labels: labels, scope: scope, since: since)
+        }
+    }
+
     /// What the map needs to add features: the receiver, the engine-backed rules, and each collection's layers
     /// that take a new feature. Nil only when the engine bundle cannot be read.
     func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {
