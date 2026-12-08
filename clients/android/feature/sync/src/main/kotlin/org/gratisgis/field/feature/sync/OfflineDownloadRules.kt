@@ -56,8 +56,7 @@ internal object OfflineDownloadRules {
     stored: OfflinePackageEntity?,
     packageId: String,
     fileExists: (String) -> Boolean = { File(it).isFile },
-  ): Boolean =
-    stored != null && stored.packageId == packageId && fileExists(stored.filePath)
+  ): Boolean = org.gratisgis.field.core.database.isPackageCurrent(stored, packageId, fileExists)
 
   /**
    * A layer with more features than this is cached only inside the

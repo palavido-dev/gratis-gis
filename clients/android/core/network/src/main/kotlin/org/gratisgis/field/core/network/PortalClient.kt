@@ -447,6 +447,8 @@ class PortalClient(
 
     /** [isApiUrl] for a URL given as text; text that is not an absolute URL is not the API. */
     fun isApiUrl(apiBaseUrl: String, url: String): Boolean {
+      // Ktor reads a relative string as http://localhost, so insist on an absolute URL.
+      if (!url.contains("://")) return false
       val parsed = runCatching { io.ktor.http.Url(url) }.getOrNull() ?: return false
       return isApiUrl(apiBaseUrl, parsed)
     }
