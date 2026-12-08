@@ -246,6 +246,14 @@ final class FieldDatabase {
         try await queue.write { db in for row in rows { try row.save(db) } }
     }
 
+    /// One cached feature, once it is gone on the portal.
+    func deleteFeature(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ?",
+                           arguments: [collectionId, dataLayerId, layerKey, globalId])
+        }
+    }
+
     func deleteFeatures(collectionId: String) async throws {
         try await queue.write { db in _ = try FeatureRecord.filter(Column("collectionId") == collectionId).deleteAll(db) }
     }
