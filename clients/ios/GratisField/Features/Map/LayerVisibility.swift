@@ -18,11 +18,11 @@ enum LayerVisibility {
         all(defaults)[collectionId] ?? [:]
     }
 
-    /// Record a choice. `isDefault` is the layer's own state in the web map: a choice equal to it removes the entry.
-    static func save(_ collectionId: String, id: String, on: Bool, isDefault: Bool, defaults: UserDefaults = .standard) {
+    /// Record a choice. `defaultOn` is the layer's own state in the web map: a choice equal to it removes the entry.
+    static func save(_ collectionId: String, id: String, on: Bool, defaultOn: Bool, defaults: UserDefaults = .standard) {
         var everything = all(defaults)
         var mine = everything[collectionId] ?? [:]
-        if on == isDefault { mine.removeValue(forKey: id) } else { mine[id] = on }
+        if on == defaultOn { mine.removeValue(forKey: id) } else { mine[id] = on }
         everything[collectionId] = mine.isEmpty ? nil : mine
         defaults.set(try? JSONEncoder().encode(everything), forKey: key)
     }

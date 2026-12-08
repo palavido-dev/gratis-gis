@@ -119,7 +119,7 @@ final class MapViewModel: ObservableObject {
         if on { visible.insert(id) } else { visible.remove(id) }
         // Remembered per collection, so a visit to the Outbox or a restart does not turn every layer back on.
         if case .ready(let content) = state, let spec = content.layers.first(where: { $0.id == id }) {
-            LayerVisibility.save(collectionId, id: id, on: on, isDefault: on == spec.visible)
+            LayerVisibility.save(collectionId, id: id, on: on, defaultOn: spec.visible)
         }
     }
 
