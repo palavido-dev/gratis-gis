@@ -86,6 +86,34 @@ export async function assertLargeGrantRoom(
   }
 }
 
+/** Upload URLs one person may be issued in an hour, whatever the kind. */
+export const MAX_GRANTS_PER_HOUR = 300;
+
+/**
+ * Refuse a presign when the caller was already issued MAX_GRANTS_PER_HOUR
+ * in the last hour. A person with only view rights on a feature can
+ * request upload URLs that are never registered (guests too, since
+ * attachment uploads were opened to them); without a cap each request
+ * leaves an object a later cleanup has to find. Honest field use, even
+ * several hundred photos in an hour, stays well under it.
+ */
+export async function assertGrantRate(
+  prisma: PrismaService,
+  kind: AssetKind,
+  userId: string,
+): Promise<void> {
+  if (!GRANTED_KINDS.has(kind)) return;
+  const recent = await prisma.storageUploadGrant.count({
+    where: { userId, createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } },
+  });
+  if (recent >= MAX_GRANTS_PER_HOUR) {
+    throw new HttpException(
+      'Too many uploads started in the last hour. Wait a little and try again.',
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+}
+
 /** Record that `userId` was issued `key` by presign. */
 export async function recordUploadGrant(
   prisma: PrismaService,

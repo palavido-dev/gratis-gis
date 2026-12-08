@@ -34,6 +34,7 @@ function prismaWith(opts: { grants?: Record<string, string>; referenced?: boolea
           .filter((k) => grants[k] === args.where.userId)
           .map((key) => ({ key })),
       ),
+      count: jest.fn(async () => 0),
       create: jest.fn(async () => ({})),
       deleteMany: jest.fn(async () => ({ count: 0 })),
     },

@@ -40,6 +40,7 @@ import { StorageService } from './storage.service.js';
 import { OrgStateService } from '../org-state/org-state.service.js';
 import {
   LARGE_UPLOAD_KINDS,
+  assertGrantRate,
   assertLargeGrantRoom,
   recordUploadGrant,
 } from './key-ownership.js';
@@ -146,6 +147,7 @@ export class StorageController {
         'Uploading tile layers and point clouds needs a contributor or admin role.',
       );
     }
+    await assertGrantRate(this.prisma, dto.kind, user.id);
     await assertLargeGrantRoom(this.prisma, dto.kind, user.id);
     let signed;
     try {
