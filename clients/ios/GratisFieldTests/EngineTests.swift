@@ -25,6 +25,14 @@ final class EngineTests: XCTestCase {
         String(data: try JSONSerialization.data(withJSONObject: obj, options: [.fragmentsAllowed]), encoding: .utf8)!
     }
 
+    /// The same value written one way (sorted keys), so two answers compare as JSON does: 1 and 1.0 are the same number,
+    /// but true is not 1, which `NSObject.isEqual` would call equal.
+    private func canonical(_ value: Any) -> String {
+        guard JSONSerialization.isValidJSONObject(value) || value is NSNull || value is String || value is NSNumber,
+              let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed]) else { return "?\(value)" }
+        return String(data: data, encoding: .utf8) ?? "?"
+    }
+
     func testEngineReportsItself() throws {
         let e = try engine()
         XCTAssertGreaterThanOrEqual(e.info.engineVersion, 1)
@@ -68,8 +76,7 @@ final class EngineTests: XCTestCase {
             ]
             let expected = c["expected"] as! [String: Any]
             for key in ["visible", "required", "calculated", "violations"] {
-                // NSObject equality treats 1 and 1.0 as equal, like JSON does.
-                if !(expected[key] as AnyObject).isEqual(actual[key] as AnyObject) {
+                if canonical(expected[key] as Any) != canonical(actual[key] as Any) {
                     failures.append("\(file.lastPathComponent): \(key) differs\n  expected \((try? json(expected[key] as Any)) ?? "?")\n  actual   \((try? json(actual[key] as Any)) ?? "?")")
                 }
             }
@@ -94,8 +101,7 @@ final class EngineTests: XCTestCase {
             if let options = c["options"] { args["options"] = options }
             let actual = try ok(e.callBlocking("feature.validate", json(args)), "feature.validate (\(file.lastPathComponent))")
             let expected = try XCTUnwrap(c["expected"])
-            // NSObject equality treats 1 and 1.0 as equal, like JSON does.
-            if !(expected as AnyObject).isEqual(actual as AnyObject) {
+            if canonical(expected) != canonical(actual) {
                 failures.append("\(file.lastPathComponent) differs\n  expected \((try? json(expected)) ?? "?")\n  actual   \((try? json(actual)) ?? "?")")
             }
         }
