@@ -83,6 +83,19 @@ class DiagnosticsTest {
   }
 
   @Test
+  fun takesQueryStringsEmailsAndRecordIdsOutOfTheLog() {
+    val line = Diagnostics.redact(
+      "GET https://portal.example.org/api/items/9b2f6c1e-0a4d-4f4e-8a7b-1c2d3e4f5a6b/features?where=name%3D%27Jane%27&q=x failed for jane.doe@example.org",
+    )
+    assertEquals(
+      "GET https://portal.example.org/api/items/[id removed]/features?[query removed] failed for [email removed]",
+      line,
+    )
+    // A line with nothing to remove is left alone.
+    assertEquals("sync done, 3 rows", Diagnostics.redact("sync done, 3 rows"))
+  }
+
+  @Test
   fun failureCodeReadsOnlyAnObjectsCode() {
     assertEquals("a.b", Diagnostics.failureCode("""{"code":"a.b"}"""))
     assertNull(Diagnostics.failureCode("not json"))

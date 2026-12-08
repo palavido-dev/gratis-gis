@@ -426,6 +426,12 @@ class PortalClient(
    */
   suspend fun accessToken(): String? = tokens.accessToken()
 
+  /**
+   * A new access token from the refresh token, regardless of the current one's expiry, or null when
+   * that fails. For a caller that was refused with 401 and retries once (the map's vector tiles).
+   */
+  suspend fun refreshedAccessToken(): String? = tokens.refreshAccessToken()
+
   override fun close() {
     http.close()
   }
