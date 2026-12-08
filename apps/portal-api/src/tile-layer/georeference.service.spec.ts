@@ -136,6 +136,26 @@ d('TileLayerService.georeference', () => {
     expect(storage.deleteObject).not.toHaveBeenCalledWith(SRC, expect.anything());
   });
 
+  it('releases the picture when a plain upload replaces a placed image', async () => {
+    const { svc, storage, items } = build({ oldSource: SRC });
+    (items.get as jest.Mock).mockResolvedValue({
+      id: 'item-1',
+      type: 'tile_layer',
+      orgId: ORG,
+      data: { georef: { sourceKey: SRC } },
+    });
+    jest
+      .spyOn(svc as unknown as { finalizeUploadOnce: () => Promise<unknown> }, 'finalizeUploadOnce')
+      .mockResolvedValue({ format: 'cog' });
+    await svc.finalizeUpload(user, 'item-1', {
+      storageKey: OUT,
+      storageUrl: '/x',
+      fileName: 'b.tif',
+      sizeBytes: 5,
+    });
+    expect(storage.deleteObject).toHaveBeenCalledWith(SRC, { orgId: ORG });
+  });
+
   it('keeps the picture when adjusting with the same one', async () => {
     const { svc, storage } = build({ oldSource: SRC });
     await svc.georeference(user, 'item-1', { storageKey: SRC, fileName: 'a.png', points: pins });

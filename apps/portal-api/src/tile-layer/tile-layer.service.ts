@@ -182,7 +182,29 @@ export class TileLayerService {
     }
     this.finalizing.add(itemId);
     try {
-      return await this.finalizeUploadOnce(user, itemId, input);
+      // A plain upload over a hand-placed image replaces it; the layer
+      // is no longer made from that picture, so release the picture too.
+      let before: Awaited<ReturnType<ItemsService['get']>> | null = null;
+      try {
+        before = await this.items.get(user, itemId);
+      } catch {
+        // The finalize below reports an unreadable item properly.
+      }
+      const placedKey = (before?.data as { georef?: { sourceKey?: unknown } } | null)?.georef
+        ?.sourceKey;
+      const result = await this.finalizeUploadOnce(user, itemId, input);
+      if (isKeyOfKind(placedKey, TILE_LAYER_KIND) && before) {
+        try {
+          await deleteIfUnreferenced(this.prisma, this.storage, placedKey, orgOwner(before.orgId), {
+            itemId,
+          });
+        } catch (err) {
+          this.log.warn(
+            `Failed to delete replaced picture ${placedKey}: ${err instanceof Error ? err.message : err}`,
+          );
+        }
+      }
+      return result;
     } finally {
       this.finalizing.delete(itemId);
     }
