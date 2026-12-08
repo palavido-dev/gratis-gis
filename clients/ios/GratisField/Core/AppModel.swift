@@ -200,8 +200,15 @@ final class AppModel: ObservableObject {
         let children = RelatedLinks.childrenOf(links, dataLayerId: parent.layer.dataLayerId, parentLayerKey: parent.layer.layerKey)
         if children.isEmpty { return [] }
         let account = await accountScope()
+        // The records are read from the copy on the phone. A collection that is not downloaded (or is another account's)
+        // has none here, and a card saying "0" would be wrong, so it shows none until it asks the portal.
+        guard let account, let collection = try? await db.collection(id: collectionId), collection.downloadedAt != nil,
+              account.ownsCollection(collection) else { return [] }
         let layers = (try? await db.layers(collectionId: collectionId)) ?? []
-        let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { row in account.map { $0.ownsQueueRow(row) } ?? false }
+        // Rejected and sent rows are not waiting: a sent one is in the copy by now, a rejected one is for the Outbox.
+        let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { row in
+            account.ownsQueueRow(row) && row.syncStatus != "rejected" && row.syncStatus != "synced"
+        }
         var cards: [RelatedCard] = []
         for link in children {
             let rows = (try? await db.relatedRows(collectionId: collectionId, link: link, parentId: parent.globalId, ownQueued: queued)) ?? []
@@ -213,7 +220,7 @@ final class AppModel: ObservableObject {
                                subtitle: RelatedRows.rowSubtitle(row, sortField: link.sortField, summaryField: link.summaryField, formatMoment: Self.formatMoment),
                                pending: row.pending)
             }
-            cards.append(RelatedCard(link: link, rows: lines, canAdd: (child?.addable ?? false) && account != nil))
+            cards.append(RelatedCard(link: link, rows: lines, canAdd: child?.addable ?? false))
         }
         return cards
     }
