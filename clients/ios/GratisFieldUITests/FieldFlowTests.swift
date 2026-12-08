@@ -39,8 +39,8 @@ final class FieldFlowTests: FieldUITestCase {
         sleep(5)
         shot("centred-on-point")
         // The camera does not move to the point on the runner, so tap where the one point is drawn: in the 402 x 874 pt
-        // window it sits at about (30, 398) when the map shows the whole world.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 30.0 / 402.0, dy: 398.0 / 874.0)).tap()
+        // window it sits at about (30, 408) when the map shows the whole world.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 30.0 / 402.0, dy: 408.0 / 874.0)).tap()
         sleep(2)
         shot("after-tap")
         XCTExpectFailure("Tapping a feature on the live map shows nothing on a phone (PR #1273)", strict: false) {
