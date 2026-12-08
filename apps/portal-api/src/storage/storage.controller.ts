@@ -6,6 +6,7 @@ import {
   Body,
   Controller,
   ForbiddenException,
+  HttpException,
   Get,
   Headers,
   NotFoundException,
@@ -40,6 +41,8 @@ import { StorageService } from './storage.service.js';
 import { OrgStateService } from '../org-state/org-state.service.js';
 import {
   LARGE_UPLOAD_KINDS,
+  assertGrantRate,
+  GRANT_RETRY_AFTER_SECONDS,
   assertLargeGrantRoom,
   recordUploadGrant,
 } from './key-ownership.js';
@@ -137,6 +140,7 @@ export class StorageController {
   async presignUpload(
     @CurrentUser() user: AuthUser,
     @Body() dto: PresignUploadDto,
+    @Res({ passthrough: true }) res?: Response,
   ) {
     if (user.orgRole === 'guest' && dto.kind !== 'feature-attachment') {
       throw new NotFoundException();
@@ -145,6 +149,14 @@ export class StorageController {
       throw new ForbiddenException(
         'Uploading tile layers and point clouds needs a contributor or admin role.',
       );
+    }
+    try {
+      await assertGrantRate(this.prisma, dto.kind, user.id);
+    } catch (err) {
+      if (err instanceof HttpException && err.getStatus() === 429) {
+        res?.setHeader('Retry-After', String(GRANT_RETRY_AFTER_SECONDS));
+      }
+      throw err;
     }
     await assertLargeGrantRoom(this.prisma, dto.kind, user.id);
     let signed;
