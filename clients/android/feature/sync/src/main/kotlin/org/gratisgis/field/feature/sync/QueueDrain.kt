@@ -137,8 +137,8 @@ class QueueDrain(
           // was saved while this one was in flight belongs to that edit's own row.
           if (record.op == "update") runCatching { blobDrain.deleteBlobs(outcome.photoIds) }
           synced += 1
-          if (record.op == "update") rebaseAfterUpdate(record, outcome.head, outcome.sent)
-          if (record.op == "delete") runCatching {
+          if (record.op == "update") rebaseAfterUpdate(record, outcome.head, outcome.sent, scope)
+          if (record.op == "delete" && !cacheIsAnothers(record.collectionId, scope)) runCatching {
             db.features().deleteByGlobalIds(record.collectionId, record.dataLayerId, record.layerKey, listOf(record.globalId))
             // The portal deleted its related records with it: drop the cached copies now, not at the next pull.
             removeCascadedChildren(record)
@@ -369,12 +369,21 @@ class QueueDrain(
   }
 
   /**
+   * The feature cache is keyed by collection, not by account. When another
+   * account downloaded this collection, a send from this one leaves that
+   * copy alone (see [AccountScope.cacheBelongsToAnother]).
+   */
+  private suspend fun cacheIsAnothers(collectionId: String, scope: AccountScope): Boolean =
+    scope.cacheBelongsToAnother(db.collections().get(collectionId))
+
+  /**
    * Keep a feature this phone just created as a cached copy, the way a pull would hold it, so it
    * does not vanish from the map and the details sheet the moment its queue row is sent. A copy a
    * pull already wrote is left alone. Best effort: the feature is on the server either way.
    */
   private suspend fun cacheInserted(landed: QueueEntity, sent: JsonObject?, scope: AccountScope) {
     try {
+      if (cacheIsAnothers(landed.collectionId, scope)) return
       // A record on a table has no geometry; it is kept too, so the form-only start screen can list what was sent.
       val geometry: kotlinx.serialization.json.JsonElement =
         if (landed.geometryJson == null) JsonNull else (runCatching { json.parseToJsonElement(landed.geometryJson!!) }.getOrNull() ?: return)
@@ -418,7 +427,7 @@ class QueueDrain(
    * if this fails the worst case is a later edit parked as a conflict
    * for review, which is what happened before this step existed.
    */
-  private suspend fun rebaseAfterUpdate(landed: QueueEntity, head: String?, sent: JsonObject?) {
+  private suspend fun rebaseAfterUpdate(landed: QueueEntity, head: String?, sent: JsonObject?, scope: AccountScope) {
     try {
       val sameFeature = db.queue().forFeature(landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId)
       val before = sameFeature.associateBy { it.id }
@@ -429,7 +438,8 @@ class QueueDrain(
         // the base we read.
         db.queue().rebase(row.collectionId, row.id, before.getValue(row.id).baseObservationId, checkNotNull(head))
       }
-      val cached = db.features().get(landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId)
+      val cached = if (cacheIsAnothers(landed.collectionId, scope)) null
+        else db.features().get(landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId)
       if (cached != null) {
         val next = FeatureHeadRebase.withLandedUpdate(
           cached.featureJson,

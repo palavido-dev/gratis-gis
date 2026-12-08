@@ -45,6 +45,16 @@ class AccountScopeTest {
   }
 
   @Test
+  fun aSendNeverWritesIntoAnotherAccountsFeatureCache() {
+    assertTrue(a.cacheBelongsToAnother(collection("user-b", "https://one.example/api")))
+    assertTrue(a.cacheBelongsToAnother(collection("user-a", "https://two.example/api")))
+    assertFalse(a.cacheBelongsToAnother(collection("user-a", "https://one.example/api")))
+    // Nobody's copy, or no row at all: not another account's.
+    assertFalse(a.cacheBelongsToAnother(collection(null, null)))
+    assertFalse(a.cacheBelongsToAnother(null))
+  }
+
+  @Test
   fun anotherAccountsQueuedEditIsNotOwned() {
     assertTrue(a.ownsQueueRow(queued("user-a", "https://one.example/api")))
     assertFalse(a.ownsQueueRow(queued("user-b", "https://one.example/api")))
