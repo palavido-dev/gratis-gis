@@ -558,6 +558,8 @@ final class AppModel: ObservableObject {
         await auth.signOut()
         // The next person must not see this person's download errors or shortfalls.
         downloadModels = [:]
+        // Which layers they turned off is theirs too (kept across a session that merely expired, as on Android).
+        LayerVisibility.clearAll()
         isSignedIn = false
         signedInAs = nil
     }

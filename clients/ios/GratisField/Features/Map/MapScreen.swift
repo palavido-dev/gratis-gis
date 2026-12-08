@@ -64,7 +64,7 @@ final class MapViewModel: ObservableObject {
             state = .noCollection
             return
         }
-        visible = Set(content.layers.filter(\.visible).map(\.id))
+        visible = LayerVisibility.apply(content.layers, saved: LayerVisibility.saved(collectionId))
         basemapOptions = content.basemapOptions
         state = .ready(content)
         if let mapId = content.mapId, let fresh = await repository.refreshBasemapOptions(mapId: mapId) {
@@ -117,6 +117,10 @@ final class MapViewModel: ObservableObject {
 
     func setVisible(_ id: String, _ on: Bool) {
         if on { visible.insert(id) } else { visible.remove(id) }
+        // Remembered per collection, so a visit to the Outbox or a restart does not turn every layer back on.
+        if case .ready(let content) = state, let spec = content.layers.first(where: { $0.id == id }) {
+            LayerVisibility.save(collectionId, id: id, on: on, defaultOn: spec.visible)
+        }
     }
 
     /// Move the camera to a layer's features. Nothing happens for a layer that has none.
