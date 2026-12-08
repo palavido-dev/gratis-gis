@@ -1,0 +1,6 @@
+iOS UI tests, 2026-12-08T23:19:58Z, commit b95770ee20a87adce99dd30b85320467bc00b6f9
+
+Notes from the tests (a green run can still carry warnings):
+(none)
+
+Portal requests seen:
