@@ -8,6 +8,25 @@ struct DetailField: Equatable, Identifiable {
     var id: String { label }
 }
 
+/// One row of a related table under a feature.
+struct RelatedCardRow: Equatable, Identifiable {
+    let globalId: String
+    let title: String
+    let subtitle: String?
+    /// Waiting in the outbox.
+    let pending: Bool
+    var id: String { globalId }
+}
+
+/// One related table under a feature: its records, newest first, and whether one may be added.
+struct RelatedCard: Equatable, Identifiable {
+    let link: RelatedLink
+    let rows: [RelatedCardRow]
+    let canAdd: Bool
+    var id: String { link.childLayerKey }
+    var count: Int { rows.count }
+}
+
 /// What the details sheet shows for one feature. Built from the stored record only, so it works offline and for a
 /// record still in the outbox. Mirrors the read side of Android's `FeatureDetailsViewModel`.
 struct FeatureDetails: Equatable {
@@ -34,6 +53,8 @@ struct FeatureDetails: Equatable {
     var layerId: String?
     /// Its shape, for the navigate overlay; nil for a table row.
     var geometry: JSONValue?
+    /// The related tables under it, in layer order; empty when it has none.
+    var related: [RelatedCard] = []
 
     /// There is a place to walk to.
     var canNavigate: Bool { Navigation.target(geometry, from: LatLon(lat: 0, lon: 0)) != nil }

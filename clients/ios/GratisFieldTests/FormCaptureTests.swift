@@ -54,6 +54,38 @@ final class FormCaptureTests: XCTestCase {
         XCTAssertNil(draftAfter)
     }
 
+    func testARelatedRecordIsQueuedForItsParentWithNoShape() async throws {
+        let (db, c, l) = try await world()
+        var s = FormCaptureSetup(collection: c, layer: l, scope: scope, featureId: "visit-1", geometry: nil, fix: nil)
+        s.relatedTo = RelatedParent(fkColumn: "site_gid", parentId: "p-1", title: "SW-03 Outfall", parentLayerId: "dl/sites")
+        let m = try await FormCaptureModel.prepare(s, db: db, engine: try engine())
+        m.controller.answer("name", .string("Visit"), raw: "Visit")
+        let ok = await m.submit()
+        XCTAssertTrue(ok)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertNil(rows[0].geometryJson)
+        let props = try XCTUnwrap(JSONValue.parse(rows[0].propertiesJson ?? "")?.objectValue)
+        XCTAssertEqual(props["site_gid"]?.stringValue, "p-1")
+        XCTAssertEqual(props["name"]?.stringValue, "Visit")
+    }
+
+    func testARelatedDraftRemembersItsParent() async throws {
+        let (db, c, l) = try await world()
+        var s = FormCaptureSetup(collection: c, layer: l, scope: scope, featureId: "visit-2", geometry: nil, fix: nil)
+        s.relatedTo = RelatedParent(fkColumn: "site_gid", parentId: "p-1", title: "SW-03", parentLayerId: "dl/sites")
+        let m = try await FormCaptureModel.prepare(s, db: db, engine: try engine())
+        m.controller.answer("name", .string("Half done"), raw: "Half done")
+        await m.persist()
+        let draft = try await XCTUnwrap(db.draft(id: "visit-2"))
+        var again = FormCaptureSetup(collection: c, layer: l, scope: scope, featureId: "visit-2", geometry: nil, fix: nil)
+        again.relatedTo = nil
+        let resumed = try await FormCaptureModel.prepare(again, db: db, engine: try engine(), draft: draft)
+        XCTAssertEqual(resumed.setup.relatedTo?.parentId, "p-1")
+        XCTAssertEqual(resumed.controller.snapshot.response["name"]?.stringValue, "Half done")
+        XCTAssertNil(resumed.controller.snapshot.response[RelatedParent.key])
+    }
+
     private func editSetup(_ c: CollectionRecord, _ l: LayerRecord, original: String, base: String? = "obs-1") -> FormCaptureSetup {
         var s = FormCaptureSetup(collection: c, layer: l, scope: scope, featureId: "feat-1", geometry: nil, fix: nil)
         s.editing = FormEditContext(original: JSONValue.parse(original)?.objectValue ?? [:], baseObservationId: base)

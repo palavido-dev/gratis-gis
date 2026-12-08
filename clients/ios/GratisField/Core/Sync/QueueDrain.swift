@@ -447,8 +447,9 @@ final class QueueDrain {
     /// The server's own copy is best (it carries `_observation_id`, `_created_by` and `_created_at`); without it the
     /// copy is built from what was sent. A copy a pull already wrote is left alone. Best effort.
     private func cacheInserted(_ r: QueueRecord, sent: JSONValue?, scope: AccountScope) async {
-        guard let geometry = r.geometryJson.flatMap({ JSONValue.parse($0) }),
-              (try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) == nil
+        // A related table's record has no shape: it is cached with a null one, so its parent still lists it.
+        let geometry = r.geometryJson.flatMap { JSONValue.parse($0) } ?? .null
+        guard (try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) == nil
         else { return }
         var server: JSONValue?
         if let data = try? await api.featuresByEntity(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId),

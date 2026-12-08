@@ -157,6 +157,9 @@ struct MapScreen: View {
     @State private var showDrafts = false
     @State private var shown: DetailsPhase?
     @State private var editRequest: FeatureDetails?
+    /// A related record being added from a feature's sheet, and the feature to come back to after the form.
+    @State private var addRelatedRequest: (details: FeatureDetails, link: RelatedLink)?
+    @State private var relatedReturn: (layerId: String, globalId: String)?
     @State private var moveRequest: FeatureDetails?
     /// A feature's shape being moved, and which feature it is.
     @State private var moving: MoveSession?
@@ -297,7 +300,7 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .fullScreenCover(item: $formModel) { form in
+        .fullScreenCover(item: $formModel, onDismiss: { reopenParent() }) { form in
             if let support {
                 FormCaptureScreen(model: form, title: form.setup.layer.label, location: support.location) {
                     let queued = form.submitted
@@ -345,6 +348,7 @@ struct MapScreen: View {
             case .found(let details):
                 FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) },
                                     onEdit: { editRequest = details; shown = nil }, onMove: { moveRequest = details; shown = nil },
+                                    onAddRelated: { link in addRelatedRequest = (details, link); shown = nil },
                                     onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil })
                     .presentationDetents([.medium, .large])
             case .loading, .missing:
@@ -440,6 +444,17 @@ struct MapScreen: View {
                 }
                 return
             }
+            if let add = addRelatedRequest, let layerId = add.details.layerId {
+                addRelatedRequest = nil
+                Task {
+                    captureError = nil
+                    do {
+                        formModel = try await support.makeRelated(content.collectionId, add.link, layerId, add.details.globalId, add.details.title)
+                        relatedReturn = (layerId, add.details.globalId)
+                    } catch { captureError = error.localizedDescription }
+                }
+                return
+            }
             guard let details = editRequest, let layerId = details.layerId else { return }
             editRequest = nil
             Task {
@@ -475,6 +490,13 @@ struct MapScreen: View {
                 captureError = error.localizedDescription
             }
         }
+    }
+
+    /// After a related record's form closes: back on the feature it was for, with the record on top.
+    private func reopenParent() {
+        guard let back = relatedReturn else { return }
+        relatedReturn = nil
+        openDetails(layerId: back.layerId, globalId: back.globalId)
     }
 
     /// Open the form for the draft picked once its sheet has finished leaving.
@@ -622,6 +644,8 @@ struct CaptureSupport {
     let detailsFailure: () -> String?
     /// Queue the delete of a feature (sent, or still in the outbox).
     let delete: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> Void
+    /// The form for a new related record of a feature: the table, the parent's id and its name for the banner.
+    let makeRelated: (_ collectionId: String, _ link: RelatedLink, _ parentLayerId: String, _ parentId: String, _ parentTitle: String) async throws -> FormCaptureModel
     /// The form to edit a feature's answers (sent, or still in the outbox).
     let makeEdit: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> FormCaptureModel
     /// The model for moving a feature's shape, nil when it has none that can be moved.

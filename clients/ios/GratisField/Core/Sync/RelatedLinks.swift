@@ -16,6 +16,45 @@ struct RelatedLink: Codable, Equatable {
     var label: String
     /// `delete` (default, after a warning), `block` or `keep`.
     var onParentDelete: String = "delete"
+    /// Newest first by this field, else by created time.
+    var sortField: String?
+    /// Shown under each record's title.
+    var summaryField: String?
+    /// The child has no shape.
+    var isTable: Bool = true
+
+    init(dataLayerId: String, childLayerKey: String, parentLayerKey: String, fkColumn: String, recordName: String, label: String,
+         onParentDelete: String = "delete", sortField: String? = nil, summaryField: String? = nil, isTable: Bool = true) {
+        self.dataLayerId = dataLayerId
+        self.childLayerKey = childLayerKey
+        self.parentLayerKey = parentLayerKey
+        self.fkColumn = fkColumn
+        self.recordName = recordName
+        self.label = label
+        self.onParentDelete = onParentDelete
+        self.sortField = sortField
+        self.summaryField = summaryField
+        self.isTable = isTable
+    }
+
+    /// Links stored before the sort and summary fields existed have neither key.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dataLayerId = try c.decode(String.self, forKey: .dataLayerId)
+        childLayerKey = try c.decode(String.self, forKey: .childLayerKey)
+        parentLayerKey = try c.decode(String.self, forKey: .parentLayerKey)
+        fkColumn = try c.decode(String.self, forKey: .fkColumn)
+        recordName = try c.decode(String.self, forKey: .recordName)
+        label = try c.decode(String.self, forKey: .label)
+        onParentDelete = try c.decodeIfPresent(String.self, forKey: .onParentDelete) ?? "delete"
+        sortField = try c.decodeIfPresent(String.self, forKey: .sortField)
+        summaryField = try c.decodeIfPresent(String.self, forKey: .summaryField)
+        isTable = try c.decodeIfPresent(Bool.self, forKey: .isTable) ?? true
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case dataLayerId, childLayerKey, parentLayerKey, fkColumn, recordName, label, onParentDelete, sortField, summaryField, isTable
+    }
 }
 
 enum RelatedLinks {
@@ -46,7 +85,9 @@ enum RelatedLinks {
             let rule = text(l["onParentDelete"])
             out.append(RelatedLink(dataLayerId: dataLayerId, childLayerKey: id, parentLayerKey: parent, fkColumn: fk,
                                    recordName: text(l["recordName"]) ?? label, label: label,
-                                   onParentDelete: rule == "block" ? "block" : rule == "keep" ? "keep" : "delete"))
+                                   onParentDelete: rule == "block" ? "block" : rule == "keep" ? "keep" : "delete",
+                                   sortField: text(l["relatedSortField"]), summaryField: text(l["relatedSummaryField"]),
+                                   isTable: text(l["geometryType"]) == nil))
         }
         return out
     }
@@ -55,6 +96,37 @@ enum RelatedLinks {
     /// is included too, since its records stop the delete.
     static func cascadesFrom(_ links: [RelatedLink], dataLayerId: String, layerKey: String) -> [RelatedLink] {
         links.filter { $0.dataLayerId == dataLayerId && $0.parentLayerKey == layerKey && $0.onParentDelete != "keep" }
+    }
+
+    /// The related tables under `parentLayerKey` of a data layer, in layer order.
+    static func childrenOf(_ links: [RelatedLink], dataLayerId: String, parentLayerKey: String) -> [RelatedLink] {
+        links.filter { $0.dataLayerId == dataLayerId && $0.parentLayerKey == parentLayerKey }
+    }
+
+    /// The link that makes `layerKey` a related table, nil when it is not one.
+    static func parentLinkOf(_ links: [RelatedLink], dataLayerId: String, layerKey: String) -> RelatedLink? {
+        links.first { $0.dataLayerId == dataLayerId && $0.childLayerKey == layerKey }
+    }
+
+    /// A parent key in the one spelling the server stores: trimmed, braces stripped and lowercased when it is a GUID
+    /// (ArcGIS writes `{ABC-...}`). Anything else is left as it is.
+    static func normalizeKey(_ value: String) -> String {
+        var bare = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if bare.hasPrefix("{") && bare.hasSuffix("}") && bare.count >= 2 { bare = String(bare.dropFirst().dropLast()) }
+        return bare.count == 36 && FeatureDetails.isGuid(bare) ? bare.lowercased() : value
+    }
+
+    /// True when `properties` point at `parentId` through `link`.
+    static func belongsTo(_ properties: [String: JSONValue], link: RelatedLink, parentId: String) -> Bool {
+        guard case .string(let v)? = properties[link.fkColumn] else { return false }
+        return normalizeKey(v) == normalizeKey(parentId)
+    }
+
+    /// The text a search for a parent's records looks for in stored JSON: the server's spelling, braces gone.
+    static func searchText(_ parentId: String) -> String {
+        var t = normalizeKey(parentId).trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("{") && t.hasSuffix("}") && t.count >= 2 { t = String(t.dropFirst().dropLast()) }
+        return t
     }
 
     static func encode(_ links: [RelatedLink]) -> String { (try? String(data: JSONEncoder().encode(links), encoding: .utf8)) ?? "[]" }

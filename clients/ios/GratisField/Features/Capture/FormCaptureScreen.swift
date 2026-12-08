@@ -23,6 +23,13 @@ struct FormCaptureScreen: View {
                     .padding(Spacing.s12)
                     .background(FieldTone.warn.fill)
                 }
+                if let parent = model.setup.relatedTo {
+                    // Which feature this record is for, fixed at the top of the form.
+                    Text(verbatim: "For " + parent.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(Spacing.s12)
+                        .background(Contour.surface1)
+                        .accessibilityIdentifier("form.related_banner")
+                }
                 if let message = model.message {
                     Banner(verbatim: message, tone: .danger, icon: FieldIcons.alertTriangle).padding(Spacing.s12)
                 }

@@ -15,6 +15,8 @@ struct FeatureDetailsSheet: View {
     var onMove: (() -> Void)?
     /// Start walking to it; nil where the sheet cannot.
     var onNavigate: (() -> Void)?
+    /// Add a record to one of its related tables; nil where the sheet cannot.
+    var onAddRelated: ((RelatedLink) -> Void)?
     @State private var fieldsOpen = true
     @State private var confirmDelete = false
 
@@ -48,6 +50,9 @@ struct FeatureDetailsSheet: View {
                             .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
                     }
                     section
+                    ForEach(details.related) { card in
+                        RelatedCardView(card: card, onAdd: onAddRelated.map { add in { add(card.link) } })
+                    }
                     if let line = lastEdited {
                         Text(verbatim: line).font(FieldFont.secondary).foregroundStyle(Contour.muted)
                             .padding(Spacing.s16)
@@ -129,5 +134,61 @@ struct FeatureDetailsSheet: View {
         let when = date.formatted(date: .abbreviated, time: .shortened)
         if let by = details.lastEditedBy { return String(format: String(localized: "details_last_edited_by"), by, when) }
         return String(format: String(localized: "details_last_edited"), when)
+    }
+}
+
+/// One related table under a feature: "Sampling visits · 11", its newest three records (all of them after "See all"),
+/// and "Add sampling visit". The words come from the table's own names, never a fixed word.
+struct RelatedCardView: View {
+    let card: RelatedCard
+    let onAdd: (() -> Void)?
+    @State private var open = true
+    @State private var all = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { open.toggle() } label: {
+                HStack {
+                    Text(verbatim: "\(card.link.label) \u{00B7} \(card.count)").font(FieldFont.title).foregroundStyle(Contour.ink)
+                    Spacer()
+                    FieldIcon(open ? FieldIcons.chevronDown : FieldIcons.chevronRight).foregroundStyle(Contour.muted)
+                }
+                .padding(.horizontal, Spacing.s16).frame(minHeight: 56)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("related.\(card.link.childLayerKey)")
+            if open {
+                let shown = all ? card.rows : Array(card.rows.prefix(RelatedRows.preview))
+                ForEach(shown) { row in
+                    HStack(spacing: Spacing.s8) {
+                        VStack(alignment: .leading, spacing: Spacing.s4) {
+                            Text(verbatim: row.title).font(FieldFont.body).foregroundStyle(Contour.ink)
+                            if let sub = row.subtitle { Text(verbatim: sub).font(FieldFont.secondary).foregroundStyle(Contour.muted) }
+                        }
+                        Spacer()
+                        if row.pending { StatusChip(text: "details_queued", tone: .warn) }
+                    }
+                    .padding(.horizontal, Spacing.s16).padding(.vertical, Spacing.s12).frame(minHeight: 56)
+                    Rectangle().fill(Contour.border).frame(height: 1).padding(.leading, Spacing.s16)
+                }
+                if card.rows.count > RelatedRows.preview {
+                    Button { all.toggle() } label: {
+                        Text(verbatim: all ? "Show fewer" : "See all \(card.count)").font(FieldFont.body).foregroundStyle(Contour.accent)
+                            .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
+                    }
+                }
+                if card.canAdd, let onAdd {
+                    Button(action: onAdd) {
+                        HStack(spacing: Spacing.s8) {
+                            FieldIcon(FieldIcons.plus)
+                            Text(verbatim: "Add " + RelatedRows.addName(card.link.recordName, language: Locale.current.language.languageCode?.identifier ?? "en"))
+                        }
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("related.add.\(card.link.childLayerKey)")
+                    .padding(.horizontal, Spacing.s16).padding(.vertical, Spacing.s12)
+                }
+            }
+        }
     }
 }

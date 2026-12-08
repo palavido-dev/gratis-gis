@@ -193,6 +193,40 @@ final class AppModel: ObservableObject {
         layers.first { $0.dataLayerId == found.dataLayerId && $0.layerKey == found.layerKey } ?? fallback
     }
 
+    /// The related tables under a record, each with its records read from the copy and the unsent inserts, newest first.
+    func relatedCards(collectionId: String, parent: LoadedRecord) async -> [RelatedCard] {
+        let db = database
+        guard let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) else { return [] }
+        let children = RelatedLinks.childrenOf(links, dataLayerId: parent.layer.dataLayerId, parentLayerKey: parent.layer.layerKey)
+        if children.isEmpty { return [] }
+        let account = await accountScope()
+        let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+        let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { row in account.map { $0.ownsQueueRow(row) } ?? false }
+        var cards: [RelatedCard] = []
+        for link in children {
+            let rows = (try? await db.relatedRows(collectionId: collectionId, link: link, parentId: parent.globalId, ownQueued: queued)) ?? []
+            let child = layers.first { $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey }
+            let ordered = RelatedRows.order(rows, sortField: link.sortField)
+            let lines = ordered.map { row in
+                RelatedCardRow(globalId: row.globalId,
+                               title: RelatedRows.rowTitle(row, sortField: link.sortField, recordName: link.recordName, formatMoment: Self.formatMoment),
+                               subtitle: RelatedRows.rowSubtitle(row, sortField: link.sortField, summaryField: link.summaryField, formatMoment: Self.formatMoment),
+                               pending: row.pending)
+            }
+            cards.append(RelatedCard(link: link, rows: lines, canAdd: (child?.addable ?? false) && account != nil))
+        }
+        return cards
+    }
+
+    /// "Nov 30, 2026, 2:40 PM" in this device's zone for a stored moment; a plain day reads "Dec 2, 2026".
+    nonisolated static func formatMoment(_ text: String) -> String? {
+        guard let seconds = RelatedRows.moment(text) else { return nil }
+        let date = Date(timeIntervalSince1970: seconds)
+        if text.count > 10 { return date.formatted(date: .abbreviated, time: .shortened) }
+        // A plain day names no moment: shown as that day wherever the phone is.
+        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: TimeZone(identifier: "UTC") ?? .current))
+    }
+
     /// The middle of a stored shape's box, nil when there is no shape.
     nonisolated static func center(ofGeometry text: String?) -> LatLon? {
         guard let g = text.flatMap({ JSONValue.parse($0) }),
@@ -335,6 +369,7 @@ final class AppModel: ObservableObject {
                 var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
+                built.related = await self.relatedCards(collectionId: collectionId, parent: record)
                 if let scope = await self.accountScope() {
                     let collectionRow = try? await db.collection(id: collectionId)
                     let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
@@ -358,6 +393,18 @@ final class AppModel: ObservableObject {
                                        globalId: record.globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
                                        baseObservationId: record.observationId)
                 try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
+            },
+            makeRelated: { [weak self] collectionId, link, parentLayerId, parentId, parentTitle in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to add this record.") }
+                guard let collection = try await db.collection(id: collectionId),
+                      let layer = try await db.layers(collectionId: collectionId).first(where: {
+                          $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey
+                      }) else { throw FormEngineError(message: "This table is no longer on the device.") }
+                let parent = RelatedParent(fkColumn: link.fkColumn, parentId: parentId, title: parentTitle, parentLayerId: parentLayerId)
+                let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
+                                             geometry: nil, fix: nil, relatedTo: parent)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                return await self.withPhotoEnvironment(model, settings: settings)
             },
             makeEdit: { [weak self] collectionId, layerId, globalId in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to edit this feature.") }

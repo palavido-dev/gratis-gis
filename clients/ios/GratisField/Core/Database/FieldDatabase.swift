@@ -434,6 +434,36 @@ final class FieldDatabase {
         }
     }
 
+    /// The records of one related table that belong to a parent: the cached ones whose key column names it, and this
+    /// account's unsent inserts into the table. A cached record with an unsent edit shows the edit.
+    func relatedRows(collectionId: String, link: RelatedLink, parentId: String, ownQueued: [QueueRecord]) async throws -> [RelatedRow] {
+        let needle = RelatedLinks.searchText(parentId)
+        let cached = try await queue.read { db in
+            try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == link.dataLayerId
+                                     && Column("layerKey") == link.childLayerKey && Column("featureJson").like("%" + needle + "%")).fetchAll(db)
+        }
+        var rows: [RelatedRow] = []
+        var seen = Set<String>()
+        let editsByRecord = Dictionary(grouping: ownQueued.filter { $0.op == "update" && $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey },
+                                       by: \.globalId)
+        let deleted = Set(ownQueued.filter { $0.op == "delete" && $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey }.map(\.globalId))
+        for row in cached {
+            guard !deleted.contains(row.globalId), case .object(let f)? = JSONValue.parse(row.featureJson),
+                  var props = f["properties"]?.objectValue, RelatedLinks.belongsTo(props, link: link, parentId: parentId) else { continue }
+            var edited = false
+            for edit in (editsByRecord[row.globalId] ?? []).sorted(by: { $0.queuedAt < $1.queuedAt }) {
+                if let changed = edit.propertiesJson.flatMap({ JSONValue.parse($0) })?.objectValue { for (k, v) in changed { props[k] = v }; edited = true }
+            }
+            if seen.insert(row.globalId).inserted { rows.append(RelatedRow(globalId: row.globalId, properties: props, pending: edited)) }
+        }
+        for q in ownQueued where q.op == "insert" && q.dataLayerId == link.dataLayerId && q.layerKey == link.childLayerKey {
+            guard let props = q.propertiesJson.flatMap({ JSONValue.parse($0) })?.objectValue,
+                  RelatedLinks.belongsTo(props, link: link, parentId: parentId), seen.insert(q.globalId).inserted else { continue }
+            rows.append(RelatedRow(globalId: q.globalId, properties: props, pending: true))
+        }
+        return rows
+    }
+
     /// A copy of a feature found by its id alone, for when the exact key (layer and id) finds nothing: the id in any
     /// layer of the collection, in any letter case, or named inside the stored feature itself (`_global_id` or `id`).
     func locateFeature(collectionId: String, globalId: String) async throws -> FeatureRecord? {
