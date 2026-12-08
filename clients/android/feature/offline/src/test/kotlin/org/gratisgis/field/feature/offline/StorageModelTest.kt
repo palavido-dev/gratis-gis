@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.offline
 
+import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.CollectionBytes
+import org.gratisgis.field.core.database.OwnedBytes
 import org.gratisgis.field.core.database.CollectionEntity
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -85,5 +87,25 @@ class StorageModelTest {
     assertEquals("1.5 MB", StorageModel.formatBytes(1_572_864, us))
     assertEquals("2.00 GB", StorageModel.formatBytes(2L * 1024 * 1024 * 1024, us))
     assertEquals("0 B", StorageModel.formatBytes(-5, us))
+  }
+
+  @Test
+  fun anotherAccountsWaitingWorkCountsUnderOther() {
+    val me = AccountScope("user-a", "https://one.example/api")
+    val rows = listOf(
+      OwnedBytes("c1", "user-a", "https://one.example/api", 100),
+      OwnedBytes("c1", "user-b", "https://one.example/api", 40),
+      OwnedBytes("c1", "user-a", "https://two.example/api", 7),
+    )
+    val report = StorageModel.build(
+      owned = listOf(c("c1", "Parcels")),
+      packages = emptyList(),
+      features = emptyList(),
+      schema = emptyList(),
+      queued = me.ownWork(rows),
+      blobs = emptyList(),
+    )
+    assertEquals(100L, report.collections.single().unsentBytes)
+    assertEquals(47L, report.otherBytes)
   }
 }

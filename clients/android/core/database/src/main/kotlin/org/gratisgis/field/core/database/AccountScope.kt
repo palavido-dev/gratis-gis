@@ -47,6 +47,9 @@ data class AccountScope(val userId: String, val portal: String) {
    *  this portal. A row with no portal predates the column. */
   fun samePortal(rowPortal: String?): Boolean = rowPortal == null || rowPortal == portal
 
+  /** [ownsQueueRow]'s rule for a row known only by its owner and portal (the storage card's sums). */
+  fun ownsWork(ownerUserId: String?, rowPortal: String?): Boolean = owns(ownerUserId, rowPortal)
+
   private fun owns(ownerUserId: String?, rowPortal: String?): Boolean =
     (ownerUserId == null || ownerUserId == userId) && samePortal(rowPortal)
 

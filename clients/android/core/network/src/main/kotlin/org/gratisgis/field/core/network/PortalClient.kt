@@ -439,10 +439,16 @@ class PortalClient(
      */
     internal fun isApiUrl(apiBaseUrl: String, url: io.ktor.http.Url): Boolean {
       val base = runCatching { io.ktor.http.Url(apiBaseUrl.trimEnd('/')) }.getOrNull() ?: return false
-      if (url.protocol != base.protocol || url.host != base.host || url.port != base.port) return false
+      if (url.protocol.name != base.protocol.name || !url.host.equals(base.host, ignoreCase = true) || url.port != base.port) return false
       val basePath = base.encodedPath.trimEnd('/')
       val path = url.encodedPath
       return path == basePath || path.startsWith("$basePath/")
+    }
+
+    /** [isApiUrl] for a URL given as text; text that is not an absolute URL is not the API. */
+    fun isApiUrl(apiBaseUrl: String, url: String): Boolean {
+      val parsed = runCatching { io.ktor.http.Url(url) }.getOrNull() ?: return false
+      return isApiUrl(apiBaseUrl, parsed)
     }
 
     /**
