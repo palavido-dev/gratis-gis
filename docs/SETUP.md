@@ -440,8 +440,13 @@ gratis-gis/
 │   ├── portal-api/        NestJS backend (port 4000)
 │   ├── portal-web/        Next.js frontend (port 3000)
 │   └── portal-mcp/        MCP server for the portal API (read + optional write tools)
+├── clients/
+│   ├── android/           Native Kotlin / Jetpack Compose field app
+│   ├── ios/               Native SwiftUI field app
+│   └── python/            Python client (published to PyPI)
 ├── packages/
 │   ├── engine/            Observation-log engine core
+│   ├── field-engine/      Form and capture rules shared by the field apps
 │   ├── shared-types/      TS types both apps depend on
 │   ├── form-schema/       Form definition + validators
 │   └── ui/                Shared React components
