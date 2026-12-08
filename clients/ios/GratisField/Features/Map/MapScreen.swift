@@ -700,6 +700,8 @@ struct DraftSummary: Identifiable, Equatable {
     var center: LatLon? = nil
     /// What the details sheet shows for it (answers read through the form), nil when its layer is not on the device.
     var details: FeatureDetails? = nil
+    /// A name for it from its answers, nil when none reads as a name.
+    var title: String? = nil
     /// Its shape, drawn on the map while it is open.
     var geometry: JSONValue? = nil
 }
@@ -1129,8 +1131,10 @@ struct DraftsSheet: View {
                 HStack {
                     Button { open(d) } label: {
                         VStack(alignment: .leading, spacing: Spacing.s4) {
-                            Text(verbatim: d.layerLabel ?? String(localized: "collection_draft_unknown_layer")).font(FieldFont.rowTitle)
-                            Text(verbatim: DraftSummary.when(d.updatedAt)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                            let layerName = d.layerLabel ?? String(localized: "collection_draft_unknown_layer")
+                            Text(verbatim: d.title ?? layerName).font(FieldFont.rowTitle)
+                            Text(verbatim: d.title == nil ? DraftSummary.when(d.updatedAt) : "\(layerName) · \(DraftSummary.when(d.updatedAt))")
+                                .font(FieldFont.secondary).foregroundStyle(Contour.muted)
                         }
                     }
                     .buttonStyle(.plain)

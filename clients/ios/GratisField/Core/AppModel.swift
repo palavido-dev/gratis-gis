@@ -160,7 +160,14 @@ final class AppModel: ObservableObject {
             let blobs = (try? await db.blobs(collectionId: collectionId)) ?? []
             let layers = (try? await db.layers(collectionId: collectionId)) ?? []
             let labels = Dictionary(layers.map { ("\($0.dataLayerId)/\($0.layerKey)", $0.label) }, uniquingKeysWith: { a, _ in a })
-            return RecentModel.rows(saved: saved, queue: queue, blobs: blobs, labels: labels, scope: scope, since: since)
+            var rows = RecentModel.rows(saved: saved, queue: queue, blobs: blobs, labels: labels, scope: scope, since: since)
+            for i in rows.indices where rows[i].op != "delete" {
+                let r = rows[i]
+                guard let record = await self.loadRecord(collectionId: collectionId, layerId: "\(r.dataLayerId)/\(r.layerKey)", globalId: r.globalId) else { continue }
+                let props = record.properties?.objectValue ?? [:]
+                rows[i].title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: record.layer.fieldsJson, properties: props))
+            }
+            return rows
         }
     }
 
@@ -449,6 +456,10 @@ final class AppModel: ObservableObject {
                     let layer = layers.first(where: { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey })
                     let at = Self.center(ofGeometry: row.geometryJson)
                     var summary = DraftSummary(id: row.id, layerLabel: layer?.label, updatedAt: row.updatedAt, center: at)
+                    if let layer {
+                        let props = JSONValue.parse(row.responseJson)?.objectValue ?? [:]
+                        summary.title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: layer.fieldsJson, properties: props))
+                    }
                     if let layer, at != nil {
                         let answers = JSONValue.parse(row.responseJson)
                         let shape = row.geometryJson.flatMap { JSONValue.parse($0) }

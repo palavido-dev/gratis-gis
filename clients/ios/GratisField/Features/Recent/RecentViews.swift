@@ -14,7 +14,7 @@ struct RecentLine: View {
     var body: some View {
         HStack(spacing: Spacing.s12) {
             VStack(alignment: .leading, spacing: Spacing.s4) {
-                Text(verbatim: row.layerLabel).font(FieldFont.body).foregroundStyle(Contour.ink)
+                Text(verbatim: row.title ?? row.layerLabel).font(FieldFont.body).foregroundStyle(Contour.ink).lineLimit(2)
                 Text(verbatim: subtitle).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             }
             Spacer(minLength: 0)
@@ -27,7 +27,9 @@ struct RecentLine: View {
 
     private var subtitle: String {
         let time = row.at.formatted(date: .omitted, time: .shortened)
-        return showsOp ? "\(opText) · \(time)" : time
+        let when = showsOp ? "\(opText) · \(time)" : time
+        // With a record title as the headline, the layer moves down so it is still clear which one this is.
+        return row.title == nil ? when : "\(row.layerLabel) · \(when)"
     }
 
     private var opText: String {

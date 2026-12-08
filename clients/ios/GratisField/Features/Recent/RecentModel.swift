@@ -17,6 +17,8 @@ struct RecentRow: Identifiable, Equatable {
     let lat: Double?
     let lon: Double?
     let state: RecentState
+    /// A name for the record from its own answers (the details sheet's title rule); nil when none reads as a name.
+    var title: String? = nil
 }
 
 /// The rules behind both lists, pure so they test without a database. Mirrors Android's `RecentModel`.
