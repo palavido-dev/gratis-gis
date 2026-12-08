@@ -182,4 +182,5 @@
     <string name="submissions_today">Heute</string>
     <string name="submissions_yesterday">Gestern</string>
     <string name="submissions_empty">In den letzten zwei Wochen wurde nichts von diesem Telefon eingesendet.</string>
+    <string name="submissions_filter_all">Alle</string>
 </resources>

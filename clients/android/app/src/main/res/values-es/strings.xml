@@ -185,4 +185,5 @@
     <string name="submissions_today">Hoy</string>
     <string name="submissions_yesterday">Ayer</string>
     <string name="submissions_empty">No se envió nada desde este teléfono en las últimas dos semanas.</string>
+    <string name="submissions_filter_all">Todo</string>
 </resources>

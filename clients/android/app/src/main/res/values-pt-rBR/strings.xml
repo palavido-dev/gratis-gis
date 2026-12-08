@@ -185,4 +185,5 @@
     <string name="submissions_today">Hoje</string>
     <string name="submissions_yesterday">Ontem</string>
     <string name="submissions_empty">Nada foi enviado deste telefone nas últimas duas semanas.</string>
+    <string name="submissions_filter_all">Todos</string>
 </resources>
