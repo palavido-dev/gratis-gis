@@ -11,6 +11,8 @@ final class MoveModel: ObservableObject {
     @Published private(set) var busy = false
     /// There is no map centre yet to place at.
     @Published private(set) var noCenter = false
+    /// My location was tapped with no fresh fix.
+    @Published private(set) var noFix = false
 
     private let geometry: GeometryChecking
 
@@ -34,11 +36,20 @@ final class MoveModel: ObservableObject {
         guard let center else { noCenter = true; return }
         noCenter = false
         problems = []
+        // The vertex stays picked, so a placement can be nudged again without picking it afresh.
         edit = edit.movingSelected(to: center)
-        if !isPoint { edit = edit.selecting(nil) }
+    }
+
+    /// Put the picked vertex at the receiver's position; a missing or stale fix is noted instead.
+    func moveToFix(_ fix: GpsFix?) {
+        guard let fix, fix.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { noFix = true; return }
+        noFix = false
+        problems = []
+        edit = edit.movingSelected(to: LatLon(lat: fix.lat, lon: fix.lon))
     }
 
     func startOver() {
+        noFix = false
         problems = []
         edit = edit.reset()
     }

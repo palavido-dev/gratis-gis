@@ -5,6 +5,8 @@ import SwiftUI
 /// comes from `MoveModel`; it changes nothing itself.
 struct MoveOverlay: View {
     @ObservedObject var model: MoveModel
+    @ObservedObject var location: LocationService
+    @State private var fastHold: LocationHold?
     /// Where the map is looking.
     let center: LatLon?
     let onDone: () -> Void
@@ -24,6 +26,12 @@ struct MoveOverlay: View {
                 bottomBar
             }
         }
+        // Placing a vertex at the receiver wants it at its fastest while this is up.
+        .onAppear { if fastHold == nil { fastHold = location.requestFastUpdates() } }
+        .onDisappear {
+            fastHold?.release()
+            fastHold = nil
+        }
     }
 
     private var hint: String {
@@ -38,6 +46,9 @@ struct MoveOverlay: View {
             ForEach(Array(model.problems.enumerated()), id: \.offset) { _, p in
                 Text(verbatim: CaptureOverlay.problemText(p)).font(FieldFont.caption).foregroundStyle(Contour.danger)
             }
+            if model.noFix {
+                Text("capture_notice_no_fix").font(FieldFont.caption).foregroundStyle(Contour.danger)
+            }
             if model.noCenter {
                 Text("capture_notice_no_center").font(FieldFont.caption).foregroundStyle(Contour.danger)
             }
@@ -49,13 +60,17 @@ struct MoveOverlay: View {
 
     private var bottomBar: some View {
         VStack(spacing: Spacing.s8) {
-            if model.isPoint || model.edit.selected != nil {
+            let hasVertex = model.edit.selected != nil
+            HStack(spacing: Spacing.s8) {
+                if !model.isPoint {
+                    Button { model.pick(at: center) } label: { Text("move_pick").frame(maxWidth: .infinity) }
+                        .buttonStyle(hasVertex ? .bordered : .borderedProminent)
+                }
                 Button { model.moveHere(at: center) } label: { Text("move_here").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-            } else {
-                Button { model.pick(at: center) } label: { Text("move_pick").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).disabled(!hasVertex)
             }
+            Button { model.moveToFix(location.fix) } label: { Text("capture_my_location").frame(maxWidth: .infinity) }
+                .buttonStyle(.bordered).disabled(!hasVertex || location.permission != .granted)
             HStack(spacing: Spacing.s8) {
                 Button("capture_cancel", role: .cancel, action: onCancel)
                 Spacer()

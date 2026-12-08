@@ -164,7 +164,7 @@ struct MapScreen: View {
                         CaptureOverlay(model: capture, location: support.location, center: model.center)
                     }
                     if let session = moving {
-                        MoveOverlay(model: session.model, center: model.center, onDone: { finishMove(session) }, onCancel: { moving = nil })
+                        MoveOverlay(model: session.model, location: support.location, center: model.center, onDone: { finishMove(session) }, onCancel: { moving = nil })
                     }
                     VStack(spacing: Spacing.s8) {
                         if content.onlineOnly {

@@ -32,7 +32,23 @@ final class MoveModelTests: XCTestCase {
         XCTAssertEqual(m.edit.selected, 1)
         m.moveHere(at: LatLon(lat: 35, lon: -118))
         XCTAssertEqual(m.edit.vertices[1], LatLon(lat: 35, lon: -118))
-        XCTAssertNil(m.edit.selected)
+        XCTAssertEqual(m.edit.selected, 1)
+        m.pick(at: LatLon(lat: 34.2, lon: -117.2))
+        XCTAssertEqual(m.edit.selected, 2)
+    }
+
+    func testMyLocationNeedsAFreshFix() throws {
+        let m = MoveModel(edit: try XCTUnwrap(point()), geometry: StubGeometry())
+        m.moveToFix(nil)
+        XCTAssertTrue(m.noFix)
+        XCTAssertFalse(m.changed)
+        m.moveToFix(GpsFix(lat: 35, lon: -118, accuracyM: 4, fixAtMs: 1, elapsedMs: GpsFix.nowElapsedMs()))
+        XCTAssertFalse(m.noFix)
+        XCTAssertEqual(m.edit.vertices, [LatLon(lat: 35, lon: -118)])
+        let stale = GpsFix(lat: 36, lon: -119, accuracyM: 4, fixAtMs: 1, elapsedMs: GpsFix.nowElapsedMs() - 60_000)
+        m.moveToFix(stale)
+        XCTAssertTrue(m.noFix)
+        XCTAssertEqual(m.edit.vertices, [LatLon(lat: 35, lon: -118)])
     }
 
     func testMovingWithNothingPickedChangesNothing() throws {
