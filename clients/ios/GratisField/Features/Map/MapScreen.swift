@@ -114,8 +114,7 @@ struct MapScreen: View {
     @State private var savedNote = false
     @State private var drafts: [DraftSummary] = []
     @State private var showDrafts = false
-    @State private var shown: FeatureDetails?
-    @State private var showMissing = false
+    @State private var shown: DetailsPhase?
     @State private var detailsTap = 0
     @State private var showMore = false
     @State private var moreChoice: MoreChoice?
@@ -281,18 +280,21 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .sheet(item: Binding(get: { shown.map { DetailsItem(details: $0) } }, set: { if $0 == nil { shown = nil } })) { item in
-            FeatureDetailsSheet(details: item.details) { shown = nil }
-                .presentationDetents([.medium, .large])
-        }
-        .sheet(isPresented: $showMissing) {
-            VStack(spacing: Spacing.s16) {
-                Text("details_missing").font(FieldFont.body).foregroundStyle(Contour.ink).multilineTextAlignment(.center)
-                Button { showMissing = false } label: { Text("details_close") }
+        .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } })) { phase in
+            switch phase {
+            case .found(let details):
+                FeatureDetailsSheet(details: details) { shown = nil }
+                    .presentationDetents([.medium, .large])
+            case .loading, .missing:
+                VStack(spacing: Spacing.s16) {
+                    Text(phase == .loading ? "details_loading" : "details_missing").font(FieldFont.body).foregroundStyle(Contour.ink)
+                        .multilineTextAlignment(.center)
+                    Button { shown = nil } label: { Text("details_close") }
+                }
+                .padding(Spacing.s24).frame(maxWidth: .infinity)
+                .background(Contour.surface1.ignoresSafeArea())
+                .presentationDetents([.height(180)])
             }
-            .padding(Spacing.s24).frame(maxWidth: .infinity)
-            .background(Contour.surface1.ignoresSafeArea())
-            .presentationDetents([.height(180)])
         }
         .sheet(isPresented: $showLayers) {
             if case .ready(let content) = model.state {
@@ -322,11 +324,12 @@ struct MapScreen: View {
         guard capture?.phase == .idle || capture == nil, let support, case .ready(let content) = model.state else { return }
         detailsTap += 1
         let mine = detailsTap
+        shown = .loading
         Task {
             let found = await support.details(content.collectionId, layerId, globalId)
             // A quicker second tap wins; a late answer to the first is dropped.
             guard mine == detailsTap else { return }
-            if let found { shown = found } else { showMissing = true }
+            shown = found.map { .found($0) } ?? .missing
         }
     }
 
@@ -488,8 +491,12 @@ struct MapLibreView: UIViewRepresentable {
         Self.placeOrnaments(on: view, atLeft: !leftHanded)
         context.coordinator.apply(choice: choice, to: view)
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
-        // MapLibre's own single-tap recogniser (for its annotations) must not swallow ours.
-        for other in view.gestureRecognizers ?? [] where other is UITapGestureRecognizer { tap.require(toFail: other) }
+        // Ours waits only for MapLibre's double tap (zoom). Its single tap always succeeds, so waiting on it would starve
+        // ours; the two may recognise together.
+        tap.delegate = context.coordinator
+        for other in view.gestureRecognizers ?? [] {
+            if let t = other as? UITapGestureRecognizer, t.numberOfTapsRequired >= 2 { tap.require(toFail: t) }
+        }
         view.addGestureRecognizer(tap)
         return view
     }
@@ -531,7 +538,9 @@ struct MapLibreView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject, MLNMapViewDelegate {
+    final class Coordinator: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
         var parent: MapLibreView
         var appliedChoiceKey: String?
         var handledZoomId: UUID?
@@ -819,6 +828,19 @@ struct MapMoreSheet: View {
 }
 
 struct DetailsItem: Identifiable { let details: FeatureDetails; var id: String { details.globalId } }
+
+/// What the map's details sheet is showing: the wait for a record, the record, or the note that it cannot be read.
+enum DetailsPhase: Identifiable, Equatable {
+    case loading, missing
+    case found(FeatureDetails)
+    var id: String {
+        switch self {
+        case .loading: return "loading"
+        case .missing: return "missing"
+        case .found(let d): return "found:" + d.globalId
+        }
+    }
+}
 
 struct DraftsSheet: View {
     let drafts: [DraftSummary]
