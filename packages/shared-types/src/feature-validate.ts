@@ -97,6 +97,34 @@ export interface ValidateFeatureOptions {
    */
   mode?: 'create' | 'patch';
   pickLists?: ResolvedPickLists;
+  /**
+   * Field names whose numbers are computed (a calculated form answer, a
+   * Calculate Field result), not typed. A computed number going into a
+   * decimal field with a declared scale is rounded to that scale instead
+   * of refused: the person cannot fix a derived value, and 0.1 + 0.2 has
+   * seventeen decimals. A typed value is still refused, never rounded.
+   * Digits before the point are never touched.
+   */
+  roundComputed?: readonly string[];
+}
+
+/** Whether a field declares both a precision and a scale that [decimalDigits] can enforce. */
+function declaredWidth(field: FeatureField): { precision: number; scale: number } | null {
+  const st = field.storage;
+  if (
+    st &&
+    st.numberKind !== 'integer' &&
+    typeof st.precision === 'number' &&
+    typeof st.scale === 'number' &&
+    Number.isInteger(st.precision) &&
+    Number.isInteger(st.scale) &&
+    st.precision > 0 &&
+    st.scale >= 0 &&
+    st.scale <= st.precision
+  ) {
+    return { precision: st.precision, scale: st.scale };
+  }
+  return null;
 }
 
 /** A value that means "no value here": null, undefined, or blank text. */
@@ -453,23 +481,14 @@ function checkConstraints(
     // the digits after the point (Esri's precision and scale). The
     // value is refused, never rounded: a silent change of a measured
     // value is worse than a clear message (#1263).
-    if (
-      typeof value === 'number' &&
-      storage.numberKind !== 'integer' &&
-      typeof storage.precision === 'number' &&
-      typeof storage.scale === 'number' &&
-      Number.isInteger(storage.precision) &&
-      Number.isInteger(storage.scale) &&
-      storage.precision > 0 &&
-      storage.scale >= 0 &&
-      storage.scale <= storage.precision
-    ) {
+    const width = declaredWidth(field);
+    if (typeof value === 'number' && width) {
       const { whole, fraction } = decimalDigits(value);
-      if (fraction > storage.scale || whole > storage.precision - storage.scale) {
+      if (fraction > width.scale || whole > width.precision - width.scale) {
         return {
           field: field.name,
           code: 'precision',
-          message: `${label} holds at most ${storage.precision - storage.scale} digits before the decimal point and ${storage.scale} after it; received ${value}.`,
+          message: `${label} holds at most ${width.precision - width.scale} digits before the decimal point and ${width.scale} after it; received ${value}.`,
         };
       }
     }
@@ -550,7 +569,11 @@ export function validateFeatureProperties(
       continue;
     }
     const present = Object.prototype.hasOwnProperty.call(input, field.name);
-    const raw = input[field.name];
+    let raw = input[field.name];
+    if (present && typeof raw === 'number' && Number.isFinite(raw) && options.roundComputed?.includes(field.name)) {
+      const width = declaredWidth(field);
+      if (width) raw = Number(raw.toFixed(width.scale));
+    }
 
     if (!present) {
       // A patch that does not mention a field is not an assertion

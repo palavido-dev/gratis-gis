@@ -610,7 +610,7 @@ export class DataLayerFeaturesService {
     inputs: ReadonlyArray<{ properties?: Record<string, unknown> | undefined }>,
     mode: 'create' | 'patch',
     user: AuthUser,
-    opts: { schema?: LayerSchema; context?: string } = {},
+    opts: { schema?: LayerSchema; context?: string; roundComputed?: readonly string[] } = {},
   ): Promise<Array<Record<string, unknown> | undefined>> {
     const originals = inputs.map((f) => f.properties);
     const { fields, pickLists, relations } =
@@ -656,6 +656,7 @@ export class DataLayerFeaturesService {
       const result = validateFeatureProperties(fields, properties, {
         mode,
         pickLists,
+        ...(opts.roundComputed ? { roundComputed: opts.roundComputed } : {}),
       });
       if (!result.ok) {
         throw new BadRequestException(
@@ -1087,7 +1088,7 @@ export class DataLayerFeaturesService {
     layerId: string,
     inputs: DataLayerFeatureInsert[],
     user: AuthUser,
-    _opts: { isTable?: boolean } = {},
+    _opts: { isTable?: boolean; roundComputed?: readonly string[] } = {},
   ): Promise<{
     inserted: number;
     deduplicated: number;
@@ -1105,7 +1106,10 @@ export class DataLayerFeaturesService {
     // required field the caller omitted entirely is caught here rather
     // than surfacing later as an empty column nobody can explain.
     const schema = await this.loadLayerSchema(itemId, layerId);
-    const validated = await this.validateAll(itemId, layerId, inputs, 'create', user, { schema });
+    const validated = await this.validateAll(itemId, layerId, inputs, 'create', user, {
+      schema,
+      ...(_opts.roundComputed ? { roundComputed: _opts.roundComputed } : {}),
+    });
     const fk = schema.relations?.parent?.fkColumn;
     if (fk !== undefined) {
       this.normalizeKeys(schema, validated);
@@ -2698,6 +2702,8 @@ export class DataLayerFeaturesService {
       id: string;
       oldValue: unknown;
       newValue: unknown;
+      /** Why this row was left as it was, when it was. */
+      reason?: string;
     }>;
     errors: number;
     conflicts: number;
@@ -2846,7 +2852,7 @@ export class DataLayerFeaturesService {
     // toward `errors`; the operation continues so a few bad rows
     // don't abort a 5000-row recalc.
     let errors = 0;
-    const sample: Array<{ id: string; oldValue: unknown; newValue: unknown }> = [];
+    const sample: Array<{ id: string; oldValue: unknown; newValue: unknown; reason?: string }> = [];
     const updates: Array<{
       id: string;
       newProperties: Record<string, unknown>;
@@ -2880,12 +2886,17 @@ export class DataLayerFeaturesService {
         const check = validateFeatureProperties(
           [outputField],
           { [args.outputName]: coerced },
-          { mode: 'patch', pickLists },
+          { mode: 'patch', pickLists, roundComputed: [args.outputName] },
         );
         if (!check.ok) {
           errors += 1;
           if (sample.length < 5) {
-            sample.push({ id: String(f.id), oldValue, newValue: oldValue });
+            sample.push({
+              id: String(f.id),
+              oldValue,
+              newValue: oldValue,
+              reason: check.violations[0]?.message ?? 'The field cannot hold this value.',
+            });
           }
           continue;
         }

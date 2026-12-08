@@ -418,3 +418,20 @@ describe('decimal precision and scale (#1263)', () => {
     expect(validateFeatureProperties(f, { m: 1234567.891 }).ok).toBe(true);
   });
 });
+
+describe('computed values into a scaled decimal (#1263)', () => {
+  const money = [field({ name: 'm', type: 'number', storage: { numberKind: 'decimal', precision: 6, scale: 2 } })];
+
+  it('rounds a computed value to the scale, and still refuses one that is too big', () => {
+    const noisy = 0.1 + 0.2;
+    const r = validateFeatureProperties(money, { m: noisy }, { roundComputed: ['m'] });
+    expect(r.ok).toBe(true);
+    expect(r.value.m).toBe(0.3);
+    expect(validateFeatureProperties(money, { m: 12345.678 }, { roundComputed: ['m'] }).ok).toBe(false);
+  });
+
+  it('keeps refusing a typed value, and only rounds the fields it is told are computed', () => {
+    expect(validateFeatureProperties(money, { m: 1.005 }).ok).toBe(false);
+    expect(validateFeatureProperties(money, { m: 1.234 }, { roundComputed: ['other'] }).ok).toBe(false);
+  });
+});
