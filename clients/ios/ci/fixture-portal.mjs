@@ -205,7 +205,12 @@ function itemsRoute(req, res, url, body, parts) {
       try { globalIds = (JSON.parse(body).features ?? []).map((f) => f.globalId); } catch { /* answer an empty insert */ }
       return ok(res, JSON.stringify({ inserted: globalIds.length, deduplicated: 0, globalIds }));
     }
-    if (method === 'GET' && tail.join('/') === 'features') return ok(res, '{"type":"FeatureCollection","features":[]}');
+    if (method === 'GET' && tail.join('/') === 'features') {
+      // The single-feature lookup the live map's details use: `?entity=<global id>`.
+      const entity = url.searchParams.get('entity');
+      const found = entity ? JSON.parse(text(`layer-${key}-geojson.json`)).features.filter((f) => f.properties?._global_id === entity) : [];
+      return ok(res, JSON.stringify({ type: 'FeatureCollection', features: found }));
+    }
     if ((method === 'PATCH' || method === 'DELETE') && tail[0] === 'features' && tail.length === 2) {
       return ok(res, JSON.stringify({ properties: { _global_id: tail[1], _observation_id: `obs-after-${tail[1]}` } }));
     }
