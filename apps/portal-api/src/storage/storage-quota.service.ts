@@ -116,9 +116,9 @@ export class StorageQuotaService {
    * An upload named `key` finished with `realBytes` in the store.
    * Checks the real size against its hold: when it is more than was
    * held and the extra does not fit, drops the hold and throws the
-   * 413, and the caller deletes the object. Otherwise the hold stays, so the bytes stay counted until the caller has
-   * written the ledger and called `release`: for that moment they are
-   * counted twice, never not at all. Nothing here writes the ledger.
+   * 413, and the caller deletes the object. Otherwise the hold stays, so the bytes stay counted until the caller
+   * writes the ledger and drops the hold in one transaction
+   * (`recordAndReleaseHold`). Nothing here writes the ledger.
    */
   async settle(
     orgId: string,
