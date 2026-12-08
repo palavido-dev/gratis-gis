@@ -122,6 +122,20 @@ d('TileLayerService.georeference', () => {
     expect(storage.deleteObject).toHaveBeenCalledWith(OLD, { orgId: ORG });
   });
 
+  it('lets go of the old layer files after an adjust', async () => {
+    const OLD_COG = `item-tile-layer/o/${ORG}/55555555-5555-4555-8555-555555555555`;
+    const { svc, storage, items } = build({ oldSource: SRC });
+    (items.get as jest.Mock).mockResolvedValue({
+      id: 'item-1',
+      type: 'tile_layer',
+      orgId: ORG,
+      data: { cogStorageKey: OLD_COG, georef: { sourceKey: SRC } },
+    });
+    await svc.georeference(user, 'item-1', { storageKey: SRC, fileName: 'a.png', points: pins });
+    expect(storage.deleteObject).toHaveBeenCalledWith(OLD_COG, { orgId: ORG });
+    expect(storage.deleteObject).not.toHaveBeenCalledWith(SRC, expect.anything());
+  });
+
   it('keeps the picture when adjusting with the same one', async () => {
     const { svc, storage } = build({ oldSource: SRC });
     await svc.georeference(user, 'item-1', { storageKey: SRC, fileName: 'a.png', points: pins });

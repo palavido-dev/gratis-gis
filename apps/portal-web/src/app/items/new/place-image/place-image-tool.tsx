@@ -156,7 +156,12 @@ export function PlaceImageTool({ existing }: { existing?: ExistingPlacement }) {
         const res = await fetch(`/api/portal/items/${existing.itemId}/tile-layer/georef-source`);
         if (!res.ok) throw new Error('fetch');
         const blob = await res.blob();
-        const loaded = await loadPicture(new File([blob], existing.sourceFileName));
+        const type = /\.png$/i.test(existing.sourceFileName)
+          ? 'image/png'
+          : /\.jpe?g$/i.test(existing.sourceFileName)
+            ? 'image/jpeg'
+            : blob.type;
+        const loaded = await loadPicture(new File([blob], existing.sourceFileName, { type }));
         if (cancelled) return;
         setPicture(loaded);
         setTitle(existing.title);
@@ -189,7 +194,7 @@ export function PlaceImageTool({ existing }: { existing?: ExistingPlacement }) {
     try {
       const loaded = await loadPicture(file);
       setPicture(loaded);
-      setTitle(titleFromFileName(file.name));
+      if (!existing) setTitle(titleFromFileName(file.name));
       setPins([]);
       setPending(null);
       // A different picture is a new upload; the item (if adjusting) stays.
@@ -245,6 +250,14 @@ export function PlaceImageTool({ existing }: { existing?: ExistingPlacement }) {
         if (!res.ok) throw new Error(await parseApiError(res, t('placeImage.errSave')));
         createdItemId.current = ((await res.json()) as { id: string }).id;
         createdHere.current = true;
+      }
+      if (existing && title.trim() && title.trim() !== existing.title) {
+        const renamed = await fetch(`/api/portal/items/${existing.itemId}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ title: title.trim() }),
+        });
+        if (!renamed.ok) throw new Error(await parseApiError(renamed, t('placeImage.errSave')));
       }
       const place = await fetch(
         `/api/portal/items/${createdItemId.current}/tile-layer/georeference`,

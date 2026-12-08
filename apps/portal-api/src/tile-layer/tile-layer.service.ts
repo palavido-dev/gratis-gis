@@ -1196,8 +1196,14 @@ export class TileLayerService {
       itemDataStorageKeys(item.data),
     );
     const owner = { orgId: item.orgId };
-    const prevSourceKey =
-      (item.data as { georef?: { sourceKey?: unknown } } | null)?.georef?.sourceKey;
+    const prevData = (item.data ?? {}) as Record<string, unknown> & {
+      georef?: { sourceKey?: unknown };
+    };
+    const prevSourceKey = prevData.georef?.sourceKey;
+    // Files this layer served before; they are replaced by the rebuild.
+    const prevServedKeys = ['storageKey', 'cogStorageKey', 'pmtilesStorageKey']
+      .map((f) => prevData[f])
+      .filter((k): k is string => isKeyOfKind(k, TILE_LAYER_KIND));
 
     // Count the kept picture against the org's storage before any work,
     // so an over-limit picture is refused early (hosted mode). The
@@ -1244,14 +1250,19 @@ export class TileLayerService {
             },
           },
         );
-        // Adjusting with a different picture: the old one is no longer
-        // named by the item, so let it go (unless something else holds it).
-        if (typeof prevSourceKey === 'string' && prevSourceKey !== input.storageKey) {
+        // The rebuild replaced the served files, and a different picture
+        // replaces the old one. Let go of what the item no longer names,
+        // unless something else still references it.
+        const keep = new Set(itemDataStorageKeys(saved));
+        const stale = new Set<string>(prevServedKeys);
+        if (isKeyOfKind(prevSourceKey, TILE_LAYER_KIND)) stale.add(prevSourceKey);
+        for (const key of stale) {
+          if (keep.has(key)) continue;
           try {
-            await deleteIfUnreferenced(this.prisma, this.storage, prevSourceKey, owner, { itemId });
+            await deleteIfUnreferenced(this.prisma, this.storage, key, owner, { itemId });
           } catch (err) {
             this.log.warn(
-              `Failed to delete replaced picture ${prevSourceKey}: ${err instanceof Error ? err.message : err}`,
+              `Failed to delete replaced file ${key}: ${err instanceof Error ? err.message : err}`,
             );
           }
         }
