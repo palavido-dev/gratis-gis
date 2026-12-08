@@ -1094,7 +1094,7 @@ function sanitizeFileName(name: string): string {
  */
 export const CONVERSION_COMMAND_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 
-function runCommand(cmd: string, args: string[]): Promise<void> {
+export function runCommand(cmd: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const timer = setTimeout(() => {
@@ -1134,7 +1134,7 @@ function runCommand(cmd: string, args: string[]): Promise<void> {
  * the tool's output rather than a side effect.  stderr is still
  * surfaced on non-zero exits the same way.
  */
-function runCommandCapture(cmd: string, args: string[]): Promise<string> {
+export function runCommandCapture(cmd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const timer = setTimeout(() => {

@@ -778,6 +778,9 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/items/:itemId/tile-layer/finalize': write({
     params: { itemId: 'tile_layer:private' },
   }),
+  'POST /api/items/:itemId/tile-layer/georeference': write({
+    params: { itemId: 'tile_layer:private' },
+  }),
   'POST /api/items/:itemId/tile-layer/mosaic-add-sources': write({
     params: { itemId: 'tile_layer:private' },
     expect: [404, 503],

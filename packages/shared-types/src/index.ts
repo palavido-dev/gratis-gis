@@ -83,3 +83,4 @@ export * from './gps-metadata-stamp';
 export * from './nmea';
 export * from './gps-placement';
 export * from './geometry-validate';
+export * from './georef';

@@ -139,6 +139,25 @@ export class TileLayerController {
   }
 
   /**
+   * Place an uploaded picture on the map from the user's pins. Builds a
+   * georeferenced GeoTIFF and finalizes it like any raster upload.
+   */
+  @Post('items/:itemId/tile-layer/georeference')
+  async georeference(
+    @CurrentUser() user: AuthUser,
+    @Param('itemId') itemId: string,
+    @Body()
+    body: {
+      storageKey: string;
+      fileName: string;
+      points: { px: number; py: number; lng: number; lat: number }[];
+    },
+  ) {
+    const data = await this.tileLayer.georeference(user, itemId, body);
+    return { data };
+  }
+
+  /**
    * Pre-upload space check.  Frontend calls this on file select
    * (before requesting a presigned PUT) so a too-big upload is
    * refused up front instead of hammering MinIO with ENOSPC after
