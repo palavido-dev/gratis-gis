@@ -201,7 +201,7 @@ final class AppModel: ObservableObject {
                 let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
-            details: { collectionId, layerId, globalId in
+            details: { [weak self] collectionId, layerId, globalId in
                 // `layerId` is `dataLayerId/layerKey`; a layer key never holds a slash.
                 guard let slash = layerId.lastIndex(of: "/") else { return nil }
                 let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
@@ -214,7 +214,13 @@ final class AppModel: ObservableObject {
                 var geometry = queued?.geometryJson.flatMap { JSONValue.parse($0) }
                 if props == nil || geometry == nil {
                     let row = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId)
-                    let feature = row.flatMap { JSONValue.parse($0.featureJson) }
+                    var feature = row.flatMap { JSONValue.parse($0.featureJson) }
+                    // A live collection keeps no records on the device: ask the portal for the one that was tapped.
+                    if feature == nil, queued == nil, let client = await self?.client,
+                       let data = try? await client.featuresByEntity(dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId),
+                       let text = String(data: data, encoding: .utf8), case .array(let list)? = JSONValue.parse(text)?["features"] {
+                        feature = list.first
+                    }
                     if queued == nil && feature == nil { return nil }
                     props = props ?? feature?["properties"]
                     geometry = geometry ?? feature?["geometry"]

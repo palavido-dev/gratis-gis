@@ -573,10 +573,19 @@ struct MapLibreView: UIViewRepresentable {
             let at = gesture.location(in: view)
             let box = CGRect(x: at.x - 22, y: at.y - 22, width: 44, height: 44)
             for spec in parent.content.layers where parent.visible.contains(spec.id) {
-                let hits = view.visibleFeatures(in: box, styleLayerIdentifiers: Set(spec.styleLayerIds))
-                if let hit = hits.first(where: { $0.identifier != nil }), let id = hit.identifier {
-                    parent.onFeatureTap(spec.id, "\(id)")
-                    return
+                var ids = Set(spec.styleLayerIds)
+                if parent.content.onlineOnly { ids.formUnion(MapLayerInstaller.pendingSpec(spec).styleLayerIds) }
+                let hits = view.visibleFeatures(in: box, styleLayerIdentifiers: ids)
+                // A tile feature carries its id as `_global_id`; a drawn (cached or queued) one has a feature identifier.
+                for hit in hits {
+                    if let global = hit.attribute(forKey: "_global_id") as? String, !global.isEmpty {
+                        parent.onFeatureTap(spec.id, global)
+                        return
+                    }
+                    if let id = hit.identifier {
+                        parent.onFeatureTap(spec.id, "\(id)")
+                        return
+                    }
                 }
             }
         }
