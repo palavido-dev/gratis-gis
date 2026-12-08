@@ -57,8 +57,17 @@ gratis-gis/
 ├── apps/
 │   ├── portal-api/        NestJS backend
 │   ├── portal-web/        Next.js portal (field PWA, app builder)
-│   └── portal-mcp/        MCP server
-├── packages/              engine, shared-types, form-schema, ui
+│   └── portal-mcp/        MCP server (read tools, optional write tools)
+├── clients/
+│   ├── android/           Native Kotlin / Jetpack Compose field app
+│   ├── ios/               Native SwiftUI field app
+│   └── python/            Python client (published to PyPI)
+├── packages/
+│   ├── engine/            Observation-log engine core
+│   ├── field-engine/      Form and capture rules shared by the field apps
+│   ├── form-schema/       Form definition and validators
+│   ├── shared-types/      Types shared by the API and web
+│   └── ui/                Shared React components
 ├── tools/pointcloud-worker/
 ├── docs/
 ├── infra/                 Docker Compose, install, deploy
