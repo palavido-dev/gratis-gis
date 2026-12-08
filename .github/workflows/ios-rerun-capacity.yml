@@ -1,0 +1,50 @@
+name: Re-run iOS jobs that never got a Mac
+
+# GitHub's macOS arm64 runners are short on capacity at times. A job that waits about 15 minutes without a runner
+# is cancelled with the annotation "The job was not acquired by Runner of type hosted even after multiple
+# attempts". Nothing in the code is wrong then, so this re-runs those jobs, at most twice per run.
+#
+# It only acts when a cancelled job carries that annotation, so a run cancelled by a newer push (or by a person)
+# is left alone. It never touches a pull request from a fork. `workflow_run` workflows run from the default
+# branch, so a change to this file takes effect once it is on main.
+on:
+  workflow_run:
+    workflows: ['iOS field app']
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  rerun:
+    name: Re-run jobs that were never acquired
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event.workflow_run.conclusion == 'cancelled' &&
+      github.event.workflow_run.run_attempt <= 2 &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    steps:
+      - name: Re-run when a cancelled job never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -eu
+          unacquired=0
+          for job in $(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+                         --jq '.jobs[] | select(.conclusion == "cancelled") | .id'); do
+            if gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q "was not acquired by Runner"; then
+              echo "Job $job was never given a runner"
+              unacquired=$((unacquired + 1))
+            fi
+          done
+          if [ "$unacquired" -eq 0 ]; then
+            echo "No cancelled job lacked a runner (cancelled by a newer push or a person); nothing to do."
+            exit 0
+          fi
+          echo "Re-running failed jobs of run $RUN_ID (attempt $ATTEMPT of at most 3)"
+          gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
