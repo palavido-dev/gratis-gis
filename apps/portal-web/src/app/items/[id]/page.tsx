@@ -1437,6 +1437,15 @@ export default async function ItemDetailPage(props: Props) {
           {/* #179: tile_layer detail editor. Upload a PMTiles
               file, see metadata + preview, copy the pmtiles://
               tile URL for use in basemaps. */}
+          {canManage &&
+            (item.data as { georef?: unknown } | null)?.georef !== undefined && (
+              <Link
+                href={`/items/${item.id}/tile-layer/place`}
+                className="mb-4 inline-flex rounded-md border border-border bg-surface-1 px-3 py-1.5 text-sm font-medium shadow-card hover:border-accent"
+              >
+                {t('placeImage.adjustButton', undefined, locale)}
+              </Link>
+            )}
           <TileLayerEditor
             itemId={item.id}
             initial={

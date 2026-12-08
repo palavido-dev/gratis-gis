@@ -78,8 +78,9 @@ d('storage key ownership against Postgres', () => {
         ($2, NULL, '{"storageKey":"item-tile-layer/src","cogStorageKey":"item-tile-layer/cog","pmtilesStorageKey":"item-tile-layer/pm"}'),
         ($3, NULL, '{"sources":[{"storageKey":"item-tile-layer/s1"},{"storageKey":"item-tile-layer/s2"}]}'),
         ($4, 'item-file/ref', '{}'),
-        ($5, NULL, '{"storageKey":"","publicImageKey":"item-thumb/picked"}')`,
-      [fileItem, tileItem, mosaicItem, refItem, pickerItem],
+        ($5, NULL, '{"storageKey":"","publicImageKey":"item-thumb/picked"}'),
+        ($6, NULL, '{"georef":{"sourceKey":"item-tile-layer/placed-src"}}')`,
+      [fileItem, tileItem, mosaicItem, refItem, pickerItem, randomUUID()],
     );
     await admin.query(
       `INSERT INTO feature_attachment (id, storage_key) VALUES ($1, 'feature-attachment/p')`,
@@ -108,6 +109,7 @@ d('storage key ownership against Postgres', () => {
       'item-tile-layer/s2',
       'item-file/ref',
       'item-thumb/picked',
+      'item-tile-layer/placed-src',
       'feature-attachment/p',
     ]) {
       expect(await isKeyReferencedElsewhere(prisma, key)).toBe(true);

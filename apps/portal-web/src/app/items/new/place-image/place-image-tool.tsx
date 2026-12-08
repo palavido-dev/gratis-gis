@@ -119,7 +119,16 @@ async function loadPicture(file: File): Promise<Loaded> {
   }
 }
 
-export function PlaceImageTool() {
+/** An already-placed image being adjusted. */
+export interface ExistingPlacement {
+  itemId: string;
+  title: string;
+  sourceKey: string;
+  sourceFileName: string;
+  points: { px: number; py: number; lng: number; lat: number }[];
+}
+
+export function PlaceImageTool({ existing }: { existing?: ExistingPlacement }) {
   const t = useT();
   const router = useRouter();
   const [stage, setStage] = useState<Stage>('pick');
@@ -132,8 +141,46 @@ export function PlaceImageTool() {
   const [busy, setBusy] = useState<null | 'loading' | 'saving'>(null);
   const [mapFailed, setMapFailed] = useState(false);
   const nextId = useRef(1);
-  const createdItemId = useRef<string | null>(null);
-  const uploadedKey = useRef<string | null>(null);
+  const createdItemId = useRef<string | null>(existing?.itemId ?? null);
+  const uploadedKey = useRef<string | null>(existing?.sourceKey ?? null);
+  const createdHere = useRef(false);
+  const pictureName = useRef<string | null>(existing?.sourceFileName ?? null);
+  const [opening, setOpening] = useState(existing !== undefined);
+
+  // Adjusting: bring back the original picture and the pins.
+  useEffect(() => {
+    if (!existing) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/portal/items/${existing.itemId}/tile-layer/georef-source`);
+        if (!res.ok) throw new Error('fetch');
+        const blob = await res.blob();
+        const type = /\.png$/i.test(existing.sourceFileName)
+          ? 'image/png'
+          : /\.jpe?g$/i.test(existing.sourceFileName)
+            ? 'image/jpeg'
+            : blob.type;
+        const loaded = await loadPicture(new File([blob], existing.sourceFileName, { type }));
+        if (cancelled) return;
+        setPicture(loaded);
+        setTitle(existing.title);
+        const restored = existing.points.map((p, i) => ({ id: i + 1, ...p }));
+        nextId.current = restored.length + 1;
+        setPins(restored);
+        setStage('place');
+      } catch {
+        if (!cancelled) setError(t('placeImage.errCannotReopen'));
+      } finally {
+        if (!cancelled) setOpening(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Runs once for the page that was opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const placement = useMemo(
     () => (picture ? viewPlacement(pins, picture.size) : null),
@@ -147,11 +194,12 @@ export function PlaceImageTool() {
     try {
       const loaded = await loadPicture(file);
       setPicture(loaded);
-      setTitle(titleFromFileName(file.name));
+      if (!existing) setTitle(titleFromFileName(file.name));
       setPins([]);
       setPending(null);
-      createdItemId.current = null;
+      // A different picture is a new upload; the item (if adjusting) stays.
       uploadedKey.current = null;
+      pictureName.current = null;
       setStage('place');
     } catch {
       setError(t('placeImage.errCannotRead'));
@@ -201,6 +249,15 @@ export function PlaceImageTool() {
         });
         if (!res.ok) throw new Error(await parseApiError(res, t('placeImage.errSave')));
         createdItemId.current = ((await res.json()) as { id: string }).id;
+        createdHere.current = true;
+      }
+      if (existing && title.trim() && title.trim() !== existing.title) {
+        const renamed = await fetch(`/api/portal/items/${existing.itemId}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ title: title.trim() }),
+        });
+        if (!renamed.ok) throw new Error(await parseApiError(renamed, t('placeImage.errSave')));
       }
       const place = await fetch(
         `/api/portal/items/${createdItemId.current}/tile-layer/georeference`,
@@ -209,12 +266,23 @@ export function PlaceImageTool() {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             storageKey: uploadedKey.current,
-            fileName: picture.fileName,
+            fileName: pictureName.current ?? picture.fileName,
             points: pins.map(({ px, py, lng, lat }) => ({ px, py, lng, lat })),
           }),
         },
       );
-      if (!place.ok) throw new Error(await parseApiError(place, t('placeImage.errSave')));
+      if (!place.ok) {
+        const reason = await parseApiError(place, t('placeImage.errSave'));
+        // Do not leave an empty layer behind when the first save fails.
+        if (createdHere.current && createdItemId.current) {
+          await fetch(`/api/portal/items/${createdItemId.current}`, { method: 'DELETE' }).catch(
+            () => undefined,
+          );
+          createdItemId.current = null;
+          createdHere.current = false;
+        }
+        throw new Error(reason);
+      }
       router.push(`/items/${createdItemId.current}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('placeImage.errSave'));
@@ -222,6 +290,9 @@ export function PlaceImageTool() {
     }
   }
 
+  if (opening) {
+    return <p className="text-sm text-muted">{t('placeImage.loading')}</p>;
+  }
   if (stage === 'pick' || !picture) {
     return (
       <div className="rounded-lg border border-dashed border-border bg-surface-1 p-10 text-center shadow-card">

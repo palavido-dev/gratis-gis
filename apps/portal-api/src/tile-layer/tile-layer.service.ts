@@ -182,7 +182,29 @@ export class TileLayerService {
     }
     this.finalizing.add(itemId);
     try {
-      return await this.finalizeUploadOnce(user, itemId, input);
+      // A plain upload over a hand-placed image replaces it; the layer
+      // is no longer made from that picture, so release the picture too.
+      let before: Awaited<ReturnType<ItemsService['get']>> | null = null;
+      try {
+        before = await this.items.get(user, itemId);
+      } catch {
+        // The finalize below reports an unreadable item properly.
+      }
+      const placedKey = (before?.data as { georef?: { sourceKey?: unknown } } | null)?.georef
+        ?.sourceKey;
+      const result = await this.finalizeUploadOnce(user, itemId, input);
+      if (isKeyOfKind(placedKey, TILE_LAYER_KIND) && before) {
+        try {
+          await deleteIfUnreferenced(this.prisma, this.storage, placedKey, orgOwner(before.orgId), {
+            itemId,
+          });
+        } catch (err) {
+          this.log.warn(
+            `Failed to delete replaced picture ${placedKey}: ${err instanceof Error ? err.message : err}`,
+          );
+        }
+      }
+      return result;
     } finally {
       this.finalizing.delete(itemId);
     }
@@ -1128,6 +1150,26 @@ export class TileLayerService {
   }
 
   /**
+   * The original picture of a hand-placed image, for the adjust screen.
+   * Owner or org admin only: it is the editor's working copy, not part
+   * of what the layer serves.
+   */
+  async resolveGeorefSource(
+    user: AuthUser,
+    itemId: string,
+  ): Promise<{ storageKey: string; owner: ObjectOwner }> {
+    const item = await this.items.get(user, itemId);
+    if (item.type !== 'tile_layer' || !this.sharing.canAdmin(user, item)) {
+      throw new NotFoundException('No picture to adjust.');
+    }
+    const key = (item.data as { georef?: { sourceKey?: unknown } } | null)?.georef?.sourceKey;
+    if (!isKeyOfKind(key, TILE_LAYER_KIND)) {
+      throw new NotFoundException('No picture to adjust.');
+    }
+    return { storageKey: key, owner: orgOwner(item.orgId) };
+  }
+
+  /**
    * "Place an image on the map": build a georeferenced GeoTIFF from an
    * uploaded picture and the user's pins, then run it through the normal
    * finalize path (COG, then pyramid). The original picture stays in
@@ -1176,6 +1218,14 @@ export class TileLayerService {
       itemDataStorageKeys(item.data),
     );
     const owner = { orgId: item.orgId };
+    const prevData = (item.data ?? {}) as Record<string, unknown> & {
+      georef?: { sourceKey?: unknown };
+    };
+    const prevSourceKey = prevData.georef?.sourceKey;
+    // Files this layer served before; they are replaced by the rebuild.
+    const prevServedKeys = ['storageKey', 'cogStorageKey', 'pmtilesStorageKey']
+      .map((f) => prevData[f])
+      .filter((k): k is string => isKeyOfKind(k, TILE_LAYER_KIND));
 
     // Count the kept picture against the org's storage before any work,
     // so an over-limit picture is refused early (hosted mode). The
@@ -1206,7 +1256,7 @@ export class TileLayerService {
         }
         const bytes = (await stat(placed.outputPath)).size;
         const base = input.fileName.replace(/\.[^.]+$/, '') || 'image';
-        return await this.finalizeUploadOnce(
+        const saved = await this.finalizeUploadOnce(
           user,
           itemId,
           { storageKey: '', storageUrl: '', fileName: `${base}.tif`, sizeBytes: bytes },
@@ -1222,6 +1272,23 @@ export class TileLayerService {
             },
           },
         );
+        // The rebuild replaced the served files, and a different picture
+        // replaces the old one. Let go of what the item no longer names,
+        // unless something else still references it.
+        const keep = new Set(itemDataStorageKeys(saved));
+        const stale = new Set<string>(prevServedKeys);
+        if (isKeyOfKind(prevSourceKey, TILE_LAYER_KIND)) stale.add(prevSourceKey);
+        for (const key of stale) {
+          if (keep.has(key)) continue;
+          try {
+            await deleteIfUnreferenced(this.prisma, this.storage, key, owner, { itemId });
+          } catch (err) {
+            this.log.warn(
+              `Failed to delete replaced file ${key}: ${err instanceof Error ? err.message : err}`,
+            );
+          }
+        }
+        return saved;
       } finally {
         await cleanupConversion(workDir);
       }

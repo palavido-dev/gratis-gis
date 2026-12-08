@@ -6796,6 +6796,11 @@ export const en = {
     fit: 'Fit',
     errUpload: 'The picture could not be uploaded. Try again.',
     errSave: 'The picture could not be placed. Try again.',
+    errCannotReopen: "The original picture couldn't be opened. You can choose it again below.",
+    adjustButton: 'Adjust placement',
+    adjustTitle: 'Adjust placement',
+    adjustIntro: 'Drag the pins to nudge the picture into place, add more pins, or choose a different picture. Saving rebuilds the layer.',
+    backToItem: 'Back to item',
   },
   tileLayerEditor: {
     errTpkRoadmap:
