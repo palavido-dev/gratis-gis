@@ -160,12 +160,7 @@ struct MapScreen: View {
                                  onFeatureTap: { layerId, globalId in openDetails(layerId: layerId, globalId: globalId) }) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
-                    if let capture, let support, moving == nil {
-                        CaptureOverlay(model: capture, location: support.location, center: model.center)
-                    }
-                    if let session = moving {
-                        MoveOverlay(model: session.model, location: support.location, center: model.center, onDone: { finishMove(session) }, onCancel: { moving = nil })
-                    }
+                    captureLayer
                     VStack(spacing: Spacing.s8) {
                         if content.onlineOnly {
                             // Drawn from the portal: a tap goes to the collection page, where it can be taken offline.
@@ -287,28 +282,7 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } }), onDismiss: {
-            // The form opens once the sheet has left, so a cover is never presented over one that is still leaving.
-            guard let support, case .ready(let content) = model.state else { return }
-            if let details = moveRequest, let layerId = details.layerId {
-                moveRequest = nil
-                Task {
-                    captureError = nil
-                    if let m = await support.makeMove(content.collectionId, layerId, details.globalId) {
-                        moving = MoveSession(model: m, layerId: layerId, globalId: details.globalId)
-                    } else {
-                        captureError = String(localized: "details_missing")
-                    }
-                }
-                return
-            }
-            guard let details = editRequest, let layerId = details.layerId else { return }
-            editRequest = nil
-            Task {
-                captureError = nil
-                do { formModel = try await support.makeEdit(content.collectionId, layerId, details.globalId) } catch { captureError = error.localizedDescription }
-            }
-        }) { phase in
+        .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } }), onDismiss: { detailsSheetLeft() }) { phase in
             switch phase {
             case .found(let details):
                 FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) },
@@ -346,6 +320,41 @@ struct MapScreen: View {
         .onChange(of: app.syncGeneration) { _ in
             Task { await model.reloadContent() }
         }
+    }
+
+    /// What sits over the map: the move panel while a shape is moved, else the placing controls.
+    @ViewBuilder
+    private var captureLayer: some View {
+        if let support, let session = moving {
+            MoveOverlay(model: session.model, location: support.location, center: model.center,
+                        onDone: { finishMove(session) }, onCancel: { moving = nil })
+        } else if let capture, let support {
+            CaptureOverlay(model: capture, location: support.location, center: model.center)
+        }
+    }
+
+    /// The details sheet has left: open what it asked for (the move panel or the edit form).
+    private func detailsSheetLeft() {
+            // The form opens once the sheet has left, so a cover is never presented over one that is still leaving.
+            guard let support, case .ready(let content) = model.state else { return }
+            if let details = moveRequest, let layerId = details.layerId {
+                moveRequest = nil
+                Task {
+                    captureError = nil
+                    if let m = await support.makeMove(content.collectionId, layerId, details.globalId) {
+                        moving = MoveSession(model: m, layerId: layerId, globalId: details.globalId)
+                    } else {
+                        captureError = String(localized: "details_missing")
+                    }
+                }
+                return
+            }
+            guard let details = editRequest, let layerId = details.layerId else { return }
+            editRequest = nil
+            Task {
+                captureError = nil
+                do { formModel = try await support.makeEdit(content.collectionId, layerId, details.globalId) } catch { captureError = error.localizedDescription }
+            }
     }
 
     /// A tap on a feature, unless a new one is being placed (the map is for placing then).
