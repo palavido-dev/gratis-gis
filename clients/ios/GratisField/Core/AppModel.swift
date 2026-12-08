@@ -238,7 +238,7 @@ final class AppModel: ObservableObject {
             },
             makeModel: { [location] onPlaced in
                 CaptureModel(source: location, rules: FieldEngineGps(engine: engine),
-                             geometry: FieldEngineGeometry(engine: engine), onPlaced: onPlaced)
+                             geometry: FieldEngineGeometry(engine: engine), keepAlive: location, onPlaced: onPlaced)
             },
             makeForm: { [weak self] placed, collectionId in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }

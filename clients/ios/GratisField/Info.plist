@@ -16,13 +16,15 @@
   <key>ITSAppUsesNonExemptEncryption</key><false/>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>NSLocationWhenInUseUsageDescription</key>
-  <string>GratisGIS Field uses your location to place features where you are standing and to show how accurate your position is.</string>
+  <string>GratisGIS Field uses your location to place features where you are standing to show how accurate your position is, and, while you stream a line or area, to keep recording your path with the screen locked.</string>
   <key>NSPhotoLibraryAddUsageDescription</key>
   <string>GratisGIS Field saves a copy of the photos you take to your gallery when you turn that on in Account.</string>
   <key>NSCameraUsageDescription</key>
   <string>GratisGIS Field uses the camera to take photos and scan barcodes for the records you collect.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>GratisGIS Field uses the microphone to record audio clips for the records you collect.</string>
+  <key>UIBackgroundModes</key>
+  <array><string>location</string></array>
   <key>UILaunchScreen</key><dict/>
   <key>UIApplicationSceneManifest</key>
   <dict>
