@@ -6,7 +6,17 @@ import Foundation
 enum CaptureSketch {
     static let empty = #"{"type":"FeatureCollection","features":[]}"#
 
+    /// While placing, the newest vertex is ringed.
     static func geoJSON(_ kind: GeometryKind, _ vertices: [LatLon]) -> String {
+        build(kind, vertices, ringed: vertices.count - 1)
+    }
+
+    /// While moving, the picked vertex is ringed, and none when nothing is picked.
+    static func moving(_ kind: GeometryKind, _ vertices: [LatLon], picked: Int?) -> String {
+        build(kind, vertices, ringed: picked)
+    }
+
+    private static func build(_ kind: GeometryKind, _ vertices: [LatLon], ringed: Int?) -> String {
         if vertices.isEmpty { return empty }
         func pos(_ p: LatLon) -> JSONValue { .array([.number(p.lon), .number(p.lat)]) }
         func feature(_ geometry: JSONValue, last: Bool = false) -> JSONValue {
@@ -28,7 +38,7 @@ enum CaptureSketch {
             }
         }
         for (i, v) in vertices.enumerated() {
-            features.append(feature(.object(["type": .string("Point"), "coordinates": pos(v)]), last: i == vertices.count - 1))
+            features.append(feature(.object(["type": .string("Point"), "coordinates": pos(v)]), last: i == ringed))
         }
         return JSONValue.object(["type": .string("FeatureCollection"), "features": .array(features)]).jsonString
     }

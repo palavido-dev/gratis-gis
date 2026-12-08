@@ -28,6 +28,8 @@ struct FeatureDetails: Equatable {
     var canDelete = false
     /// This account may change its answers.
     var canEdit = false
+    /// This account may edit it and its shape is one the move screen can handle (not a multi-part shape or a table row).
+    var canMove = false
     /// `dataLayerId/layerKey` of the layer it is on, for the actions on the sheet.
     var layerId: String?
 

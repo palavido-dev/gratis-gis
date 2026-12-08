@@ -11,6 +11,8 @@ struct FeatureDetailsSheet: View {
     var onDelete: (() -> Void)?
     /// Open the edit form; nil where the sheet cannot.
     var onEdit: (() -> Void)?
+    /// Start moving its shape; nil where the sheet cannot.
+    var onMove: (() -> Void)?
     @State private var fieldsOpen = true
     @State private var confirmDelete = false
 
@@ -32,6 +34,11 @@ struct FeatureDetailsSheet: View {
                         }
                         .buttonStyle(PrimaryButtonStyle())
                         .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                    }
+                    if details.canMove, let onMove {
+                        Button(action: onMove) { Text("details_move") }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
                     }
                     section
                     if let line = lastEdited {
