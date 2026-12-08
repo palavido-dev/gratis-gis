@@ -52,7 +52,7 @@ final class MapRepository {
         for spec in layers {
             let rows = live ? [] : ((try? await db.features(collectionId: collectionId, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey)) ?? [])
             let pending = queued.filter { $0.dataLayerId == spec.dataLayerId && $0.layerKey == spec.layerKey }
-            geoJson[spec.id] = Self.featureCollection(rows.map(\.featureJson) + pending.compactMap(Self.pendingFeature))
+            geoJson[spec.id] = Self.featureCollection(rows.map { Self.withGlobalId($0.featureJson, $0.globalId) } + pending.compactMap(Self.pendingFeature))
             if sampled.count < Self.boundsSample {
                 for row in rows.prefix(Self.boundsSample - sampled.count) {
                     if let f = JSONValue.parse(row.featureJson) { sampled.append(f) }
@@ -183,9 +183,23 @@ final class MapRepository {
     /// A queued insert as a GeoJSON Feature, or nil when it carries no shape.
     static func pendingFeature(_ row: QueueRecord) -> String? {
         guard let geometry = row.geometryJson.flatMap({ JSONValue.parse($0) }) else { return nil }
-        let properties = row.propertiesJson.flatMap { JSONValue.parse($0) } ?? .object([:])
+        var props = row.propertiesJson.flatMap { JSONValue.parse($0) }?.objectValue ?? [:]
+        // A string feature id is not reliably handed back by a map query, so the tap reads the id from here.
+        props["_global_id"] = .string(row.globalId)
+        let properties = JSONValue.object(props)
         return JSONValue.object(["type": .string("Feature"), "id": .string(row.globalId), "geometry": geometry,
                                  "properties": properties]).jsonString
+    }
+
+    /// The stored feature with its id also in `_global_id`, which is what a tap on the map reads back (a string feature id
+    /// is not reliably returned by a map query). Left as it is when the property is already there.
+    static func withGlobalId(_ featureJson: String, _ globalId: String) -> String {
+        if featureJson.contains("\"_global_id\"") { return featureJson }
+        guard case .object(var feature)? = JSONValue.parse(featureJson) else { return featureJson }
+        var props = feature["properties"]?.objectValue ?? [:]
+        props["_global_id"] = .string(globalId)
+        feature["properties"] = .object(props)
+        return JSONValue.object(feature).jsonString
     }
 
     static func featureCollection(_ featureJson: [String]) -> String {

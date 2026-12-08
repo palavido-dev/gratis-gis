@@ -115,6 +115,8 @@ struct MapScreen: View {
     @State private var drafts: [DraftSummary] = []
     @State private var showDrafts = false
     @State private var shown: FeatureDetails?
+    @State private var showMissing = false
+    @State private var detailsTap = 0
     @State private var showMore = false
     @State private var moreChoice: MoreChoice?
     @State private var showRecent = false
@@ -283,6 +285,15 @@ struct MapScreen: View {
             FeatureDetailsSheet(details: item.details) { shown = nil }
                 .presentationDetents([.medium, .large])
         }
+        .sheet(isPresented: $showMissing) {
+            VStack(spacing: Spacing.s16) {
+                Text("details_missing").font(FieldFont.body).foregroundStyle(Contour.ink).multilineTextAlignment(.center)
+                Button { showMissing = false } label: { Text("details_close") }
+            }
+            .padding(Spacing.s24).frame(maxWidth: .infinity)
+            .background(Contour.surface1.ignoresSafeArea())
+            .presentationDetents([.height(180)])
+        }
         .sheet(isPresented: $showLayers) {
             if case .ready(let content) = model.state {
                 LayersSheet(content: content, model: model, online: connectivity.online, previews: previews)
@@ -309,7 +320,14 @@ struct MapScreen: View {
     /// A tap on a feature, unless a new one is being placed (the map is for placing then).
     private func openDetails(layerId: String, globalId: String) {
         guard capture?.phase == .idle || capture == nil, let support, case .ready(let content) = model.state else { return }
-        Task { shown = await support.details(content.collectionId, layerId, globalId) }
+        detailsTap += 1
+        let mine = detailsTap
+        Task {
+            let found = await support.details(content.collectionId, layerId, globalId)
+            // A quicker second tap wins; a late answer to the first is dropped.
+            guard mine == detailsTap else { return }
+            if let found { shown = found } else { showMissing = true }
+        }
     }
 
     private func loadDrafts() async {

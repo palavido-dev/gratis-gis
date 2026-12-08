@@ -217,7 +217,7 @@ final class AppModel: ObservableObject {
                     var feature = row.flatMap { JSONValue.parse($0.featureJson) }
                     // A live collection keeps no records on the device: ask the portal for the one that was tapped.
                     if feature == nil, queued == nil, let client = await self?.client,
-                       let data = try? await client.featuresByEntity(dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId),
+                       let data = await MapRepository.withTimeout(MapRepository.fetchTimeout, { try await client.featuresByEntity(dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId) }),
                        let text = String(data: data, encoding: .utf8), case .array(let list)? = JSONValue.parse(text)?["features"] {
                         feature = list.first
                     }
