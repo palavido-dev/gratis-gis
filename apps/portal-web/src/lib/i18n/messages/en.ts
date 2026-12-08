@@ -5891,6 +5891,7 @@ export const en = {
       },
     },
     dependents: {
+      cycle: "These questions show or hide each other in a circle: {ids}. Which one appears is arbitrary. Change one of their \"visible if\" conditions to break the circle.",
       heading: "Referenced by ({count})",
       usage: {
         visibleIf: "visible if",

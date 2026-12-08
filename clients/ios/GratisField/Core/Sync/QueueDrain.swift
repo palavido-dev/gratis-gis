@@ -6,10 +6,26 @@ protocol FeatureWriteAPI {
     func insertFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
                        geometry: JSONValue?, properties: JSONValue) async throws
     func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data
+    func patchFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, properties: JSONValue,
+                      geometry: JSONValue?, baseObservationId: String?, checkOnly: Bool) async throws -> Data?
+    func deleteFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
+                       baseObservationId: String?, checkOnly: Bool) async throws
     /// `POST /api/storage/presign-upload` for a feature attachment.
     func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload
     /// `PUT` the bytes to the signed URL. The portal's token must never go to the storage host.
     func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws
+}
+
+/// A test double that only sends inserts need not know the other two routes.
+extension FeatureWriteAPI {
+    func patchFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, properties: JSONValue,
+                      geometry: JSONValue?, baseObservationId: String?, checkOnly: Bool) async throws -> Data? {
+        throw PortalError.server(status: 501, message: "patchFeature is not available")
+    }
+    func deleteFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
+                       baseObservationId: String?, checkOnly: Bool) async throws {
+        throw PortalError.server(status: 501, message: "deleteFeature is not available")
+    }
 }
 
 /// Where to put a file, and where it will be.
@@ -97,8 +113,7 @@ struct SyncResult: Equatable {
 ///   to another account;
 /// - anything unexpected parks that one row as failed and the drain moves on.
 ///
-/// Only inserts are queued so far. Edits and deletes (and the files a form captured) arrive with their own
-/// slices; a row of another kind is left as it is, not claimed.
+/// Inserts, updates and deletes are sent. A row of another kind is left as it is, not claimed.
 final class QueueDrain {
     private let db: FieldDatabase
     private let engine: DrainEngine
@@ -123,7 +138,7 @@ final class QueueDrain {
         for row in try await db.queuedRows(collectionId: collectionId) where row.portal == scope.portal {
             if try await engine.isOwnedBy(row, userId: scope.userId) { mine.append(row) }
         }
-        let sendable = mine.filter { $0.op == "insert" }
+        let sendable = mine.filter { ["insert", "update", "delete"].contains($0.op) }
         let heads = try await engine.chainHeads(rows: sendable, nowMs: now().timeIntervalSince1970 * 1000, ignoreBackoff: manual)
         let byId = Dictionary(uniqueKeysWithValues: sendable.map { ($0.id, $0) })
 
@@ -138,9 +153,17 @@ final class QueueDrain {
             switch await replay(record, scope: scope) {
             case .done(let sent, let photoIds):
                 try await db.deleteQueueRow(collectionId: collectionId, id: record.id)
-                // Only the files this insert sent: they are on the server with the feature now.
-                for id in photoIds { await blobs?.delete(id) }
-                await cacheInserted(record, sent: sent, scope: scope)
+                if record.op == "insert" {
+                    // Only the files this insert sent: they are on the server with the feature now.
+                    for id in photoIds { await blobs?.delete(id) }
+                    await cacheInserted(record, sent: sent, scope: scope)
+                } else if record.op == "delete" {
+                    // Gone on the portal: gone from the map and the details sheet now, not at the next pull.
+                    try? await db.deleteFeature(collectionId: record.collectionId, dataLayerId: record.dataLayerId,
+                                                layerKey: record.layerKey, globalId: record.globalId)
+                } else {
+                    await cacheUpdated(record, sent: sent)
+                }
                 result.synced += 1
             case .unreachable(let reason):
                 var back = record
@@ -182,6 +205,8 @@ final class QueueDrain {
         let geometry = r.geometryJson.flatMap { JSONValue.parse($0) }
         let properties = r.propertiesJson.flatMap { JSONValue.parse($0) } ?? .object([:])
         do {
+            if r.op == "update" { return try await replayUpdate(r, geometry: geometry, properties: properties) }
+            if r.op == "delete" { return try await replayDelete(r) }
             // An earlier attempt may have created it with only the answer lost: look before sending again.
             // The files that attempt took with it are on the server with the feature, so they go now.
             if r.mayHaveReachedServer, try await insertLanded(r) { return .done(sent: properties, photoIds: await insertSentFiles(r, scope: scope).map(\.id)) }
@@ -206,6 +231,50 @@ final class QueueDrain {
             if Task.isCancelled { return .cancelled }
             return .refused(Self.message("sync.unexpected", ["error": error.localizedDescription]), terminal: false)
         }
+    }
+
+    /// A dry run first, so a conflict or a schema refusal parks the row without writing anything, then the PATCH.
+    private func replayUpdate(_ r: QueueRecord, geometry: JSONValue?, properties: JSONValue) async throws -> Replay {
+        _ = try await api.patchFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
+                                       properties: properties, geometry: geometry, baseObservationId: r.baseObservationId, checkOnly: true)
+        _ = try await api.patchFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
+                                       properties: properties, geometry: geometry, baseObservationId: r.baseObservationId, checkOnly: false)
+        return .done(sent: properties)
+    }
+
+    private func replayDelete(_ r: QueueRecord) async throws -> Replay {
+        try await api.deleteFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
+                                    baseObservationId: r.baseObservationId, checkOnly: true)
+        try await api.deleteFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
+                                    baseObservationId: r.baseObservationId, checkOnly: false)
+        return .done(sent: nil)
+    }
+
+    /// Fold what an update changed into the cached copy, so the map and the details show it before the next pull. The
+    /// copy's `_observation_id` is now behind the server's, so the next pull replaces it; until then a second edit of
+    /// the same feature is checked against the server's own state, not a stale base. Best effort.
+    private func cacheUpdated(_ r: QueueRecord, sent: JSONValue?) async {
+        guard let row = try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId),
+              case .object(var feature)? = JSONValue.parse(row.featureJson) else { return }
+        // The server's own copy is best: it carries the new `_observation_id` and `_edited_*`.
+        if let data = try? await api.featuresByEntity(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId),
+           let text = String(data: data, encoding: .utf8), case .array(let list)? = JSONValue.parse(text)?["features"],
+           case .object(var fresh)? = list.first {
+            if fresh["id"] == nil { fresh["id"] = .string(r.globalId) }
+            var next = row
+            next.featureJson = JSONValue.object(fresh).jsonString
+            next.cachedAt = Self.stamp(now())
+            try? await db.insertFeatures([next])
+            return
+        }
+        var props = feature["properties"]?.objectValue ?? [:]
+        if case .object(let changed)? = sent { for (k, v) in changed { props[k] = v } }
+        feature["properties"] = .object(props)
+        if let g = r.geometryJson.flatMap({ JSONValue.parse($0) }) { feature["geometry"] = g }
+        var next = row
+        next.featureJson = JSONValue.object(feature).jsonString
+        next.cachedAt = Self.stamp(now())
+        try? await db.insertFeatures([next])
     }
 
     // MARK: a form's files
