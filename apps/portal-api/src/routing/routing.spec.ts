@@ -110,8 +110,8 @@ describe('parseIsochroneInput', () => {
   it('builds the engine request from the checked input only', () => {
     const q = JSON.parse(valhallaQuery(parseIsochroneInput(ok)));
     expect(q).toMatchObject({
-      // The engine refuses a point with no road within the snap limit itself.
-      locations: [{ lon: -79.846, lat: 38.9254, search_cutoff: 750 }],
+      // The engine ignores search_cutoff, so none is sent; the API checks the snap.
+      locations: [{ lon: -79.846, lat: 38.9254 }],
       costing: 'auto',
       contours: [{ time: 5 }, { time: 10 }],
       polygons: true,
@@ -290,17 +290,6 @@ describe('RoutingService', () => {
       () => new Response(JSON.stringify({ type: 'FeatureCollection', features: [] }), { status: 200 }),
     ) as never;
     await expect(service().isochrone(input)).rejects.toBeInstanceOf(UnprocessableEntityException);
-  });
-
-  it('asks the engine to enforce the snap limit on both calls', async () => {
-    process.env.ROUTING_URL = 'http://routing:8002';
-    const fetchMock = engine(LOCATED);
-    global.fetch = fetchMock as never;
-    await service().isochrone(input);
-    for (const c of fetchMock.mock.calls) {
-      const json = JSON.parse(new URL(String((c as unknown[])[0])).searchParams.get('json')!);
-      expect(json.locations[0].search_cutoff).toBe(750);
-    }
   });
 
   it('warns once when the locate answer changes shape, and still refuses the point', async () => {

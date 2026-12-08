@@ -162,14 +162,18 @@ build() {
   # Swap the new tiles in. The service reads them at start, so it is
   # stopped for the moment the folders change.
   stop_service
-  [ -d "$TILES" ] && mv "$TILES" "$old"
-  mv "$new" "$TILES"
   mv -f "$new_tar" "$TAR"
+  # The service reads only the packed tar, and every build starts from
+  # the map extracts, never from earlier tiles, so the extracted folder
+  # is a second copy of the same data (about the size of the tar, #946).
+  # Drop it and leave an empty folder, since the serving config still
+  # names it.
+  rm -rf "$new" "$old" "$TILES"
+  mkdir -p "$TILES"
   rm -f "$LIVE_CONFIG"
-  rm -rf "$old"
   start_service
   local bytes
-  bytes=$(( $(du -sb "$TILES" 2>/dev/null | cut -f1) + $(stat -c %s "$TAR" 2>/dev/null || echo 0) ))
+  bytes=$(stat -c %s "$TAR" 2>/dev/null || echo 0)
   write_status "$id" ready "" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${bytes:-0}"
   echo "build finished" >> "$LOG"
 }
@@ -178,8 +182,22 @@ trap 'stop_service; exit 0' TERM INT
 
 # A restart in the middle of a build leaves status.json saying "building"
 # for a request that will not be retried (it is already in last-request).
-# Say so now, so the worker does not wait hours for it.
-if grep -q '"state":"building"' "$STATUS" 2>/dev/null; then
+# Say so now, so the worker does not wait hours for it. But only when the
+# build is really dead. A crashed builder is restarted by Docker within a
+# second, so the heartbeat its previous life wrote is still fresh and its
+# age cannot tell a live peer from that; what can is whether the beat
+# advances. Read it, wait longer than the 5 s beat, read it again: a
+# changed beat means another supervisor on this volume is alive and may be
+# mid-build, so its build is left alone (#946).
+HEARTBEAT_WAIT_S="${ROUTING_HEARTBEAT_WAIT_S:-12}"
+peer_is_alive() {
+  local first second
+  first="$(cat "$DIR/heartbeat" 2>/dev/null || true)"
+  sleep "$HEARTBEAT_WAIT_S"
+  second="$(cat "$DIR/heartbeat" 2>/dev/null || true)"
+  [ -n "$second" ] && [ "$second" != "$first" ]
+}
+if grep -q '"state":"building"' "$STATUS" 2>/dev/null && ! peer_is_alive; then
   stale_id="$(sed -n 's/.*"requestId":"\([^"]*\)".*/\1/p' "$STATUS" | head -n 1)"
   rm -rf "$DIR/tiles-new" "$DIR/tiles-new.tar"
   write_status "$stale_id" failed "The routing container restarted during the build. Build again."

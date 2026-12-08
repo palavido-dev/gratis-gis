@@ -22,8 +22,9 @@ export const MAX_MINUTES: Record<RoutingMode, number> = { auto: 60, bicycle: 60,
 /**
  * How far from a road the start point may be, in metres. The engine
  * snaps any point to the nearest road and draws from there, even one
- * 26 km away or in a region that was never built, so the API checks the
- * snap itself.
+ * 26 km away or in a region that was never built, and it ignores
+ * `search_cutoff` (checked against a real build, #946), so the API checks
+ * the snap itself and sends no cutoff.
  */
 export const MAX_SNAP_METERS = 750;
 
@@ -73,7 +74,7 @@ export function isochroneKey(input: IsochroneInput, generation: string): string 
 /** The query string Valhalla's /isochrone endpoint takes. */
 export function valhallaQuery(input: IsochroneInput): string {
   return JSON.stringify({
-    locations: [{ lon: input.lon, lat: input.lat, search_cutoff: MAX_SNAP_METERS }],
+    locations: [{ lon: input.lon, lat: input.lat }],
     costing: input.mode,
     contours: input.minutes.map((time) => ({ time })),
     polygons: true,
@@ -157,7 +158,7 @@ export class IsochroneCache {
 /** The query string Valhalla's /locate endpoint takes. */
 export function locateQuery(input: IsochroneInput): string {
   return JSON.stringify({
-    locations: [{ lon: input.lon, lat: input.lat, search_cutoff: MAX_SNAP_METERS }],
+    locations: [{ lon: input.lon, lat: input.lat }],
     costing: input.mode,
     verbose: true,
   });

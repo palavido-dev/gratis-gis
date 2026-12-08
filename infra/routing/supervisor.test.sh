@@ -86,7 +86,7 @@ echo '{"id":"req-1","regions":["us/west-virginia"],"requestedAt":"2026-11-30T00:
 wait_for 20 status_is req-1 ready && ok "builds and reports ready" || bad "builds and reports ready"
 grep -q '"tilesBytes":[0-9]' "$data/status.json" && ok "reports the tile size" || bad "reports the tile size"
 grep -q '"builtAt":"20' "$data/status.json" && ok "reports when it was built" || bad "reports when it was built"
-[[ -f "$data/tiles/2/000.gph" ]] && ok "tiles are in place" || bad "tiles are in place"
+[[ ! -e "$data/tiles/2" && -d "$data/tiles" ]] && ok "keeps no second copy of the tiles, only an empty folder" || bad "keeps no second copy of the tiles, only an empty folder"
 [[ -s "$data/tiles.tar" ]] && ok "serves from a packed extract" || bad "serves from a packed extract"
 grep -q "tile_extract\":\"$data/tiles.tar" "$data/valhalla.json" && ok "serving config points at the extract" || bad "serving config points at the extract"
 [[ -f "$data/admins.sqlite" ]] && ok "builds the admin database" || bad "builds the admin database"
@@ -97,7 +97,7 @@ echo "FAIL" > "$data/input/bad.osm.pbf"
 echo '{"id":"req-2","regions":["bad"],"requestedAt":"2026-11-30T01:00:00Z"}' > "$data/request.json"
 wait_for 20 status_is req-2 failed && ok "reports a failed build" || bad "reports a failed build"
 grep -q "bad extract" "$data/status.json" && ok "says why it failed" || bad "says why it failed"
-[[ -f "$data/tiles/2/000.gph" ]] && ok "keeps the old tiles after a failed build" || bad "keeps the old tiles after a failed build"
+[[ -s "$data/tiles.tar" ]] && ok "keeps the old tiles after a failed build" || bad "keeps the old tiles after a failed build"
 [[ ! -d "$data/tiles-new" ]] && ok "cleans up the failed build" || bad "cleans up the failed build"
 
 # 2b. A build killed for memory says so, and the status file stays valid JSON
@@ -121,13 +121,32 @@ rm -f "$data"/input/*.osm.pbf
 echo '{"id":"req-3","regions":[],"requestedAt":"2026-11-30T02:00:00Z"}' > "$data/request.json"
 wait_for 20 status_is req-3 failed && ok "fails clearly with no map data" || bad "fails clearly with no map data"
 
-# 5. A restart during a build is reported, not left as "building".
+# 5. A restart during a build is reported, not left as "building". A
+# container restart takes every process with it, so stop the heartbeat
+# too and let its last beat go stale.
+pkill -P "$sup_pid" 2>/dev/null
 kill "$sup_pid" 2>/dev/null; wait "$sup_pid" 2>/dev/null
+echo $(( $(date -u +%s) - 3600 )) > "$data/heartbeat"
 echo '{"requestId":"req-9","state":"building","message":"Building travel time data"}' > "$data/status.json"
 ROUTING_DIR="$data" PATH="$bin:$PATH" bash "$root/infra/routing/supervisor.sh" > "$work/sup2.log" 2>&1 &
 sup_pid=$!
-wait_for 10 status_is req-9 failed && ok "reports a build cut short by a restart" || bad "reports a build cut short by a restart"
+wait_for 20 status_is req-9 failed && ok "reports a build cut short by a restart" || bad "reports a build cut short by a restart"
 grep -q "restarted during the build" "$data/status.json" && ok "says the container restarted" || bad "says the container restarted"
+
+# 6. A build that another live supervisor is running is not marked failed
+# by a restarting one: its heartbeat keeps advancing.
+pkill -P "$sup_pid" 2>/dev/null
+kill "$sup_pid" 2>/dev/null; wait "$sup_pid" 2>/dev/null
+echo '{"requestId":"req-10","state":"building","message":"Building travel time data"}' > "$data/status.json"
+( while true; do date +%s%N > "$data/heartbeat"; sleep 0.5; done ) &
+writer_pid=$!
+ROUTING_DIR="$data" ROUTING_HEARTBEAT_WAIT_S=2 PATH="$bin:$PATH" bash "$root/infra/routing/supervisor.sh" > "$work/sup3.log" 2>&1 &
+sup_pid=$!
+sleep 6
+kill "$writer_pid" 2>/dev/null
+grep -q '"state":"building"' "$data/status.json" && grep -q req-10 "$data/status.json" \
+  && ok "leaves a build alone while another supervisor's heartbeat advances" \
+  || bad "leaves a build alone while another supervisor's heartbeat advances"
 
 if [[ "$fails" -gt 0 ]]; then echo "$fails failed"; exit 1; fi
 echo "all passed"
