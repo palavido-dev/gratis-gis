@@ -38,7 +38,10 @@ final class FieldFlowTests: FieldUITestCase {
         zoom.tap()
         sleep(5)
         shot("centred-on-point")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // The camera does not move to the point on the runner, so tap where the one point is drawn: in the 402 x 874 pt
+        // window it sits at about (30, 398) when the map shows the whole world.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 30.0 / 402.0, dy: 398.0 / 874.0)).tap()
+        sleep(2)
         shot("after-tap")
         XCTExpectFailure("Tapping a feature on the live map shows nothing on a phone (PR #1273)", strict: false) {
             XCTAssertTrue(app.staticTexts["Pool A"].waitForExistence(timeout: 10), "the details sheet for Pool A did not open")
@@ -62,7 +65,10 @@ final class FieldFlowTests: FieldUITestCase {
         let lines = app.switches["Sample lines"]
         XCTAssertTrue(waitFor(lines, 10), "the Layers sheet has no switch for Sample lines")
         XCTAssertEqual(lines.value as? String, "1", "Sample lines should start on")
-        lines.tap()
+        // The row's middle is its label; the switch itself is at the right end of the toggle.
+        lines.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let off = NSPredicate(format: "value == '0'")
+        wait(for: [XCTNSPredicateExpectation(predicate: off, object: lines)], timeout: 5)
         XCTAssertEqual(lines.value as? String, "0", "the switch did not turn off")
         shot("lines-off")
         app.buttons["OK"].tap()
