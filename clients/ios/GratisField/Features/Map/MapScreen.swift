@@ -702,6 +702,8 @@ struct DraftSummary: Identifiable, Equatable {
     var details: FeatureDetails? = nil
     /// A name for it from its answers, nil when none reads as a name.
     var title: String? = nil
+    /// Its look on the map, with its class when the layer is classified; nil when its layer has no map look.
+    var symbol: RecordSymbol? = nil
     /// Its shape, drawn on the map while it is open.
     var geometry: JSONValue? = nil
 }
@@ -1130,11 +1132,18 @@ struct DraftsSheet: View {
             List(drafts) { d in
                 HStack {
                     Button { open(d) } label: {
-                        VStack(alignment: .leading, spacing: Spacing.s4) {
-                            let layerName = d.layerLabel ?? String(localized: "collection_draft_unknown_layer")
-                            Text(verbatim: d.title ?? layerName).font(FieldFont.rowTitle)
-                            Text(verbatim: d.title == nil ? DraftSummary.when(d.updatedAt) : "\(layerName) · \(DraftSummary.when(d.updatedAt))")
-                                .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        HStack(spacing: Spacing.s12) {
+                            SymbolSwatch(symbol: d.symbol)
+                            VStack(alignment: .leading, spacing: Spacing.s4) {
+                                let layerName = d.layerLabel ?? String(localized: "collection_draft_unknown_layer")
+                                // The class value heads a classified layer's draft; the name from its answers and the layer sit under it.
+                                let headline = d.symbol?.classValue ?? d.title ?? layerName
+                                let titleLine: String? = d.title.flatMap { $0 != headline ? $0 : nil }
+                                let layerLine: String? = layerName != headline ? layerName : nil
+                                let sub = [titleLine, layerLine, DraftSummary.when(d.updatedAt)].compactMap { $0 }.joined(separator: " · ")
+                                Text(verbatim: headline).font(FieldFont.rowTitle)
+                                Text(verbatim: sub).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                            }
                         }
                     }
                     .buttonStyle(.plain)
