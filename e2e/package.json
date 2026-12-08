@@ -9,7 +9,7 @@
     "e2e:hosts": "E2E_HOSTS=1 playwright test --project=hosts"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "next-auth": "^4.24.15"
   }
 }
