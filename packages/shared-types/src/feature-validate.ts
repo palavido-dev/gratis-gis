@@ -449,9 +449,62 @@ function checkConstraints(
         message: `${label} is a whole-number field; received ${value}.`,
       };
     }
+    // A decimal field that declares both a total number of digits and
+    // the digits after the point (Esri's precision and scale). The
+    // value is refused, never rounded: a silent change of a measured
+    // value is worse than a clear message (#1263).
+    if (
+      typeof value === 'number' &&
+      storage.numberKind !== 'integer' &&
+      typeof storage.precision === 'number' &&
+      typeof storage.scale === 'number' &&
+      Number.isInteger(storage.precision) &&
+      Number.isInteger(storage.scale) &&
+      storage.precision > 0 &&
+      storage.scale >= 0 &&
+      storage.scale <= storage.precision
+    ) {
+      const { whole, fraction } = decimalDigits(value);
+      if (fraction > storage.scale || whole > storage.precision - storage.scale) {
+        return {
+          field: field.name,
+          code: 'precision',
+          message: `${label} holds at most ${storage.precision - storage.scale} digits before the decimal point and ${storage.scale} after it; received ${value}.`,
+        };
+      }
+    }
   }
 
   return null;
+}
+
+/**
+ * How many digits a number has before and after the decimal point, read
+ * from its shortest text form (so 0.1 has one decimal, not the dozens
+ * of its binary expansion). Leading zeros before the point and trailing
+ * zeros after it do not count. The text form of a number is fixed by
+ * the language, so every engine gives the same answer.
+ */
+function decimalDigits(value: number): { whole: number; fraction: number } {
+  const text = String(Math.abs(value));
+  const [mantissa, exponent] = text.split('e');
+  const dot = mantissa!.indexOf('.');
+  const digits = mantissa!.replace('.', '');
+  const pointAt = (dot === -1 ? mantissa!.length : dot) + (exponent ? Number(exponent) : 0);
+  let whole = '';
+  let fraction = '';
+  if (pointAt <= 0) {
+    fraction = '0'.repeat(-pointAt) + digits;
+  } else if (pointAt >= digits.length) {
+    whole = digits + '0'.repeat(pointAt - digits.length);
+  } else {
+    whole = digits.slice(0, pointAt);
+    fraction = digits.slice(pointAt);
+  }
+  return {
+    whole: whole.replace(/^0+/, '').length,
+    fraction: fraction.replace(/0+$/, '').length,
+  };
 }
 
 /**

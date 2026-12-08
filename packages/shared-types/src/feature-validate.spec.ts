@@ -396,3 +396,25 @@ describe('engine-independent parsing', () => {
     expect(validateFeatureProperties(f, { n: 'twelve' }).violations[0]!.message).toContain('is not a number');
   });
 });
+
+describe('decimal precision and scale (#1263)', () => {
+  const money = [field({ name: 'm', type: 'number', storage: { numberKind: 'decimal', precision: 6, scale: 2 } })];
+
+  it('accepts a value that fits, with or without trailing zeros', () => {
+    expect(ok(validateFeatureProperties(money, { m: 1234.5 })).m).toBe(1234.5);
+    expect(ok(validateFeatureProperties(money, { m: '9999.99' })).m).toBe(9999.99);
+    expect(ok(validateFeatureProperties(money, { m: 0 })).m).toBe(0);
+  });
+
+  it('refuses too many decimals and too many whole digits, and never rounds', () => {
+    for (const m of [1.005, 12345.6, -12345.67, 1e-7]) {
+      const r = validateFeatureProperties(money, { m });
+      expect(r.violations.map((v) => v.code)).toEqual(['precision']);
+    }
+  });
+
+  it('enforces nothing unless both precision and scale are declared', () => {
+    const f = [field({ name: 'm', type: 'number', storage: { numberKind: 'decimal', precision: 6 } })];
+    expect(validateFeatureProperties(f, { m: 1234567.891 }).ok).toBe(true);
+  });
+});

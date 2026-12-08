@@ -1,6 +1,6 @@
 {
   "name": "integer-and-decimal",
-  "description": "whole-number storage against whole, fractional and text values, and a decimal field. Decimal precision and scale are not enforced yet (#1263), so no case relies on them.",
+  "description": "whole-number storage against whole, fractional and text values, and a decimal field with a declared width (6 digits, 2 after the point).",
   "fields": [
     {
       "name": "count",
@@ -48,6 +48,17 @@
         "precision": 6,
         "scale": 2
       }
+    },
+    {
+      "name": "money_long",
+      "type": "number",
+      "label": "Money Long",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 6,
+        "scale": 2
+      }
     }
   ],
   "properties": {
@@ -55,7 +66,8 @@
     "count_text": "4",
     "count_frac": 2.5,
     "count_zero_frac": "5.0",
-    "money": 1234.5
+    "money": 1234.5,
+    "money_long": 12345.678
   },
   "options": {
     "mode": "patch"
@@ -67,6 +79,11 @@
         "field": "count_frac",
         "code": "precision",
         "message": "Count Frac is a whole-number field; received 2.5."
+      },
+      {
+        "field": "money_long",
+        "code": "precision",
+        "message": "Money Long holds at most 4 digits before the decimal point and 2 after it; received 12345.678."
       }
     ],
     "unknownFields": [],
@@ -75,7 +92,8 @@
       "count_text": 4,
       "count_frac": 2.5,
       "count_zero_frac": 5,
-      "money": 1234.5
+      "money": 1234.5,
+      "money_long": 12345.678
     }
   }
 }
