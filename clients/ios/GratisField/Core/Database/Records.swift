@@ -193,3 +193,83 @@ enum BlobStates {
     static let rejected = "rejected"
     static let insertSent = "insert-sent"
 }
+
+/// One thing this phone saved, kept after it is sent (Android `submission`). `id` is
+/// `collectionId|dataLayerId|layerKey|globalId`, so saving the same feature again updates its row.
+struct SubmissionRecord: Codable, Equatable, FetchableRecord, PersistableRecord {
+    static let databaseTableName = "submission"
+    var id: String
+    var collectionId: String
+    var dataLayerId: String
+    var layerKey: String
+    var globalId: String
+    /// insert, update or delete: what the person did first.
+    var op: String
+    /// ISO 8601, UTC: when it was last saved.
+    var at: String
+    var lat: Double?
+    var lon: Double?
+    var ownerUserId: String?
+    var portal: String?
+
+    static let keepDays = 30
+
+    static func idOf(_ collectionId: String, _ dataLayerId: String, _ layerKey: String, _ globalId: String) -> String {
+        "\(collectionId)|\(dataLayerId)|\(layerKey)|\(globalId)"
+    }
+
+    /// (lat, lon) of the middle of the box around a GeoJSON geometry's coordinates, nil for none.
+    static func centre(of geometry: JSONValue?) -> (lat: Double, lon: Double)? {
+        guard let coordinates = geometry?["coordinates"] else { return nil }
+        var w = Double.infinity, s = Double.infinity, e = -Double.infinity, n = -Double.infinity
+        func visit(_ el: JSONValue) {
+            guard case .array(let items) = el else { return }
+            if case .number? = items.first {
+                guard items.count >= 2, case .number(let lon) = items[0], case .number(let lat) = items[1] else { return }
+                w = min(w, lon); e = max(e, lon); s = min(s, lat); n = max(n, lat)
+            } else {
+                items.forEach(visit)
+            }
+        }
+        visit(coordinates)
+        return w.isFinite && s.isFinite ? ((s + n) / 2, (w + e) / 2) : nil
+    }
+
+    /// Remember a queued insert, and forget anything older than the keep window. Written in the queue's own
+    /// transaction, so the log never disagrees with the queue.
+    static func saved(_ row: QueueRecord, in db: Database, now: Date = Date()) throws {
+        let id = idOf(row.collectionId, row.dataLayerId, row.layerKey, row.globalId)
+        let before = try SubmissionRecord.fetchOne(db, key: id)
+        let centre = centre(of: row.geometryJson.flatMap { JSONValue.parse($0) })
+        let stamp = stamp(now)
+        try SubmissionRecord(
+            id: id, collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId,
+            // An insert edited again is still an insert: it is new work.
+            op: before?.op == "insert" && row.op == "update" ? "insert" : row.op, at: stamp,
+            lat: centre?.lat ?? before?.lat, lon: centre?.lon ?? before?.lon, ownerUserId: row.ownerUserId, portal: row.portal).save(db)
+        let cutoff = stamp(now.addingTimeInterval(-Double(keepDays) * 86_400))
+        try db.execute(sql: "DELETE FROM submission WHERE at < ?", arguments: [cutoff])
+    }
+}
+
+extension SubmissionRecord {
+    /// The time of an ISO stamp, with or without fractional seconds.
+    static func stampDate(_ text: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
+
+    /// `2026-12-08T01:02:03.456Z`, which sorts as text.
+    static func stamp(_ date: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: date)
+    }
+}
+
+extension AccountScope {
+    func ownsSubmission(_ row: SubmissionRecord) -> Bool { row.ownerUserId == userId && row.portal == portal }
+    func ownsQueueRow(_ row: QueueRecord) -> Bool { row.ownerUserId == userId && row.portal == portal }
+    func ownsBlob(_ row: BlobRecord) -> Bool { row.ownerUserId == userId && row.portal == portal }
+}

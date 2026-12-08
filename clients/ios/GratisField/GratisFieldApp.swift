@@ -57,6 +57,7 @@ struct RootView: View {
                     case .outbox: OutboxScreen(model: model.makeOutboxViewModel())
                     case .collection(let id, _): CollectionScreen(collectionId: id)
                     case .map(let id): MapScreen(collectionId: id, repository: model.makeMapRepository(), capture: model.makeCaptureSupport(settings: settings))
+                    case .submissions(let id): SubmissionsScreen(collectionId: id, load: model.recentLoader(), details: model.makeCaptureSupport(settings: settings)?.details)
                     case .offlineAreas(let id): OfflineAreasScreen(model: model.makeOfflineAreasModel(collectionId: id))
                     case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I8")
                     case .locationInstruments: ScreenPlaceholder(titleKey: "account_title", detail: "Slice I13")

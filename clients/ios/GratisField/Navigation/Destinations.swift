@@ -12,6 +12,8 @@ enum Destination: Hashable {
     case map(collectionId: String)
     /// One collection's offline areas.
     case offlineAreas(collectionId: String)
+    /// What this phone submitted to one collection in the last two weeks, by day.
+    case submissions(collectionId: String)
     /// Feature details.
     case featureDetails
     /// Location and instruments: the external receiver, the track log.

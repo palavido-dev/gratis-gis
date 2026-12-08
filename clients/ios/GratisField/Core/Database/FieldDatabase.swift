@@ -166,6 +166,24 @@ final class FieldDatabase {
             }
             try db.create(index: "index_blob_feature", on: "blob", columns: ["collectionId", "dataLayerId", "layerKey", "globalId"])
         }
+        m.registerMigration("v5-submission") { db in
+            // What this phone saved, kept after it is sent, so "Saved today" and "My submissions" can list it
+            // (Android `submission`). The queue forgets a row once it is sent; this does not, for 30 days.
+            try db.create(table: "submission") { t in
+                t.column("id", .text).primaryKey()
+                t.column("collectionId", .text).notNull()
+                t.column("dataLayerId", .text).notNull()
+                t.column("layerKey", .text).notNull()
+                t.column("globalId", .text).notNull()
+                t.column("op", .text).notNull()
+                t.column("at", .text).notNull()
+                t.column("lat", .double)
+                t.column("lon", .double)
+                t.column("ownerUserId", .text)
+                t.column("portal", .text)
+            }
+            try db.create(index: "index_submission_collection_at", on: "submission", columns: ["collectionId", "at"])
+        }
         return m
     }
 
@@ -428,6 +446,18 @@ final class FieldDatabase {
         }
     }
 
+    func blobs(collectionId: String) async throws -> [BlobRecord] {
+        try await queue.read { db in try BlobRecord.filter(Column("collectionId") == collectionId).fetchAll(db) }
+    }
+
+    /// What this phone saved in the collection since `since` (ISO, UTC), newest first.
+    func submissions(collectionId: String, since: String) async throws -> [SubmissionRecord] {
+        try await queue.read { db in
+            try SubmissionRecord.filter(Column("collectionId") == collectionId && Column("at") >= since)
+                .order(Column("at").desc).fetchAll(db)
+        }
+    }
+
     func allBlobIds() async throws -> [String] {
         try await queue.read { db in try String.fetchAll(db, sql: "SELECT id FROM blob") }
     }
@@ -463,6 +493,7 @@ final class FieldDatabase {
     func enqueueInsert(_ row: QueueRecord, deletingDraft draftId: String) async throws {
         try await queue.write { db in
             try row.insert(db)
+            try SubmissionRecord.saved(row, in: db)
             _ = try DraftRecord.deleteOne(db, key: draftId)
             try db.execute(sql: """
                 UPDATE blob SET state = 'pending'

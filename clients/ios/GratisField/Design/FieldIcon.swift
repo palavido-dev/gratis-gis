@@ -29,6 +29,9 @@ enum FieldIcons {
     static let cloudUpload = "lucide_cloud_upload"
     static let pencil = "lucide_pencil"
     static let alertTriangle = "lucide_triangle_alert"
+    static let checkCircle = "lucide_circle_check"
+    static let image = "lucide_image"
+    static let listChecks = "lucide_list_checks"
 }
 
 /// One Lucide icon, drawn in the surrounding foreground colour. 24 pt by default, like Android.
