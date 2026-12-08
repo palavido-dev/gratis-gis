@@ -21,9 +21,18 @@
  * paths first, component tests only for genuinely stateful widgets
  * later; visual regression not enabled yet).
  */
+import { join } from 'node:path';
+
 import { defineConfig, devices } from '@playwright/test';
 
 const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
+
+// The hosts project: the portal in the shape an install routing by
+// address has, with signed-in journeys. Opt in with E2E_HOSTS=1; it
+// starts its own servers (hosts/README.md). Off, nothing here runs.
+const HOSTS = process.env.E2E_HOSTS === '1';
+const HOSTS_PORT = Number(process.env.E2E_HOSTS_PORT ?? 3100);
+process.env.E2E_HOSTS_FIXTURES ??= join(__dirname, 'hosts', '.run', 'fixtures.json');
 
 export default defineConfig({
   testDir: './tests',
@@ -46,5 +55,45 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    ...(HOSTS
+      ? [
+          {
+            name: 'hosts',
+            testDir: './hosts',
+            testMatch: '**/*.spec.ts',
+            // One shared database, and the journeys change it.
+            fullyParallel: false,
+            workers: 1,
+            use: {
+              ...devices['Desktop Chrome'],
+              launchOptions: {
+                ...(process.env.E2E_CHROMIUM ? { executablePath: process.env.E2E_CHROMIUM } : {}),
+                // Every organization address reaches this machine; no DNS.
+                args: ['--host-resolver-rules=MAP *.cloud.test 127.0.0.1'],
+              },
+            },
+          },
+        ]
+      : []),
   ],
+  ...(HOSTS
+    ? {
+        webServer: {
+          command: 'pnpm -C ../apps/portal-api exec jest --runInBand hosts-serve',
+          url: `http://127.0.0.1:${HOSTS_PORT}/__e2e/ready`,
+          timeout: 240_000,
+          reuseExistingServer: !process.env.CI,
+          gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 30_000 },
+          env: {
+            E2E_HOSTS_SERVE: '1',
+            E2E_HOSTS_PORT: String(HOSTS_PORT),
+            E2E_HOSTS_FIXTURES: process.env.E2E_HOSTS_FIXTURES,
+            TEST_DATABASE_URL:
+              process.env.TEST_DATABASE_URL ??
+              'postgresql://gratisgis:devpassword@localhost:5432/gg_engine_ci',
+            NODE_OPTIONS: '--experimental-vm-modules',
+          },
+        },
+      }
+    : {}),
 });

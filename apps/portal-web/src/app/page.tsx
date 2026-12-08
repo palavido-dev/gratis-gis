@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import type { ItemType } from '@gratis-gis/shared-types';
 import { authOptions } from '@/lib/auth';
@@ -14,7 +14,7 @@ import { OrgFinder } from './org-finder';
 import { MyOrganizationsPage } from './my-organizations-page';
 import { fetchMyOrganizations } from '@/lib/my-organizations';
 import { classifyHost, hostRoutingOn } from '@/lib/tenant-host';
-import { forwardedForHeader } from '@/lib/api';
+import { apiFetch, forwardedForHeader } from '@/lib/api';
 import { GG_VERSION } from '@/lib/version';
 import { IS_PUBLIC_TEST_INSTANCE } from '@/lib/seo';
 import { getPortalFeatures } from '@/lib/portal-features';
@@ -108,6 +108,13 @@ export default async function HomePage(
     if (kind.kind !== 'tenant') notFound();
   }
   const session = await getServerSession(authOptions);
+
+  // A guest has no lists of the organization and no use for its landing
+  // page; their home is what was shared with them (as /items sends them).
+  if (hostRoutingOn() && session && !isSessionStale(session)) {
+    const me = await apiFetch<{ orgRole?: string }>('/api/users/me').catch(() => null);
+    if (me?.orgRole === 'guest') redirect('/shared-with-me');
+  }
 
   // #274: / always shows the public landing now, including for
   // authenticated visitors. This keeps the apex domain consistent
