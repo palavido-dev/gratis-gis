@@ -23,6 +23,18 @@ data class AccountScope(val userId: String, val portal: String) {
     row.ownerUserId == userId && row.portal == portal
 
   /**
+   * Whether the cached features of this collection belong to another
+   * account. The feature cache is keyed by collection id, not by account,
+   * so a send from this account must not write into (or delete from) a
+   * copy another account downloaded: on an own-rows layer that would put
+   * this account's records into the other account's offline data. A
+   * collection nobody owns (provisioned for capture, or from before
+   * owners were recorded) and a missing row are not another's.
+   */
+  fun cacheBelongsToAnother(row: CollectionEntity?): Boolean =
+    row != null && row.ownerUserId != null && !ownsCollection(row)
+
+  /**
    * Same rule as the queue's `isQueueRowOwnedBy` in shared-types: a
    * draft with no owner predates owners and belongs to whoever is
    * signed in, so work saved in good faith on an older build is not
