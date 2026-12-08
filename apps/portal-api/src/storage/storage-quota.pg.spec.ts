@@ -368,14 +368,18 @@ d('storage hard stop against Postgres (multi mode)', () => {
     s3.put(signed.key, Buffer.alloc(700));
     await storage.settleUpload(signed.key, { orgId: ORG_C }, 700);
     expect(await heldOf(ORG_C)).toBe(700);
-    // Hold the org's totals row, the way a reservation does, so the record
-    // step has to wait. While it waits the hold must still be there and the
-    // ledger must not have the bytes yet: no moment shows both.
+    // Lock the hold row so the release has to wait. While it waits the
+    // ledger write must not be visible yet: the two commit together, so no
+    // moment shows the bytes both in the ledger and in the hold. (With the
+    // old two-step code the ledger row committed first and this fails.)
     const locker = await pool.connect();
     let finish: Promise<void> | undefined;
     try {
       await locker.query('BEGIN');
-      await locker.query('SELECT 1 FROM org_storage_usage WHERE org_id = $1 FOR UPDATE', [ORG_C]);
+      await locker.query(
+        'SELECT 1 FROM org_storage_hold WHERE org_id = $1 AND key = $2 FOR UPDATE',
+        [ORG_C, signed.key],
+      );
       const usedBefore = await usedOf(ORG_C);
       finish = storage.recordStoredSize(signed.key, { orgId: ORG_C }, 700);
       await new Promise((r) => setTimeout(r, 500));
