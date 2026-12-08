@@ -162,6 +162,18 @@ final class MapRepository {
         "map-" + mapId.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".json"
     }
 
+    /// The name the map's layer list gives each drawn layer, keyed `dataLayerId/layerKey`, from the cached map (no
+    /// network, so it is quick and works offline). Empty when the map was never read; a layer left out keeps its own label.
+    func layerTitles(collectionId: String) async -> [String: String] {
+        guard let collection = try? await db.collection(id: collectionId),
+              let descriptor = cachedDescriptor(cacheDir.appendingPathComponent(Self.descriptorName(collection.mapId))) else { return [:] }
+        let rows = (try? await db.layers(collectionId: collectionId)) ?? []
+        let local = rows.map { LocalLayer(dataLayerId: $0.dataLayerId, layerKey: $0.layerKey, label: $0.label, geometryType: $0.geometryType) }
+        var out: [String: String] = [:]
+        for spec in MapDescriptors.orderLayers(refs: descriptor.layers, local: local) { out["\(spec.dataLayerId)/\(spec.layerKey)"] = spec.title }
+        return out
+    }
+
     /// The map item and its basemap from the portal (cached), or the cached copy when the portal cannot be reached.
     private func descriptorFor(mapId: String) async -> MapDescriptor {
         let name = Self.descriptorName(mapId)
