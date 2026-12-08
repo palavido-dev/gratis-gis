@@ -37,7 +37,10 @@ export function filterDateDay(v: unknown): string | null {
   const y = Number(m[1]);
   const mo = Number(m[2]);
   const d = Number(m[3]);
-  const at = new Date(Date.UTC(y, mo - 1, d));
+  // setUTCFullYear, not Date.UTC: Date.UTC maps years 0 to 99 to 1900 to
+  // 1999, so 0050-01-01 would read as a different day (#950).
+  const at = new Date(0);
+  at.setUTCFullYear(y, mo - 1, d);
   if (
     at.getUTCFullYear() !== y ||
     at.getUTCMonth() !== mo - 1 ||
@@ -46,6 +49,23 @@ export function filterDateDay(v: unknown): string | null {
     return null;
   }
   return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+const STORED_DAY_SHAPE = /^(\d{4}-\d{2}-\d{2})/;
+
+/**
+ * The first ten characters of a STORED value when they have the shape
+ * `YYYY-MM-DD`, else null. Shape only: no trim and no calendar check,
+ * which is what the engine's SQL does (`~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'`
+ * then `left(..., 10)`), so a stored `2024-02-30` matches
+ * `>= 2024-01-01` everywhere and a stored ` 2024-05-01` with a leading
+ * space matches nowhere (#950). The day in a clause, typed by a
+ * reader, still goes through `filterDateDay`.
+ */
+export function storedDay(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const m = STORED_DAY_SHAPE.exec(v);
+  return m ? m[1]! : null;
 }
 
 /** True for the four ordering operators. */
