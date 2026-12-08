@@ -23,6 +23,8 @@
   <string>GratisGIS Field uses the camera to take photos and scan barcodes for the records you collect.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>GratisGIS Field uses the microphone to record audio clips for the records you collect.</string>
+  <key>UIBackgroundModes</key>
+  <array><string>location</string></array>
   <key>UILaunchScreen</key><dict/>
   <key>UIApplicationSceneManifest</key>
   <dict>

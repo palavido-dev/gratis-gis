@@ -39,6 +39,13 @@ struct CaptureOverlay: View {
         .onDisappear {
             fastHold?.release()
             fastHold = nil
+            // Leaving the screen must not leave the receiver running in the background.
+            model.pauseStream()
+            UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn
+        }
+        // The phone must not sleep while it follows you.
+        .onChange(of: model.stream) { mode in
+            UIApplication.shared.isIdleTimerDisabled = mode == .running || settings.keepScreenOn
         }
         .sheet(isPresented: Binding(get: { model.phase == .pickTemplate }, set: { if !$0 { model.cancel() } })) {
             TemplatePicker(model: model).presentationDetents([.medium])
@@ -169,6 +176,7 @@ struct CaptureOverlay: View {
                     .buttonStyle(.borderedProminent)
                 }
                 .disabled(model.busy)
+                if t.kind != .point { streamControls }
             }
             HStack(spacing: Spacing.s8) {
                 Button("capture_cancel", role: .cancel) { model.cancel() }
@@ -182,6 +190,63 @@ struct CaptureOverlay: View {
         .padding(Spacing.s12)
         .background(.regularMaterial)
         .background(GeometryReader { Color.clear.preference(key: PlacingBarHeightKey.self, value: $0.size.height) })
+    }
+
+    /// Whether the receiver has a recent, precise fix to follow.
+    private var gpsReady: Bool {
+        guard location.permission == .granted, let fix = location.fix else { return false }
+        return fix.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs
+    }
+
+    /// Stream, pause and resume, and undo of the last seconds, with a line saying what streaming is doing.
+    @ViewBuilder
+    private var streamControls: some View {
+        let streaming = model.stream == .running
+        if model.stream != .off {
+            let state = String(localized: streaming ? "capture_stream_running" : "capture_stream_paused")
+            let spacing = Measure.formatLength(model.streamPolicy.distanceM ?? StreamPolicy.defaultDistanceM)
+            Text(String(format: String(localized: "capture_stream_status"), state, spacing))
+                .font(FieldFont.caption).frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("capture.stream_status")
+            if streaming && !model.streamKeptAlive {
+                Text("capture_stream_no_background").font(FieldFont.caption).foregroundStyle(Contour.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if model.streamSkipped > 0 {
+                let limit = Self.metresWhole(model.streamPolicy.maxAccuracyM ?? StreamPolicy.fallbackMaxAccuracyM)
+                Text(String.localizedStringWithFormat(NSLocalizedString("capture_stream_skipped", comment: ""), model.streamSkipped, limit))
+                    .font(FieldFont.caption).foregroundStyle(Contour.muted).frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("capture.stream_skipped")
+            }
+        }
+        HStack(spacing: Spacing.s8) {
+            switch model.stream {
+            case .off:
+                Button { model.startStream() } label: { Text("capture_stream_start").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered).disabled(!gpsReady || model.busy)
+                    .accessibilityIdentifier("capture.stream_start")
+            case .running:
+                Button { model.pauseStream() } label: { Text("capture_stream_pause").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered).accessibilityIdentifier("capture.stream_pause")
+            case .paused:
+                Button { model.resumeStream() } label: { Text("capture_stream_resume").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered).disabled(!gpsReady || model.busy)
+                    .accessibilityIdentifier("capture.stream_resume")
+            }
+            if model.stream != .off {
+                Button { model.undoRecent() } label: {
+                    Text(String(format: String(localized: "capture_stream_undo"), Int(CaptureModel.undoWindowMs / 1000))).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered).disabled(!(model.vertexAt.last.map { $0 != nil } ?? false) || model.busy)
+                .accessibilityIdentifier("capture.stream_undo")
+            }
+        }
+    }
+
+    /// Android's `formatMetres`: two decimals under a metre, one under ten, else none.
+    static func metresWhole(_ m: Double) -> String {
+        let digits = m < 1 ? 2 : (m < 10 ? 1 : 0)
+        return m.formatted(.number.precision(.fractionLength(digits)))
     }
 
     @ViewBuilder

@@ -23,6 +23,15 @@ protocol FixSource: AnyObject {
     var fixes: AnyPublisher<GpsFix?, Never> { get }
 }
 
+/// Keeps location updates running with the screen locked while a track is streamed. Mirrors Android's
+/// `StreamKeepAlive`.
+@MainActor
+protocol StreamKeepAlive: AnyObject {
+    /// False when it could not start (no precise location), so streaming will stop with the screen lock.
+    func startKeepAlive() -> Bool
+    func stopKeepAlive()
+}
+
 /// A claim on the receiver. The service watches while at least one is held; release it when the screen goes.
 @MainActor
 final class LocationHold {
@@ -38,7 +47,7 @@ final class LocationHold {
 /// `release()`). The one thing that touches CoreLocation; tests drive `ingest(_:)` instead. Mirrors Android's
 /// `LocationSource`.
 @MainActor
-final class LocationService: NSObject, ObservableObject, CLLocationManagerDelegate, FixSource {
+final class LocationService: NSObject, ObservableObject, CLLocationManagerDelegate, FixSource, StreamKeepAlive {
     @Published private(set) var permission: LocationPermission = .notDetermined
     /// The latest fix since the first hold, nil before it.
     @Published private(set) var fix: GpsFix?
@@ -87,6 +96,20 @@ final class LocationService: NSObject, ObservableObject, CLLocationManagerDelega
                 self.update()
             }
         }
+    }
+
+    /// Keep reading the position with the screen locked (the blue status pill shows while it does). Only with
+    /// precise location: a coarse position is no use on a walked line. Needs the `location` background mode.
+    func startKeepAlive() -> Bool {
+        guard permission == .granted else { return false }
+        manager.allowsBackgroundLocationUpdates = true
+        manager.showsBackgroundLocationIndicator = true
+        return true
+    }
+
+    func stopKeepAlive() {
+        manager.allowsBackgroundLocationUpdates = false
+        manager.showsBackgroundLocationIndicator = false
     }
 
     /// Show the system prompt (once; after an answer the person changes it in Settings).

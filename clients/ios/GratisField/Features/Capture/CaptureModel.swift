@@ -23,6 +23,10 @@ struct Averaging: Equatable {
     var rejected = 0
 }
 
+/// Streaming capture of a line or polygon: vertices drop as you walk. Paused keeps the line and still takes
+/// hand-placed vertices.
+enum StreamMode: Equatable { case off, running, paused }
+
 /// Why the last tap did nothing.
 enum CaptureNotice: Equatable { case noFix, noCenter }
 
@@ -35,8 +39,8 @@ struct AccuracyWarning: Equatable {
 /// The placing flow: pick a layer, put a point, or the vertices of a line or polygon, at the crosshair or at the
 /// GPS fix, then hand the geometry on. Whether the geometry may be saved is the engine's call
 /// (`geometry.validate`); this class only collects vertices and asks. It knows nothing of the map: the screen
-/// passes the crosshair position in and draws `vertices` itself. Mirrors Android's `CaptureViewModel`; streaming,
-/// resuming a killed shape and drafts arrive in later slices.
+/// passes the crosshair position in and draws `vertices` itself. Mirrors Android's `CaptureViewModel`; resuming a
+/// killed shape and drafts arrive in a later slice.
 @MainActor
 final class CaptureModel: ObservableObject {
     /// A fix older than this while GPS is on means the signal is lost (Android's `STALE_AFTER_MS`).
@@ -57,6 +61,20 @@ final class CaptureModel: ObservableObject {
     /// Set while a point placed at a too-loose fix waits for "Wait for a better fix" or "Capture anyway".
     @Published private(set) var accuracyWarning: AccuracyWarning?
 
+    /// Parallel to `vertices`: the monotonic time a vertex was streamed at, nil when it was placed by hand.
+    @Published private(set) var vertexAt: [Int64?] = []
+    @Published private(set) var stream: StreamMode = .off
+    /// Fixes skipped for being looser than the accuracy limit, since streaming started.
+    @Published private(set) var streamSkipped = 0
+    /// False when the keep-alive could not start: streaming will stop when the screen locks.
+    @Published private(set) var streamKeptAlive = true
+    @Published private(set) var streamPolicy = StreamPolicy()
+
+    /// "Undo last seconds" removes streamed vertices from this long before the newest.
+    static let undoWindowMs: Int64 = 10_000
+    /// Streamed runs thin to this tolerance on finish.
+    static let thinToleranceM = 0.5
+
     /// Fixes worse than this are left out of an average: the collection's requirement, else the fallback.
     private(set) var rejectLimitM = CaptureModel.averageFallbackRejectM
 
@@ -66,10 +84,16 @@ final class CaptureModel: ObservableObject {
     private let onPlaced: (PlacedFeature) -> Void
     private var averageResult: GpsFix?
     private var averageSub: AnyCancellable?
+    private var streamSub: AnyCancellable?
+    private var recorder = StreamRecorder(StreamPolicy())
+    private var lastStreamedFix: Int64?
+    private let keepAlive: StreamKeepAlive?
     private var requirement = (collectionM: Double?.none, userM: Double?.none)
 
-    init(source: FixSource, rules: GpsRuling, geometry: GeometryChecking, onPlaced: @escaping (PlacedFeature) -> Void) {
+    init(source: FixSource, rules: GpsRuling, geometry: GeometryChecking, keepAlive: StreamKeepAlive? = nil,
+         onPlaced: @escaping (PlacedFeature) -> Void) {
         self.source = source
+        self.keepAlive = keepAlive
         self.rules = rules
         self.geometry = geometry
         self.onPlaced = onPlaced
@@ -90,6 +114,7 @@ final class CaptureModel: ObservableObject {
         requirement = (collectionM, userM)
         let resolved = try? await rules.judge(accuracyM: nil, collectionM: collectionM, userM: userM).requiredM
         rejectLimitM = resolved ?? Self.averageFallbackRejectM
+        streamPolicy.maxAccuracyM = resolved ?? StreamPolicy.fallbackMaxAccuracyM
     }
 
     /// The add button: straight to placing with one template, otherwise the picker.
@@ -103,8 +128,11 @@ final class CaptureModel: ObservableObject {
 
     func choose(_ t: CaptureTemplate) {
         stopAveraging()
+        stopStream()
+        stream = .off
         template = t
         vertices = []
+        vertexAt = []
         averaging = nil
         problems = []
         notice = nil
@@ -124,6 +152,7 @@ final class CaptureModel: ObservableObject {
         }
         guard !vertices.isEmpty else { return }
         vertices.removeLast()
+        if !vertexAt.isEmpty { vertexAt.removeLast() }
         problems = []
         notice = nil
     }
@@ -178,8 +207,11 @@ final class CaptureModel: ObservableObject {
     /// nil for one placed by hand.
     private func complete(fix usedFix: GpsFix?, skipAccuracyGate: Bool) {
         guard let t = template, !busy else { return }
-        guard let shape = Geometries.geoJSON(t.kind, vertices) else { return }
+        guard let shape = Geometries.geoJSON(t.kind, thinned()) else { return }
         let placedVertices = vertices
+        // Finishing stops the walk; the shape stays as it is if the engine finds a problem with it.
+        stopStream()
+        if stream != .off { stream = .paused }
         busy = true
         problems = []
         notice = nil
@@ -214,6 +246,7 @@ final class CaptureModel: ObservableObject {
     func waitForBetterFix() {
         accuracyWarning = nil
         vertices = []
+        vertexAt = []
     }
 
     /// Take the loose fix anyway; the point is stored flagged for review.
@@ -223,20 +256,97 @@ final class CaptureModel: ObservableObject {
         complete(fix: w.fix, skipAccuracyGate: true)
     }
 
+    // MARK: streaming
+
+    /// Start dropping vertices as the device moves. Only for a line or polygon, and only with a usable position.
+    func startStream() {
+        guard let t = template, t.kind != .point, stream != .running, !busy, phase == .placing else { return }
+        guard source.permission == .granted else {
+            notice = .noFix
+            return
+        }
+        recorder = StreamRecorder(streamPolicy)
+        lastStreamedFix = nil
+        if stream == .off { streamSkipped = 0 }
+        stream = .running
+        notice = nil
+        streamKeptAlive = keepAlive?.startKeepAlive() ?? true
+        streamSub?.cancel()
+        streamSub = source.fixes.sink { [weak self] fix in
+            guard let self, let fix, fix.elapsedMs != self.lastStreamedFix else { return }
+            self.lastStreamedFix = fix.elapsedMs
+            if !self.fresh(fix) { return }
+            switch self.recorder.offer(fix, last: self.vertices.last) {
+            case .keep: self.addVertex(LatLon(lat: fix.lat, lon: fix.lon), streamedAt: fix.elapsedMs)
+            case .skipAccuracy: self.streamSkipped += 1
+            case .skip: break
+            }
+        }
+    }
+
+    /// Stop following the device but keep the line; hand-placed vertices still work.
+    func pauseStream() {
+        guard stream == .running else { return }
+        stopStream()
+        stream = .paused
+    }
+
+    func resumeStream() {
+        guard stream == .paused else { return }
+        startStream()
+    }
+
+    /// Drop the vertices streamed in the last `windowMs` (back to the last hand-placed vertex at most).
+    func undoRecent(windowMs: Int64 = CaptureModel.undoWindowMs) {
+        guard let newest = vertexAt.last else { return }
+        guard let newestAt = newest else {
+            undo()
+            return
+        }
+        var keep = vertices.count
+        while keep > 0 {
+            guard let at = vertexAt[keep - 1], newestAt - at <= windowMs else { break }
+            keep -= 1
+        }
+        if keep == vertices.count { return }
+        vertices = Array(vertices.prefix(keep))
+        vertexAt = Array(vertexAt.prefix(keep))
+        problems = []
+        notice = nil
+    }
+
+    private func stopStream() {
+        streamSub?.cancel()
+        streamSub = nil
+        keepAlive?.stopKeepAlive()
+    }
+
+    /// Streamed runs thin, keeping the ends and every hand-placed vertex. A shape with none streamed is untouched.
+    private func thinned() -> [LatLon] {
+        guard vertices.count >= 3, vertexAt.contains(where: { $0 != nil }) else { return vertices }
+        let hand = Set(vertexAt.indices.filter { vertexAt[$0] == nil })
+        return Thin.simplify(vertices, toleranceM: Self.thinToleranceM, keep: hand).map { vertices[$0] }
+    }
+
     // MARK: pieces
 
-    private func addVertex(_ p: LatLon) {
+    private func addVertex(_ p: LatLon, streamedAt: Int64? = nil) {
         guard !busy, let t = template else { return }
         vertices = t.kind == .point ? [p] : vertices + [p]
+        vertexAt = t.kind == .point ? [streamedAt] : vertexAt + [streamedAt]
         problems = []
         notice = nil
     }
 
     private func reset() {
         stopAveraging()
+        stopStream()
+        stream = .off
+        streamSkipped = 0
         phase = .idle
         template = nil
         vertices = []
+        vertexAt = []
         problems = []
         notice = nil
         busy = false
