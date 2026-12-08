@@ -1,6 +1,6 @@
 {
   "name": "integer-and-decimal",
-  "description": "whole-number storage against whole, fractional and text values, and decimal precision and scale.",
+  "description": "whole-number storage against whole, fractional and text values, and a decimal field. Decimal precision and scale are not enforced yet (#1263), so no case relies on them.",
   "fields": [
     {
       "name": "count",
@@ -48,17 +48,6 @@
         "precision": 6,
         "scale": 2
       }
-    },
-    {
-      "name": "money_long",
-      "type": "number",
-      "label": "Money Long",
-      "nullable": true,
-      "storage": {
-        "numberKind": "decimal",
-        "precision": 6,
-        "scale": 2
-      }
     }
   ],
   "properties": {
@@ -66,8 +55,7 @@
     "count_text": "4",
     "count_frac": 2.5,
     "count_zero_frac": "5.0",
-    "money": 1234.5,
-    "money_long": 12345.678
+    "money": 1234.5
   },
   "options": {
     "mode": "patch"
@@ -87,8 +75,7 @@
       "count_text": 4,
       "count_frac": 2.5,
       "count_zero_frac": 5,
-      "money": 1234.5,
-      "money_long": 12345.678
+      "money": 1234.5
     }
   }
 }

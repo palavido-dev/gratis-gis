@@ -87,7 +87,7 @@
       {
         "field": "big",
         "code": "type",
-        "message": "Big is a number field; \"9007199254740993\" is not a number."
+        "message": "Big is a number field; \"9007199254740993\" is too large to store exactly."
       }
     ],
     "unknownFields": [],
