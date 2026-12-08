@@ -2,6 +2,7 @@
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { linkedDataCollection } from './data-collection-link.js';
 
 /**
  * Ids of the questions whose answer the form computes (`calculate`), top
@@ -42,10 +43,14 @@ export async function calculatedFieldsFor(
   items: Pick<ItemsService, 'get'>,
   user: AuthUser,
   dataCollectionId: string | undefined,
+  itemId: string,
   layerKey: string,
 ): Promise<string[]> {
   if (!dataCollectionId) return [];
   try {
+    // The collection must be one the caller can read that includes this
+    // data layer, so a binding on another layer's key never applies here.
+    if (!(await linkedDataCollection(prisma, items, user, dataCollectionId, itemId))) return [];
     const dc = await items.get(user, dataCollectionId);
     if (dc.type !== 'data_collection') return [];
     const bindings = (dc.data as { formBindings?: Record<string, { formItemId?: unknown }> } | null)?.formBindings;

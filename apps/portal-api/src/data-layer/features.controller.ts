@@ -1900,7 +1900,7 @@ export class DataLayerFeaturesController {
         );
       }
     }
-    const roundComputed = await calculatedFieldsFor(this.prisma, this.items, user, dataCollectionId, layerId);
+    const roundComputed = await calculatedFieldsFor(this.prisma, this.items, user, dataCollectionId, itemId, layerId);
     const { insertedIndices, ...result } = await this.v3.insertFeatures(
       itemId,
       layerId,
@@ -2360,7 +2360,7 @@ export class DataLayerFeaturesController {
       scope,
       dataCollectionId,
     );
-    const roundComputed = await calculatedFieldsFor(this.prisma, this.items, user, dataCollectionId, layerId);
+    const roundComputed = await calculatedFieldsFor(this.prisma, this.items, user, dataCollectionId, itemId, layerId);
     return this.v3.updateFeature(itemId, layerId, featureId, patch, user, {
       shareScope: featureScopeFilter(scope),
       isTable,
