@@ -112,8 +112,7 @@ async function loadPicture(file: File): Promise<Loaded> {
     // PNG sources keep a PNG preview so transparent areas stay transparent.
     const previewBlob = await (isPng
       ? toBlob(draw(small), 'image/png')
-      : toBlob(draw(small), 'image/jpeg', 0.85)
-    ).catch(() => blob);
+      : toBlob(draw(small), 'image/jpeg', 0.85));
     return { blob, fileName, size: target, previewUrl: URL.createObjectURL(previewBlob) };
   } finally {
     URL.revokeObjectURL(srcUrl);
