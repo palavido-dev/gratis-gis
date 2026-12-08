@@ -5724,6 +5724,7 @@ export const es: Partial<CatalogShape> = {
       },
     },
     dependents: {
+      cycle: "Estas preguntas se muestran u ocultan entre sí en círculo: {ids}. Cuál aparece es arbitrario. Cambie una de sus condiciones de \"visible si\" para romper el círculo.",
       heading: "Referenced by ({count})",
       usage: {
         visibleIf: "visible if",

@@ -246,6 +246,14 @@ final class FieldDatabase {
         try await queue.write { db in for row in rows { try row.save(db) } }
     }
 
+    /// One cached feature, once it is gone on the portal.
+    func deleteFeature(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ?",
+                           arguments: [collectionId, dataLayerId, layerKey, globalId])
+        }
+    }
+
     func deleteFeatures(collectionId: String) async throws {
         try await queue.write { db in _ = try FeatureRecord.filter(Column("collectionId") == collectionId).deleteAll(db) }
     }
@@ -499,6 +507,42 @@ final class FieldDatabase {
                 UPDATE blob SET state = 'pending'
                 WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND state = 'held'
                 """, arguments: [row.collectionId, row.dataLayerId, row.layerKey, row.globalId])
+        }
+    }
+}
+
+// MARK: queued edits
+
+extension FieldDatabase {
+    /// This feature's queued rows, oldest first.
+    func queuedRows(feature edit: FeatureEdit) async throws -> [QueueRecord] {
+        try await queue.read { db in
+            try QueueRecord.fetchAll(db, sql: """
+                SELECT * FROM queue WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? ORDER BY queuedAt
+                """, arguments: [edit.collectionId, edit.dataLayerId, edit.layerKey, edit.globalId])
+        }
+    }
+
+    /// Write an edit's rows and its submission note in one step, only if the rows it read are still as they were
+    /// (same status and attempt time). Returns false when they moved, so the caller reads again.
+    @discardableResult
+    func writeEdit(add: QueueRecord?, replacing read: [QueueRecord], removing ids: [String], logAs: QueueRecord?,
+                   forgetting edit: FeatureEdit? = nil) async throws -> Bool {
+        try await queue.write { db in
+            for row in read {
+                guard let now = try QueueRecord.fetchOne(db, key: ["collectionId": row.collectionId, "id": row.id]),
+                      now.syncStatus == row.syncStatus, now.lastAttemptAt == row.lastAttemptAt, now.mayHaveReachedServer == row.mayHaveReachedServer
+                else { return false }
+            }
+            for id in ids { try db.execute(sql: "DELETE FROM queue WHERE id = ?", arguments: [id]) }
+            if let add { try add.save(db) }
+            if let logAs { try SubmissionRecord.saved(logAs, in: db) }
+            if let edit {
+                // Nothing is left to send for a feature that was only ever on this phone: forget it was saved.
+                try db.execute(sql: "DELETE FROM submission WHERE id = ?",
+                               arguments: [SubmissionRecord.idOf(edit.collectionId, edit.dataLayerId, edit.layerKey, edit.globalId)])
+            }
+            return true
         }
     }
 }

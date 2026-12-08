@@ -283,7 +283,7 @@ struct MapScreen: View {
         .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } })) { phase in
             switch phase {
             case .found(let details):
-                FeatureDetailsSheet(details: details) { shown = nil }
+                FeatureDetailsSheet(details: details, onClose: { shown = nil }, onDelete: { deleteShown(details) })
                     .presentationDetents([.medium, .large])
             case .loading, .missing:
                 VStack(spacing: Spacing.s16) {
@@ -330,6 +330,21 @@ struct MapScreen: View {
             // A quicker second tap wins; a late answer to the first is dropped.
             guard mine == detailsTap else { return }
             shown = found.map { .found($0) } ?? .missing
+        }
+    }
+
+    /// Queue the delete of the feature on the sheet, then close it and draw the map without it.
+    private func deleteShown(_ details: FeatureDetails) {
+        guard let support, case .ready(let content) = model.state, let layerId = details.layerId else { return }
+        Task {
+            do {
+                try await support.delete(content.collectionId, layerId, details.globalId)
+                shown = nil
+                support.syncSoon()
+                await model.reloadContent()
+            } catch {
+                captureError = error.localizedDescription
+            }
         }
     }
 
@@ -447,6 +462,8 @@ struct CaptureSupport {
     let makeForm: (PlacedFeature, String) async throws -> FormCaptureModel
     /// The details of a tapped feature, read from the device (a sent one or one still in the outbox).
     let details: (_ collectionId: String, _ layerId: String, _ globalId: String) async -> FeatureDetails?
+    /// Queue the delete of a feature (sent, or still in the outbox).
+    let delete: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> Void
     /// This account's unfinished features on the collection, newest first.
     let drafts: (String) async -> [DraftSummary]
     /// The form for a saved draft, with its answers, shape and fix.

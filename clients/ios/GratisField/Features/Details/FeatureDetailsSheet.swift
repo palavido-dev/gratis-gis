@@ -7,7 +7,10 @@ import SwiftUI
 struct FeatureDetailsSheet: View {
     let details: FeatureDetails
     let onClose: () -> Void
+    /// Queue the delete; nil where the sheet cannot (a list that only reads).
+    var onDelete: (() -> Void)?
     @State private var fieldsOpen = true
+    @State private var confirmDelete = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,10 +26,24 @@ struct FeatureDetailsSheet: View {
                         Text(verbatim: line).font(FieldFont.secondary).foregroundStyle(Contour.muted)
                             .padding(Spacing.s16)
                     }
+                    if details.canDelete, onDelete != nil {
+                        // Apart from the rest and quiet: it is the one action that cannot be taken back.
+                        Button { confirmDelete = true } label: {
+                            Text("details_delete").font(FieldFont.body).foregroundStyle(Contour.danger)
+                                .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
+                        }
+                        .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s24).padding(.bottom, Spacing.s16)
+                    }
                 }
             }
         }
         .background(Contour.surface1.ignoresSafeArea())
+        .confirmationDialog("details_delete_title", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("details_delete", role: .destructive) { onDelete?() }
+            Button("details_close", role: .cancel) {}
+        } message: {
+            Text("details_delete_body")
+        }
     }
 
     private var header: some View {

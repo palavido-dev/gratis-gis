@@ -45,12 +45,16 @@ final class MapRepository {
         let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter {
             $0.op == "insert" && $0.ownerUserId == account.userId && $0.portal == account.portal
         }
+        // A feature deleted on this phone leaves the map at once, before the delete reaches the portal.
+        let deleted = Set(((try? await db.queuedRows(collectionId: collectionId)) ?? [])
+            .filter { $0.op == "delete" && $0.ownerUserId == account.userId && $0.portal == account.portal }.map(\.globalId))
         var geoJson: [String: String] = [:]
         var sampled: [JSONValue] = []
         // Never downloaded (only provisioned for capture): the layers draw from the portal's tiles, not the database.
         let live = collection.downloadedAt == nil && apiBase() != nil
         for spec in layers {
-            let rows = live ? [] : ((try? await db.features(collectionId: collectionId, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey)) ?? [])
+            let stored = live ? [] : ((try? await db.features(collectionId: collectionId, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey)) ?? [])
+            let rows = stored.filter { !deleted.contains($0.globalId) }
             let pending = queued.filter { $0.dataLayerId == spec.dataLayerId && $0.layerKey == spec.layerKey }
             geoJson[spec.id] = Self.featureCollection(rows.map { Self.withGlobalId($0.featureJson, $0.globalId) } + pending.compactMap(Self.pendingFeature))
             if sampled.count < Self.boundsSample {
