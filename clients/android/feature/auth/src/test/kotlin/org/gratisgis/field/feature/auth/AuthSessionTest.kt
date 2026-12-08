@@ -239,6 +239,31 @@ class AuthSessionTest {
   }
 
   @Test
+  fun manyRequestsRefusedWithTheSameTokenCauseOneRefreshGrant() = runTest {
+    val store = InMemoryTokenStore()
+    val now = 1_000_000L
+    val rejected = jwt(sub = "old")
+    store.save(TokenSet(rejected, "r1", null, expiresAtMs = now + 3_600_000, scope = null))
+    var exchanges = 0
+    val engine = MockEngine { req ->
+      when {
+        req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(discovery, HttpStatusCode.OK, jsonHeaders)
+        req.url.toString().endsWith("/token") -> {
+          exchanges += 1
+          respond(tokenJson(jwt(sub = "new")), HttpStatusCode.OK, jsonHeaders)
+        }
+        else -> fail("unexpected ${req.url}") as Nothing
+      }
+    }
+    val session = AuthSession(store, engine = engine, clock = { now })
+    // Twenty tile requests that were all refused with the same expired token.
+    val tokens = List(20) { session.refreshAccessToken(rejected) }
+    assertEquals(1, exchanges)
+    assertEquals(1, tokens.toSet().size)
+    assertTrue(tokens.first() != rejected)
+  }
+
+  @Test
   fun aRefreshThatFinishesAfterSignOutDoesNotWriteTheOldTokensBack() = runTest {
     val store = InMemoryTokenStore()
     store.save(TokenSet(jwt(sub = "old"), "r1", null, expiresAtMs = 0, scope = null))

@@ -81,7 +81,7 @@ object MapTileAuth {
   private var token: (suspend () -> String?)? = null
 
   @Volatile
-  private var refreshedToken: (suspend () -> String?)? = null
+  private var refreshedToken: (suspend (rejected: String) -> String?)? = null
 
   private val lock = Any()
   private var installed = false
@@ -95,7 +95,7 @@ object MapTileAuth {
   fun use(
     apiBaseUrl: () -> String?,
     accessToken: suspend () -> String?,
-    refreshAccessToken: suspend () -> String? = { null },
+    refreshAccessToken: suspend (rejected: String) -> String? = { null },
   ) {
     apiBase = apiBaseUrl
     token = accessToken
@@ -134,7 +134,7 @@ object MapTileAuth {
     // not stay blank until the next pan.
     val refresh = refreshedToken
     if (response.code != 401 || refresh == null) return response
-    val fresh = runCatching { kotlinx.coroutines.runBlocking { refresh() } }.getOrNull()
+    val fresh = runCatching { kotlinx.coroutines.runBlocking { refresh(bearer) } }.getOrNull()
     if (fresh == null || fresh == bearer) return response
     response.close()
     return chain.proceed(signed(request, base, fresh))
