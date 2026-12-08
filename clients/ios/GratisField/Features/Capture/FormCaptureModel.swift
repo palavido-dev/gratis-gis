@@ -108,7 +108,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     // MARK: the form's schema
 
-    private static func schema(for layer: LayerRecord, db: FieldDatabase, engine: FieldEngine) async throws -> (JSONObject, Int?) {
+    static func schema(for layer: LayerRecord, db: FieldDatabase, engine: FieldEngine) async throws -> (JSONObject, Int?) {
         if let formId = layer.boundFormItemId {
             guard let form = try await db.form(id: formId), case .object(let o)? = JSONValue.parse(form.schemaJson) else {
                 throw FormEngineError(message: "Form \(formId) is not on this device. Download the collection again.")
@@ -128,7 +128,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     }
 
     /// A select question's choices come from its pick list: put them in before the engine or the screen sees the form.
-    private static func resolvePickLists(_ schema: JSONObject, db: FieldDatabase) async throws -> JSONObject {
+    static func resolvePickLists(_ schema: JSONObject, db: FieldDatabase) async throws -> JSONObject {
         let ids = PickListResolver.referencedIds(schema)
         if ids.isEmpty { return schema }
         var lists: [String: [FormChoice]] = [:]
