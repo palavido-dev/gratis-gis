@@ -223,7 +223,7 @@ export function PlaceImageTool() {
       <div className="rounded-lg border border-dashed border-border bg-surface-1 p-10 text-center shadow-card">
         <Upload className="mx-auto h-8 w-8 text-muted" aria-hidden />
         <p className="mt-3 text-sm text-muted">{t('placeImage.pickHint')}</p>
-        <label className="mt-4 inline-flex cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90">
+        <label className="mt-4 inline-flex cursor-pointer items-center rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:opacity-90">
           {busy === 'loading' ? t('placeImage.loading') : t('placeImage.pickButton')}
           <input
             type="file"
@@ -296,12 +296,12 @@ export function PlaceImageTool() {
             {placement.have === 0 ? t('placeImage.needFirst') : t('placeImage.needSecond')}
           </p>
         )}
-        {placement?.state === 'unusable' && <p className="text-warning">{placement.message}</p>}
+        {placement?.state === 'unusable' && <p className="text-warn">{placement.message}</p>}
         {placement?.state === 'ready' && placement.offPin === null && (
           <p className="text-muted">{pins.length < 3 ? t('placeImage.addMore') : t('placeImage.looksGood')}</p>
         )}
         {placement?.state === 'ready' && placement.offPin !== null && (
-          <p className="text-warning">{t('placeImage.pinOff', { n: placement.offPin })}</p>
+          <p className="text-warn">{t('placeImage.pinOff', { n: placement.offPin })}</p>
         )}
       </div>
 
@@ -352,7 +352,7 @@ export function PlaceImageTool() {
           type="button"
           disabled={busy !== null || placement?.state !== 'ready'}
           onClick={() => void save()}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50"
         >
           {busy === 'saving' ? t('placeImage.saving') : t('placeImage.save')}
         </button>
