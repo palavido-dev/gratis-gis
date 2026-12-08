@@ -833,13 +833,8 @@ struct DetailsItem: Identifiable { let details: FeatureDetails; var id: String {
 enum DetailsPhase: Identifiable, Equatable {
     case loading, missing
     case found(FeatureDetails)
-    var id: String {
-        switch self {
-        case .loading: return "loading"
-        case .missing: return "missing"
-        case .found(let d): return "found:" + d.globalId
-        }
-    }
+    /// One id for every phase, so the sheet stays up and its content changes in place.
+    var id: String { "details" }
 }
 
 struct DraftsSheet: View {
