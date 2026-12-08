@@ -58,6 +58,9 @@ final class PhotoSupport {
         return fix
     }
 
+    /// The key a layer's own attachments (no form question) are added under; their row has no `fieldKey`.
+    static let attachmentsKey = "_attachments"
+
     /// Shrink, straighten and keep a picture for `questionKey`, with its time and position in EXIF. Throws
     /// `UnreadablePhotoError` for bytes that are not an image. The new row is held. A camera shot is also copied to
     /// the gallery when the person turned that on, after the app's own copy is safe; a failure of the copy never
@@ -88,7 +91,7 @@ final class PhotoSupport {
         let now = QueueDrain.stamp(Date())
         let name = PhotoStamp.fileName(at: takenAt, id: id)
         let row = BlobRecord(id: id, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId,
-                             fieldKey: questionKey, fileName: name, mimeType: "image/jpeg", sizeBytes: Int64(jpeg.count), capturedAt: now,
+                             fieldKey: questionKey == Self.attachmentsKey ? nil : questionKey, fileName: name, mimeType: "image/jpeg", sizeBytes: Int64(jpeg.count), capturedAt: now,
                              ownerUserId: scope.userId, portal: scope.portal, state: BlobStates.held)
         let saved = try await store.save(row, data: jpeg)
         if case .camera = source, await environment.copyToGallery() {

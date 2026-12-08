@@ -484,6 +484,23 @@ final class FieldDatabase {
         try await queue.write { db in try db.execute(sql: "DELETE FROM blob WHERE id = ?", arguments: [id]) }
     }
 
+    /// Take a file for sending: true only for the one drain whose view of its state and last attempt is still current.
+    func claimBlob(id: String, expectedState: String, expectedAttemptAt: String?, attemptAt: String) async throws -> Bool {
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE blob SET state = 'uploading', lastAttemptAt = ? WHERE id = ? AND state = ? AND lastAttemptAt IS ?",
+                           arguments: [attemptAt, id, expectedState, expectedAttemptAt])
+            return db.changesCount == 1
+        }
+    }
+
+    /// Set a file's state with its attempt count, last failure and attempt time in one step.
+    func settleBlob(id: String, state: String, retryCount: Int, failureJson: String?, attemptAt: String?) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE blob SET state = ?, retryCount = ?, failureJson = ?, lastAttemptAt = ? WHERE id = ?",
+                           arguments: [state, retryCount, failureJson, attemptAt, id])
+        }
+    }
+
     func setBlobState(id: String, state: String) async throws {
         try await queue.write { db in try db.execute(sql: "UPDATE blob SET state = ? WHERE id = ?", arguments: [state, id]) }
     }

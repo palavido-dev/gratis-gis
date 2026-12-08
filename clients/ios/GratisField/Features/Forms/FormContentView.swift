@@ -8,6 +8,37 @@ struct FormHost {
     var currentLocation: () -> (lat: Double, lng: Double)? = { nil }
     /// Where this form's photos are made and kept; nil where the host cannot take them (the question is a web row).
     var photos: PhotoSupport?
+    /// The record's own photos (the layer's attachments), apart from any photo question; nil where the layer takes none.
+    var attachments: LayerAttachments?
+}
+
+/// The photos kept for the record itself, on a layer that takes attachments. They are held on the phone with the
+/// record's id and sent once the record is on the portal.
+@MainActor
+final class LayerAttachments: ObservableObject {
+    @Published var ids: [String]
+    let photos: PhotoSupport
+    /// False when the layer refuses attachments: photos already held (from a draft) still show, none can be added.
+    let canAdd: Bool
+
+    init(photos: PhotoSupport, ids: [String], canAdd: Bool) {
+        self.photos = photos
+        self.ids = ids
+        self.canAdd = canAdd
+    }
+}
+
+/// "Photos" at the end of a form whose layer takes attachments, whether or not the form has a photo question.
+struct AttachmentsSection: View {
+    @ObservedObject var model: LayerAttachments
+
+    var body: some View {
+        if model.canAdd || !model.ids.isEmpty {
+            PhotoQuestionView(label: String(localized: "form_photos_section"), ids: model.ids, enabled: model.canAdd, photos: model.photos,
+                              questionKey: PhotoSupport.attachmentsKey, maxCount: nil) { ids, _ in model.ids = ids }
+                .accessibilityIdentifier("form.attachments")
+        }
+    }
 }
 
 /// The questions of a form, driven only by the engine's results in the controller's snapshot: visible, required

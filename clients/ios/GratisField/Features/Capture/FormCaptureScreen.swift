@@ -31,7 +31,7 @@ struct FormCaptureScreen: View {
                     host: FormHost(currentLocation: { [location] in
                         guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
                         return (f.lat, f.lon)
-                    }, photos: model.photos),
+                    }, photos: model.photos, attachments: model.attachments),
                     title: title,
                     submit: { await model.submit() },
                     onClose: onDone,
