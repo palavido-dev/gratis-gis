@@ -527,6 +527,16 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     `INSERT INTO assistant_create_event (org_id, grant_id, user_id, request_id) VALUES ($1, $2, $3, $4)`,
     [id, oauthGrant, admin.id, `seed-${fx.slug}`],
   );
+  // An assistant bulk edit batch and one journal row.
+  const editBatch = await ins(
+    `INSERT INTO assistant_edit_batch (org_id, user_id, grant_id, item_id, layer_key, kind, operation, plan_hash, plan_as_of, schema_hash, expires_at)
+     VALUES ($1, $2, $3, $4, 'l1', 'add_field', '{}'::jsonb, $5, now(), 'seed', now() + interval '1 day') RETURNING id`,
+    [id, admin.id, oauthGrant, layer, `seed-${fx.slug}`],
+  );
+  await pool.query(
+    `INSERT INTO assistant_edit_row (batch_id, org_id, entity) VALUES ($1, $2, $3)`,
+    [editBatch, id, randomUUID()],
+  );
   // An AGO connection owned by the org (multi mode scopes these per
   // org). The host differs per org so a leak shows in a response.
   const agoHost = `ago-${fx.slug}.example.test`;

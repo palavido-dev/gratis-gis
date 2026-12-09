@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Module } from '@nestjs/common';
+
+import { DataLayerFeaturesModule } from '../data-layer/features.module.js';
+import { EngineModule } from '../engine/engine.module.js';
+import { ItemsModule } from '../items/items.module.js';
+import { AssistantEditService } from './assistant-edit.service.js';
+
+/** Bulk edits on existing data layers (engine only; the doors come in later slices). */
+@Module({
+  imports: [ItemsModule, EngineModule, DataLayerFeaturesModule],
+  providers: [AssistantEditService],
+  exports: [AssistantEditService],
+})
+export class AssistantEditModule {}

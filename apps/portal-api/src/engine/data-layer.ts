@@ -1269,8 +1269,17 @@ export class DataLayerEngine {
       source: SourceRef;
       syncVersion: number;
     }) => Promise<{ wrote: boolean; value: T }>,
+    /**
+     * A transaction longer than Prisma's 5 s default (a bulk chunk).
+     * Also bounds each statement in it, so a stuck one cannot hold the
+     * item lock for longer than this.
+     */
+    opts: { timeoutMs?: number } = {},
   ): Promise<{ syncVersion: number; wrote: boolean; value: T }> {
     const outcome = await this.prisma.$transaction(async (tx) => {
+      if (opts.timeoutMs !== undefined) {
+        await tx.$executeRawUnsafe(`SET LOCAL statement_timeout = ${Math.floor(opts.timeoutMs)}`);
+      }
       const rows = await tx.$queryRaw<Array<{ data_json: unknown }>>`
         SELECT data_json FROM item WHERE id = ${itemId}::uuid FOR UPDATE
       `;
@@ -1308,7 +1317,7 @@ export class DataLayerEngine {
         WHERE id = ${itemId}::uuid
       `;
       return { syncVersion: next, wrote: true, value: executed.value };
-    });
+    }, opts.timeoutMs !== undefined ? { timeout: opts.timeoutMs, maxWait: 10_000 } : undefined);
     if (outcome.wrote) this.wrote([this.scope(itemId, layerId)]);
     return outcome;
   }

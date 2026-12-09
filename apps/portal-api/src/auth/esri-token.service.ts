@@ -95,7 +95,7 @@ export class EsriTokenService {
     }
     const user = await this.authSync.principalForUserId(claims.uid);
     if (!user) throw new UnauthorizedException('Invalid token.');
-    return { ...user, authKind: 'jwt' };
+    return { ...user, authKind: 'esri_token' };
   }
 
   private refuse(): never {
