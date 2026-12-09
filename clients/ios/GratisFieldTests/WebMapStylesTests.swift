@@ -111,7 +111,7 @@ final class WebMapStylesTests: XCTestCase {
     func testALabelTemplateBecomesATextExpression() {
         XCTAssertEqual(WebMapStyles.labelTextExpression("Site {{site_id | upper}}: {{name}}").jsonString,
                        #"["concat","Site ",["upcase",["to-string",["get","site_id"]]],": ",["to-string",["get","name"]]]"#)
-        XCTAssertEqual(WebMapStyles.labelTextExpression("{{ name }}").jsonString, #"["to-string",["get","name"]]"#)
+        XCTAssertEqual(WebMapStyles.labelTextExpression("{{ name }}").jsonString, #"["concat",["to-string",["get","name"]]]"#)
         XCTAssertEqual(WebMapStyles.labelTextExpression("Plain"), .string("Plain"))
     }
 

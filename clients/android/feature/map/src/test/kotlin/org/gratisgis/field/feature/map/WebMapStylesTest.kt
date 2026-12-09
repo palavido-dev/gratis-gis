@@ -193,7 +193,7 @@ class WebMapStylesTest {
       """["concat","Site ",["upcase",["to-string",["get","site_id"]]],": ",["to-string",["get","name"]]]""",
       WebMapStyles.labelTextExpression("Site {{site_id | upper}}: {{name}}").toString(),
     )
-    assertEquals("""["to-string",["get","name"]]""", WebMapStyles.labelTextExpression("{{ name }}").toString())
+    assertEquals("""["concat",["to-string",["get","name"]]]""", WebMapStyles.labelTextExpression("{{ name }}").toString())
     assertEquals(JsonPrimitive("Plain"), WebMapStyles.labelTextExpression("Plain"))
     assertEquals(
       """["number-format",["to-number",["get","pop"]],{"min-fraction-digits":0}]""",
