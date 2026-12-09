@@ -28,6 +28,8 @@ LABEL org.opencontainers.image.title="gratis-gis routing" \
 
 COPY infra/routing/supervisor.sh /opt/routing/supervisor.sh
 
-# The compose file sets the user (10100:10100) so it can share the
-# routing-data volume with portal-worker.
+# The compose file also sets the user (10100:10100) so it can share the
+# routing-data volume with portal-worker. Run as that user by default
+# too, since the upgrade step above switched to root.
+USER 10100:10100
 ENTRYPOINT ["/bin/bash", "/opt/routing/supervisor.sh"]
