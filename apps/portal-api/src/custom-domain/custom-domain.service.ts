@@ -16,8 +16,7 @@ import {
 import { AdminAuditService } from '../admin/admin-audit.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { normalizeCustomHostname, type CustomHostnameProblem } from '../common/custom-domain.js';
-import { hostRoutingEnabled, tenantBaseDomain, tenantScheme } from '../common/tenant-host.js';
-import { TenantHostService } from '../operator/tenant-host.service.js';
+import { hostRoutingEnabled, tenantBaseDomain } from '../common/tenant-host.js';
 import { runAsOrg } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
@@ -77,21 +76,7 @@ export class CustomDomainService {
     private readonly prisma: PrismaService,
     @Optional() @Inject(DNS_LOOKUP) private readonly dns: DnsLookup = systemDns(),
     @Optional() private readonly audit?: AdminAuditService,
-    @Optional() private readonly hosts?: TenantHostService,
   ) {}
-
-  private origin(hostname: string): string {
-    return `${tenantScheme()}://${hostname}`;
-  }
-
-  /** Take a name off the sign-in client. A failure is logged, never thrown: the row change stands and the daily sweep reconcile repairs it. */
-  private async unregister(hostname: string): Promise<void> {
-    try {
-      await this.hosts?.unregisterOrigin(this.origin(hostname));
-    } catch (err) {
-      this.log.warn(`Could not take ${hostname} off the sign-in client: ${err instanceof Error ? err.message : err}`);
-    }
-  }
 
   private readonly log = new Logger(CustomDomainService.name);
 
@@ -172,20 +157,6 @@ export class CustomDomainService {
       });
       return this.view(me, saved);
     }
-    // Sign-in must work at the address before it counts as verified.
-    try {
-      await this.hosts?.registerOrigin(this.origin(row.hostname));
-    } catch (err) {
-      this.log.warn(`Sign-in setup for ${row.hostname} failed: ${err instanceof Error ? err.message : err}`);
-      const saved = await this.prisma.orgCustomDomain.update({
-        where: { id: row.id },
-        data: {
-          lastCheckedAt: now,
-          lastError: 'The DNS records are right, but sign-in setup for this address did not finish. Press Check now again in a minute.',
-        },
-      });
-      return this.view(me, saved);
-    }
     try {
       const saved = await this.prisma.orgCustomDomain.update({
         where: { id: row.id },
@@ -247,7 +218,6 @@ export class CustomDomainService {
         ...(lapsed ? { state: 'failed' } : {}),
       },
     });
-    if (lapsed) await this.unregister(row.hostname);
     return saved;
   }
 
@@ -291,8 +261,6 @@ export class CustomDomainService {
     });
     if (!row) throw new NotFoundException();
     await this.prisma.orgCustomDomain.deleteMany({ where: { id, orgId: me.orgId } });
-    // Only the org that held the name verified had it on the sign-in client.
-    if (row.state === 'verified' || row.state === 'active') await this.unregister(row.hostname);
     this.record(me, 'domain.remove', id, 'succeeded', row.hostname);
   }
 

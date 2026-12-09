@@ -27,6 +27,5 @@ import { TenantHostService } from './tenant-host.service.js';
     ProvisioningService,
     TenantHostService,
   ],
-  exports: [TenantHostService],
 })
 export class OperatorModule {}
