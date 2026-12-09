@@ -119,6 +119,7 @@ import {
   DEFAULT_TRAVEL_MINUTES,
   fetchTravelAvailable,
   fetchTravelRings,
+  parseCustomMinutes,
   toggleMinutes,
   TRAVEL_BY,
   TRAVEL_MINUTES,
@@ -212,6 +213,7 @@ export function useSharedWhatsHere(): SharedArea | null {
 const OVERLAY_SOURCE = 'whats-here';
 const OVERLAY_FILL = 'whats-here:fill';
 const OVERLAY_LINE = 'whats-here:line';
+const OVERLAY_CASING = 'whats-here:casing';
 const OVERLAY_POINT = 'whats-here:point';
 const PICKED_SOURCE = 'whats-here:picked';
 const PICKED_FILL = 'whats-here:picked-fill';
@@ -326,6 +328,7 @@ export function WhatsHereTool({
   const [travelBy, setTravelBy] = useState<TravelBy>('auto');
   const [travelTimes, setTravelTimes] = useState<number[]>([...DEFAULT_TRAVEL_MINUTES]);
   const [travelRings, setTravelRings] = useState<TravelRing[] | null>(null);
+  const [customMinutes, setCustomMinutes] = useState('');
   const [travelShown, setTravelShown] = useState<number | null>(null);
   const [travelWorking, setTravelWorking] = useState(false);
   const [travelError, setTravelError] = useState<string | null>(null);
@@ -333,9 +336,9 @@ export function WhatsHereTool({
   modeRef.current = mode;
   // What the area is, for the PDF, the CSV, a saved outline and a
   // share link: the place an address named, or the travel time.
-  const areaLabel =
-    mode === 'travel' && travelOrigin && travelShown !== null
-      ? travelAreaLabel(travelBy, travelShown, travelOrigin, {
+  const travelLabelFor = (minutes: number): string | null =>
+    travelOrigin
+      ? travelAreaLabel(travelBy, minutes, travelOrigin, {
           by: {
             auto: t('whatsHere.travelBy.auto'),
             pedestrian: t('whatsHere.travelBy.pedestrian'),
@@ -346,6 +349,10 @@ export function WhatsHereTool({
           here: t('whatsHere.travelWordHere'),
           estimate: t('whatsHere.travelWordEstimate'),
         })
+      : null;
+  const areaLabel =
+    mode === 'travel' && travelShown !== null
+      ? travelLabelFor(travelShown)
       : (mode === 'address' || mode === 'link') && placeLabel
         ? placeLabel
         : null;
@@ -930,11 +937,19 @@ export function WhatsHereTool({
           filter: ['==', ['geometry-type'], 'Polygon'],
           paint: { 'fill-color': AREA_COLOR, 'fill-opacity': 0.12 },
         });
+        // A white casing under a solid, full-strength line keeps the outline
+        // readable over any basemap or fill.
+        map.addLayer({
+          id: OVERLAY_CASING,
+          type: 'line',
+          source: OVERLAY_SOURCE,
+          paint: { 'line-color': '#ffffff', 'line-width': 5.5, 'line-opacity': 0.9 },
+        });
         map.addLayer({
           id: OVERLAY_LINE,
           type: 'line',
           source: OVERLAY_SOURCE,
-          paint: { 'line-color': AREA_COLOR, 'line-width': 2.5, 'line-dasharray': [2, 1.5] },
+          paint: { 'line-color': AREA_COLOR, 'line-width': 3, 'line-opacity': 1 },
         });
         map.addLayer({
           id: OVERLAY_POINT,
@@ -993,7 +1008,14 @@ export function WhatsHereTool({
     return () => {
       map.off('styledata', retry);
       map.off('idle', retry);
-      for (const id of [OVERLAY_POINT, OVERLAY_LINE, OVERLAY_FILL, PICKED_LINE, PICKED_FILL]) {
+      for (const id of [
+        OVERLAY_POINT,
+        OVERLAY_LINE,
+        OVERLAY_CASING,
+        OVERLAY_FILL,
+        PICKED_LINE,
+        PICKED_FILL,
+      ]) {
         if (map.getLayer(id)) map.removeLayer(id);
       }
       for (const id of [OVERLAY_SOURCE, PICKED_SOURCE]) {
@@ -1408,20 +1430,43 @@ export function WhatsHereTool({
    *  open in desktop GIS, or to upload here again later. */
   function downloadArea() {
     if (!area) return;
-    const fc: GeoJSON.FeatureCollection = {
-      type: 'FeatureCollection',
-      features: [
-        {
-          type: 'Feature',
-          geometry: area.geometry,
-          properties: {
-            distance_m: distanceMeters,
-            area_m2: Math.round(area.squareMeters * 100) / 100,
-            ...(areaLabel ? { place: areaLabel } : {}),
-          },
-        },
-      ],
-    };
+    // A travel time with several times exports every ring, one feature
+    // each with its minutes, so the bands stay separate and can be
+    // styled by time. Largest first, so smaller ones draw on top.
+    const rings = mode === 'travel' ? (travelRings ?? []) : [];
+    const fc: GeoJSON.FeatureCollection =
+      rings.length > 1
+        ? {
+            type: 'FeatureCollection',
+            features: [...rings]
+              .sort((a, b) => b.minutes - a.minutes)
+              .map((r) => ({
+                type: 'Feature' as const,
+                geometry: r.geometry,
+                properties: {
+                  minutes: r.minutes,
+                  travel_by: travelBy,
+                  place: travelLabelFor(r.minutes) ?? '',
+                },
+              })),
+          }
+        : {
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                geometry: area.geometry,
+                properties: {
+                  distance_m: distanceMeters,
+                  area_m2: Math.round(area.squareMeters * 100) / 100,
+                  ...(mode === 'travel' && travelShown !== null
+                    ? { minutes: travelShown, travel_by: travelBy }
+                    : {}),
+                  ...(areaLabel ? { place: areaLabel } : {}),
+                },
+              },
+            ],
+          };
     const blob = new Blob([JSON.stringify(fc)], { type: 'application/geo+json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1634,22 +1679,54 @@ export function WhatsHereTool({
               <div>
                 <p className="mb-1 text-2xs text-muted">{t('whatsHere.travelMinutesHeading')}</p>
                 <div className="flex flex-wrap gap-1">
-                  {TRAVEL_MINUTES.map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      aria-pressed={travelTimes.includes(m)}
-                      onClick={() => setTravelTimes((cur) => toggleMinutes(cur, m))}
-                      className={`h-8 rounded-full border px-3 text-xs ${
-                        travelTimes.includes(m)
-                          ? 'border-accent bg-accent/15 font-medium text-ink-0'
-                          : 'border-border text-ink-1 hover:bg-surface-2'
-                      }`}
-                    >
-                      {t('whatsHere.travelMinutes', { count: m })}
-                    </button>
-                  ))}
+                  {[...new Set([...TRAVEL_MINUTES, ...travelTimes])]
+                    .sort((a, b) => a - b)
+                    .map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={travelTimes.includes(m)}
+                        onClick={() => setTravelTimes((cur) => toggleMinutes(cur, m))}
+                        className={`h-8 rounded-full border px-3 text-xs ${
+                          travelTimes.includes(m)
+                            ? 'border-accent bg-accent/15 font-medium text-ink-0'
+                            : 'border-border text-ink-1 hover:bg-surface-2'
+                        }`}
+                      >
+                        {t('whatsHere.travelMinutes', { count: m })}
+                      </button>
+                    ))}
                 </div>
+                <form
+                  className="mt-1.5 flex items-center gap-1"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const n = parseCustomMinutes(customMinutes);
+                    if (n === null) return;
+                    setTravelTimes((cur) => (cur.includes(n) ? cur : toggleMinutes(cur, n)));
+                    setCustomMinutes('');
+                  }}
+                >
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={60}
+                    step={1}
+                    value={customMinutes}
+                    onChange={(e) => setCustomMinutes(e.target.value)}
+                    aria-label={t('whatsHere.travelCustomLabel')}
+                    placeholder={t('whatsHere.travelCustomHint')}
+                    className="h-8 w-36 rounded border border-border bg-surface-1 px-2 text-xs text-ink-0"
+                  />
+                  <button
+                    type="submit"
+                    disabled={parseCustomMinutes(customMinutes) === null || travelTimes.length >= 4}
+                    className="h-8 rounded border border-border px-3 text-xs text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+                  >
+                    {t('whatsHere.travelCustomAdd')}
+                  </button>
+                </form>
               </div>
               <p className="text-2xs text-muted">{t('whatsHere.travelEstimate')}</p>
               {travelWorking ? (

@@ -15,6 +15,8 @@ export const TRAVEL_BY: readonly TravelBy[] = ['auto', 'pedestrian', 'bicycle'];
 export const TRAVEL_MINUTES: readonly number[] = [5, 10, 15, 20, 30, 45, 60];
 /** Most times in one request, matching the server. */
 export const MAX_TRAVEL_TIMES = 4;
+/** Longest trip the server accepts, in minutes. */
+export const MAX_TRAVEL_MINUTES = 60;
 export const DEFAULT_TRAVEL_MINUTES: readonly number[] = [10];
 
 export interface TravelRing {
@@ -27,6 +29,14 @@ export interface TravelOrigin {
   lat: number;
   /** An address or place name, when it came from one. */
   label?: string | undefined;
+}
+
+/** Read a typed time: a whole number of minutes from 1 to the longest allowed, else null. */
+export function parseCustomMinutes(text: string): number | null {
+  const t = text.trim();
+  if (!/^\d{1,3}$/.test(t)) return null;
+  const n = Number(t);
+  return n >= 1 && n <= MAX_TRAVEL_MINUTES ? n : null;
 }
 
 /** Add or remove a time from the chosen ones: sorted, at most four, never none. */
