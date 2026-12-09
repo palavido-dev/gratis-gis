@@ -1062,6 +1062,9 @@ jobs:
       - name: Validate NAS compose
         run: ./infra/check-nas-compose.sh
 
+      - name: Validate Caddyfiles
+        run: ./infra/check-caddyfiles.sh
+
       # Every variable the apps read must reach them through Compose,
       # or be listed in infra/env-passthrough.allow with a reason.
       - name: Env passthrough
