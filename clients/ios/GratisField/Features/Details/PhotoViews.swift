@@ -26,12 +26,19 @@ struct DetailsPhotosView: View {
     @Environment(\.photoService) private var inherited
     private var service: PhotoService? { given ?? inherited }
     @State private var photos: [FeaturePhoto] = []
+    @State private var asked = 0
     @State private var viewing: ViewerStart?
 
     private struct ViewerStart: Identifiable { let index: Int; var id: Int { index } }
 
     var body: some View {
         Group {
+            if photos.isEmpty {
+                // TEMPORARY diagnostic for CI: says why no strip shows.
+                Color.clear.frame(height: 1)
+                    .accessibilityLabel(Text(verbatim: "enabled=\(context.attachmentsEnabled) onPortal=\(context.onPortal) service=\(service != nil) asked=\(asked) props=\(context.properties.count)"))
+                    .accessibilityIdentifier("feature.photos.diag")
+            }
             if !photos.isEmpty, let service {
                 VStack(alignment: .leading, spacing: Spacing.s8) {
                     Text(verbatim: String(format: String(localized: "details_photos"), photos.count))
@@ -59,7 +66,9 @@ struct DetailsPhotosView: View {
         .task(id: context) {
             guard let service else { return }
             // Asked whatever the path monitor says (it can read "unsatisfied" on a runner that is reachable): an offline phone just gets no answer.
+            asked += 1
             photos = await service.find(context, true)
+            asked += 10
         }
     }
 }
