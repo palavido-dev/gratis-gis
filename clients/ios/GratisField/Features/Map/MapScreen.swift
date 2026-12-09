@@ -998,7 +998,9 @@ struct LayersSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("offline_dismiss") { dismiss() } }
             }
+            .background(Contour.surface1)
         }
+        .solidSheetBackground()
     }
 
     private var layerList: some View {
@@ -1019,8 +1021,10 @@ struct LayersSheet: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
                 }
+                .listRowBackground(Contour.surface1)
             }
         }
+        .contourList()
     }
 }
 
@@ -1174,7 +1178,7 @@ struct DraftsSheet: View {
                                 let titleLine: String? = d.title.flatMap { $0 != headline ? $0 : nil }
                                 let layerLine: String? = layerName != headline ? layerName : nil
                                 let sub = [titleLine, layerLine, DraftSummary.when(d.updatedAt)].compactMap { $0 }.joined(separator: " · ")
-                                Text(verbatim: headline).font(FieldFont.rowTitle)
+                                Text(verbatim: headline).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
                                 Text(verbatim: sub).font(FieldFont.secondary).foregroundStyle(Contour.muted)
                             }
                         }
@@ -1184,10 +1188,14 @@ struct DraftsSheet: View {
                     Button(String(localized: "collection_draft_discard"), role: .destructive) { discard(d.id) }
                         .buttonStyle(.borderless)
                 }
+                .listRowBackground(Contour.surface1)
             }
+            .scrollContentBackground(.hidden)
+            .background(Contour.surface0)
             .navigationTitle(Text("collection_drafts_title"))
             .navigationBarTitleDisplayMode(.inline)
         }
+        .solidSheetBackground()
     }
 }
 
@@ -1229,6 +1237,20 @@ struct PlacingBarHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
+
+extension View {
+    /// An opaque sheet in the app's own surface colour. The system's translucent sheet lets the map show through, which
+    /// leaves grey secondary text hard to read; on iOS before 16.4 the sheet is already opaque.
+    @ViewBuilder
+    func solidSheetBackground() -> some View {
+        if #available(iOS 16.4, *) { presentationBackground(Contour.surface1) } else { self }
+    }
+
+    /// A list that sits on the app's own surface, not the system grouped grey, with each row on a card colour.
+    func contourList() -> some View {
+        scrollContentBackground(.hidden).background(Contour.surface1)
+    }
+}
 
 private extension View {
     /// Lets the map behind a short sheet keep taking touches, where the system allows it (iOS 16.4 and later).
