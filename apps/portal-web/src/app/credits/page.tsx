@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { getServerSession } from 'next-auth';
 import { ArrowLeft, LogIn } from 'lucide-react';
 import { BrandMark } from '@/components/brand-mark';
-import { authOptions } from '@/lib/auth';
+import { hasSession } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 
@@ -63,9 +62,7 @@ const STACK: StackRow[] = [
   },
   {
     layerKey: 'authorization',
-    projects: [
-      { label: 'Cedar', href: 'https://www.cedarpolicy.com/' },
-    ],
+    projects: [{ label: 'Cedar', href: 'https://www.cedarpolicy.com/' }],
   },
   {
     layerKey: 'objectStorage',
@@ -97,15 +94,11 @@ const STACK: StackRow[] = [
   },
   {
     layerKey: 'drawingTools',
-    projects: [
-      { label: 'Terra Draw', href: 'https://terradraw.io/' },
-    ],
+    projects: [{ label: 'Terra Draw', href: 'https://terradraw.io/' }],
   },
   {
     layerKey: 'tileBundles',
-    projects: [
-      { label: 'PMTiles', href: 'https://github.com/protomaps/PMTiles' },
-    ],
+    projects: [{ label: 'PMTiles', href: 'https://github.com/protomaps/PMTiles' }],
   },
   {
     layerKey: 'spatialIndexing',
@@ -156,9 +149,7 @@ const STACK: StackRow[] = [
   },
   {
     layerKey: 'elevationReadouts',
-    projects: [
-      { label: 'geotiff.js', href: 'https://geotiffjs.github.io/' },
-    ],
+    projects: [{ label: 'geotiff.js', href: 'https://geotiffjs.github.io/' }],
   },
   {
     layerKey: 'analysisWorkerPackaging',
@@ -169,9 +160,7 @@ const STACK: StackRow[] = [
   },
   {
     layerKey: 'kmlGpxImport',
-    projects: [
-      { label: '@tmcw/togeojson', href: 'https://github.com/tmcw/togeojson' },
-    ],
+    projects: [{ label: '@tmcw/togeojson', href: 'https://github.com/tmcw/togeojson' }],
   },
   {
     layerKey: 'rasterVectorIo',
@@ -210,8 +199,9 @@ const STACK: StackRow[] = [
 
 export default async function CreditsPage() {
   const locale = await getServerLocale();
-  const session = await getServerSession(authOptions);
-  const isAuthenticated = !!session;
+  // hasSession knows both sign-ins: NextAuth, and the cookie of an
+  // org's own address.
+  const isAuthenticated = await hasSession();
 
   return (
     <div className="flex min-h-screen flex-col bg-surface-0">
@@ -233,9 +223,7 @@ export default async function CreditsPage() {
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink-0 sm:text-4xl">
             {t('credits.headline', undefined, locale)}
           </h1>
-          <p className="mt-3 text-base text-muted">
-            {t('credits.intro', undefined, locale)}
-          </p>
+          <p className="mt-3 text-base text-muted">{t('credits.intro', undefined, locale)}</p>
         </header>
 
         <section className="mt-10">
@@ -256,10 +244,7 @@ export default async function CreditsPage() {
               </thead>
               <tbody>
                 {STACK.map((row) => (
-                  <tr
-                    key={row.layerKey}
-                    className="border-t border-border align-top"
-                  >
+                  <tr key={row.layerKey} className="border-t border-border align-top">
                     <td className="px-3 py-2 text-ink-1">
                       {t(`credits.layers.${row.layerKey}`, undefined, locale)}
                     </td>
@@ -284,7 +269,6 @@ export default async function CreditsPage() {
             </table>
           </div>
         </section>
-
       </main>
 
       <footer className="border-t border-border bg-surface-1 py-6 text-center text-xs text-muted">
@@ -306,9 +290,7 @@ function TopBar({ locale }: { locale: Awaited<ReturnType<typeof getServerLocale>
     <header className="flex items-center justify-between border-b border-border bg-surface-1 px-6 pt-[env(safe-area-inset-top)] h-[calc(3.5rem+env(safe-area-inset-top))]">
       <Link href="/" className="flex items-center gap-2">
         <BrandMark size={26} />
-        <span className="text-base font-semibold tracking-tight">
-          GratisGIS
-        </span>
+        <span className="text-base font-semibold tracking-tight">GratisGIS</span>
       </Link>
       <Link
         href="/signin"

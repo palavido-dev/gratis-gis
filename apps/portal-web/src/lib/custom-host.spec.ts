@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  returnPathFromCallback,
   cookiesForCustomHost,
   CUSTOM_SESSION_COOKIE,
   customSessionCookieHeader,
@@ -41,7 +42,11 @@ describe('custom host helpers', () => {
   });
 
   it('passes the browser Origin and Referer on, for the API to check', () => {
-    expect(originHeaders(headers({ origin: 'https://maps.example.org', referer: 'https://maps.example.org/a' }))).toEqual({
+    expect(
+      originHeaders(
+        headers({ origin: 'https://maps.example.org', referer: 'https://maps.example.org/a' }),
+      ),
+    ).toEqual({
       origin: 'https://maps.example.org',
       referer: 'https://maps.example.org/a',
     });
@@ -54,5 +59,30 @@ describe('custom host helpers', () => {
     expect(isCustomSessionRefusal({ code: 'custom_host_credential_refused' })).toBe(true);
     expect(isCustomSessionRefusal({ code: 'org_mismatch' })).toBe(false);
     expect(isCustomSessionRefusal(null)).toBe(false);
+  });
+});
+
+describe('returnPathFromCallback', () => {
+  const host = 'maps.example.org';
+  it('keeps relative paths and same-host addresses', () => {
+    expect(returnPathFromCallback('/items/1?x=2', host)).toBe('/items/1?x=2');
+    expect(returnPathFromCallback('https://maps.example.org/maps/3', host)).toBe('/maps/3');
+    expect(returnPathFromCallback('http://maps.example.org:3000/maps/3?a=1', host)).toBe(
+      '/maps/3?a=1',
+    );
+  });
+  it('drops other hosts, tricks and the sign-in pages', () => {
+    for (const v of [
+      'https://evil.example/x',
+      '//evil.example',
+      '/\\evil',
+      '/signin?x=1',
+      '/api/custom-signin/start',
+      '',
+      undefined,
+      5,
+    ]) {
+      expect(returnPathFromCallback(v, host)).toBeUndefined();
+    }
   });
 });
