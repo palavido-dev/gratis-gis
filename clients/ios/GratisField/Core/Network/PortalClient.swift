@@ -197,6 +197,16 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
                            query: [], method: "POST", body: Data(body.jsonString.utf8))
     }
 
+    /// `GET .../features/{globalId}/attachments`: how many attachments the portal holds for the feature.
+    func attachmentCount(dataLayerId: String, layerKey: String, globalId: String) async throws -> Int {
+        let data = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments",
+                                  query: []).0
+        guard case .array(let list)? = JSONValue.parse(String(data: data, encoding: .utf8) ?? "") else {
+            throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (attachments)")
+        }
+        return list.count
+    }
+
     func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload {
         let body = JSONValue.object(["kind": .string("feature-attachment"), "contentType": .string(contentType),
                                      "sizeBytes": .number(Double(sizeBytes))]).jsonString

@@ -471,7 +471,15 @@ final class AppModel: ObservableObject {
                 let original = (record.properties?.objectValue ?? [:]).filter { !$0.key.hasPrefix("_") }
                 let setup = FormCaptureSetup(collection: collection, layer: record.layer, scope: scope, featureId: record.globalId, geometry: record.geometry, fix: nil,
                                              editing: FormEditContext(original: original, baseObservationId: record.observationId))
-                return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                let model = try await FormCaptureModel.prepare(
+                    setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore,
+                    existingAttachments: { [weak self] in
+                        // Best effort: with no answer the form simply does not say how many the record has.
+                        guard let client = self?.client else { return nil }
+                        return try? await client.attachmentCount(dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
+                                                                 globalId: record.globalId)
+                    })
+                return await self.withPhotoEnvironment(model, settings: settings)
             },
             makeMove: { [weak self] collectionId, layerId, globalId in
                 guard let self, let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId),
@@ -551,7 +559,7 @@ final class AppModel: ObservableObject {
 
     /// Give a form's photos the live position, the receiver and the gallery copy switch.
     private func withPhotoEnvironment(_ model: FormCaptureModel, settings: AppSettings) -> FormCaptureModel {
-        model.photos?.environment = PhotoSupport.Environment(
+        let environment = PhotoSupport.Environment(
             // Never an old or a coarse fix: it would put the wrong site on the picture.
             liveFix: { [location] in PhotoSupport.usableFix(location.fix, permission: location.permission) },
             hold: { [location] in
@@ -559,6 +567,9 @@ final class AppModel: ObservableObject {
                 return location.hold()
             },
             copyToGallery: { [settings] in settings.saveToGallery })
+        model.photos?.environment = environment
+        // An edit's own photos are made by a support of their own.
+        model.attachments?.photos.environment = environment
         return model
     }
 
