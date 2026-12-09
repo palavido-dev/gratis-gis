@@ -631,9 +631,9 @@ export class OauthService {
     if (!UUID.test(grantId)) return false;
     return await this.inOrg(ctx, async () => {
       const g = await this.prisma.oauthGrant.findFirst({
-        where: { id: grantId, orgId: ctx.orgId, revokedAt: null, ...(who.anyone ? {} : { userId: who.userId }) },
+        where: { id: grantId, orgId: ctx.orgId, revokedAt: null },
       });
-      if (!g) return false;
+      if (!g || (!who.anyone && g.userId !== who.userId)) return false;
       await this.revokeGrantRows(ctx, g.id);
       return true;
     });
