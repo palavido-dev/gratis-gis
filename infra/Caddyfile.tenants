@@ -190,15 +190,20 @@ auth.{$CLOUD_BASE_DOMAIN} {
     handle @outside {
         @publicobject path /{$S3_BUCKET}/item-thumb/* /{$S3_BUCKET}/group-thumb/* /{$S3_BUCKET}/user-avatar/* /{$S3_BUCKET}/org-hero/* /{$S3_BUCKET}/map-icon/*
         handle @publicobject {
-            uri strip_prefix /{$S3_BUCKET}
-            rewrite * /api/storage/public{http.request.uri.path}
-            reverse_proxy {
-                dynamic a {
-                    name portal-api
-                    port 4000
-                    refresh 30s
+            # A route block keeps these in the written order. Without it
+            # Caddy runs the rewrite before strip_prefix and the bucket
+            # name stays in the path, so the API answers 404.
+            route {
+                uri strip_prefix /{$S3_BUCKET}
+                rewrite * /api/storage/public{http.request.uri.path}
+                reverse_proxy {
+                    dynamic a {
+                        name portal-api
+                        port 4000
+                        refresh 30s
+                    }
+                    lb_policy round_robin
                 }
-                lb_policy round_robin
             }
         }
         handle {
