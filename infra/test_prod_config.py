@@ -152,5 +152,103 @@ class BootstrapTests(unittest.TestCase):
         self.assertNotIn("https://${AUTH_DOMAIN}/admin/", text)
 
 
+def command_items(block: str) -> list[str]:
+    """The `- item` lines of a service's `command:` list, comments dropped."""
+    match = re.search(r"^    command:\n((?:      (?:- .*|#.*)\n)+)", block, re.M)
+    if not match:
+        raise AssertionError("no command list")
+    return [line.strip()[2:] for line in match.group(1).splitlines() if line.strip().startswith("- ")]
+
+
+class PitrOverlayTests(unittest.TestCase):
+    """infra/docker-compose.pitr.yml repeats the postgres command."""
+
+    PITR = (INFRA / "docker-compose.pitr.yml").read_text(encoding="utf-8")
+
+    def overlay_postgres(self) -> str:
+        match = re.search(r"^  postgres:\n(.*)", self.PITR, re.M | re.S)
+        self.assertIsNotNone(match)
+        return match.group(1)
+
+    def test_overlay_keeps_every_base_flag(self):
+        # Compose replaces `command` instead of merging it. A flag added
+        # to the base file and not here would be silently dropped on a
+        # server with continuous backups on.
+        base = command_items(service_block("postgres"))
+        overlay = command_items(self.overlay_postgres())
+        self.assertEqual(overlay[: len(base)], base)
+
+    def test_overlay_adds_archiving(self):
+        extra = command_items(self.overlay_postgres())[len(command_items(service_block("postgres"))) :]
+        self.assertIn("wal_level=replica", extra)
+        self.assertIn("archive_mode=${GG_PITR_ARCHIVE_MODE:-on}", extra)
+        self.assertIn("archive_command=pgbackrest --stanza=gratisgis archive-push %p", extra)
+        self.assertIn("archive_timeout=60", extra)
+
+    def test_overlay_runs_postgres_under_an_init_process(self):
+        # Without it a failed archive push restarts the database.
+        self.assertRegex(uncommented(self.overlay_postgres()), r"(?m)^    init: true$")
+
+    def test_ready_check_skips_the_first_boot_server(self):
+        # The image's temporary init server answers on the socket only.
+        common = uncommented((INFRA / "pitr" / "common.sh").read_text(encoding="utf-8"))
+        self.assertIn("pg_isready -q -h 127.0.0.1", common)
+
+    def test_overlay_healthcheck_wakes_the_archive_timer(self):
+        # The overlay replaces the base healthcheck, so it must keep the
+        # same readiness check, and it must reload after any start.
+        base = re.search(r'test: \["CMD-SHELL", "(pg_isready [^"]+)"\]', service_block("postgres"))
+        self.assertIsNotNone(base)
+        overlay = " ".join(uncommented(self.overlay_postgres()).split())
+        check = overlay[overlay.index("healthcheck:") : overlay.index("env_file:")]
+        self.assertIn(f"- >- {base.group(1)} || exit 1;", check)
+        self.assertIn(
+            'SELECT pg_reload_conf() FROM pg_stat_activity '
+            "WHERE backend_type = 'checkpointer' "
+            "AND backend_start > pg_conf_load_time() "
+            'AND NOT pg_is_in_recovery()"',
+            check,
+        )
+        # The reload part never changes the health result.
+        self.assertIn(">/dev/null 2>&1; exit 0 interval: 5s", check)
+
+    def test_setup_and_restore_wake_the_archive_timer(self):
+        # After a start, archive_timeout is ignored for 5 minutes unless
+        # postgres is reloaded.
+        for name in ("pitr-setup.sh", "pitr-restore.sh"):
+            script = uncommented((INFRA / name).read_text(encoding="utf-8"))
+            self.assertRegex(script, r"\bpitr_wake_archive_timer\b", name)
+
+    def test_base_file_does_not_archive(self):
+        # Self-host without the overlay must not change.
+        self.assertNotIn("archive_mode", uncommented(service_block("postgres")))
+
+    def test_secrets_stay_out_of_the_repo(self):
+        example = (INFRA / "pitr" / "pitr.env.example").read_text(encoding="utf-8")
+        for line in example.splitlines():
+            if line.startswith("PGBACKREST_"):
+                self.assertTrue(line.endswith("=CHANGE_ME"), line)
+        conf = uncommented((INFRA / "pitr" / "pgbackrest.conf").read_text(encoding="utf-8"))
+        for word in ("cipher-pass", "s3-key", "s3-bucket", "s3-endpoint"):
+            self.assertNotIn(word, conf)
+        ignored = subprocess.run(
+            ["git", "check-ignore", "-q", "infra/.env.pitr"], cwd=INFRA.parent, check=False
+        )
+        self.assertEqual(ignored.returncode, 0, "infra/.env.pitr must be git-ignored")
+
+    def test_queue_limit_and_alert_agree(self):
+        # The status alert is set at a quarter of the queue limit. If one
+        # changes without the other, the alert may come too late.
+        conf = (INFRA / "pitr" / "pgbackrest.conf").read_text(encoding="utf-8")
+        lib = (INFRA / "pitr" / "lib-pitr.sh").read_text(encoding="utf-8")
+        self.assertIn("\narchive-push-queue-max=8GiB\n", conf)
+        self.assertIn("PITR_QUEUE_LIMIT_BYTES=$((8 * 1073741824))", lib)
+
+    def test_deploy_keeps_the_overlay(self):
+        deploy = (INFRA / "deploy.sh").read_text(encoding="utf-8")
+        self.assertIn("if [[ -f infra/.env.pitr ]]; then", deploy)
+        self.assertIn("-f infra/docker-compose.pitr.yml", deploy)
+
+
 if __name__ == "__main__":
     unittest.main()
