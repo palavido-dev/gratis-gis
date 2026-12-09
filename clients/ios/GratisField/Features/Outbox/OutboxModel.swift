@@ -55,6 +55,8 @@ struct OutboxRow: Identifiable, Equatable {
     let status: OutboxStatus
     let reason: OutboxReason?
     let queuedAt: String
+    /// A related record held back until the parent it names has been sent (a hint for the row; the drain's rule is the engine's).
+    var waitsForParent = false
 
     /// The last six characters of the record's id, enough to tell two of the same layer apart.
     let shortId: String
@@ -79,9 +81,12 @@ final class OutboxViewModel: ObservableObject {
     private let scope: () async -> AccountScope?
     private let sync: (Bool) async -> SyncResult?
     private let blobs: BlobStore?
+    /// The shared engine's rules, for the one the row hint asks (does this child wait for its parent). Nil in a double.
+    private let engine: DrainEngine?
 
-    init(db: FieldDatabase, blobs: BlobStore? = nil, scope: @escaping () async -> AccountScope?, sync: @escaping (Bool) async -> SyncResult?) {
+    init(db: FieldDatabase, blobs: BlobStore? = nil, engine: DrainEngine? = nil, scope: @escaping () async -> AccountScope?, sync: @escaping (Bool) async -> SyncResult?) {
         self.blobs = blobs
+        self.engine = engine
         self.db = db
         self.scope = scope
         self.sync = sync
@@ -98,11 +103,24 @@ final class OutboxViewModel: ObservableObject {
         for id in Set(queued.map(\.collectionId)) {
             for layer in (try? await db.layers(collectionId: id)) ?? [] { labels["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.label }
         }
-        rows = queued.map { r in
-            OutboxRow(id: r.id, collectionId: r.collectionId, layerLabel: labels["\(r.dataLayerId)/\(r.layerKey)"] ?? r.layerKey,
-                      op: r.op, status: OutboxStatus(r.syncStatus), reason: OutboxReason(json: r.failureJson),
-                      queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
+        var links: [String: [RelatedLink]] = [:]
+        var unsent: [String: Set<String>] = [:]
+        for id in Set(queued.map(\.collectionId)) {
+            links[id] = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(id))) ?? []
+            unsent[id] = Set(queued.filter { $0.collectionId == id && $0.op == "insert" }.map { RelatedLinks.normalizeKey($0.globalId) })
         }
+        var built: [OutboxRow] = []
+        for r in queued {
+            var row = OutboxRow(id: r.id, collectionId: r.collectionId, layerLabel: labels["\(r.dataLayerId)/\(r.layerKey)"] ?? r.layerKey,
+                                op: r.op, status: OutboxStatus(r.syncStatus), reason: OutboxReason(json: r.failureJson),
+                                queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
+            // The same question the drain asks, answered by the same engine rule.
+            if let engine, r.op == "insert" {
+                row.waitsForParent = (try? await engine.waitsForParent(r, unsentInserts: unsent[r.collectionId] ?? [], links: links[r.collectionId] ?? [])) ?? false
+            }
+            built.append(row)
+        }
+        rows = built
     }
 
     func syncNow() async {
