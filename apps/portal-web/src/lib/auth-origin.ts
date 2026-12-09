@@ -66,7 +66,9 @@ export function decideSignInOrigin(
   // Routed by address, there is no one configured origin. Any address
   // of an organization under the base domain may start sign-in, and so
   // may the shared address `app.` (where a person sees their
-  // organizations); no other address may (`auth.`, a stranger's name).
+  // organizations); no other address may (`auth.`, a stranger's name,
+  // and an org's own custom address: sign-in happens at the org's
+  // `<slug>.<base>` address, never on a name the org controls).
   if (hostRoutingOn(env)) {
     const kind = classifyHost(openedHost, cloudBaseDomain(env));
     return {

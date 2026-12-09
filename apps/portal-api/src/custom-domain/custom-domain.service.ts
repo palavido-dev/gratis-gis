@@ -18,6 +18,7 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { normalizeCustomHostname, type CustomHostnameProblem } from '../common/custom-domain.js';
 import { hostRoutingEnabled, tenantBaseDomain } from '../common/tenant-host.js';
 import { runAsOrg } from '../common/tenant-context.js';
+import { EmailTransport } from '../notifications/email-transport.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   challengeName,
@@ -76,6 +77,7 @@ export class CustomDomainService {
     private readonly prisma: PrismaService,
     @Optional() @Inject(DNS_LOOKUP) private readonly dns: DnsLookup = systemDns(),
     @Optional() private readonly audit?: AdminAuditService,
+    @Optional() private readonly mail?: EmailTransport,
   ) {}
 
   private readonly log = new Logger(CustomDomainService.name);
@@ -191,8 +193,8 @@ export class CustomDomainService {
    * proves nothing and changes no state.
    */
   async settleLive<
-    R extends { id: string; state: string; hostname: string; failingSince: Date | null },
-  >(row: R, result: DnsCheckResult, now: Date) {
+    R extends { id: string; orgId: string; state: string; hostname: string; failingSince: Date | null },
+  >(row: R, result: DnsCheckResult, now: Date, mode: 'manual' | 'sweep' = 'manual') {
     if (result.ok) {
       return this.prisma.orgCustomDomain.update({
         where: { id: row.id },
@@ -205,6 +207,7 @@ export class CustomDomainService {
         data: { lastCheckedAt: now, lastError: CHECK_MESSAGES.dns_error },
       });
     }
+    const wasFailing = Boolean(row.failingSince);
     const since = row.failingSince ?? now;
     const lapsed = now.getTime() - since.getTime() >= FAILING_GRACE_MS;
     const saved = await this.prisma.orgCustomDomain.update({
@@ -218,7 +221,45 @@ export class CustomDomainService {
         ...(lapsed ? { state: 'failed' } : {}),
       },
     });
+    const releaseAt = since.getTime() + FAILING_GRACE_MS;
+    if (lapsed) {
+      await this.mailAdmins(row.orgId, `${row.hostname} was released`, [
+        `The DNS records for ${row.hostname} were not right for more than a week, so the address was released and no longer reaches your organization.`,
+        'To use it again, add it once more under Admin > Security and follow the steps shown there.',
+      ]);
+    } else if (!wasFailing) {
+      await this.mailAdmins(row.orgId, `Check the DNS records for ${row.hostname}`, [
+        `${row.hostname} is not passing its DNS check. It keeps working for now.`,
+        `Make sure the CNAME record still points at your organization's address, or the verification TXT record is still in place. If it is not fixed by ${new Date(releaseAt).toDateString()}, the address will be released.`,
+      ]);
+    } else if (mode === 'sweep' && releaseAt - now.getTime() <= 24 * 60 * 60_000) {
+      await this.mailAdmins(row.orgId, `${row.hostname} will be released tomorrow`, [
+        `${row.hostname} has not passed its DNS check for almost a week. Unless the records are fixed today, it will be released tomorrow.`,
+      ]);
+    }
     return saved;
+  }
+
+  /** Tell the org's admins. Never throws: a mail problem must not undo a check. */
+  private async mailAdmins(orgId: string, subject: string, lines: string[]): Promise<void> {
+    if (!this.mail) return;
+    try {
+      const admins = await this.prisma.user.findMany({
+        where: { orgId, orgRole: 'admin', disabledAt: null, deletedAt: null },
+        select: { email: true },
+        take: 20,
+      });
+      const text = [...lines, '', 'You get this message because you are an admin of the organization.'].join('\n');
+      const esc = (l: string) => l.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+      const html = lines.map((l) => `<p>${esc(l)}</p>`).join('');
+      for (const a of admins) {
+        if (a.email.includes('@')) {
+          await this.mail.send({ to: a.email, subject: subject.replace(/[\r\n]+/g, ' '), text, html });
+        }
+      }
+    } catch (err) {
+      this.log.warn(`Could not mail the admins about an address: ${err instanceof Error ? err.message : err}`);
+    }
   }
 
   /**
@@ -244,7 +285,7 @@ export class CustomDomainService {
         for (const row of rows) {
           const target = `${org.slug}.${base.split(':')[0]}`;
           const result = await checkLiveDomain(this.dns, row.hostname, row.verifyToken, target);
-          const saved = await this.settleLive(row, result, new Date());
+          const saved = await this.settleLive(row, result, new Date(), 'sweep');
           out.checked += 1;
           if (saved.state === 'failed') out.released += 1;
         }

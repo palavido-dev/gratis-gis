@@ -13,7 +13,7 @@ import { PublicLanding } from './public-landing';
 import { OrgFinder } from './org-finder';
 import { MyOrganizationsPage } from './my-organizations-page';
 import { fetchMyOrganizations } from '@/lib/my-organizations';
-import { classifyHost, hostRoutingOn } from '@/lib/tenant-host';
+import { classifyHost, hostRoutingOn, isCustomHostShape } from '@/lib/tenant-host';
 import { apiFetch, forwardedForHeader } from '@/lib/api';
 import { GG_VERSION } from '@/lib/version';
 import { IS_PUBLIC_TEST_INSTANCE } from '@/lib/seo';
@@ -105,7 +105,9 @@ export default async function HomePage(
       if (mine.length > 0) return <MyOrganizationsPage orgs={mine} />;
       return <OrgFinder />;
     }
-    if (kind.kind !== 'tenant') notFound();
+    // An org's own address passes here; the API answers 404 (below) for
+    // a name no org has verified.
+    if (kind.kind !== 'tenant' && !(kind.kind === 'other' && isCustomHostShape(kind.host))) notFound();
   }
   const session = await getServerSession(authOptions);
 

@@ -34,8 +34,11 @@ function setup(dns: Partial<DnsLookup> = {}, others: Row[] = []) {
     },
   };
   const lookup: DnsLookup = { txt: async () => [], cname: async () => [], addresses: async () => [], ...dns };
-  const svc = new CustomDomainService({ orgCustomDomain: table } as never, lookup);
-  return { svc, rows };
+  const sent: Array<{ to: string; subject: string }> = [];
+  const mail = { send: jest.fn(async (m: { to: string; subject: string }) => { sent.push(m); }) };
+  const prisma = { orgCustomDomain: table, user: { findMany: async () => [{ email: 'boss@example.test' }, { email: 'nobody' }] } };
+  const svc = new CustomDomainService(prisma as never, lookup, undefined, mail as never);
+  return { svc, rows, sent };
 }
 
 const me = (orgId: string, orgSlug: string) => ({ id: 'u', orgId, orgSlug }) as never;
@@ -193,6 +196,36 @@ describe('CustomDomainService', () => {
       txt = [challengeValue(row.verifyToken)];
       await svc.check(A, id);
       expect((row as unknown as { failingSince: Date | null }).failingSince).toBeNull();
+    });
+  });
+
+  describe('telling the admins', () => {
+    const gone = { txt: async () => [], cname: async () => ['other.example.net'] };
+    it('mails them when a live address starts failing, once', async () => {
+      const { svc, rows, sent } = setup(gone);
+      const v = await svc.add(A, 'a.example.org');
+      rows[0]!.state = 'verified';
+      await svc.check(A, v.id);
+      expect(sent.map((m) => m.to)).toEqual(['boss@example.test']);
+      expect(sent[0]!.subject).toMatch(/Check the DNS records/);
+      rows[0]!.lastCheckedAt = new Date(0);
+      await svc.check(A, v.id);
+      expect(sent).toHaveLength(1);
+    });
+    it('mails them when it is released', async () => {
+      const { svc, rows, sent } = setup(gone);
+      const v = await svc.add(A, 'a.example.org');
+      rows[0]!.state = 'verified';
+      (rows[0] as unknown as { failingSince: Date }).failingSince = new Date(Date.now() - FAILING_GRACE_MS - 1000);
+      await svc.check(A, v.id);
+      expect(sent[0]!.subject).toMatch(/was released/);
+    });
+    it('does not mail for a DNS outage or a passing check', async () => {
+      const { svc, rows, sent } = setup({ txt: async () => { throw new Error('SERVFAIL'); } });
+      const v = await svc.add(A, 'a.example.org');
+      rows[0]!.state = 'verified';
+      await svc.check(A, v.id);
+      expect(sent).toHaveLength(0);
     });
   });
 });
