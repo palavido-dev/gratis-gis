@@ -816,6 +816,27 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/items/:itemId/tile-layer/retry-pyramid': write({
     params: { itemId: 'tile_layer:private' },
   }),
+  'POST /api/items/:itemId/tile-layer/upload/start': write({
+    params: { itemId: 'tile_layer:private' },
+    body: () => ({ fileName: 'x.pmtiles', sizeBytes: 10 }),
+    expect: [200, 201, 400, 503, 507],
+  }),
+  'POST /api/tile-layer/upload/abort': own({
+    body: () => ({ handle: 'not-a-handle' }),
+    expect: [400, 403, 404],
+  }),
+  'POST /api/tile-layer/upload/complete': own({
+    body: () => ({ handle: 'not-a-handle' }),
+    expect: [400, 403, 404],
+  }),
+  'POST /api/tile-layer/upload/sign': own({
+    body: () => ({ handle: 'not-a-handle', partNumbers: [1] }),
+    expect: [400, 403, 404],
+  }),
+  'POST /api/tile-layer/upload/status': own({
+    body: () => ({ handle: 'not-a-handle' }),
+    expect: [400, 403, 404],
+  }),
   'POST /api/tile-layer/check-space': own({
     body: () => ({ sizeBytes: 10, fileName: 'b.pmtiles' }),
   }),
