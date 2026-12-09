@@ -114,7 +114,7 @@ final class WebMapStylesTests: XCTestCase {
         XCTAssertEqual(WebMapStyles.labelTextExpression("{{ name }}").jsonString, #"["concat",["to-string",["get","name"]]]"#)
         XCTAssertEqual(WebMapStyles.labelTextExpression("Plain"), .string("Plain"))
         XCTAssertEqual(WebMapStyles.labelTextExpression("{{pop | number}}").jsonString,
-                       #"["concat",["number-format",["to-number",["get","pop"]],{"min-fraction-digits":0}]]"#)
+                       #"["concat",["to-string",["to-number",["get","pop"]]]]"#)
     }
 
     func testALayerWithLabelsKeepsThemAndFlipsThemWithTheLayer() throws {

@@ -190,11 +190,11 @@ enum WebMapStyles {
             switch formatter {
             case "upper": parts.append(.array([.string("upcase"), base]))
             case "lower": parts.append(.array([.string("downcase"), base]))
-            // As the web: the value read as a number, shown with up to the default fraction digits.
+            // The web's `number-format` needs an options object that the iOS expression bridge silently drops, which
+            // blanks the label. So `number` is the value read as a number and written plainly, on both apps (no
+            // thousands separator).
             case "number":
-                parts.append(.array([.string("number-format"),
-                                     .array([.string("to-number"), .array([.string("get"), .string(field)])]),
-                                     .object(["min-fraction-digits": .number(0)])]))
+                parts.append(.array([.string("to-string"), .array([.string("to-number"), .array([.string("get"), .string(field)])])]))
             default: parts.append(base)
             }
             last = m.range.location + m.range.length
