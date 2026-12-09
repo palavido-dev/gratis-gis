@@ -184,6 +184,7 @@ d('observation-log read paths against real PostGIS', () => {
     engineSvc = new EngineService(prisma);
     await pool.query(`CREATE EXTENSION IF NOT EXISTS postgis`);
     await pool.query(`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
+    await pool.query(`CREATE EXTENSION IF NOT EXISTS btree_gin`);
     await pool.query(`DROP TABLE IF EXISTS observation CASCADE`);
     await pool.query(`
       CREATE TABLE observation (
@@ -215,6 +216,14 @@ d('observation-log read paths against real PostGIS', () => {
     await pool.query(
       `CREATE INDEX observation_scope_entity_validfrom_idx
          ON observation (scope, entity, valid_from DESC)`,
+    );
+    // The feature_search tables and write trigger, from the real migration.
+    await pool.query('DROP TABLE IF EXISTS feature_search, feature_search_field');
+    await pool.query(
+      readFileSync(
+        join(__dirname, '../../prisma/migrations/20261209100000_feature_search/migration.sql'),
+        'utf8',
+      ),
     );
     await pool.query(
       `CREATE INDEX observation_attrs_gin
@@ -1365,6 +1374,61 @@ d('observation-log read paths against real PostGIS', () => {
   // legitimately contain zero live features and still have data behind
   // it. A client that stopped on an empty page would silently truncate,
   // which is the exact class of bug the un-paged endpoint had.
+  describe('review: pageFeatures geometry modes (#1328)', () => {
+    const itemId = uuidv7();
+    const layerId = 'layer-g';
+    const scope = dataLayerScope(itemId, layerId);
+    const pt = uuidv7();
+    const poly = uuidv7();
+    const gone = uuidv7();
+    let between: Date;
+    const square = {
+      type: 'Polygon',
+      coordinates: [[[-79.91, 38.89], [-79.89, 38.89], [-79.89, 38.91], [-79.91, 38.91], [-79.91, 38.89]]],
+    };
+    const write = async (entity: string, kind: 'create' | 'update' | 'delete', attrs: Record<string, unknown> | null, geom: unknown) => {
+      const ts = nextTs();
+      await engineSvc.write({
+        scope, entity, kind, validFrom: ts, validTo: null, txTime: ts, attrs,
+        geom: geom as GeoJsonGeometry | null, author: PRINCIPAL, source: { kind: 'itest' }, parents: [],
+      });
+    };
+    beforeAll(async () => {
+      await write(pt, 'create', { NAME: 'P' }, { type: 'Point', coordinates: HERE });
+      await write(poly, 'create', { NAME: 'Q' }, square);
+      await write(gone, 'create', { NAME: 'G' }, { type: 'Point', coordinates: HERE });
+      between = nextTs();
+      await write(pt, 'update', { NAME: 'P' }, { type: 'Point', coordinates: AWAY });
+      await write(gone, 'delete', null, null);
+    });
+
+    it('centroid, bbox and full come back for the live version', async () => {
+      const e = makeEngine();
+      const c = await e.pageFeatures({ itemId, layerId, limit: 10, geometry: 'centroid' });
+      const byId = new Map(c.features.map((f) => [f.id, f]));
+      expect([...byId.keys()].sort()).toEqual([pt, poly].sort());
+      expect(byId.get(pt)!.geometry).toEqual({ type: 'Point', coordinates: AWAY });
+      expect((byId.get(poly)!.geometry as { type: string }).type).toBe('Point');
+      const b = await e.pageFeatures({ itemId, layerId, limit: 10, geometry: 'bbox' });
+      expect((b.features.find((f) => f.id === poly)!.geometry as { type: string }).type).toBe('Polygon');
+      const f = await e.pageFeatures({ itemId, layerId, limit: 10, geometry: 'full', where: { combinator: 'all', clauses: [{ field: 'NAME', op: '==', value: 'Q' }] } as never });
+      expect(f.features).toHaveLength(1);
+      expect(f.features[0]!.geometry).toEqual(square);
+    });
+
+    it('at= returns the geometry as of that instant', async () => {
+      const out = await makeEngine().pageFeatures({ itemId, layerId, limit: 10, geometry: 'full', asOf: between, entityIds: [pt] });
+      expect(out.features[0]!.geometry).toEqual({ type: 'Point', coordinates: HERE });
+    });
+
+    it('no geometry key without the option, and table layers skip it', async () => {
+      const out = await makeEngine().pageFeatures({ itemId, layerId, limit: 10 });
+      expect(out.features.every((f) => !('geometry' in f))).toBe(true);
+      const t = await makeEngine().pageFeatures({ itemId, layerId, limit: 10, isTable: true, geometry: 'full' });
+      expect(t.features.every((f) => !('geometry' in f))).toBe(true);
+    });
+  });
+
   describe('scenario 13: a limited listFeatures skips tombstones before the limit', () => {
     // The limit used to apply before tombstones were dropped, so more
     // than 10 deleted entities early in uuid order made a limited read

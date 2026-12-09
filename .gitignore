@@ -227,3 +227,4 @@ graphify-out/
 clients/ios/GratisField/Resources/
 clients/ios/*.xcodeproj/
 e2e/hosts/.run/
+dist-lib/

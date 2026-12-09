@@ -17,13 +17,18 @@ import { ApiKeyService } from './api-key.service.js';
 import { presentedEsriToken } from './esri-token.js';
 import { EsriTokenService } from './esri-token.service.js';
 import { looksLikePrintReadCredential } from './print-read-credential.js';
+import { looksLikeMcpAccessToken, looksLikeMcpCallCredential } from './mcp-call-credential.js';
+import { McpCallCredentialService } from './mcp-call-credential.service.js';
+import { looksLikeAiCallCredential } from './ai-call-credential.js';
+import { AiCallCredentialService } from './ai-call-credential.service.js';
+import { MCP_CREDENTIAL_KEY, MCP_READABLE_KEY } from './mcp-decorators.js';
 import { PrintReadCredentialService } from './print-read-credential.service.js';
 import {
   PRINT_READABLE_KEY,
   type PrintReadableRule,
 } from './print-readable.decorator.js';
 import { runAsSystem } from '../common/tenant-context.js';
-import { currentHost, hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
+import { currentHost, forwardedHost, hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
 import { LoginWithoutAddressException, NotAMemberHereException } from './auth-sync.service.js';
 import { ACCEPTS_LOGIN_WITHOUT_MEMBERSHIP_KEY } from './login-only.decorator.js';
 import { CustomSigninService, SESSION_COOKIE } from '../custom-signin/custom-signin.service.js';
@@ -49,6 +54,11 @@ import { tenantScheme } from '../common/tenant-host.js';
  * AND no token was provided AND token validation failed for some
  * reason. Private routes keep their existing "no user = 401" semantics.
  */
+/** The peer address of a connection made from this same machine. */
+function isLoopbackAddress(addr: string | undefined): boolean {
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
   private readonly logger = new Logger(JwtAuthGuard.name);
@@ -59,6 +69,8 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     private readonly printRead: PrintReadCredentialService,
     @Optional() private readonly esriTokens?: EsriTokenService,
     @Optional() private readonly customSignin?: CustomSigninService,
+    @Optional() private readonly mcpCall?: McpCallCredentialService,
+    @Optional() private readonly aiCall?: AiCallCredentialService,
   ) {
     super();
   }
@@ -110,7 +122,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
     // An org's own domain has exactly one kind of credential: the
     // session its own sign-in made. Everything else is refused below.
-    if (currentHost()?.custom === true) return await this.authenticateCustomHost(ctx, isPublic === true);
+    // The assistant endpoint's credentials are the one exception: they carry
+    // their own address check (the connection must have been made at this
+    // exact name), and anywhere but their own routes they are refused below.
+    if (currentHost()?.custom === true && !this.presentsAssistantCredential(ctx)) {
+      return await this.authenticateCustomHost(ctx, isPublic === true);
+    }
 
     // Esri clients (ArcGIS Pro, QGIS) sign in with a token from the
     // FeatureServer's generateToken, sent as `token` or in
@@ -182,6 +199,86 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       }
       const req = ctx.switchToHttp().getRequest<{ user?: unknown }>();
       req.user = user;
+      return true;
+    }
+
+    // The assistant endpoint's two credentials. The person's access token
+    // (`ggo_`) is honored on exactly one route, /api/mcp, which checks it
+    // itself; here it only passes through. Anywhere else it is refused,
+    // public routes included, so a leaked token reaches nothing but the
+    // read-only assistant endpoint. The per-call credential the tools
+    // use is the reverse: honored only on @McpReadable() GET reads.
+    if (bearer !== null && looksLikeMcpAccessToken(bearer)) {
+      const onMcp = this.reflector.getAllAndOverride<boolean | undefined>(MCP_CREDENTIAL_KEY, [
+        ctx.getHandler(),
+        ctx.getClass(),
+      ]);
+      if (onMcp === true) {
+        ctx.switchToHttp().getRequest<{ user?: unknown }>().user = null;
+        return true;
+      }
+      throw new UnauthorizedException('This token only works with the assistant connector.');
+    }
+    if (bearer !== null && looksLikeMcpCallCredential(bearer)) {
+      const req = ctx.switchToHttp().getRequest<{
+        method?: string;
+        headers?: Record<string, unknown>;
+        socket?: { remoteAddress?: string };
+        user?: unknown;
+      }>();
+      // Only this process makes these calls, over loopback. From anywhere
+      // else the credential is refused outright, however well signed.
+      if (!isLoopbackAddress(req.socket?.remoteAddress)) throw new UnauthorizedException();
+      const routeAllowed =
+        this.reflector.getAllAndOverride<boolean | undefined>(MCP_READABLE_KEY, [
+          ctx.getHandler(),
+          ctx.getClass(),
+        ]) === true;
+      if (!routeAllowed && isPublic) {
+        // A public route answers it as signed out, like a bad key.
+        req.user = null;
+        return true;
+      }
+      const mcpCall = this.mcpCall;
+      if (!mcpCall) throw new UnauthorizedException();
+      req.user = await runAsSystem('auth-sync', () =>
+        mcpCall.resolve(bearer, {
+          routeAllowed,
+          method: req.method ?? 'GET',
+          host: currentHost()?.host ?? forwardedHost(req),
+        }),
+      );
+      return true;
+    }
+
+    if (bearer !== null && looksLikeAiCallCredential(bearer)) {
+      const req = ctx.switchToHttp().getRequest<{
+        method?: string;
+        headers?: Record<string, unknown>;
+        socket?: { remoteAddress?: string };
+        user?: unknown;
+      }>();
+      // The portal's own assistant, calling its read routes over loopback.
+      // Refused from anywhere else, and on anything not marked readable.
+      if (!isLoopbackAddress(req.socket?.remoteAddress)) throw new UnauthorizedException();
+      const routeAllowed =
+        this.reflector.getAllAndOverride<boolean | undefined>(MCP_READABLE_KEY, [
+          ctx.getHandler(),
+          ctx.getClass(),
+        ]) === true;
+      if (!routeAllowed && isPublic) {
+        req.user = null;
+        return true;
+      }
+      const aiCall = this.aiCall;
+      if (!aiCall) throw new UnauthorizedException();
+      req.user = await runAsSystem('auth-sync', () =>
+        aiCall.resolve(bearer, {
+          routeAllowed,
+          method: req.method ?? 'GET',
+          host: currentHost()?.host ?? forwardedHost(req),
+        }),
+      );
       return true;
     }
 
@@ -271,6 +368,29 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
    * issued may be honored on a name the org controls. Unsafe methods must
    * come from a page of this exact host.
    */
+  /**
+   * An assistant credential, and nothing else beside it. Only the shape of
+   * the bearer is checked here (the real check comes later), so any other
+   * credential in the same request sends it down the custom-host branch,
+   * which refuses it. Otherwise a made-up `ggo_` value could be used to
+   * skip that branch while an Esri token signs the request in.
+   */
+  private presentsAssistantCredential(ctx: ExecutionContext): boolean {
+    const b = readBearer(ctx);
+    if (b === null || !(looksLikeMcpAccessToken(b) || looksLikeMcpCallCredential(b))) return false;
+    const req = ctx.switchToHttp().getRequest<{
+      headers?: Record<string, unknown>;
+      query?: Record<string, unknown>;
+      body?: unknown;
+    }>();
+    const cookie = req.headers?.['cookie'];
+    return !(
+      req.headers?.['x-esri-authorization'] !== undefined ||
+      presentedEsriToken(req) !== undefined ||
+      (typeof cookie === 'string' && /(?:^|[;\s])(?:__Secure-)?(?:next-auth|authjs)\./.test(cookie))
+    );
+  }
+
   private async authenticateCustomHost(ctx: ExecutionContext, isPublic: boolean): Promise<boolean> {
     const at = currentHost();
     const req = ctx.switchToHttp().getRequest<{

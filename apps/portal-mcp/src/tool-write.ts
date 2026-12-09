@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * The two tools that change portal state. Both are hidden and refused
+ * The tools that change portal state. Both are hidden and refused
  * unless the operator sets GRATIS_MCP_ALLOW_WRITES=1 (safety.ts), and
  * portal-api refuses them for a read-only API key regardless.
  */
@@ -15,7 +15,15 @@ import {
   toAppendFeatures,
   type GeoJsonFeatureInput,
 } from './geojson-layer.js';
+import {
+  OSM_QUERY_MAX_CONDITIONS,
+  OSM_QUERY_MAX_FEATURES,
+  OSM_QUERY_MAX_PRESETS,
+  clientRejectOsmQuery,
+  type OsmQueryArgs,
+} from './osm-query.js';
 import { defineTool } from './registry.js';
+import { osmTagFilter } from './tool-osm.js';
 import { toContent, toUntrustedContent, type ToolResult } from './results.js';
 import { assertAccessAllowed, wrapUntrusted } from './safety.js';
 
@@ -62,6 +70,77 @@ export const runPortalTool = defineTool({
       parameters: args.parameters ?? {},
     });
     return toUntrustedContent('gratisgis:run_tool', out);
+  },
+});
+
+export const saveOsmQueryAsLayer = defineTool({
+  name: 'save_osm_query_as_layer',
+  title: 'Save an OpenStreetMap query as a layer',
+  description:
+    'Run an OpenStreetMap query on the portal and save the result as a new private data layer in ' +
+    'one step (POST /api/osm/save-as-data-layer), without sending any features through you. Use ' +
+    'this instead of query_osm followed by create_data_layer_from_geojson. The query takes the ' +
+    'same fields as query_osm (bbox is required, at most 1 square degree; presetIds or ' +
+    'anchorPresetId + conditions; limit up to the query_osm cap). Refuses a query that matches ' +
+    'nothing. Returns {itemId, layerId, inserted, truncated, url}. The layer is private to the ' +
+    'caller and carries the OpenStreetMap (ODbL) credit in its description. Requires a ' +
+    'non-read-only API key and GRATIS_MCP_ALLOW_WRITES=1.',
+  input: z.object({
+    title: z.string().min(1).max(200).describe('Title of the new layer.'),
+    description: z.string().max(3500).optional(),
+    query: z.object({
+      bbox: z
+        .array(z.number())
+        .length(4)
+        .describe('Required WGS84 [west, south, east, north]. Max area 1 square degree.'),
+      mode: z.enum(['presets', 'relational']).optional(),
+      presetIds: z.array(z.string().min(1).max(120)).max(OSM_QUERY_MAX_PRESETS).optional(),
+      tagFilters: z.array(osmTagFilter).max(20).optional(),
+      anchorPresetId: z.string().min(1).max(120).optional(),
+      conditions: z
+        .array(
+          z.object({
+            presetId: z.string().min(1).max(120),
+            distanceMeters: z.number().positive().max(50_000),
+            tagFilters: z.array(osmTagFilter).max(10).optional(),
+          }),
+        )
+        .max(OSM_QUERY_MAX_CONDITIONS)
+        .optional(),
+      negations: z
+        .array(
+          z.object({
+            presetId: z.string().min(1).max(120),
+            distanceMeters: z.number().positive().max(50_000),
+          }),
+        )
+        .max(OSM_QUERY_MAX_CONDITIONS)
+        .optional(),
+      limit: z.number().int().min(1).max(OSM_QUERY_MAX_FEATURES).optional(),
+    }),
+  }),
+  write: true,
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: true,
+  },
+  async run({ portal }, args) {
+    const q = args.query;
+    const reject = clientRejectOsmQuery(q as unknown as OsmQueryArgs);
+    if (reject) throw new Error(reject);
+    const out = await portal.post('/api/osm/save-as-data-layer', {
+      title: args.title,
+      ...(args.description ? { description: args.description } : {}),
+      query: q,
+    });
+    const rec = (typeof out === 'object' && out !== null ? out : {}) as Record<string, unknown>;
+    const itemId = typeof rec.itemId === 'string' ? rec.itemId : undefined;
+    return toUntrustedContent('gratisgis:save_osm_query_as_layer', {
+      ...rec,
+      ...(itemId ? { url: await portal.webUrl(`/items/${itemId}`) } : {}),
+    });
   },
 });
 
@@ -214,8 +293,10 @@ export const createDataLayerFromGeojson = defineTool({
       ),
     );
 
+    const url = await portal.webUrl(`/items/${itemId}`);
     const summary = {
       itemId,
+      ...(url ? { url } : {}),
       layerId: layerKey,
       created,
       inserted: outcome.inserted,

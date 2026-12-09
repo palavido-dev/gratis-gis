@@ -119,4 +119,9 @@ export const SAMPLE_PAYLOADS: { [K in NotificationType]?: unknown } = {
     failures: 3,
     error: 'The server answered 503.',
   },
+  assistant_connected: {
+    clientName: 'Claude',
+    connectedAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    scopes: 'read',
+  },
 };

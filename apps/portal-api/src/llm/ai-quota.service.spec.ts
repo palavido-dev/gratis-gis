@@ -86,13 +86,13 @@ describe('AiQuotaService', () => {
               orgId: string;
               userId: string;
               day: Date;
-              calls: { gt: number };
+              calls: { gte: number };
             };
             data: { calls: { decrement: number } };
           }) => {
             const k = keyOf(where.orgId, where.userId, where.day);
             const cur = rows.get(k) ?? 0;
-            if (cur > where.calls.gt) {
+            if (cur >= where.calls.gte) {
               rows.set(k, Math.max(0, cur - data.calls.decrement));
               return { count: 1 };
             }
@@ -170,5 +170,28 @@ describe('AiQuotaService', () => {
     await expect(service.consume(authUser())).rejects.toMatchObject({
       status: 429,
     });
+  });
+
+  it('reserves a whole turn up front, gives back what it did not use, refuses when the day cannot cover one', async () => {
+    process.env.PORTAL_AI_USER_DAILY_CALL_LIMIT = '8';
+    process.env.PORTAL_AI_ORG_DAILY_CALL_LIMIT = '0';
+    process.env.PORTAL_AI_USER_MINUTE_CALL_LIMIT = '0';
+    const { service, rows } = setup();
+    await service.reserveTurn(authUser(), 6);
+    expect([...rows.values()]).toEqual([6]);
+    await service.releaseCalls(authUser(), 4);
+    expect([...rows.values()]).toEqual([2]);
+    await service.reserveTurn(authUser(), 6);
+    await expect(service.reserveTurn(authUser(), 6)).rejects.toBeInstanceOf(HttpException);
+    // The refused reservation left nothing behind.
+    expect([...rows.values()]).toEqual([8]);
+  });
+
+  it('counts a turn as one hit on the minute window', async () => {
+    process.env.PORTAL_AI_USER_MINUTE_CALL_LIMIT = '2';
+    const { service } = setup();
+    await service.reserveTurn(authUser(), 6);
+    await service.reserveTurn(authUser(), 6);
+    await expect(service.reserveTurn(authUser(), 6)).rejects.toBeInstanceOf(HttpException);
   });
 });

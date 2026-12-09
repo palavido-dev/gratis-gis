@@ -41,6 +41,10 @@ const RULES: Record<string, Rule> = {
   'geocoder/geocoder-admin.controller.ts': { kind: 'operator' },
   'routing/routing-admin.controller.ts': { kind: 'operator' },
   'feedback/feedback-admin.controller.ts': { kind: 'operator' },
+  'oauth/oauth-consent.controller.ts': {
+    kind: 'org',
+    why: "assistant connections and the on/off setting belong to the signed-in admin's own organization and address",
+  },
   'storage/storage-usage.controller.ts': {
     kind: 'org',
     why: "reads the signed-in admin's own organization's storage usage",

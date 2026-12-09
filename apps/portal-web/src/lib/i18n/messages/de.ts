@@ -4313,6 +4313,10 @@ export const de: Partial<CatalogShape> = {
     customConsentUnavailable:
       'Die Anmeldung unter dieser Adresse ist nicht verfügbar. Gehen Sie zurück und nutzen Sie die eigene Adresse dieser Organisation.',
     customConsentFailed: 'Das hat nicht geklappt. Versuchen Sie es noch einmal von der Adresse aus, bei der Sie begonnen haben.',
+    customConsentSigningIn: 'Sie werden angemeldet …',
+    customConsentSignInTitle: 'Anmelden, um zu {host} fortzufahren',
+    customConsentSignInBody: 'Sie kommen von {host}. Melden Sie sich hier an, um das Konto dieser Organisation dort zu verwenden.',
+    customConsentSignInButton: 'Anmelden',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {
@@ -5268,6 +5272,21 @@ export const de: Partial<CatalogShape> = {
     errConfigLocked:
       'KI-Anbietereinstellungen sind auf diesem öffentlichen Testportal gesperrt.',
     featuresHeading: "KI-Funktionen",
+    assistantHeading: "Datenassistent",
+    assistantIntro: "Ermöglicht Fragen zu einer Ebene in einfachen Worten. Das Modell findet die Antwort mit denselben schreibgeschützten Werkzeugen wie ein KI-Connector, im Namen der fragenden Person, und sieht nur, was diese sehen darf. Es nutzt den oben genannten Anbieter und zählt gegen dessen Kontingent. Standardmäßig aus.",
+    assistantEnable: "Datenassistent für diese Organisation einschalten",
+    assistantOperatorLocked: "Der Serverbetreiber hat den Datenassistenten für die gesamte Installation ausgeschaltet.",
+    assistantNeedProvider: "Verbinden Sie zuerst oben einen Anbieter.",
+    assistantTools: "Dieses Modell kann Werkzeuge aufrufen",
+    assistantToolsDefault: "Standard für diesen Anbieter verwenden",
+    assistantToolsYes: "Ja, es kann",
+    assistantToolsNo: "Nein, es kann nicht",
+    assistantToolsHelp: "Gehostete Modelle können das. Viele lokale Modelle nicht. Ohne Werkzeuge greifen Fragen auf die ältere Antwort anhand einer kleinen Stichprobe von Zeilen zurück.",
+    assistantContext: "Kontextgröße in Token",
+    assistantContextHelp: "Für ein lokales Modell. Ein kleineres Fenster liefert kürzere Werkzeugergebnisse. Leer lassen für 8192.",
+    assistantSave: "Assistenteneinstellungen speichern",
+    assistantSaved: "Gespeichert.",
+    assistantSaveError: "Die Assistenteneinstellungen konnten nicht gespeichert werden.",
     featureBuild: "Aus einer Beschreibung erstellen",
     featureDraft: "Entwurf für ein Element",
     featureAsk: "Eine Ebene befragen",

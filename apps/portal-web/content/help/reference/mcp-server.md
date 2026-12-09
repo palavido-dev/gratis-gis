@@ -41,6 +41,33 @@ works even without a key):
 - **read_layer_features**: the first features of a data layer
   as GeoJSON, capped per call (100 by default) so a large layer
   doesn't fill the model's context window.
+- **describe_layer**: what a data layer holds: its fields and
+  their types, allowed values, how many features you can see,
+  and its extent. The AI client calls this before asking
+  questions of a layer, so it uses real field names.
+- **query_features**: rows from a layer, filtered by field
+  values, area, or text, and sorted. Short by default (50 rows,
+  no shapes); the answer says when there are more and how many.
+- **aggregate_features**: counts, totals, averages, smallest and
+  largest, grouped by a field if you like. "How many parcels
+  over 5 acres in Elkins?" is one call, computed by the portal
+  without sending the rows.
+- **find_features**: find a feature by a name or id, anywhere
+  in the layer.
+- **get_feature**: one feature in full, with its related records.
+- **describe_map**: which layers a saved map draws, from which
+  data, with which filters.
+- **geocode**: turn an address or place name into a point,
+  using the portal's own geocoder.
+- **isochrone**: the area you can reach from a point in a given
+  number of minutes by car, bike or on foot, when the portal
+  has travel time set up.
+- **whats_here**: what is at a place, across many layers in one
+  question. Give a point and a distance, a shape, or a travel
+  time, and a map (or a list of layers), and it counts what is
+  inside for each layer, with the same access limits you have.
+- **list_tools_for_layer**: the saved portal tools that can run
+  on a given layer, so the AI client can pick one for **run_tool**.
 - **search_catalog**: search the portal's **public** OGC API
   Records catalog (`/api/public/ogc/collections/catalog/items`)
   by free text, item type, and optional bounding box. Returns
@@ -60,6 +87,10 @@ flag):
 
 - **run_tool**: run an existing portal tool item by id with
   the same inputs the browser uses.
+- **save_osm_query_as_layer**: run an OpenStreetMap query on
+  the portal and keep the result as a new private data layer,
+  without the AI client having to pass the features back in.
+  Same area and size limits as **query_osm**.
 - **create_data_layer_from_geojson**: create a private data
   layer from a GeoJSON FeatureCollection (thin facade over
   item create plus feature append). Sharing it with the org
@@ -71,6 +102,11 @@ written by other people, and an AI client reading them can be
 steered by text inside them. The server marks every such
 result as untrusted data and keeps write tools off unless you
 turn them on. A read-only key remains the safest setup.
+
+Every answer is worked out by the portal for the person whose
+key it is, so a geographic limit or a "see only your own rows"
+share applies to the counts and totals too. Provider keys for
+imagery basemaps are never sent to the AI client.
 
 Anything the bearer token can't do via the regular HTTP API,
 the MCP server can't do either.
@@ -133,8 +169,11 @@ A few realistic prompts that work today, given a connected
 portal:
 
 - "What data layers do I have access to?"
-- "Show me the first 200 features from the `parcels` layer
-  near Charleston, WV."
+- "How many parcels over 5 acres are in Elkins, and what is
+  their total area?"
+- "Which three owners hold the most acres in the `parcels`
+  layer?"
+- "Find the parcel owned by Smith and tell me its zone."
 - "Find all maps in my portal with `flood` in the title."
 - "Search the public catalog for flood maps near Charleston."
 - "Query OSM for gas stations inside this downtown bbox."

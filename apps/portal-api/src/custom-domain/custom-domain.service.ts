@@ -307,10 +307,15 @@ export class CustomDomainService {
     this.record(me, 'domain.remove', id, 'succeeded', row.hostname);
   }
 
-  /** Sessions and codes made at an address end with the address. */
+  /** Sessions, codes and assistant connections made at an address end with the address. */
   private async endSigninsAt(orgId: string, hostname: string): Promise<void> {
     await this.prisma.customSession.deleteMany({ where: { orgId, hostname } });
     await this.prisma.customLoginCode.deleteMany({ where: { orgId, hostname } });
+    // A connection is bound to the exact address it was approved at. Its
+    // tokens and codes go with it (they cascade), so a name that is later
+    // added again does not bring old connections back to life.
+    await this.prisma.oauthGrant.deleteMany({ where: { orgId, hostname } });
+    await this.prisma.oauthPending.deleteMany({ where: { orgId, hostname } });
   }
 
   private record(me: AuthUser, what: string, id: string, outcome: 'succeeded' | 'failed', hostname?: string): void {

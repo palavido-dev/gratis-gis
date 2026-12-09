@@ -10,12 +10,13 @@
     "gratis-gis-mcp": "dist/index.js"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && pnpm run build:lib",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
     "lint": "eslint \"src/**/*.ts\"",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/*.spec.ts"
+    "test": "tsx --test src/*.spec.ts",
+    "build:lib": "tsc -p tsconfig.lib.json && node scripts/mark-lib-cjs.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -28,5 +29,18 @@
   },
   "engines": {
     "node": ">=20"
-  }
+  },
+  "main": "./dist-lib/lib.js",
+  "types": "./dist-lib/lib.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist-lib/lib.d.ts",
+      "default": "./dist-lib/lib.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "dist-lib"
+  ]
 }

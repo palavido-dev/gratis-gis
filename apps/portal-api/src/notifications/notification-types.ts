@@ -173,6 +173,15 @@ export const NOTIFICATION_TYPES: NotificationTypeMeta[] = [
     channels: ALL_CHANNELS,
     defaultByChannel: ALL_DEFAULT_ON,
   },
+  {
+    type: 'assistant_connected',
+    category: 'account',
+    label: 'An AI assistant was connected',
+    description:
+      'An AI assistant such as Claude or ChatGPT was connected to your account. Sent to you so you can disconnect it if it was not you.',
+    channels: ALL_CHANNELS,
+    defaultByChannel: ALL_DEFAULT_ON,
+  },
 ];
 
 /** Lookup by NotificationType. */

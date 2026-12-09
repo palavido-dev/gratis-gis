@@ -75,7 +75,8 @@ import type { GeoJsonGeometry } from '@gratis-gis/engine';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { ExpressionsService } from '../expressions/expressions.service.js';
 import type { ItemWithShares } from '../expressions/expression-data.js';
-import type { TileComputed } from '../engine/data-layer.js';
+import type { PageGeometryMode, TileComputed } from '../engine/data-layer.js';
+import { McpReadable } from '../auth/mcp-decorators.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { isValidNewFieldName, NEW_NAME_RULE, renameProblem, withFieldRenamed } from './field-rename.js';
@@ -941,6 +942,7 @@ export class DataLayerFeaturesController {
    */
   @GuestAllowed()
   @Get('features-page')
+  @McpReadable()
   async featuresPage(
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,
@@ -955,6 +957,8 @@ export class DataLayerFeaturesController {
     @Query('where') where?: string,
     @Query('via') viaRaw?: string,
     @Query('at') at?: string,
+    @Query('fields') fieldsRaw?: string,
+    @Query('geometry') geometryRaw?: string,
   ) {
     const { geoLimit, rowScope, isTable, layer } = await this.assertV3Layer(
       user,
@@ -962,6 +966,12 @@ export class DataLayerFeaturesController {
       layerId,
       'read',
     );
+    // Two optional trims for callers that pay per byte (an AI assistant
+    // reading the page into a context window). Both are validated by
+    // name: a misspelled field is a 400 that lists the real ones, not an
+    // empty column that reads as "no data".
+    const wantedFields = parsePageFields(layer, fieldsRaw);
+    const geometryMode = parsePageGeometry(geometryRaw);
 
     const opts: {
       bbox?: [number, number, number, number];
@@ -977,7 +987,9 @@ export class DataLayerFeaturesController {
       ownRowsOnly?: { userId: string };
       asOf?: Date;
       via?: EngineVia;
+      geometry?: PageGeometryMode;
     } = {};
+    if (geometryMode) opts.geometry = geometryMode;
     // #25: the attribute table joins the aggregate and the tile on
     // the relate. Same parse, same parent authorization, same engine
     // shape, so the three reads cannot disagree about what a relate
@@ -1046,7 +1058,8 @@ export class DataLayerFeaturesController {
       const geom = await this.resolveBoundaryGeometry(user, itemId, clip);
       if (geom) opts.boundaryClip = geom;
     }
-    return this.v3.pageFeatures(itemId, layerId, opts);
+    const page = await this.v3.pageFeatures(itemId, layerId, opts);
+    return wantedFields ? pickPageFields(page, wantedFields) : page;
   }
 
   /**
@@ -1066,6 +1079,7 @@ export class DataLayerFeaturesController {
    */
   @GuestAllowed()
   @Get('aggregate')
+  @McpReadable()
   async aggregate(
     @Req() req: Request,
     @Res() res: Response,
@@ -1101,9 +1115,7 @@ export class DataLayerFeaturesController {
       ...(parsed.bin ? [parsed.bin.field] : []),
     ]) {
       if (!schemaHasField(layer, name)) {
-        throw new BadRequestException(
-          `"${name}" is not a field on this layer.`,
-        );
+        throw new BadRequestException(unknownFieldMessage(layer, name));
       }
     }
 
@@ -1204,6 +1216,7 @@ export class DataLayerFeaturesController {
    */
   @GuestAllowed()
   @Get('features-search')
+  @McpReadable()
   async featuresSearch(
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,
@@ -1426,6 +1439,7 @@ export class DataLayerFeaturesController {
    *  hits this per-layer URL for v3 items, the same way v2 items use
    *  /items/:id/geojson. */
   @Get('geojson')
+  @McpReadable()
   // The server-side print reads layer data here (print-read-credential.ts).
   @GuestAllowed()
   @PrintReadable()
@@ -2501,6 +2515,7 @@ export class DataLayerFeaturesController {
    */
   @GuestAllowed()
   @Get('features/:fid/related')
+  @McpReadable()
   async related(
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,
@@ -2922,9 +2937,104 @@ function assertWhereFields(
 ): void {
   for (const name of whereFieldNames(where)) {
     if (!schemaHasField(layer, name)) {
-      throw new BadRequestException(`"${name}" is not a field on this layer.`);
+      throw new BadRequestException(unknownFieldMessage(layer, name));
     }
   }
+}
+
+/** The most field names an unknown-field error lists. */
+const FIELD_LIST_IN_ERROR_MAX = 60;
+
+/**
+ * The 400 text for a name that is not a field of the layer. It lists
+ * the real fields so a caller that guessed a name (an AI assistant, a
+ * script) can correct itself from the error alone instead of fetching
+ * the schema first. The sentence the older callers match on is kept
+ * verbatim at the front.
+ */
+function unknownFieldMessage(
+  layer: { fields?: Array<{ name: string }> } | undefined,
+  name: string,
+): string {
+  const names = (layer?.fields ?? []).map((f) => f.name);
+  if (names.length === 0) return `"${name}" is not a field on this layer.`;
+  const shown = names.slice(0, FIELD_LIST_IN_ERROR_MAX).join(', ');
+  const more =
+    names.length > FIELD_LIST_IN_ERROR_MAX
+      ? `, and ${names.length - FIELD_LIST_IN_ERROR_MAX} more`
+      : '';
+  return `"${name}" is not a field on this layer. Fields: ${shown}${more}.`;
+}
+
+/** Columns every row carries besides the layer's own fields. */
+const PAGE_SYNTHETIC_FIELDS = [
+  '_global_id',
+  '_created_by',
+  '_created_at',
+  '_edited_by',
+  '_edited_at',
+] as const;
+
+/**
+ * `?fields=a,b`: the properties a features-page row should carry.
+ * Returns undefined when the parameter is absent (every property).
+ * `_global_id` always comes along; it is the row's identity.
+ */
+function parsePageFields(
+  layer: { fields?: Array<{ name: string }> },
+  raw: string | undefined,
+): string[] | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const wanted = [
+    ...new Set(
+      raw
+        .split(',')
+        .map((f) => f.trim())
+        .filter((f) => f.length > 0),
+    ),
+  ];
+  if (wanted.length === 0) return undefined;
+  if (wanted.length > 100) {
+    throw new BadRequestException('fields may name at most 100 fields.');
+  }
+  for (const name of wanted) {
+    if (
+      !(PAGE_SYNTHETIC_FIELDS as readonly string[]).includes(name) &&
+      !schemaHasField(layer, name)
+    ) {
+      throw new BadRequestException(unknownFieldMessage(layer, name));
+    }
+  }
+  if (!wanted.includes('_global_id')) wanted.push('_global_id');
+  return wanted;
+}
+
+/** `?geometry=`: none (the default), centroid, bbox or full. */
+function parsePageGeometry(
+  raw: string | undefined,
+): PageGeometryMode | undefined {
+  if (raw === undefined || raw === '' || raw === 'none') return undefined;
+  if (raw === 'centroid' || raw === 'bbox' || raw === 'full') return raw;
+  throw new BadRequestException(
+    'geometry must be one of: none, centroid, bbox, full.',
+  );
+}
+
+/** Keep only the named properties on each row of a features-page result. */
+function pickPageFields<
+  P extends { features: Array<{ properties: Record<string, unknown> }> },
+>(page: P, fields: string[]): P {
+  return {
+    ...page,
+    features: page.features.map((f) => ({
+      ...f,
+      properties: Object.fromEntries(
+        fields
+          .filter((name) => name in f.properties)
+          .map((name) => [name, f.properties[name]]),
+      ),
+    })),
+  };
 }
 
 function schemaHasField(

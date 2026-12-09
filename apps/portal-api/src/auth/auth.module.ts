@@ -8,6 +8,8 @@ import { AuthSyncService } from './auth-sync.service.js';
 import { ApiKeyService } from './api-key.service.js';
 import { ApiKeysController } from './api-keys.controller.js';
 import { EsriTokenService } from './esri-token.service.js';
+import { McpCallCredentialService } from './mcp-call-credential.service.js';
+import { AiCallCredentialService } from './ai-call-credential.service.js';
 import { PrintReadCredentialService } from './print-read-credential.service.js';
 
 /**
@@ -35,8 +37,10 @@ import { PrintReadCredentialService } from './print-read-credential.service.js';
     AuthSyncService,
     ApiKeyService,
     PrintReadCredentialService,
+    McpCallCredentialService,
+    AiCallCredentialService,
     EsriTokenService,
   ],
-  exports: [AuthSyncService, ApiKeyService, PrintReadCredentialService, EsriTokenService],
+  exports: [AuthSyncService, ApiKeyService, PrintReadCredentialService, McpCallCredentialService, AiCallCredentialService, EsriTokenService],
 })
 export class AuthModule {}

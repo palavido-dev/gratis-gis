@@ -12,6 +12,10 @@ import {
 } from '@nestjs/throttler';
 
 import { looksLikePrintReadCredential } from '../auth/print-read-credential.js';
+import { looksLikeMcpCallCredential } from '../auth/mcp-call-credential.js';
+import { McpCallCredentialService } from '../auth/mcp-call-credential.service.js';
+import { looksLikeAiCallCredential } from '../auth/ai-call-credential.js';
+import { AiCallCredentialService } from '../auth/ai-call-credential.service.js';
 import { PrintReadCredentialService } from '../auth/print-read-credential.service.js';
 import { isMultiTenant } from './tenancy.js';
 
@@ -81,6 +85,24 @@ function signedIn(req: ThrottledRequest): { id: string; orgId: string } | null {
   return { id, orgId };
 }
 
+/** `mcp:<person>` for a validly signed assistant call credential, else null. */
+export function assistantTrackerKey(
+  req: { headers?: Record<string, unknown> },
+  mcpCall: Pick<McpCallCredentialService, 'signedUserId'> | undefined,
+  aiCall?: Pick<AiCallCredentialService, 'signedUserId'>,
+): string | null {
+  const raw = req.headers?.authorization;
+  if (typeof raw !== 'string') return null;
+  const token = raw.slice('bearer '.length).trim();
+  if (aiCall && looksLikeAiCallCredential(token)) {
+    const aiUid = aiCall.signedUserId(token);
+    return aiUid === null ? null : `ai:${aiUid}`;
+  }
+  if (!mcpCall || !looksLikeMcpCallCredential(token)) return null;
+  const uid = mcpCall.signedUserId(token);
+  return uid === null ? null : `mcp:${uid}`;
+}
+
 /**
  * Runs before the auth guard. Exactly the stock guard with one
  * organization; with many, a request that carries a credential is
@@ -93,6 +115,8 @@ export class AddressThrottlerGuard extends ThrottlerGuard {
     @InjectThrottlerStorage() storage: ThrottlerStorage,
     reflector: Reflector,
     @Optional() private readonly printRead?: PrintReadCredentialService,
+    @Optional() private readonly mcpCall?: McpCallCredentialService,
+    @Optional() private readonly aiCall?: AiCallCredentialService,
   ) {
     super(options, storage, reflector);
   }
@@ -110,6 +134,15 @@ export class AddressThrottlerGuard extends ThrottlerGuard {
         ? async () => `print:${printUser}`
         : async (r, c) => `credentialed:${await byAddress(r, c)}`,
     });
+  }
+
+  /**
+   * Tool calls reach this process over loopback and carry a signed per-call
+   * credential, so each is counted against the person it is for, not the
+   * assistant vendor's address that every assistant user shares.
+   */
+  protected override async getTracker(req: Record<string, unknown>): Promise<string> {
+    return assistantTrackerKey(req as ThrottledRequest, this.mcpCall, this.aiCall) ?? (await super.getTracker(req));
   }
 
   /** The person a validly signed print credential is for, or null. */
@@ -130,6 +163,21 @@ export class AddressThrottlerGuard extends ThrottlerGuard {
 export class OrgThrottlerGuard extends ThrottlerGuard {
   /** The throttler name of an organization count in progress, by request. */
   private readonly orgCountName = new WeakMap<object, string>();
+
+  constructor(
+    @InjectThrottlerOptions() options: ThrottlerModuleOptions,
+    @InjectThrottlerStorage() storage: ThrottlerStorage,
+    reflector: Reflector,
+    @Optional() private readonly mcpCall?: McpCallCredentialService,
+    @Optional() private readonly aiCall?: AiCallCredentialService,
+  ) {
+    super(options, storage, reflector);
+  }
+
+  /** A public route answers an assistant's call as signed out; count the person anyway. */
+  protected override async getTracker(req: Record<string, unknown>): Promise<string> {
+    return assistantTrackerKey(req as ThrottledRequest, this.mcpCall, this.aiCall) ?? (await super.getTracker(req));
+  }
 
   protected override async shouldSkip(context: ExecutionContext): Promise<boolean> {
     if (!isMultiTenant() || context.getType() !== 'http') return true;

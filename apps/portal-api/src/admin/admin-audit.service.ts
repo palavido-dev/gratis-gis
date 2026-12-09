@@ -57,6 +57,9 @@ export const AUDIT_ACTIONS = [
   'export.ago.consent',
   'export.ago.run',
   'layer.attachments_delete',
+  'assistant.connect',
+  'assistant.disconnect',
+  'assistant.setting',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

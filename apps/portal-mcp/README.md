@@ -2,7 +2,7 @@
 
 A small [Model Context Protocol](https://modelcontextprotocol.io) server that
 exposes a GratisGIS portal to MCP clients (Claude Desktop, Cursor, custom
-agents). Connects over stdio. Five read tools, plus two write tools that are
+agents). Connects over stdio. Eleven read tools, plus two write tools that are
 off unless the operator turns them on (see
 [Read-only by default](#read-only-by-default)).
 
@@ -24,6 +24,37 @@ against any GratisGIS portal you can sign into.
 - `read_layer_features`: GeoJSON FeatureCollection for a `data_layer`,
   geometry included, capped per call (default 100) so a large layer cannot
   exhaust the model context.
+- `describe_layer`: what a data layer holds before you query it: geometry
+  type, a live feature count (under the caller's own limits), extent, and
+  every field with type, label and pick-list values, plus related tables.
+- `query_features`: rows from a layer, filtered (`where`, the portal's
+  filter shape: `combinator` and `clauses` with ten operators), by `bbox`,
+  free text, sorted, limited to chosen `fields`, as of a past instant
+  (`at`). Default 50 rows, no geometry; ask for `centroid`, `bbox` or
+  `full` geometry. Reports `truncated` and, when truncated, the real total.
+- `aggregate_features`: count, countDistinct, sum, avg, min, max, wavg,
+  area and length, optionally grouped, filtered, binned into a histogram,
+  and as of a past instant. One call answers "how many" and "by county"
+  without reading rows.
+- `find_features`: find a feature anywhere in a layer by a piece of text,
+  with a point on each hit.
+- `get_feature`: one feature by id, with geometry and, on request, its
+  related records.
+- `describe_map`: a saved map's layers, their source data layers, filters
+  and basemap, in a few hundred tokens instead of the raw blob.
+- `geocode`: an address or place name to coordinates, through the portal's
+  own geocoder (`geocoding_service` item; the first readable one unless you
+  name it).
+- `isochrone`: the area reachable from a point in 1 to 4 trip times (up to
+  60 minutes; drive, bicycle or walk), from the portal's routing engine.
+  Needs routing to be set up on the portal.
+- `whats_here`: one call that summarises many layers for one place: a
+  point and radius, a shape, or a drive-time area, across every data layer
+  a map draws or a list of layers. Counts by default; sum, average, area
+  and length work too. Each layer is read as the caller, so geographic
+  limits and own-rows scope apply, also with a read-only API key.
+- `list_tools_for_layer`: the portal's saved Tool items that can take a
+  given layer, with their parameters, so `run_tool` is discoverable.
 - `search_catalog`: public OGC API Records catalog via
   `GET /api/public/ogc/collections/catalog/items`. Filter with `q`,
   `type`, and optional WGS84 `bbox`. Caps: limit default 25 / max 100;
@@ -46,6 +77,13 @@ POSTs.
 
 - `run_tool`: execute a Tool recipe (`POST /api/tools/:id/run`). Use
   `get_item` first to discover `data.action.parameters`.
+- `save_osm_query_as_layer`: run an OpenStreetMap query on the portal and
+  save the result as a new private data layer in one step
+  (`POST /api/osm/save-as-data-layer` with a `query`), so nothing is
+  re-typed through the model. Same bbox and feature caps as `query_osm`;
+  refuses a query that matches nothing; adds the OpenStreetMap credit to the
+  layer description. Use this instead of `query_osm` plus
+  `create_data_layer_from_geojson`.
 - `create_data_layer_from_geojson`: create a v3 `data_layer` from GeoJSON
   features, or append into an existing `itemId`. Feature `id` values that
   are UUIDs become idempotent `globalId`s. Batches of at most 5000. If a
@@ -70,6 +108,12 @@ release version from `package.json`.
 Tool names, inputs and result shapes are versioned public surface (see
 `docs/VERSIONING.md`). The item type list in `src/item-types.ts` is a copy
 of `packages/shared-types`; `item-types.spec.ts` fails when they differ.
+
+Every query tool goes through the same portal-api routes the web app uses,
+so a person's geographic limit, boundary clip and own-rows scope apply to the
+answer. Results name the item's portal page in `url`. Provider keys the
+portal fills into keyed basemaps (`resolvedTileUrl`, `resolvedStyleUrl`) are
+stripped from every response before a tool sees it.
 
 Optional `GRATIS_GIS_WEB_URL` is the portal's web address, used for links in
 results. Unset, the server reads it from `/api/portal-info`.

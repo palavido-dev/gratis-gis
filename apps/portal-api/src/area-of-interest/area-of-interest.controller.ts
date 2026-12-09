@@ -4,13 +4,16 @@ import {
   Controller,
   HttpException,
   HttpStatus,
+  Optional,
   Post,
   Req,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 
+import { McpCallCredentialService } from '../auth/mcp-call-credential.service.js';
 import { Public } from '../auth/public.decorator.js';
+import { assistantTrackerKey } from '../common/tenant-throttler.guard.js';
 import { AreaOfInterestService } from './area-of-interest.service.js';
 
 /** New shapes one address may register in a day. A person drawing makes tens. */
@@ -74,7 +77,10 @@ function approxBytes(body: unknown): number {
 export class AreaOfInterestController {
   private readonly budget = new DailyBudget();
 
-  constructor(private readonly areas: AreaOfInterestService) {}
+  constructor(
+    private readonly areas: AreaOfInterestService,
+    @Optional() private readonly mcpCall?: McpCallCredentialService,
+  ) {}
 
   /**
    * Resolve an area for What's Here (#796) and return the id the
@@ -102,8 +108,11 @@ export class AreaOfInterestController {
   @Public()
   @Throttle({ default: { ttl: 60_000, limit: 60 } })
   @Post()
-  register(@Body() body: unknown, @Req() req: { ip?: string }) {
-    if (!this.budget.take(req.ip ?? 'unknown', approxBytes(body))) {
+  register(@Body() body: unknown, @Req() req: { ip?: string; headers?: Record<string, unknown> }) {
+    // An assistant's call is counted against the person it is for: its address
+    // is the AI vendor's, shared by everyone who uses that assistant.
+    const who = assistantTrackerKey(req, this.mcpCall) ?? req.ip ?? 'unknown';
+    if (!this.budget.take(who, approxBytes(body))) {
       throw new HttpException(
         'Too many areas from this address today. Try again tomorrow.',
         HttpStatus.TOO_MANY_REQUESTS,

@@ -4454,6 +4454,10 @@ export const en = {
     customConsentUnavailable:
       'Signing in at that address is not available. Go back and use this organization\'s own address.',
     customConsentFailed: 'That did not work. Try again from the address you started at.',
+    customConsentSigningIn: 'Signing you in…',
+    customConsentSignInTitle: 'Sign in to continue to {host}',
+    customConsentSignInBody: "You came from {host}. Sign in here to use this organization's account there.",
+    customConsentSignInButton: 'Sign in',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {
@@ -5500,6 +5504,21 @@ export const en = {
     errConfigLocked:
       'AI provider settings are locked on this public-testing portal.',
     featuresHeading: "AI features",
+    assistantHeading: "Data assistant",
+    assistantIntro: "Lets people ask questions about a layer in plain words. The model looks the answer up with the same read-only tools an AI connector uses, as the person asking, so it only sees what they can see. It uses the provider above and counts against its allowance. Off by default.",
+    assistantEnable: "Turn on the data assistant for this organization",
+    assistantOperatorLocked: "The server operator has turned the data assistant off for this whole deployment.",
+    assistantNeedProvider: "Connect a provider above first.",
+    assistantTools: "This model can call tools",
+    assistantToolsDefault: "Use the default for this provider",
+    assistantToolsYes: "Yes, it can",
+    assistantToolsNo: "No, it cannot",
+    assistantToolsHelp: "Hosted models can. Many local models cannot. When tools are off, questions fall back to the older answer based on a small sample of rows.",
+    assistantContext: "Context size in tokens",
+    assistantContextHelp: "For a local model. A smaller window gets shorter tool results. Leave empty for 8192.",
+    assistantSave: "Save assistant settings",
+    assistantSaved: "Saved.",
+    assistantSaveError: "Could not save the assistant settings.",
     featureBuild: "Build from a description",
     featureDraft: "Draft for an item",
     featureAsk: "Ask a layer",

@@ -2,7 +2,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 
-import { runAsOrg } from '../common/tenant-context.js';
+import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
+import { resolveOauthCtx } from './oauth-address.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   ACCESS_TTL_S,
@@ -14,6 +15,7 @@ import {
   SCOPE_READ,
   UNUSED_CLIENT_TTL_S,
   looksLikeChallenge,
+  labelClient,
   looksLikeHandle,
   looksLikeVerifier,
   mcpResourceOf,
@@ -552,6 +554,103 @@ export class OauthService {
     if (u.orgRole === 'guest') return false;
     if (u.autoDisableAt !== null && u.autoDisableAt.getTime() <= this.now().getTime() && u.orgRole !== 'admin') return false;
     return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Where a request landed, and the lists and switches the settings pages use
+
+  private soleOrgCache: { at: number; id: string | null } | undefined;
+
+  private async soleOrg(): Promise<string | null> {
+    const hit = this.soleOrgCache;
+    if (hit && Date.now() - hit.at < 30_000) return hit.id;
+    const rows = await runAsSystem(
+      'oauth-single-org',
+      async () => await this.prisma.organization.findMany({ select: { id: true }, take: 2 }),
+    );
+    const id = rows.length === 1 ? (rows[0]?.id ?? null) : null;
+    this.soleOrgCache = { at: Date.now(), id };
+    return id;
+  }
+
+  /** The org and exact address a request was sent to, or null when this address offers no connections. */
+  async ctxFor(req: { headers?: Record<string, unknown> }): Promise<OauthCtx | null> {
+    return await resolveOauthCtx(req, () => this.soleOrg());
+  }
+
+  /** The one connector address to paste into an assistant. */
+  connectorUrl(ctx: OauthCtx): string {
+    return mcpResourceOf(ctx.issuer);
+  }
+
+  async setEnabled(ctx: OauthCtx, on: boolean): Promise<void> {
+    await this.inOrg(ctx, async () => {
+      await this.prisma.organization.updateMany({ where: { id: ctx.orgId }, data: { mcpEnabled: on } });
+      if (!on) {
+        // Turning it off ends every connection now, not at the next refresh.
+        const grants = await this.prisma.oauthGrant.findMany({ where: { orgId: ctx.orgId, revokedAt: null } });
+        for (const g of grants) await this.revokeGrantRows(ctx, g.id);
+      }
+    });
+  }
+
+  /** Live connections at this org's address: one person's, or everyone's (admin). */
+  async listConnections(ctx: OauthCtx, opts: { userId?: string }) {
+    return await this.inOrg(ctx, async () => {
+      const rows = await this.prisma.oauthGrant.findMany({
+        where: { orgId: ctx.orgId, revokedAt: null, ...(opts.userId ? { userId: opts.userId } : {}) },
+        include: { client: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      const people = opts.userId
+        ? []
+        : await this.prisma.user.findMany({
+            where: { orgId: ctx.orgId, id: { in: rows.map((r) => r.userId) } },
+            select: { id: true, username: true, fullName: true },
+          });
+      return rows.map((r) => {
+        const label = labelClient(r.client.redirectUris);
+        const who = people.find((u) => u.id === r.userId);
+        return {
+          id: r.id,
+          clientName: label.known ?? r.client.name,
+          verified: label.known !== null,
+          redirectHosts: label.hosts,
+          scopes: r.scopes,
+          hostname: r.hostname,
+          createdAt: r.createdAt,
+          lastUsedAt: r.lastUsedAt,
+          ...(who ? { person: who.fullName || who.username, personId: who.id } : {}),
+        };
+      });
+    });
+  }
+
+  /** End one connection. A person may end their own; pass `anyone` for an admin. Returns whether one ended. */
+  async endConnection(ctx: OauthCtx, grantId: string, who: { userId: string; anyone: boolean }): Promise<boolean> {
+    if (!UUID.test(grantId)) return false;
+    return await this.inOrg(ctx, async () => {
+      const g = await this.prisma.oauthGrant.findFirst({
+        where: { id: grantId, orgId: ctx.orgId, revokedAt: null },
+      });
+      if (!g || (!who.anyone && g.userId !== who.userId)) return false;
+      await this.revokeGrantRows(ctx, g.id);
+      return true;
+    });
+  }
+
+  /** What the consent page shows, with the client's name only as the portal can vouch for it. */
+  async consentView(ctx: OauthCtx, handle: unknown) {
+    const p = await this.describePending(ctx, handle);
+    if (p === null) return null;
+    const label = labelClient(p.redirectUris);
+    return {
+      clientName: label.known ?? p.clientName,
+      verified: label.known !== null,
+      loopbackOnly: label.loopbackOnly,
+      redirectHosts: label.hosts,
+      scopes: p.scopes,
+    };
   }
 
   /** Housekeeping, run per org by the sweeper: drop what can no longer be used. */

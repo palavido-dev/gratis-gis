@@ -376,6 +376,9 @@ export interface TileResult {
  * Named rather than inlined because two reads take it now, the
  * aggregate and the tile, and they have to mean the same thing.
  */
+/** Which geometry `pageFeatures` attaches to each row, when asked. */
+export type PageGeometryMode = 'centroid' | 'bbox' | 'full';
+
 export interface AggregateVia {
   myField: string;
   parentField: string;
@@ -3187,8 +3190,22 @@ export class DataLayerEngine {
      * FeaturesController.resolveVia.
      */
     via?: AggregateVia;
+    /**
+     * Geometry to attach to each returned row. Absent keeps the
+     * attribute-table contract (no geometry at all). `centroid` is a
+     * point guaranteed to lie on the feature (ST_PointOnSurface, the
+     * same one the search bar flies to), `bbox` the feature's envelope,
+     * `full` the geometry itself. Read in one lookup after the LIMIT,
+     * for the kept rows only, so asking for it costs a page-sized
+     * index probe and never touches the filtered scan above.
+     */
+    geometry?: PageGeometryMode;
   }): Promise<{
-    features: Array<{ id: string; properties: Record<string, unknown> }>;
+    features: Array<{
+      id: string;
+      properties: Record<string, unknown>;
+      geometry?: unknown;
+    }>;
     count: number;
     truncated: boolean;
   }> {
@@ -3469,11 +3486,55 @@ export class DataLayerEngine {
         created.set(c.entity, { by: c.created_by, at: c.created_at });
       }
     }
+    // Geometry for the kept rows, when the caller asked for it. A table
+    // sublayer has no geom column, so it is skipped rather than queried.
+    const geometries = new Map<string, unknown>();
+    if (args.geometry !== undefined && !args.isTable && kept.length > 0) {
+      const expr =
+        args.geometry === 'full'
+          ? Prisma.sql`geom`
+          : args.geometry === 'bbox'
+            ? Prisma.sql`ST_Envelope(geom)`
+            : Prisma.sql`ST_PointOnSurface(geom)`;
+      // This is a second statement, so a feature edited between the two
+      // could now sit outside the reader's geo limit or boundary clip.
+      // The same limits are therefore applied again to the geometry
+      // itself (inside the CASE: filtering rows would change which
+      // version is "latest"), and such a row gets a null geometry.
+      const limitGuard = Prisma.sql`TRUE ${
+        args.geoLimit !== undefined
+          ? geoLimitSql(args.geoLimit, 'geom', 'AND ')
+          : Prisma.empty
+      } ${
+        args.boundaryClip !== undefined
+          ? Prisma.sql`AND ST_Intersects(geom, ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(args.boundaryClip)}::text), 4326))`
+          : Prisma.empty
+      }`;
+      const geomRows = await this.prisma.$queryRaw<
+        Array<{ entity: string; g: string | null }>
+      >`
+        SELECT DISTINCT ON (entity)
+               entity,
+               CASE WHEN geom IS NOT NULL AND (${limitGuard})
+                    THEN ST_AsGeoJSON(${expr}, 6)::text END AS g
+        FROM observation
+        WHERE scope = ${scope}
+          AND valid_from <= ${asOf}
+          AND entity = ANY(${kept.map((r) => r.entity)}::uuid[])
+        ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
+      `;
+      for (const g of geomRows) {
+        geometries.set(g.entity, g.g ? (JSON.parse(g.g) as unknown) : null);
+      }
+    }
     return {
       features: kept.map((r) => {
         const c = created.get(r.entity);
         return {
           id: r.entity,
+          ...(geometries.has(r.entity)
+            ? { geometry: geometries.get(r.entity) }
+            : {}),
           properties: {
             ...(r.attrs ?? {}),
             _global_id: r.entity,
@@ -4142,21 +4203,15 @@ export class DataLayerEngine {
    *      configured searchable attributes) the match is narrowed to
    *      `attrs->>'field' ILIKE '%q%'` over just those fields, so a
    *      hit buried in an unrelated column (a legal description, a
-   *      note) doesn't surface. These arms are what
-   *      DataLayerSearchIndexService (data-layer/search-index.
-   *      service.ts) indexes: one partial trigram index per
-   *      searchable field, gin((attrs->>'<field>') gin_trgm_ops)
-   *      WHERE scope = '<scope>', built via the admin housekeeping
-   *      "Build search indexes" action. The planner serves the OR
-   *      as a BitmapOr of per-field index scans and re-checks the
-   *      whole-blob ILIKE on that small candidate set, so indexed
-   *      layers stop scanning the scope per keystroke. The index
-   *      expression mirrors this query's arms byte-for-byte; if
-   *      the SQL below changes shape, change the service's DDL in
-   *      lock-step or the indexes silently stop matching. Without
-   *      `fields` (or before an admin builds indexes) candidate
-   *      discovery scans the scope's rows: bearable on small
-   *      layers, slow on county scale.
+   *      note) doesn't surface. Candidates for these arms come from
+   *      feature_search (one row per feature and searchable field,
+   *      one shared trigram index on (scope, value), kept in step by
+   *      a trigger on observation; see DataLayerSearchIndexService)
+   *      once an admin has built the fill for every field passed.
+   *      The arms below still run on each candidate's latest row, so
+   *      the table only has to be a superset. Without `fields` (or
+   *      before the fill finishes) candidate discovery scans the
+   *      scope's rows: bearable on small layers, slow on county scale.
    *
    * Ghost-safety: the predicates discover CANDIDATE entities over
    * any version (that is where the per-field indexes plug in), the
@@ -4310,13 +4365,50 @@ export class DataLayerEngine {
     // makes the dropped pin sit on the parcel rather than off in a
     // notch. Table layers (geom NULL) yield null point + bbox and
     // the client shows the hit without a fly-to.
-    const rows = await this.prisma.$queryRaw<Row[]>`
-      WITH content_candidates AS (
+    // Candidate discovery. When every field the caller searches has a
+    // finished feature_search fill, the candidates come from that table:
+    // one shared trigram index keyed by (scope, value), which takes the
+    // place of a partial index per layer and field on `observation`.
+    // The table holds the latest value of each field, a superset of the
+    // true matches at worst (the trigger and the fill never leave a hole),
+    // and the re-check below decides against the layer's real latest row,
+    // so a stale extra row can only waste a probe. Without a finished
+    // fill (field not marked searchable, build still running, or no
+    // `fields`) the scan over the scope's rows is the fallback.
+    let useSearchTable = false;
+    if (fields.length > 0) {
+      const ready = await this.prisma.$queryRaw<Array<{ field: string }>>`
+        SELECT field FROM feature_search_field
+        WHERE scope = ${scope} AND ready_at IS NOT NULL
+      `;
+      const have = new Set(ready.map((r) => r.field));
+      useSearchTable = fields.every((f) => have.has(f));
+    }
+    const candidatePattern =
+      args.exact === true
+        ? `%${codeVariants(q)
+            .reduce((a, b) => (b.length < a.length ? b : a))
+            .replace(/\\/g, '\\\\')
+            .replace(/%/g, '\\%')
+            .replace(/_/g, '\\_')}%`
+        : pattern;
+    const candidates = useSearchTable
+      ? Prisma.sql`
+        SELECT DISTINCT entity
+        FROM feature_search
+        WHERE scope = ${scope}
+          AND field = ANY(${fields}::text[])
+          AND value ILIKE ${candidatePattern}
+          ${ownerExtra}`
+      : Prisma.sql`
         SELECT DISTINCT entity
         FROM observation
         WHERE scope = ${scope}
           ${ownerExtra}
-          ${filterExtras}
+          ${filterExtras}`;
+    const rows = await this.prisma.$queryRaw<Row[]>`
+      WITH content_candidates AS (
+        ${candidates}
       )
       SELECT
         l.entity,

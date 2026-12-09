@@ -4305,6 +4305,10 @@ export const fr: Partial<CatalogShape> = {
     customConsentUnavailable:
       'La connexion à cette adresse n\'est pas disponible. Revenez en arrière et utilisez l\'adresse propre de cette organisation.',
     customConsentFailed: 'Cela n\'a pas fonctionné. Réessayez depuis l\'adresse où vous avez commencé.',
+    customConsentSigningIn: 'Connexion en cours…',
+    customConsentSignInTitle: 'Connectez-vous pour continuer vers {host}',
+    customConsentSignInBody: 'Vous venez de {host}. Connectez-vous ici pour y utiliser le compte de cette organisation.',
+    customConsentSignInButton: 'Se connecter',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {
@@ -5260,6 +5264,21 @@ export const fr: Partial<CatalogShape> = {
     errConfigLocked:
       'Les paramètres du fournisseur IA sont verrouillés sur ce portail de tests publics.',
     featuresHeading: "Fonctions d'IA",
+    assistantHeading: "Assistant de données",
+    assistantIntro: "Permet de poser des questions sur une couche en langage courant. Le modèle trouve la réponse avec les mêmes outils en lecture seule qu'un connecteur d'IA, au nom de la personne qui demande, et ne voit que ce qu'elle peut voir. Il utilise le fournisseur ci-dessus et compte sur son quota. Désactivé par défaut.",
+    assistantEnable: "Activer l'assistant de données pour cette organisation",
+    assistantOperatorLocked: "L'opérateur du serveur a désactivé l'assistant de données pour toute l'installation.",
+    assistantNeedProvider: "Connectez d'abord un fournisseur ci-dessus.",
+    assistantTools: "Ce modèle peut appeler des outils",
+    assistantToolsDefault: "Utiliser la valeur par défaut de ce fournisseur",
+    assistantToolsYes: "Oui, il le peut",
+    assistantToolsNo: "Non, il ne le peut pas",
+    assistantToolsHelp: "Les modèles hébergés le peuvent. Beaucoup de modèles locaux non. Sans outils, les questions reviennent à l'ancienne réponse fondée sur un petit échantillon de lignes.",
+    assistantContext: "Taille du contexte en jetons",
+    assistantContextHelp: "Pour un modèle local. Une fenêtre plus petite donne des résultats d'outils plus courts. Laissez vide pour 8192.",
+    assistantSave: "Enregistrer les réglages de l'assistant",
+    assistantSaved: "Enregistré.",
+    assistantSaveError: "Impossible d'enregistrer les réglages de l'assistant.",
     featureBuild: "Créer à partir d'une description",
     featureDraft: "Brouillon pour un élément",
     featureAsk: "Interroger une couche",

@@ -103,3 +103,17 @@ export function returnPathFromCallback(callback: unknown, host: string): string 
   if (/^\/(signin|api\/custom-signin)(\/|\?|#|$)/.test(path)) return undefined;
   return path;
 }
+
+/**
+ * The cookie that says "this person chose to sign in for this hand-off".
+ * On https it carries the `__Host-` prefix (no Domain, path `/`), so a
+ * sibling address under the base domain cannot plant it. Its value ties
+ * it to one address and one state.
+ */
+export function freshCookieName(secure: boolean): string {
+  return secure ? '__Host-gg_custom_fresh' : 'gg_custom_fresh';
+}
+
+export function freshCookieValue(host: string, state: string): string {
+  return `${state}.${host.toLowerCase()}`;
+}
