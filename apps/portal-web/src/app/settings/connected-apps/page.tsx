@@ -20,7 +20,6 @@ async function load<T>(path: string, fallback: T): Promise<T> {
 export default async function ConnectedAppsPage() {
   const connector = await load<ConnectorInfo | null>('/api/oauth/connector', null);
   const mine = await load<Connection[]>('/api/oauth/connections', []);
-  const all = connector?.isAdmin ? await load<Connection[]>('/api/oauth/admin/connections', []) : [];
 
   return (
     <div className="mx-auto w-full max-w-3xl px-6 py-10">
@@ -35,7 +34,7 @@ export default async function ConnectedAppsPage() {
           can see and cannot change anything. You can disconnect one at any time.
         </p>
       </header>
-      <ConnectedAppsManager connector={connector} mine={mine} all={all} />
+      <ConnectedAppsManager connector={connector} mine={mine} />
     </div>
   );
 }
