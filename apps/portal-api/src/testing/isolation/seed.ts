@@ -482,6 +482,11 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'viewer', $3, now() + interval '14 days')`,
     [id, `invitee-${fx.slug}@example.test`, `hash-${fx.slug}-${randomUUID()}`],
   );
+  await pool.query(
+    `INSERT INTO org_custom_domain (org_id, hostname, state, verify_token)
+     VALUES ($1, $2, 'active', $3)`,
+    [id, `maps-${fx.slug}.example.test`, `tok-${fx.slug}-${randomUUID()}`],
+  );
   // An AGO connection owned by the org (multi mode scopes these per
   // org). The host differs per org so a leak shows in a response.
   const agoHost = `ago-${fx.slug}.example.test`;

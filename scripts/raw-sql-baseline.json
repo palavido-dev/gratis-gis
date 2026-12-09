@@ -51,6 +51,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/common/host-context.middleware.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/common/public-credits.ts": {
       "prisma": 1,
       "pg": 0,

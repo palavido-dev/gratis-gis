@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Injectable, Logger, type NestMiddleware } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { NextFunction, Request, Response } from 'express';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { classifyHost, forwardedHost, hostRoutingEnabled, runWithHost } from './tenant-host.js';
+import { normalizeCustomHostname } from './custom-domain.js';
 import { runAsSystem } from './tenant-context.js';
 import { ORG_STATES, orgStateAllows, type OrgStateName } from '../org-state/org-state.js';
 
@@ -56,6 +58,8 @@ export function isHostExemptPath(path: string): boolean {
 export class HostOrgResolver {
   private readonly cache = new Map<string, { at: number; org: HostOrg }>();
   private readonly misses = new Map<string, number>();
+  private readonly customCache = new Map<string, { at: number; org: HostOrg }>();
+  private readonly customMisses = new Map<string, number>();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -91,10 +95,50 @@ export class HostOrgResolver {
     return org;
   }
 
+  /**
+   * Which org answers at a custom hostname, or null. Only a domain
+   * that passed its DNS check answers (the SQL function enforces it).
+   * Cached like slugs, with its own maps so a flood of random names
+   * cannot push real entries out of either cache. A name another org
+   * claims later is believed for at most 30 seconds on one replica.
+   */
+  async resolveCustom(hostname: string): Promise<HostOrg | null> {
+    const now = Date.now();
+    const hit = this.customCache.get(hostname);
+    if (hit && now - hit.at < HOST_CACHE_MS) {
+      this.customCache.delete(hostname);
+      this.customCache.set(hostname, hit);
+      return hit.org;
+    }
+    const missAt = this.customMisses.get(hostname);
+    if (missAt !== undefined && now - missAt < HOST_MISS_MS) return null;
+    const rows = await runAsSystem('host-resolve-custom', async () =>
+      await this.prisma.$queryRaw<Array<{ org_id: string; slug: string; state: string }>>(
+        Prisma.sql`SELECT org_id, slug, state FROM gg_org_for_custom_host(${hostname})`,
+      ),
+    );
+    const row = rows[0];
+    if (!row) {
+      this.customCache.delete(hostname);
+      this.customMisses.delete(hostname);
+      this.customMisses.set(hostname, Date.now());
+      trim(this.customMisses, HOST_MISS_MAX);
+      return null;
+    }
+    const org: HostOrg = { id: row.org_id, slug: row.slug, state: row.state };
+    this.customMisses.delete(hostname);
+    this.customCache.delete(hostname);
+    this.customCache.set(hostname, { at: Date.now(), org });
+    trim(this.customCache, HOST_CACHE_MAX);
+    return org;
+  }
+
   /** Forget everything (tests, and callers that just changed an org). */
   clear(): void {
     this.cache.clear();
     this.misses.clear();
+    this.customCache.clear();
+    this.customMisses.clear();
   }
 }
 
@@ -131,6 +175,13 @@ export class HostContextMiddleware implements NestMiddleware {
 
   constructor(private readonly resolver: HostOrgResolver) {}
 
+  private resolveOther(host: string): Promise<HostOrg | null> {
+    // Only a plausible hostname reaches the database.
+    const n = normalizeCustomHostname(host);
+    if (!n.ok || n.hostname !== host) return Promise.resolve(null);
+    return this.resolver.resolveCustom(host);
+  }
+
   use(req: Request, res: Response, next: NextFunction): void {
     // The whole path, not `req.path`: mounted under the global prefix,
     // Express may hand this middleware the path with the mount removed.
@@ -154,11 +205,15 @@ export class HostContextMiddleware implements NestMiddleware {
       runWithHost(null, next);
       return;
     }
-    if (kind.kind !== 'tenant') {
+    // A name outside the base domain may be an org's own address. The
+    // lookup answers only for a domain whose DNS check passed.
+    if (kind.kind !== 'tenant' && kind.kind !== 'other') {
       notFound(res);
       return;
     }
-    this.resolver.resolve(kind.slug).then(
+    const lookup =
+      kind.kind === 'tenant' ? this.resolver.resolve(kind.slug) : this.resolveOther(kind.host);
+    lookup.then(
       (org) => {
         if (!org || !addressAnswersFor(org.state)) {
           notFound(res);
