@@ -8,7 +8,8 @@ type Row = {
   lastCheckedAt: Date | null; lastError: string | null; verifiedAt: Date | null; failingSince: Date | null; createdAt: Date;
 };
 
-function setup(dns: Partial<DnsLookup> = {}, others: Row[] = []) {
+function setup(dns: Partial<DnsLookup> = {}, others: Row[] = [], hostsOver: Record<string, unknown> = {}) {
+  const hosts = { registerOrigin: jest.fn(async () => undefined), unregisterOrigin: jest.fn(async () => undefined), ...hostsOver };
   const rows: Row[] = [...others];
   let n = 0;
   const match = (r: Row, w: Record<string, unknown>) => Object.entries(w).every(([k, v]) => (r as never)[k] === v);
@@ -34,8 +35,8 @@ function setup(dns: Partial<DnsLookup> = {}, others: Row[] = []) {
     },
   };
   const lookup: DnsLookup = { txt: async () => [], cname: async () => [], addresses: async () => [], ...dns };
-  const svc = new CustomDomainService({ orgCustomDomain: table } as never, lookup);
-  return { svc, rows };
+  const svc = new CustomDomainService({ orgCustomDomain: table } as never, lookup, undefined, hosts as never);
+  return { svc, rows, hosts };
 }
 
 const me = (orgId: string, orgSlug: string) => ({ id: 'u', orgId, orgSlug }) as never;
@@ -193,6 +194,56 @@ describe('CustomDomainService', () => {
       txt = [challengeValue(row.verifyToken)];
       await svc.check(A, id);
       expect((row as unknown as { failingSince: Date | null }).failingSince).toBeNull();
+    });
+  });
+
+  describe('sign-in setup', () => {
+    const good = { txt: async (h: string) => [challengeValue('tok')], cname: async () => ['acme.cloud.test'] };
+
+    it('puts the address on the sign-in client before it counts as verified', async () => {
+      const { svc, rows, hosts } = setup(good);
+      const v = await svc.add(A, 'maps.example.org');
+      rows[0]!.verifyToken = 'tok';
+      const res = await svc.check(A, v.id);
+      expect(res.state).toBe('verified');
+      expect(hosts.registerOrigin).toHaveBeenCalledWith('https://maps.example.org');
+    });
+
+    it('stays pending, with a message, when sign-in setup fails', async () => {
+      const { svc, rows } = setup(good, [], { registerOrigin: jest.fn(async () => { throw new Error('keycloak down'); }) });
+      const v = await svc.add(A, 'maps.example.org');
+      rows[0]!.verifyToken = 'tok';
+      const res = await svc.check(A, v.id);
+      expect(res.state).toBe('pending');
+      expect(res.lastError).toMatch(/sign-in setup/);
+    });
+
+    it('takes a verified address off the client when it is removed, but not a pending one', async () => {
+      const { svc, rows, hosts } = setup();
+      const a = await svc.add(A, 'a.example.org');
+      const b = await svc.add(A, 'b.example.org');
+      rows.find((r) => r.id === b.id)!.state = 'verified';
+      await svc.remove(A, a.id);
+      expect(hosts.unregisterOrigin).not.toHaveBeenCalled();
+      await svc.remove(A, b.id);
+      expect(hosts.unregisterOrigin).toHaveBeenCalledWith('https://b.example.org');
+    });
+
+    it('still removes the row when Keycloak refuses', async () => {
+      const { svc, rows } = setup({}, [], { unregisterOrigin: jest.fn(async () => { throw new Error('nope'); }) });
+      const v = await svc.add(A, 'a.example.org');
+      rows[0]!.state = 'verified';
+      await svc.remove(A, v.id);
+      expect(rows).toHaveLength(0);
+    });
+
+    it('takes a lapsed address off the client when it is released', async () => {
+      const { svc, rows, hosts } = setup({ txt: async () => [], cname: async () => ['other.example.net'] });
+      const v = await svc.add(A, 'a.example.org');
+      rows[0]!.state = 'verified';
+      (rows[0] as unknown as { failingSince: Date }).failingSince = new Date(Date.now() - FAILING_GRACE_MS - 1000);
+      expect((await svc.check(A, v.id)).state).toBe('failed');
+      expect(hosts.unregisterOrigin).toHaveBeenCalledWith('https://a.example.org');
     });
   });
 });

@@ -3,7 +3,8 @@ import { Injectable } from '@nestjs/common';
 
 import { KeycloakAdminService } from '../admin/keycloak-admin.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { tenantOrigin } from './operator-config.js';
+import { runAsOrg } from '../common/tenant-context.js';
+import { tenantOrigin, tenantScheme } from './operator-config.js';
 
 /**
  * An organization's own address, `<slug>.<base>`: letting sign-in
@@ -52,9 +53,60 @@ export class TenantHostService {
       orderBy: { slug: 'asc' },
     });
     const origins = orgs.map((o) => tenantOrigin(o.slug)).filter((o): o is string => o !== null);
+    // Custom addresses that passed their DNS check, read per org under
+    // the org's own stamp (the table is row-level secured).
+    const scheme = tenantScheme();
+    for (const org of await this.prisma.organization.findMany({
+      where: { state: { not: 'provisioning' } },
+      select: { id: true },
+      take: 5000,
+    })) {
+      const rows = await runAsOrg(org.id, async () =>
+        await this.prisma.orgCustomDomain.findMany({
+          where: { orgId: org.id, state: { in: ['verified', 'active'] } },
+          select: { hostname: true },
+          take: 20,
+        }),
+      );
+      for (const r of rows) origins.push(`${scheme}://${r.hostname}`);
+    }
     if (origins.length === 0) return { checked: 0, added: [] };
     const added = await this.ensureAll(origins);
     return { checked: origins.length, added };
+  }
+
+  /**
+   * An organization's own address (a verified custom hostname): the
+   * same locked change as for `<slug>.<base>`. Throws when Keycloak
+   * does not list it afterwards, so a caller never calls sign-in set up
+   * when it is not.
+   */
+  async registerOrigin(origin: string): Promise<void> {
+    await this.ensureAll([origin]);
+  }
+
+  /** Take a custom address off the web client (removed or released). */
+  async unregisterOrigin(origin: string): Promise<void> {
+    await this.lockRow();
+    await this.prisma.$transaction(
+      async (tx) => {
+        await tx.operatorRequest.updateMany({
+          where: { key: HOST_LOCK_KEY },
+          data: { updatedAt: new Date() },
+        });
+        await this.keycloak.removeWebClientHosts([origin]);
+      },
+      { maxWait: 60_000, timeout: 120_000 },
+    );
+  }
+
+  private async lockRow(): Promise<void> {
+    await this.prisma.operatorRequest.createMany({
+      data: [
+        { key: HOST_LOCK_KEY, action: 'lock', requestHash: '-', status: 'completed', responseCode: 200 },
+      ],
+      skipDuplicates: true,
+    });
   }
 
   /** The locked read-change-write-verify, for one address or many. Returns what it added. */

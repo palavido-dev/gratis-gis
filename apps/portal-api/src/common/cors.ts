@@ -27,7 +27,8 @@
 
 import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
 
-import { classifyHost, forwardedHost, hostRoutingEnabled, tenantOrigin } from './tenant-host.js';
+import { normalizeCustomHostname } from './custom-domain.js';
+import { classifyHost, forwardedHost, hostRoutingEnabled, tenantOrigin, tenantScheme } from './tenant-host.js';
 
 /**
  * Route bases any origin may read: the base itself or anything below
@@ -104,7 +105,16 @@ export function corsOptionsFor(
  */
 function ownTenantOrigin(req: { headers?: Record<string, unknown> }): string | null {
   if (!hostRoutingEnabled()) return null;
-  const kind = classifyHost(forwardedHost(req));
+  const host = forwardedHost(req);
+  const kind = classifyHost(host);
+  if (kind.kind === 'other') {
+    // An org's own address: the page and its API share this one origin.
+    // Only a clean hostname is reflected, and the routing middleware
+    // answers 404 for any name no org has verified, so a stray name
+    // gains nothing from being listed here.
+    const n = normalizeCustomHostname(host);
+    return n.ok && n.hostname === host ? `${tenantScheme()}://${host}` : null;
+  }
   if (kind.kind !== 'tenant') return null;
   return tenantOrigin(kind.slug);
 }

@@ -1077,6 +1077,61 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
   }
 
   /**
+   * Take these addresses off the web client's redirect URIs and web
+   * origins. The mirror of ensureWebClientHosts, for a custom address
+   * that was removed or released. Does nothing for an address that is
+   * not listed. Callers hold the same lock as for adding (see
+   * TenantHostService), since the whole client is read and written back.
+   */
+  async removeWebClientHosts(origins: string[]): Promise<void> {
+    const token = await this.getClientEditToken();
+    const headers = {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    };
+    const clientId = process.env.KEYCLOAK_WEB_CLIENT_ID ?? 'portal-web';
+    const listRes = await fetch(
+      this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`),
+      { headers, signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS) },
+    );
+    if (!listRes.ok) {
+      throw new BadGatewayException(`Keycloak client lookup failed: ${listRes.status}`);
+    }
+    const id = ((await listRes.json()) as Array<{ id: string }>)[0]?.id;
+    if (!id) throw new BadGatewayException(`Keycloak has no client named ${clientId}`);
+    const getRes = await fetch(this.adminUrl(`/clients/${id}`), {
+      headers,
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+    });
+    if (!getRes.ok) {
+      throw new BadGatewayException(`Keycloak client read failed: ${getRes.status}`);
+    }
+    const client = (await getRes.json()) as { redirectUris?: string[]; webOrigins?: string[] };
+    const dropRedirects = new Set(origins.map((o) => `${o}/*`));
+    const dropOrigins = new Set(origins);
+    const redirectUris = (client.redirectUris ?? []).filter((r) => !dropRedirects.has(r));
+    const webOrigins = (client.webOrigins ?? []).filter((o) => !dropOrigins.has(o));
+    if (
+      redirectUris.length === (client.redirectUris ?? []).length &&
+      webOrigins.length === (client.webOrigins ?? []).length
+    ) {
+      return;
+    }
+    client.redirectUris = redirectUris;
+    client.webOrigins = webOrigins;
+    const putRes = await fetch(this.adminUrl(`/clients/${id}`), {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(client),
+      signal: AbortSignal.timeout(KEYCLOAK_CALL_TIMEOUT_MS),
+    });
+    if (!putRes.ok) {
+      await putRes.text();
+      throw new BadGatewayException(`Keycloak client update failed: ${putRes.status}`);
+    }
+  }
+
+  /**
    * Identity providers configured on the realm. Secrets are not
    * returned. `domain` is the optional email domain this portal
    * stored on the provider so the sign-in page can hint it.
