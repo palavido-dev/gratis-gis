@@ -65,8 +65,7 @@ works even without a key):
 - **whats_here**: what is at a place, across many layers in one
   question. Give a point and a distance, a shape, or a travel
   time, and a map (or a list of layers), and it counts what is
-  inside for each layer. With a read-only API key it answers as
-  a public visitor would, so only public layers are counted.
+  inside for each layer, with the same access limits you have.
 - **list_tools_for_layer**: the saved portal tools that can run
   on a given layer, so the AI client can pick one for **run_tool**.
 - **search_catalog**: search the portal's **public** OGC API

@@ -94,17 +94,12 @@ describe('whats_here', () => {
       ],
     },
   };
+  const aggPath = (item: string, key: string) => `GET /api/items/${item}/layers/${key}/aggregate?`;
   const routes = {
     [`GET /api/items/${MAP}`]: { body: map },
     'POST /api/areas-of-interest': { body: { id: 'a'.repeat(32), geometry: {}, squareMeters: 3_000_000, bbox: [0, 0, 1, 1] } },
-    'POST /api/whats-here/aggregate': {
-      body: {
-        results: [
-          { ok: true, groups: [{ key: {}, values: { count: 7 } }], truncated: false },
-          { ok: false, status: 404, message: 'No such layer.' },
-        ],
-      },
-    },
+    [aggPath(ID, 'wet')]: { body: { groups: [{ key: {}, values: { count: 7 } }], truncated: false } },
+    [aggPath(GEO, 'roads')]: { status: 404, body: { message: 'No such layer.' } },
   };
 
   it('registers a point area, summarises the map\'s data layers once each and reports per layer', async () => {
@@ -119,14 +114,14 @@ describe('whats_here', () => {
       geometry: { type: 'Point', coordinates: [-80, 38] },
       distanceMeters: 1609,
     });
-    const batch = calls.find((c) => c.path === '/api/whats-here/aggregate')!;
-    assert.deepEqual(batch.body, {
-      areaId: 'a'.repeat(32),
-      requests: [
-        { itemId: ID, layerKey: 'wet', aggs: ['count'] },
-        { itemId: GEO, layerKey: 'roads', aggs: ['count'] },
-      ],
-    });
+    assert.equal(calls.some((c) => c.path.includes('/whats-here/')), false, 'public batch route is not used');
+    const reads = calls.filter((c) => c.path.includes('/aggregate?'));
+    assert.equal(reads.length, 2);
+    for (const c of reads) {
+      const q = new URL(`http://x${c.path}`).searchParams;
+      assert.equal(q.get('area'), 'a'.repeat(32));
+      assert.deepEqual(q.getAll('agg'), ['count']);
+    }
     const out = envelopeJson(r) as J;
     assert.equal(out.map.layersInMap, 2);
     assert.equal(out.area.squareMeters, 3_000_000);
@@ -148,7 +143,8 @@ describe('whats_here', () => {
     });
     assert.equal(r.isError, undefined, textOf(r));
     assert.deepEqual(calls.find((c) => c.path === '/api/areas-of-interest')!.body, { geometry: poly, distanceMeters: 0 });
-    assert.deepEqual((calls.find((c) => c.path === '/api/whats-here/aggregate')!.body as J).requests[0].aggs, ['count', 'sum:acres']);
+    const read = calls.find((c) => c.path.includes('/aggregate?'))!;
+    assert.deepEqual(new URL(`http://x${read.path}`).searchParams.getAll('agg'), ['count', 'sum:acres']);
     assert.equal((envelopeJson(r) as J).area.kind, 'drive_time');
   });
 
@@ -164,6 +160,31 @@ describe('whats_here', () => {
     assert.equal(bare.isError, true);
     assert.match(textOf(bare), /distanceMeters/);
     assert.equal(calls.length, 0);
+  });
+
+  it('reads at most four layers at once', async () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({ itemId: ID, layerKey: `l${i}` }));
+    let active = 0;
+    let peak = 0;
+    const { ctx } = makeContext({
+      'POST /api/areas-of-interest': routes['POST /api/areas-of-interest']!,
+      [`GET /api/items/${ID}/layers/`]: () => ({ body: { groups: [{ key: {}, values: { count: 1 } }] } }),
+    });
+    const base = ctx.portal.get;
+    ctx.portal.get = async (path: string) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 5));
+      try {
+        return await base(path);
+      } finally {
+        active -= 1;
+      }
+    };
+    const r = await run(ctx, 'whats_here', { layers: many, area: { kind: 'point', lon: 0, lat: 0, distanceMeters: 5 } });
+    assert.equal(r.isError, undefined, textOf(r));
+    assert.equal((envelopeJson(r) as J).layers.length, 10);
+    assert.ok(peak <= 4, `peak ${peak}`);
   });
 
   it('refuses an item that is not a map', async () => {

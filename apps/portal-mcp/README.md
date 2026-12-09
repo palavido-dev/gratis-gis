@@ -51,8 +51,8 @@ against any GratisGIS portal you can sign into.
 - `whats_here`: one call that summarises many layers for one place: a
   point and radius, a shape, or a drive-time area, across every data layer
   a map draws or a list of layers. Counts by default; sum, average, area
-  and length work too. Reads with the caller's access, except that a
-  read-only API key reads as an anonymous visitor (public layers only).
+  and length work too. Each layer is read as the caller, so geographic
+  limits and own-rows scope apply, also with a read-only API key.
 - `list_tools_for_layer`: the portal's saved Tool items that can take a
   given layer, with their parameters, so `run_tool` is discoverable.
 - `search_catalog`: public OGC API Records catalog via

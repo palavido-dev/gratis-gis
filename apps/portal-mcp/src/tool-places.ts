@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { itemUrl } from './layer-resolve.js';
+import { PortalHttpError } from './safety.js';
 import { READ_ONLY, defineTool, type ToolContext } from './registry.js';
 import { toUntrustedContent } from './results.js';
 import { aggSpecString, aggregateSpec } from './tool-query.js';
@@ -124,6 +125,33 @@ export const isochrone = defineTool({
 // ---------------------------------------------------------------- whats_here
 
 const WHATS_HERE_MAX_LAYERS = 40;
+const WHATS_HERE_CONCURRENCY = 4;
+
+async function inBatches<T, R>(items: T[], size: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, worker));
+  return out;
+}
+
+/** The portal's own sentence from an error body, or the error text. */
+function portalMessage(e: unknown): string {
+  const raw = e instanceof PortalHttpError ? e.body : e instanceof Error ? e.message : String(e);
+  try {
+    const j = JSON.parse(raw) as { message?: unknown };
+    if (typeof j.message === 'string') return j.message;
+    if (Array.isArray(j.message)) return j.message.join('; ');
+  } catch {
+    /* not JSON */
+  }
+  return raw.slice(0, 300);
+}
 
 const areaSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -222,8 +250,8 @@ export const whatsHere = defineTool({
     'either mapItemId (every data layer the map draws) or layers [{itemId, layerKey}]. ' +
     'aggregates default to a count; the same list is run on every layer, so fields must exist on ' +
     'all of them (use count, area or length for a mixed set). Returns one entry per layer with ' +
-    'values or the reason it could not be read. Reads with the caller\'s own access, except that a ' +
-    'read-only API key reads as an anonymous visitor, so only public layers are counted. ' +
+    'values or the reason it could not be read. Each layer is read with the caller\'s own access ' +
+    '(geographic limit, boundary clip, own-rows scope), also with a read-only API key. ' +
     'Example: {mapItemId, area:{kind:"point", lon, lat, distanceMeters:1609}}.',
   input: z.object({
     area: areaSchema,
@@ -279,19 +307,24 @@ export const whatsHere = defineTool({
     if (!isRec(registered) || typeof registered.id !== 'string') {
       throw new Error('The portal did not accept that area.');
     }
-    const batch = await ctx.portal.post('/api/whats-here/aggregate', {
-      areaId: registered.id,
-      requests: refs.map((r) => ({ itemId: r.itemId, layerKey: r.layerKey, aggs })),
-    });
-    const results = isRec(batch) && Array.isArray(batch.results) ? batch.results : [];
-    const layers = refs.map((r, i) => {
-      const res = results[i];
+    // One read per layer, as the caller. The batch route is public and
+    // would read as an anonymous visitor under a read-only key; the
+    // per-layer route runs as the real person whatever the key's mode.
+    const layers = await inBatches(refs, WHATS_HERE_CONCURRENCY, async (r) => {
       const base = { itemId: r.itemId, layerKey: r.layerKey, ...(r.title ? { title: r.title } : {}) };
-      if (!isRec(res)) return { ...base, ok: false, error: 'No answer for this layer.' };
-      if (res.ok === false) return { ...base, ok: false, error: res.message, status: res.status };
-      const groups = Array.isArray(res.groups) ? res.groups : [];
-      const first = isRec(groups[0]) ? groups[0] : {};
-      return { ...base, ok: true, values: first.values ?? {} };
+      const p = new URLSearchParams({ area: registered.id as string });
+      for (const a of aggs) p.append('agg', a);
+      try {
+        const res = await ctx.portal.get(
+          `/api/items/${r.itemId}/layers/${encodeURIComponent(r.layerKey)}/aggregate?${p.toString()}`,
+        );
+        const groups = isRec(res) && Array.isArray(res.groups) ? res.groups : [];
+        const first = isRec(groups[0]) ? groups[0] : {};
+        return { ...base, ok: true, values: first.values ?? {} };
+      } catch (e) {
+        const status = e instanceof PortalHttpError ? e.status : undefined;
+        return { ...base, ok: false, error: portalMessage(e), ...(status ? { status } : {}) };
+      }
     });
     return toUntrustedContent('gratisgis:whats_here', {
       area: {
