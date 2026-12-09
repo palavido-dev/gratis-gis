@@ -707,7 +707,7 @@ private fun MapTab(
         val v = Geometries.verticesOf(placedGeometry)
         if (!framed && v.isNotEmpty()) {
           // Wait for the map to be up and framed on its collection, or this move is lost or overridden.
-          controller.framed.first { it }
+          controller.framedFor.first { it == pending.collectionId }
           framed = true
           val mid = LatLon((v.minOf { it.lat } + v.maxOf { it.lat }) / 2, (v.minOf { it.lon } + v.maxOf { it.lon }) / 2)
           controller.centerOn(mid, controller.focusZoom(17.0))
