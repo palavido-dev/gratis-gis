@@ -329,9 +329,10 @@ function queryToRaw(q: Record<string, unknown>) {
 
 /** Row properties without the portal's own columns (ids, audit stamps). */
 function dropSystem(props: Record<string, unknown> | null | undefined): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(props ?? {})) if (!SYSTEM_PROPERTY.test(k)) out[k] = v;
-  return out;
+  // fromEntries defines own properties, so a key like __proto__ stays plain data.
+  return Object.fromEntries(
+    Object.entries(props ?? {}).filter(([k]) => !SYSTEM_PROPERTY.test(k) && k !== '__proto__'),
+  );
 }
 
 /** Text safe to put in a description: no control characters, no markup brackets, short. */
