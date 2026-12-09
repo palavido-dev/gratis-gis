@@ -100,7 +100,7 @@ export class TravelTimeJobsService {
   /** An admin sees every batch of the org; anyone else sees their own. */
   async listForUser(orgId: string, userId: string, isAdmin = false, take = 20): Promise<TravelTimeJob[]> {
     return this.prisma.travelTimeJob.findMany({
-      where: { orgId, ...(isAdmin ? {} : { userId }) },
+      where: isAdmin ? { orgId } : { orgId, userId },
       orderBy: { createdAt: 'desc' },
       take,
     });
@@ -113,7 +113,7 @@ export class TravelTimeJobsService {
     isAdmin = false,
   ): Promise<TravelTimeJob | null> {
     return this.prisma.travelTimeJob.findFirst({
-      where: { id, orgId, ...(isAdmin ? {} : { userId }) },
+      where: isAdmin ? { id, orgId } : { id, orgId, userId },
     });
   }
 
