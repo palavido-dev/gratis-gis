@@ -7,6 +7,7 @@ import { apiErrorMessage } from './api-error';
 import { isSessionStale } from './session-state';
 import { assertSafeApiUrl } from './api-path-guard';
 import { forwardAddressHeaders } from './tenant-host';
+import { customSessionCookieHeader, isCustomHostRequest, isCustomSessionRefusal } from './custom-host';
 
 const API_BASE = process.env.PORTAL_API_URL ?? 'http://localhost:4000';
 
@@ -53,6 +54,23 @@ async function isNotAMemberAnswer(res: Response): Promise<boolean> {
   }
 }
 
+/**
+ * At an org's own address the credential is the API's session cookie
+ * and nothing else: no bearer, no NextAuth. `null` means this is not
+ * such an address; 'none' means it is, and the visitor has no session.
+ */
+async function customHostCookie(): Promise<{ cookie: string } | 'none' | null> {
+  let incoming: Awaited<ReturnType<typeof requestHeaders>>;
+  try {
+    incoming = await requestHeaders();
+  } catch {
+    return null;
+  }
+  if (!isCustomHostRequest(incoming)) return null;
+  const cookie = customSessionCookieHeader(incoming.get('cookie'));
+  return cookie ? { cookie } : 'none';
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   // Per-call timing log behind the API_FETCH_TIMING flag. The slow
   // page-mount path on map items has 7+ sequential apiFetch awaits;
@@ -62,7 +80,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   const trace = process.env.API_FETCH_TIMING === '1';
   const t0 = trace ? Date.now() : 0;
 
-  const session = (await getServerSession(authOptions)) as SessionWithToken | null;
+  const custom = await customHostCookie();
+  const session =
+    custom === null ? ((await getServerSession(authOptions)) as SessionWithToken | null) : null;
   const tSession = trace ? Date.now() : 0;
   // #195: a session whose Keycloak refresh failed still carries the
   // last access token it ever minted plus an error flag (set by
@@ -74,7 +94,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   // Any session error counts (isSessionStale), the same rule the BFF
   // applies: an idle timeout leaves the old access token on the
   // session too, and forwarding it 401s into the error boundary.
-  if (!session?.accessToken || isSessionStale(session)) {
+  if (custom === 'none') redirect('/signin');
+  if (custom === null && (!session?.accessToken || isSessionStale(session))) {
     // Redirect via the custom /signin so the user skips the
     // default provider picker (we have only one provider).
     redirect('/signin');
@@ -86,13 +107,23 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     ...init,
     headers: {
       'content-type': 'application/json',
-      authorization: `Bearer ${session.accessToken}`,
+      ...(custom !== null ? { cookie: custom.cookie } : { authorization: `Bearer ${session?.accessToken}` }),
       ...(await forwardedForHeader()),
       ...(init.headers ?? {}),
     },
     cache: 'no-store',
   });
   const tFetch = trace ? Date.now() : 0;
+  if (custom !== null && res.status === 401) {
+    // The session ended, or this address no longer accepts it.
+    let refused = false;
+    try {
+      refused = isCustomSessionRefusal(await res.clone().json());
+    } catch {
+      refused = false;
+    }
+    if (refused) redirect('/signin');
+  }
   if (res.status === 401 && (await isNotAMemberAnswer(res))) {
     // Signed in, but not a member of the organization at this address:
     // show the person the organizations they do belong to.
@@ -164,6 +195,20 @@ export async function publicApiFetch<T>(
  * NextAuth surface directly.
  */
 export async function hasSession(): Promise<boolean> {
+  const custom = await customHostCookie();
+  if (custom === 'none') return false;
+  if (custom !== null) {
+    // Ask the API: a cookie alone does not say the session still lives.
+    try {
+      const res = await fetch(`${API_BASE}/api/users/me`, {
+        headers: { cookie: custom.cookie, ...(await forwardedForHeader()) },
+        cache: 'no-store',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
   const session = (await getServerSession(
     authOptions,
   )) as SessionWithToken | null;

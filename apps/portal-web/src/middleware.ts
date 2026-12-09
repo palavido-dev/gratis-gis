@@ -13,6 +13,7 @@ import { NextResponse } from 'next/server';
 import { APP_RUNTIME_PATH_RE, appRuntimeCsp } from './lib/app-runtime-csp';
 import { publicOrgSlug, withOrgQuery } from './lib/public-org';
 import { currentCookieNaming, forwardAddressHeaders } from './lib/tenant-host';
+import { CUSTOM_SESSION_COOKIE, isCustomHostRequest } from './lib/custom-host';
 
 const API_BASE = process.env.PORTAL_API_URL ?? 'http://localhost:4000';
 /** How long this server trusts its copy of the embed allow-list. An
@@ -102,6 +103,12 @@ export default withAuth(
       // 307-to-/signin breaks the install. Manifest files contain
       // no protected data; serving them anonymously is safe.
       authorized: ({ req, token }) => {
+        // An org's own address has no NextAuth session. A visitor with the
+        // API's session cookie passes here, and the API decides whether it
+        // still lives; one without is sent to sign in.
+        if (isCustomHostRequest(req.headers)) {
+          return req.cookies.has(CUSTOM_SESSION_COOKIE) || req.nextUrl.pathname === '/field/manifest.webmanifest';
+        }
         if (req.nextUrl.pathname === '/field/manifest.webmanifest') {
           return true;
         }

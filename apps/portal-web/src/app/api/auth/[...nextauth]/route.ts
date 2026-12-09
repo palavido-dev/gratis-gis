@@ -5,6 +5,7 @@ import NextAuth from 'next-auth';
 import { authOptionsForHost, sessionWithoutAccessToken } from '@/lib/auth';
 import { hostSlugOf } from '@/lib/tenant-host';
 import { decideSignInOrigin } from '@/lib/auth-origin';
+import { isCustomHostRequest } from '@/lib/custom-host';
 
 type RouteContext = { params: Promise<{ nextauth: string[] }> };
 
@@ -27,6 +28,8 @@ function blockOtherSignInHost(req: NextRequest): NextResponse | null {
 }
 
 async function handle(req: NextRequest, context: RouteContext): Promise<Response> {
+  // An org's own address never runs NextAuth: its only session is the API's.
+  if (isCustomHostRequest(req.headers)) return new NextResponse('Not found', { status: 404 });
   const blocked = blockOtherSignInHost(req);
   if (blocked) return blocked;
   // Built per request: routed by address, the options carry the

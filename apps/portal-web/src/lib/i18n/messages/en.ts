@@ -4446,6 +4446,14 @@ export const en = {
       'You opened {opened}. Sign-in is configured for {canonical}, so continuing would send the browser there. Set this in the compose file, then restart:',
     wrongHostRestart:
       'Keep the existing volumes. The next start updates Keycloak. For Tailscale HTTPS, use the MagicDNS name with https:// and Tailscale Serve. A tailnet IP keeps http:// and the port.',
+    customConsentTitle: 'Continue to {host}?',
+    customConsentBody:
+      'You are signed in as {email}. Continuing signs you in at {host}, an address of this organization. Only continue if you opened this page from there.',
+    customConsentContinue: 'Continue as {email}',
+    customConsentCancel: 'Cancel',
+    customConsentUnavailable:
+      'Signing in at that address is not available. Go back and use this organization\'s own address.',
+    customConsentFailed: 'That did not work. Try again from the address you started at.',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {
