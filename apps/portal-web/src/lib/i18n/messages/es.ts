@@ -4353,7 +4353,27 @@ export const es: Partial<CatalogShape> = {
     domainsTitle:
       'Su propia dirección web',
     domainsIntro:
-      'Permita que las personas lleguen a su organización desde una dirección suya, como maps.example.org. Añada la dirección y luego cree los dos registros siguientes en la empresa que administra su dominio. Use registros DNS simples (en Cloudflare, "Solo DNS", nube gris). Los cambios pueden tardar unos minutos.',
+      'Permite que las personas lleguen a tu organización en una dirección tuya, como maps.example.org. Escribe la dirección abajo y pulsa Añadir dirección. Después añades dos registros en la empresa que gestiona tu dominio, y esta página hace el resto.',
+    domainsNextTitle:
+      'Lo que debes hacer ahora',
+    domainsNextBody:
+      'Añade los dos registros de abajo en la empresa que gestiona {domain}, como Cloudflare o GoDaddy. Este portal no puede añadirlos por ti. En Cloudflare, pon el registro en "Solo DNS" (nube gris). Cuando estén listos, esta página lo detecta sola, normalmente en pocos minutos. No tienes que pulsar nada más.',
+    domainsWatching:
+      'Comprobando automáticamente cada 20 segundos mientras esta página esté abierta. Última comprobación: {time}.',
+    domainsNotYet:
+      'Aún no encontrado',
+    domainsCopy:
+      'Copiar',
+    domainsCopied:
+      'Copiado',
+    domainsLiveTitle:
+      'Esta dirección funciona',
+    domainsLiveBody:
+      'Las personas ya pueden abrir {domain}. No tienes que hacer nada más. Deja ambos registros: los comprobamos a diario y, si faltan durante una semana, la dirección se libera.',
+    domainsOpen:
+      'Abrir {domain}',
+    domainsType:
+      'Tipo',
     domainsPlaceholder:
       'maps.example.org',
     domainsAdd:

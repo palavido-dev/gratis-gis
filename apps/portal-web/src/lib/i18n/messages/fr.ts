@@ -4363,7 +4363,27 @@ export const fr: Partial<CatalogShape> = {
     domainsTitle:
       'Votre propre adresse web',
     domainsIntro:
-      'Permettez d\'accéder à votre organisation depuis une adresse qui vous appartient, comme maps.example.org. Ajoutez l\'adresse, puis créez les deux enregistrements ci-dessous chez le prestataire qui gère votre domaine. Utilisez de simples enregistrements DNS (dans Cloudflare, « DNS uniquement », nuage gris). Les changements peuvent prendre quelques minutes.',
+      'Permettez d\'accéder à votre organisation à une adresse qui vous appartient, par exemple maps.example.org. Saisissez l\'adresse ci-dessous et cliquez sur Ajouter l\'adresse. Vous ajoutez ensuite deux enregistrements chez l\'entreprise qui gère votre domaine, et cette page fait le reste.',
+    domainsNextTitle:
+      'Ce que vous devez faire maintenant',
+    domainsNextBody:
+      'Ajoutez les deux enregistrements ci-dessous chez l\'entreprise qui gère {domain}, comme Cloudflare ou GoDaddy. Ce portail ne peut pas les ajouter à votre place. Dans Cloudflare, réglez l\'enregistrement sur "DNS uniquement" (nuage gris). Une fois en place, cette page le remarque d\'elle-même, en général en quelques minutes. Il n\'y a rien d\'autre à cliquer.',
+    domainsWatching:
+      'Vérification automatique toutes les 20 secondes tant que cette page est ouverte. Dernière vérification : {time}.',
+    domainsNotYet:
+      'Pas encore trouvé',
+    domainsCopy:
+      'Copier',
+    domainsCopied:
+      'Copié',
+    domainsLiveTitle:
+      'Cette adresse fonctionne',
+    domainsLiveBody:
+      'Les personnes peuvent ouvrir {domain} dès maintenant. Vous n\'avez rien d\'autre à faire. Laissez les deux enregistrements en place : nous les vérifions chaque jour, et s\'ils manquent pendant une semaine, l\'adresse est libérée.',
+    domainsOpen:
+      'Ouvrir {domain}',
+    domainsType:
+      'Type',
     domainsPlaceholder:
       'maps.example.org',
     domainsAdd:
