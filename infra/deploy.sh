@@ -231,7 +231,11 @@ echo "=== Removing retired containers ==="
 gg_sweep_orphans gratis-gis-prod "${COMPOSE[@]}"
 
 echo "=== Checking Caddy config ==="
-gg_sync_caddyfile gratis-gis-prod-caddy infra/Caddyfile "${COMPOSE[@]}" || true
+# Compose mounts ./${CADDYFILE:-Caddyfile}; compare the file it mounts.
+# CADDYFILE normally lives in infra/.env.prod, which this script does
+# not source, so read it from there when the shell does not set it.
+caddyfile_name="${CADDYFILE:-$(sed -n 's/^CADDYFILE=//p' infra/.env.prod | tail -1 | tr -d "\"'")}"
+gg_sync_caddyfile gratis-gis-prod-caddy "infra/${caddyfile_name:-Caddyfile}" "${COMPOSE[@]}" || true
 
 echo "=== Checking Keycloak login theme ==="
 gg_sync_keycloak_themes gratis-gis-prod-keycloak infra/keycloak/themes "${COMPOSE[@]}" || true

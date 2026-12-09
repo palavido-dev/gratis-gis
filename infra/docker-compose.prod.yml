@@ -1426,7 +1426,9 @@ services:
     # of a surprise on the next pull (same rationale as the node
     # pins in the app Dockerfiles). Patch releases within 2.10 still
     # float; capture a digest here if that ever bites.
-    image: caddy:2.10-alpine
+    # CADDY_IMAGE swaps in a build with a DNS plugin (infra/caddy-dns)
+    # for Caddyfile.tenants, without editing this tracked file.
+    image: ${CADDY_IMAGE:-caddy:2.10-alpine}
     container_name: gratis-gis-prod-caddy
     restart: unless-stopped
     depends_on:
