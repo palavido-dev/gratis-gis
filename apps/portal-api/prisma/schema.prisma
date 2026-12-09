@@ -214,8 +214,8 @@ enum ItemType {
 // ---------- Tables ----------
 
 model Organization {
-  areasOfInterest  AreaOfInterest[]
-  customDomains    OrgCustomDomain[]
+  areasOfInterest AreaOfInterest[]
+  customDomains OrgCustomDomain[]
   customLoginCodes CustomLoginCode[]
   customSessions   CustomSession[]
   oauthClients     OauthClient[]
@@ -223,10 +223,10 @@ model Organization {
   oauthPending     OauthPending[]
   oauthCodes       OauthCode[]
   oauthTokens      OauthToken[]
-  id               String            @id @default(uuid()) @db.Uuid
-  slug             String            @unique
-  name             String
-  createdAt        DateTime          @default(now()) @map("created_at")
+  id        String   @id @default(uuid()) @db.Uuid
+  slug      String   @unique
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
 
   /// Whether people may connect AI assistants (MCP clients) to this org's
   /// address. Off until an org admin turns it on.
@@ -547,20 +547,20 @@ model LayerStorageUsage {
 /// Limits for one organization (RB-13). No row means no limit. Numbers
 /// and a plan label only: prices and billing ids live in the control plane.
 model OrgEntitlement {
-  orgId                String   @id @map("org_id") @db.Uuid
-  planCode             String?  @map("plan_code")
+  orgId             String   @id @map("org_id") @db.Uuid
+  planCode          String?  @map("plan_code")
   /// Null means unlimited.
-  storageBytesLimit    BigInt?  @map("storage_bytes_limit")
+  storageBytesLimit BigInt?  @map("storage_bytes_limit")
   /// Extra room, in percent of the limit, for field photo attachments.
-  storageGracePct      Int      @default(5) @map("storage_grace_pct")
-  maxConcurrentJobs    Int?     @map("max_concurrent_jobs")
-  maxUploadBytes       BigInt?  @map("max_upload_bytes")
-  aiMonthlyRequests    Int?     @map("ai_monthly_requests")
+  storageGracePct   Int      @default(5) @map("storage_grace_pct")
+  maxConcurrentJobs Int?     @map("max_concurrent_jobs")
+  maxUploadBytes    BigInt?  @map("max_upload_bytes")
+  aiMonthlyRequests Int?     @map("ai_monthly_requests")
   /// Earlier versions of features older than this many days are deleted. Null keeps them all.
-  historyRetentionDays Int?     @map("history_retention_days")
-  features             Json     @default("{}")
-  source               String   @default("operator")
-  updatedAt            DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  historyRetentionDays Int?  @map("history_retention_days")
+  features          Json     @default("{}")
+  source            String   @default("operator")
+  updatedAt         DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "org_entitlement_org_fkey")
 
@@ -636,42 +636,42 @@ model BackupRestoreTest {
 }
 
 model User {
-  id              String    @id @db.Uuid // matches Keycloak sub
-  orgId           String    @map("org_id") @db.Uuid
+  id            String    @id @db.Uuid // matches Keycloak sub
+  orgId         String    @map("org_id") @db.Uuid
   /// Unique per organization, not per install. A person who belongs
   /// to two organizations has one row in each. Single-organization
   /// installs still keep one row per username: sign-in looks a row up
   /// by username alone before it creates one.
-  username        String
+  username      String
   /// The Keycloak `sub` of the login this member row belongs to. Empty
   /// until the person next signs in. Together with the organization it
   /// picks the member row when `id` is not the Keycloak id. Installs
   /// with one organization keep `id = sub`.
-  subject         String?
-  email           String
-  fullName        String    @map("full_name")
-  orgRole         OrgRole   @default(viewer) @map("org_role")
+  subject       String?
+  email         String
+  fullName      String    @map("full_name")
+  orgRole       OrgRole   @default(viewer) @map("org_role")
   /// Absolute URL to the user's avatar image (served from MinIO).
   /// Null falls back to the auto-generated initial badge.
-  avatarUrl       String?   @map("avatar_url")
-  createdAt       DateTime  @default(now()) @map("created_at")
+  avatarUrl     String?   @map("avatar_url")
+  createdAt     DateTime  @default(now()) @map("created_at")
   /// Last time we saw this user hit the API (populated via AuthSync
   /// on every request). Null = never-seen (seeded or imported user
   /// who hasn't signed in yet). Drives the housekeeping stale-user
   /// detection on /admin/housekeeping.
-  lastSeenAt      DateTime? @map("last_seen_at")
+  lastSeenAt    DateTime? @map("last_seen_at")
   /// Optional auto-disable timestamp (#85). When non-null and in
   /// the past, auth-sync flips the user's Keycloak `enabled` flag
   /// to false on the next request and the housekeeping cron sweep
   /// makes the same change in bulk hourly. Null = no auto-disable
   /// (default). Org admins are exempted by the admin form to
   /// avoid lockout.
-  autoDisableAt   DateTime? @map("auto_disable_at") @db.Timestamptz(6)
+  autoDisableAt DateTime? @map("auto_disable_at") @db.Timestamptz(6)
   /// Set when the account is disabled (admin Disable, housekeeping
   /// auto-disable) and cleared when it is enabled again. Keycloak's
   /// `enabled` flag stops sign-in; this column is what API keys and
   /// scheduled scripts check, since they never ask Keycloak.
-  disabledAt      DateTime? @map("disabled_at")
+  disabledAt    DateTime? @map("disabled_at")
   /// Set for a person an organization import created, who has no
   /// Keycloak account yet. The Keycloak sync leaves such a row alone
   /// (no account is not "removed from the realm"), and the invite
@@ -685,7 +685,7 @@ model User {
   /// remain valid. A "delete permanently" admin action can later
   /// run the reassign-then-cascade flow (#138) to fully purge.
   /// Same shape as Group.deletedAt and Item.deletedAt for consistency.
-  deletedAt       DateTime? @map("deleted_at")
+  deletedAt     DateTime? @map("deleted_at")
   /// Tamper-proof master account flag (#134). When true the admin
   /// API refuses every mutation that targets this user: role change,
   /// enable/disable toggle, auto-disable, delete, password reset.
@@ -696,7 +696,7 @@ model User {
   /// over the master admin. Pairs with the env flag
   /// PORTAL_LOCK_ADMIN_TIER which separately forbids the creation
   /// of NEW admin accounts during testing mode.
-  isProtected     Boolean   @default(false) @map("is_protected")
+  isProtected   Boolean   @default(false) @map("is_protected")
 
   org                 Organization             @relation(fields: [orgId], references: [id], onDelete: Cascade)
   ownedGroups         Group[]                  @relation("GroupOwner")
@@ -710,14 +710,15 @@ model User {
   feedbackSubmitted   Feedback[]               @relation("FeedbackReporter")
   feedbackHandled     Feedback[]               @relation("FeedbackHandler")
   formSubmissions     FormSubmission[]
-  customLoginCodes    CustomLoginCode[]
-  customSessions      CustomSession[]
-  oauthGrants         OauthGrant[]
 
   @@unique([orgId, username])
   @@unique([orgId, subject])
   @@index([orgId])
   @@index([deletedAt])
+  customLoginCodes CustomLoginCode[]
+  customSessions   CustomSession[]
+  oauthGrants      OauthGrant[]
+
   @@map("user")
 }
 
@@ -2575,13 +2576,13 @@ model FeedRefresh {
   /// User who set the feed up. Their name is on the edits it makes.
   createdBy String @map("created_by") @db.Uuid
 
-  url             String
+  url    String
   /// geojson, csv, kml, georss or arcgis.
-  format          String
+  format String
   /// Where the secret goes: 'header' or 'query'. Null for no secret.
-  authPlacement   String? @map("auth_placement")
+  authPlacement String? @map("auth_placement")
   /// Header or query parameter name the secret is sent under.
-  authName        String? @map("auth_name")
+  authName      String? @map("auth_name")
   /// AES-256-GCM ciphertext of the secret; AAD is `feed-refresh:<id>`.
   encryptedSecret String? @map("encrypted_secret")
   secretIv        String? @map("secret_iv")
@@ -2601,26 +2602,26 @@ model FeedRefresh {
   options         Json?
   enabled         Boolean @default(true)
 
-  lastRunAt       DateTime? @map("last_run_at")
+  lastRunAt      DateTime? @map("last_run_at")
   /// ok, skipped or failed.
-  lastStatus      String?   @map("last_status")
-  lastAdded       Int       @default(0) @map("last_added")
-  lastUpdated     Int       @default(0) @map("last_updated")
-  lastRemoved     Int       @default(0) @map("last_removed")
-  lastUnchanged   Int       @default(0) @map("last_unchanged")
-  lastError       String?   @map("last_error")
+  lastStatus     String?   @map("last_status")
+  lastAdded      Int       @default(0) @map("last_added")
+  lastUpdated    Int       @default(0) @map("last_updated")
+  lastRemoved    Int       @default(0) @map("last_removed")
+  lastUnchanged  Int       @default(0) @map("last_unchanged")
+  lastError      String?   @map("last_error")
   /// Rows the last run left out, with the first reason. Not a failure.
-  lastNote        String?   @map("last_note")
-  failureCount    Int       @default(0) @map("failure_count")
-  nextRunAt       DateTime  @map("next_run_at")
+  lastNote       String?   @map("last_note")
+  failureCount   Int       @default(0) @map("failure_count")
+  nextRunAt      DateTime  @map("next_run_at")
   /// Set while a worker runs this feed. A value older than the stale
   /// limit means that worker is gone.
-  runningSince    DateTime? @map("running_since")
+  runningSince   DateTime? @map("running_since")
   /// When the owner was told about repeated failures; cleared by a
   /// successful run.
   ownerNotifiedAt DateTime? @map("owner_notified_at")
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
 
   org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   item Item         @relation(fields: [itemId], references: [id], onDelete: Cascade)
