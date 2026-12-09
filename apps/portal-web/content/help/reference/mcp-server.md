@@ -44,8 +44,8 @@ This is the easy way. It needs nothing installed.
    nothing is on by default.
    Turning it off again ends every connection at once.
 2. **Copy your portal's connector address.** On the same
-   page (or under **Profile**, **Connected apps**), press the copy button next to the address. It looks
-   like `https://your-portal-address/mcp`. Paste it exactly as
+   page (or under **Profile**, **Connected apps**), press the
+   copy button next to the address. It looks like `https://your-portal-address/mcp`. Paste it exactly as
    shown: the assistant checks that the address you typed is the
    one the portal reports.
 3. **Add it in the assistant.** In Claude or ChatGPT, add a
