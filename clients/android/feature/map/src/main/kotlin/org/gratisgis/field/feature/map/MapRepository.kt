@@ -48,6 +48,11 @@ data class MapContent(
   val onlineOnly: Boolean = false,
   /** `[west, south, east, north]` per [MapLayerSpec.id] for an online-only collection, from the portal. */
   val layerBounds: Map<String, List<Double>> = emptyMap(),
+  /**
+   * Where the portal serves map fonts (`{fontstack}` and `{range}` left for MapLibre), so layer labels can
+   * draw. Null when the portal is not known, and labels are then left off.
+   */
+  val glyphsUrl: String? = null,
 )
 
 /** A collection for the map's picker: downloaded, or (online only) drawn from the portal. */
@@ -163,6 +168,7 @@ class MapRepository(
           vectorTiles = layers.associate { it.id to OnlineLayers.tileUrl(client.apiBaseUrl, it.dataLayerId, it.layerKey) },
           onlineOnly = true,
           layerBounds = layerBoxes,
+          glyphsUrl = OnlineLayers.glyphsUrl(client.apiBaseUrl),
         )
       }.getOrNull()
     }
@@ -217,6 +223,7 @@ class MapRepository(
       basemapOptions = descriptor.options,
       bounds = GeoBounds.ofGeoJsonFeatures(sampled)
         ?: packages.firstOrNull { it.bbox.size == 4 }?.bbox,
+      glyphsUrl = portal()?.apiBaseUrl?.let(OnlineLayers::glyphsUrl),
     )
   }
 

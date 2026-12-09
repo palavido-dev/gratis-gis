@@ -8,6 +8,7 @@ import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.style.sources.TileSet
 import org.maplibre.android.style.sources.VectorSource
@@ -27,15 +28,18 @@ internal object MapStyleInstaller {
     visible: Set<String>,
     sketchJson: String,
     deviceJson: String,
+    glyphsUrl: String? = null,
   ): Style.Builder {
     val builder = Style.Builder()
+    // Labels need a font server; a style we write ourselves gets the portal's, a style URL brings its own.
+    val glyphs = glyphsUrl?.takeIf { content.layers.any { it.paint.labels != null } }
     when (choice) {
-      is BasemapChoice.Offline -> builder.fromJson(BasemapStyles.offline(choice.pkg))
+      is BasemapChoice.Offline -> builder.fromJson(BasemapStyles.offline(choice.pkg, glyphs))
       is BasemapChoice.Online -> {
         val b = choice.basemap
-        if (!b.styleUrl.isNullOrBlank()) builder.fromUri(b.styleUrl) else builder.fromJson(BasemapStyles.onlineRaster(b))
+        if (!b.styleUrl.isNullOrBlank()) builder.fromUri(b.styleUrl) else builder.fromJson(BasemapStyles.onlineRaster(b, glyphs))
       }
-      BasemapChoice.NoBasemapHere -> builder.fromJson(BasemapStyles.blank())
+      BasemapChoice.NoBasemapHere -> builder.fromJson(BasemapStyles.blank(glyphs))
     }
     // Index 0 is the top of the web map's stack, so add from the bottom up.
     for (spec in content.layers.asReversed()) {
@@ -110,18 +114,55 @@ internal object MapStyleInstaller {
           }
         }
       }
+      fun addLabels(sourceId: String, vector: Boolean, suffix: String) {
+        val labels = spec.paint.labels ?: return
+        val symbol = SymbolLayer(spec.labelId + suffix, sourceId)
+        if (vector) symbol.withSourceLayer(OnlineLayers.SOURCE_LAYER)
+        symbol.setProperties(
+          PropertyFactory.textField(textFieldOf(labels.template)),
+          PropertyFactory.textFont(arrayOf(LABEL_FONT)),
+          PropertyFactory.textSize(labels.size.toFloat()),
+          PropertyFactory.textAnchor(labels.anchor),
+          PropertyFactory.textOffset(arrayOf(labels.offsetX.toFloat(), labels.offsetY.toFloat())),
+          PropertyFactory.textAllowOverlap(false),
+          PropertyFactory.textPadding(2f),
+          PropertyFactory.textColor(labels.color),
+          PropertyFactory.textHaloColor(labels.haloColor),
+          PropertyFactory.textHaloWidth(labels.haloWidth.toFloat()),
+          PropertyFactory.textOpacity(spec.paint.opacity.toFloat()),
+          PropertyFactory.visibility(if (spec.id in visible) Property.VISIBLE else Property.NONE),
+        )
+        if (labels.alongLine && spec.kind == GeometryKind.Line) {
+          symbol.setProperties(PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE))
+        }
+        // The label's own zoom range wins over the layer's; a layer's range still bounds both.
+        (labels.minZoom ?: spec.paint.minZoom)?.let { symbol.setMinZoom(it.toFloat()) }
+        (labels.maxZoom ?: spec.paint.maxZoom)?.let { symbol.setMaxZoom(it.toFloat()) }
+        builder.withLayer(symbol)
+      }
       addLayers(spec.sourceId, tiles != null, "")
+      addLabels(spec.sourceId, tiles != null, "")
       if (tiles != null) {
         // What this phone sent that the tiles do not show yet, drawn the same way over them.
         val overlay = GeoJsonSource(spec.overlaySourceId)
         overlay.setGeoJson(content.geoJson[spec.id] ?: MapController.EMPTY)
         builder.withSource(overlay)
         addLayers(spec.overlaySourceId, false, OVERLAY_SUFFIX)
+        addLabels(spec.overlaySourceId, false, OVERLAY_SUFFIX)
       }
     }
     addSketch(builder, sketchJson)
     addDevice(builder, deviceJson)
     return builder
+  }
+
+  /** The font the portal serves for labels (`public/basemap/fonts`). */
+  private const val LABEL_FONT = "Noto Sans Regular"
+
+  /** A label template as a `text-field` value: plain text stays text, tokens become a MapLibre expression. */
+  private fun textFieldOf(template: String): Expression {
+    val e = WebMapStyles.labelTextExpression(template)
+    return if (e is kotlinx.serialization.json.JsonPrimitive) Expression.literal(e.content) else Expression.raw(e.toString())
   }
 
   /** A colour (or colour expression) for a paint property: a plain string when nothing is data-driven. */

@@ -456,6 +456,7 @@ private fun MapContentView(
       visible = controller.visible.toSet(),
       sketchJson = controller.sketchJsonNow(),
       deviceJson = controller.deviceJsonNow(),
+      glyphsUrl = content.glyphsUrl,
     )
     m.setStyle(builder) { style -> controller.style = style }
   }
@@ -465,7 +466,7 @@ private fun MapContentView(
     val style = controller.style ?: return@LaunchedEffect
     content.layers.forEach { spec ->
       val shown = visibility[spec.id] ?: spec.visible
-      spec.tiledStyleLayerIds.forEach { id ->
+      spec.visibilityLayerIds.forEach { id ->
         style.getLayer(id)?.setProperties(
           org.maplibre.android.style.layers.PropertyFactory.visibility(
             if (shown) org.maplibre.android.style.layers.Property.VISIBLE else org.maplibre.android.style.layers.Property.NONE,

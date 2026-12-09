@@ -47,6 +47,28 @@ data class LinePaint(
   val join: String,
 )
 
+/**
+ * A layer's text labels, from the map item's `layers[].labels` (`MapLayerLabels` in shared-types) and the
+ * label zoom range in `layers[].scale`. Present only when labels are on and the template is not empty.
+ */
+data class LayerLabels(
+  /** Handlebars-lite text: `{{field}}` tokens with optional `| upper` / `| lower`, other text verbatim. */
+  val template: String,
+  val size: Double,
+  val color: String,
+  val haloColor: String,
+  val haloWidth: Double,
+  /** One of center, top, bottom, left, right. */
+  val anchor: String,
+  /** In em, positive Y is down on screen. */
+  val offsetX: Double,
+  val offsetY: Double,
+  /** Follow a line's shape instead of sitting at one point. Only meaningful on a line layer. */
+  val alongLine: Boolean,
+  val minZoom: Double?,
+  val maxZoom: Double?,
+)
+
 data class PolygonPaint(
   val fillColor: String,
   val fillOpacity: Double,
@@ -78,6 +100,8 @@ data class LayerPaint(
   val line: LinePaint,
   val polygon: PolygonPaint,
   val renderer: LayerRenderer,
+  /** Text labels, or null when the layer has none turned on. */
+  val labels: LayerLabels? = null,
 ) {
   /** The colour a legend swatch or the details header shows for a layer of [kind]. */
   fun swatchColor(kind: GeometryKind): String = when (kind) {
@@ -176,6 +200,62 @@ object WebMapStyles {
       ),
       renderer = parseRenderer(layer["renderer"] as? JsonObject),
     )
+  }
+
+  private val LABEL_ANCHORS = setOf("center", "top", "bottom", "left", "right")
+
+  /**
+   * The text labels of one `layers[]` entry, or null when labels are off or the template is blank. A missing
+   * or odd field takes the value the web editor starts a layer with (`DEFAULT_LAYER_LABELS`).
+   */
+  fun parseLabels(layer: JsonObject): LayerLabels? {
+    val labels = layer["labels"] as? JsonObject ?: return null
+    if ((labels["enabled"] as? JsonPrimitive)?.booleanOrNull != true) return null
+    val template = labels.str("template")?.takeIf { it.isNotBlank() } ?: return null
+    val scale = layer["scale"] as? JsonObject
+    return LayerLabels(
+      template = template,
+      size = (labels.num("size") ?: 12.0).coerceIn(4.0, 72.0),
+      color = labels.color("color", "#111827"),
+      haloColor = labels.color("haloColor", "#ffffff"),
+      haloWidth = (labels.num("haloWidth") ?: 1.5).coerceAtLeast(0.0),
+      anchor = labels.str("anchor")?.takeIf { it in LABEL_ANCHORS } ?: "top",
+      offsetX = labels.num("offsetX") ?: 0.0,
+      offsetY = labels.num("offsetY") ?: 1.1,
+      alongLine = labels.str("placement") == "line",
+      minZoom = scale.num("labelsMinZoom"),
+      maxZoom = scale.num("labelsMaxZoom"),
+    )
+  }
+
+  private val LABEL_TOKEN = Regex("""\{\{\s*([\w.-]+)\s*(?:\|\s*([\w.-]+)(?:\s*:\s*([^}]+))?\s*)?\}\}""")
+
+  /**
+   * `templateToExpression` in portal-web `map-canvas.tsx`: the label template as a MapLibre text expression.
+   * `"Site {{name}}"` becomes `["concat", "Site ", ["to-string", ["get", "name"]]]`. A template with no token
+   * is plain text (a JSON string). `upper` and `lower` are honoured; any other formatter shows the raw value,
+   * as the popup still formats it on tap.
+   */
+  fun labelTextExpression(template: String): JsonElement {
+    val parts = ArrayList<JsonElement>()
+    var last = 0
+    for (m in LABEL_TOKEN.findAll(template)) {
+      if (m.range.first > last) parts += JsonPrimitive(template.substring(last, m.range.first))
+      val base = arr(JsonPrimitive("to-string"), arr(JsonPrimitive("get"), JsonPrimitive(m.groupValues[1])))
+      parts += when (m.groupValues[2].lowercase()) {
+        "upper" -> arr(JsonPrimitive("upcase"), base)
+        "lower" -> arr(JsonPrimitive("downcase"), base)
+        else -> base
+      }
+      last = m.range.last + 1
+    }
+    if (last < template.length) parts += JsonPrimitive(template.substring(last))
+    if (parts.isEmpty()) return JsonPrimitive("")
+    if (parts.size == 1 && parts[0] is JsonPrimitive) return parts[0]
+    return buildJsonArray {
+      add(JsonPrimitive("concat"))
+      parts.forEach { add(it) }
+    }
   }
 
   private fun parseRenderer(r: JsonObject?): LayerRenderer {

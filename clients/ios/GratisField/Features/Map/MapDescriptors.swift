@@ -119,7 +119,7 @@ enum MapDescriptors {
     /// The parts of a map layer that say how it looks. Nil when none are there.
     private static func lookOf(_ layer: JSONValue) -> JSONValue? {
         var keep: [String: JSONValue] = [:]
-        for k in ["style", "renderer", "opacity", "scale"] {
+        for k in ["style", "renderer", "opacity", "scale", "labels"] {
             if let v = layer[k], v != .null { keep[k] = v }
         }
         return keep.isEmpty ? nil : .object(keep)
@@ -158,8 +158,8 @@ enum BasemapStyles {
 
     /// A prepared package: a Protomaps-schema vector archive read straight from app storage. The
     /// `pmtiles://file://` prefix is MapLibre Native's own local-archive form (the path is absolute, so it
-    /// ends up as `file:///...`). No glyphs are declared, so the style draws no labels offline.
-    static func offline(_ pkg: PackageExtent) -> String {
+    /// ends up as `file:///...`). No glyphs are declared unless the caller passes the portal's font address (for the feature layers' labels).
+    static func offline(_ pkg: PackageExtent, glyphs: String? = nil) -> String {
         var layers: [JSONValue] = [
             backgroundLayer(),
             fill("earth", "earth", "#ece9e0"),
@@ -176,24 +176,27 @@ enum BasemapStyles {
             "type": .string("vector"),
             "url": .string("pmtiles://file://\(pkg.filePath)"),
             "attribution": .string("© OpenStreetMap contributors, © Protomaps"),
-        ])], layers: layers)
+        ])], layers: layers, glyphs: glyphs)
     }
 
     /// The web map's basemap as a raster tile template.
-    static func onlineRaster(_ b: OnlineBasemap) -> String {
+    static func onlineRaster(_ b: OnlineBasemap, glyphs: String? = nil) -> String {
         var source: [String: JSONValue] = ["type": .string("raster"), "tiles": .array([.string(b.tileUrl ?? "")]), "tileSize": .number(256)]
         if let a = b.attribution, !a.trimmingCharacters(in: .whitespaces).isEmpty { source["attribution"] = .string(a) }
         return style(sources: [sourceId: .object(source)], layers: [
             backgroundLayer(),
             .object(["id": .string("gg-basemap-raster"), "type": .string("raster"), "source": .string(sourceId)]),
-        ])
+        ], glyphs: glyphs)
     }
 
     /// No basemap: a plain background, so the layers still read.
-    static func blank() -> String { style(sources: [:], layers: [backgroundLayer()]) }
+    static func blank(glyphs: String? = nil) -> String { style(sources: [:], layers: [backgroundLayer()], glyphs: glyphs) }
 
-    private static func style(sources: [String: JSONValue], layers: [JSONValue]) -> String {
-        JSONValue.object(["version": .number(8), "sources": .object(sources), "layers": .array(layers)]).jsonString
+    private static func style(sources: [String: JSONValue], layers: [JSONValue], glyphs: String? = nil) -> String {
+        var root: [String: JSONValue] = ["version": .number(8), "sources": .object(sources), "layers": .array(layers)]
+        // Only when the feature layers have labels to draw: the font server is the portal's own.
+        if let glyphs { root["glyphs"] = .string(glyphs) }
+        return JSONValue.object(root).jsonString
     }
 
     private static func backgroundLayer() -> JSONValue {

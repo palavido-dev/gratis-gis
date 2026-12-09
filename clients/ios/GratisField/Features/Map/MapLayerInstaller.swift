@@ -109,7 +109,50 @@ enum MapLayerInstaller {
             zoomRange(circle)
             layers.append(circle)
         }
+        if let labels = paint.labels { layers.append(labelLayer(for: spec, labels, source: source)) }
         return layers
+    }
+
+    /// The font the portal serves for labels (`public/basemap/fonts`).
+    static let labelFont = "Noto Sans Regular"
+
+    /// The text labels of one layer, a symbol layer over its geometry.
+    static func labelLayer(for spec: MapLayerSpec, _ labels: LayerLabels, source: MLNSource) -> MLNSymbolStyleLayer {
+        let paint = spec.paint
+        let symbol = MLNSymbolStyleLayer(identifier: spec.labelId, source: source)
+        let text = WebMapStyles.labelTextExpression(labels.template)
+        if case .string(let plain) = text {
+            symbol.text = NSExpression(forConstantValue: plain)
+        } else {
+            symbol.text = NSExpression(mglJSONObject: text.foundationObject)
+        }
+        symbol.textFontNames = NSExpression(forConstantValue: [labelFont])
+        symbol.textFontSize = NSExpression(forConstantValue: labels.size)
+        symbol.textAnchor = NSExpression(forConstantValue: NSValue(mlnTextAnchor: textAnchor(labels.anchor)))
+        symbol.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: labels.offsetX, dy: labels.offsetY)))
+        symbol.textAllowsOverlap = NSExpression(forConstantValue: false)
+        symbol.textPadding = NSExpression(forConstantValue: 2)
+        symbol.textColor = constantColour(labels.color)
+        symbol.textHaloColor = constantColour(labels.haloColor)
+        symbol.textHaloWidth = NSExpression(forConstantValue: labels.haloWidth)
+        symbol.textOpacity = NSExpression(forConstantValue: paint.opacity)
+        if labels.alongLine && spec.kind == .line {
+            symbol.symbolPlacement = NSExpression(forConstantValue: NSValue(mlnSymbolPlacement: .line))
+        }
+        // The label's own zoom range wins over the layer's; a layer's range still bounds both.
+        if let z = labels.minZoom ?? paint.minZoom { symbol.minimumZoomLevel = Float(z) }
+        if let z = labels.maxZoom ?? paint.maxZoom { symbol.maximumZoomLevel = Float(z) }
+        return symbol
+    }
+
+    private static func textAnchor(_ s: String) -> MLNTextAnchor {
+        switch s {
+        case "center": return .center
+        case "bottom": return .bottom
+        case "left": return .left
+        case "right": return .right
+        default: return .top
+        }
     }
 
     /// A plain colour as MapLibre iOS wants it: a `UIColor` constant. A `to-color` call on a constant string

@@ -63,6 +63,7 @@ data class MapLayerSpec(
   val outlineId: String get() = "gg-outline:$id"
   val lineId: String get() = "gg-line:$id"
   val circleId: String get() = "gg-circle:$id"
+  val labelId: String get() = "gg-label:$id"
 
   /**
    * A collection drawn from the portal's tiles carries one more GeoJSON source over them: what this phone
@@ -81,6 +82,13 @@ data class MapLayerSpec(
 
   /** Every layer id of the spec when it is drawn from tiles: its own and the overlay's. */
   val tiledStyleLayerIds: List<String> get() = styleLayerIds + overlayLayerIds
+
+  /**
+   * Every layer a visibility toggle flips: the geometry, and the text labels over it when the layer has
+   * any (the ids are only looked up, so a layer without labels is simply not found). Labels are not part
+   * of [styleLayerIds] so a tap or a snap never lands on a label.
+   */
+  val visibilityLayerIds: List<String> get() = tiledStyleLayerIds + listOf(labelId, labelId + OVERLAY_SUFFIX)
 
   /** The id to query when asking "is anything of this layer under the finger". */
   val hitLayerIds: List<String> get() = styleLayerIds
@@ -184,7 +192,8 @@ object MapDescriptors {
         kind = kind,
         visible = visible,
         color = color,
-        paint = look?.let(WebMapStyles::parse) ?: LayerPaint.plain(color),
+        paint = (look?.let(WebMapStyles::parse) ?: LayerPaint.plain(color))
+          .copy(labels = look?.let(WebMapStyles::parseLabels)),
       )
     }
   }
@@ -267,7 +276,7 @@ object MapDescriptors {
 
   /** The parts of a map layer that say how it looks. Null when none are there. */
   private fun lookOf(layer: JsonObject): JsonObject? {
-    val keep = listOf("style", "renderer", "opacity", "scale").mapNotNull { k -> layer[k]?.takeIf { it !is JsonNull }?.let { k to it } }
+    val keep = listOf("style", "renderer", "opacity", "scale", "labels").mapNotNull { k -> layer[k]?.takeIf { it !is JsonNull }?.let { k to it } }
     return if (keep.isEmpty()) null else JsonObject(keep.toMap())
   }
 

@@ -37,6 +37,27 @@ struct LinePaint: Equatable {
     var join: String
 }
 
+/// A layer's text labels, from the map item's `layers[].labels` (`MapLayerLabels` in shared-types) and the label zoom
+/// range in `layers[].scale`. Present only when labels are on and the template is not empty. Mirrors Android's
+/// `LayerLabels`.
+struct LayerLabels: Equatable {
+    /// Handlebars-lite text: `{{field}}` tokens with optional `| upper` / `| lower`, other text verbatim.
+    var template: String
+    var size: Double
+    var color: String
+    var haloColor: String
+    var haloWidth: Double
+    /// One of center, top, bottom, left, right.
+    var anchor: String
+    /// In em, positive Y is down on screen.
+    var offsetX: Double
+    var offsetY: Double
+    /// Follow a line's shape instead of sitting at one point. Only meaningful on a line layer.
+    var alongLine: Bool
+    var minZoom: Double?
+    var maxZoom: Double?
+}
+
 struct PolygonPaint: Equatable {
     var fillColor: String
     var fillOpacity: Double
@@ -64,6 +85,8 @@ struct LayerPaint: Equatable {
     var line: LinePaint
     var polygon: PolygonPaint
     var renderer: LayerRenderer
+    /// Text labels, or nil when the layer has none turned on.
+    var labels: LayerLabels? = nil
 
     /// The colour a legend swatch or a details header shows for a layer of `kind`.
     func swatchColor(_ kind: GeometryKind) -> String {
@@ -125,6 +148,57 @@ enum WebMapStyles {
             line: linePaint,
             polygon: polygonPaint,
             renderer: parseRenderer(layer["renderer"]))
+    }
+
+    private static let labelAnchors: Set<String> = ["center", "top", "bottom", "left", "right"]
+
+    /// The text labels of one `layers[]` entry, or nil when labels are off or the template is blank. A missing or
+    /// odd field takes the value the web editor starts a layer with (`DEFAULT_LAYER_LABELS`).
+    static func parseLabels(_ layer: JSONValue) -> LayerLabels? {
+        guard let labels = layer["labels"], labels.objectValue != nil, labels["enabled"]?.boolValue == true else { return nil }
+        guard let template = str(labels, "template"), !template.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        let scale = layer["scale"]
+        let anchor = str(labels, "anchor").flatMap { labelAnchors.contains($0) ? $0 : nil } ?? "top"
+        return LayerLabels(
+            template: template,
+            size: min(72, max(4, num(labels, "size") ?? 12)),
+            color: color(labels, "color", "#111827"),
+            haloColor: color(labels, "haloColor", "#ffffff"),
+            haloWidth: max(0, num(labels, "haloWidth") ?? 1.5),
+            anchor: anchor,
+            offsetX: num(labels, "offsetX") ?? 0,
+            offsetY: num(labels, "offsetY") ?? 1.1,
+            alongLine: str(labels, "placement") == "line",
+            minZoom: num(scale, "labelsMinZoom"),
+            maxZoom: num(scale, "labelsMaxZoom"))
+    }
+
+    /// `templateToExpression` in portal-web `map-canvas.tsx`: the label template as a MapLibre text expression.
+    /// `"Site {{name}}"` becomes `["concat", "Site ", ["to-string", ["get", "name"]]]`. A template with no token is
+    /// plain text (a JSON string). `upper` and `lower` are honoured; any other formatter shows the raw value, as
+    /// the popup still formats it on tap.
+    static func labelTextExpression(_ template: String) -> JSONValue {
+        let pattern = #"\{\{\s*([\w.-]+)\s*(?:\|\s*([\w.-]+)(?:\s*:\s*([^}]+))?\s*)?\}\}"#
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return .string(template) }
+        let text = template as NSString
+        var parts: [JSONValue] = []
+        var last = 0
+        for m in re.matches(in: template, range: NSRange(location: 0, length: text.length)) {
+            if m.range.location > last { parts.append(.string(text.substring(with: NSRange(location: last, length: m.range.location - last)))) }
+            let field = text.substring(with: m.range(at: 1))
+            let formatter = m.range(at: 2).location == NSNotFound ? "" : text.substring(with: m.range(at: 2)).lowercased()
+            let base: JSONValue = .array([.string("to-string"), .array([.string("get"), .string(field)])])
+            switch formatter {
+            case "upper": parts.append(.array([.string("upcase"), base]))
+            case "lower": parts.append(.array([.string("downcase"), base]))
+            default: parts.append(base)
+            }
+            last = m.range.location + m.range.length
+        }
+        if last < text.length { parts.append(.string(text.substring(from: last))) }
+        if parts.isEmpty { return .string("") }
+        if parts.count == 1, case .string = parts[0] { return parts[0] }
+        return .array([.string("concat")] + parts)
     }
 
     private static func parsePoint(_ v: JSONValue?) -> PointPaint {
