@@ -34,7 +34,8 @@ const d = TEST_URL && SERVE ? describe : describe.skip;
 const PROXY_PORT = Number(process.env.E2E_HOSTS_PORT ?? 3100);
 const WEB_PORT = PROXY_PORT + 1;
 const BASE_DOMAIN = `cloud.test:${PROXY_PORT}`;
-const FIXTURES = process.env.E2E_HOSTS_FIXTURES ?? join(__dirname, '../../../../../e2e/hosts/.run/fixtures.json');
+const FIXTURES =
+  process.env.E2E_HOSTS_FIXTURES ?? join(__dirname, '../../../../../e2e/hosts/.run/fixtures.json');
 const SESSION_SECRET = 'e2e-hosts-session-secret-not-for-production';
 
 jest.setTimeout(24 * 60 * 60 * 1000);
@@ -44,7 +45,7 @@ type Who = { id: string; email: string; token: string };
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** Forward to the web server, naming the address the browser used. */
-function startProxy(webReady: () => boolean): Promise<Server> {
+function startProxy(webReady: () => boolean, apiUrl: () => string): Promise<Server> {
   const server = createServer((req, res) => {
     if (req.url === '/__e2e/ready') {
       res.statusCode = webReady() ? 200 : 503;
@@ -52,8 +53,18 @@ function startProxy(webReady: () => boolean): Promise<Server> {
       return;
     }
     const headers = { ...req.headers, 'x-forwarded-host': req.headers.host ?? '' };
+    // The real proxy sends the custom-address sign-in hand-off straight to
+    // the API (infra/Caddyfile.tenants); everything else goes to the web app.
+    const toApi = (req.url ?? '').startsWith('/api/custom-signin/');
+    const target = toApi ? new URL(apiUrl()) : null;
     const up = httpRequest(
-      { host: '127.0.0.1', port: WEB_PORT, method: req.method, path: req.url, headers },
+      {
+        host: '127.0.0.1',
+        port: target ? Number(target.port) : WEB_PORT,
+        method: req.method,
+        path: req.url,
+        headers,
+      },
       (r) => {
         res.writeHead(r.statusCode ?? 502, r.headers);
         r.pipe(res);
@@ -126,7 +137,13 @@ d('serve the hosted shape for the browser journeys', () => {
       rowId: guestRow,
       email: 'outside-guest@example.test',
       token: tokenFor(
-        { id: subject, username: 'outside-guest', email: 'outside-guest@example.test', role: 'viewer', orgKey: 'A' },
+        {
+          id: subject,
+          username: 'outside-guest',
+          email: 'outside-guest@example.test',
+          role: 'viewer',
+          orgKey: 'A',
+        },
         A.slug,
       ),
     };
@@ -153,8 +170,22 @@ d('serve the hosted shape for the browser journeys', () => {
         access: 'private',
         data: {
           layers: [
-            { id: 'l1', name: 'Sites', visible: true, source: { kind: 'data-layer', itemId: viewLayer, layerKey: LAYER_ID } },
-            { id: 'l2', name: 'Org only', visible: true, source: { kind: 'data-layer', itemId: A.items['data_layer:org']!, layerKey: LAYER_ID } },
+            {
+              id: 'l1',
+              name: 'Sites',
+              visible: true,
+              source: { kind: 'data-layer', itemId: viewLayer, layerKey: LAYER_ID },
+            },
+            {
+              id: 'l2',
+              name: 'Org only',
+              visible: true,
+              source: {
+                kind: 'data-layer',
+                itemId: A.items['data_layer:org']!,
+                layerKey: LAYER_ID,
+              },
+            },
           ],
         },
       }),
@@ -187,13 +218,19 @@ d('serve the hosted shape for the browser journeys', () => {
       );
       const feats = must<unknown>(
         await call(admin, 'POST', `/api/items/${created.id}/layers/${LAYER_ID}/features`, {
-          features: [{ geometry: { type: 'Point', coordinates: [-78.87, 38.45] }, properties: { status: 'open', note: 'start' } }],
+          features: [
+            {
+              geometry: { type: 'Point', coordinates: [-78.87, 38.45] },
+              properties: { status: 'open', note: 'start' },
+            },
+          ],
         }),
         `${title} features`,
       );
       const rawId = (feats as { globalIds?: string[] }).globalIds?.[0];
       // Only an id of the expected shape goes on into the fixtures file.
-      const featureId = typeof rawId === 'string' && /^[0-9a-f-]{36}$/.test(rawId) ? rawId : undefined;
+      const featureId =
+        typeof rawId === 'string' && /^[0-9a-f-]{36}$/.test(rawId) ? rawId : undefined;
       if (!featureId) throw new Error(`no feature id in ${JSON.stringify(feats).slice(0, 200)}`);
       return { id: created.id, featureId };
     };
@@ -225,15 +262,29 @@ d('serve the hosted shape for the browser journeys', () => {
       [`feature-attachment/${attKey}`, A.orgId, downloadLayer.id],
     );
 
-    const who = (u: { id: string; email: string; token: string }): Who => ({ id: u.id, email: u.email, token: u.token });
+    const who = (u: { id: string; email: string; token: string }): Who => ({
+      id: u.id,
+      email: u.email,
+      token: u.token,
+    });
     const fixtures = {
       baseDomain: BASE_DOMAIN,
       port: PROXY_PORT,
       slugA: A.slug,
       slugB: B.slug,
+      // The verified custom address the seed gives each org (seed.ts).
+      customHostA: `maps-${A.slug}.example.org`,
       users: {
-        A: { admin: who(A.users.admin), contributor: who(A.users.contributor), viewer: who(A.users.viewer) },
-        B: { admin: who(B.users.admin), contributor: who(B.users.contributor), viewer: who(B.users.viewer) },
+        A: {
+          admin: who(A.users.admin),
+          contributor: who(A.users.contributor),
+          viewer: who(A.users.viewer),
+        },
+        B: {
+          admin: who(B.users.admin),
+          contributor: who(B.users.contributor),
+          viewer: who(B.users.viewer),
+        },
       },
       guest,
       sessionSecret: SESSION_SECRET,
@@ -259,23 +310,30 @@ d('serve the hosted shape for the browser journeys', () => {
 
     // The web app, built once (pnpm --filter @gratis-gis/portal-web build).
     const webDir = join(__dirname, '../../../../portal-web');
-    web = spawn('pnpm', ['exec', 'next', 'start', '--port', String(WEB_PORT), '--hostname', '127.0.0.1'], {
-      cwd: webDir,
-      stdio: 'inherit',
-      env: {
-        ...process.env,
-        NODE_ENV: 'production',
-        PORTAL_API_URL: state.app.baseUrl,
-        GRATIS_TENANCY: 'multi',
-        CLOUD_BASE_DOMAIN: BASE_DOMAIN,
-        OPERATOR_TENANT_SCHEME: 'http',
-        NEXTAUTH_SECRET: SESSION_SECRET,
-        KEYCLOAK_URL: 'http://isolation.test',
-        KEYCLOAK_REALM: 'gratis-gis',
-        NEXT_TELEMETRY_DISABLED: '1',
+    web = spawn(
+      'pnpm',
+      ['exec', 'next', 'start', '--port', String(WEB_PORT), '--hostname', '127.0.0.1'],
+      {
+        cwd: webDir,
+        stdio: 'inherit',
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          PORTAL_API_URL: state.app.baseUrl,
+          GRATIS_TENANCY: 'multi',
+          CLOUD_BASE_DOMAIN: BASE_DOMAIN,
+          OPERATOR_TENANT_SCHEME: 'http',
+          NEXTAUTH_SECRET: SESSION_SECRET,
+          KEYCLOAK_URL: 'http://isolation.test',
+          KEYCLOAK_REALM: 'gratis-gis',
+          NEXT_TELEMETRY_DISABLED: '1',
+        },
       },
-    });
-    proxy = await startProxy(() => ready);
+    );
+    proxy = await startProxy(
+      () => ready,
+      () => state.app.baseUrl,
+    );
     await waitForWeb();
 
     mkdirSync(dirname(FIXTURES), { recursive: true });

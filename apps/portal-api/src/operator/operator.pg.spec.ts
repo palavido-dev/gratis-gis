@@ -253,12 +253,14 @@ d('operator interface, multi mode', () => {
       const principal = await runWithHost(
         { slug: body.slug, orgId: org.id, host: `${body.slug}.example.test` },
         () =>
-          runAsSystem('auth-sync', () => sync.upsertFromClaims({
-            sub: users[0].id,
-            preferred_username: body.ownerEmail,
-            email: body.ownerEmail,
-            name: 'Olivia Owner',
-          } as never)),
+          runAsSystem('auth-sync', () =>
+            sync.upsertFromClaims({
+              sub: users[0].id,
+              preferred_username: body.ownerEmail,
+              email: body.ownerEmail,
+              name: 'Olivia Owner',
+            } as never),
+          ),
       );
       expect(principal.orgId).toBe(org.id);
     });
@@ -661,7 +663,6 @@ d('operator interface, multi mode', () => {
         await idem.complete(second.lease, 201, { fresh: true });
         const again = await idem.begin(key, 'org.create', hash);
         expect(again).toMatchObject({ kind: 'replay', code: 201, body: { fresh: true } });
-
       });
     });
   });

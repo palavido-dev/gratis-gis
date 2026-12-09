@@ -69,7 +69,11 @@ export default defineConfig({
               launchOptions: {
                 ...(process.env.E2E_CHROMIUM ? { executablePath: process.env.E2E_CHROMIUM } : {}),
                 // Every organization address reaches this machine; no DNS.
-                args: ['--host-resolver-rules=MAP *.cloud.test 127.0.0.1'],
+                // An org's own address (maps-<slug>.example.org) is mapped to
+                // this machine's server port; the browser still sends that name.
+                args: [
+                  `--host-resolver-rules=MAP *.cloud.test 127.0.0.1, MAP *.example.org 127.0.0.1:${HOSTS_PORT}`,
+                ],
               },
             },
           },
