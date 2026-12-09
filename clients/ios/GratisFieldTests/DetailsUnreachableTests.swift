@@ -16,3 +16,15 @@ final class DetailsUnreachableTests: XCTestCase {
         XCTAssertFalse(AppModel.isUnreachable(PortalError.auth(status: 403, message: "no", code: nil)))
     }
 }
+
+extension DetailsUnreachableTests {
+    /// The last attempt decides: a 502 first and "no such feature" second is gone, not unreachable.
+    func testTheLastAttemptDecides() {
+        var unreachable = false
+        for error in [PortalError.server(status: 502, message: "Bad Gateway"), PortalError.notFound(message: "gone")] as [Error] {
+            unreachable = AppModel.liveFailure(error).unreachable
+        }
+        XCTAssertFalse(unreachable)
+        XCTAssertEqual(AppModel.liveFailure(PortalError.server(status: 502, message: "x")).text, "The portal could not be reached.")
+    }
+}
