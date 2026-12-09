@@ -56,11 +56,16 @@ export interface AuthUser {
    * keys are refused on /admin/* by AdminGuard, and a read-only key
    * is refused on unsafe HTTP methods by JwtAuthGuard. See #219.
    *
+   * `esri_token` is a person who signed in to the ArcGIS-style token
+   * endpoint (ArcGIS Pro, QGIS). It speaks for that person but only on
+   * the FeatureServer routes, and is never accepted where a person
+   * signed in to the portal itself is required.
+   *
    * `print_read` is the server-side print's per-job credential. The
    * guard accepts it only on @PrintReadable() read handlers and only
    * for the item ids it carries (see print-read-credential.ts).
    */
-  authKind?: 'jwt' | 'api_key' | 'print_read' | 'custom_session' | 'mcp_call' | 'ai_call';
+  authKind?: 'jwt' | 'api_key' | 'print_read' | 'custom_session' | 'mcp_call' | 'ai_call' | 'esri_token';
   /**
    * Set for an assistant's per-call credential: the connection behind the
    * call and the client name the portal can vouch for (null: unverified).

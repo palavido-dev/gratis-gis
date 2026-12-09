@@ -53,7 +53,7 @@ describe('Esri token signing secret', () => {
   it('signs with the dedicated secret, so a MinIO-signed token stops working', async () => {
     const svc = service({ GRATIS_SIGNING_SECRET: REAL, MINIO_SECRET_KEY: MINIO });
     await expect(svc.resolve(tokenSignedWith(MINIO))).rejects.toThrow('Invalid token.');
-    await expect(svc.resolve(tokenSignedWith(REAL))).resolves.toMatchObject({ id: 'u1', authKind: 'jwt' });
+    await expect(svc.resolve(tokenSignedWith(REAL))).resolves.toMatchObject({ id: 'u1', authKind: 'esri_token' });
   });
 
   it('still accepts a MinIO-signed token on an install without the new secret', async () => {

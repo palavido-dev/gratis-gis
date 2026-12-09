@@ -30,7 +30,7 @@ const req = {} as never;
 describe('OauthConsentController', () => {
   it('only a person signed in the usual way, of this org, and not a guest, may connect or manage', async () => {
     const m = make();
-    for (const me of [person({ authKind: 'api_key' }), person({ authKind: 'print_read' }), person({ orgRole: 'guest' }), person({ orgId: 'org-b' })]) {
+    for (const me of [person({ authKind: 'api_key' }), person({ authKind: 'print_read' }), person({ authKind: 'esri_token' }), person({ orgRole: 'guest' }), person({ orgId: 'org-b' })]) {
       await expect(m.c.consent(req, me, { request: 'r', decision: 'approve' })).rejects.toBeInstanceOf(ForbiddenException);
       await expect(m.c.mine(req, me)).rejects.toBeInstanceOf(ForbiddenException);
     }
