@@ -145,9 +145,14 @@ export class AiProviderClient {
     system: string,
     messages: readonly ChatMessage[],
     tools: readonly ToolSpec[],
+    opts: { toolChoice?: 'none'; timeoutMs?: number } = {},
   ): Promise<ToolTurn> {
     await this.checkBaseUrl(config);
-    const payload = await this.post(config, buildToolRequest(config, system, messages, tools));
+    const payload = await this.post(
+      config,
+      buildToolRequest(config, system, messages, tools, opts.toolChoice),
+      opts.timeoutMs,
+    );
     try {
       return parseToolResponse(config.provider, payload);
     } catch {
@@ -168,7 +173,7 @@ export class AiProviderClient {
   }
 
   /** Send a built request and return the parsed JSON body. */
-  private async post(config: StoredAiSecret, req: ProviderHttpRequest): Promise<unknown> {
+  private async post(config: StoredAiSecret, req: ProviderHttpRequest, timeoutMs = 25_000): Promise<unknown> {
     let res: Response;
     try {
       const init = {
@@ -176,7 +181,7 @@ export class AiProviderClient {
         headers: req.headers,
         body: req.body,
         redirect: 'error' as const,
-        signal: AbortSignal.timeout(25_000),
+        signal: AbortSignal.timeout(Math.max(1_000, Math.min(25_000, timeoutMs))),
       };
       const host = new URL(req.url).hostname;
       // Tests replace fetchImpl. Production public hosts go through

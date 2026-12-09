@@ -87,6 +87,23 @@ function cutNotice(chars: number): string {
 }
 
 /**
+ * Cut a tool result to `max` characters. Inside an untrusted-data
+ * envelope the cut is made in the body and the closing marker is kept,
+ * so what the model reads is still plainly data.
+ */
+export function cutResult(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const notice = cutNotice(max);
+  const close = text.lastIndexOf('\n</untrusted-data');
+  if (text.includes('<untrusted-data') && close > 0) {
+    const closing = text.slice(close);
+    const room = Math.max(0, max - closing.length - notice.length);
+    return text.slice(0, Math.min(close, room)) + notice + closing;
+  }
+  return text.slice(0, max) + notice;
+}
+
+/**
  * Answers a question about one layer by letting the model call the same
  * read tools the assistant connector serves. Each tool call reaches an
  * ordinary route over loopback as the signed-in person (see
@@ -153,12 +170,15 @@ export class AiAskService {
 
     this.enter(user);
     let reserved = 0;
+    let calls = 0;
+    let tokens = 0;
+    const deadline = Date.now() + TURN_TIMEOUT_MS;
     try {
       await this.quota.reserveTurn(user, MAX_ROUNDS);
       reserved = MAX_ROUNDS;
       const budgets = turnBudgets(stored.provider, s);
       const turnId = randomUUID();
-      const portal = this.portalFor(user, rc, turnId);
+      const portal = this.portalFor(user, rc, turnId, deadline);
       const ctx = { portal, safety: REMOTE_SAFETY };
       const specs: ToolSpec[] = describeTools(ASSISTANT_LAYER_TOOLS, REMOTE_SAFETY).map((t) => ({
         name: t.name,
@@ -177,11 +197,8 @@ export class AiAskService {
       const seenIds = new Set<string>();
       let toolCallsUsed = 0;
       let textUsed = 0;
-      let tokens = 0;
-      let calls = 0;
       let note: string | null = null;
       let answer = '';
-      const deadline = Date.now() + TURN_TIMEOUT_MS;
 
       for (let round = 1; round <= MAX_ROUNDS; round += 1) {
         const toolsOpen =
@@ -189,7 +206,12 @@ export class AiAskService {
         let turn;
         try {
           calls += 1;
-          turn = await this.client.completeWithTools(stored, ASK_SYSTEM_PROMPT, messages, toolsOpen ? specs : []);
+          // Tools stay defined when closed: earlier messages hold tool blocks, and
+          // the providers refuse those without a tool list. They just may not be called.
+          turn = await this.client.completeWithTools(stored, ASK_SYSTEM_PROMPT, messages, specs, {
+            ...(toolsOpen ? {} : { toolChoice: 'none' as const }),
+            timeoutMs: Math.max(1_000, deadline - Date.now()),
+          });
         } catch (err) {
           if (err instanceof ProviderCallError) {
             throw new BadGatewayException(providerErrorBody(err, user.orgRole === 'admin'));
@@ -228,9 +250,6 @@ export class AiAskService {
         note ??= 'The question hit its limit.';
       }
       if (calls >= MAX_ROUNDS && !note) note = 'The question used its full allowance of steps.';
-      await this.quota.releaseCalls(user, reserved - calls);
-      reserved = 0;
-      await this.quota.addTokens(user, tokens).catch(() => undefined);
       this.log.log(`assistant turn ${turnId} org=${user.orgId} user=${user.id} tools=${steps.map((x) => x.tool).join(',')} calls=${calls} tokens=${tokens}`);
       return {
         answer: answer.slice(0, 4000),
@@ -243,12 +262,15 @@ export class AiAskService {
         note,
       };
     } finally {
-      if (reserved > 0) await this.quota.releaseCalls(user, reserved).catch(() => undefined);
+      // Whatever happened, give back only the rounds not used and count the
+      // tokens that were: a provider error on round 3 still spent two rounds.
+      if (reserved > 0) await this.quota.releaseCalls(user, Math.max(0, reserved - calls)).catch(() => undefined);
+      if (tokens > 0) await this.quota.addTokens(user, tokens).catch(() => undefined);
       this.leave(user);
     }
   }
 
-  private portalFor(user: AuthUser, rc: AskRequestContext, turnId: string) {
+  private portalFor(user: AuthUser, rc: AskRequestContext, turnId: string, deadline: number) {
     const port = Number(process.env.PORT ?? 4000);
     // A fresh credential for every loopback request, so a slow tool never meets the 30 s life of one.
     const loopback = async (url: string | URL | globalThis.Request, init?: RequestInit): Promise<globalThis.Response> => {
@@ -260,7 +282,9 @@ export class AiAskService {
       headers.set('x-forwarded-host', rc.host);
       if (rc.clientIp) headers.set('x-forwarded-for', rc.clientIp);
       headers.set('x-forwarded-proto', rc.proto);
-      return await fetch(url, { ...init, headers, redirect: 'error' });
+      // The turn's wall clock covers the tool calls too.
+      const left = Math.max(1_000, deadline - Date.now());
+      return await fetch(url, { ...init, headers, redirect: 'error', signal: AbortSignal.timeout(left) });
     };
     return createPortalClient({
       baseUrl: `http://127.0.0.1:${port}`,
@@ -278,8 +302,7 @@ export class AiAskService {
     if (call.argsError) return { text: call.argsError, isError: true };
     // The allow-list is the `defs` argument, so a tool the model names that was not offered is unknown.
     const result = await callTool(ASSISTANT_LAYER_TOOLS, ctx, call.name, call.args);
-    let text = result.content.map((c) => c.text).join('\n');
-    if (text.length > perResultChars) text = text.slice(0, perResultChars) + cutNotice(perResultChars);
+    const text = cutResult(result.content.map((c) => c.text).join('\n'), perResultChars);
     return { text, isError: result.isError === true };
   }
 
@@ -355,6 +378,9 @@ export function featureIdsIn(text: string): string[] {
 /** Ids the answer text names that a tool actually returned. */
 export function mentioned(answer: string, seen: ReadonlySet<string>): Set<string> {
   const out = new Set<string>();
-  for (const id of seen) if (answer.includes(id)) out.add(id);
+  for (const id of seen) {
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`).test(answer)) out.add(id);
+  }
   return out;
 }

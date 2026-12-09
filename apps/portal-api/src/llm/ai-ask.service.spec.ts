@@ -2,7 +2,7 @@
 import { ForbiddenException } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
-import { AiAskService, MAX_ROUNDS, MAX_TOOL_CALLS, featureIdsIn } from './ai-ask.service.js';
+import { AiAskService, MAX_ROUNDS, MAX_TOOL_CALLS, cutResult, featureIdsIn, mentioned } from './ai-ask.service.js';
 import type { ChatMessage, ToolTurn } from './ai-tool-protocol.js';
 import type { StoredAiSecret } from './providers.js';
 
@@ -21,11 +21,11 @@ const turn = (over: Partial<ToolTurn>): ToolTurn => ({
 const envelope = (json: unknown) => `note\n<untrusted-data source="x" boundary="b">\n${JSON.stringify(json)}\n</untrusted-data boundary="b">`;
 
 function build(opts: { turns: ToolTurn[]; settings?: Record<string, unknown>; config?: StoredAiSecret | null }) {
-  const sent: Array<{ messages: ChatMessage[]; tools: number }> = [];
+  const sent: Array<{ messages: ChatMessage[]; tools: number; choice: string | undefined }> = [];
   const queue = [...opts.turns];
   const client = {
-    completeWithTools: jest.fn(async (_c: unknown, _s: string, messages: ChatMessage[], tools: unknown[]) => {
-      sent.push({ messages: JSON.parse(JSON.stringify(messages)), tools: tools.length });
+    completeWithTools: jest.fn(async (_c: unknown, _s: string, messages: ChatMessage[], tools: unknown[], opts?: { toolChoice?: string }) => {
+      sent.push({ messages: JSON.parse(JSON.stringify(messages)), tools: tools.length, choice: opts?.toolChoice });
       const next = queue.shift();
       if (!next) throw new Error('no more scripted turns');
       return next;
@@ -91,8 +91,10 @@ describe('AiAskService', () => {
     (svc as unknown as { runTool: jest.Mock }).runTool = jest.fn(async () => ({ text: 'x', isError: false }));
     const out = await svc.ask(user, rc, input);
     expect(out.answer).toBe('final');
-    expect(sent[MAX_ROUNDS - 1]!.tools).toBe(0);
-    expect(sent[0]!.tools).toBeGreaterThan(0);
+    // Tools stay defined (earlier messages hold tool blocks) but may not be called.
+    expect(sent[MAX_ROUNDS - 1]!.tools).toBeGreaterThan(0);
+    expect(sent[MAX_ROUNDS - 1]!.choice).toBe('none');
+    expect(sent[0]!.choice).toBeUndefined();
   });
 
   it('refuses when chat is off, the model has no tools, or no provider is saved', async () => {
@@ -148,6 +150,18 @@ describe('AiAskService', () => {
     }
   });
 
+  it('counts the rounds and tokens already spent when the provider fails mid-turn', async () => {
+    const { svc, quota, client } = build({
+      turns: [turn({ stop: 'tool_calls', toolCalls: [{ id: 'c1', name: 'describe_layer', args: {} }] })],
+    });
+    (svc as unknown as { runTool: jest.Mock }).runTool = jest.fn(async () => ({ text: 'x', isError: false }));
+    // Round 2 has no scripted turn, so the fake throws.
+    await expect(svc.ask(user, rc, input)).rejects.toThrow();
+    expect(client.completeWithTools).toHaveBeenCalledTimes(2);
+    expect(quota.releaseCalls).toHaveBeenCalledWith(user, MAX_ROUNDS - 2);
+    expect(quota.addTokens).toHaveBeenCalledWith(user, 15);
+  });
+
   it('cuts an oversize tool result and says how to narrow', async () => {
     const { svc } = build({ turns: [] });
     const fake = { content: [{ type: 'text', text: 'y'.repeat(5000) }] };
@@ -170,5 +184,27 @@ describe('featureIdsIn', () => {
     expect(featureIdsIn(envelope({ id: 'solo' }))).toEqual(['solo']);
     expect(featureIdsIn('no envelope')).toEqual([]);
     expect(featureIdsIn('<untrusted-data>\nnot json\n</untrusted-data boundary="b">')).toEqual([]);
+  });
+});
+
+describe('cutResult', () => {
+  it('leaves a short result alone and cuts a plain one with a notice', () => {
+    expect(cutResult('short', 100)).toBe('short');
+    const out = cutResult('y'.repeat(500), 200);
+    expect(out).toMatch(/Result cut at 200 characters/);
+  });
+  it('cuts inside the envelope and keeps the closing marker', () => {
+    const text = `note\n<untrusted-data source="x" boundary="b">\n${'z'.repeat(3000)}\n</untrusted-data boundary="b">`;
+    const out = cutResult(text, 1000);
+    expect(out.length).toBeLessThanOrEqual(1000);
+    expect(out.endsWith('</untrusted-data boundary="b">')).toBe(true);
+    expect(out).toMatch(/Result cut/);
+    expect(out.startsWith('note\n<untrusted-data')).toBe(true);
+  });
+});
+
+describe('mentioned', () => {
+  it('matches whole ids only', () => {
+    expect([...mentioned('See feat-12 and a.b', new Set(['feat-1', 'feat-12', 'a.b', 'a-b']))].sort()).toEqual(['a.b', 'feat-12']);
   });
 });

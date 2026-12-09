@@ -64,6 +64,8 @@ export function buildToolRequest(
   system: string,
   messages: readonly ChatMessage[],
   tools: readonly ToolSpec[],
+  /** 'none': the tools stay defined (earlier turns hold tool blocks) but may not be called. */
+  toolChoice?: 'none',
 ): ProviderHttpRequest {
   if (config.provider === 'anthropic') {
     const body: Record<string, unknown> = {
@@ -78,6 +80,7 @@ export function buildToolRequest(
         description: t.description,
         input_schema: t.inputSchema,
       }));
+      if (toolChoice === 'none') body.tool_choice = { type: 'none' };
     }
     return {
       url: OFFICIAL_URL.anthropic,
@@ -109,6 +112,7 @@ export function buildToolRequest(
       type: 'function',
       function: { name: t.name, description: t.description, parameters: t.inputSchema },
     }));
+    if (toolChoice === 'none') body.tool_choice = 'none';
   }
   return {
     url,

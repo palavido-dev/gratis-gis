@@ -53,6 +53,16 @@ describe('tool request shapes', () => {
     expect(b.messages.filter((m: { role: string }) => m.role === 'tool').map((m: { tool_call_id: string }) => m.tool_call_id)).toEqual(['c1', 'c2']);
   });
 
+  it('keeps the tools defined and forbids calling them when asked, for both shapes', () => {
+    const a = JSON.parse(buildToolRequest(anth, 'sys', history, [tool], 'none').body);
+    expect(a.tools).toHaveLength(1);
+    expect(a.tool_choice).toEqual({ type: 'none' });
+    const o = JSON.parse(buildToolRequest(oai, 'sys', history, [tool], 'none').body);
+    expect(o.tools).toHaveLength(1);
+    expect(o.tool_choice).toBe('none');
+    expect(JSON.parse(buildToolRequest(anth, 'sys', history, [tool]).body).tool_choice).toBeUndefined();
+  });
+
   it('openai-compatible goes to its own base url with max_tokens and no key in the url', () => {
     const req = buildToolRequest(local, 'sys', history, []);
     expect(req.url).toBe('http://ollama:11434/v1/chat/completions');
