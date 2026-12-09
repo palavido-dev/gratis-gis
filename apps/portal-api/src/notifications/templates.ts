@@ -712,8 +712,11 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
     return { subject, text, html };
   }) as Renderer<unknown>,
 
-  assistant_connected: ((payload: { clientName?: string; connectedAt?: string; scopes?: string }, ctx) => {
-    const name = typeof payload.clientName === 'string' && payload.clientName !== '' ? payload.clientName : 'An AI assistant';
+  assistant_connected: ((payload: { clientName?: string; connectedAt?: string; scopes?: string; verified?: boolean }, ctx) => {
+    const given = typeof payload.clientName === 'string' && payload.clientName !== '' ? payload.clientName : '';
+    // A name the portal cannot vouch for is the assistant's own choice: say so,
+    // so it never reads as a message from the portal.
+    const name = given === '' ? 'An AI assistant' : payload.verified === false ? `An assistant calling itself "${given}"` : given;
     const when = typeof payload.connectedAt === 'string' ? formatDate(payload.connectedAt) : 'just now';
     const access = payload.scopes === 'read' ? 'It can read what you can read, and cannot change anything.' : 'It can act as you.';
     const url = `${ctx.baseUrl}/settings/connected-apps`;

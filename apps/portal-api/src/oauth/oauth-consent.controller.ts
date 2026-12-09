@@ -114,6 +114,7 @@ export class OauthConsentController {
           clientName: view?.clientName ?? 'An AI assistant',
           connectedAt: new Date().toISOString(),
           scopes: wanted.includes(SCOPE_CREATE) ? 'read and create' : 'read',
+          verified: view?.verified === true,
         })
         .catch(() => undefined);
       return out;
@@ -127,7 +128,7 @@ export class OauthConsentController {
   @Get('connector')
   async connector(@Req() req: Request, @CurrentUser() me: AuthUser) {
     const ctx = await this.here(req);
-    if (me.orgId !== ctx.orgId) throw new ForbiddenException();
+    this.requirePerson(me, ctx);
     const enabled = await this.oauth.enabled(ctx);
     return {
       enabled,
