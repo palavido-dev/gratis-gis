@@ -41,6 +41,6 @@ export class RoutingController {
       throw e;
     }
     const { rings, cached } = await this.routing.isochrone(input);
-    return { mode: input.mode, lon: input.lon, lat: input.lat, rings, cached };
+    return { mode: input.mode, direction: input.direction, lon: input.lon, lat: input.lat, rings, cached };
   }
 }

@@ -89,8 +89,14 @@ describe('parseIsochroneInput', () => {
       lon: -79.846,
       lat: 38.92541,
       mode: 'auto',
+      direction: 'from',
       minutes: [5, 10],
     });
+  });
+
+  it('takes a direction, and refuses an unknown one', () => {
+    expect(parseIsochroneInput({ ...ok, direction: 'to' }).direction).toBe('to');
+    expect(() => parseIsochroneInput({ ...ok, direction: 'sideways' })).toThrow(IsochroneInputError);
   });
 
   it.each([
@@ -116,6 +122,13 @@ describe('parseIsochroneInput', () => {
       contours: [{ time: 5 }, { time: 10 }],
       polygons: true,
     });
+    expect(q.date_time).toBeUndefined();
+  });
+
+  it('asks for a reverse area when the direction is toward the point', () => {
+    const q = JSON.parse(valhallaQuery(parseIsochroneInput({ ...ok, direction: 'to' })));
+    expect(q.reverse).toBe(true);
+    expect(q.date_time).toBeUndefined();
   });
 });
 
@@ -181,6 +194,7 @@ describe('IsochroneCache', () => {
     const k = isochroneKey(base, 'built-1');
     expect(isochroneKey({ ...base, mode: 'pedestrian' }, 'built-1')).not.toBe(k);
     expect(isochroneKey({ ...base, minutes: [5, 10] }, 'built-1')).not.toBe(k);
+    expect(isochroneKey({ ...base, direction: 'to' }, 'built-1')).not.toBe(k);
     expect(isochroneKey(base, 'built-2')).not.toBe(k);
   });
 });

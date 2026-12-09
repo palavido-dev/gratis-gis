@@ -199,6 +199,7 @@ export class RoutingAdminController {
     @Query('lat') lat?: string,
     @Query('mode') mode?: string,
     @Query('minutes') minutes?: string,
+    @Query('direction') direction?: string,
   ) {
     let input;
     try {
@@ -206,6 +207,7 @@ export class RoutingAdminController {
         lon,
         lat,
         mode,
+        direction,
         minutes: (minutes ?? '10').split(',').map((m) => Number(m.trim())),
       });
     } catch (e) {
