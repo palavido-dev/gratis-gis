@@ -73,14 +73,18 @@ class FieldUITestCase: XCTestCase {
         field.typeText(Self.portal)
         let go = element("signin.button")
         let list = app.staticTexts["Fixture field survey"]
-        // The first request of a cold run can time out on a busy runner ("The request timed out."). One more press is
-        // what a person would do, so the test does it too before it calls the sign-in broken.
+        // The first request of a cold run can time out on a busy runner, and the sign-in screen says so ("The request
+        // timed out."). Only that is pressed again, as a person would; any other failure of the first press fails the
+        // test at once, and a retry is written to the run's notes so a green run still shows it.
         var reached = false
         for attempt in 1...2 {
             if go.isHittable { go.tap() } else if attempt == 1 { app.typeText("\n") }
             reached = list.waitForExistence(timeout: attempt == 1 ? 45 : 90)
             if reached { break }
             shot("sign-in-attempt-\(attempt)")
+            let timedOut = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'timed out'")).firstMatch
+            guard attempt == 1, timedOut.exists else { break }
+            note("Sign-in retried: the first sign-in press timed out and was pressed again")
         }
         XCTAssertTrue(reached, "signing in did not reach the collections list")
         shot("collections")
