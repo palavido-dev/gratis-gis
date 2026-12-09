@@ -18,6 +18,7 @@ import type { Pool, PoolClient } from 'pg';
 export const POOL_TEST_ROLES = {
   tests: { app: 'gg_tp_app', system: 'gg_tp_system' },
   ownerDdl: { app: 'gg_od_app', system: 'gg_od_system' },
+  featureCurrent: { app: 'gg_fc_app', system: 'gg_fc_system' },
 } as const;
 
 export type PoolTestRoleSet = (typeof POOL_TEST_ROLES)[keyof typeof POOL_TEST_ROLES];
@@ -181,6 +182,24 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${both};
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${both};
 GRANT EXECUTE ON FUNCTION gg_org_id(), gg_ctx(), gg_user_id(),
   gg_guest_can_read_item(uuid), gg_scope_item_id(text) TO ${both};
+-- What create-db-roles.sh revokes again after its blanket grant: only the
+-- feature_current functions write those tables, and the partitions cannot
+-- be read at all. Skipped where the migrations were not applied.
+DO $$
+DECLARE t text;
+BEGIN
+  FOR t IN SELECT c.relname FROM pg_class c
+            WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+              AND c.relname IN ('feature_current', 'feature_current_scope') LOOP
+    EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.%I FROM ${ident(roles.app)}, ${ident(roles.system)}', t);
+  END LOOP;
+  FOR t IN SELECT c.relname FROM pg_class c
+            WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+              AND starts_with(c.relname, 'feature_current_p') LOOP
+    EXECUTE format('REVOKE ALL ON public.%I FROM ${ident(roles.app)}, ${ident(roles.system)}', t);
+  END LOOP;
+END
+$$;
 `;
 }
 
