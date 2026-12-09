@@ -96,3 +96,33 @@ describe('ReadinessService identity check with a base path', () => {
     expect(seen).toContain('http://keycloak:8080/auth/realms/gratis-gis/.well-known/openid-configuration');
   });
 });
+
+describe('ReadinessService object store check with an outside store', () => {
+  const run = async (checkBucket: () => Promise<boolean>) => {
+    const saved = process.env.STORAGE_MODE;
+    process.env.STORAGE_MODE = 'external';
+    try {
+      const svc = new ReadinessService(
+        { $queryRaw: jest.fn(async () => [{}]), importJob: { count: jest.fn(async () => 0) } } as never,
+        { checkBucket } as never,
+      );
+      return (await svc.check()).objectStore;
+    } finally {
+      if (saved === undefined) delete process.env.STORAGE_MODE;
+      else process.env.STORAGE_MODE = saved;
+    }
+  };
+
+  it('is ok when the bucket answers', async () => {
+    expect(await run(async () => true)).toBe('ok');
+  });
+
+  it('is down when it does not, or the check throws', async () => {
+    expect(await run(async () => false)).toBe('down');
+    expect(
+      await run(async () => {
+        throw new Error('boom');
+      }),
+    ).toBe('down');
+  });
+});

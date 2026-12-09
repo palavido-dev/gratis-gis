@@ -242,6 +242,67 @@ export class StorageController {
     return this.servePrivate(user, kindParam, '', key, rangeHeader, inlineParam, res);
   }
 
+  /**
+   * Anonymous read of a public-by-design object (thumbnail, avatar,
+   * hero image, map icon) when the store's bucket is private: an
+   * outside S3-compatible store (STORAGE_MODE=external). The portal's
+   * storage address sends `/<bucket>/<kind>/<key>` here so the URLs
+   * saved on items keep working. Only the public kinds are served;
+   * every other kind answers 404. Not used with the bundled store,
+   * whose bucket policy opens these prefixes itself.
+   */
+  @Public()
+  @Get('public/:kind/o/:org/:key')
+  async getPublicOrgAsset(
+    @Param('kind') kindParam: string,
+    @Param('org') orgParam: string,
+    @Param('key') key: string,
+    @Headers('range') rangeHeader: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    if (!isLowerUuid(orgParam)) throw new NotFoundException('Not found');
+    return this.servePublic(kindParam, `${ORG_SEGMENT}/${orgParam}/${key}`, rangeHeader, res);
+  }
+
+  @Public()
+  @Get('public/:kind/:key')
+  async getPublicAsset(
+    @Param('kind') kindParam: string,
+    @Param('key') key: string,
+    @Headers('range') rangeHeader: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    return this.servePublic(kindParam, key, rangeHeader, res);
+  }
+
+  private async servePublic(
+    kindParam: string,
+    keyPart: string,
+    rangeHeader: string | undefined,
+    res: Response,
+  ): Promise<void> {
+    if (!this.storage.isExternalStore) throw new NotFoundException('Not found');
+    const kind = kindParam as AssetKind;
+    const upstream = await this.storage.streamPublicObject(kind, `${kind}/${keyPart}`, rangeHeader);
+    res.on('close', () => upstream.body.destroy());
+    res.status(upstream.statusCode);
+    if (upstream.contentType) res.setHeader('Content-Type', upstream.contentType);
+    if (upstream.contentLength !== undefined) {
+      res.setHeader('Content-Length', String(upstream.contentLength));
+    }
+    if (upstream.contentRange) res.setHeader('Content-Range', upstream.contentRange);
+    if (upstream.etag) res.setHeader('ETag', upstream.etag);
+    res.setHeader('Accept-Ranges', upstream.acceptRanges ?? 'bytes');
+    // A sanitized SVG icon is still a script container: it may be drawn
+    // by an <img> but must never run as a page.
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    upstream.body.pipe(res);
+  }
+
   private async servePrivate(
     user: AuthUser | null,
     kindParam: string,

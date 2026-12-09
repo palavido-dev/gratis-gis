@@ -1051,6 +1051,18 @@ export const ROUTES: Record<string, RouteEntry> = {
     control: 'skip',
     reason: 'objects in this layout are probed by the storage topics',
   }),
+  // Public-by-design kinds only (thumbnails, avatars, hero, icons), and
+  // only with STORAGE_MODE=external; every other kind answers 404.
+  'GET /api/storage/public/:kind/:key': pub({
+    params: { kind: '=item-thumb', key: 'attachmentKey' },
+    control: 'skip',
+    reason: 'serves only the public kinds, and only with an outside store',
+  }),
+  'GET /api/storage/public/:kind/o/:org/:key': pub({
+    params: { kind: '=item-thumb', org: 'orgId', key: 'attachmentKey' },
+    control: 'skip',
+    reason: 'serves only the public kinds, and only with an outside store',
+  }),
   // Reads the caller's own org only; the answer to org B must hold
   // nothing of org A's.
   'GET /api/admin/storage-usage': list(),
@@ -1079,6 +1091,14 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/custom-signin/consent': skip('org-private', 'issues a code only for the caller\'s own org and its own verified host; see custom-signin.service.spec.ts and isolation.hosts.pg.spec.ts'),
   'GET /api/custom-signin/finish': skip('no-tenant-data', 'redeems a one-time code at the host it was made for; cross-org and cross-host cases are in isolation.hosts.pg.spec.ts'),
   'POST /api/custom-signin/logout': skip('no-tenant-data', 'ends only the caller\'s own session, custom hosts only; see custom-signin.controller.spec.ts'),
+  // Assistant connections (OAuth server). Every handler answers for the address it was sent to and runs inside that org's stamp; the cross-org and cross-address cases are in oauth.service.spec.ts.
+  'GET /.well-known/oauth-authorization-server': skip('no-tenant-data', 'describes only the address it was sent to; 404 where assistant connections are off; see oauth.service.spec.ts'),
+  'GET /.well-known/oauth-protected-resource': skip('no-tenant-data', 'describes only the address it was sent to; 404 where assistant connections are off; see oauth.service.spec.ts'),
+  'GET /.well-known/oauth-protected-resource/mcp': skip('no-tenant-data', 'describes only the address it was sent to; 404 where assistant connections are off; see oauth.service.spec.ts'),
+  'POST /api/oauth/register': skip('org-private', 'creates a client row stamped to the address\'s org only; see oauth.service.spec.ts'),
+  'GET /api/oauth/authorize': skip('org-private', 'finds the client only inside the address\'s org and parks a request bound to that address; see oauth.service.spec.ts'),
+  'POST /api/oauth/token': skip('org-private', 'codes and refresh tokens resolve only inside the address\'s org and the address they were made at; see oauth.service.spec.ts'),
+  'POST /api/oauth/revoke': skip('org-private', 'finds a token only inside the address\'s org; see oauth.service.spec.ts'),
   'GET /api/admin/custom-domains': skip('org-private', 'answers only on an install serving many organizations (404 otherwise); own-org-only is checked in custom-domain.service.spec.ts and isolation.hosts.pg.spec.ts'),
   'POST /api/admin/custom-domains': skip('org-private', 'answers only on an install serving many organizations; see custom-domain.service.spec.ts'),
   'POST /api/admin/custom-domains/:id/check': skip('org-private', 'needs DNS; see custom-domain.service.spec.ts'),

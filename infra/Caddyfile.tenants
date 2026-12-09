@@ -179,7 +179,35 @@ auth.{$CLOUD_BASE_DOMAIN} {
 {$STORAGE_DOMAIN} {
     import tenant_tls
     encode gzip zstd
-    reverse_proxy minio:9000
+
+    # With an outside S3-compatible store (STORAGE_MODE=external) the
+    # bucket is private and browsers upload to the store directly. This
+    # address then only serves the public prefixes (thumbnails, avatars,
+    # hero images, map icons), through the API, at the same
+    # /<bucket>/<kind>/<key> paths that are saved on items. Anything
+    # else is 404. With the bundled store, everything goes to it.
+    @outside expression `"{$STORAGE_MODE}" == "external"`
+    handle @outside {
+        @publicobject path /{$S3_BUCKET}/item-thumb/* /{$S3_BUCKET}/group-thumb/* /{$S3_BUCKET}/user-avatar/* /{$S3_BUCKET}/org-hero/* /{$S3_BUCKET}/map-icon/*
+        handle @publicobject {
+            uri strip_prefix /{$S3_BUCKET}
+            rewrite * /api/storage/public{http.request.uri.path}
+            reverse_proxy {
+                dynamic a {
+                    name portal-api
+                    port 4000
+                    refresh 30s
+                }
+                lb_policy round_robin
+            }
+        }
+        handle {
+            respond 404
+        }
+    }
+    handle {
+        reverse_proxy minio:9000
+    }
     header {
         X-Content-Type-Options nosniff
         Strict-Transport-Security "max-age=63072000"

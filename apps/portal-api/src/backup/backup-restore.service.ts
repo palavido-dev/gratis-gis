@@ -317,7 +317,7 @@ export class BackupRestoreService {
     const secretAccessKey = cfg.get<string>('MINIO_SECRET_KEY', 'devpassword');
     this.bucket = cfg.get<string>('MINIO_BUCKET', 'gratisgis');
     this.s3 = new S3Client({
-      region: 'us-east-1',
+      region: cfg.get<string>('S3_REGION', '') || 'us-east-1',
       endpoint,
       credentials: { accessKeyId, secretAccessKey },
       forcePathStyle: true,

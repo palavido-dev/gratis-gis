@@ -197,3 +197,8 @@ ROUTING_MAX_EXTRACT_BYTES nas travel time (#857) runs on the VPS stack for now; 
 GRATIS_GUEST_CAP both optional per-organization guest limit for hosted installs, defaults to 25; guests exist only where organizations have their own addresses
 GRATIS_GUEST_ROLE both switch for the guest role, off until the guest guard ships; hosted installs only
 FORM_PHOTO_BACKFILL both off switch for the one-time form photo backfill; the default (on) is right for every install, operators use the photos:register CLI
+
+# Outside S3-compatible store (hosted installs on the VPS stack). The NAS
+# stack always uses its bundled store.
+STORAGE_MODE nas outside object store is a VPS-stack option; the NAS stack always uses its bundled store
+S3_REGION nas only meaningful with an outside object store, which the NAS stack does not offer

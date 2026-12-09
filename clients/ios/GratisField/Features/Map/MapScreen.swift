@@ -31,7 +31,11 @@ final class MapViewModel: ObservableObject {
     private var wasOnline: Bool?
 
     struct CameraCommand: Equatable {
-        enum Kind: Equatable { case center(LatLon), resetNorth }
+        enum Kind: Equatable {
+            case center(LatLon), resetNorth
+            /// Centre in the part of the map the details sheet leaves visible (above its half-height detent).
+            case centerAboveSheet(LatLon)
+        }
         let id = UUID()
         let kind: Kind
     }
@@ -293,7 +297,7 @@ struct MapScreen: View {
         .sheet(isPresented: $showRecent, onDismiss: {
             guard let row = pickedRecent else { return }
             pickedRecent = nil
-            if let lat = row.lat, let lon = row.lon { model.send(.center(LatLon(lat: lat, lon: lon))) }
+            if let lat = row.lat, let lon = row.lon { model.send(.centerAboveSheet(LatLon(lat: lat, lon: lon))) }
             openDetails(layerId: "\(row.dataLayerId)/\(row.layerKey)", globalId: row.globalId)
         }) {
             if case .ready(let content) = model.state {
@@ -316,7 +320,7 @@ struct MapScreen: View {
         .sheet(isPresented: $showDrafts, onDismiss: {
             if let picked = pickedDraft {
                 pickedDraft = nil
-                if let at = picked.center { model.send(.center(at)) }
+                if let at = picked.center { model.send(.centerAboveSheet(at)) }
                 previewDraft = picked
                 return
             }
@@ -641,6 +645,11 @@ struct MapScreen: View {
             return JSONValue.object(["type": .string("FeatureCollection"), "features": .array([feature])]).jsonString
         }
         if let m = moving?.model { return CaptureSketch.moving(m.edit.kind, m.edit.vertices, picked: m.edit.selected) }
+        // The feature whose details are open is drawn over the map so it can be told from its neighbours.
+        if capture?.phase != .placing, case .found(let details)? = shown, let shape = details.geometry {
+            let feature = JSONValue.object(["type": .string("Feature"), "properties": .object([:]), "geometry": shape])
+            return JSONValue.object(["type": .string("FeatureCollection"), "features": .array([feature])]).jsonString
+        }
         guard let capture, let t = capture.template else { return CaptureSketch.empty }
         return CaptureSketch.geoJSON(t.kind, capture.vertices)
     }
@@ -813,6 +822,14 @@ struct MapLibreView: UIViewRepresentable {
             switch command.kind {
             case .center(let p):
                 view.setCenter(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), zoomLevel: max(view.zoomLevel, 16), animated: true)
+            case .centerAboveSheet(let p):
+                // Padding as tall as the sheet's half-height detent: the camera's centre is then the middle of what shows.
+                let zoom = max(view.zoomLevel, 16)
+                let target = CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon)
+                let altitude = MLNAltitudeForZoomLevel(zoom, view.camera.pitch, target.latitude, view.bounds.size)
+                let camera = MLNMapCamera(lookingAtCenter: target, altitude: altitude, pitch: view.camera.pitch, heading: view.camera.heading)
+                view.setCamera(camera, withDuration: 0.3, animationTimingFunction: nil,
+                               edgePadding: UIEdgeInsets(top: 0, left: 0, bottom: view.bounds.height / 2, right: 0), completionHandler: nil)
             case .resetNorth:
                 view.resetNorth()
             }

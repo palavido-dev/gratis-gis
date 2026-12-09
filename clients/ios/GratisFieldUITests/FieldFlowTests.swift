@@ -103,7 +103,7 @@ final class FieldFlowTests: FieldUITestCase {
         FixtureHooks.call("fail", query: "path=/layers/points/features&status=503&times=1")
         startPointForm()
         let name = app.textFields.firstMatch
-        if name.exists { name.tap(); name.typeText("UI test point") }
+        if name.exists { enter("UI test point", into: name) }
         shot("form-filled")
         app.buttons["Submit"].tap()
         XCTAssertTrue(waitFor(element("capture.add"), 30), "the form did not close after Submit")

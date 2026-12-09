@@ -497,6 +497,32 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, $3, $4, now() + interval '1 day', now() + interval '2 days')`,
     [id, admin.id, `maps-${fx.slug}.example.org`, `session-${fx.slug}-${randomUUID()}`],
   );
+  // An AI assistant connection: a client, a grant, a parked request, a
+  // code and an access token, all of this org at its own address.
+  const oauthClient = await ins(
+    `INSERT INTO oauth_client (org_id, name, redirect_uris) VALUES ($1, $2, ARRAY['https://claude.ai/api/mcp/auth_callback']) RETURNING id`,
+    [id, `Assistant ${fx.slug}`],
+  );
+  const oauthGrant = await ins(
+    `INSERT INTO oauth_grant (org_id, user_id, client_id, scopes, hostname)
+     VALUES ($1, $2, $3, ARRAY['mcp:read'], $4) RETURNING id`,
+    [id, admin.id, oauthClient, `maps-${fx.slug}.example.org`],
+  );
+  await pool.query(
+    `INSERT INTO oauth_pending (org_id, client_id, handle_hash, redirect_uri, code_challenge, resource, scopes, hostname, expires_at)
+     VALUES ($1, $2, $3, 'https://claude.ai/api/mcp/auth_callback', 'c', $4, ARRAY['mcp:read'], $5, now() + interval '10 minutes')`,
+    [id, oauthClient, `pending-${fx.slug}-${randomUUID()}`, `https://maps-${fx.slug}.example.org/mcp`, `maps-${fx.slug}.example.org`],
+  );
+  await pool.query(
+    `INSERT INTO oauth_code (org_id, grant_id, client_id, code_hash, redirect_uri, code_challenge, resource, expires_at)
+     VALUES ($1, $2, $3, $4, 'https://claude.ai/api/mcp/auth_callback', 'c', $5, now() + interval '1 minute')`,
+    [id, oauthGrant, oauthClient, `ocode-${fx.slug}-${randomUUID()}`, `https://maps-${fx.slug}.example.org/mcp`],
+  );
+  await pool.query(
+    `INSERT INTO oauth_token (org_id, grant_id, kind, token_hash, resource, expires_at)
+     VALUES ($1, $2, 'access', $3, $4, now() + interval '1 hour')`,
+    [id, oauthGrant, `otoken-${fx.slug}-${randomUUID()}`, `https://maps-${fx.slug}.example.org/mcp`],
+  );
   // An AGO connection owned by the org (multi mode scopes these per
   // org). The host differs per org so a leak shows in a response.
   const agoHost = `ago-${fx.slug}.example.test`;
