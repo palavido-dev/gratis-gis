@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Bulk edit engine on a real database: plan counts, chunked apply with a
+// journal, a row edited after the plan is skipped (never overwritten),
+// resume skips journaled rows, undo restores only untouched rows, and
+// another org cannot see the batch.
+
+import { join } from 'node:path';
+import { Pool } from 'pg';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+
+import type { AuthUser, AuthSyncService } from '../auth/auth-sync.service.js';
+import { DataLayerFeaturesService } from '../data-layer/features.service.js';
+import { DataLayerEngine } from '../engine/data-layer.js';
+import { EngineService } from '../engine/engine.service.js';
+import { TileCacheService } from '../engine/tile-cache.service.js';
+import { applyTestMigrations } from '../testing/apply-test-migrations.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
+import type { ItemBboxRefreshService } from '../items/item-bbox-refresh.service.js';
+import type { DerivedLayerCacheRefreshService } from '../derived-layers/cache-refresh.service.js';
+import type { ItemsService } from '../items/items.service.js';
+import type { SharingService } from '../items/sharing.service.js';
+import { AssistantEditService, tuning } from './assistant-edit.service.js';
+
+const TEST_URL = process.env.TEST_DATABASE_URL;
+const d = TEST_URL ? describe : describe.skip;
+
+if (process.env.REQUIRE_PG_SPECS === '1' && !TEST_URL) {
+  throw new Error('REQUIRE_PG_SPECS=1 but TEST_DATABASE_URL is unset; the assistant edit suite would silently skip.');
+}
+
+jest.setTimeout(180_000);
+
+const ORG = '26000000-0000-4000-8000-000000000001';
+const OTHER_ORG = '26000000-0000-4000-8000-000000000009';
+const ALICE = '26000000-0000-4000-8000-000000000002';
+const MALLORY = '26000000-0000-4000-8000-000000000003';
+const ITEM = '26000000-0000-4000-8000-000000000004';
+const PTS = 'pts';
+
+const point = (x: number) => ({ type: 'Point', coordinates: [x, 1] }) as never;
+function databaseUrl(base: string, name: string): string {
+  const url = new URL(base);
+  url.pathname = `/${name}`;
+  return url.toString();
+}
+
+d('assistant bulk edit engine', () => {
+  let pool: Pool;
+  let prismaClient: PrismaClient;
+  let features: DataLayerFeaturesService;
+  let svc: AssistantEditService;
+  const DB = 'gg_assistant_edit';
+  const alice = { id: ALICE, orgId: ORG, username: 'alice' } as AuthUser;
+  const mallory = { id: MALLORY, orgId: OTHER_ORG, username: 'mallory' } as AuthUser;
+  let ids: string[] = [];
+
+  async function layerFields() {
+    const r = await pool.query<{ data_json: { layers: Array<{ fields: Array<{ name: string }> }> } }>('SELECT data_json FROM item WHERE id = $1', [ITEM]);
+    return r.rows[0]!.data_json.layers[0]!.fields.map((f) => f.name);
+  }
+  async function current() {
+    const fc = await features.listFeatures(ITEM, PTS, {});
+    return new Map(fc.features.map((f) => [String(f.id), f.properties as Record<string, unknown>]));
+  }
+
+  beforeAll(async () => {
+    const admin = new Pool({ connectionString: TEST_URL, max: 1 });
+    await admin.query(`DROP DATABASE IF EXISTS ${DB}`);
+    await admin.query(`CREATE DATABASE ${DB}`);
+    await admin.end();
+    const dbUrl = databaseUrl(TEST_URL!, DB);
+    applyTestMigrations(dbUrl, join(__dirname, '../../prisma/migrations'));
+    pool = new Pool({ connectionString: dbUrl, max: 4 });
+    prismaClient = new PrismaClient({ adapter: new PrismaPg({ connectionString: dbUrl, max: 4 }) });
+    const prisma = prismaClient as unknown as PrismaService;
+    const engine = new DataLayerEngine(new EngineService(prisma), prisma, new TileCacheService());
+    features = new DataLayerFeaturesService(
+      prisma,
+      { notifySourceWrite: async () => undefined } as unknown as DerivedLayerCacheRefreshService,
+      engine,
+      { noteFeatureWrite: () => undefined } as unknown as ItemBboxRefreshService,
+      { visibleWhere: () => ({}) } as unknown as SharingService,
+      { principalForUserId: async () => null } as unknown as AuthSyncService,
+    );
+    // Just enough of ItemsService and SharingService for a plain owner on an all-rows layer.
+    const items = {
+      get: async () => {
+        const r = await pool.query('SELECT org_id, type, title, data_json, updated_at FROM item WHERE id = $1', [ITEM]);
+        const row = r.rows[0]!;
+        return { id: ITEM, orgId: row.org_id, type: 'data_layer', title: row.title, data: row.data_json, updatedAt: row.updated_at, shares: [] };
+      },
+      update: async (_u: unknown, _id: string, input: { data: unknown }) => {
+        await pool.query('UPDATE item SET data_json = $2::jsonb, updated_at = now() WHERE id = $1', [ITEM, JSON.stringify(input.data)]);
+      },
+      assertCanEdit: async () => undefined,
+      assertLayerEditingEnabled: () => undefined,
+    } as unknown as ItemsService;
+    const sharing = {
+      featureScopeFor: async (u: AuthUser) => ({ geoLimit: null, rowScope: 'all', userId: u.id }),
+    } as unknown as SharingService;
+    svc = new AssistantEditService(prisma, items, sharing, features, engine);
+
+    await pool.query(`INSERT INTO organization (id, slug, name) VALUES ($1, 'ae-org', 'AE'), ($2, 'ae-other', 'Other')`, [ORG, OTHER_ORG]);
+    for (const [id, org, name] of [[ALICE, ORG, 'alice'], [MALLORY, OTHER_ORG, 'mallory']] as const) {
+      await pool.query(`INSERT INTO "user" (id, org_id, username, email, full_name, org_role) VALUES ($1, $2, $3, $4, $3, 'admin')`, [id, org, name, `${name}@example.test`]);
+    }
+    await pool.query(
+      `INSERT INTO item (id, org_id, owner_id, type, title, data_json, updated_at) VALUES ($1, $2, $3, 'data-layer', 'Readings', $4::jsonb, now())`,
+      [
+        ITEM,
+        ORG,
+        ALICE,
+        JSON.stringify({
+          version: 3,
+          layers: [{ id: PTS, geometryType: 'point', syncVersion: 0, fields: [{ name: 'n', type: 'number', label: 'N', nullable: true }] }],
+        }),
+      ],
+    );
+    const rows = Array.from({ length: 12 }, (_, i) => ({ geometry: point(i), properties: { n: i + 1 } }));
+    ids = ((await features.insertFeatures(ITEM, PTS, rows, alice)).globalIds as string[]).slice();
+    tuning.chunkRows = 5;
+  });
+
+  afterAll(async () => {
+    tuning.chunkRows = 5_000;
+    await prismaClient?.$disconnect();
+    await pool?.end();
+  });
+
+  it('adds a field, then plans, applies and undoes a calculation across chunks', async () => {
+    const addPlan = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'add_field', field: { name: 'doubled', type: 'number' } } });
+    await svc.apply(alice, addPlan.batchId, addPlan.planHash);
+    expect(await layerFields()).toContain('doubled');
+
+    const op = { kind: 'calculate_field' as const, field: 'doubled', expression: '{{n}} * 2', outputType: 'number' as const };
+    const plan = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: op });
+    expect(plan.counts).toMatchObject({ matched: 12, willChange: 12, willFill: 12, willOverwrite: 0, errors: 0 });
+
+    // Someone edits one row after the plan: it must be skipped, not overwritten.
+    const edited = ids[3]!;
+    await features.updateFeature(ITEM, PTS, edited, { properties: { n: 100 } }, alice, {});
+
+    const done = await svc.apply(alice, plan.batchId, plan.planHash);
+    expect(done.status).toBe('partial');
+    expect((done.counts as { apply: Record<string, number> }).apply).toMatchObject({ applied: 11, skippedEdited: 1, journaled: 11 });
+    const after = await current();
+    expect(after.get(edited)).toMatchObject({ n: 100 });
+    expect(after.get(edited)!['doubled']).toBeUndefined();
+    expect(after.get(ids[0]!)).toMatchObject({ n: 1, doubled: 2 });
+
+    // Re-running a finished batch's rows is a no-op (resume skips journaled rows).
+    await pool.query(`UPDATE assistant_edit_batch SET status = 'running' WHERE id = $1`, [plan.batchId]);
+    const again = await svc.apply(alice, plan.batchId, plan.planHash);
+    expect((again.counts as { apply: Record<string, number> }).apply).toMatchObject({ applied: 0, journaled: 11 });
+
+    // A human edits one calculated row, then undo: that row is left alone, the rest restored.
+    const humanEdited = ids[5]!;
+    await features.updateFeature(ITEM, PTS, humanEdited, { properties: { doubled: 999 } }, alice, {});
+    const undone = await svc.undo(alice, plan.batchId);
+    expect(undone).toMatchObject({ restored: 10, skippedEdited: 1 });
+    const restored = await current();
+    expect(restored.get(humanEdited)).toMatchObject({ doubled: 999 });
+    expect(restored.get(ids[0]!)!['doubled']).toBeUndefined();
+    expect((await svc.get(alice, plan.batchId)).status).toBe('undone');
+  });
+
+  it('refuses an expression that names an unknown field or a protected field', async () => {
+    await expect(
+      svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'calculate_field', field: 'doubled', expression: '{{nope}} * 2', outputType: 'number' } }),
+    ).rejects.toThrow(/nope/);
+    await expect(
+      svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'calculate_field', field: '_hidden', expression: '{{n}}', outputType: 'number' } }),
+    ).rejects.toThrow(/system or protected|no field/);
+  });
+
+  it('keeps batches inside their own org and dedupes a repeated request id', async () => {
+    const input = { itemId: ITEM, layerKey: PTS, operation: { kind: 'calculate_field' as const, field: 'doubled', expression: '{{n}}', outputType: 'number' as const }, grantId: '26000000-0000-4000-8000-0000000000aa', requestId: 'r1' };
+    const plan = await svc.plan(alice, input);
+    await expect(svc.get(mallory, plan.batchId)).rejects.toThrow(/not found/i);
+    expect((await svc.plan(alice, input)).batchId).toBe(plan.batchId);
+  });
+
+  it('undoes an added field only while it holds no values', async () => {
+    const addPlan = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'add_field', field: { name: 'scratch', type: 'string' } } });
+    await svc.apply(alice, addPlan.batchId, addPlan.planHash);
+    await svc.undo(alice, addPlan.batchId);
+    expect(await layerFields()).not.toContain('scratch');
+  });
+});
