@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { OAUTH_WELL_KNOWN_PATHS } from '../../oauth/well-known.js';
 import 'reflect-metadata';
 import { RequestMethod, type Type } from '@nestjs/common';
 import {
@@ -42,7 +43,7 @@ export type DiscoveredRoute = {
 };
 
 /** Paths main.ts serves without the `api` prefix. */
-const PREFIX_EXCLUDED = new Set(['/health', '/docs']);
+const PREFIX_EXCLUDED = new Set(['/health', '/docs', ...OAUTH_WELL_KNOWN_PATHS]);
 
 type ModuleRef =
   Type<unknown> | { module: Type<unknown>; controllers?: Type<unknown>[]; imports?: unknown[] };

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { NestFactory } from '@nestjs/core';
+import { OAUTH_WELL_KNOWN_PATHS } from './oauth/well-known.js';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -114,7 +115,9 @@ async function bootstrap() {
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
   );
-  app.setGlobalPrefix('api', { exclude: ['/health', '/docs'] });
+  app.setGlobalPrefix('api', {
+    exclude: ['/health', '/docs', ...OAUTH_WELL_KNOWN_PATHS],
+  });
 
   // Swagger UI is useful in dev and CI but exposes the full API
   // surface (endpoints, schemas, request shapes) to anyone who
