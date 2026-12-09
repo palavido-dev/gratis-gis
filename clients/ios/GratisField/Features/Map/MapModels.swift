@@ -119,10 +119,11 @@ struct MapLayerSpec: Equatable {
     var lineId: String { "gg-line:\(id)" }
     var circleId: String { "gg-circle:\(id)" }
     var labelId: String { "gg-label:\(id)" }
+    var labelPointId: String { "gg-label-pt:\(id)" }
 
     /// Every layer a visibility toggle flips: the geometry and the text labels over it. Labels are not part of
     /// `styleLayerIds`, so a tap never lands on a label; a layer without labels simply has no such id.
-    var visibilityLayerIds: [String] { styleLayerIds + [labelId] }
+    var visibilityLayerIds: [String] { styleLayerIds + [labelId, labelPointId] }
 
     /// Every MapLibre layer id this spec adds, for visibility and queries.
     var styleLayerIds: [String] {

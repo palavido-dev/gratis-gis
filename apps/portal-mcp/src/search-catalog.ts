@@ -9,27 +9,7 @@
  * portal-api re-validates (including the 5k bbox scan ceiling).
  */
 
-/** Matches portal-api `KNOWN_ITEM_TYPES` used by Records filters. */
-export const CATALOG_ITEM_TYPES = [
-  'data_layer',
-  'map',
-  'web_app',
-  'form',
-  'file',
-  'dashboard',
-  'report_template',
-  'tool',
-  'arcgis_service',
-  'basemap',
-  'geo_boundary',
-  'pick_list',
-  'layer_package',
-  'service',
-  'geocoding_service',
-] as const;
-
-export type CatalogItemType = (typeof CATALOG_ITEM_TYPES)[number];
-
+/** The catalog accepts any item type the portal knows (ITEM_TYPES). */
 export const SEARCH_CATALOG_DEFAULT_LIMIT = 25;
 export const SEARCH_CATALOG_MAX_LIMIT = 100;
 /** Soft client cap so a worldwide bbox is refused before the
@@ -40,7 +20,7 @@ export type CatalogBbox = [west: number, south: number, east: number, north: num
 
 export interface SearchCatalogArgs {
   q?: string;
-  type?: CatalogItemType;
+  type?: string;
   bbox?: CatalogBbox;
   limit?: number;
   offset?: number;

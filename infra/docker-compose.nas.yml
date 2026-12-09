@@ -2400,6 +2400,8 @@ services:
       # `1` turns off the sample data and showcase seeders (API refuses,
       # buttons hidden). Needed by portal-web too.
       PORTAL_DISABLE_SAMPLE_DATA: ${PORTAL_DISABLE_SAMPLE_DATA:-}
+      # DNS servers for custom-address checks (comma list, or `system`).
+      GRATIS_DNS_SERVERS: ${GRATIS_DNS_SERVERS:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}

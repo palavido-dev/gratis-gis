@@ -30,12 +30,17 @@ to plug their portal into an MCP-compatible tool.
 Read tools (safe with a read-only API key; `search_catalog`
 works even without a key):
 
-- **list_items**: paginated browse of items the caller can
-  read, optionally filtered by item type and free-text query.
-- **get_item**: full metadata for a single item by id.
-- **read_layer_features**: GeoJSON FeatureCollection for a
-  data layer, capped per call so a large layer doesn't fill
-  the model's context window.
+- **list_items**: browse the items the caller can read,
+  filtered by item type, free text, bounding box, or "mine".
+  The answer says how many items match in total and where the
+  next page starts, so the AI client can tell a full list from
+  a partial one.
+- **get_item**: metadata for a single item by id. By default
+  the item's data is summarised rather than dumped; the client
+  can ask for the whole thing.
+- **read_layer_features**: the first features of a data layer
+  as GeoJSON, capped per call (100 by default) so a large layer
+  doesn't fill the model's context window.
 - **search_catalog**: search the portal's **public** OGC API
   Records catalog (`/api/public/ogc/collections/catalog/items`)
   by free text, item type, and optional bounding box. Returns
