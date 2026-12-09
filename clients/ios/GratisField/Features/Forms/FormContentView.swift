@@ -17,6 +17,8 @@ struct FormHost {
 @MainActor
 final class LayerAttachments: ObservableObject {
     @Published var ids: [String]
+    /// How many attachments the portal already holds for an edited record; nil when not asked or not answered.
+    @Published var existing: Int?
     let photos: PhotoSupport
     /// False when the layer refuses attachments: photos already held (from a draft) still show, none can be added.
     let canAdd: Bool
@@ -34,9 +36,15 @@ struct AttachmentsSection: View {
 
     var body: some View {
         if model.canAdd || !model.ids.isEmpty {
+          VStack(alignment: .leading, spacing: Spacing.s8) {
+            if let n = model.existing, n > 0 {
+                Text(verbatim: String(format: String(localized: "form_attachments_existing"), n)).font(FieldFont.secondary)
+                    .foregroundStyle(Contour.muted).accessibilityIdentifier("form.attachments.existing")
+            }
             PhotoQuestionView(label: String(localized: "form_photos_section"), ids: model.ids, enabled: model.canAdd, photos: model.photos,
                               questionKey: PhotoSupport.attachmentsKey, maxCount: nil) { ids, _ in model.ids = ids }
                 .accessibilityIdentifier("form.attachments")
+          }
         }
     }
 }

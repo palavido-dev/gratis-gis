@@ -195,4 +195,79 @@ final class AttachmentTests: XCTestCase {
         XCTAssertEqual(m.attachments?.ids, [kept.id])
         XCTAssertEqual(m.attachments?.canAdd, false, "a layer that refuses attachments shows what is held but takes no more")
     }
+
+    // MARK: editing an existing record
+
+    private func editSetup(_ c: CollectionRecord, _ l: LayerRecord) -> FormCaptureSetup {
+        var s = FormCaptureSetup(collection: c, layer: l, scope: scope, featureId: "f1", geometry: nil, fix: nil)
+        s.editing = FormEditContext(original: ["name": .string("A")], baseObservationId: "obs-1")
+        return s
+    }
+
+    private func png() throws -> Data {
+        try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { c in
+            UIColor.blue.setFill(); c.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }.pngData())
+    }
+
+    func testAnEditOfALayerWithAttachmentsOffersPhotosAndCountsWhatIsThere() async throws {
+        let (db, c, l, store) = try await world()
+        let m = try await FormCaptureModel.prepare(editSetup(c, l), db: db, engine: try engine(), blobs: store, existingAttachments: { 3 })
+        XCTAssertEqual(m.attachments?.canAdd, true)
+        XCTAssertNil(m.photos, "the form's own photo questions are not offered in an edit")
+        for _ in 0..<50 where m.attachments?.existing == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(m.attachments?.existing, 3)
+    }
+
+    func testAnEditOfALayerThatRefusesAttachmentsOffersNone() async throws {
+        let (db, c, l, store) = try await world(attachments: false)
+        let m = try await FormCaptureModel.prepare(editSetup(c, l), db: db, engine: try engine(), blobs: store)
+        XCTAssertNil(m.attachments)
+    }
+
+    func testPhotosAloneAreReleasedWithNoUpdateQueued() async throws {
+        let (db, c, l, store) = try await world()
+        let m = try await FormCaptureModel.prepare(editSetup(c, l), db: db, engine: try engine(), blobs: store)
+        let support = try XCTUnwrap(m.attachments?.photos)
+        let added = try await support.add(questionKey: PhotoSupport.attachmentsKey, image: try png())
+        m.attachments?.ids = [added.record.id]
+        let ok = await m.submit()
+        XCTAssertTrue(ok, "photos are a change of their own")
+        XCTAssertTrue(m.submitted)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertTrue(rows.isEmpty, "no property changed, so no update")
+        XCTAssertEqual(try await db.blob(id: added.record.id)?.state, "pending")
+    }
+
+    func testPhotosAndAnAnswerChangeGoTogether() async throws {
+        let (db, c, l, store) = try await world()
+        let m = try await FormCaptureModel.prepare(editSetup(c, l), db: db, engine: try engine(), blobs: store)
+        let added = try await XCTUnwrap(m.attachments?.photos).add(questionKey: PhotoSupport.attachmentsKey, image: try png())
+        m.attachments?.ids = [added.record.id]
+        m.controller.answer("name", .string("B"), raw: "B")
+        let ok = await m.submit()
+        XCTAssertTrue(ok)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(rows.map(\.op), ["update"])
+        XCTAssertEqual(try await db.blob(id: added.record.id)?.state, "pending")
+    }
+
+    func testPhotosTakenForAnEditThatIsLeftAreDeleted() async throws {
+        let (db, c, l, store) = try await world()
+        let m = try await FormCaptureModel.prepare(editSetup(c, l), db: db, engine: try engine(), blobs: store)
+        let added = try await XCTUnwrap(m.attachments?.photos).add(questionKey: PhotoSupport.attachmentsKey, image: try png())
+        await m.leave()
+        let gone = try await db.blob(id: added.record.id)
+        XCTAssertNil(gone)
+    }
+
+    func testHeldPhotosFromAnEditThatWasNeverSavedAreClearedWhenTheNextEditOpens() async throws {
+        let (db, c, l, store) = try await world()
+        let stale = try await photo(store, state: "held")
+        let sent = try await photo(store, state: "pending")
+        _ = try await FormCaptureModel.prepare(editSetup(c, l), db: db, engine: try engine(), blobs: store)
+        let staleAfter = try await db.blob(id: stale.id)
+        XCTAssertNil(staleAfter)
+        let sentAfter = try await db.blob(id: sent.id)
+        XCTAssertNotNil(sentAfter, "a photo already released is left to send")
+    }
 }

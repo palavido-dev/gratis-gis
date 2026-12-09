@@ -136,7 +136,8 @@ struct FormScreen: View {
     }
 
     private func back() {
-        if onDiscard == nil && controller.touched { confirmingDiscard = true } else { onClose() }
+        let addedPhotos = !(host.attachments?.ids.isEmpty ?? true)
+        if onDiscard == nil && (controller.touched || addedPhotos) { confirmingDiscard = true } else { onClose() }
     }
 
     private func runSubmit() {

@@ -53,6 +53,13 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(opened, "the details sheet for Pool A did not open")
         // A pass that needed a second tap is not a clean pass: say so in result.txt, so a "taps do nothing" bug cannot hide here.
         if tapsNeeded > 1 { note("WARNING: the feature tap needed \(tapsNeeded) attempts to open the details sheet. The first tap did nothing; check whether the point was drawn yet or whether taps are broken.") }
+        // Editing the record offers its own Photos section too, and the way to add one.
+        let edit = app.buttons["Edit"]
+        XCTAssertTrue(waitFor(edit, 10, "the details sheet has no Edit button"))
+        edit.tap()
+        XCTAssertTrue(app.staticTexts["Photos"].waitForExistence(timeout: 20), "the edit form has no Photos section")
+        shot("edit-attachments-section")
+        XCTAssertTrue(app.buttons["From gallery"].exists, "the edit form's Photos section has no way to add a picture")
     }
 
     /// The form shows the layer's own Photos section (library pick; the simulator has no camera) when attachments are on.

@@ -67,6 +67,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private(set) var photos: PhotoSupport?
     /// The record's own photos, when its layer takes attachments (or a resumed draft already holds some).
     private(set) var attachments: LayerAttachments?
+    /// Where an edit's new photos are made and kept. Only the record's own photos: the form's photo questions stay as
+    /// they were on the portal (an edit cannot change them yet), so `photos` stays nil for an edit.
+    private var attachmentSupport: PhotoSupport?
     private(set) var setup: FormCaptureSetup
     private let db: FieldDatabase
     private let engine: FieldEngine
@@ -91,7 +94,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Build the form for `setup` and open it, with the draft's answers when `draft` is the account's own.
     static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
-                        userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil) async throws -> FormCaptureModel {
+                        userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil,
+                        existingAttachments: (() async -> Int?)? = nil) async throws -> FormCaptureModel {
         // The placed shape is kept before anything that can fail (a form not on the device, an engine error, the
         // engine-version gate), so a walked line is never lost to a form that would not open.
         if draft == nil, setup.editing == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
@@ -110,6 +114,16 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let controller = FormController(session: session)
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
+        if let blobs, setup.editing != nil, setup.layer.attachmentsEnabled {
+            // An edit may add photos to the record itself. Any held from an edit that was never saved are not this one's.
+            let support = PhotoSupport(store: blobs, db: db, scope: setup.scope, collectionId: setup.collection.id,
+                                       dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, featureId: setup.featureId)
+            await support.deleteHeldAttachments()
+            model.attachmentSupport = support
+            let section = LayerAttachments(photos: support, ids: [], canAdd: true)
+            model.attachments = section
+            if let existingAttachments { Task { @MainActor in section.existing = await existingAttachments() } }
+        }
         if let blobs, setup.editing == nil {
             let support = PhotoSupport(store: blobs, db: db, scope: setup.scope, collectionId: setup.collection.id,
                                        dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, featureId: setup.featureId)
@@ -238,7 +252,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Leave with the draft written, so what was typed is kept. The camera and the like arrive later.
     func leave() async {
-        if setup.editing != nil { closed = true; return }
+        if setup.editing != nil {
+            // Photos taken for an edit that was not saved are not kept.
+            if !submitted { await attachmentSupport?.deleteHeldAttachments() }
+            closed = true
+            return
+        }
         sub?.cancel()
         await persistTask?.value
         await persist()
@@ -299,11 +318,24 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let isAnswer = EditDiff.nullable(isQuestion: { session.model.find($0) != nil }, statesAtOpen: controller.statesAtOpen)
         let ids = Set(session.blobIds)
         let changed = EditDiff.changed(original: editing.original, submitted: properties, isAnswer: isAnswer, isFiles: { ids.contains($0) })
-        guard !changed.isEmpty else {
+        let addedPhotos = !(attachments?.ids.isEmpty ?? true)
+        guard !changed.isEmpty || addedPhotos else {
             message = String(localized: "edit_no_changes")
             return false
         }
         do {
+            // The photos may go now, in the step that queues the update: never before it is a choice, never after,
+            // or a pass between the two would send the update without them. Photos alone queue no update; they go up
+            // as attachments of the record.
+            if addedPhotos {
+                try await db.releaseAttachments(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                                                layerKey: setup.layer.layerKey, globalId: setup.featureId)
+            }
+            if changed.isEmpty {
+                closed = true
+                submitted = true
+                return true
+            }
             let edit = FeatureEdit(collectionId: setup.collection.id, op: "update", dataLayerId: setup.layer.dataLayerId,
                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, geometry: nil, properties: .object(changed),
                                    schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId)
