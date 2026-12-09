@@ -8,7 +8,7 @@
 #
 # The tenants file asks for a DNS provider module the stock image lacks,
 # so for validation only the provider line and the challenge override are
-# dropped from a temporary copy.
+# replaced by `issuer internal` in a temporary copy.
 #
 #   ./infra/check-caddyfiles.sh
 set -euo pipefail
@@ -21,7 +21,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 cp "$SCRIPT_DIR/Caddyfile" "$tmp/Caddyfile"
-grep -v -E '^\s*(dns \{\$CLOUD_DNS_PROVIDER\}|dns_challenge_override_domain )' \
+sed -E -e 's/^(\s*)dns \{\$CLOUD_DNS_PROVIDER\}.*/\1issuer internal/' \
+  -e '/^\s*dns_challenge_override_domain /d' \
   "$SCRIPT_DIR/Caddyfile.tenants" > "$tmp/Caddyfile.tenants"
 chmod -R a+rX "$tmp"
 
