@@ -69,7 +69,14 @@ export const listItems = defineTool({
   annotations: READ_ONLY,
   async run({ portal }, args) {
     const { body, headers } = await portal.getWithHeaders(buildListItemsPath(args));
-    const items = Array.isArray(body) ? body : [];
+    const rows = Array.isArray(body) ? body : [];
+    const items = await Promise.all(
+      rows.map(async (row: unknown) => {
+        const id = (row as { id?: unknown } | null)?.id;
+        const url = typeof id === 'string' ? await portal.webUrl(`/items/${id}`) : undefined;
+        return url && typeof row === 'object' && row ? { ...row, url } : row;
+      }),
+    );
     const totalHeader = Number.parseInt(headers.get('x-total-count') ?? '', 10);
     const total = Number.isFinite(totalHeader) ? totalHeader : items.length;
     const offset = args.offset ?? 0;
@@ -101,9 +108,11 @@ export const getItem = defineTool({
   annotations: READ_ONLY,
   async run({ portal }, args) {
     const out = await portal.get(`/api/items/${args.id}`);
+    const url = await portal.webUrl(`/items/${args.id}`);
+    const shaped = shapeItem(out, args.include ?? 'summary');
     return toUntrustedContent(
       'gratisgis:get_item',
-      shapeItem(out, args.include ?? 'summary'),
+      url && typeof shaped === 'object' && shaped ? { ...shaped, url } : shaped,
     );
   },
 });

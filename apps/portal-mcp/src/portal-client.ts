@@ -8,6 +8,7 @@
  * injectable so tool handlers can be tested against canned responses.
  */
 import { TOKEN_SETUP_HINT } from './auth-token.js';
+import { redactPortalSecrets } from './redact.js';
 import { PortalHttpError } from './safety.js';
 
 export interface PortalClientConfig {
@@ -92,7 +93,10 @@ export function createPortalClient(cfg: PortalClientConfig): PortalClient {
     const text = await res.text();
     if (!text) return { body: null, headers: res.headers };
     try {
-      return { body: JSON.parse(text) as unknown, headers: res.headers };
+      return {
+        body: redactPortalSecrets(JSON.parse(text) as unknown),
+        headers: res.headers,
+      };
     } catch {
       throw new Error(
         `The portal answered ${method} ${path.split('?')[0]} with something that is not JSON. ` +

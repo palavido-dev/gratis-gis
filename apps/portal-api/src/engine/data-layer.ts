@@ -376,6 +376,9 @@ export interface TileResult {
  * Named rather than inlined because two reads take it now, the
  * aggregate and the tile, and they have to mean the same thing.
  */
+/** Which geometry `pageFeatures` attaches to each row, when asked. */
+export type PageGeometryMode = 'centroid' | 'bbox' | 'full';
+
 export interface AggregateVia {
   myField: string;
   parentField: string;
@@ -3187,8 +3190,22 @@ export class DataLayerEngine {
      * FeaturesController.resolveVia.
      */
     via?: AggregateVia;
+    /**
+     * Geometry to attach to each returned row. Absent keeps the
+     * attribute-table contract (no geometry at all). `centroid` is a
+     * point guaranteed to lie on the feature (ST_PointOnSurface, the
+     * same one the search bar flies to), `bbox` the feature's envelope,
+     * `full` the geometry itself. Read in one lookup after the LIMIT,
+     * for the kept rows only, so asking for it costs a page-sized
+     * index probe and never touches the filtered scan above.
+     */
+    geometry?: PageGeometryMode;
   }): Promise<{
-    features: Array<{ id: string; properties: Record<string, unknown> }>;
+    features: Array<{
+      id: string;
+      properties: Record<string, unknown>;
+      geometry?: unknown;
+    }>;
     count: number;
     truncated: boolean;
   }> {
@@ -3469,11 +3486,41 @@ export class DataLayerEngine {
         created.set(c.entity, { by: c.created_by, at: c.created_at });
       }
     }
+    // Geometry for the kept rows, when the caller asked for it. A table
+    // sublayer has no geom column, so it is skipped rather than queried.
+    const geometries = new Map<string, unknown>();
+    if (args.geometry !== undefined && !args.isTable && kept.length > 0) {
+      const expr =
+        args.geometry === 'full'
+          ? Prisma.sql`geom`
+          : args.geometry === 'bbox'
+            ? Prisma.sql`ST_Envelope(geom)`
+            : Prisma.sql`ST_PointOnSurface(geom)`;
+      const geomRows = await this.prisma.$queryRaw<
+        Array<{ entity: string; g: string | null }>
+      >`
+        SELECT DISTINCT ON (entity)
+               entity,
+               CASE WHEN geom IS NOT NULL
+                    THEN ST_AsGeoJSON(${expr}, 6)::text END AS g
+        FROM observation
+        WHERE scope = ${scope}
+          AND valid_from <= ${asOf}
+          AND entity = ANY(${kept.map((r) => r.entity)}::uuid[])
+        ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
+      `;
+      for (const g of geomRows) {
+        geometries.set(g.entity, g.g ? (JSON.parse(g.g) as unknown) : null);
+      }
+    }
     return {
       features: kept.map((r) => {
         const c = created.get(r.entity);
         return {
           id: r.entity,
+          ...(geometries.has(r.entity)
+            ? { geometry: geometries.get(r.entity) }
+            : {}),
           properties: {
             ...(r.attrs ?? {}),
             _global_id: r.entity,

@@ -2,7 +2,7 @@
 
 A small [Model Context Protocol](https://modelcontextprotocol.io) server that
 exposes a GratisGIS portal to MCP clients (Claude Desktop, Cursor, custom
-agents). Connects over stdio. Five read tools, plus two write tools that are
+agents). Connects over stdio. Eleven read tools, plus two write tools that are
 off unless the operator turns them on (see
 [Read-only by default](#read-only-by-default)).
 
@@ -24,6 +24,24 @@ against any GratisGIS portal you can sign into.
 - `read_layer_features`: GeoJSON FeatureCollection for a `data_layer`,
   geometry included, capped per call (default 100) so a large layer cannot
   exhaust the model context.
+- `describe_layer`: what a data layer holds before you query it: geometry
+  type, a live feature count (under the caller's own limits), extent, and
+  every field with type, label and pick-list values, plus related tables.
+- `query_features`: rows from a layer, filtered (`where`, the portal's
+  filter shape: `combinator` and `clauses` with ten operators), by `bbox`,
+  free text, sorted, limited to chosen `fields`, as of a past instant
+  (`at`). Default 50 rows, no geometry; ask for `centroid`, `bbox` or
+  `full` geometry. Reports `truncated` and, when truncated, the real total.
+- `aggregate_features`: count, countDistinct, sum, avg, min, max, wavg,
+  area and length, optionally grouped, filtered, binned into a histogram,
+  and as of a past instant. One call answers "how many" and "by county"
+  without reading rows.
+- `find_features`: find a feature anywhere in a layer by a piece of text,
+  with a point on each hit.
+- `get_feature`: one feature by id, with geometry and, on request, its
+  related records.
+- `describe_map`: a saved map's layers, their source data layers, filters
+  and basemap, in a few hundred tokens instead of the raw blob.
 - `search_catalog`: public OGC API Records catalog via
   `GET /api/public/ogc/collections/catalog/items`. Filter with `q`,
   `type`, and optional WGS84 `bbox`. Caps: limit default 25 / max 100;
@@ -70,6 +88,12 @@ release version from `package.json`.
 Tool names, inputs and result shapes are versioned public surface (see
 `docs/VERSIONING.md`). The item type list in `src/item-types.ts` is a copy
 of `packages/shared-types`; `item-types.spec.ts` fails when they differ.
+
+Every query tool goes through the same portal-api routes the web app uses,
+so a person's geographic limit, boundary clip and own-rows scope apply to the
+answer. Results name the item's portal page in `url`. Provider keys the
+portal fills into keyed basemaps (`resolvedTileUrl`, `resolvedStyleUrl`) are
+stripped from every response before a tool sees it.
 
 Optional `GRATIS_GIS_WEB_URL` is the portal's web address, used for links in
 results. Unset, the server reads it from `/api/portal-info`.
