@@ -22,6 +22,7 @@ import type { DerivedLayerCacheRefreshService } from '../derived-layers/cache-re
 import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
 import { AssistantEditService, tuning } from './assistant-edit.service.js';
+import { AssistantEditWorker } from './assistant-edit.worker.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
 const d = TEST_URL ? describe : describe.skip;
@@ -55,6 +56,9 @@ d('assistant bulk edit engine', () => {
   const alice = { id: ALICE, orgId: ORG, username: 'alice' } as AuthUser;
   const mallory = { id: MALLORY, orgId: OTHER_ORG, username: 'mallory' } as AuthUser;
   let ids: string[] = [];
+  let rowScope = 'all';
+  const ITEM2 = '26000000-0000-4000-8000-000000000005';
+  let ids2: string[] = [];
 
   async function layerFields() {
     const r = await pool.query<{ data_json: { layers: Array<{ fields: Array<{ name: string }> }> } }>('SELECT data_json FROM item WHERE id = $1', [ITEM]);
@@ -86,19 +90,19 @@ d('assistant bulk edit engine', () => {
     );
     // Just enough of ItemsService and SharingService for a plain owner on an all-rows layer.
     const items = {
-      get: async () => {
-        const r = await pool.query('SELECT org_id, type, title, data_json, updated_at FROM item WHERE id = $1', [ITEM]);
+      get: async (_u: unknown, id: string = ITEM) => {
+        const r = await pool.query('SELECT org_id, type, title, data_json, updated_at FROM item WHERE id = $1', [id]);
         const row = r.rows[0]!;
-        return { id: ITEM, orgId: row.org_id, type: 'data_layer', title: row.title, data: row.data_json, updatedAt: row.updated_at, shares: [] };
+        return { id, orgId: row.org_id, type: 'data_layer', title: row.title, data: row.data_json, updatedAt: row.updated_at, shares: [] };
       },
-      update: async (_u: unknown, _id: string, input: { data: unknown }) => {
-        await pool.query('UPDATE item SET data_json = $2::jsonb, updated_at = now() WHERE id = $1', [ITEM, JSON.stringify(input.data)]);
+      update: async (_u: unknown, id: string, input: { data: unknown }) => {
+        await pool.query('UPDATE item SET data_json = $2::jsonb, updated_at = now() WHERE id = $1', [id, JSON.stringify(input.data)]);
       },
       assertCanEdit: async () => undefined,
       assertLayerEditingEnabled: () => undefined,
     } as unknown as ItemsService;
     const sharing = {
-      featureScopeFor: async (u: AuthUser) => ({ geoLimit: null, rowScope: 'all', userId: u.id }),
+      featureScopeFor: async (u: AuthUser) => ({ geoLimit: null, rowScope, userId: u.id }),
     } as unknown as SharingService;
     svc = new AssistantEditService(prisma, items, sharing, features, engine);
 
@@ -120,6 +124,29 @@ d('assistant bulk edit engine', () => {
     );
     const rows = Array.from({ length: 12 }, (_, i) => ({ geometry: point(i), properties: { n: i + 1 } }));
     ids = ((await features.insertFeatures(ITEM, PTS, rows, alice)).globalIds as string[]).slice();
+    await pool.query(
+      `INSERT INTO item (id, org_id, owner_id, type, title, data_json, updated_at) VALUES ($1, $2, $3, 'data-layer', 'Second', $4::jsonb, now())`,
+      [
+        ITEM2,
+        ORG,
+        ALICE,
+        JSON.stringify({
+          version: 3,
+          layers: [
+            {
+              id: PTS,
+              geometryType: 'point',
+              syncVersion: 0,
+              fields: [
+                { name: 'n', type: 'number', label: 'N', nullable: true },
+                { name: 'out', type: 'number', label: 'Out', nullable: true },
+              ],
+            },
+          ],
+        }),
+      ],
+    );
+    ids2 = ((await features.insertFeatures(ITEM2, PTS, rows, alice)).globalIds as string[]).slice();
     tuning.chunkRows = 5;
   });
 
@@ -157,7 +184,7 @@ d('assistant bulk edit engine', () => {
     // A stopped worker (stale heartbeat) is taken over and resumes from the journal.
     await pool.query(`UPDATE assistant_edit_batch SET heartbeat_at = now() - interval '10 minutes' WHERE id = $1`, [plan.batchId]);
     const again = await svc.apply(alice, plan.batchId, plan.planHash);
-    expect((again.counts as { apply: Record<string, number> }).apply).toMatchObject({ applied: 0, journaled: 11 });
+    expect((again.counts as { apply: Record<string, number> }).apply).toMatchObject({ applied: 11, journaled: 11 });
 
     // A human edits one calculated row, then undo: that row is left alone, the rest restored.
     const humanEdited = ids[5]!;
@@ -201,5 +228,181 @@ d('assistant bulk edit engine', () => {
     await svc.apply(alice, addPlan.batchId, addPlan.planHash);
     await svc.undo(alice, addPlan.batchId);
     expect(await layerFields()).not.toContain('scratch');
+  });
+
+  it('maps values through the worker queue, updates where an expression holds, and cancels a queued batch', async () => {
+    const addField = async (name: string, type: 'string' | 'boolean') => {
+      const pl = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'add_field', field: { name, type } } });
+      await svc.apply(alice, pl.batchId, pl.planHash);
+    };
+    await addField('grade', 'string');
+    await addField('big', 'boolean');
+    for (const [i, g] of ['A', 'A', 'A', 'A', 'B', 'B', 'B', 'B'].entries()) {
+      await features.updateFeature(ITEM, PTS, ids[i]!, { properties: { grade: g } }, alice, {});
+    }
+
+    // Map values: only listed values change, the rest (and empty cells) are left alone.
+    const map = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'map_values', field: 'grade', mapping: { A: 'Excellent', B: 'Good' } } });
+    expect(map.counts).toMatchObject({ matched: 12, willChange: 8, willOverwrite: 8, errors: 0, nonEmptyInField: 8 });
+    // R2: replacing every existing value asks once; the plan carries the flag and the R3 facts.
+    expect(map.summary).toMatchObject({ confirmRequired: true, facts: { freeText: true, literalChars: 'ExcellentGood'.length, readsOtherLayer: false } });
+    const queued = await svc.approve(alice, map.batchId, map.planHash);
+    expect(queued.status).toBe('queued');
+    const worker = new AssistantEditWorker(svc, { principalForUserId: async () => alice } as unknown as AuthSyncService);
+    expect(await worker.tick()).toBe(true);
+    expect(await worker.tick()).toBe(false);
+    const ran = await svc.get(alice, map.batchId);
+    expect(ran.status).toBe('applied');
+    const after = await current();
+    expect(after.get(ids[0]!)).toMatchObject({ grade: 'Excellent' });
+    expect(after.get(ids[7]!)).toMatchObject({ grade: 'Good' });
+    expect(after.get(ids[9]!)!['grade']).toBeUndefined();
+
+    // Update where: a true/false expression picks the rows.
+    const upd = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'update_where', field: 'big', where: '{{n}} > 5', value: true } });
+    expect(upd.counts).toMatchObject({ willChange: 8, willFill: 8, nonEmptyInField: 0 });
+    expect(upd.summary).toMatchObject({ confirmRequired: false });
+    const updDone = await svc.apply(alice, upd.batchId, upd.planHash);
+    expect(updDone.status).toBe('applied');
+    expect([...(await current()).values()].filter((r) => r['big'] === true)).toHaveLength(8);
+    await expect(
+      svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'update_where', field: 'big', where: '{{nope}} > 5', value: true } }),
+    ).rejects.toThrow(/nope/);
+
+    // A queued batch can be cancelled before the worker takes it; the worker then has nothing to do.
+    const again = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'map_values', field: 'grade', mapping: { Good: 'Fine' } } });
+    await svc.approve(alice, again.batchId, again.planHash);
+    expect((await svc.cancel(alice, again.batchId)).status).toBe('cancelled');
+    expect(await worker.tick()).toBe(false);
+
+    // A person who is gone ends their queued batch failed instead of running it.
+    const gone = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'map_values', field: 'grade', mapping: { Good: 'Fine' } } });
+    await svc.approve(alice, gone.batchId, gone.planHash);
+    const orphaned = new AssistantEditWorker(svc, { principalForUserId: async () => null } as unknown as AuthSyncService);
+    expect(await orphaned.tick()).toBe(true);
+    expect((await svc.get(alice, gone.batchId)).status).toBe('failed');
+
+    // Undo of the mapping restores the original values.
+    await svc.undo(alice, map.batchId);
+    expect((await current()).get(ids[0]!)).toMatchObject({ grade: 'A' });
+  });
+
+  const calc = { kind: 'calculate_field' as const, field: 'out', expression: '{{n}} * 2', outputType: 'number' as const };
+  const live = async () => alice;
+  async function queue(itemId: string, operation: Parameters<AssistantEditService['plan']>[1]['operation']) {
+    const pl = await svc.plan(alice, { itemId, layerKey: PTS, operation });
+    await svc.approve(alice, pl.batchId, pl.planHash);
+    return pl;
+  }
+  async function clearQueue() {
+    await pool.query(`UPDATE assistant_edit_batch SET status = 'failed' WHERE status IN ('queued', 'running')`);
+  }
+
+  it('fences a takeover: the worker that lost the batch stops without writing or finishing', async () => {
+    await clearQueue();
+    const pl = await queue(ITEM2, calc);
+    const first = (await svc.claimNext())!;
+    expect(first.id).toBe(pl.batchId);
+    await pool.query(`UPDATE assistant_edit_batch SET heartbeat_at = now() - interval '10 minutes' WHERE id = $1`, [pl.batchId]);
+    const second = (await svc.claimNext())!;
+    expect(second.id).toBe(pl.batchId);
+    expect(second.claimToken).not.toBe(first.claimToken);
+    expect(second.runStartedAt!.getTime()).toBe(first.runStartedAt!.getTime());
+    // The old worker wakes up: it stops at its first chunk. Nothing written, row untouched.
+    const stale = await svc.runClaimed(first, live);
+    expect(stale!.status).toBe('running');
+    expect(await pool.query('SELECT 1 FROM assistant_edit_row WHERE batch_id = $1', [pl.batchId])).toHaveProperty('rowCount', 0);
+    // A beat from the old holder does not count either.
+    await pool.query(`UPDATE assistant_edit_batch SET heartbeat_at = now() - interval '10 minutes' WHERE id = $1`, [pl.batchId]);
+    await svc.beat(first);
+    expect((await pool.query('SELECT heartbeat_at < now() - interval \'5 minutes\' AS old FROM assistant_edit_batch WHERE id = $1', [pl.batchId])).rows[0].old).toBe(true);
+    await pool.query(`UPDATE assistant_edit_batch SET heartbeat_at = now() WHERE id = $1`, [pl.batchId]);
+    const done = (await svc.runClaimed(second, live))!;
+    expect(done.status).toBe('applied');
+    expect((done.counts as { apply: Record<string, number> }).apply).toMatchObject({ applied: 12, journaled: 12 });
+  });
+
+  it('stops a cancelled batch before its first chunk, and a run past the time limit', async () => {
+    await clearQueue();
+    const upd = { kind: 'update_where' as const, field: 'out', where: '{{n}} > 0', value: 1 };
+    const a = await queue(ITEM2, upd);
+    const claimedA = (await svc.claimNext())!;
+    await svc.cancel(alice, a.batchId);
+    const cancelled = (await svc.runClaimed(claimedA, live))!;
+    expect(cancelled.status).toBe('cancelled');
+    expect((await pool.query('SELECT count(*)::int AS n FROM assistant_edit_row WHERE batch_id = $1', [a.batchId])).rows[0].n).toBe(0);
+
+    const b = await queue(ITEM2, upd);
+    const claimedB = (await svc.claimNext())!;
+    await pool.query(`UPDATE assistant_edit_batch SET run_started_at = now() - interval '7 hours' WHERE id = $1`, [b.batchId]);
+    const late = (await svc.runClaimed({ ...claimedB, runStartedAt: new Date(Date.now() - 7 * 3_600_000) }, live))!;
+    expect(late.status).toBe('partial');
+    expect(late.error).toMatch(/longer than the time allowed/);
+    expect((await pool.query('SELECT count(*)::int AS n FROM assistant_edit_row WHERE batch_id = $1', [b.batchId])).rows[0].n).toBe(0);
+  });
+
+  it('ends a queued batch whose person is disabled or lost write access, and stops a run when rights go mid-way', async () => {
+    await clearQueue();
+    const upd = { kind: 'update_where' as const, field: 'out', where: '{{n}} > 0', value: 2 };
+    const worker = new AssistantEditWorker(svc, { principalForUserId: async () => alice } as unknown as AuthSyncService);
+
+    const a = await queue(ITEM2, upd);
+    await pool.query(`UPDATE "user" SET disabled_at = now() WHERE id = $1`, [ALICE]);
+    expect(await worker.tick()).toBe(true);
+    await pool.query(`UPDATE "user" SET disabled_at = NULL WHERE id = $1`, [ALICE]);
+    const gone = await svc.get(alice, a.batchId);
+    expect(gone.status).toBe('failed');
+    expect(gone.error).toMatch(/can no longer run/);
+
+    const b = await queue(ITEM2, upd);
+    rowScope = 'own';
+    expect(await worker.tick()).toBe(true);
+    rowScope = 'all';
+    expect((await svc.get(alice, b.batchId)).status).toBe('failed');
+
+    // Rights lost during a run: the next check stops it, rows written so far stay journaled.
+    const c = await queue(ITEM2, upd);
+    const claimed = (await svc.claimNext())!;
+    tuning.recheckMs = 0;
+    let asked = 0;
+    const out = (await svc.runClaimed(claimed, async () => (++asked > 2 ? null : alice)))!;
+    tuning.recheckMs = 3 * 60 * 1000;
+    expect(out.status).toBe('partial');
+    expect(out.error).toMatch(/can no longer run/);
+    expect((await pool.query('SELECT count(*)::int AS n FROM assistant_edit_row WHERE batch_id = $1', [c.batchId])).rows[0].n).toBeGreaterThan(0);
+    expect((await pool.query('SELECT count(*)::int AS n FROM assistant_edit_row WHERE batch_id = $1', [c.batchId])).rows[0].n).toBeLessThan(12);
+  });
+
+  it('takes the plan instant under the item lock, so a write in flight is seen by the plan', async () => {
+    await clearQueue();
+    const holder = await pool.connect();
+    await holder.query('BEGIN');
+    await holder.query('SELECT id FROM item WHERE id = $1 FOR UPDATE', [ITEM2]);
+    let settled = false;
+    const planning = svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: calc }).then((v) => {
+      settled = true;
+      return v;
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(settled).toBe(false);
+    const releasedAt = Date.now();
+    await holder.query('COMMIT');
+    holder.release();
+    const plan = await planning;
+    const at = (await pool.query('SELECT plan_as_of FROM assistant_edit_batch WHERE id = $1', [plan.batchId])).rows[0].plan_as_of as Date;
+    expect(at.getTime()).toBeGreaterThanOrEqual(releasedAt - 5);
+  });
+
+  it('serves orgs in turn and skips a batch whose layer is busy instead of stalling behind it', async () => {
+    await clearQueue();
+    const x = await queue(ITEM, { kind: 'update_where', field: 'grade', where: '{{n}} > 1000', value: 'x' });
+    const claimedX = (await svc.claimNext())!;
+    expect(claimedX.id).toBe(x.batchId); // X is now running with a fresh heartbeat on ITEM
+    const a = await queue(ITEM, { kind: 'update_where', field: 'grade', where: '{{n}} > 2000', value: 'x' });
+    const b = await queue(ITEM2, { kind: 'update_where', field: 'out', where: '{{n}} > 3000', value: 1 });
+    const next = (await svc.claimNext())!;
+    expect(next.id).toBe(b.batchId); // A is older but its layer is busy
+    expect((await svc.get(alice, a.batchId)).status).toBe('queued');
+    await clearQueue();
   });
 });
