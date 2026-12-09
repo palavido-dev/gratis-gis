@@ -8,6 +8,8 @@ import { CogTileService } from './cog-tiles.service.js';
 import { ElevationMosaicController } from './elevation-mosaic.controller.js';
 import { ElevationMosaicService } from './elevation-mosaic.service.js';
 import { TileLayerController } from './tile-layer.controller.js';
+import { TileImportController } from './tile-import.controller.js';
+import { TileImportService } from './tile-import.service.js';
 import { TileUploadController } from './tile-upload.controller.js';
 import { TileUploadService } from './tile-upload.service.js';
 import { TileLayerService } from './tile-layer.service.js';
@@ -24,8 +26,8 @@ import { TileLayerService } from './tile-layer.service.js';
  */
 @Module({
   imports: [ItemsModule, StorageModule, EngineModule],
-  controllers: [TileLayerController, ElevationMosaicController, TileUploadController],
-  providers: [TileLayerService, ElevationMosaicService, CogTileService, TileUploadService],
+  controllers: [TileLayerController, ElevationMosaicController, TileUploadController, TileImportController],
+  providers: [TileLayerService, ElevationMosaicService, CogTileService, TileUploadService, TileImportService],
   exports: [TileLayerService],
 })
 export class TileLayerModule {}

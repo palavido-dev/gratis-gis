@@ -196,6 +196,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/admin/geocoder/openaddresses/connect': op(),
   'POST /api/admin/geocoder/openaddresses/signup': op(),
   'PUT /api/admin/geocoder': op(),
+  'GET /api/admin/tile-import': op(),
+  'POST /api/admin/tile-import': op(),
   'GET /api/admin/routing': op(),
   'GET /api/admin/routing/regions': op(),
   'GET /api/admin/routing/regions/outlines': op(),

@@ -26,6 +26,7 @@ import {
   UserCog,
   MapPinned,
   Route,
+  FolderInput,
 } from 'lucide-react';
 
 import {
@@ -57,10 +58,11 @@ const ICONS: Record<string, ComponentType<{ className?: string }>> = {
   email: Mail,
   geocoding: MapPinned,
   routing: Route,
+  tileImport: FolderInput,
   support: LifeBuoy,
 };
 
-export function AdminHome({ operator }: { operator: boolean }) {
+export function AdminHome({ operator, multiTenant = false }: { operator: boolean; multiTenant?: boolean }) {
   const t = useT();
   const router = useRouter();
   const [query, setQuery] = useState('');
@@ -88,7 +90,7 @@ export function AdminHome({ operator }: { operator: boolean }) {
     };
   }, []);
 
-  const sections = useMemo(() => visibleSections(operator), [operator]);
+  const sections = useMemo(() => visibleSections(operator, multiTenant), [operator, multiTenant]);
   const title = (s: AdminSection) => t(`adminHome.cards.${s.id}.title`);
   const desc = (s: AdminSection) => t(`adminHome.cards.${s.id}.desc`);
   const matches = searchSections(sections, query, (s) => `${title(s)} ${desc(s)}`);

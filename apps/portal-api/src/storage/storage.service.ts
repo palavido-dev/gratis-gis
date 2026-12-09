@@ -725,6 +725,29 @@ export class StorageService implements OnModuleInit {
     return res.UploadId;
   }
 
+  /** Send one part of a multipart upload from the server. Returns its ETag. */
+  async uploadPartBuffer(
+    key: string,
+    owner: ObjectOwner,
+    uploadId: string,
+    partNumber: number,
+    body: Buffer,
+  ): Promise<string> {
+    await this.assertKeyOwner(key, owner);
+    const res = await this.client.send(
+      new UploadPartCommand({
+        Bucket: this.bucket,
+        Key: key,
+        UploadId: uploadId,
+        PartNumber: partNumber,
+        ContentLength: body.length,
+        Body: body,
+      }),
+    );
+    if (!res.ETag) throw new Error('Storage did not return a part tag.');
+    return res.ETag;
+  }
+
   /**
    * Presigned PUT for one part. The length is signed into the URL, so
    * the browser must send exactly that many bytes for this part.
