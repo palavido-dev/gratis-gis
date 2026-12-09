@@ -251,7 +251,6 @@ export class StorageController {
    * every other kind answers 404. Not used with the bundled store,
    * whose bucket policy opens these prefixes itself.
    */
-  @GuestAllowed()
   @Public()
   @Get('public/:kind/o/:org/:key')
   async getPublicOrgAsset(
@@ -265,7 +264,6 @@ export class StorageController {
     return this.servePublic(kindParam, `${ORG_SEGMENT}/${orgParam}/${key}`, rangeHeader, res);
   }
 
-  @GuestAllowed()
   @Public()
   @Get('public/:kind/:key')
   async getPublicAsset(
