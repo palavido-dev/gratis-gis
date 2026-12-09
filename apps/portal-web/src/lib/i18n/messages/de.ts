@@ -4305,6 +4305,14 @@ export const de: Partial<CatalogShape> = {
       'Sie haben {opened} geöffnet. Die Anmeldung ist für {canonical} konfiguriert, daher würde der Browser dorthin geschickt. Setzen Sie dies in der Compose-Datei und starten Sie neu:',
     wrongHostRestart:
       'Behalten Sie die Volumes. Der nächste Start aktualisiert Keycloak. Für Tailscale-HTTPS nutzen Sie den MagicDNS-Namen mit https:// und Tailscale Serve. Eine Tailnet-IP bleibt bei http:// mit Port.',
+    customConsentTitle: 'Weiter zu {host}?',
+    customConsentBody:
+      'Sie sind als {email} angemeldet. Wenn Sie fortfahren, werden Sie unter {host} angemeldet, einer Adresse dieser Organisation. Fahren Sie nur fort, wenn Sie diese Seite von dort aus geöffnet haben.',
+    customConsentContinue: 'Weiter als {email}',
+    customConsentCancel: 'Abbrechen',
+    customConsentUnavailable:
+      'Die Anmeldung unter dieser Adresse ist nicht verfügbar. Gehen Sie zurück und nutzen Sie die eigene Adresse dieser Organisation.',
+    customConsentFailed: 'Das hat nicht geklappt. Versuchen Sie es noch einmal von der Adresse aus, bei der Sie begonnen haben.',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {

@@ -4287,6 +4287,14 @@ export const es: Partial<CatalogShape> = {
       'Abriste {opened}. El inicio de sesión está configurado para {canonical}, así que continuar enviaría el navegador allí. Define esto en el compose y reinicia:',
     wrongHostRestart:
       'Conserva los volúmenes. El siguiente arranque actualiza Keycloak. Para HTTPS con Tailscale, usa el nombre MagicDNS con https:// y Tailscale Serve. Una IP de la tailnet sigue en http:// con el puerto.',
+    customConsentTitle: '¿Continuar a {host}?',
+    customConsentBody:
+      'Has iniciado sesión como {email}. Si continúas, iniciarás sesión en {host}, una dirección de esta organización. Continúa solo si abriste esta página desde allí.',
+    customConsentContinue: 'Continuar como {email}',
+    customConsentCancel: 'Cancelar',
+    customConsentUnavailable:
+      'No se puede iniciar sesión en esa dirección. Vuelve atrás y usa la dirección propia de esta organización.',
+    customConsentFailed: 'No funcionó. Inténtalo de nuevo desde la dirección en la que empezaste.',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {

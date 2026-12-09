@@ -4,9 +4,8 @@ import { headers } from 'next/headers';
 import { decideSignInOrigin } from '@/lib/auth-origin';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
-import { notFound, redirect } from 'next/navigation';
-import { classifyHost, hostRoutingOn, isCustomHostShape, tenantOrigin } from '@/lib/tenant-host';
-import { forwardAddressHeaders } from '@/lib/tenant-host';
+import { redirect } from 'next/navigation';
+import { classifyHost, hostRoutingOn, isCustomHostShape } from '@/lib/tenant-host';
 import { SignInClient } from './sign-in-client';
 
 /**
@@ -20,16 +19,13 @@ import { SignInClient } from './sign-in-client';
 export default async function SignInPage() {
   const locale = await getServerLocale();
   const headerList = await headers();
-  // An org's own address (maps.example.org) never starts sign-in: people
-  // sign in at the org's `<slug>.<base>` address, which this sends them to.
+  // An org's own address (maps.example.org) does not run NextAuth. Its
+  // sign-in is the hand-off: the API sends the person to the org's
+  // `<slug>.<base>` address, where they agree to continue, and brings
+  // them back with a one-time code (see custom-signin.controller.ts).
   if (hostRoutingOn()) {
     const kind = classifyHost(headerList.get('x-forwarded-host'));
-    if (kind.kind === 'other' && isCustomHostShape(kind.host)) {
-      const slug = await orgSlugAt(headerList);
-      const target = slug ? tenantOrigin(slug) : null;
-      if (target) redirect(`${target}/signin`);
-      notFound();
-    }
+    if (kind.kind === 'other' && isCustomHostShape(kind.host)) redirect('/api/custom-signin/start');
   }
   const decision = decideSignInOrigin(
     headerList.get('x-forwarded-host') ?? headerList.get('host'),
@@ -72,20 +68,4 @@ export default async function SignInPage() {
       <SignInClient fallback={sharedAddress ? '/' : '/items'} />
     </Suspense>
   );
-}
-
-/** The org a custom address belongs to, asked of the API (which 404s a name no org verified). */
-async function orgSlugAt(headerList: Headers): Promise<string | null> {
-  const base = (process.env.PORTAL_API_URL ?? process.env.NEXT_PUBLIC_PORTAL_API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
-  try {
-    const res = await fetch(`${base}/api/public/landing`, {
-      cache: 'no-store',
-      headers: forwardAddressHeaders(headerList),
-    });
-    if (!res.ok) return null;
-    const body = (await res.json()) as { org?: { slug?: unknown } };
-    return typeof body.org?.slug === 'string' ? body.org.slug : null;
-  } catch {
-    return null;
-  }
 }

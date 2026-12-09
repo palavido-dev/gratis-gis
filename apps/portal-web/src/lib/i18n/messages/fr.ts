@@ -4297,6 +4297,14 @@ export const fr: Partial<CatalogShape> = {
       'Vous avez ouvert {opened}. La connexion est configurée pour {canonical}, donc continuer enverrait le navigateur là-bas. Définissez ceci dans le compose, puis redémarrez :',
     wrongHostRestart:
       'Conservez les volumes. Le prochain démarrage met Keycloak à jour. Pour le HTTPS Tailscale, utilisez le nom MagicDNS avec https:// et Tailscale Serve. Une IP du tailnet reste en http:// avec le port.',
+    customConsentTitle: 'Continuer vers {host} ?',
+    customConsentBody:
+      'Vous êtes connecté en tant que {email}. Si vous continuez, vous serez connecté sur {host}, une adresse de cette organisation. Ne continuez que si vous avez ouvert cette page depuis cette adresse.',
+    customConsentContinue: 'Continuer en tant que {email}',
+    customConsentCancel: 'Annuler',
+    customConsentUnavailable:
+      'La connexion à cette adresse n\'est pas disponible. Revenez en arrière et utilisez l\'adresse propre de cette organisation.',
+    customConsentFailed: 'Cela n\'a pas fonctionné. Réessayez depuis l\'adresse où vous avez commencé.',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {

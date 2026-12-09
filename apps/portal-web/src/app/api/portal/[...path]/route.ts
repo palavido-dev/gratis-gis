@@ -27,6 +27,7 @@ import {
 import { isPrivateStorageProxyPath } from '@/lib/storage-key';
 import { PAGE_CSP } from '@/lib/content-security-policy.mjs';
 import { forwardAddressHeaders } from '@/lib/tenant-host';
+import { cookiesForCustomHost, customSessionCookieHeader, isCustomHostRequest, originHeaders } from '@/lib/custom-host';
 import { anonymousRoutingGet, anonymousRoutingPost } from '@/lib/anonymous-routing-paths';
 
 const API_BASE = process.env.PORTAL_API_URL ?? 'http://localhost:4000';
@@ -339,7 +340,13 @@ async function forwardInner(
   // idle activity stamp) but cannot write the result back in a route
   // handler. resolveRouteSession returns the cookie writes, which
   // forward() puts on whatever response it returns.
-  const { session, cookies: sessionCookies } = await resolveRouteSession(req);
+  // At an org's own address there is no NextAuth session: the visitor's
+  // credential is the API's session cookie, forwarded and nothing else.
+  const customHost = isCustomHostRequest(req.headers);
+  const customCookie = customHost ? customSessionCookieHeader(req.headers.get('cookie')) : undefined;
+  const { session, cookies: sessionCookies } = customHost
+    ? { session: null, cookies: [] as CookieWrite[] }
+    : await resolveRouteSession(req);
   const tSession = trace ? Date.now() : 0;
 
   const suffix = pathSegments.join('/');
@@ -396,14 +403,18 @@ async function forwardInner(
   // The server-side print's headless page has no session. On its
   // layer reads it sends a per-job credential instead, which stands
   // in for the bearer on those GET routes only. A real session wins.
-  const accessToken =
-    sessionToken ??
-    printReadBearer(
-      req.method,
-      suffix,
-      req.headers.get(PRINT_READ_HEADER),
-    ) ??
-    undefined;
+  const accessToken = customHost
+    ? undefined
+    : (sessionToken ??
+      printReadBearer(
+        req.method,
+        suffix,
+        req.headers.get(PRINT_READ_HEADER),
+      ) ??
+      undefined);
+  // A custom-address visitor with a session counts as signed in. The API
+  // decides whether the cookie still lives (401 when it does not).
+  const signedIn = Boolean(accessToken) || customCookie !== undefined;
 
   // #307: when an anonymous visitor opens a publicly-shared viewer,
   // the runtime makes client-side fetches for layer features and
@@ -412,7 +423,7 @@ async function forwardInner(
   // surface and forward without auth. portal-api enforces
   // access='public' on those endpoints.
   const publicRewrite =
-    !accessToken && req.method === 'GET'
+    !signedIn && req.method === 'GET'
       ? publicRewriteForAnonymousGet(suffix)
       : null;
 
@@ -420,17 +431,17 @@ async function forwardInner(
   // /feedback). portal-api has @Public() on the matching route
   // and rate-limits per IP + honeypot internally.
   const allowAnonymousPost =
-    !accessToken && req.method === 'POST' && isAnonymousPostAllowed(suffix);
+    !signedIn && req.method === 'POST' && isAnonymousPostAllowed(suffix);
 
   // #154 / R3-anonymous-markup: anon create/edit/delete on drawing
   // sets when the map opt-in flag is on. portal-api enforces the
   // flag + cookie ownership; promote and the settings toggle stay
   // out of this allowlist.
   const allowAnonymousDrawingMutation =
-    !accessToken && isAnonymousDrawingMutationAllowed(suffix, req.method);
+    !signedIn && isAnonymousDrawingMutationAllowed(suffix, req.method);
 
   if (
-    !accessToken &&
+    !signedIn &&
     !publicRewrite &&
     !allowAnonymousPost &&
     !allowAnonymousDrawingMutation
@@ -463,8 +474,12 @@ async function forwardInner(
   // Forward Cookie so portal-api can mint/read the anon drawing
   // session (`gg_anon_drawing`) on public markup writes. Harmless
   // for other routes: portal-api ignores portal-web session cookies.
-  const cookie = req.headers.get('cookie');
+  // At an org's own address the web app's NextAuth cookies stay behind
+  // (the API refuses them there), and the browser's Origin and
+  // Referer go with it so the API can check unsafe requests itself.
+  const cookie = customHost ? cookiesForCustomHost(req.headers.get('cookie')) : req.headers.get('cookie');
   if (cookie) headers.cookie = cookie;
+  if (customHost) Object.assign(headers, originHeaders(req.headers));
   const ct = req.headers.get('content-type');
   if (ct) headers['content-type'] = ct;
   // Editor runtime sends `x-editor-id` on every write so the API can
