@@ -6,8 +6,8 @@
 #
 #   docker build -t gratis-gis-caddy:2.10-cloudflare infra/caddy-dns
 #
-# then set the caddy service's `image:` in docker-compose.prod.yml to
-# that tag. Keep the version in step with the stock image's.
+# then set CADDY_IMAGE=gratis-gis-caddy:2.10-cloudflare in
+# infra/.env.prod. Keep the version in step with the stock image's.
 FROM caddy:2.10-builder AS build
 RUN xcaddy build --with github.com/caddy-dns/cloudflare
 

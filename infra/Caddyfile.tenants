@@ -8,14 +8,18 @@
 #   <slug>.{$CLOUD_BASE_DOMAIN}  the organization: web app, /api, public pages
 #   app.{$CLOUD_BASE_DOMAIN}     "find my organization" (no tenant data)
 #   auth.{$CLOUD_BASE_DOMAIN}    Keycloak, shared
+#   {$STORAGE_DOMAIN}            file storage (set STORAGE_DOMAIN to
+#                                storage.<base> in .env.prod; the
+#                                wildcard below would otherwise treat
+#                                "storage" as an organization)
 #   {$CLOUD_BASE_DOMAIN}         redirects to app.
 #
 # The wildcard certificate comes from a DNS challenge, so there is no
 # per-host issuance and no rate limit to hit as organizations are added.
 # That needs a Caddy build that includes the plugin for your DNS
 # provider (the stock image does not): build it from
-# infra/caddy-dns/Dockerfile and point the caddy service's `image:` at
-# the result. Set the provider in the `tls` snippet below and put its
+# infra/caddy-dns/Dockerfile and set CADDY_IMAGE in .env.prod to the
+# result. Set the provider in the `tls` snippet below and put its
 # token in .env.prod.
 #
 # X-Forwarded-Host is the only place portal-api and the web app read
@@ -42,6 +46,17 @@
         # Replace with your DNS provider, for example:
         #   dns cloudflare {env.DNS_API_TOKEN}
         dns {$CLOUD_DNS_PROVIDER} {env.DNS_API_TOKEN}
+        # Optional: keep the DNS token away from the zone that holds
+        # the real records. Caddy does not follow CNAMEs for the DNS
+        # challenge, so to delegate it set ACME_DNS_OVERRIDE_DOMAIN to
+        # a name in a separate zone, for example
+        # _acme-challenge.stage1.example.net, give DNS_API_TOKEN edit
+        # rights on that zone only, and CNAME _acme-challenge.<name>
+        # to it for each certificate: _acme-challenge.<base> (the base
+        # address and the wildcard), _acme-challenge.auth.<base> and
+        # _acme-challenge.storage.<base>. Empty (the default) turns
+        # this off.
+        dns_challenge_override_domain "{$ACME_DNS_OVERRIDE_DOMAIN}"
     }
 }
 
@@ -149,6 +164,21 @@ auth.{$CLOUD_BASE_DOMAIN} {
         respond 404
     }
     reverse_proxy keycloak:8080
+}
+
+# File storage. Declared before the wildcard so a request for it is
+# never handled as an organization named "storage". The host must be
+# the one STORAGE_DOMAIN gives portal-api and portal-web (presigned
+# URLs point at it), so set STORAGE_DOMAIN=storage.<base> in .env.prod.
+{$STORAGE_DOMAIN} {
+    import tenant_tls
+    encode gzip zstd
+    reverse_proxy minio:9000
+    header {
+        X-Content-Type-Options nosniff
+        Strict-Transport-Security "max-age=63072000"
+        -Server
+    }
 }
 
 # app.<base> and every organization address.

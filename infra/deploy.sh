@@ -210,6 +210,11 @@ if [[ -f infra/.env.pitr ]]; then
   echo "Continuous backups: on (infra/.env.pitr found)."
 fi
 
+# shellcheck source=infra/lib-deploy.sh
+. infra/lib-deploy.sh
+
+gg_check_tenant_hosts infra/.env.prod || exit 1
+
 echo "=== Building images ==="
 # The nightly `docker builder prune` drops the build cache, so the
 # database image's apt layer was rebuilt on every deploy. That gave it
@@ -232,14 +237,15 @@ fi
 echo "=== Bringing up stack ==="
 "${COMPOSE[@]}" up -d --remove-orphans
 
-# shellcheck source=infra/lib-deploy.sh
-. infra/lib-deploy.sh
-
 echo "=== Removing retired containers ==="
 gg_sweep_orphans gratis-gis-prod "${COMPOSE[@]}"
 
 echo "=== Checking Caddy config ==="
-gg_sync_caddyfile gratis-gis-prod-caddy infra/Caddyfile "${COMPOSE[@]}" || true
+# Compose mounts ./${CADDYFILE:-Caddyfile}; compare the file it mounts.
+# CADDYFILE normally lives in infra/.env.prod, which this script does
+# not source, so read it from there when the shell does not set it.
+caddyfile_name="$(gg_env_value infra/.env.prod CADDYFILE)"
+gg_sync_caddyfile gratis-gis-prod-caddy "infra/${caddyfile_name:-Caddyfile}" "${COMPOSE[@]}" || true
 
 echo "=== Checking Keycloak login theme ==="
 gg_sync_keycloak_themes gratis-gis-prod-keycloak infra/keycloak/themes "${COMPOSE[@]}" || true

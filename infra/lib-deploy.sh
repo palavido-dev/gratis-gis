@@ -139,3 +139,41 @@ gg_sync_keycloak_themes() {
   docker exec "$container" sh -c 'printf %s "$1" > "$2"' _ "$want" "$stamp"
   echo "Keycloak now serves the current login theme."
 }
+
+# Value of KEY in an env file (last assignment wins, quotes removed).
+# The shell's own value of KEY wins, as it does for compose.
+gg_env_value() {
+  local file="$1" key="$2" v
+  v="${!key:-}"
+  if [[ -z "$v" ]]; then
+    v="$(sed -n "s/^${key}=//p" "$file" | tail -1 | tr -d "\"'")"
+  fi
+  printf '%s' "$v"
+}
+
+# Refuse to roll an address-routed (Caddyfile.tenants) stack whose host
+# names are still the compose defaults. STORAGE_DOMAIN and AUTH_DOMAIN
+# default to the demo's gratisgis.org hosts, and Caddy would then ask
+# for certificates for names this box does not own. Prints the problems
+# and returns 1; does nothing for any other CADDYFILE.
+gg_check_tenant_hosts() {
+  local file="$1" caddyfile base name val bad=0
+  caddyfile="$(gg_env_value "$file" CADDYFILE)"
+  [[ "${caddyfile##*/}" == "Caddyfile.tenants" ]] || return 0
+  base="$(gg_env_value "$file" CLOUD_BASE_DOMAIN | tr 'A-Z' 'a-z')"
+  if [[ -z "$base" ]]; then
+    echo "FATAL: CADDYFILE=Caddyfile.tenants needs CLOUD_BASE_DOMAIN in infra/.env.prod." >&2
+    return 1
+  fi
+  for name in STORAGE_DOMAIN AUTH_DOMAIN KEYCLOAK_HOSTNAME; do
+    val="$(gg_env_value "$file" "$name" | tr 'A-Z' 'a-z')"
+    if [[ -z "$val" ]]; then
+      echo "FATAL: $name is not set; it must be a name under $base (the default is the demo's)." >&2
+      bad=1
+    elif [[ "$val" != *".$base" ]]; then
+      echo "FATAL: $name=$val is not under $base." >&2
+      bad=1
+    fi
+  done
+  return "$bad"
+}

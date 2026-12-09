@@ -1426,7 +1426,9 @@ services:
     # of a surprise on the next pull (same rationale as the node
     # pins in the app Dockerfiles). Patch releases within 2.10 still
     # float; capture a digest here if that ever bites.
-    image: caddy:2.10-alpine
+    # CADDY_IMAGE swaps in a build with a DNS plugin (infra/caddy-dns)
+    # for Caddyfile.tenants, without editing this tracked file.
+    image: ${CADDY_IMAGE:-caddy:2.10-alpine}
     container_name: gratis-gis-prod-caddy
     restart: unless-stopped
     depends_on:
@@ -1459,6 +1461,7 @@ services:
       # and single-quote the hash there so nothing expands the $ signs.
       CLOUD_BASE_DOMAIN: ${CLOUD_BASE_DOMAIN:-}
       CLOUD_DNS_PROVIDER: ${CLOUD_DNS_PROVIDER:-}
+      ACME_DNS_OVERRIDE_DOMAIN: ${ACME_DNS_OVERRIDE_DOMAIN:-}
       DNS_API_TOKEN: ${DNS_API_TOKEN:-}
       STATS_USER: ${STATS_USER:-stats}
       STATS_HASH: ${STATS_HASH:-$$2a$$14$$h.JUdPIZywlDk54gHFpKa..58uz7UVWNW/NvgJw4kC8ziYgQwGC4K}
