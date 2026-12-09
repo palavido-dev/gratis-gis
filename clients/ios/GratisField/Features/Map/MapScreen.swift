@@ -823,8 +823,13 @@ struct MapLibreView: UIViewRepresentable {
             case .center(let p):
                 view.setCenter(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), zoomLevel: max(view.zoomLevel, 16), animated: true)
             case .centerAboveSheet(let p):
+                // Padding as tall as the sheet's half-height detent: the camera's centre is then the middle of what shows.
                 let zoom = max(view.zoomLevel, 16)
-                view.setCenter(Self.centre(shifting: p, southBy: view.bounds.height / 4, atZoom: zoom), zoomLevel: zoom, animated: true)
+                let target = CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon)
+                let altitude = MLNAltitudeForZoomLevel(zoom, view.camera.pitch, target.latitude, view.bounds.size)
+                let camera = MLNMapCamera(lookingAtCenter: target, altitude: altitude, pitch: view.camera.pitch, heading: view.camera.heading)
+                view.setCamera(camera, withDuration: 0.3, animationTimingFunction: nil,
+                               edgePadding: UIEdgeInsets(top: 0, left: 0, bottom: view.bounds.height / 2, right: 0), completionHandler: nil)
             case .resetNorth:
                 view.resetNorth()
             }
@@ -836,14 +841,6 @@ struct MapLibreView: UIViewRepresentable {
                                           ne: CLLocationCoordinate2D(latitude: b[3], longitude: b[2]))
             view.setVisibleCoordinateBounds(box, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 40, right: 40), animated: true)
         }
-    }
-
-    /// The map centre that puts `target` `points` above the middle of the view at `zoom`: a map tile is 512 points wide, so one
-    /// point is 360 / (512 * 2^zoom) degrees of longitude, and of latitude scaled by cos(latitude) near the target.
-    static func centre(shifting target: LatLon, southBy points: CGFloat, atZoom zoom: Double) -> CLLocationCoordinate2D {
-        let degreesPerPoint = 360.0 / (512.0 * pow(2.0, zoom))
-        let lat = target.lat - Double(points) * degreesPerPoint * cos(target.lat * .pi / 180)
-        return CLLocationCoordinate2D(latitude: max(-85, lat), longitude: target.lon)
     }
 
     final class Coordinator: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate {
