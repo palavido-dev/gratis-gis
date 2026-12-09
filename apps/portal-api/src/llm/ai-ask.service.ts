@@ -202,7 +202,7 @@ export class AiAskService {
 
       for (let round = 1; round <= MAX_ROUNDS; round += 1) {
         const toolsOpen =
-          round < MAX_ROUNDS && toolCallsUsed < MAX_TOOL_CALLS && textUsed < budgets.perTurnChars && Date.now() < deadline;
+          round < MAX_ROUNDS && toolCallsUsed < MAX_TOOL_CALLS && textUsed < budgets.perTurnChars && Date.now() < deadline - 15_000;
         let turn;
         try {
           calls += 1;
