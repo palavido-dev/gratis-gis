@@ -316,8 +316,9 @@ missing = []
 # The first admin password never goes into the realm file in plain text
 # (the file is world-readable when the deploy user is not root). The
 # template asks for a Keycloak password hash instead, derived here from
-# INITIAL_USER_PASSWORD with the same PBKDF2-SHA512 scheme and iteration
-# count Keycloak 26 uses by default.
+# INITIAL_USER_PASSWORD with PBKDF2-SHA512, which Keycloak 26 still
+# accepts on import (Argon2 is the default for new passwords) and
+# rehashes to the realm's policy at the first sign-in.
 derived = {}
 initial = os.environ.get("INITIAL_USER_PASSWORD", "")
 if initial:

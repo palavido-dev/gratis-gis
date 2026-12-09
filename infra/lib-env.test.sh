@@ -108,6 +108,9 @@ for u in realm["users"]:
             cred = c
 sec = json.loads(cred["secretData"]); meta = json.loads(cred["credentialData"])
 assert meta["algorithm"] == "pbkdf2-sha512" and "value" not in cred and cred["temporary"] is True
+# Keycloak's import ignores "temporary", so the forced change is a required action.
+admin = [u for u in realm["users"] if u["username"] == "admin"][0]
+assert admin["requiredActions"] == ["UPDATE_PASSWORD"]
 key = hashlib.pbkdf2_hmac("sha512", b"Zq7-typeable-pw-0481", base64.b64decode(sec["salt"]), meta["hashIterations"], 64)
 sys.exit(0 if base64.b64encode(key).decode() == sec["value"] else 1)
 PY
