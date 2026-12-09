@@ -27,6 +27,7 @@ export type AccessLevel = (typeof ACCESS_LEVELS)[number];
 export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'run_tool',
   'create_data_layer_from_geojson',
+  'save_osm_query_as_layer',
 ]);
 
 export interface SafetyConfig {
