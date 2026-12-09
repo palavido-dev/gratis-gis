@@ -22,6 +22,7 @@
 // - Outbound HTTP from the app is refused: only calls to the app's
 //   own port go through `fetch`.
 
+import { OAUTH_WELL_KNOWN_PATHS } from '../../oauth/well-known.js';
 import { generateKeyPairSync, createSign, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -520,7 +521,7 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
   );
-  app.setGlobalPrefix('api', { exclude: ['/health', '/docs'] });
+  app.setGlobalPrefix('api', { exclude: ['/health', '/docs', ...OAUTH_WELL_KNOWN_PATHS] });
 
   await app.listen(0, '127.0.0.1');
   const addr = app.getHttpServer().address() as { port: number };
