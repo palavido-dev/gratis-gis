@@ -488,7 +488,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
         throw err;
       }
       if (err || !user) return null as TUser;
-      return user;
+      return withJwtKind(user);
     }
     // Private route: existing strict behavior. Always throw an
     // HttpException so the canActivate try/catch above can pass it
@@ -500,8 +500,21 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       if (err instanceof HttpException) throw err;
       throw new UnauthorizedException();
     }
-    return user;
+    return withJwtKind(user);
   }
+}
+
+/**
+ * Everything that reaches handleRequest came through the JWT strategy
+ * (keys and the assistant, print and custom-host credentials are
+ * resolved earlier and never get here). Say so on the principal, so code
+ * that must only accept a person signed in the usual way can require
+ * `authKind === 'jwt'` instead of treating a missing kind as acceptable.
+ */
+function withJwtKind<TUser>(user: TUser): TUser {
+  if (typeof user !== 'object' || user === null) return user;
+  const u = user as { authKind?: unknown };
+  return u.authKind === undefined ? ({ ...user, authKind: 'jwt' } as TUser) : user;
 }
 
 /**
